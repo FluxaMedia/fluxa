@@ -1769,6 +1769,22 @@
       },
       {
         "type": "column",
+        "class": "centered avatar-blank",
+        "when": "!image",
+        "width": "{size}",
+        "height": "{size}",
+        "children": [
+          {
+            "type": "icon",
+            "props": {
+              "name": "Profile",
+              "size": 28
+            }
+          }
+        ]
+      },
+      {
+        "type": "column",
         "class": "corner",
         "when": "badge",
         "children": [

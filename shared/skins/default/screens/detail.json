@@ -16,6 +16,18 @@
         },
         {
           "type": "column",
+          "class": "compact-only section",
+          "when": "detail.description",
+          "children": [
+            {
+              "type": "text",
+              "class": "synopsis",
+              "text": "{detail.description}"
+            }
+          ]
+        },
+        {
+          "type": "column",
           "when": "detail.show.episodes",
           "children": [
             {
