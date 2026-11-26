@@ -687,6 +687,7 @@ button:focus { scale: 1.04; }
 .rows main { max-width: 65rem; padding: var(--space-9) var(--space-8) var(--space-7); flex-grow: 1; }
 .rows nav { width: 17.5rem; padding: var(--space-9) var(--space-4); }
 .side-heading, .rows nav h2 { color: var(--ink-dim); }
+.rows nav h2 { padding: var(--space-4) var(--space-4) var(--space-1); }
 .settings-wide { height: 100%; align-items: start; }
 .settings-compact { gap: var(--gap-base); padding: var(--space-7) var(--space-5) var(--space-9); display: none; }
 
@@ -705,6 +706,7 @@ button:focus { scale: 1.04; }
 .rows form, .rows article { padding: var(--space-4); font-size: var(--text-md); font-weight: 500; }
 .rows form, .rows figure { background: var(--ink-soft); border-radius: var(--radius-md); }
 .flush { padding: var(--space-2) 0; gap: 0; }
+.setting-summary { flex-grow: 1; gap: var(--gap-tight); justify-content: center; align-items: start; }
 .keycap { height: 2rem; padding: 0 var(--space-4); background: var(--ink-raised); border-radius: var(--radius-sm); }
 .back { gap: var(--gap-snug); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-4); }
 

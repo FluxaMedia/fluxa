@@ -811,7 +811,15 @@
       {
         "type": "text",
         "tag": "label",
-        "text": "{row.label}"
+        "text": "{row.label}",
+        "when": "row.toggle"
+      },
+      {
+        "type": "text",
+        "tag": "label",
+        "text": "{row.label}",
+        "when": "!row.toggle",
+        "class": "wide-only"
       },
       {
         "type": "row",
@@ -843,6 +851,37 @@
             "when": "!row.on"
           }
         ]
+      },
+      {
+        "type": "column",
+        "class": "setting-summary compact-only",
+        "action": {
+          "name": "setting_menu",
+          "args": {
+            "key": "{row.key}"
+          }
+        },
+        "children": [
+          {
+            "type": "text",
+            "tag": "label",
+            "text": "{row.label}"
+          },
+          {
+            "each": "row.options",
+            "as": "opt",
+            "template": {
+              "type": "text",
+              "tag": "small",
+              "when": "opt.value == row.value",
+              "text": "{opt.label}",
+              "props": {
+                "lines": 1
+              }
+            }
+          }
+        ],
+        "when": "!row.toggle"
       },
       {
         "include": "dropdown_setting",
@@ -1943,49 +1982,6 @@
                       "when": "opt.value == value"
                     }
                   ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "column",
-        "class": "select compact-only",
-        "width": "{width}",
-        "action": {
-          "name": "setting_menu",
-          "args": {
-            "key": "{key}"
-          }
-        },
-        "children": [
-          {
-            "type": "row",
-            "class": "select-field",
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "text",
-                  "when": "opt.value == value",
-                  "text": "{opt.label}",
-                  "props": {
-                    "lines": 1
-                  },
-                  "class": "grow"
-                }
-              },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "icon",
-                "props": {
-                  "name": "ChevronDown",
-                  "size": 14
                 }
               }
             ]
@@ -3381,7 +3377,38 @@
           {
             "type": "text",
             "tag": "label",
-            "text": "{row.title}"
+            "text": "{row.title}",
+            "class": "wide-only"
+          },
+          {
+            "type": "column",
+            "class": "setting-summary compact-only",
+            "action": {
+              "name": "setting_menu",
+              "args": {
+                "key": "{row.key}"
+              }
+            },
+            "children": [
+              {
+                "type": "text",
+                "tag": "label",
+                "text": "{row.title}"
+              },
+              {
+                "each": "row.options",
+                "as": "opt",
+                "template": {
+                  "type": "text",
+                  "tag": "small",
+                  "when": "opt.value == row.value",
+                  "text": "{opt.label}",
+                  "props": {
+                    "lines": 1
+                  }
+                }
+              }
+            ]
           },
           {
             "include": "dropdown_setting",
