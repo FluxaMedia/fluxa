@@ -37,20 +37,20 @@ pub(crate) fn preview_scene(state: &mut RendererState, scene: &str) {
         return;
     };
     player.tracks = vec![
-        track("a1", false, "jpn", "Japonca 5.1", true),
-        track("a2", false, "eng", "İngilizce 5.1", false),
-        track("a3", false, "tur", "Türkçe 2.0", false),
-        track("s1", true, "tur", "Türkçe", true),
-        track("s2", true, "eng", "İngilizce", false),
-        track("s3", true, "jpn", "Japonca", false),
+        track("a1", false, "jpn", "Japanese 5.1", true),
+        track("a2", false, "eng", "English 5.1", false),
+        track("a3", false, "tur", "Turkish 2.0", false),
+        track("s1", true, "tur", "Turkish", true),
+        track("s2", true, "eng", "English", false),
+        track("s3", true, "jpn", "Japanese", false),
     ];
     player.style = style;
     player.status.chapters = vec![
-        (0.0, "Açılış".to_owned()),
-        (95.0, "Fener Bekçisi".to_owned()),
-        (610.0, "Fırtına".to_owned()),
-        (1380.0, "Kayıp Defter".to_owned()),
-        (2400.0, "Jenerik".to_owned()),
+        (0.0, "Opening".to_owned()),
+        (95.0, "The Keeper".to_owned()),
+        (610.0, "The Storm".to_owned()),
+        (1380.0, "The Lost Ledger".to_owned()),
+        (2400.0, "Credits".to_owned()),
     ];
     player.status.duration = 2712.0;
     player.status.position = 754.0;

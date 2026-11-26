@@ -364,14 +364,14 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
         end_fraction: 0.08,
         kind: fluxa_ui::SkipKind::Intro,
     }];
-    model.title = "Fenerin Ötesi".to_owned();
+    model.title = "Beyond the Lighthouse".to_owned();
     model.season_episode = Some((1, 3));
-    model.episode_title = Some("Alçak Basınç".to_owned());
+    model.episode_title = Some("Low Pressure".to_owned());
     model.synopsis = Some("The crew follows a faint signal across the ridge, and every answer they find raises a harder question about who sent it and why they were meant to listen.".to_owned());
     model.chapters = vec![
-        (0.0, "Açılış".to_owned()),
-        (95.0, "Fener Bekçisi".to_owned()),
-        (610.0, "Fırtına".to_owned()),
+        (0.0, "Opening".to_owned()),
+        (95.0, "The Keeper".to_owned()),
+        (610.0, "The Storm".to_owned()),
     ];
     model.has_next = true;
     model.has_previous = true;
