@@ -79,9 +79,12 @@
           "when": "folder.error"
         },
         {
-          "type": "text",
-          "tag": "small",
-          "i18n": "discover.no_content",
+          "include": "empty_state",
+          "with": {
+            "icon": "\"Discover\"",
+            "title": "\"discover.no_content\"",
+            "hint": "\"\""
+          },
           "when": "folder.empty"
         }
       ],

@@ -86,6 +86,10 @@
           "when": "!library.downloadsOpen"
         },
         {
+          "include": "skeleton_shelf",
+          "when": "library.loading && library.count == 0 && !library.downloadsOpen"
+        },
+        {
           "include": "empty_state",
           "with": {
             "icon": "\"Library\"",

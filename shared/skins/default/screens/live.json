@@ -15,16 +15,26 @@
           "text": "{guide.title}"
         },
         {
-          "type": "text",
-          "tag": "small",
-          "i18n": "guide.loading",
+          "include": "skeleton_shelf",
           "when": "guide.loading"
         },
         {
-          "type": "text",
-          "tag": "small",
-          "i18n": "guide.empty",
-          "when": "guide.empty"
+          "include": "empty_state",
+          "with": {
+            "icon": "\"Live\"",
+            "title": "\"guide.empty\"",
+            "hint": "\"\""
+          },
+          "when": "guide.empty && !guide.failed"
+        },
+        {
+          "include": "empty_state",
+          "with": {
+            "icon": "\"Live\"",
+            "title": "\"guide.failed\"",
+            "hint": "\"\""
+          },
+          "when": "guide.empty && guide.failed"
         }
       ],
       "class": "page-dense listing"

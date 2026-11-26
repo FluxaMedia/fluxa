@@ -698,7 +698,7 @@ pub fn library_data(library: &LibraryModel, tab: LibraryTab) -> serde_json::Valu
     };
     serde_json::json!({
         "downloadsOpen": library.downloads_open,
-        "isEmpty": !library.downloads_open && library.cards(tab).is_empty(),
+        "isEmpty": !library.downloads_open && !library.is_loading && library.cards(tab).is_empty(),
         "downloads": downloads_data(library),
         "count": library.cards(tab).len(),
         "statusOptions": statuses,

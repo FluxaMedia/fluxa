@@ -242,6 +242,10 @@
             }
           ],
           "class": "section"
+        },
+        {
+          "include": "skeleton_shelf",
+          "when": "detail.loading"
         }
       ],
       "class": "page"

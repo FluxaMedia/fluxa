@@ -70,9 +70,12 @@
           "include": "section_tabs"
         },
         {
-          "type": "text",
-          "tag": "small",
-          "i18n": "calendar.empty",
+          "include": "empty_state",
+          "with": {
+            "icon": "\"Calendar\"",
+            "title": "\"calendar.empty\"",
+            "hint": "\"\""
+          },
           "when": "!calendar.valid"
         }
       ],

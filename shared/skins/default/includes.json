@@ -559,7 +559,7 @@
         "class": "skeleton-bar"
       },
       {
-        "type": "row",
+        "type": "scroll",
         "children": [
           {
             "type": "column",

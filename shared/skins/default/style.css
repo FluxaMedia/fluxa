@@ -351,6 +351,7 @@ hero-synopsis-size { font-size: 16; }
 
 .skeleton-bar, .progress-track, .slider-track, .gauge-track { background: var(--ink-faint); border-radius: var(--radius-sm); }
 .skeleton-bar { height: var(--step-24); animation: skeleton-pulse 1.2s infinite alternate; }
+.shelf-skeleton .skeleton-bar, .shelf-skeleton .skeleton-card { background: var(--ink-raised); }
 
 @keyframes skeleton-pulse {
   from { opacity: 0.4; }

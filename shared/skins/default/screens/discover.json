@@ -77,13 +77,17 @@
           ]
         },
         {
+          "include": "skeleton_shelf",
+          "when": "len(discover.results) == 0 && discover.loading"
+        },
+        {
           "include": "empty_state",
           "with": {
             "icon": "\"Discover\"",
             "title": "\"discover.no_content\"",
             "hint": "\"discover.install_addons_hint\""
           },
-          "when": "len(discover.results) == 0"
+          "when": "len(discover.results) == 0 && !discover.loading"
         }
       ],
       "class": "page-snug listing"
