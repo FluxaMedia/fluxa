@@ -134,7 +134,7 @@ pub(super) fn image<'a, A: HomeAssets>(
             let texture = assets
                 .texture_for(source.as_deref(), target, ArtworkPriority::Hero)
                 .or_else(|| assets.cached_texture(source.as_deref()));
-            let alpha = art_alpha(ui, source.as_deref(), texture.is_some());
+            let alpha = art_alpha(ui, source.as_deref(), target, texture.is_some());
             if let Some(texture) = texture {
                 let size = assets.texture_size(source.as_deref()).unwrap_or(target);
                 let profile = assets.artwork_focus(source.as_deref());
@@ -243,7 +243,7 @@ pub(super) fn image<'a, A: HomeAssets>(
                     })
                     .flatten();
                 let Some(held) = held else {
-                    art_alpha(ui, source.as_deref(), false);
+                    art_alpha(ui, source.as_deref(), target, false);
                     return;
                 };
                 source = Some(fallback.to_string());
@@ -262,7 +262,7 @@ pub(super) fn image<'a, A: HomeAssets>(
             _ => (rect, crate::paint::full_uv()),
         };
         let radius = if contain { 0.0 } else { radius };
-        let tint = tint.gamma_multiply(art_alpha(ui, source.as_deref(), true));
+        let tint = tint.gamma_multiply(art_alpha(ui, source.as_deref(), target, true));
         match reveal {
             Some(share) => {
                 let share = share.clamp(0.0, 1.0);
@@ -320,10 +320,10 @@ pub(super) fn image<'a, A: HomeAssets>(
     })
 }
 
-fn art_alpha(ui: &Ui, source: Option<&str>, ready: bool) -> f32 {
+fn art_alpha(ui: &Ui, source: Option<&str>, target: [u32; 2], ready: bool) -> f32 {
     match source {
         Some(source) if !kit::probing() => {
-            crate::motion::arrival(ui.ctx(), Id::new(("art-arrival", source)), ready)
+            crate::motion::arrival(ui.ctx(), Id::new(("art-arrival", source, target)), ready)
         }
         _ => 1.0,
     }
