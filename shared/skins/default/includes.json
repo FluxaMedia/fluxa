@@ -424,8 +424,37 @@
                     }
                   }
                 ],
+                "when": "!slide.blocked",
                 "action": {
                   "name": "play",
+                  "args": {
+                    "id": "{slide.itemId}",
+                    "type": "{slide.itemType}"
+                  }
+                }
+              },
+              {
+                "type": "row",
+                "tag": "button",
+                "class": "fill-space primary",
+                "children": [
+                  {
+                    "type": "icon",
+                    "tag": "i",
+                    "props": {
+                      "name": "Info",
+                      "size": 18
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "tag": "span",
+                    "i18n": "hero.more_info"
+                  }
+                ],
+                "when": "slide.blocked",
+                "action": {
+                  "name": "open_detail",
                   "args": {
                     "id": "{slide.itemId}",
                     "type": "{slide.itemType}"

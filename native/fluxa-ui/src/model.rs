@@ -821,7 +821,7 @@ pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
         let mut slide = serde_json::to_value(hero).unwrap_or_default();
         let resume = hero.item_id.as_deref().and_then(|id| home.resume_for(id));
         let series = matches!(hero.item_type.as_deref(), Some("series" | "tv" | "show"));
-        let label = home.playback_unavailable.clone().unwrap_or_else(|| {
+        let label = {
             let first = series
                 .then(|| first_episode(&hero.raw))
                 .flatten()
@@ -831,7 +831,7 @@ pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
                 resume,
                 series.then_some((first.0, first.1, Some(first.2.as_str()))),
             )
-        });
+        };
         let ratings: Vec<_> = mdblist_ratings(&hero.raw)
             .into_iter()
             .map(|(label, value)| {
@@ -840,6 +840,7 @@ pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
             .collect();
         if let Some(fields) = slide.as_object_mut() {
             fields.insert("playLabel".into(), label.into());
+            fields.insert("blocked".into(), home.playback_unavailable.is_some().into());
             fields.insert(
                 "progress".into(),
                 resume.map_or(0.0, |card| card.progress).into(),
