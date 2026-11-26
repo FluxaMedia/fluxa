@@ -675,35 +675,34 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                                 .map(|number| number.to_string())
                         })
                         .unwrap_or_else(|| choices.first().copied().unwrap_or_default().to_owned());
-                    let (raw, options): (String, Vec<_>) = if let Some(range) =
-                        slider_range(row.key)
-                    {
-                        let current = settings.number_value(row.key);
-                        let mut stops = range.marks.to_vec();
-                        stops.extend(current);
-                        stops.sort_by(f64::total_cmp);
-                        let mut labels: Vec<_> =
-                            stops.into_iter().map(|stop| range.format(stop)).collect();
-                        labels.dedup();
-                        (
-                            current.map_or(raw, |current| range.format(current)),
-                            labels
-                                .into_iter()
-                                .map(|text| serde_json::json!({"value": text, "label": text}))
-                                .collect(),
-                        )
-                    } else {
-                        let options = choices
-                            .iter()
-                            .map(|option| {
-                                serde_json::json!({
-                                    "value": option,
-                                    "label": option_label(row.key, option, language),
+                    let (raw, options): (String, Vec<_>) =
+                        if let Some(range) = slider_range(row.key) {
+                            let current = settings.number_value(row.key);
+                            let mut stops = range.marks.to_vec();
+                            stops.extend(current);
+                            stops.sort_by(f64::total_cmp);
+                            let mut labels: Vec<_> =
+                                stops.into_iter().map(|stop| range.format(stop)).collect();
+                            labels.dedup();
+                            (
+                                current.map_or(raw, |current| range.format(current)),
+                                labels
+                                    .into_iter()
+                                    .map(|text| serde_json::json!({"value": text, "label": text}))
+                                    .collect(),
+                            )
+                        } else {
+                            let options = choices
+                                .iter()
+                                .map(|option| {
+                                    serde_json::json!({
+                                        "value": option,
+                                        "label": option_label(row.key, option, language),
+                                    })
                                 })
-                            })
-                            .collect();
-                        (raw, options)
-                    };
+                                .collect();
+                            (raw, options)
+                        };
                     serde_json::json!({
                         "key": row.key,
                         "label": settings_row_label(row, language),
