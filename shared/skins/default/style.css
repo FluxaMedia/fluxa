@@ -587,6 +587,7 @@ hero-synopsis-size { font-size: 16; }
   .navbar a { padding: var(--space-4) var(--space-5); }
   .poster-grid { columns: 3; gap: var(--gap-base); }
   .list { gap: var(--gap-snug); }
+  .guide-label, .guide-channel { width: 5.5rem; }
 }
 
 @media (size: medium) {
@@ -747,7 +748,9 @@ button:focus { scale: 1.04; }
 
 /* ==== Library, discover ================================================= */
 
-.guide { padding: 0 0 0 var(--space-7); }
+.guide { padding: 0 0 0 gutter; }
+.guide-label, .guide-channel { width: 8.75rem; }
+.day-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--ink-full); }
 .channels, .dots, .field, .chip-row { gap: var(--gap-snug); }
 .slot, .hub, .lead, .source-logo { height: 4rem; }
 .program { height: 4rem; gap: var(--gap-tight); padding: var(--space-4); }

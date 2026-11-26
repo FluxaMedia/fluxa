@@ -716,10 +716,16 @@
           {
             "type": "text",
             "tag": "small",
+            "class": "wide-only",
             "text": "{cell.show}",
             "props": {
               "lines": 1
             },
+            "when": "cell.count > 0"
+          },
+          {
+            "type": "column",
+            "class": "compact-only day-dot",
             "when": "cell.count > 0"
           }
         ]

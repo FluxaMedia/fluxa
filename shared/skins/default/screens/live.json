@@ -47,7 +47,7 @@
                   "children": [
                     {
                       "type": "spacer",
-                      "width": "{guide.labelWidth}"
+                      "class": "guide-label"
                     },
                     {
                       "each": "guide.hours",
@@ -73,9 +73,8 @@
                         "tag": "h4",
                         "class": "guide-channel",
                         "text": "{channel.name}",
-                        "width": "{guide.labelWidth}",
                         "props": {
-                          "lines": 1
+                          "lines": 2
                         }
                       },
                       {
@@ -108,12 +107,18 @@
                                 {
                                   "type": "text",
                                   "tag": "h4",
-                                  "text": "{cell.title}"
+                                  "text": "{cell.title}",
+                                  "props": {
+                                    "lines": 1
+                                  }
                                 },
                                 {
                                   "type": "text",
                                   "tag": "small",
-                                  "text": "{cell.time}"
+                                  "text": "{cell.time}",
+                                  "props": {
+                                    "lines": 1
+                                  }
                                 }
                               ]
                             }
@@ -132,7 +137,7 @@
               "children": [
                 {
                   "type": "spacer",
-                  "width": "{guide.labelWidth}"
+                  "class": "guide-label"
                 },
                 {
                   "type": "column",
