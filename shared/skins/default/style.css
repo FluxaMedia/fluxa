@@ -792,7 +792,7 @@ button:focus { scale: 1.04; }
 .sources-body footer { padding: var(--space-8) 0 var(--space-5); justify-content: flex-end; }
 .sources-body aside { padding: var(--space-4); align-items: flex-start; }
 .inset, .sources-body .filters, .sources-body .waiting { padding: 0 var(--space-4); }
-.overview { padding: 0 gutter; }
+.overview { padding: 0 var(--space-5); }
 .results { gap: var(--gap-base); padding: 0 var(--space-4) var(--space-5); }
 .source-row div { gap: var(--gap-snug); flex-grow: 1; }
 .source-row .card-badge, .select-row .chip { padding: var(--space-1) var(--space-2); }
