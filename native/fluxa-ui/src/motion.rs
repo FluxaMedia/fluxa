@@ -167,6 +167,23 @@ pub(crate) fn appear(context: &crate::gfx::Context, id: Id, seconds: f32, curve:
     ease(context, id, 1.0, seconds, curve)
 }
 
+pub(crate) fn arrival(context: &crate::gfx::Context, id: Id, ready: bool) -> f32 {
+    let tween = id.with("arrival");
+    if !ready {
+        context.data_mut(|data| data.insert_temp(id, true));
+        reset(context, tween);
+        return 0.0;
+    }
+    if reduced() || context.data(|data| data.get_temp::<bool>(id)).is_none() {
+        return 1.0;
+    }
+    let alpha = appear(context, tween, normal(), Ease::Out);
+    if alpha >= 1.0 {
+        context.data_mut(|data| data.remove::<bool>(id));
+    }
+    alpha
+}
+
 pub(crate) fn reset(context: &crate::gfx::Context, id: Id) {
     context.data_mut(|data| data.remove::<Tween>(id));
 }
@@ -397,6 +414,19 @@ mod mount_tests {
         assert!(super::bezier(0.0).abs() < 0.01);
         assert!((super::bezier(1.0) - 1.0).abs() < 0.01);
         assert!(super::bezier(0.5) > 0.5);
+    }
+
+    #[test]
+    fn only_art_that_arrived_late_fades_in() {
+        let context = crate::gfx::Context::default();
+        let (cached, late) = (Id::new("cached"), Id::new("late"));
+        frame(&context, 1, |context| {
+            assert_eq!(super::arrival(context, cached, true), 1.0);
+            assert_eq!(super::arrival(context, late, false), 0.0);
+        });
+        frame(&context, 2, |context| {
+            assert!(super::arrival(context, late, true) < 1.0);
+        });
     }
 
     #[test]
