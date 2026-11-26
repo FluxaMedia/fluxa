@@ -717,13 +717,13 @@ button:focus { scale: 1.04; }
 .empty-home { align-items: center; justify-content: center; height: 70vh; gap: var(--gap-loose); }
 .empty-home button { padding: 0 var(--space-7); }
 .empty { align-items: center; justify-content: center; padding: 0 var(--space-5); }
-.feed { gap: var(--gap-loose); padding: 0 var(--space-5) var(--space-5); }
+.feed { gap: var(--gap-loose); padding: 0 gutter var(--space-5); }
 
 .skeleton h1 { height: 2rem; width: 17.5rem; }
 .skeleton p { height: 1rem; width: 27.5rem; }
 .skeleton h2 { height: 2.5rem; }
 
-.hero-content { gap: var(--gap-base); padding: var(--space-5); align-items: flex-start; justify-content: flex-end; }
+.hero-content { gap: var(--gap-base); padding: var(--space-5) gutter; align-items: flex-start; justify-content: flex-end; }
 
 @media (size: compact), (max-height: 479px) {
   .hero-content { align-items: center; }
@@ -758,8 +758,9 @@ button:focus { scale: 1.04; }
 
 /* ==== Detail ============================================================ */
 
-.detail-hero header, .sources-body footer section { padding: 0 var(--space-5); align-items: flex-start; }
-.detail-hero .below-bar { padding: var(--space-8) var(--space-5) 0; }
+.sources-body footer section { padding: 0 var(--space-5); align-items: flex-start; }
+.detail-hero header { padding: 0 gutter; align-items: flex-start; }
+.detail-hero .below-bar { padding: var(--space-8) gutter 0; }
 .episode header { padding: var(--space-2); align-items: flex-end; }
 .episode footer section { padding: 0 var(--space-2) var(--space-4); align-items: flex-end; justify-content: space-between; }
 
@@ -786,7 +787,7 @@ button:focus { scale: 1.04; }
 .sources-body footer { padding: var(--space-8) 0 var(--space-5); justify-content: flex-end; }
 .sources-body aside { padding: var(--space-4); align-items: flex-start; }
 .inset, .sources-body .filters, .sources-body .waiting { padding: 0 var(--space-4); }
-.overview { padding: 0 var(--space-5); }
+.overview { padding: 0 gutter; }
 .results { gap: var(--gap-base); padding: 0 var(--space-4) var(--space-5); }
 .source-row div { gap: var(--gap-snug); flex-grow: 1; }
 .source-row .card-badge, .select-row .chip { padding: var(--space-1) var(--space-2); }
