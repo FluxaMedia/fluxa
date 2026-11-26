@@ -16,8 +16,7 @@
       "children": [
         {
           "type": "column",
-          "class": "popover menu-panel panel-box",
-          "width": "{const.dialogWidth}",
+          "class": "popover menu-panel panel-box dialog",
           "children": [
             {
               "type": "row",

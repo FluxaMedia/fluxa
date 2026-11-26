@@ -533,7 +533,7 @@ hero-synopsis-size { font-size: 16; }
 .discover, .filters, .toolbar, .picker, .topbar, .shelves, .modal-stack, .or,
 .trailer-actions { gap: var(--gap-base); }
 
-.field-input { width: 27.5rem; }
+.field-input { flex-grow: 1; max-width: 27.5rem; }
 .chat-input { width: 15rem; }
 
 .corner { align-items: flex-end; justify-content: flex-end; flex-fill: 1; }
@@ -587,7 +587,6 @@ hero-synopsis-size { font-size: 16; }
   .navbar a { padding: var(--space-4) var(--space-5); }
   .poster-grid { columns: 3; gap: var(--gap-base); }
   .list { gap: var(--gap-snug); }
-  .field-input { width: 12.5rem; }
 }
 
 @media (size: medium) {
@@ -793,7 +792,7 @@ button:focus { scale: 1.04; }
 .source-row .card-badge, .select-row .chip { padding: var(--space-1) var(--space-2); }
 
 /* ==== Dialogs, detail modal, recommendations ============================ */
-.panel-box input { width: 27.5rem; }
+.dialog { width: min(26.25rem, calc(100vw - 2rem)); }
 
 .modal-stack header { height: 20rem; }
 .modal-stack footer { align-items: flex-start; justify-content: flex-end; padding: var(--space-5); }

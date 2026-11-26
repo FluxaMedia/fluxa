@@ -16,8 +16,7 @@
       "children": [
         {
           "type": "column",
-          "class": "popover menu-panel panel-box",
-          "width": "{const.dialogWidth}",
+          "class": "popover menu-panel panel-box dialog",
           "when": "dialog.kind == \"report\"",
           "children": [
             {
@@ -35,6 +34,7 @@
             },
             {
               "type": "input",
+              "fill": true,
               "props": {
                 "key": "reportTitle",
                 "placeholder": "{dialog.titleHint}",
@@ -44,6 +44,7 @@
             },
             {
               "type": "input",
+              "fill": true,
               "props": {
                 "key": "reportBody",
                 "placeholder": "{dialog.bodyHint}",
@@ -124,8 +125,7 @@
         },
         {
           "type": "column",
-          "class": "popover menu-panel panel-box",
-          "width": "{const.dialogWidth}",
+          "class": "popover menu-panel panel-box dialog",
           "when": "dialog.kind == \"addon\"",
           "children": [
             {
@@ -150,6 +150,7 @@
             },
             {
               "type": "input",
+              "fill": true,
               "props": {
                 "key": "addonName",
                 "placeholder": "{dialog.nameHint}",

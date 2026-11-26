@@ -931,8 +931,7 @@
           "children": [
             {
               "type": "column",
-              "class": "popover menu-panel panel-box",
-              "width": "{const.dialogWidth}",
+              "class": "popover menu-panel panel-box dialog",
               "children": [
                 {
                   "type": "row",
@@ -962,13 +961,13 @@
                 },
                 {
                   "type": "input",
+                  "fill": true,
                   "props": {
                     "key": "profileUnlock",
                     "placeholder": "{profiles.pin.hint}",
                     "value": "{fields.profileUnlock}",
                     "kind": "password"
-                  },
-                  "width": "{const.dialogInput}"
+                  }
                 },
                 {
                   "type": "text",
@@ -1045,8 +1044,7 @@
           "children": [
             {
               "type": "column",
-              "class": "popover menu-panel panel-box",
-              "width": "{const.dialogWidth}",
+              "class": "popover menu-panel panel-box dialog",
               "children": [
                 {
                   "type": "text",

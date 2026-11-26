@@ -1036,7 +1036,7 @@ fn input<'a, A: HomeAssets>(ui: &mut Ui, node: &Resolved, env: &'a Env<'a, A>) -
         _ => InputKind::Text,
     };
     let fixed = node.width;
-    let stretch = node.fill;
+    let stretch = node.fill || node.grow.is_some();
     let tall = node.height;
     let target = Some(&*field)
         .filter(|field| !field.is_empty())
@@ -1044,8 +1044,10 @@ fn input<'a, A: HomeAssets>(ui: &mut Ui, node: &Resolved, env: &'a Env<'a, A>) -
     let layout = env.layout;
     kit::widget(ui, move |ui| {
         let width = fixed.unwrap_or_else(|| {
-            if stretch {
+            if stretch && !kit::probing() {
                 ui.available_width()
+            } else if stretch {
+                crate::vars::px("screen-control-height") * 3.0
             } else {
                 crate::vars::px("horizontal-card-width")
             }

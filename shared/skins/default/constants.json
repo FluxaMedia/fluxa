@@ -6,9 +6,7 @@
   "menuWidth": 280,
   "menuPadding": 6,
   "panelWidth": 340,
-  "dialogWidth": 420,
   "modalWidth": 960,
   "watchWidth": 460,
-  "formWidth": 480,
-  "dialogInput": 380
+  "formWidth": 480
 }
