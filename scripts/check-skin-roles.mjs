@@ -18,9 +18,9 @@ for (const m of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
 const space = /^(0|var\(--space-[1-9]\))$/;
 const checks = {
   gap: (v) => /^(0|var\(--gap-(tight|snug|base|loose)\)|s\d+)$/.test(v),
-  padding: (v) => v.split(/\s+/).every((p) => space.test(p) || /^s\d+$/.test(p)),
+  padding: (v) => v.split(/\s+/).every((p) => space.test(p) || /^(gutter|s\d+)$/.test(p)),
   "border-radius": (v) => v.split(/\s+/).every((p) => /^(0|var\(--(radius-(sm|md|lg|pill|sheet)|card-radius|dialog-radius)\))$/.test(p)),
-  "font-size": (v) => /^(var\(--text-(xs|sm|md|lg|xl)\)|\d+)$/.test(v) || /^(synopsis-size|card-title|card-subtitle)$/.test(v),
+  "font-size": (v) => /^(var\(--text-(xs|sm|md|lg|xl)\)|calc\(var\(--text-(xs|sm|md|lg|xl)\) \* 1\.25\)|\d+)$/.test(v) || /^(synopsis-size|card-title|card-subtitle)$/.test(v),
 };
 
 const bad = rules.filter((r) => checks[r.prop] && !checks[r.prop](r.value));

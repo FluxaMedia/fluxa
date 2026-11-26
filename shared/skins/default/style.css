@@ -873,16 +873,16 @@ button:focus { scale: 1.04; }
 @media (form: desktop) {
   .player .icon-btn { width: 50px; height: 50px; }
   .player .icon-btn.small { width: 40px; height: 40px; }
-  .player h1 { font-size: 33px; }
-  .player h4 { font-size: 23px; }
-  .player p, .player small, .player button { font-size: 17.5px; }
+  .player h1 { font-size: calc(var(--text-xl) * 1.25); }
+  .player h4 { font-size: calc(var(--text-lg) * 1.25); }
+  .player p, .player small, .player button { font-size: calc(var(--text-sm) * 1.25); }
   .player button { height: 50px; }
   .player .chip { height: 40px; }
   .player .slider { height: 30px; }
   .player .bar { height: 6px; }
   .player .readout { width: 5rem; }
   .player .panel-width, .player .sync-panel { width: 425px; }
-  .player .player-time { font-size: 17.5px; }
+  .player .player-time { font-size: calc(var(--text-sm) * 1.25); }
   .player .switch { width: 4.4rem; height: 2.5rem; }
   .player .code { width: 350px; }
   .player .chat-input { width: 18.75rem; }
