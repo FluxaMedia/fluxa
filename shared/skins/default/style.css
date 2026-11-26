@@ -678,6 +678,11 @@ button, .btn-primary, .btn-secondary, .btn-selected, .btn-danger {
 .btn-selected { --btn-bg: var(--color-accent); --btn-fg: var(--color-accent-foreground); }
 .btn-danger { --btn-bg: var(--color-error); --btn-fg: var(--color-text-primary); }
 button:focus { scale: 1.04; }
+.button-face { gap: var(--gap-snug); justify-content: center; align-items: center; }
+.primary:hover, .btn-primary:hover { background: color-mix(in srgb, var(--color-text-primary) 86%, transparent); }
+button, .btn-primary, .btn-secondary, .btn-selected, .btn-danger, .icon-btn, .chip, .chip-active, .source-row, .download-row { transition: 0.12s; }
+button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-row:active, .download-row:active { background: var(--ink-strong); }
+.primary:active, .btn-primary:active { background: color-mix(in srgb, var(--color-text-primary) 70%, transparent); }
 .primary:focus, .btn-primary:focus { background: var(--ink-full); }
 
 .danger { color: var(--color-error); }

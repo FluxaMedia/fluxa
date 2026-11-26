@@ -395,11 +395,20 @@
             "children": [
               {
                 "type": "stack",
+                "tag": "button",
+                "class": "primary",
+                "when": "!slide.blocked",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "id": "{slide.itemId}",
+                    "type": "{slide.itemType}"
+                  }
+                },
                 "children": [
                   {
                     "type": "row",
-                    "tag": "button",
-                    "class": "fill-space primary",
+                    "class": "fill-space button-face",
                     "children": [
                       {
                         "type": "icon",
@@ -423,15 +432,7 @@
                       "span": "{slide.progress}"
                     }
                   }
-                ],
-                "when": "!slide.blocked",
-                "action": {
-                  "name": "play",
-                  "args": {
-                    "id": "{slide.itemId}",
-                    "type": "{slide.itemType}"
-                  }
-                }
+                ]
               },
               {
                 "type": "row",
@@ -1459,11 +1460,18 @@
             "children": [
               {
                 "type": "stack",
+                "tag": "button",
+                "class": "primary",
+                "action": {
+                  "name": "detail",
+                  "args": {
+                    "op": "play"
+                  }
+                },
                 "children": [
                   {
                     "type": "row",
-                    "tag": "button",
-                    "class": "fill-space primary",
+                    "class": "fill-space button-face",
                     "children": [
                       {
                         "type": "icon",
@@ -1480,13 +1488,7 @@
                       }
                     ]
                   }
-                ],
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "play"
-                  }
-                }
+                ]
               },
               {
                 "type": "row",
