@@ -262,13 +262,26 @@ pub(super) fn text<'a, A: HomeAssets>(
             let (galley, tint) = text.galley(ui, wrap);
             let size = galley.size();
             let ctx = ui.ctx().clone();
+            let font = galley.job.sections[0].format.font_id.clone();
+            let longest = galley
+                .job
+                .text
+                .split_whitespace()
+                .map(|word| {
+                    let (word, font) = (word.to_owned(), font.clone());
+                    ctx.fonts_mut(|fonts| fonts.layout_no_wrap(word, font, tint))
+                        .size()
+                        .x
+                })
+                .fold(0.0, f32::max);
             let layout = move |available: f32| {
+                let available = available.max(longest);
                 if available + 0.5 >= size.x {
                     return galley.clone();
                 }
                 let job = crate::gfx::text::LayoutJob::simple(
                     galley.job.text.clone(),
-                    galley.job.sections[0].format.font_id.clone(),
+                    font.clone(),
                     tint,
                     available,
                 );
