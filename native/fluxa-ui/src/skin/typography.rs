@@ -262,20 +262,26 @@ pub(super) fn text<'a, A: HomeAssets>(
             let (galley, tint) = text.galley(ui, wrap);
             let size = galley.size();
             let ctx = ui.ctx().clone();
-            let item = kit::direct(size, move |painter, rect| {
-                let galley = if rect.width() + 0.5 < size.x {
-                    let ui_ctx = &ctx;
-                    let mut job = crate::gfx::text::LayoutJob::simple(
-                        galley.job.text.clone(),
-                        galley.job.sections[0].format.font_id.clone(),
-                        tint,
-                        rect.width(),
-                    );
-                    job.wrap.max_width = rect.width();
-                    ui_ctx.fonts_mut(|fonts| fonts.layout_job(job))
-                } else {
-                    galley
-                };
+            let layout = move |available: f32| {
+                if available + 0.5 >= size.x {
+                    return galley.clone();
+                }
+                let job = crate::gfx::text::LayoutJob::simple(
+                    galley.job.text.clone(),
+                    galley.job.sections[0].format.font_id.clone(),
+                    tint,
+                    available,
+                );
+                ctx.fonts_mut(|fonts| fonts.layout_job(job))
+            };
+            let measure = {
+                let layout = layout.clone();
+                move |available: Option<f32>| {
+                    available.map_or(size, |available| layout(available).size())
+                }
+            };
+            let item = kit::measured(measure, move |painter, rect| {
+                let galley = layout(rect.width());
                 match width {
                     Some(width) => {
                         let clip =
