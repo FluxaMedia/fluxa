@@ -190,7 +190,7 @@ pub(super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
 ];
 pub(super) const APPEARANCE_GROUPS: [(usize, &str); 2] = [
     (4, "settings.group.color_and_motion"),
-    (7, "settings.group.navigation"),
+    (8, "settings.group.navigation"),
 ];
 pub(super) const HOME_SETTINGS: [SettingsRow; 19] = [
     SettingsRow {
@@ -364,7 +364,7 @@ pub(super) const DETAILS_SETTINGS: [SettingsRow; 11] = [
     },
 ];
 pub(super) const DETAILS_GROUPS: [(usize, &str); 2] = [
-    (8, "settings.group.detail_page"),
+    (6, "settings.group.detail_page"),
     (5, "settings.group.episodes"),
 ];
 pub(super) const STREAMKIT_SETTINGS: [SettingsRow; 13] = [
@@ -1288,7 +1288,7 @@ pub(super) const PLAYBACK_SETTINGS: [SettingsRow; 35] = [
 pub(super) const PLAYBACK_GROUPS: [(usize, &str); 6] = [
     (8, "settings.group.playback"),
     (5, "settings.group.stream_reuse"),
-    (4, "settings.group.sources_video"),
+    (5, "settings.group.sources_video"),
     (9, "settings.group.skip_controls"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),
@@ -1830,3 +1830,18 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 29] = [
         groups: &[],
     },
 ];
+
+const _: () = {
+    let mut section = 0;
+    while section < SETTINGS_SECTIONS.len() {
+        let groups = SETTINGS_SECTIONS[section].groups;
+        let mut grouped = 0;
+        let mut group = 0;
+        while group < groups.len() {
+            grouped += groups[group].0;
+            group += 1;
+        }
+        assert!(grouped == SETTINGS_SECTIONS[section].rows.len());
+        section += 1;
+    }
+};
