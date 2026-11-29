@@ -241,8 +241,10 @@ fn tvdb_is_skipped_without_a_key_and_tmdb_answers_instead() {
 
 #[test]
 fn tvdb_logs_in_once_and_reuses_the_token() {
-    let mut config = MetaConfig::default();
-    config.tvdb_api_key = "key".into();
+    let mut config = MetaConfig {
+        tvdb_api_key: "key".into(),
+        ..MetaConfig::default()
+    };
     config
         .providers
         .insert(ContentType::Series, fluxa_aggmeta::types::Provider::Tvdb);

@@ -189,10 +189,10 @@ fn clean_title(raw: &str) -> Option<String> {
     title = title
         .trim_matches(|c: char| " -:,([{|~".contains(c) || c == '.')
         .to_string();
-    if let Some(open) = title.rfind(" (") {
-        if !title[open..].contains(')') {
-            title.truncate(open);
-        }
+    if let Some(open) = title.rfind(" (")
+        && !title[open..].contains(')')
+    {
+        title.truncate(open);
     }
     let title = title
         .trim_end_matches(|c: char| " -:,([{|~.".contains(c))
@@ -264,15 +264,15 @@ pub fn parse(input: &str) -> ParsedRelease {
         }
     }
 
-    if out.group.is_none() {
-        if let Some(c) = TRAILING_GROUP.captures(&w) {
-            let g = c.name("g").map_or("", |m| m.as_str());
-            if !is_token(g) {
-                out.group = Some(g.to_string());
-                if let Some(m) = c.get(0) {
-                    let cut = m.start();
-                    w.truncate(cut);
-                }
+    if out.group.is_none()
+        && let Some(c) = TRAILING_GROUP.captures(&w)
+    {
+        let g = c.name("g").map_or("", |m| m.as_str());
+        if !is_token(g) {
+            out.group = Some(g.to_string());
+            if let Some(m) = c.get(0) {
+                let cut = m.start();
+                w.truncate(cut);
             }
         }
     }
@@ -283,14 +283,14 @@ pub fn parse(input: &str) -> ParsedRelease {
         positions: Vec::new(),
     };
 
-    if let Some(c) = DATE.captures(&w) {
-        if let Some(m) = c.name("m") {
-            let digits: Vec<&str> = m.as_str().split(|ch: char| !ch.is_ascii_digit()).collect();
-            if let [y, mo, d] = digits.as_slice() {
-                out.date = Some(format!("{y}-{mo}-{d}"));
-            }
-            marks.add(m.start());
+    if let Some(c) = DATE.captures(&w)
+        && let Some(m) = c.name("m")
+    {
+        let digits: Vec<&str> = m.as_str().split(|ch: char| !ch.is_ascii_digit()).collect();
+        if let [y, mo, d] = digits.as_slice() {
+            out.date = Some(format!("{y}-{mo}-{d}"));
         }
+        marks.add(m.start());
     }
 
     let years: Vec<(usize, String)> = YEAR
@@ -355,12 +355,12 @@ pub fn parse(input: &str) -> ParsedRelease {
             if let Some(m) = c.name("m") {
                 marks.add(m.start());
             }
-        } else if out.seasons.is_empty() || w.starts_with('[') || start > 0 {
-            if let Some(c) = ANIME_EP.captures(&w) {
-                out.episodes = vec![c["e"].parse().unwrap_or(0)];
-                if let Some(m) = c.get(0) {
-                    marks.add(m.start());
-                }
+        } else if (out.seasons.is_empty() || w.starts_with('[') || start > 0)
+            && let Some(c) = ANIME_EP.captures(&w)
+        {
+            out.episodes = vec![c["e"].parse().unwrap_or(0)];
+            if let Some(m) = c.get(0) {
+                marks.add(m.start());
             }
         }
     }
@@ -393,10 +393,7 @@ pub fn parse(input: &str) -> ParsedRelease {
         note(&mut marks, s.start);
     }
     for (e, s) in vocab::all_matches(&VISUAL_TAGS, &w) {
-        let name = match e.value {
-            "DV" => "DV",
-            other => other,
-        };
+        let name = e.value;
         match name {
             "10bit" => {}
             "Upscaled" | "AI" => {}
@@ -445,12 +442,11 @@ pub fn parse(input: &str) -> ParsedRelease {
         }
     }
 
-    if let Some(m) = REGION.captures(&w).and_then(|c| c.name("m")) {
-        if w.get(..m.start())
+    if let Some(m) = REGION.captures(&w).and_then(|c| c.name("m"))
+        && w.get(..m.start())
             .is_some_and(|before| before.len() > start)
-        {
-            out.region = Some(m.as_str().to_uppercase());
-        }
+    {
+        out.region = Some(m.as_str().to_uppercase());
     }
     if let Some(m) = NETWORK.captures(&w).and_then(|c| c.name("m")) {
         out.network = Some(network_name(m.as_str()));
@@ -534,14 +530,13 @@ pub fn parse(input: &str) -> ParsedRelease {
         marks.add(pos);
     }
 
-    if out.country.is_none() {
-        if let Some(c) = COUNTRY.captures(&w) {
-            if let Some(m) = c.name("m") {
-                if m.start() > start && (!out.seasons.is_empty() || out.year.is_some()) {
-                    out.country = Some(m.as_str().to_uppercase());
-                }
-            }
-        }
+    if out.country.is_none()
+        && let Some(c) = COUNTRY.captures(&w)
+        && let Some(m) = c.name("m")
+        && m.start() > start
+        && (!out.seasons.is_empty() || out.year.is_some())
+    {
+        out.country = Some(m.as_str().to_uppercase());
     }
 
     let title_end = marks.end();

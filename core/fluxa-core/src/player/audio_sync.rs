@@ -64,13 +64,12 @@ impl Envelope {
 pub(crate) fn estimate(windows: &[Window]) -> Option<AudioSync> {
     let mut rates: Vec<(f64, bool)> = KNOWN_RATES.iter().map(|rate| (*rate, true)).collect();
     let flat = hits(windows, 1.0);
-    if flat.len() >= MIN_FREE_FIT_HITS {
-        if let Some(slope) = theil_sen(&flat) {
-            let rate = 1.0 + slope;
-            if (0.9..=1.1).contains(&rate) && KNOWN_RATES.iter().all(|r| (r - rate).abs() > 0.0003)
-            {
-                rates.push((rate, false));
-            }
+    if flat.len() >= MIN_FREE_FIT_HITS
+        && let Some(slope) = theil_sen(&flat)
+    {
+        let rate = 1.0 + slope;
+        if (0.9..=1.1).contains(&rate) && KNOWN_RATES.iter().all(|r| (r - rate).abs() > 0.0003) {
+            rates.push((rate, false));
         }
     }
     let scored: Vec<(AudioSync, f64, bool)> = rates

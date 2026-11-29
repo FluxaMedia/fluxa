@@ -14,6 +14,7 @@ fn addon(id: &str) -> AddonRef {
     }
 }
 
+#[allow(clippy::panic)]
 fn parse_raw(json: &str, addon_id: &str) -> ParsedStream {
     let raw: RawStream = serde_json::from_str(json).unwrap();
     let mut seq = 0;

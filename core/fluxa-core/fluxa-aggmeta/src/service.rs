@@ -1304,12 +1304,13 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
                     {
                         Ok(mut m) => {
                             m.season_numbering = None;
-                            if index == 0 && provider != Provider::Tmdb && lacks_basics(&m) {
-                                if let Ok(secondary) =
+                            if index == 0
+                                && provider != Provider::Tmdb
+                                && lacks_basics(&m)
+                                && let Ok(secondary) =
                                     self.tmdb_meta(effective, &ids, &requested, now).await
-                                {
-                                    merge::fill_missing(&mut m, &secondary);
-                                }
+                            {
+                                merge::fill_missing(&mut m, &secondary);
                             }
                             if let (Some(ttl), Ok(raw)) = (
                                 store_ttl(TtlClass::Meta, degraded).map(|ttl| {
@@ -1334,10 +1335,11 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
             };
             let mut meta = meta;
             self.apply_art(&mut meta, effective, &ids).await;
-            if self.config.anime_renumber && !matches!(provider, Provider::Tmdb | Provider::Tvdb) {
-                if let (Some(lists), Some(anidb)) = (&self.resolver.anime_lists, ids.anidb) {
-                    lists.renumber(anidb, &mut meta);
-                }
+            if self.config.anime_renumber
+                && !matches!(provider, Provider::Tmdb | Provider::Tvdb)
+                && let (Some(lists), Some(anidb)) = (&self.resolver.anime_lists, ids.anidb)
+            {
+                lists.renumber(anidb, &mut meta);
             }
             numbering::project(&mut meta, numbering);
             let certification = meta.app_extras.certification.clone().unwrap_or_default();

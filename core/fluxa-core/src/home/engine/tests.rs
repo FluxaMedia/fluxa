@@ -158,14 +158,16 @@ fn catalog_pages_append_without_duplicates() {
 
 #[test]
 fn slice_splits_state_into_rows_and_the_remainder_losslessly() {
-    let mut state = super::HomeState::default();
-    state.is_loading = true;
-    state.pending_feeds = 3;
-    state.continue_watching = json!([{"id": "cw"}]);
-    state.categories = vec![
-        Arc::new(json!({"id": "a", "items": [{"id": "x"}]})),
-        Arc::new(json!({"id": "b", "items": []})),
-    ];
+    let state = super::HomeState {
+        is_loading: true,
+        pending_feeds: 3,
+        continue_watching: json!([{"id": "cw"}]),
+        categories: vec![
+            Arc::new(json!({"id": "a", "items": [{"id": "x"}]})),
+            Arc::new(json!({"id": "b", "items": []})),
+        ],
+        ..super::HomeState::default()
+    };
     let slice = state.slice();
     assert!(Arc::ptr_eq(&slice.rows()[0], &state.categories[0]));
     assert_eq!(slice.value(), &serde_json::to_value(&state).unwrap());

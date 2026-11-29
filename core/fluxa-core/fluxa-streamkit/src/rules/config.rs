@@ -88,18 +88,10 @@ pub struct ScaledLimits {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Scope {
     pub request_types: Vec<String>,
     pub addons: Vec<String>,
-}
-
-impl Default for Scope {
-    fn default() -> Self {
-        Self {
-            request_types: Vec::new(),
-            addons: Vec::new(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

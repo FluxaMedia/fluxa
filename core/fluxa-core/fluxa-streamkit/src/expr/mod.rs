@@ -229,10 +229,10 @@ impl Compiled {
 fn collect_thresholds(e: &Expr, out: &mut Vec<f64>) {
     match e {
         Expr::Binary(op, l, r) => {
-            if let (Op::Gt | Op::Ge, Expr::Const(name), Expr::Num(n)) = (op, &**l, &**r) {
-                if name == "totalTimeTaken" {
-                    out.push(*n);
-                }
+            if let (Op::Gt | Op::Ge, Expr::Const(name), Expr::Num(n)) = (op, &**l, &**r)
+                && name == "totalTimeTaken"
+            {
+                out.push(*n);
             }
             collect_thresholds(l, out);
             collect_thresholds(r, out);

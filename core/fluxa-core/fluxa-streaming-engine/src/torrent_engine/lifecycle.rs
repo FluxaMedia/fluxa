@@ -235,7 +235,7 @@ pub(super) async fn peer_watchdog(state: EngineState) {
         let Ok(stats) = state.api.api_stats_v1(TorrentIdOrHash::Id(id)) else {
             continue;
         };
-        if ticks % 4 == 0 && !stats.finished {
+        if ticks.is_multiple_of(4) && !stats.finished {
             let peers = stats.live.as_ref().map(|live| &live.snapshot.peer_stats);
             event_log(format!(
                 "[torrent] torrent={id} state={:?} live={} connecting={} seen={} speed={:.0}KB/s progress={}/{}",

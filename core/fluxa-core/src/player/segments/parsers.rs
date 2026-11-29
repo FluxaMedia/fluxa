@@ -398,7 +398,7 @@ fn plausible(kind: &str, start: i64, end: i64, duration_ms: Option<i64>) -> bool
 fn median(mut values: Vec<i64>) -> i64 {
     values.sort_unstable();
     let mid = values.len() / 2;
-    if values.len() % 2 == 0 {
+    if values.len().is_multiple_of(2) {
         (values[mid - 1] + values[mid]) / 2
     } else {
         values[mid]

@@ -80,10 +80,10 @@ pub fn project(meta: &mut Meta, numbering: SeasonNumbering) -> HashMap<String, S
                 v.season = tvdb;
                 v.tvdb_season = None;
             }
-            if let Some(default) = meta.behavior_hints.default_video_id.clone() {
-                if let Some(new) = renamed.get(&default) {
-                    meta.behavior_hints.default_video_id = Some(new.clone());
-                }
+            if let Some(default) = meta.behavior_hints.default_video_id.clone()
+                && let Some(new) = renamed.get(&default)
+            {
+                meta.behavior_hints.default_video_id = Some(new.clone());
             }
             let posters = std::mem::take(&mut meta.app_extras.season_posters);
             meta.app_extras.season_posters = posters
@@ -109,12 +109,14 @@ mod tests {
             tvdb_season: Some(tvdb),
             ..Default::default()
         };
-        let mut meta = Meta::default();
-        meta.videos = Some(vec![
-            video("tt100:1:1", 1, 1, 2019),
-            video("tt100:1:2", 1, 2, 2019),
-            video("tmdb:5:2:1", 2, 1, 2020),
-        ]);
+        let mut meta = Meta {
+            videos: Some(vec![
+                video("tt100:1:1", 1, 1, 2019),
+                video("tt100:1:2", 1, 2, 2019),
+                video("tmdb:5:2:1", 2, 1, 2020),
+            ]),
+            ..Meta::default()
+        };
         meta.behavior_hints.default_video_id = Some("tt100:1:1".into());
         meta.app_extras.season_posters.insert(1, "/p1".into());
         meta.app_extras.season_posters.insert(2, "/p2".into());

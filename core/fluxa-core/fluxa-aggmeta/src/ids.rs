@@ -171,10 +171,12 @@ mod tests {
 
     #[test]
     fn literal_imdb_field_overrides_prefix() {
-        let mut meta = Meta::default();
-        meta.id = "tmdb:603".into();
-        meta.imdb_id = Some("tt0133093".into());
-        meta.p_tvdb = Some(9);
+        let meta = Meta {
+            id: "tmdb:603".into(),
+            imdb_id: Some("tt0133093".into()),
+            p_tvdb: Some(9),
+            ..Meta::default()
+        };
         let ids = IdSet::from_meta(&meta);
         assert_eq!(ids.imdb.as_deref(), Some("tt0133093"));
         assert_eq!(ids.tmdb, Some(603));

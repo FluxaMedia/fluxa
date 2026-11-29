@@ -19,10 +19,10 @@ pub fn request(user: &str, status: u8) -> HttpRequest {
 
 fn full_size(path: &str) -> String {
     let mut out = path.split('?').next().unwrap_or(path).to_owned();
-    if let Some(start) = out.find("/r/") {
-        if let Some(end) = out[start + 3..].find('/') {
-            out.replace_range(start..start + 3 + end, "");
-        }
+    if let Some(start) = out.find("/r/")
+        && let Some(end) = out[start + 3..].find('/')
+    {
+        out.replace_range(start..start + 3 + end, "");
     }
     out
 }

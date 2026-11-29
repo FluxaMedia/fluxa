@@ -445,10 +445,10 @@ fn genre_ids(genres: &str, kind: ContentType) -> String {
                     }
                 })
         });
-        if let Some(id) = id.map(|id| id.to_string()) {
-            if !out.contains(&id) {
-                out.push(id);
-            }
+        if let Some(id) = id.map(|id| id.to_string())
+            && !out.contains(&id)
+        {
+            out.push(id);
         }
     }
     out.join(",")
@@ -1117,8 +1117,10 @@ mod tests {
     fn rules_hide_by_word_or_genre_for_the_named_catalog() {
         let rules = hide_rules("Trending|words:Reality, Talk|genres:News; *|words:cam");
         assert_eq!(rules.len(), 2);
-        let mut meta = Meta::default();
-        meta.name = "Reality Hour".into();
+        let mut meta = Meta {
+            name: "Reality Hour".into(),
+            ..Meta::default()
+        };
         assert!(hidden(&rules, "trending", &meta));
         assert!(!hidden(&rules, "popular", &meta));
         meta.name = "Plain".into();

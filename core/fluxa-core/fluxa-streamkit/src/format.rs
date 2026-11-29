@@ -168,16 +168,16 @@ fn parse_nodes(text: &str, depth: usize) -> Vec<Node> {
             i += 1;
             continue;
         }
-        if chars.get(i + 1) == Some(&'?') {
-            if let Some(end) = find_optional_end(&chars, i + 2) {
-                if !buf.is_empty() {
-                    nodes.push(Node::Text(std::mem::take(&mut buf)));
-                }
-                let inner: String = chars[i + 2..end].iter().collect();
-                nodes.push(Node::Optional(parse_nodes(&inner, depth + 1)));
-                i = end + 2;
-                continue;
+        if chars.get(i + 1) == Some(&'?')
+            && let Some(end) = find_optional_end(&chars, i + 2)
+        {
+            if !buf.is_empty() {
+                nodes.push(Node::Text(std::mem::take(&mut buf)));
             }
+            let inner: String = chars[i + 2..end].iter().collect();
+            nodes.push(Node::Optional(parse_nodes(&inner, depth + 1)));
+            i = end + 2;
+            continue;
         }
         match find_ref_end(&chars, i + 1) {
             Some(end) => {
@@ -1155,10 +1155,10 @@ fn format_duration(ms: f64, pattern: &str) -> String {
                 group = Some((String::new(), false, false));
             }
             ']' => {
-                if let Some((text, had_token, nonzero)) = group.take() {
-                    if !had_token || nonzero {
-                        out.push_str(&text);
-                    }
+                if let Some((text, had_token, nonzero)) = group.take()
+                    && (!had_token || nonzero)
+                {
+                    out.push_str(&text);
                 }
             }
             '%' => {

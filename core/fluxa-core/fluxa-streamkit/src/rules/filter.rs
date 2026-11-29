@@ -168,10 +168,9 @@ fn language_view(s: &ParsedStream, ctx: &RequestContext) -> Vec<String> {
         .original_language
         .as_deref()
         .and_then(vocab::language_by_iso)
+        && out.iter().any(|l| l == orig.name)
     {
-        if out.iter().any(|l| l == orig.name) {
-            out.push("Original".into());
-        }
+        out.push("Original".into());
     }
     out
 }
@@ -208,7 +207,7 @@ fn in_cache_scope(scope: &CacheScope, s: &ParsedStream) -> bool {
             !scope.services.is_empty(),
             s.service
                 .as_ref()
-                .is_some_and(|svc| scope.services.iter().any(|x| *x == svc.id)),
+                .is_some_and(|svc| scope.services.contains(&svc.id)),
         ),
         (
             !scope.stream_types.is_empty(),
@@ -422,18 +421,20 @@ impl<'a> Filter<'a> {
         if c.hide_errors && s.stream_type == StreamType::Error {
             return Err(Reason::Error);
         }
-        if let Some(hash) = s.torrent.as_ref().map(|t| t.info_hash.to_lowercase()) {
-            if !hash.is_empty() && c.blocked_hashes.iter().any(|b| b.to_lowercase() == hash) {
-                return Err(Reason::Blocked);
-            }
+        if let Some(hash) = s.torrent.as_ref().map(|t| t.info_hash.to_lowercase())
+            && !hash.is_empty()
+            && c.blocked_hashes.iter().any(|b| b.to_lowercase() == hash)
+        {
+            return Err(Reason::Blocked);
         }
         if !Self::passes_stage(s, "digitalRelease") && digital_blocks(&c.digital_release, s, ctx) {
             return Err(Reason::DigitalRelease);
         }
-        if let Some(max) = c.max_age_hours {
-            if s.age.is_some_and(|a| a > max) && !Self::passes_stage(s, "digitalRelease") {
-                return Err(Reason::TooOld);
-            }
+        if let Some(max) = c.max_age_hours
+            && s.age.is_some_and(|a| a > max)
+            && !Self::passes_stage(s, "digitalRelease")
+        {
+            return Err(Reason::TooOld);
         }
         if Self::passes_stage(s, "filter") || self.included(s, ctx) {
             return Ok(None);
@@ -614,10 +615,10 @@ impl<'a> Filter<'a> {
         if ctx.media_type == MediaType::Movie {
             return p.seasons.is_empty() && p.episodes.is_empty();
         }
-        if let Some(date) = &p.date {
-            if !ctx.episode_air_dates.is_empty() {
-                return ctx.episode_air_dates.contains(date);
-            }
+        if let Some(date) = &p.date
+            && !ctx.episode_air_dates.is_empty()
+        {
+            return ctx.episode_air_dates.contains(date);
         }
         let mut seasons = p.seasons.clone();
         if m.strict {
@@ -628,13 +629,12 @@ impl<'a> Filter<'a> {
                 seasons = vec![1];
             }
         }
-        if let Some(ts) = ctx.tvdb_season {
-            if seasons.contains(&ts)
-                && (p.episodes.is_empty()
-                    || ctx.tvdb_episode.is_some_and(|te| p.episodes.contains(&te)))
-            {
-                return true;
-            }
+        if let Some(ts) = ctx.tvdb_season
+            && seasons.contains(&ts)
+            && (p.episodes.is_empty()
+                || ctx.tvdb_episode.is_some_and(|te| p.episodes.contains(&te)))
+        {
+            return true;
         }
         let abs = ctx.absolute_episode;
         let rel_abs = ctx.relative_absolute_episode;
@@ -729,10 +729,10 @@ impl<'a> Filter<'a> {
         if score / 100.0 < t.similarity_threshold {
             return None;
         }
-        if let (Some(a), Some(b)) = (s.parsed.country.as_deref(), ctx.country.as_deref()) {
-            if !a.eq_ignore_ascii_case(b) {
-                return None;
-            }
+        if let (Some(a), Some(b)) = (s.parsed.country.as_deref(), ctx.country.as_deref())
+            && !a.eq_ignore_ascii_case(b)
+        {
+            return None;
         }
         if t.ambiguous_results == Ambiguous::Discard && !ctx.title_conflicts.is_empty() {
             let earliest = ctx
@@ -782,16 +782,16 @@ fn preprocess_title(title: &str, known: &[&crate::types::TitleEntry]) -> String 
     let mut out = title.to_string();
     for sep in separators {
         let sep_in_known = known.iter().filter(|k| k.title.contains(sep)).count();
-        if (sep_in_known as f64) <= known.len() as f64 * 0.2 {
-            if let Some((head, _)) = out.split_once(sep) {
-                out = head.to_string();
-            }
+        if (sep_in_known as f64) <= known.len() as f64 * 0.2
+            && let Some((head, _)) = out.split_once(sep)
+        {
+            out = head.to_string();
         }
     }
-    if let Some(open) = out.rfind(" (") {
-        if out.ends_with(')') {
-            out.truncate(open);
-        }
+    if let Some(open) = out.rfind(" (")
+        && out.ends_with(')')
+    {
+        out.truncate(open);
     }
     out
 }

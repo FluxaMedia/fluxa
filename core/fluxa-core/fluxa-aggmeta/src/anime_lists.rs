@@ -252,10 +252,10 @@ impl AnimeLists {
                     return hit(m.anidb_season, ep - offset);
                 }
                 let pos = group.iter().position(|e| e.anidb == entry.anidb)?;
-                if let Some(next) = group.get(pos + 1) {
-                    if ep > next.episode_offset {
-                        return None;
-                    }
+                if let Some(next) = group.get(pos + 1)
+                    && ep > next.episode_offset
+                {
+                    return None;
                 }
                 hit(1, ep - offset)
             }
@@ -305,10 +305,10 @@ impl AnimeLists {
                     return None;
                 }
                 let pos = group.iter().position(|e| e.anidb == entry.anidb)?;
-                if let Some(next) = group.get(pos + 1) {
-                    if ep >= next.episode_offset {
-                        return None;
-                    }
+                if let Some(next) = group.get(pos + 1)
+                    && ep >= next.episode_offset
+                {
+                    return None;
                 }
                 out(n, ep + entry.episode_offset)
             }

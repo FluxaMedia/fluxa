@@ -129,35 +129,35 @@ impl IdTable {
         let idx = self.rows.len();
         let mut owns_any = false;
         if let Some(i) = row.imdb.clone() {
-            if self.by_imdb.contains_key(&i) {
-                row.imdb = None;
-            } else {
-                self.by_imdb.insert(i, idx);
+            if let std::collections::hash_map::Entry::Vacant(e) = self.by_imdb.entry(i) {
+                e.insert(idx);
                 owns_any = true;
+            } else {
+                row.imdb = None;
             }
         }
         if let Some(i) = row.tmdb {
-            if self.by_tmdb.contains_key(&i) {
-                row.tmdb = None;
-            } else {
-                self.by_tmdb.insert(i, idx);
+            if let std::collections::hash_map::Entry::Vacant(e) = self.by_tmdb.entry(i) {
+                e.insert(idx);
                 owns_any = true;
+            } else {
+                row.tmdb = None;
             }
         }
         if let Some(i) = row.tvdb {
-            if self.by_tvdb.contains_key(&i) {
-                row.tvdb = None;
-            } else {
-                self.by_tvdb.insert(i, idx);
+            if let std::collections::hash_map::Entry::Vacant(e) = self.by_tvdb.entry(i) {
+                e.insert(idx);
                 owns_any = true;
+            } else {
+                row.tvdb = None;
             }
         }
         if let Some(i) = row.tvmaze {
-            if self.by_tvmaze.contains_key(&i) {
-                row.tvmaze = None;
-            } else {
-                self.by_tvmaze.insert(i, idx);
+            if let std::collections::hash_map::Entry::Vacant(e) = self.by_tvmaze.entry(i) {
+                e.insert(idx);
                 owns_any = true;
+            } else {
+                row.tvmaze = None;
             }
         }
         if owns_any {
@@ -168,10 +168,10 @@ impl IdTable {
     fn merge_wikidata(&mut self, w: Row, fill_tvdb: bool) {
         let mut hits: Vec<usize> = Vec::new();
         let mut note = |i: Option<&usize>| {
-            if let Some(i) = i {
-                if !hits.contains(i) {
-                    hits.push(*i);
-                }
+            if let Some(i) = i
+                && !hits.contains(i)
+            {
+                hits.push(*i);
             }
         };
         note(w.imdb.as_ref().and_then(|v| self.by_imdb.get(v)));
@@ -196,15 +196,15 @@ impl IdTable {
                     return;
                 }
                 let mut fills = Vec::new();
-                if row.tvdb.is_none() {
-                    if let Some(v) = w.tvdb.filter(|v| !self.by_tvdb.contains_key(v)) {
-                        fills.push(("tvdb", v));
-                    }
+                if row.tvdb.is_none()
+                    && let Some(v) = w.tvdb.filter(|v| !self.by_tvdb.contains_key(v))
+                {
+                    fills.push(("tvdb", v));
                 }
-                if row.tvmaze.is_none() {
-                    if let Some(v) = w.tvmaze.filter(|v| !self.by_tvmaze.contains_key(v)) {
-                        fills.push(("tvmaze", v));
-                    }
+                if row.tvmaze.is_none()
+                    && let Some(v) = w.tvmaze.filter(|v| !self.by_tvmaze.contains_key(v))
+                {
+                    fills.push(("tvmaze", v));
                 }
                 for (kind, v) in fills {
                     if let Some(r) = self.rows.get_mut(*only) {

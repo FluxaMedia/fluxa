@@ -337,14 +337,14 @@ fn percent_decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(b) = u8::from_str_radix(hex, 16) {
-                    out.push(b);
-                    i += 3;
-                    continue;
-                }
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(b) = u8::from_str_radix(hex, 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -378,10 +378,10 @@ fn region_flags(text: &str) -> Vec<String> {
             match pending.take() {
                 Some(first) => {
                     let flag: String = [first, c].iter().collect();
-                    if let Some(l) = vocab::language_for_flag(&flag) {
-                        if vocab::is_specific_language(l.name) {
-                            push_unique(&mut out, l.name.to_string());
-                        }
+                    if let Some(l) = vocab::language_for_flag(&flag)
+                        && vocab::is_specific_language(l.name)
+                    {
+                        push_unique(&mut out, l.name.to_string());
                     }
                 }
                 None => pending = Some(c),
@@ -464,13 +464,13 @@ pub trait AddonParser: Send + Sync {
         {
             raw.description = raw.title.clone();
         }
-        if let Some(url) = raw.url.clone() {
-            if url.starts_with("magnet:") {
-                if raw.info_hash.is_none() {
-                    raw.info_hash = magnet_info_hash(&url);
-                }
-                raw.url = None;
+        if let Some(url) = raw.url.clone()
+            && url.starts_with("magnet:")
+        {
+            if raw.info_hash.is_none() {
+                raw.info_hash = magnet_info_hash(&url);
             }
+            raw.url = None;
         }
         let description = raw.description.clone().unwrap_or_default();
         let name = raw.name.clone().unwrap_or_default();
@@ -729,13 +729,13 @@ pub trait AddonParser: Send + Sync {
     }
 
     fn service(&self, raw: &RawStream, name: &str) -> Option<ServiceRef> {
-        if let Some(id) = raw.behavior_hints.service.as_deref() {
-            if let Some(def) = vocab::service_by_id(id) {
-                return Some(ServiceRef {
-                    id: def.id.clone(),
-                    cached: raw.behavior_hints.cached == Some(true),
-                });
-            }
+        if let Some(id) = raw.behavior_hints.service.as_deref()
+            && let Some(def) = vocab::service_by_id(id)
+        {
+            return Some(ServiceRef {
+                id: def.id.clone(),
+                cached: raw.behavior_hints.cached == Some(true),
+            });
         }
         let cleaned = rx(r"(?i)web-?dl").replace_all(name, "").into_owned();
         let matcher = SERVICES.iter().rev().find(|s| s.matches(&cleaned))?;

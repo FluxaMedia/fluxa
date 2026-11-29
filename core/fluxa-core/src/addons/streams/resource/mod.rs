@@ -2,10 +2,7 @@ use crate::addons;
 use serde_json::{Value, json};
 
 fn resource_payload(resource: &str, root: &mut Value) -> Option<Value> {
-    let take = |root: &mut Value, key: &str| match root.get_mut(key) {
-        Some(value) => Some(value.take()),
-        None => None,
-    };
+    let take = |root: &mut Value, key: &str| root.get_mut(key).map(|value| value.take());
     match resource {
         "stream" | "streams" => take(root, "streams"),
         "catalog" | "metas" => take(root, "metas").or_else(|| take(root, "metasDetailed")),

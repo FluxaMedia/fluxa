@@ -74,7 +74,7 @@ fn assign(endpoints: &[AddonEndpoint], plan: &Plan) -> Vec<Vec<usize>> {
         let slot = plan
             .groups
             .iter()
-            .position(|g| g.addons.iter().any(|a| *a == e.addon.instance_id))
+            .position(|g| g.addons.contains(&e.addon.instance_id))
             .unwrap_or(0);
         out[slot].push(i);
     }
@@ -156,17 +156,17 @@ async fn run_batch<'a, T: Transport, C: Clock>(
             .map(|ms| Box::pin(clock.sleep(ms)) as Pin<Box<dyn Future<Output = ()> + '_>>);
         let event = std::future::poll_fn(|cx| {
             for (slot, &endpoint) in jobs.iter_mut().zip(batch) {
-                if let Some(job) = slot {
-                    if let Poll::Ready(r) = job.as_mut().poll(cx) {
-                        *slot = None;
-                        return Poll::Ready(Event::Done(endpoint, Box::new(r)));
-                    }
+                if let Some(job) = slot
+                    && let Poll::Ready(r) = job.as_mut().poll(cx)
+                {
+                    *slot = None;
+                    return Poll::Ready(Event::Done(endpoint, Box::new(r)));
                 }
             }
-            if let Some(t) = timer.as_mut() {
-                if t.as_mut().poll(cx).is_ready() {
-                    return Poll::Ready(Event::Tick);
-                }
+            if let Some(t) = timer.as_mut()
+                && t.as_mut().poll(cx).is_ready()
+            {
+                return Poll::Ready(Event::Tick);
             }
             Poll::Pending
         })
@@ -223,22 +223,21 @@ pub async fn run_plan<T: Transport, C: Clock>(
     let mut previous_took = 0i64;
     'groups: for (gi, members) in assigned.iter().enumerate() {
         let group = plan.groups.get(gi).cloned().unwrap_or_default();
-        if gi > 0 {
-            if let Some(cond) = group
+        if gi > 0
+            && let Some(cond) = group
                 .condition
                 .as_deref()
                 .and_then(|s| Compiled::compile(s).ok())
-            {
-                let mut s = progress.scope(clock.now_ms());
-                s.set("previousGroupTimeTaken", Value::Num(previous_took as f64));
-                if !cond.condition_over(&previous, &s) {
-                    match group.on_false {
-                        OnFalse::Skip => {
-                            out.groups.push(Vec::new());
-                            continue 'groups;
-                        }
-                        OnFalse::Stop | OnFalse::IncludeFinished => break 'groups,
+        {
+            let mut s = progress.scope(clock.now_ms());
+            s.set("previousGroupTimeTaken", Value::Num(previous_took as f64));
+            if !cond.condition_over(&previous, &s) {
+                match group.on_false {
+                    OnFalse::Skip => {
+                        out.groups.push(Vec::new());
+                        continue 'groups;
                     }
+                    OnFalse::Stop | OnFalse::IncludeFinished => break 'groups,
                 }
             }
         }

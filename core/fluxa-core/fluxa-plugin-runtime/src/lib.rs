@@ -712,6 +712,7 @@ mod tests {
     struct PanickingClient;
 
     impl PluginHttpClient for PanickingClient {
+        #[allow(clippy::panic)]
         fn fetch(&self, _request: PluginHttpRequest) -> PluginHttpResponse {
             panic!("host exploded");
         }
