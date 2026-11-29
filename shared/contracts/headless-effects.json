@@ -9,6 +9,10 @@
       "value": "controlOfflineDownload"
     },
     {
+      "variant": "EmitAddonEvent",
+      "value": "emitAddonEvent"
+    },
+    {
       "variant": "EnqueueOfflineDownload",
       "value": "enqueueOfflineDownload"
     },
