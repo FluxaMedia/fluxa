@@ -860,6 +860,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .tip, .menu-panel .hero-meta, .look section { padding: var(--space-2) var(--space-4); }
 .panel-cols { gap: var(--gap-loose); align-items: flex-start; }
 .panel-scroll { height: 40vh; }
+.watch-panel { height: 100%; }
 .sheet-scroll { height: 55vh; }
 .sync-panel, .panel-width { width: 340px; }
 

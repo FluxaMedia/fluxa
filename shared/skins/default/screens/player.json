@@ -1965,13 +1965,21 @@
       "children": [
         {
           "type": "column",
-          "class": "popover player-panel panel-form panel-width",
+          "class": "popover player-panel panel-form panel-width watch-panel",
           "children": [
             {
-              "include": "watch_body",
-              "with": {
-                "w": "player.watch"
-              }
+              "type": "scroll",
+              "props": {
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "include": "watch_body",
+                  "with": {
+                    "w": "player.watch"
+                  }
+                }
+              ]
             }
           ]
         }
