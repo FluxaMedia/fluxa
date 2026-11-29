@@ -173,6 +173,11 @@ pub(crate) fn tree(
     } else {
         json_key(&screen_data())
     };
+    let screen_key = {
+        let mut hasher = fluxa_ui::FastHasher::default();
+        (screen_key, Arc::as_ptr(&library.personal) as usize).hash(&mut hasher);
+        hasher.finish()
+    };
     let extra_data = match extra {
         Extra::Profiles(model) => fluxa_ui::profiles_data(model, home.form_factor.into()),
         Extra::Player(model) => {
@@ -355,6 +360,29 @@ pub(crate) fn tree(
             };
             if let (Some(slot), Some(value)) = (slot, screen_data.take()) {
                 data[slot] = value;
+            }
+            match route {
+                Route::Library => decorate_list(
+                    &mut data["library"]["cards"],
+                    library.cards(library_tab),
+                    library,
+                ),
+                Route::Discover => {
+                    decorate_list(&mut data["discover"]["results"], &discover.results, library)
+                }
+                _ => {}
+            }
+            if data["detail"].is_object() {
+                decorate_list(&mut data["detail"]["similar"], &detail.similar, library);
+                decorate_list(&mut data["detail"]["franchise"], &detail.franchise, library);
+            }
+            if let Extra::Folder(model, tab) = extra {
+                let tab = tab.min(model.tabs.len().saturating_sub(1));
+                decorate_list(&mut data["folder"]["cards"], model.cards(tab), library);
+                let rows = data["folder"]["rows"].as_array_mut().into_iter().flatten();
+                for (row, source) in rows.zip(model.home_rows()) {
+                    decorate_list(&mut row["cards"], &source.cards, library);
+                }
             }
             let data = Arc::new(data);
             if let Ok(mut cache) = DATA.lock() {

@@ -170,6 +170,12 @@ fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, library: &fluxa_ui::L
     card["hasProgress"] = json!(source.progress > 0.0 || personal.progress > 0.0);
 }
 
+fn decorate_list(list: &mut Value, cards: &[fluxa_ui::HomeCard], library: &fluxa_ui::LibraryModel) {
+    for (card, source) in list.as_array_mut().into_iter().flatten().zip(cards) {
+        decorate(card, source, library);
+    }
+}
+
 fn truthy_arg(value: &Value) -> bool {
     match value {
         Value::Bool(flag) => *flag,
