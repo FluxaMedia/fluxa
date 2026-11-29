@@ -769,5 +769,4 @@ mod tests {
         let delay = result["delaySeconds"].as_f64().expect("delay");
         assert!((delay + 3.0).abs() < 0.2, "delay was {delay}");
     }
-
 }
