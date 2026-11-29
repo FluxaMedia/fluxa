@@ -228,7 +228,9 @@ pub(super) fn image<'a, A: HomeAssets>(
         let ppp = ui.ctx().pixels_per_point();
         let target = crate::artwork_target_size(final_size.unwrap_or(rect.size()), ppp);
         let mut source = source;
-        let texture = match assets.texture_for(source.as_deref(), target, ArtworkPriority::Visible)
+        let texture = match assets
+            .texture_for(source.as_deref(), target, ArtworkPriority::Visible)
+            .or_else(|| assets.cached_texture(source.as_deref()))
         {
             Some(texture) => texture,
             None => {
