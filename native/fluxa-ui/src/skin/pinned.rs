@@ -34,6 +34,8 @@ pub(super) fn far_card<'a, A: HomeAssets>(
     })
 }
 
+const FIXED_INSET: f32 = 12.0;
+
 pub(super) fn fixed<'a, A: HomeAssets>(
     ui: &mut Ui,
     node: &Resolved,
@@ -113,11 +115,16 @@ pub(super) fn fixed<'a, A: HomeAssets>(
     }
     let safe = env.safe;
     let full = env.view.get();
-    env.view
-        .set(full - Vec2::new(safe.left + safe.right, safe.top + safe.bottom));
+    let inset = Insets::all(FIXED_INSET);
+    env.view.set(
+        full - Vec2::new(
+            safe.left + safe.right + FIXED_INSET * 2.0,
+            safe.top + safe.bottom + FIXED_INSET * 2.0,
+        ),
+    );
     let content = layout_items::column(children(ui, node, env))
         .align(FlexAlign::Center)
-        .padding(Insets::all(12.0));
+        .padding(inset);
     env.view.set(full);
     kit::item(Vec2::ZERO, move |ui, _| {
         let view = ui.clip_rect();

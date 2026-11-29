@@ -540,7 +540,6 @@ hero-synopsis-size { font-size: 16; }
 .nav-dock {
   width: 100vw;
   height: 100vh;
-  padding: 0 0 var(--space-4) 0;
   align-items: center;
   justify-content: flex-end;
 }
@@ -582,7 +581,6 @@ hero-synopsis-size { font-size: 16; }
   }
 
   .title-logo { width: 240px; height: 84px; }
-  .nav-dock { padding: 0 0 var(--space-5) 0; }
   .navbar a { padding: var(--space-4) var(--space-5); }
   .poster-grid { columns: 3; gap: var(--gap-base); }
   .list { gap: var(--gap-snug); }
@@ -860,9 +858,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .tip, .menu-panel .hero-meta, .look section { padding: var(--space-2) var(--space-4); }
 .panel-cols { gap: var(--gap-loose); align-items: flex-start; }
 .panel-scroll { height: 40vh; }
-.watch-panel { height: 100%; }
 .sheet-scroll { height: 55vh; }
 .sync-panel, .panel-width { width: 340px; }
+.watch-panel { height: 100%; }
 
 @media (form: mobile) {
   .layer.sheet-on-mobile { place: bottom center; padding: 0; }
