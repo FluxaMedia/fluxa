@@ -675,7 +675,7 @@ impl Node {
         }
     }
 
-    fn height_for_width(&self, width: f32) -> Option<f32> {
+    pub(crate) fn height_for_width(&self, width: f32) -> Option<f32> {
         if self.height.is_some() || !self.width_dependent() {
             return None;
         }
@@ -832,6 +832,10 @@ impl Node {
 
     pub fn grows(&self) -> bool {
         self.grow > 0.0 || self.children.iter().any(Node::grows)
+    }
+
+    pub fn grows_across_children(&self) -> bool {
+        self.grow > 0.0 || self.children.iter().any(|child| child.grow > 0.0)
     }
 
     pub fn outer_size(&self) -> Vec2 {

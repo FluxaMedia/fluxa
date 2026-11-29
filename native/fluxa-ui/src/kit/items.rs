@@ -342,12 +342,20 @@ fn lay_placed(
         bounds = Rect::from_min_size(min, size);
     }
     if hug_height {
-        bounds.max.y = bounds.min.y + tree.outer_size().y;
+        let height = tree
+            .height_for_width(bounds.width())
+            .unwrap_or_else(|| tree.outer_size().y);
+        bounds.max.y = bounds.min.y + height;
     }
-    if overflow && !tree.grows() {
+    let stretches = if overflow {
+        tree.grows_across_children()
+    } else {
+        tree.grows()
+    };
+    if overflow && !stretches {
         bounds.max.x = f32::INFINITY;
     }
-    if hug_width && !tree.grows() {
+    if hug_width && !stretches {
         bounds.max.x = bounds.max.x.min(bounds.min.x + tree.outer_size().x);
     }
     let placed = tree.solve(bounds);
