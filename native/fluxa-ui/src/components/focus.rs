@@ -20,11 +20,8 @@ pub(crate) fn focus_ring(
         return;
     }
     if let Some((_, rect)) = focusable.iter().find(|(id, _)| *id == node) {
-        let skinned = crate::stylesheet::has_rule("focus-ring")
-            .then(|| crate::stylesheet::base("focus-ring"));
-        let expand = skinned
-            .filter(|style| style.padding > 0.0)
-            .map_or(crate::vars::px("focus-ring-expand"), |style| style.padding);
+        let skinned = ring_style();
+        let expand = ring_expand();
         let width = skinned
             .filter(|style| style.stroke > 0.0)
             .map_or(crate::vars::px("focus-ring-width"), |style| style.stroke);
@@ -66,6 +63,16 @@ pub(crate) fn focus_ring(
     } else {
         context.data_mut(|data| data.remove::<RingState>(state_id));
     }
+}
+
+fn ring_style() -> Option<crate::stylesheet::Style> {
+    crate::stylesheet::has_rule("focus-ring").then(|| crate::stylesheet::base("focus-ring"))
+}
+
+fn ring_expand() -> f32 {
+    ring_style()
+        .filter(|style| style.padding > 0.0)
+        .map_or(crate::vars::px("focus-ring-expand"), |style| style.padding)
 }
 
 #[derive(Clone, Copy)]
@@ -242,7 +249,7 @@ mod tests {
         let second = Rect::from_min_size(Pos2::new(700.0, 400.0), Vec2::new(200.0, 300.0));
         let targets = [(1, first), (2, second)];
         crate::metrics::enter(viewport);
-        let expand = crate::metric("focus-ring-expand");
+        let expand = ring_expand();
         let at_first = shown_after(&context, 1.0, &targets, 1, 7, viewport);
         assert_eq!(at_first, first.expand(expand));
         let started = shown_after(&context, 2.0, &targets, 2, 7, viewport);
