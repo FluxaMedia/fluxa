@@ -384,7 +384,8 @@ hero-synopsis-size { font-size: 16; }
 .title-logo { width: 320px; height: 112px; }
 .logo-center { display: none; }
 
-.poster { width: poster-width; }
+.poster { width: poster-width; transition: 0.12s; }
+.poster:active { scale: 0.96; }
 
 .poster.wide,
 .poster.landscape { width: wide-width; }

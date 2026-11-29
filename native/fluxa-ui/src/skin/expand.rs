@@ -143,14 +143,16 @@ pub(super) fn state_scale<A: HomeAssets>(ui: &Ui, node: &Resolved, env: &Env<'_,
         return 1.0;
     };
     let ctx = ui.ctx();
-    let (hovered, focused) = ctx
+    let (hovered, focused, held) = ctx
         .data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", &node.key))))
-        .map_or((false, false), |(rect, flags)| {
+        .map_or((false, false, false), |(rect, flags)| {
             (
                 hover_pos(ctx).is_some_and(|pos| rect.contains(pos)),
                 flags & crate::stylesheet::FOCUSED != 0,
+                flags & crate::stylesheet::PRESSED != 0,
             )
         });
+    let pressed = held && !ctx.input(|input| input.pointer().is_decidedly_dragging());
     crate::stylesheet::resolve_with(
         ctx,
         &rule,
@@ -158,6 +160,7 @@ pub(super) fn state_scale<A: HomeAssets>(ui: &Ui, node: &Resolved, env: &Env<'_,
         crate::stylesheet::State {
             hovered,
             focused,
+            pressed,
             enabled: true,
             ..Default::default()
         },

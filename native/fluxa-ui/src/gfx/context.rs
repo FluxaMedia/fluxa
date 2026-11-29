@@ -81,6 +81,10 @@ impl Pointer {
         self.0.press_start_time()
     }
 
+    pub fn is_decidedly_dragging(&self) -> bool {
+        self.0.is_decidedly_dragging()
+    }
+
     pub fn primary_down(&self) -> bool {
         self.0.primary_down()
     }

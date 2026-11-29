@@ -349,7 +349,9 @@ fn build_node<'a, A: HomeAssets>(
     BUILT_NODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let pop = prop(node, "pop") == "true";
     let scale_now = if pop { state_scale(ui, node, env) } else { 1.0 };
-    let popped = pop.then_some(scale_now).filter(|scale| *scale > 1.001);
+    let popped = pop
+        .then_some(scale_now)
+        .filter(|scale| (scale - 1.0).abs() > 0.001);
     let lifted = (prop(node, "lift") == "true").then(|| lift_ease(ui, node));
     let expand_delay: Option<f64> = prop(node, "expand")
         .parse()
