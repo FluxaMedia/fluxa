@@ -18,6 +18,25 @@ fn trakt_calendar_plan_covers_the_whole_month() {
 }
 
 #[test]
+fn december_calendars_stop_at_new_year() {
+    let args = json!({"token": "t", "clientId": "c", "apiKey": "k", "year": 2026, "month": 12})
+        .to_string();
+    let trakt = value(trakt_calendar_plan_json(&args));
+    assert_eq!(
+        trakt[0]["url"],
+        "https://api.trakt.tv/calendars/my/shows/2026-12-01/31?extended=full,images"
+    );
+    let mut plan: Value = serde_json::from_str(&args).unwrap();
+    plan["provider"] = json!("mdblist");
+    let mdblist = value(provider_calendar_plan_json(&plan.to_string()));
+    assert!(
+        mdblist
+            .to_string()
+            .contains("start=2026-12-01&end=2026-12-31&")
+    );
+}
+
+#[test]
 fn deep_links_route_to_oauth_or_detail() {
     let action = |url: &str| deep_link_action_json(&json!({"url": url}).to_string());
     let oauth = value(action("fluxa://oauth/simkl?code=abc"));

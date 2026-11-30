@@ -134,3 +134,32 @@ fn mdblist_movie_releases_keep_their_own_event_id() {
     assert_eq!(items[0]["id"], "movie-969681-digital-2026-10-06");
     assert_eq!(items[0]["metaType"], "movie");
 }
+
+#[test]
+fn anilist_airings_outside_the_month_are_skipped_and_keep_a_numeric_offset() {
+    let nodes = json!([
+        {"episode": 1, "airingAt": 1_796_083_199},
+        {"episode": 2, "airingAt": 1_796_083_200},
+        {"episode": 3, "airingAt": 1_798_761_599},
+        {"episode": 4, "airingAt": 1_798_761_600},
+    ]);
+    let items: Value = serde_json::from_str(
+        &provider_calendar_items_json(
+            &json!({"provider": "anilist", "year": 2026, "month": 12, "anilist": {"releasing":
+            {"data": {"Page": {"media": [{"id": 5, "airingSchedule": {"nodes": nodes}}]}}}}})
+            .to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let dates: Vec<&str> = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["dateIso"].as_str())
+        .collect();
+    assert_eq!(
+        dates,
+        ["2026-12-01T00:00:00+00:00", "2026-12-31T23:59:59+00:00"]
+    );
+}

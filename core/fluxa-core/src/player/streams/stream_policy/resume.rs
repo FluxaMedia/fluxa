@@ -43,3 +43,19 @@ pub fn resumes_saved_stream(item: &Value, profile: Option<&Value>) -> bool {
             .is_some_and(|stream| SOURCE_KEYS.iter().any(|key| non_empty(stream.get(*key))));
     saved && saved_stream_reusable(item, profile)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn saved_stream_expires_after_whole_hours_across_offsets() {
+        let profile = json!({"reuseLastStreamTtlHours": 24});
+        let reusable =
+            |saved_at: &str| saved_stream_reusable(&json!({"savedAt": saved_at}), Some(&profile));
+        assert!(reusable("2999-01-01T00:00:00+03:00"));
+        assert!(!reusable("2000-01-01T00:00:00.123456789Z"));
+        assert!(reusable("not a date"));
+    }
+}
