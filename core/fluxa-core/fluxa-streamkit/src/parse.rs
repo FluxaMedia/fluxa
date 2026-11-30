@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regex::Regex;
 
 use crate::release;
@@ -534,10 +534,9 @@ pub trait AddonParser: Send + Sync {
             .behavior_hints
             .publish_date
             .as_deref()
-            .and_then(|d| DateTime::parse_from_rfc3339(d).ok())
+            .and_then(|d| d.parse::<Timestamp>().ok())
             .map(|d| {
-                let hours =
-                    (env.now_ms - d.with_timezone(&Utc).timestamp_millis()) as f64 / 3_600_000.0;
+                let hours = (env.now_ms - d.as_millisecond()) as f64 / 3_600_000.0;
                 hours.max(0.0)
             })
             .or_else(|| {

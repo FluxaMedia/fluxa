@@ -1,4 +1,5 @@
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -36,26 +37,32 @@ pub(crate) fn guide_catalogs(manifest: &Value) -> Vec<Value> {
 
 pub(crate) fn utc_days(from_ms: i64, to_ms: i64) -> Vec<String> {
     let day = |ms: i64| {
-        Utc.timestamp_millis_opt(ms)
-            .single()
-            .map(|time| time.date_naive())
+        Timestamp::from_millisecond(ms)
+            .ok()
+            .map(|time| time.to_zoned_datetime(TimeZone::UTC).date())
     };
     let (Some(first), Some(last)) = (day(from_ms), day(to_ms.max(from_ms))) else {
         return Vec::new();
     };
     let mut days = Vec::new();
-    let mut current: NaiveDate = first;
+    let mut current = first;
     while current <= last && days.len() < 8 {
-        days.push(current.format("%Y-%m-%d").to_string());
-        current += Duration::days(1);
+        days.push(current.to_string());
+        let Ok(next) = current.tomorrow() else {
+            break;
+        };
+        current = next;
     }
     days
 }
 
 fn timestamp_ms(video: &Value, key: &str) -> Option<i64> {
-    DateTime::parse_from_rfc3339(video.get(key)?.as_str()?)
+    video
+        .get(key)?
+        .as_str()?
+        .parse::<Timestamp>()
         .ok()
-        .map(|time| time.timestamp_millis())
+        .map(Timestamp::as_millisecond)
 }
 
 pub(crate) fn programme(video: &Value) -> Option<Value> {
@@ -155,9 +162,7 @@ mod tests {
     use super::*;
 
     fn ms(text: &str) -> i64 {
-        DateTime::parse_from_rfc3339(text)
-            .unwrap()
-            .timestamp_millis()
+        text.parse::<Timestamp>().unwrap().as_millisecond()
     }
 
     fn guide_manifest(provider: bool) -> Value {

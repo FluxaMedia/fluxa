@@ -286,9 +286,9 @@ pub fn request_context(kind: &str, id: &str, meta: Option<&Meta>) -> RequestCont
         .and_then(|elapsed| i64::try_from(elapsed.as_secs() / 86_400).ok())
         .unwrap_or(0);
     let days_ago = |date: &str| {
-        let day = chrono::NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
-        let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1)?;
-        Some(today - day.signed_duration_since(epoch).num_days())
+        let day = jiff::civil::Date::strptime("%Y-%m-%d", date.get(..10)?).ok()?;
+        let since_epoch = day.since(jiff::civil::date(1970, 1, 1)).ok()?;
+        Some(today - i64::from(since_epoch.get_days()))
     };
     context.days_since_release = meta.released.as_deref().and_then(days_ago);
     context.digital_release_days = meta

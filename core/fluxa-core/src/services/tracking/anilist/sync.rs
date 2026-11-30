@@ -88,8 +88,8 @@ fn anilist_media_to_item(media: &AnilistMedia, media_id: i64) -> Map<String, Val
 fn anilist_updated_at(updated_at_seconds: Option<i64>, now_ms: i64) -> String {
     let seconds = updated_at_seconds.unwrap_or(0);
     let ms = if seconds > 0 { seconds * 1000 } else { now_ms };
-    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms)
-        .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    jiff::Timestamp::from_millisecond(ms)
+        .map(|dt| format!("{dt:.3}"))
         .unwrap_or_default()
 }
 

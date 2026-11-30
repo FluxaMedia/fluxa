@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::age::AgeGate;
@@ -240,7 +240,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         kind: ContentType,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         let id = ids.tvdb.ok_or(MetaError::NotFound)?;
         let movie = kind == ContentType::Movie;
@@ -275,7 +275,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         kind: ContentType,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         if kind == ContentType::Movie {
             return Err(MetaError::NotFound);
@@ -307,7 +307,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         &self,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         let request = anilist::request(ids).ok_or(MetaError::NotFound)?;
         let body = self.send_json(request).await?;
@@ -318,7 +318,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         &self,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         let id = ids.kitsu.ok_or(MetaError::NotFound)?;
         let doc = self.plain_json(kitsu::detail_url(id)).await?;
@@ -344,7 +344,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         &self,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         let id = ids.mal.ok_or(MetaError::NotFound)?;
         let base = &self.config.jikan_url;
@@ -373,7 +373,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         &self,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         let id = ids.anidb.ok_or(MetaError::NotFound)?;
         let url = anidb::request_url(&self.config.anidb_client, id).ok_or(MetaError::NotFound)?;
@@ -472,7 +472,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         kind: ContentType,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         match provider {
             Provider::Tmdb => self.tmdb_meta(kind, ids, requested, now).await,
@@ -491,7 +491,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         kind: ContentType,
         ids: &IdSet,
         requested: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Meta, MetaError> {
         let media = if kind == ContentType::Movie {
             "movie"
@@ -629,7 +629,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
                 discover_key.as_str()
             }
             tmdb_catalog::Source::TvmazeSchedule(country) => {
-                discover_key = format!("{country}:{}", chrono::Utc::now().format("%Y-%m-%d"));
+                discover_key = format!("{country}:{}", Timestamp::now().strftime("%Y-%m-%d"));
                 discover_key.as_str()
             }
             tmdb_catalog::Source::TvdbFilter(query) => query.as_str(),
@@ -758,7 +758,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
                             self.plain_json(url).await?
                         }
                         tmdb_catalog::Source::TvmazeSchedule(country) => {
-                            let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+                            let today = Timestamp::now().strftime("%Y-%m-%d").to_string();
                             self.plain_json(tvmaze::schedule_url(&today, country))
                                 .await?
                         }
@@ -1231,7 +1231,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
             .collect();
         let mut metas = search::merge_results(vec![ai, people, plain_hits]);
         if !anime && self.config.age_gate.cap.is_some() {
-            let now = chrono::Utc::now();
+            let now = Timestamp::now();
             let mut allowed = Vec::with_capacity(metas.len());
             for meta in metas {
                 let blocked = meta.id.starts_with("tmdb:")
@@ -1250,7 +1250,7 @@ impl<F: Fetcher, K: KvCache> MetaService<F, K> {
         &self,
         kind: ContentType,
         id: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<MetaOutcome, MetaError> {
         let requested = normalise_request_id(id);
         let mut ids = IdSet::from_prefixed(&requested);

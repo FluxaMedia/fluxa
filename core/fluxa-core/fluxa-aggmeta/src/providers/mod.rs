@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::tmdb::{format_runtime, is_available, release_timestamp};
@@ -85,7 +85,7 @@ pub(crate) struct Episode<'a> {
     pub minutes: Option<u32>,
 }
 
-pub(crate) fn video(ep: Episode, now: DateTime<Utc>) -> Video {
+pub(crate) fn video(ep: Episode, now: Timestamp) -> Video {
     let released = release_timestamp(ep.date, None);
     Video {
         id: if ep.anime {

@@ -44,7 +44,7 @@ pub(crate) fn remember_last_watched_episodes_json(
             "lastEpisodeSeason": raw.get("lastEpisodeSeason").cloned().unwrap_or(Value::Null),
             "lastEpisodeNumber": raw.get("lastEpisodeNumber").cloned().unwrap_or(Value::Null),
             "lastEpisodeThumbnail": raw.get("lastEpisodeThumbnail").cloned().unwrap_or(Value::Null),
-            "watchedAt": chrono::Utc::now().to_rfc3339(),
+            "watchedAt": format!("{:.3}", jiff::Timestamp::now()),
         }));
     }
     if let Some(obj) = lib.as_object_mut() {

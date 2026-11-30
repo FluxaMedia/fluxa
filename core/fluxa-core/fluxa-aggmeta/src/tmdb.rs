@@ -1,4 +1,6 @@
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 
 use crate::art::{self, ArtPolicy, ImageCandidate, Translation};
@@ -90,17 +92,19 @@ fn utc_offset_hours(country: &str) -> f64 {
 }
 
 pub fn release_timestamp(date: &str, origin_country: Option<&str>) -> Option<String> {
-    let day = NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
-    let local_midnight = Utc.from_utc_datetime(&day.and_hms_opt(0, 0, 0)?);
+    let day = Date::strptime("%Y-%m-%d", date.get(..10)?).ok()?;
+    let local_midnight = TimeZone::UTC.to_timestamp(day.at(0, 0, 0, 0)).ok()?;
     let offset = origin_country.map_or(0.0, utc_offset_hours);
-    let utc = local_midnight - Duration::minutes((offset * 60.0) as i64);
-    Some(utc.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    let utc = local_midnight
+        .checked_sub(SignedDuration::from_mins((offset * 60.0) as i64))
+        .ok()?;
+    Some(format!("{utc:.3}"))
 }
 
-pub fn is_available(released: Option<&str>, now: DateTime<Utc>) -> bool {
+pub fn is_available(released: Option<&str>, now: Timestamp) -> bool {
     released
-        .and_then(|r| DateTime::parse_from_rfc3339(r).ok())
-        .is_some_and(|r| r.with_timezone(&Utc) <= now)
+        .and_then(|r| r.parse::<Timestamp>().ok())
+        .is_some_and(|r| r <= now)
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -412,7 +416,7 @@ pub fn build_videos(
     seasons: &[Value],
     show_background: Option<&str>,
     origin: Option<&str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<Video> {
     let mut out = Vec::new();
     for season in seasons {
@@ -574,7 +578,7 @@ mod tests {
 
     #[test]
     fn episodes_are_unavailable_until_they_air() {
-        let now = Utc.with_ymd_and_hms(2024, 1, 10, 0, 0, 0).unwrap();
+        let now = "2024-01-10T00:00:00Z".parse().unwrap();
         let seasons = vec![
             json!({"season_number": 1, "air_date": "2024-01-01", "episodes": [
                 {"episode_number": 1, "name": "Pilot", "air_date": "2024-01-01"},

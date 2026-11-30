@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::{Episode, nonempty, rating, strip_html, text, video, year_of};
@@ -69,7 +69,7 @@ fn episode_titles(media: &Value) -> Vec<(u32, String, Option<String>)> {
         .collect()
 }
 
-pub fn build_videos(media: &Value, show_id: &str, now: DateTime<Utc>) -> Vec<Video> {
+pub fn build_videos(media: &Value, show_id: &str, now: Timestamp) -> Vec<Video> {
     let next = media
         .pointer("/nextAiringEpisode/episode")
         .and_then(Value::as_u64)
@@ -108,7 +108,7 @@ pub fn build_videos(media: &Value, show_id: &str, now: DateTime<Utc>) -> Vec<Vid
         .collect()
 }
 
-pub fn build_meta(response: &Value, requested_id: &str, now: DateTime<Utc>) -> Option<Meta> {
+pub fn build_meta(response: &Value, requested_id: &str, now: Timestamp) -> Option<Meta> {
     let media = response.pointer("/data/Media").unwrap_or(response);
     let anilist = media.get("id").and_then(Value::as_u64)?;
     let title = media.get("title").unwrap_or(&Value::Null);
@@ -414,10 +414,9 @@ pub fn parse_catalog(body: &Value) -> ProviderPage<Meta> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2025, 6, 1, 0, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        "2025-06-01T00:00:00Z".parse().unwrap()
     }
 
     fn show() -> Value {

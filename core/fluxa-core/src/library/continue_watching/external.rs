@@ -33,7 +33,7 @@ pub(crate) fn replace_external_continue_watching_json(
                     .filter(|days| *days > 0)
                     .is_none_or(|days| {
                         saved_at_ms(item)
-                            >= chrono::Utc::now().timestamp_millis() - days * 86_400_000
+                            >= jiff::Timestamp::now().as_millisecond() - days * 86_400_000
                     });
             !id.is_empty()
                 && (offset > 0.0 && duration > 0.0 || has_progress_percent || has_watch_next_badge)

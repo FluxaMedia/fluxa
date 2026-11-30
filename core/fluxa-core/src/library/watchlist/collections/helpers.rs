@@ -15,8 +15,8 @@ pub(super) fn timestamp(item: &Value, key: &str) -> i64 {
                 .or_else(|| {
                     value
                         .as_str()
-                        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-                        .map(|value| value.timestamp_millis())
+                        .and_then(|value| value.parse::<jiff::Timestamp>().ok())
+                        .map(|value| value.as_millisecond())
                 })
         })
         .unwrap_or(0)

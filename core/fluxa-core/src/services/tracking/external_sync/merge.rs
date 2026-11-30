@@ -11,8 +11,8 @@ fn item_id(item: &Value) -> String {
 pub(crate) fn saved_at_ms(item: &Value) -> i64 {
     item.get("savedAt")
         .and_then(Value::as_str)
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt: chrono::DateTime<chrono::FixedOffset>| dt.timestamp_millis())
+        .and_then(|s| s.parse::<jiff::Timestamp>().ok())
+        .map(|dt| dt.as_millisecond())
         .unwrap_or(0)
 }
 
@@ -60,8 +60,8 @@ pub(crate) fn merge_continue_watching_lists_json(
             .get(id)
             .and_then(|entry| entry.get("savedAt"))
             .and_then(Value::as_str)
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|dt: chrono::DateTime<chrono::FixedOffset>| dt.timestamp_millis())
+            .and_then(|s| s.parse::<jiff::Timestamp>().ok())
+            .map(|dt| dt.as_millisecond())
             .unwrap_or(0)
     }
 

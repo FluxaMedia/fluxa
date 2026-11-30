@@ -4,13 +4,13 @@ use std::future::Future;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use chrono::{TimeZone, Utc};
 use fluxa_aggmeta::age::AgeGate;
 use fluxa_aggmeta::idtables::Resolver;
 use fluxa_aggmeta::service::{
     FetchError, Fetcher, HttpRequest, HttpResponse, KvCache, MetaConfig, MetaError, MetaService,
 };
 use fluxa_aggmeta::types::ContentType;
+use jiff::Timestamp;
 
 fn block_on<T>(fut: impl Future<Output = T>) -> T {
     let mut fut = Box::pin(fut);
@@ -64,8 +64,8 @@ impl KvCache for MemCache {
 
 const MOVIE: &str = r#"{"id":603,"title":"The Matrix","original_title":"The Matrix","original_language":"en","overview":"x","release_date":"1999-03-30","runtime":136,"external_ids":{"imdb_id":"tt0133093"},"release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"R"}]}]}}"#;
 
-fn now() -> chrono::DateTime<Utc> {
-    Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2025-01-01T00:00:00Z".parse().unwrap()
 }
 
 fn service(

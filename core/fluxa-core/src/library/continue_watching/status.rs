@@ -12,16 +12,17 @@ fn video_key(video: &Value) -> (i64, i64) {
 
 fn release_ms(video: &Value) -> Option<i64> {
     let released = video.get("released").and_then(Value::as_str)?;
-    chrono::DateTime::parse_from_rfc3339(released)
+    released
+        .parse::<jiff::Timestamp>()
         .ok()
-        .map(|date| date.timestamp_millis())
+        .map(|date| date.as_millisecond())
 }
 
 fn watched_at_ms(item: &Value) -> Option<i64> {
     item.get("savedAt")
         .and_then(Value::as_str)
-        .and_then(|saved| chrono::DateTime::parse_from_rfc3339(saved).ok())
-        .map(|date| date.timestamp_millis())
+        .and_then(|saved| saved.parse::<jiff::Timestamp>().ok())
+        .map(|date| date.as_millisecond())
         .or_else(|| item.get("last_watched").and_then(Value::as_i64))
         .filter(|at| *at > 0)
 }

@@ -1,4 +1,6 @@
-use chrono::Datelike;
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 pub(crate) fn provider_calendar_items_json(args_json: &str) -> Option<String> {
@@ -10,15 +12,12 @@ pub(crate) fn provider_calendar_items_json(args_json: &str) -> Option<String> {
     if provider == "anilist" {
         let year = args.get("year").and_then(Value::as_i64).unwrap_or(0) as i32;
         let month = args.get("month").and_then(Value::as_u64).unwrap_or(0) as u32;
-        let start = chrono::NaiveDate::from_ymd_opt(year, month, 1)?;
-        let start = start.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
-        let end = start + 32 * 86_400;
-        let end = chrono::DateTime::from_timestamp(end, 0)?
-            .date_naive()
-            .with_day(1)?
-            .and_hms_opt(0, 0, 0)?
-            .and_utc()
-            .timestamp();
+        let first = Date::new(year.try_into().ok()?, month.try_into().ok()?, 1).ok()?;
+        let start = TimeZone::UTC
+            .to_timestamp(first.at(0, 0, 0, 0))
+            .ok()?
+            .as_second();
+        let end = start + i64::from(first.days_in_month()) * 86_400;
         let pages = ["releasing", "finished"].into_iter().filter_map(|key| {
             args.pointer(&format!("/anilist/{key}/data/Page/media"))
                 .and_then(Value::as_array)
@@ -45,11 +44,10 @@ pub(crate) fn provider_calendar_items_json(args_json: &str) -> Option<String> {
                 if airing_at < start || airing_at >= end {
                     continue;
                 }
-                let Some(date_iso) =
-                    chrono::DateTime::from_timestamp(airing_at, 0).map(|value| value.to_rfc3339())
-                else {
+                let Ok(aired) = Timestamp::from_second(airing_at) else {
                     continue;
                 };
+                let date_iso = aired.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string();
                 items.push(json!({
                     "id": format!("{content_id}:{episode}"),
                     "title": title,

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use super::{Episode, nonempty, rating, strip_html, text, video, year_of};
@@ -85,7 +85,7 @@ fn status(raw: &str) -> &'static str {
     }
 }
 
-pub fn build_meta(show: &Value, requested_id: &str, now: DateTime<Utc>) -> Option<Meta> {
+pub fn build_meta(show: &Value, requested_id: &str, now: Timestamp) -> Option<Meta> {
     let tvmaze = show.get("id").and_then(Value::as_u64)?;
     let imdb = nonempty(
         show.pointer("/externals/imdb")
@@ -224,7 +224,6 @@ pub fn build_meta(show: &Value, requested_id: &str, now: DateTime<Utc>) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use serde_json::json;
 
     #[test]
@@ -245,7 +244,7 @@ mod tests {
 
     #[test]
     fn episodes_use_season_numbering_and_future_ones_are_unavailable() {
-        let now = Utc.with_ymd_and_hms(2025, 6, 1, 0, 0, 0).unwrap();
+        let now = "2025-06-01T00:00:00Z".parse().unwrap();
         let show = json!({
             "id": 5, "name": "Example Show", "summary": "<p>Sand.</p>", "status": "Running",
             "premiered": "2024-01-01", "externals": {"imdb": "tt7", "thetvdb": 11},

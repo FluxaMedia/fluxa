@@ -76,8 +76,8 @@ pub(crate) fn trakt_mark_watched_body_json(request_json: &str) -> Option<String>
     let watched_at = request
         .get("watchedAtMs")
         .and_then(Value::as_i64)
-        .and_then(chrono::DateTime::from_timestamp_millis)
-        .map(|value| value.to_rfc3339());
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+        .map(|value| value.to_string());
     let mut movie_ids: Vec<Value> = Vec::new();
     let mut shows: std::collections::HashMap<
         String,

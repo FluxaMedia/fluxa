@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use super::{nonempty, rating, strip_html, text, year_of};
@@ -117,7 +117,7 @@ pub fn build_videos(
     pages: &[Value],
     show_id: &str,
     runtime: Option<u32>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<Video> {
     let mut out: Vec<Video> = pages
         .iter()
@@ -242,7 +242,6 @@ mod tests {
             "https://jikan.example/v4/top/anime?page=2&sfw=true"
         );
     }
-    use chrono::TimeZone;
     use serde_json::json;
 
     #[test]
@@ -254,7 +253,7 @@ mod tests {
 
     #[test]
     fn filler_and_recap_flags_are_carried_over() {
-        let now = Utc.with_ymd_and_hms(2025, 6, 1, 0, 0, 0).unwrap();
+        let now = "2025-06-01T00:00:00Z".parse().unwrap();
         let page = json!({"data": [
             {"mal_id": 1, "title": "One", "aired": "2024-01-01T00:00:00+00:00", "filler": false, "recap": false},
             {"mal_id": 2, "title": "Two", "aired": "2024-01-08T00:00:00+00:00", "filler": true, "recap": false}

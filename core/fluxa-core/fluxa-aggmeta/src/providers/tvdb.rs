@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::{Episode, nonempty, strip_html, text, video, year_of};
@@ -220,7 +220,7 @@ fn status(raw: &str) -> &'static str {
     }
 }
 
-pub fn build_videos(pages: &[Value], show_id: &str, now: DateTime<Utc>) -> Vec<Video> {
+pub fn build_videos(pages: &[Value], show_id: &str, now: Timestamp) -> Vec<Video> {
     let mut out: Vec<Video> = pages
         .iter()
         .flat_map(|p| {
@@ -381,7 +381,6 @@ pub fn build_meta(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     #[test]
     fn search_rows_become_cards() {
@@ -413,8 +412,8 @@ mod tests {
         );
     }
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2025, 6, 1, 0, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        "2025-06-01T00:00:00Z".parse().unwrap()
     }
 
     #[test]

@@ -23,14 +23,11 @@ pub(crate) fn saved_stream_reusable(item: &Value, profile: Option<&Value>) -> bo
     let Some(saved_at) = item
         .get("savedAt")
         .and_then(Value::as_str)
-        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+        .and_then(|value| value.parse::<jiff::Timestamp>().ok())
     else {
         return true;
     };
-    chrono::Utc::now()
-        .signed_duration_since(saved_at)
-        .num_hours()
-        < ttl_hours
+    jiff::Timestamp::now().duration_since(saved_at).as_hours() < ttl_hours
 }
 
 pub fn resumes_saved_stream(item: &Value, profile: Option<&Value>) -> bool {

@@ -138,8 +138,8 @@ pub(crate) fn simkl_mark_watched_body_json(args_json: &str) -> Option<String> {
     let watched_at = args
         .get("watchedAtMs")
         .and_then(Value::as_i64)
-        .and_then(chrono::DateTime::from_timestamp_millis)
-        .map(|value| value.to_rfc3339());
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+        .map(|value| value.to_string());
     let provider_ids = args.get("providerIds").and_then(simkl_ids_from_provider);
     let rewatch = args
         .get("rewatch")

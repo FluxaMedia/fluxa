@@ -19,8 +19,8 @@ pub(crate) fn trakt_next_episode_aired(entry: &Value, now: i64) -> bool {
     entry
         .pointer("/progress/next_episode/first_aired")
         .and_then(Value::as_str)
-        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-        .is_some_and(|aired| aired.timestamp() <= now)
+        .and_then(|value| value.parse::<jiff::Timestamp>().ok())
+        .is_some_and(|aired| aired.as_second() <= now)
 }
 
 pub(crate) fn trakt_continue_watching(playback: &Value, up_next: &Value) -> Value {
@@ -50,13 +50,8 @@ pub(crate) fn trakt_calendar_plan_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
     let year = args.get("year")?.as_i64()? as i32;
     let month = args.get("month")?.as_u64()? as u32;
-    let start = chrono::NaiveDate::from_ymd_opt(year, month, 1)?;
-    let next = if month == 12 {
-        chrono::NaiveDate::from_ymd_opt(year + 1, 1, 1)?
-    } else {
-        chrono::NaiveDate::from_ymd_opt(year, month + 1, 1)?
-    };
-    let days = (next - start).num_days();
+    let start = jiff::civil::Date::new(year.try_into().ok()?, month.try_into().ok()?, 1).ok()?;
+    let days = start.days_in_month();
     let requests: Vec<Value> = ["shows", "movies"]
         .into_iter()
         .map(|kind| {

@@ -157,13 +157,8 @@ pub(crate) fn mdblist_calendar_plan_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
     let year = args.get("year")?.as_i64()? as i32;
     let month = args.get("month")?.as_u64()? as u32;
-    let start = chrono::NaiveDate::from_ymd_opt(year, month, 1)?;
-    let next = if month == 12 {
-        chrono::NaiveDate::from_ymd_opt(year + 1, 1, 1)?
-    } else {
-        chrono::NaiveDate::from_ymd_opt(year, month + 1, 1)?
-    };
-    let end = next.pred_opt()?;
+    let start = jiff::civil::Date::new(year.try_into().ok()?, month.try_into().ok()?, 1).ok()?;
+    let end = start.last_of_month();
     let mut plan = request(
         "mdblist",
         &args,

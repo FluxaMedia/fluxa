@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use roxmltree::{Document, Node};
 
 use super::{Episode, nonempty, rating, strip_html, video, year_of};
@@ -47,7 +47,7 @@ fn status(end: &str) -> &'static str {
     }
 }
 
-pub fn build_meta(xml: &str, requested_id: &str, now: DateTime<Utc>) -> Option<Meta> {
+pub fn build_meta(xml: &str, requested_id: &str, now: Timestamp) -> Option<Meta> {
     let doc = Document::parse(xml).ok()?;
     let root = doc.root_element();
     if !root.has_tag_name("anime") {
@@ -170,7 +170,7 @@ mod tests {
         </episodes>
     </anime>"#;
 
-    fn now() -> DateTime<Utc> {
+    fn now() -> Timestamp {
         "2026-01-01T00:00:00Z".parse().unwrap()
     }
 

@@ -49,8 +49,8 @@ pub(crate) fn is_episode_released(video: &Value, now_ms: i64) -> bool {
         Some(s) => s,
         None => return true,
     };
-    match chrono::DateTime::parse_from_rfc3339(released) {
-        Ok(dt) => dt.timestamp_millis() <= now_ms,
+    match released.parse::<jiff::Timestamp>() {
+        Ok(dt) => dt.as_millisecond() <= now_ms,
         Err(_) => true,
     }
 }

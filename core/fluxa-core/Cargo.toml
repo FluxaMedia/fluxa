@@ -43,14 +43,14 @@ workspace = true
 [features]
 default = ["js-engine"]
 js-engine = ["dep:rquickjs"]
-wasm = ["dep:wasm-bindgen", "chrono/wasmbind"]
+wasm = ["dep:wasm-bindgen", "jiff/js"]
 fuzzing = []
 
 [dependencies]
 base64 = "0.23"
-chrono = { version = "0.4.45", features = ["serde"] }
+jiff = { version = "1.0.3", default-features = false, features = ["std", "serde"] }
 regex = "1"
-rquickjs = { version = "0.14.0", default-features = false, features = ["std", "chrono", "loader", "either", "indexmap", "futures"], optional = true }
+rquickjs = { version = "0.14.0", default-features = false, features = ["std", "loader", "either", "indexmap", "futures"], optional = true }
 url = "2"
 fluxa_streamkit = { path = "fluxa-streamkit" }
 fluxa_aggmeta = { path = "fluxa-aggmeta" }
@@ -62,7 +62,7 @@ wasm-bindgen = { version = "0.2", optional = true }
 web-time = "1"
 
 [target.'cfg(any(target_os = "android", target_os = "ios", target_os = "tvos", target_arch = "arm"))'.dependencies]
-rquickjs = { version = "0.14.0", default-features = false, features = ["std", "chrono", "loader", "either", "indexmap", "futures", "bindgen"], optional = true }
+rquickjs = { version = "0.14.0", default-features = false, features = ["std", "loader", "either", "indexmap", "futures", "bindgen"], optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }
