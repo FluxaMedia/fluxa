@@ -1153,10 +1153,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link",
 ]
 
@@ -4475,7 +4473,7 @@ dependencies = [
 [[package]]
 name = "librqbit"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4539,7 +4537,7 @@ dependencies = [
 [[package]]
 name = "librqbit-bencode"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -4555,7 +4553,7 @@ dependencies = [
 [[package]]
 name = "librqbit-buffers"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "bytes",
  "librqbit-clone-to-owned",
@@ -4566,7 +4564,7 @@ dependencies = [
 [[package]]
 name = "librqbit-clone-to-owned"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "bytes",
 ]
@@ -4574,7 +4572,7 @@ dependencies = [
 [[package]]
 name = "librqbit-core"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4603,15 +4601,15 @@ dependencies = [
 [[package]]
 name = "librqbit-dht"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "backon",
  "bytes",
- "chrono",
  "dashmap",
  "futures",
  "indexmap 2.14.2",
+ "jiff 1.0.3",
  "leaky-bucket",
  "librqbit-bencode",
  "librqbit-buffers",
@@ -4648,7 +4646,7 @@ dependencies = [
 [[package]]
 name = "librqbit-lsd"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "atoi",
@@ -4667,7 +4665,7 @@ dependencies = [
 [[package]]
 name = "librqbit-peer-protocol"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "bitvec",
@@ -4687,7 +4685,7 @@ dependencies = [
 [[package]]
 name = "librqbit-sha1-wrapper"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "assert_cfg",
  "aws-lc-rs",
@@ -4696,7 +4694,7 @@ dependencies = [
 [[package]]
 name = "librqbit-tracker-comms"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4724,7 +4722,7 @@ dependencies = [
 [[package]]
 name = "librqbit-upnp"
 version = "9.1.0"
-source = "git+https://github.com/KhooLy/rqbit.git?rev=c3ae28da#c3ae28daab955c740d6bcea1b8ff3085a4a3ba90"
+source = "git+https://github.com/KhooLy/rqbit.git?rev=b9811216#b9811216a2cdb0ca565258b41cbbc99d560bbffa"
 dependencies = [
  "anyhow",
  "bstr",
