@@ -76,7 +76,7 @@ impl WatchTogether {
 }
 
 fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    jiff::Timestamp::now().as_millisecond()
 }
 
 fn frame(topic: &str, event: &str, payload: Value, reference: String) -> String {
@@ -155,7 +155,7 @@ impl EffectExecutor {
         }
         let id = format!(
             "fluxa-{:x}-{:x}",
-            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default(),
+            jiff::Timestamp::now().as_nanosecond(),
             std::process::id()
         );
         self.storage.write_json(DEVICE_KEY, &json!(id))?;

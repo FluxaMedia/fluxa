@@ -323,7 +323,7 @@ impl EffectExecutor {
             _ => head.to_owned(),
         };
         service
-            .meta(content, &base, chrono::Utc::now())
+            .meta(content, &base, jiff::Timestamp::now())
             .await
             .ok()
             .map(|outcome| outcome.meta)

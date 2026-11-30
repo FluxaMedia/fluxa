@@ -273,7 +273,7 @@ pub(crate) fn poll(state: &mut RendererState) {
         let expired = flow
             .pairing
             .as_ref()
-            .is_some_and(|pairing| pairing.expires_at <= chrono::Utc::now().timestamp());
+            .is_some_and(|pairing| pairing.expires_at <= jiff::Timestamp::now().as_second());
         if expired {
             flow.pairing = None;
             model.qr = None;

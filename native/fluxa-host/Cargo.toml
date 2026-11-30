@@ -25,14 +25,14 @@ bytemuck = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 fluxa-crash = { path = "../fluxa-crash" }
 fluxa-mpv = { path = "../fluxa-mpv" }
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+jiff = "1.0.3"
 fluxa_core = { path = "../../core/fluxa-core", default-features = false, features = ["js-engine"] }
 mdns-sd = "0.21"
 pollster = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "wasmbind"] }
+jiff = { version = "1.0.3", features = ["js"] }
 fluxa_core = { path = "../../core/fluxa-core", default-features = false, features = ["wasm"] }
 wasm-bindgen-futures = "0.4"
 

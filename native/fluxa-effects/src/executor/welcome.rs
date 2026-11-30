@@ -70,7 +70,7 @@ fn json_body(text: &str) -> Result<Value, String> {
 
 fn nonce() -> String {
     let Some(raw) = super::providers::random_hex() else {
-        return chrono_unix_seconds().to_string();
+        return unix_seconds().to_string();
     };
     let mut digits = raw.chars().take(32).collect::<Vec<_>>();
     let nibble = |digit: &char| digit.to_digit(16).unwrap_or_default() as u8;
@@ -183,9 +183,10 @@ impl EffectExecutor {
             if code.is_empty() || user_code.is_empty() || web_url.is_empty() {
                 return Err(UNKNOWN.to_owned());
             }
-            let expires_at = chrono::DateTime::parse_from_rfc3339(text_of("expires_at"))
-                .map(|time| time.timestamp())
-                .unwrap_or_else(|_| chrono_unix_seconds() + 300);
+            let expires_at = text_of("expires_at")
+                .parse::<jiff::Timestamp>()
+                .map(jiff::Timestamp::as_second)
+                .unwrap_or_else(|_| unix_seconds() + 300);
             let interval = row
                 .get("poll_interval_seconds")
                 .and_then(Value::as_u64)
@@ -257,7 +258,7 @@ impl EffectExecutor {
             json!({
                 "id": id,
                 "email": email,
-                "nowSeconds": chrono_unix_seconds(),
+                "nowSeconds": unix_seconds(),
                 "session": session,
             }),
         )

@@ -21,7 +21,7 @@ web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 aes-gcm = "0.11"
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 fluxa_core = { path = "../../core/fluxa-core", default-features = false, features = ["js-engine"] }
 fluxa-mpv = { path = "../fluxa-mpv" }
 libc = "0.2"
@@ -42,7 +42,7 @@ wreq = { version = "6.0.0-rc.31", features = ["stream"] }
 wreq-util = "3.0.0-rc.14"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "wasmbind"] }
+jiff = { version = "1.0.3", default-features = false, features = ["std", "js"] }
 fluxa_core = { path = "../../core/fluxa-core", default-features = false, features = ["wasm"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "form"] }
 wasm-bindgen = "0.2"

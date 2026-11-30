@@ -54,7 +54,7 @@ impl EffectExecutor {
         let Some(list) = items.as_array_mut() else {
             return items;
         };
-        let now_ms = chrono::Utc::now().timestamp_millis();
+        let now_ms = jiff::Timestamp::now().as_millisecond();
         let cache = self.episode_releases(profile_id);
         let series = list
             .iter()
@@ -332,7 +332,7 @@ impl EffectExecutor {
             json!({
                 "library": library,
                 "command": command,
-                "nowIso": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                "nowIso": format!("{:.3}", jiff::Timestamp::now()),
             }),
         )
         .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
@@ -431,8 +431,8 @@ impl EffectExecutor {
             json!({
                 "library": library,
                 "progress": payload.get("progress"),
-                "nowIso": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                "nowMs": chrono::Utc::now().timestamp_millis(),
+                "nowIso": format!("{:.3}", jiff::Timestamp::now()),
+                "nowMs": jiff::Timestamp::now().as_millisecond(),
             }),
         )
         .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
@@ -782,7 +782,7 @@ impl EffectExecutor {
         }
         let mut stored = self.episode_releases(profile_id);
         for (id, videos) in fetched {
-            stored[id] = json!({"at": chrono::Utc::now().timestamp_millis(), "videos": videos});
+            stored[id] = json!({"at": jiff::Timestamp::now().as_millisecond(), "videos": videos});
         }
         let _ = self
             .storage
@@ -824,7 +824,7 @@ impl EffectExecutor {
         let stale = stale_episode_releases(
             &self.episode_releases(profile_id),
             ids,
-            chrono::Utc::now().timestamp_millis(),
+            jiff::Timestamp::now().as_millisecond(),
         );
         if !stale.is_empty() {
             self.refresh_episode_releases(profile_id, stale).await;

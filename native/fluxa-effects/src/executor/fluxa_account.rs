@@ -52,7 +52,7 @@ fn session_record(body: &Value) -> Option<Value> {
     Some(json!({
         "accessToken": access,
         "refreshToken": refresh,
-        "expiresAt": chrono_unix_seconds() + expires_in,
+        "expiresAt": unix_seconds() + expires_in,
         "userId": user.get("id"),
         "email": user.get("email"),
     }))
@@ -166,7 +166,7 @@ impl EffectExecutor {
             return Ok(None);
         };
         let expires_at = record["expiresAt"].as_i64().unwrap_or_default();
-        if expires_at > chrono_unix_seconds() + 120 {
+        if expires_at > unix_seconds() + 120 {
             return Ok(Some(record));
         }
         let config = Supabase::configured()?;

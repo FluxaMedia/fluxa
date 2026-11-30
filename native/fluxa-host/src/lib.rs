@@ -1000,9 +1000,8 @@ impl FluxaHost {
 }
 
 fn current_year_month() -> (i32, u32) {
-    use chrono::Datelike;
-    let today = chrono::Local::now().date_naive();
-    (today.year(), today.month())
+    let today = jiff::ZonedDateTime::now();
+    (today.year().into(), today.month().unsigned_abs().into())
 }
 
 #[cfg(test)]

@@ -212,8 +212,8 @@ pub(crate) fn guide_fixture() -> Option<(i64, serde_json::Value)> {
         ],
     ];
     let iso = |ms: i64| {
-        chrono::DateTime::from_timestamp_millis(ms)
-            .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        jiff::Timestamp::from_millisecond(ms)
+            .map(|time| format!("{time:.0}"))
             .unwrap_or_default()
     };
     let channels = names

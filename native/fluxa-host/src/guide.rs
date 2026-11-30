@@ -21,7 +21,7 @@ fn now_ms() -> i64 {
 }
 
 fn utc_offset_ms() -> i64 {
-    i64::from(chrono::Local::now().offset().local_minus_utc()) * 1000
+    i64::from(jiff::ZonedDateTime::now().offset().seconds()) * 1000
 }
 
 pub(crate) fn tick(state: &mut RendererState) {

@@ -259,7 +259,7 @@ pub(crate) fn handle(state: &mut RendererState, request: ProfilesRequest) {
                     .get("nuvioPinLockedUntil")
                     .and_then(Value::as_i64)
                     .unwrap_or_default();
-                let now = chrono::Utc::now().timestamp();
+                let now = jiff::Timestamp::now().as_second();
                 if locked_until > now {
                     model.pin_prompt = Some(PinPrompt {
                         pin: String::new(),
@@ -900,7 +900,7 @@ fn offline_check(storage: &Storage, prompt: &PinPrompt) -> Result<(), PinFailure
         json!({
             "profile": stored.clone(),
             "pin": prompt.pin,
-            "now": chrono::Utc::now().timestamp(),
+            "now": jiff::Timestamp::now().as_second(),
         }),
     ) else {
         return Err(PinFailure::Unavailable);

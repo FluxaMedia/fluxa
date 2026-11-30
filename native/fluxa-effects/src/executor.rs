@@ -91,8 +91,8 @@ impl BundledRoots for ClientBuilder {
     }
 }
 
-fn chrono_unix_seconds() -> i64 {
-    chrono::Utc::now().timestamp()
+fn unix_seconds() -> i64 {
+    jiff::Timestamp::now().as_second()
 }
 
 #[derive(Clone)]

@@ -1,4 +1,4 @@
-use super::{BundledRoots, EffectExecutor, NativeTimeout, chrono_unix_seconds, core_value};
+use super::{BundledRoots, EffectExecutor, NativeTimeout, core_value, unix_seconds};
 use crate::storage::{Storage, sanitize_key};
 use reqwest::{Client, Method};
 use serde_json::{Map, Value, json};
@@ -210,7 +210,7 @@ pub fn set_simkl_rewatch_intent(storage: &Storage, profile_id: &str, series_id: 
         .flatten()
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
-    intents[series_id] = json!(chrono_unix_seconds());
+    intents[series_id] = json!(unix_seconds());
     let _ = storage.write_json(&key, &intents);
 }
 
@@ -219,7 +219,7 @@ fn rewatch_intent(storage: &Storage, profile_id: &str, item_id: &str) -> Option<
         .read_json(&rewatch_intent_key(profile_id))
         .ok()
         .flatten()?;
-    let now = chrono_unix_seconds();
+    let now = unix_seconds();
     intents.as_object()?.iter().find_map(|(series_id, at)| {
         let belongs = item_id == series_id
             || item_id
@@ -369,7 +369,7 @@ impl EffectExecutor {
         let executor = self.clone();
         super::detached(async move {
             let profile_id = str_field(&profile, "id").to_owned();
-            let now = chrono_unix_seconds();
+            let now = unix_seconds();
             let mut found = Vec::new();
             for provider in TRACKER_PROFILE_PROVIDERS {
                 let profile = executor
@@ -485,7 +485,7 @@ impl EffectExecutor {
             return items;
         };
         let wanted = simkl_wanted(&items);
-        let now = chrono_unix_seconds();
+        let now = unix_seconds();
         let stale = self.stale_simkl_metas(&wanted, now);
         let mut fetched: Vec<(i64, Value)> = Vec::new();
         for chunk in stale.chunks(SIMKL_META_CONCURRENCY) {
@@ -640,7 +640,7 @@ impl EffectExecutor {
                     "operation": operation,
                     "status": status,
                     "body": body,
-                    "nowSeconds": chrono_unix_seconds(),
+                    "nowSeconds": unix_seconds(),
                 }),
             )
             .ok_or_else(|| "Something went wrong. Please try again.".to_owned());
@@ -751,11 +751,11 @@ impl EffectExecutor {
             .get(&expires_field)
             .and_then(Value::as_i64)
             .unwrap_or(i64::MAX);
-        let due = force || expires_at < chrono_unix_seconds() + 86_400;
+        let due = force || expires_at < unix_seconds() + 86_400;
         if refresh_token.is_empty() || !due {
             return Ok(profile);
         }
-        let remaining = expires_at.checked_sub(chrono_unix_seconds());
+        let remaining = expires_at.checked_sub(unix_seconds());
         crate::log!(
             "[fluxa-native] {provider} token refresh started (forced: {force}, expires in {remaining:?}s)"
         );
@@ -865,7 +865,7 @@ impl EffectExecutor {
         };
         let snapshot = core_value(
             "providerLibrarySnapshot",
-            json!({"provider": provider, "responses": responses, "nowSeconds": chrono_unix_seconds()}),
+            json!({"provider": provider, "responses": responses, "nowSeconds": unix_seconds()}),
         )
         .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
         self.store_provider_library(provider, profile_id, &snapshot);
@@ -937,7 +937,7 @@ impl EffectExecutor {
         let plan_for = |activities: Option<&Value>| {
             let mut args = credentials.clone();
             args["state"] = state.clone().unwrap_or(Value::Null);
-            args["nowSeconds"] = json!(chrono_unix_seconds());
+            args["nowSeconds"] = json!(unix_seconds());
             args["rewatch"] = json!(simkl_plan_allows_rewatch(&self.storage, profile_id));
             if let Some(activities) = activities {
                 args["activities"] = activities.clone();
@@ -962,7 +962,7 @@ impl EffectExecutor {
             "simklSyncApply",
             json!({
                 "mode": mode,
-                "nowSeconds": chrono_unix_seconds(),
+                "nowSeconds": unix_seconds(),
                 "state": state.unwrap_or(Value::Null),
                 "activities": activities,
                 "responses": responses,
@@ -996,11 +996,10 @@ impl EffectExecutor {
         year: i64,
         month: i64,
     ) -> Value {
-        use chrono::Datelike;
         let Some(credentials) = self.provider_credentials("simkl", profile) else {
             return json!([]);
         };
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
         let Some(plan) = core_value(
             "simklCalendarPlan",
             json!({
@@ -1016,7 +1015,7 @@ impl EffectExecutor {
         let cache_key = format!("simkl_calendar_{year}_{month}");
         let cached = self.storage.read_json(&cache_key).ok().flatten();
         let fresh = cached.as_ref().is_some_and(|cached| {
-            chrono_unix_seconds() - cached["fetchedAt"].as_i64().unwrap_or(0) < 3 * 60 * 60
+            unix_seconds() - cached["fetchedAt"].as_i64().unwrap_or(0) < 3 * 60 * 60
         });
         let mut responses = cached
             .as_ref()
@@ -1041,7 +1040,7 @@ impl EffectExecutor {
             if fetched.len() == 3 {
                 let _ = self.storage.write_json(
                     &cache_key,
-                    &json!({"fetchedAt": chrono_unix_seconds(), "responses": fetched}),
+                    &json!({"fetchedAt": unix_seconds(), "responses": fetched}),
                 );
                 responses = Value::Object(fetched);
             } else if let Some(cached) = cached {
@@ -1087,7 +1086,7 @@ impl EffectExecutor {
         );
         let cached = self.storage.read_json(&cache_key).ok().flatten();
         let fresh = cached.as_ref().is_some_and(|cached| {
-            chrono_unix_seconds() - cached["fetchedAt"].as_i64().unwrap_or(0) < 3 * 60 * 60
+            unix_seconds() - cached["fetchedAt"].as_i64().unwrap_or(0) < 3 * 60 * 60
         });
         let mut responses = cached
             .as_ref()
@@ -1112,7 +1111,7 @@ impl EffectExecutor {
                 let fetched = Value::Object(fetched);
                 let _ = self.storage.write_json(
                     &cache_key,
-                    &json!({"fetchedAt": chrono_unix_seconds(), "responses": fetched}),
+                    &json!({"fetchedAt": unix_seconds(), "responses": fetched}),
                 );
                 Some(fetched)
             } else {
@@ -1219,7 +1218,7 @@ impl EffectExecutor {
 
     async fn trakt_seasons(&self, credentials: &Value, series_id: &str) -> Option<Value> {
         let key = format!("trakt_seasons_{}", sanitize_key(series_id));
-        let now = chrono_unix_seconds();
+        let now = unix_seconds();
         let cached = self.storage.read_json(&key).ok().flatten();
         if let Some(cached) = cached
             .as_ref()
@@ -1286,7 +1285,7 @@ impl EffectExecutor {
         credentials: &Value,
     ) -> Result<(), String> {
         let key = simkl_account_key(str_field(profile, "id"));
-        let now = chrono_unix_seconds();
+        let now = unix_seconds();
         let cached = self
             .storage
             .read_json(&key)
@@ -1394,7 +1393,7 @@ impl EffectExecutor {
             ("pro_required", _) => {
                 let _ = self.storage.write_json(
                     &simkl_account_key(profile_id),
-                    &json!({"type": "free", "at": chrono_unix_seconds()}),
+                    &json!({"type": "free", "at": unix_seconds()}),
                 );
             }
             _ => {}

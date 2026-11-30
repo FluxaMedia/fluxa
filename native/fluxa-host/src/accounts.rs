@@ -527,7 +527,7 @@ pub(crate) fn poll(state: &mut RendererState) {
         .as_ref()
         .and_then(|device| device.get("expiresAt"))
         .and_then(Value::as_i64)
-        .is_some_and(|expires| expires < chrono::Utc::now().timestamp());
+        .is_some_and(|expires| expires < jiff::Timestamp::now().as_second());
     if expired {
         host_log(format!("{} sign-in code expired", flow.provider));
         state.account_auth = None;

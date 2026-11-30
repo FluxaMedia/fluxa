@@ -152,7 +152,7 @@ impl EffectExecutor {
                 }
             })
             .unwrap_or_default();
-        if expires_at <= chrono_unix_seconds() + 60
+        if expires_at <= unix_seconds() + 60
             && let Some(refresh_token) = profile
                 .get("nuvioRefreshToken")
                 .and_then(Value::as_str)
@@ -160,7 +160,7 @@ impl EffectExecutor {
         {
             crate::log!(
                 "[fluxa-native] Nuvio session refresh started (expires in {}s)",
-                expires_at - chrono_unix_seconds()
+                expires_at - unix_seconds()
             );
             let refreshed = client
                 .post(format!(
@@ -277,7 +277,7 @@ impl EffectExecutor {
             }
             fields.insert(
                 "nuvioTokenExpiresAt".into(),
-                json!(chrono_unix_seconds() + expires_in),
+                json!(unix_seconds() + expires_in),
             );
         }
         crate::log!("[fluxa-native] Nuvio tokens stored on {matched} profile(s)");
@@ -383,12 +383,12 @@ impl EffectExecutor {
             .get("checkedAt")
             .and_then(Value::as_i64)
             .unwrap_or_default();
-        if chrono_unix_seconds() - checked_at < REMOTE_CHECK_SECONDS {
+        if unix_seconds() - checked_at < REMOTE_CHECK_SECONDS {
             return Ok(snapshot_addons(&snapshot));
         }
         if snapshot.is_object() {
             let mut checked = snapshot.clone();
-            checked["checkedAt"] = json!(chrono_unix_seconds());
+            checked["checkedAt"] = json!(unix_seconds());
             self.storage.write_json(key, &checked)?;
             let executor = self.clone();
             let profile = profile.clone();
@@ -418,7 +418,7 @@ impl EffectExecutor {
             Err(error) => {
                 crate::report!("[fluxa-native] Nuvio add-on refresh failed: {error}");
                 let mut stale = snapshot.clone();
-                stale["checkedAt"] = json!(chrono_unix_seconds());
+                stale["checkedAt"] = json!(unix_seconds());
                 self.storage.write_json(key, &stale)?;
                 Ok(snapshot_addons(&snapshot))
             }
@@ -528,7 +528,7 @@ impl EffectExecutor {
             result = plan(&Value::Object(manifests))?;
         }
         Ok(json!({
-            "checkedAt": chrono_unix_seconds(),
+            "checkedAt": unix_seconds(),
             "rows": result["rows"],
             "addons": result["addons"],
         }))
@@ -550,7 +550,7 @@ impl EffectExecutor {
             .get("checkedAt")
             .and_then(Value::as_i64)
             .unwrap_or_default();
-        if chrono_unix_seconds() - checked_at < REMOTE_CHECK_SECONDS {
+        if unix_seconds() - checked_at < REMOTE_CHECK_SECONDS {
             return Ok(state);
         }
         let _ = self.flush_nuvio_writes(session, profile).await;
@@ -564,14 +564,14 @@ impl EffectExecutor {
         }
         match pulled {
             Ok(mut fresh) => {
-                fresh["checkedAt"] = json!(chrono_unix_seconds());
+                fresh["checkedAt"] = json!(unix_seconds());
                 self.storage.write_json(key, &fresh)?;
                 Ok(fresh)
             }
             Err(error) if initialized => {
                 crate::report!("[fluxa-native] Nuvio {resource} refresh failed: {error}");
                 let mut stale = state.clone();
-                stale["checkedAt"] = json!(chrono_unix_seconds());
+                stale["checkedAt"] = json!(unix_seconds());
                 self.storage.write_json(key, &stale)?;
                 Ok(state)
             }
@@ -598,7 +598,7 @@ impl EffectExecutor {
         profile: &Value,
         action: &Value,
     ) -> Result<(), String> {
-        let at = chrono::Utc::now().timestamp_millis();
+        let at = jiff::Timestamp::now().as_millisecond();
         let Ok(Some(session)) = self.nuvio_session(profile).await else {
             return self.queue_nuvio_write(profile, action, at);
         };
@@ -804,7 +804,7 @@ impl EffectExecutor {
             .get("checkedAt")
             .and_then(Value::as_i64)
             .unwrap_or_default();
-        if chrono_unix_seconds() - checked_at < REMOTE_CHECK_SECONDS {
+        if unix_seconds() - checked_at < REMOTE_CHECK_SECONDS {
             return Ok(state["rows"].clone());
         }
         let pulled = async {
@@ -822,16 +822,14 @@ impl EffectExecutor {
         .await;
         match pulled {
             Ok(rows) => {
-                self.storage.write_json(
-                    key,
-                    &json!({"checkedAt": chrono_unix_seconds(), "rows": rows}),
-                )?;
+                self.storage
+                    .write_json(key, &json!({"checkedAt": unix_seconds(), "rows": rows}))?;
                 Ok(rows)
             }
             Err(error) if state.get("rows").is_some() => {
                 crate::report!("[fluxa-native] Nuvio {entity} refresh failed: {error}");
                 let mut stale = state.clone();
-                stale["checkedAt"] = json!(chrono_unix_seconds());
+                stale["checkedAt"] = json!(unix_seconds());
                 self.storage.write_json(key, &stale)?;
                 Ok(state["rows"].clone())
             }
@@ -863,7 +861,7 @@ impl EffectExecutor {
             .get("checkedAt")
             .and_then(Value::as_i64)
             .unwrap_or_default();
-        if chrono_unix_seconds() - checked_at >= REMOTE_CHECK_SECONDS {
+        if unix_seconds() - checked_at >= REMOTE_CHECK_SECONDS {
             let executor = self.clone();
             let profile = profile.clone();
             let task = async move {
@@ -906,10 +904,7 @@ impl EffectExecutor {
                 .get("checkedAt")
                 .and_then(Value::as_i64)
                 .unwrap_or_default();
-            Some((
-                items,
-                chrono_unix_seconds() - checked_at < REMOTE_CHECK_SECONDS,
-            ))
+            Some((items, unix_seconds() - checked_at < REMOTE_CHECK_SECONDS))
         })
     }
 
@@ -971,7 +966,7 @@ impl EffectExecutor {
             .flatten()
             .and_then(|value| value.as_i64())
             .unwrap_or_default();
-        if chrono_unix_seconds() - checked_at < 600 {
+        if unix_seconds() - checked_at < 600 {
             return;
         }
         crate::log!("[fluxa-native] Nuvio profiles pull started");
@@ -994,7 +989,7 @@ impl EffectExecutor {
         if catalog.is_array() {
             let _ = self
                 .storage
-                .write_json("nuvio_profiles_checked_at", &json!(chrono_unix_seconds()));
+                .write_json("nuvio_profiles_checked_at", &json!(unix_seconds()));
         }
         let Ok(Some(profiles)) = self.storage.read_json("profiles") else {
             crate::log!("[fluxa-native] Nuvio profiles pull found no stored profiles");
