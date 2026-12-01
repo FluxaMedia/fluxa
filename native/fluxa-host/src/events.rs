@@ -76,6 +76,10 @@ impl FluxaHost {
             let position = state.mirror_position(Pos2::new(x, y) * (state.density / state.scale()));
             state.mouse_position = Some(position);
             state.keyboard_focus_visible = false;
+            if pressed && state.card_menu.is_some() && card_menu::outside(state, position) {
+                card_menu::dismiss(state);
+                return;
+            }
             if matches!(button, MouseButton::Primary) {
                 let phase = if pressed {
                     PointerPhase::Down

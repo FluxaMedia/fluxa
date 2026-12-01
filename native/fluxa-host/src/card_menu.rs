@@ -931,6 +931,14 @@ pub(crate) fn dismiss(state: &mut RendererState) {
     state.card_menu = None;
 }
 
+pub(super) fn outside(state: &mut RendererState, position: Pos2) -> bool {
+    rebuild_current_ui(state);
+    state
+        .ui
+        .hit_test([position.x, position.y])
+        .is_none_or(|node| !fluxa_ui::is_menu_node(node))
+}
+
 pub(super) fn open_from_focus(state: &mut RendererState) -> bool {
     rebuild_current_ui(state);
     let Some(node) = state.ui.focused() else {

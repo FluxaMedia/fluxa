@@ -744,7 +744,7 @@ pub(super) fn apply_pointer_results(state: &mut RendererState, route: Route, lay
             });
     }
     if let Some(node) = layout.activated
-        && state.card_menu.is_none()
+        && (state.card_menu.is_none() || fluxa_ui::is_menu_node(node))
     {
         rebuild_current_ui(state);
         remember_actions(state, vec![UiAction::Activated(node)]);
