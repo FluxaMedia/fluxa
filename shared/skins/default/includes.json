@@ -1101,7 +1101,7 @@
   },
   "episode_card": {
     "type": "column",
-    "class": "episode {ep.state} surface lg bordered",
+    "class": "episode {ep.state}",
     "action": {
       "name": "detail",
       "args": {

@@ -301,7 +301,7 @@ hero-synopsis-size { font-size: 16; }
 
 .nav-label:hover { max-width: 120; opacity: 1; }
 
-.episode { width: 17.5rem; }
+.episode { width: 17.5rem; border-radius: var(--radius-lg); }
 
 .episode:hover { scale: 1.02; }
 
