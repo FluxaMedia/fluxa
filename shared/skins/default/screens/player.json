@@ -163,13 +163,19 @@
     },
     {
       "type": "column",
-      "class": "scrim-side fullscreen fill-space",
-      "when": "player.visible"
+      "class": "overlay-fade scrim-side fullscreen fill-space",
+      "when": "player.mounted",
+      "props": {
+        "selected": "player.visible"
+      }
     },
     {
       "type": "column",
-      "class": "scrim-bottom fullscreen fill-space",
-      "when": "player.visible"
+      "class": "overlay-fade scrim-bottom fullscreen fill-space",
+      "when": "player.mounted",
+      "props": {
+        "selected": "player.visible"
+      }
     },
     {
       "type": "column",
@@ -275,8 +281,11 @@
           ]
         }
       ],
-      "when": "player.visible && !player.trailer",
-      "class": "fullscreen layer"
+      "when": "player.mounted && !player.trailer",
+      "props": {
+        "selected": "player.visible"
+      },
+      "class": "overlay-fade fullscreen layer"
     },
     {
       "type": "column",
@@ -554,8 +563,11 @@
           ]
         }
       ],
-      "when": "player.visible && player.hasVideo && !player.trailer",
-      "class": "fullscreen layer bottom"
+      "when": "player.mounted && player.hasVideo && !player.trailer",
+      "props": {
+        "selected": "player.visible"
+      },
+      "class": "overlay-fade fullscreen layer bottom"
     },
     {
       "type": "column",
@@ -652,8 +664,11 @@
           ]
         }
       ],
-      "when": "player.trailer && player.visible && player.hasVideo",
-      "class": "fullscreen layer bottom-center"
+      "when": "player.trailer && player.mounted && player.hasVideo",
+      "props": {
+        "selected": "player.visible"
+      },
+      "class": "overlay-fade fullscreen layer bottom-center"
     },
     {
       "type": "column",

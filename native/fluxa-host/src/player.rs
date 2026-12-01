@@ -56,6 +56,7 @@ pub use stats::PlaybackStats;
 use upnext::*;
 
 const CONTROLS_TIMEOUT: Duration = Duration::from_secs(3);
+const OVERLAY_FADE: Duration = Duration::from_millis(400);
 const DEFAULT_SEEK_STEP: f64 = 10.0;
 const SCRUB_COMMIT: Duration = Duration::from_millis(1800);
 const TORRENT_UNRESPONSIVE_AFTER: Duration = Duration::from_secs(20);

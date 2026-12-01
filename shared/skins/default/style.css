@@ -339,6 +339,9 @@ hero-synopsis-size { font-size: 16; }
 
 .guide-cell-live { background: var(--ink-raised); border-radius: var(--radius-md); }
 
+.overlay-fade { opacity: 0; transition: 0.25s; }
+.overlay-fade:selected { opacity: 1; }
+
 .scrim-side {
   background: linear-gradient(to right, color-mix(in srgb, var(--color-background) 97%, transparent) 0%, color-mix(in srgb, var(--color-background) 97%, transparent) 31.5%, color-mix(in srgb, var(--color-background) 48.5%, transparent) 60.75%, color-mix(in srgb, var(--color-background) 0%, transparent) 90%);
 }

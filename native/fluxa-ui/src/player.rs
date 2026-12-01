@@ -52,6 +52,7 @@ pub struct PlayerModel {
     pub boost: bool,
     pub stats: Vec<StatsSection>,
     pub controls_visible: bool,
+    pub overlay_mounted: bool,
     pub show_pause_info: bool,
     pub logo: Option<String>,
     pub episode_title: Option<String>,
@@ -221,6 +222,13 @@ pub fn is_sources_modal(viewport: Viewport, player: &PlayerModel) -> bool {
         && player.recommendations.is_empty()
         && player.sources.is_some()
         && !player.has_video()
+}
+
+impl PlayerModel {
+    pub fn overlay_shown(&self) -> bool {
+        !self.pip
+            && (!self.has_video() || self.controls_visible || self.paused || self.panel.is_some())
+    }
 }
 
 pub fn player_skinnable(player: &PlayerModel) -> bool {
@@ -440,7 +448,8 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
     serde_json::json!({
         "title": player.title,
         "episode": episode,
-        "visible": !player.pip && (!player.has_video() || player.controls_visible || player.paused || player.panel.is_some()),
+        "visible": player.overlay_shown(),
+        "mounted": player.overlay_shown() || player.overlay_mounted,
         "hasVideo": player.has_video(),
         "trailer": player.trailer,
         "controlsOn": player.controls_visible,

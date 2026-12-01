@@ -15,6 +15,7 @@ pub(crate) struct PlayerSession {
     pub(crate) texture: Option<egui::TextureId>,
     pub(crate) had_frame: bool,
     pub(super) last_activity: Instant,
+    overlay_seen: std::cell::Cell<Instant>,
     pub(crate) locked: bool,
     pub(super) style: Value,
     pub(super) style_hidden: bool,
@@ -149,6 +150,7 @@ impl PlayerSession {
             texture: None,
             had_frame: false,
             last_activity: Instant::now(),
+            overlay_seen: std::cell::Cell::new(Instant::now()),
             locked: false,
             style: Value::Null,
             style_hidden: false,
@@ -564,6 +566,16 @@ impl PlayerSession {
     }
 
     pub(crate) fn model(&self) -> PlayerModel {
+        let mut model = self.build_model();
+        let now = Instant::now();
+        if model.overlay_shown() {
+            self.overlay_seen.set(now);
+        }
+        model.overlay_mounted = now.duration_since(self.overlay_seen.get()) < OVERLAY_FADE;
+        model
+    }
+
+    fn build_model(&self) -> PlayerModel {
         let holding = self
             .seek_previews
             .as_ref()
@@ -596,6 +608,7 @@ impl PlayerSession {
             boost: false,
             stats: self.stats.clone(),
             controls_visible: self.controls_visible(),
+            overlay_mounted: false,
             show_pause_info: self.status.paused
                 && self.status.has_frame
                 && !self.controls_visible(),
