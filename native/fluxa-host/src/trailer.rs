@@ -18,6 +18,12 @@ pub(crate) struct Trailers {
     requests: u64,
 }
 
+pub(crate) struct AmbientVideo {
+    pub(crate) texture: Option<egui::TextureId>,
+    pub(crate) finished: bool,
+    pub(crate) failed: bool,
+}
+
 #[derive(Clone)]
 pub(crate) enum TrailerSource {
     YouTube(String),
@@ -27,6 +33,7 @@ pub(crate) enum TrailerSource {
 struct Active {
     key: String,
     poster: bool,
+    ambient: bool,
     urls: Vec<String>,
     sources: Vec<TrailerSource>,
     next: usize,
@@ -44,9 +51,20 @@ struct Active {
 
 impl Trailers {
     pub(crate) fn playing(&self) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            !active.ambient && active.loaded && !active.failed && !active.finished
+        })
+    }
+
+    pub(crate) fn ambient_video(&self, key: &str) -> Option<AmbientVideo> {
         self.active
             .as_ref()
-            .is_some_and(|active| active.loaded && !active.failed && !active.finished)
+            .filter(|active| active.ambient && active.key == key)
+            .map(|active| AmbientVideo {
+                texture: active.texture,
+                finished: active.finished,
+                failed: active.failed,
+            })
     }
 
     pub(crate) fn inputs(&self) -> Arc<Value> {
@@ -107,6 +125,7 @@ struct Wanted {
     urls: Vec<String>,
     delay: f64,
     poster: bool,
+    ambient: bool,
 }
 
 fn wanted(state: &RendererState) -> Option<Wanted> {
@@ -126,9 +145,26 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             urls,
             delay: request.delay,
             poster: false,
+            ambient: false,
         });
     }
     let settings = &state.settings;
+    if settings.bool_value("autoplayTrailer")
+        && let Some(slide) = crate::ambient::current_slide(state)
+    {
+        let urls = if slide.trailers.is_empty() {
+            state.trailers.fetched_urls(&slide.id)
+        } else {
+            slide.trailers.clone()
+        };
+        return Some(Wanted {
+            key: slide.id.clone(),
+            urls,
+            delay: 0.0,
+            poster: false,
+            ambient: true,
+        });
+    }
     let delay = |key: &str| settings.number_value(key).unwrap_or(2.0).max(0.0);
     if state.detail_modal && !state.detail.id.is_empty() {
         if settings.bool_value("autoplayTrailer")
@@ -147,6 +183,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 key: poster.id,
                 delay: delay("autoplayTrailerDelaySecs"),
                 poster: true,
+                ambient: false,
             });
         }
         return Some(Wanted {
@@ -154,6 +191,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             urls: state.detail.trailers.clone(),
             delay: delay("autoplayTrailerDelaySecs"),
             poster: false,
+            ambient: false,
         });
     }
     match state.route {
@@ -172,6 +210,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                     key: poster.id,
                     delay: delay("autoplayTrailerDelaySecs"),
                     poster: true,
+                    ambient: false,
                 });
             }
             if !settings.bool_value("autoplayTrailer") || !state.home.show_hero_section {
@@ -189,6 +228,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 urls,
                 delay: delay("autoplayTrailerDelaySecs"),
                 poster: false,
+                ambient: false,
             })
         }
         Route::Detail if settings.bool_value("autoplayTrailer") && !state.detail.id.is_empty() => {
@@ -197,6 +237,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 urls: state.detail.trailers.clone(),
                 delay: delay("autoplayTrailerDelaySecs"),
                 poster: false,
+                ambient: false,
             })
         }
         _ => None,
@@ -355,6 +396,26 @@ pub(crate) fn trailer_sources(urls: &[String]) -> Vec<TrailerSource> {
         .collect()
 }
 
+fn queue_ambient(state: &mut RendererState) {
+    if !state.settings.bool_value("autoplayTrailer") {
+        return;
+    }
+    let Some(slide) = crate::ambient::current_slide(state) else {
+        return;
+    };
+    let id = Value::String(slide.id.clone());
+    let raw = slide.raw.clone();
+    let missing = slide.trailers.is_empty() && state.trailers.fetched_urls(&slide.id).is_empty();
+    let trailers = &mut state.trailers;
+    let queued = trailers
+        .targets
+        .iter()
+        .any(|target| target.get("id") == Some(&id));
+    if missing && !queued && !trailers.fetched_ids.contains(&id) {
+        trailers.targets.push(raw);
+    }
+}
+
 fn queue_expanded(state: &mut RendererState) {
     if !(state.route == Route::Home || state.detail_modal)
         || !state.settings.bool_value("autoplayTrailer")
@@ -395,17 +456,18 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     queue_expanded(state);
     queue_focus_hero(state);
+    queue_ambient(state);
     fetch(state);
     let wanted = wanted(state);
     let current = state
         .trailers
         .active
         .as_ref()
-        .map(|active| (active.key.as_str(), active.poster));
+        .map(|active| (active.key.as_str(), active.poster, active.ambient));
     if current
         != wanted
             .as_ref()
-            .map(|wanted| (wanted.key.as_str(), wanted.poster))
+            .map(|wanted| (wanted.key.as_str(), wanted.poster, wanted.ambient))
     {
         reset(state);
         if let Some(wanted) = wanted {
@@ -414,6 +476,7 @@ pub(crate) fn tick(state: &mut RendererState) {
                 urls: wanted.urls,
                 key: wanted.key,
                 poster: wanted.poster,
+                ambient: wanted.ambient,
                 next: 0,
                 due: Instant::now() + Duration::from_secs_f64(wanted.delay),
                 request: None,
@@ -605,7 +668,7 @@ fn publish(state: &mut RendererState) {
         .trailers
         .active
         .as_ref()
-        .filter(|active| !active.failed);
+        .filter(|active| !active.failed && !active.ambient);
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_playing_video(
             fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),

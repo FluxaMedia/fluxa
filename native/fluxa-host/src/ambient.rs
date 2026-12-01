@@ -2,8 +2,9 @@ use std::sync::mpsc::Receiver;
 
 use fluxa_core::ambient::{self, Slide};
 use fluxa_ui::{
-    AMBIENT_FADE_IN, AMBIENT_FADE_OUT, AMBIENT_MOTIONS, AMBIENT_SLIDE_SECONDS, AmbientView,
-    NODE_SETTINGS_AMBIENT_CATALOG_BASE, NODE_SETTINGS_AMBIENT_SAME_AS_HERO, next_ambient_motion,
+    AMBIENT_FADE_IN, AMBIENT_FADE_OUT, AMBIENT_HOLD_AT, AMBIENT_MOTIONS, AMBIENT_SLIDE_SECONDS,
+    AmbientView, NODE_SETTINGS_AMBIENT_CATALOG_BASE, NODE_SETTINGS_AMBIENT_SAME_AS_HERO,
+    next_ambient_motion,
 };
 use serde_json::{Value, json};
 
@@ -83,6 +84,18 @@ fn eligible(state: &RendererState) -> bool {
 
 fn live(show: &Show) -> bool {
     show.dismissed.is_none()
+}
+
+pub(crate) fn current_slide(state: &RendererState) -> Option<&Slide> {
+    let show = state.ambient.show.as_ref()?;
+    show.slides.get(show.index)
+}
+
+fn trailer(state: &RendererState) -> Option<crate::trailer::AmbientVideo> {
+    if !state.settings.bool_value("autoplayTrailer") {
+        return None;
+    }
+    state.trailers.ambient_video(&current_slide(state)?.id)
 }
 
 pub(crate) fn input(state: &mut RendererState) -> bool {
@@ -301,12 +314,20 @@ pub(crate) fn tick(state: &mut RendererState) {
         }
     }
     fill(state, now);
-    let finished = state
-        .ambient
-        .show
+    let trailer = trailer(state);
+    let held = trailer
         .as_ref()
-        .and_then(|show| show.slide_started)
-        .is_some_and(|started| now.duration_since(started).as_secs_f32() >= AMBIENT_SLIDE_SECONDS);
+        .is_some_and(|video| !video.failed && !video.finished);
+    let finished = trailer.as_ref().is_some_and(|video| video.finished)
+        || (!held
+            && state
+                .ambient
+                .show
+                .as_ref()
+                .and_then(|show| show.slide_started)
+                .is_some_and(|started| {
+                    now.duration_since(started).as_secs_f32() >= AMBIENT_SLIDE_SECONDS
+                }));
     if finished {
         advance(state, now);
     }
@@ -335,6 +356,10 @@ pub(crate) fn view(state: &RendererState) -> Option<AmbientView> {
         view.logo = slide.logo.clone();
         view.genres = slide.genres.clone();
         view.elapsed = now.duration_since(started).as_secs_f32();
+        if let Some(video) = trailer(state).filter(|video| !video.failed && !video.finished) {
+            view.elapsed = view.elapsed.min(AMBIENT_HOLD_AT);
+            view.video = video.texture;
+        }
     }
     Some(view)
 }

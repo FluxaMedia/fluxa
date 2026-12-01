@@ -11,6 +11,8 @@ pub struct Slide {
     pub backdrop: String,
     pub logo: Option<String>,
     pub genres: Vec<String>,
+    pub trailers: Vec<String>,
+    pub raw: Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,7 +160,19 @@ fn slide(item: &Value) -> Option<Slide> {
         backdrop,
         logo: text(item, &["logo", "logoUrl", "clearLogo"]),
         genres,
+        trailers: trailer_urls(item),
+        raw: item.clone(),
     })
+}
+
+fn trailer_urls(item: &Value) -> Vec<String> {
+    item.get("trailers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|trailer| text(trailer, &["url", "link"]))
+        .take(6)
+        .collect()
 }
 
 pub fn shuffle<T>(items: &mut [T], seed: u64) {

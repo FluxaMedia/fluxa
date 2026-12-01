@@ -93,9 +93,9 @@ pub fn metric(name: &str) -> f32 {
 pub use update::set_nav_update;
 
 pub use ambient::{
-    AmbientView, MOTION_COUNT as AMBIENT_MOTIONS, OVERLAY_IN as AMBIENT_FADE_IN,
-    OVERLAY_OUT as AMBIENT_FADE_OUT, SLIDE_SECONDS as AMBIENT_SLIDE_SECONDS, draw_ambient,
-    next_motion as next_ambient_motion,
+    AmbientView, HOLD_AT as AMBIENT_HOLD_AT, MOTION_COUNT as AMBIENT_MOTIONS,
+    OVERLAY_IN as AMBIENT_FADE_IN, OVERLAY_OUT as AMBIENT_FADE_OUT,
+    SLIDE_SECONDS as AMBIENT_SLIDE_SECONDS, draw_ambient, next_motion as next_ambient_motion,
 };
 pub use calendar::calendar_data;
 pub use card_registry::{card_raw, register_cards};

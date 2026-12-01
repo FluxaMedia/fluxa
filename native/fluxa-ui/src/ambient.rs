@@ -29,6 +29,7 @@ const GENRES_OUT_AT: f32 = SETTLED + HOLD;
 const TITLE_OUT_AT: f32 = GENRES_OUT_AT + GENRES_OUT;
 const BACKDROP_OUT_AT: f32 = TITLE_OUT_AT + TITLE_OUT;
 pub const SLIDE_SECONDS: f32 = BACKDROP_OUT_AT + BACKDROP_OUT + BLACK_HOLD;
+pub const HOLD_AT: f32 = GENRES_OUT_AT;
 
 #[derive(Clone, Debug, Default)]
 pub struct AmbientView {
@@ -39,6 +40,7 @@ pub struct AmbientView {
     pub elapsed: f32,
     pub motion: usize,
     pub overlay: f32,
+    pub video: Option<crate::gfx::TextureId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,7 +136,19 @@ pub fn draw_ambient(
     let stage = timeline(view.elapsed);
     let texture = assets.cached_texture(Some(&view.backdrop));
     let size = assets.texture_size(Some(&view.backdrop));
-    if let (Some(texture), Some(size)) = (texture, size) {
+    if let Some(video) = view.video {
+        let fade = ease(stage.backdrop) * overlay;
+        crate::paint::paint_trailer(
+            context,
+            &painter,
+            video,
+            screen,
+            Some("ambient"),
+            (255.0 * fade) as u8,
+        );
+        let shade = |alpha: u8| Color32::from_black_alpha(alpha).gamma_multiply(fade);
+        crate::paint_vertical_gradient(&painter, screen, shade(70), shade(225));
+    } else if let (Some(texture), Some(size)) = (texture, size) {
         let uv = crop(
             crate::cover_uv(size, screen),
             ken_burns(view.motion, view.elapsed),
