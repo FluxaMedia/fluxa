@@ -128,19 +128,13 @@ fn truncate_uncached(
 }
 
 pub(crate) fn paint_ambient(painter: &crate::gfx::Painter, screen: Rect, assets: &impl HomeAssets) {
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    match assets.background_image_size() {
-        Some(size) => {
-            painter.image(
-                assets.background(),
-                screen,
-                cover_uv(size, screen),
-                Color32::from_gray(255 - crate::vars::byte("background-dim")),
-            );
-        }
-        None => {
-            painter.image(assets.background(), screen, uv, Color32::WHITE);
-        }
+    if let Some((texture, size)) = assets.background_image() {
+        painter.image(
+            texture,
+            screen,
+            cover_uv(size, screen),
+            Color32::from_gray(255 - crate::vars::byte("background-dim")),
+        );
     }
 }
 

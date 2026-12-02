@@ -5,10 +5,6 @@ use serde_json::json;
 struct NoAssets;
 
 impl HomeAssets for NoAssets {
-    fn background(&self) -> TextureId {
-        TextureId::Managed(0)
-    }
-
     fn texture(&mut self, _url: Option<&str>) -> Option<TextureId> {
         None
     }

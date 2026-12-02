@@ -12,10 +12,6 @@ fn artwork_decode_size_tracks_card_pixels_and_display_density() {
 struct EmptyHomeAssets;
 
 impl HomeAssets for EmptyHomeAssets {
-    fn background(&self) -> TextureId {
-        TextureId::Managed(0)
-    }
-
     fn texture(&mut self, _url: Option<&str>) -> Option<TextureId> {
         None
     }

@@ -71,7 +71,6 @@ pub(super) struct Gpu {
     under_modal: Option<UnderModal>,
     modifiers: egui::Modifiers,
     icons: SvgIconRegistry,
-    background_texture: egui::TextureHandle,
     theme_background: Option<(egui::TextureHandle, [u32; 2])>,
     theme_epoch: u64,
     theme_assets_key: u64,
@@ -215,8 +214,7 @@ pub(super) struct FrameOutput {
 }
 
 pub(super) struct HostAssets<'a> {
-    background: egui::TextureId,
-    background_size: Option<[u32; 2]>,
+    background: Option<(egui::TextureId, [u32; 2])>,
     brand_mark: Option<egui::TextureId>,
     brand_colors: Option<[egui::Color32; 2]>,
     app_icons: &'a [(String, egui::TextureHandle)],
@@ -231,11 +229,8 @@ pub(super) struct HostAssets<'a> {
 }
 
 impl HomeAssets for HostAssets<'_> {
-    fn background(&self) -> egui::TextureId {
+    fn background_image(&self) -> Option<(egui::TextureId, [u32; 2])> {
         self.background
-    }
-    fn background_image_size(&self) -> Option<[u32; 2]> {
-        self.background_size
     }
     fn active_profile_name(&self) -> Option<&str> {
         self.profile_name
@@ -753,20 +748,6 @@ impl Gpu {
         let egui_context = egui::Context::default();
         egui_context.set_fonts(fluxa_ui::fonts::definitions());
         fluxa_ui::gfx::Context::from_backend(&egui_context).silence_layout_debug();
-        let background_image = {
-            let image = fluxa_renderer::ambient_background_tinted(background.unwrap_or(
-                fluxa_renderer::Color::rgba(6.0 / 255.0, 6.0 / 255.0, 6.0 / 255.0, 1.0),
-            ));
-            egui::ColorImage::from_rgba_unmultiplied(
-                [image.width() as usize, image.height() as usize],
-                image.as_raw(),
-            )
-        };
-        let background_texture = egui_context.load_texture(
-            "fluxa-native-background",
-            background_image,
-            egui::TextureOptions::LINEAR,
-        );
         let brand_mark = image::load_from_memory(BRAND_MARK_BYTES).ok().map(|image| {
             let image = image.to_rgba8();
             egui_context.load_texture(
@@ -836,7 +817,6 @@ impl Gpu {
             under_modal: None,
             modifiers: egui::Modifiers::default(),
             icons,
-            background_texture,
             theme_background: None,
             theme_epoch: u64::MAX,
             theme_assets_key: 0,
@@ -1102,8 +1082,7 @@ impl Gpu {
                 background: self
                     .theme_background
                     .as_ref()
-                    .map_or(self.background_texture.id(), |(texture, _)| texture.id()),
-                background_size: self.theme_background.as_ref().map(|(_, size)| *size),
+                    .map(|(texture, size)| (texture.id(), *size)),
                 brand_mark: self.brand_mark.as_ref().map(egui::TextureHandle::id),
                 brand_colors: Some([
                     hex_color(&self.brand_icon.from),

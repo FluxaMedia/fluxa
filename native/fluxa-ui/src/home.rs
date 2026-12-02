@@ -8,7 +8,6 @@ pub use metrics::*;
 pub use rows::{ExpandedPoster, expanded_poster, previewed_poster, set_episode_details};
 
 pub trait HomeAssets {
-    fn background(&self) -> TextureId;
     fn texture(&mut self, url: Option<&str>) -> Option<TextureId>;
     /// Requests artwork at the raster size this component actually needs.
     /// Hosts may map this to a provider-sized URL and/or a bounded decode;
@@ -113,7 +112,7 @@ pub trait HomeAssets {
     fn ambient_glow(&self) -> Option<TextureId> {
         None
     }
-    fn background_image_size(&self) -> Option<[u32; 2]> {
+    fn background_image(&self) -> Option<(TextureId, [u32; 2])> {
         None
     }
     fn custom_background_url(&self) -> Option<&str> {
