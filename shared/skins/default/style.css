@@ -884,9 +884,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 
 @media (form: desktop) {
   .hero .title-logo { width: 368px; height: 129px; }
-  .hero small { font-size: calc(var(--text-sm) * 1.15); }
-  .hero .synopsis { font-size: calc(var(--text-md) * 1.15); width: 40rem; }
-  .hero button { height: 2.875rem; font-size: calc(var(--text-sm) * 1.15); }
+  .hero small { font-size: var(--text-md); }
+  .hero .synopsis { font-size: var(--text-lg); width: 40rem; }
+  .hero button { height: 2.875rem; font-size: var(--text-md); }
   .player .icon-btn { width: 50px; height: 50px; }
   .player .icon-btn.small { width: 40px; height: 40px; }
   .player h1 { font-size: calc(var(--text-xl) * 1.25); }
