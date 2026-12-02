@@ -377,3 +377,34 @@ fn profile_push_without_free_slot_is_refused() {
         .is_none()
     );
 }
+
+#[test]
+fn up_next_skips_an_episode_history_watched_after_the_progress_row() {
+    let snapshot: Value = serde_json::from_str(
+        &provider_library_snapshot_json(
+            &json!({
+                "library": [],
+                "progress": [{
+                    "content_id": "tt4", "content_type": "series", "video_id": "tt4:1:1",
+                    "season": 1, "episode": 1, "position": 1_420_000, "duration": 1_420_000,
+                    "last_watched": 100
+                }],
+                "watched": [
+                    {"content_id": "tt4", "content_type": "series", "season": 1, "episode": 1, "watched_at": 100},
+                    {"content_id": "tt4", "content_type": "series", "season": 1, "episode": 2, "watched_at": 200}
+                ],
+                "metas": {"tt4": {"name": "Show", "videos": [
+                    {"id": "tt4:1:1", "season": 1, "episode": 1},
+                    {"id": "tt4:1:2", "season": 1, "episode": 2},
+                    {"id": "tt4:1:3", "season": 1, "episode": 3}
+                ]}}
+            })
+            .to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(snapshot["continueWatching"][0]["videoId"], "tt4:1:3");
+    assert_eq!(snapshot["continueWatching"][0]["lastEpisodeNumber"], 3);
+}

@@ -186,54 +186,95 @@ fn find_next_episode(
 pub(crate) fn resolve_continue_watching_json(args_json: &str) -> Option<String> {
     let args = parse(args_json)?;
     let progress = args.get("progress")?.as_array()?;
-    let resolved =
-        resolve_continue_watching(progress, args.get("addonMetas").and_then(Value::as_object));
+    let history = args
+        .get("history")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let resolved = resolve_continue_watching(
+        progress,
+        args.get("addonMetas").and_then(Value::as_object),
+        history,
+    );
     serde_json::to_string(&Value::Array(resolved)).ok()
 }
 
 pub(super) fn resolve_continue_watching(
     progress: &[Value],
     addon_metas: Option<&Map<String, Value>>,
+    history: &[Value],
 ) -> Vec<Value> {
     let empty = Map::new();
     let addon_metas = addon_metas.unwrap_or(&empty);
     progress
         .iter()
-        .cloned()
         .filter_map(|entry| {
-            let content_id = str_field(&entry, "content_id")?.to_string();
+            let content_id = str_field(entry, "content_id")?;
             let position = entry.get("position").and_then(Value::as_f64).unwrap_or(0.0);
             let duration = entry.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-            if !is_resolved_up_next(position, duration) {
-                return Some(entry);
-            }
-
-            let season = entry.get("season").and_then(Value::as_i64)?;
-            let episode = entry.get("episode").and_then(Value::as_i64)?;
+            let season = entry.get("season").and_then(Value::as_i64);
+            let episode = entry.get("episode").and_then(Value::as_i64);
+            let watched_since = season
+                .zip(episode)
+                .and_then(|current| watched_since(entry, content_id, history, current));
+            let anchor = match (watched_since, season.zip(episode)) {
+                (Some(watched), _) => watched,
+                (None, Some(current)) if is_resolved_up_next(position, duration) => current,
+                _ => return Some(entry.clone()),
+            };
             let videos = addon_metas
-                .get(&content_id)
+                .get(content_id)
                 .and_then(|m| m.get("videos"))
                 .and_then(Value::as_array)?;
-            let next = find_next_episode(season, episode, videos)?;
-            let next_season = next.get("season").and_then(Value::as_i64).unwrap_or(season);
-            let next_episode = video_episode_number(next).unwrap_or(episode + 1);
-            let next_video_id = str_field(next, "id")
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("{content_id}:{next_season}:{next_episode}"));
-
-            let mut out = entry.clone();
-            if let Value::Object(map) = &mut out {
-                map.insert("video_id".into(), Value::String(next_video_id));
-                map.insert("season".into(), json!(next_season));
-                map.insert("episode".into(), json!(next_episode));
-                map.insert("position".into(), json!(0));
-                map.insert("duration".into(), json!(0));
-                map.insert(
-                    "progress_key".into(),
-                    Value::String(format!("{content_id}_s{next_season}e{next_episode}")),
-                );
-            }
-            Some(out)
+            let next = find_next_episode(anchor.0, anchor.1, videos)?;
+            Some(up_next_entry(entry, content_id, next, anchor))
         })
         .collect()
+}
+
+fn watched_since(
+    entry: &Value,
+    content_id: &str,
+    history: &[Value],
+    current: (i64, i64),
+) -> Option<(i64, i64)> {
+    let since = entry
+        .get("last_watched")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    history
+        .iter()
+        .filter(|item| str_field(item, "content_id") == Some(content_id))
+        .filter(|item| item.get("watched_at").and_then(Value::as_i64).unwrap_or(0) >= since)
+        .filter_map(|item| {
+            Some((
+                item.get("season").and_then(Value::as_i64)?,
+                item.get("episode").and_then(Value::as_i64)?,
+            ))
+        })
+        .filter(|watched| *watched >= current)
+        .max()
+}
+
+fn up_next_entry(entry: &Value, content_id: &str, next: &Value, anchor: (i64, i64)) -> Value {
+    let next_season = next
+        .get("season")
+        .and_then(Value::as_i64)
+        .unwrap_or(anchor.0);
+    let next_episode = video_episode_number(next).unwrap_or(anchor.1 + 1);
+    let next_video_id = str_field(next, "id")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{content_id}:{next_season}:{next_episode}"));
+    let mut out = entry.clone();
+    if let Value::Object(map) = &mut out {
+        map.insert("video_id".into(), Value::String(next_video_id));
+        map.insert("season".into(), json!(next_season));
+        map.insert("episode".into(), json!(next_episode));
+        map.insert("position".into(), json!(0));
+        map.insert("duration".into(), json!(0));
+        map.insert(
+            "progress_key".into(),
+            Value::String(format!("{content_id}_s{next_season}e{next_episode}")),
+        );
+    }
+    out
 }
