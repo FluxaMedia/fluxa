@@ -15,6 +15,7 @@ on:
 
 env:
   RUST_VERSION: "1.99.1"
+  TVOS_NIGHTLY: nightly-2026-12-02
 
 concurrency:
   group: release-cache
@@ -118,13 +119,13 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-ios
 
       - name: Set up nightly Rust for tvOS
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: nightly
+          toolchain: ${{ env.TVOS_NIGHTLY }}
           components: rust-src
 
       - name: Cache Rust build
@@ -137,4 +138,56 @@ jobs:
         env:
           CONFIGURATION: Release
           FLUXA_APPLE_TARGETS: ${{ matrix.rust_target }}
+          FLUXA_IOS_TOOLCHAIN: ${{ env.RUST_VERSION }}
+          FLUXA_TVOS_TOOLCHAIN: ${{ env.TVOS_NIGHTLY }}
         run: apps/apple/scripts/build-rust-core-xcframework.sh
+
+  webos-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      WEBOS_TOOLCHAIN: ${{ github.workspace }}/.webos-toolchain
+      WEBOS_SDK: ${{ github.workspace }}/.webos-toolchain/sdk
+      FFMPEG_SRC: ${{ github.workspace }}/.webos-toolchain/ffmpeg-src
+      FFMPEG_OUT: ${{ github.workspace }}/.webos-toolchain/ffmpeg-arm
+      SDK_URL: https://github.com/openlgtv/buildroot-nc4/releases/download/2026.08-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz
+      FFMPEG_URL: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: armv7-unknown-linux-gnueabi
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          key: release-webos-native
+
+      - name: Cache toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: .webos-toolchain
+          key: webos-toolchain-2026.08-ffmpeg-9.0.2-${{ hashFiles('scripts/build-ffmpeg-webos.sh') }}
+
+      - name: Install toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev nasm
+          mkdir -p "$WEBOS_SDK" "$FFMPEG_SRC"
+          curl -fsSL "$SDK_URL" | tar -xz --strip-components=1 -C "$WEBOS_SDK"
+          "$WEBOS_SDK/relocate-sdk.sh"
+          curl -fsSL "$FFMPEG_URL" | tar -xJ --strip-components=1 -C "$FFMPEG_SRC"
+          ./scripts/build-ffmpeg-webos.sh
+
+      - name: Install clang
+        if: steps.toolchain.outputs.cache-hit == 'true'
+        run: sudo apt-get install -y --no-install-recommends clang libclang-dev
+
+      - name: Build
+        run: ./scripts/build-webos-native.sh --features app --bin fluxa-webos

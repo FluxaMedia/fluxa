@@ -12,6 +12,7 @@ on:
 env:
   NDK_VERSION: "28.2.13676358"
   RUST_VERSION: "1.99.1"
+  TVOS_NIGHTLY: nightly-2026-12-02
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
@@ -341,13 +342,13 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-ios
 
       - name: Set up nightly Rust for tvOS
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: nightly
+          toolchain: ${{ env.TVOS_NIGHTLY }}
           components: rust-src
 
       - name: Cache Rust build
@@ -364,6 +365,8 @@ jobs:
         env:
           CONFIGURATION: Release
           FLUXA_APPLE_TARGETS: ${{ matrix.rust_target }}
+          FLUXA_IOS_TOOLCHAIN: ${{ env.RUST_VERSION }}
+          FLUXA_TVOS_TOOLCHAIN: ${{ env.TVOS_NIGHTLY }}
         run: apps/apple/scripts/build-rust-core-xcframework.sh
 
       - name: Fetch libmpv
@@ -438,9 +441,9 @@ jobs:
           save-if: false
           key: release-webos-native
 
-      - name: Cache toolchain
+      - name: Restore toolchain
         id: toolchain
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .webos-toolchain
           key: webos-toolchain-2026.08-ffmpeg-9.0.2-${{ hashFiles('scripts/build-ffmpeg-webos.sh') }}
@@ -499,13 +502,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          pattern: "{notes,desktop-*,apple-*,webos-native,android-mobile,android-tv}"
           path: artifacts
 
       - name: Gather release files
         run: |
           mkdir -p release keys
           find artifacts -type f -name '*.updatekeys' -exec cp {} keys/ \;
-          find artifacts -type f ! -path 'artifacts/android-rust-*' ! -name notes.md ! -name '*.updatekeys' -exec cp {} release/ \;
+          find artifacts -type f ! -name notes.md ! -name '*.updatekeys' -exec cp {} release/ \;
           (cd release && sha256sum * > SHA256SUMS)
           ls -l release
 
