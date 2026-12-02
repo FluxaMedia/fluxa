@@ -346,7 +346,8 @@ hero-synopsis-size { font-size: 16; }
   background: linear-gradient(to right, color-mix(in srgb, var(--color-background) 97%, transparent) 0%, color-mix(in srgb, var(--color-background) 97%, transparent) 31.5%, color-mix(in srgb, var(--color-background) 48.5%, transparent) 60.75%, color-mix(in srgb, var(--color-background) 0%, transparent) 90%);
 }
 
-.continue-scrim, .expanded-scrim, .mini-controls { background: var(--fade-bg); }
+.expanded-scrim, .mini-controls { background: var(--fade-bg); }
+.continue-scrim { background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 60%, rgba(0, 0, 0, 0.85) 100%); }
 .scrim-bottom, .modal-hero-scrim { background: var(--fade-surface); }
 .continue-scrim, .expanded-scrim { border-radius: var(--radius-md); }
 
