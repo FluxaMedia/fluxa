@@ -12,6 +12,12 @@ pub struct PlayingVideo {
     pub item: String,
     pub texture: crate::gfx::TextureId,
     pub subtitle: Option<String>,
+    pub finished: bool,
+}
+
+fn plays_video(node: &Resolved, item: &str) -> bool {
+    (node.kind == "video" && prop(node, "item") == item)
+        || node.children.iter().any(|child| plays_video(child, item))
 }
 
 pub fn take_video_request(context: &crate::gfx::Context) -> Option<VideoRequest> {
@@ -407,8 +413,15 @@ pub(super) fn pager<'a, A: HomeAssets>(
     if state.0 >= count {
         state = (0, now, None, f64::NEG_INFINITY);
     }
-    if count > 1 && now - state.1 >= interval {
-        state = pager_step(state, count, 1, now);
+    let trailer = ui
+        .ctx()
+        .data(|data| data.get_temp::<PlayingVideo>(Id::new("skin-video-playing")))
+        .filter(|playing| plays_video(&node.children[state.0], &playing.item));
+    match trailer {
+        Some(playing) if !playing.finished => state.1 = now,
+        Some(_) if count > 1 => state = pager_step(state, count, 1, now),
+        _ if count > 1 && now - state.1 >= interval => state = pager_step(state, count, 1, now),
+        _ => {}
     }
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
     if count > 1 {

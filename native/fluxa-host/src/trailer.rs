@@ -677,6 +677,7 @@ fn publish(state: &mut RendererState) {
                     item: active.key.clone(),
                     texture: active.texture?,
                     subtitle: active.cue.clone(),
+                    finished: active.finished,
                 })
             }),
         );
