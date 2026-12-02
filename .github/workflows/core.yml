@@ -24,6 +24,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
+          shared-key: core
+          cache-targets: false
       - run: cargo test --workspace --all-targets
       - run: cargo test --doc
 
@@ -38,6 +40,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
+          shared-key: core
+          cache-targets: false
       - run: >-
           cargo clippy --workspace --all-targets --
           -D warnings
@@ -60,6 +64,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
+          shared-key: core
+          cache-targets: false
       - run: cargo bench -- --test
 
   wasm-check:
@@ -71,6 +77,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
+          shared-key: core
+          cache-targets: false
       - run: cargo check --no-default-features --features wasm
 
   feature-check:
@@ -86,6 +94,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
+          shared-key: core
+          cache-targets: false
       - run: cargo check --no-default-features --features ${{ matrix.features }}
 
   android-check:
@@ -99,6 +109,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
+          shared-key: core
+          cache-targets: false
       - name: Install Android NDK
         run: |
           ndk="$ANDROID_SDK_ROOT/ndk/28.2.13676358"
