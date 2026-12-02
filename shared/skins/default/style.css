@@ -120,6 +120,7 @@
   --ink-text: color-mix(in srgb, var(--color-text-primary) 92.157%, transparent);
   --ink-full: color-mix(in srgb, var(--color-text-primary) 100%, transparent);
   --fade-bg: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 40%, color-mix(in srgb, var(--color-background) 90%, transparent) 100%);
+  --fade-page: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 20%, color-mix(in srgb, var(--color-background) 22%, transparent) 42%, color-mix(in srgb, var(--color-background) 50%, transparent) 60%, color-mix(in srgb, var(--color-background) 75%, transparent) 75%, color-mix(in srgb, var(--color-background) 92%, transparent) 88%, var(--color-background) 100%);
   --fade-surface: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 38%, color-mix(in srgb, var(--color-background) 55%, transparent) 72%, var(--color-surface) 100%);
   --shade-faint: 90;
   --shade-veil: 150;
@@ -348,7 +349,8 @@ hero-synopsis-size { font-size: 16; }
 
 .expanded-scrim, .mini-controls { background: var(--fade-bg); }
 .continue-scrim { background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 60%, rgba(0, 0, 0, 0.85) 100%); }
-.scrim-bottom, .modal-hero-scrim { background: var(--fade-surface); }
+.scrim-bottom { background: var(--fade-page); }
+.modal-hero-scrim { background: var(--fade-surface); }
 .continue-scrim, .expanded-scrim { border-radius: var(--radius-md); }
 
 .skeleton-card { width: poster-width; height: poster-height; animation: skeleton-pulse 1.2s infinite alternate; }
@@ -407,6 +409,7 @@ hero-synopsis-size { font-size: 16; }
 
 .badge-text { font-size: card-subtitle; font-weight: 700; }
 .continue { width: continue-width; height: continue-height; }
+.continue .card-title { font-weight: 700; }
 .continue-img { border-radius: var(--radius-md); background: var(--color-surface); }
 
 .rating-value { font-weight: 700; }
@@ -851,6 +854,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .panel-layer, .skip-layer { padding-bottom: var(--space-9); }
 .window-strip { width: 100%; }
 .episode footer, .mini-tile footer, .sheet-layer { justify-content: flex-end; }
+.continue .layer { gap: var(--gap-tight); }
 .entry, .panel-list { gap: var(--gap-tight); padding: var(--space-4); }
 
 .panel-sheet { gap: var(--gap-base); padding: var(--space-4) 0 var(--space-5); }
@@ -879,6 +883,10 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .stats-panel section { width: 17.5rem; }
 
 @media (form: desktop) {
+  .hero .title-logo { width: 368px; height: 129px; }
+  .hero small { font-size: calc(var(--text-sm) * 1.15); }
+  .hero .synopsis { font-size: calc(var(--text-md) * 1.15); width: 40rem; }
+  .hero button { height: 2.875rem; font-size: calc(var(--text-sm) * 1.15); }
   .player .icon-btn { width: 50px; height: 50px; }
   .player .icon-btn.small { width: 40px; height: 40px; }
   .player h1 { font-size: calc(var(--text-xl) * 1.25); }
