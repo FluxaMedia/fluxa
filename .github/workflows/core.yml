@@ -22,6 +22,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
       - run: cargo test --workspace --all-targets
       - run: cargo test --doc
@@ -35,6 +36,7 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
       - run: >-
           cargo clippy --workspace --all-targets --
@@ -56,6 +58,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
       - run: cargo bench -- --test
 
@@ -66,6 +69,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
       - run: cargo check --no-default-features --features wasm
 
@@ -80,6 +84,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
       - run: cargo check --no-default-features --features ${{ matrix.features }}
 
@@ -92,6 +97,7 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: core/fluxa-core
       - name: Install Android NDK
         run: |

@@ -41,6 +41,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
+          save-if: false
           key: pages
 
       - name: Install wasm-bindgen

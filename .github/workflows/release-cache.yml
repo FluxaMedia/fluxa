@@ -9,6 +9,8 @@ on:
       - "core/**/Cargo.toml"
       - "apps/android/build-logic/**"
       - ".github/workflows/release-cache.yml"
+  schedule:
+    - cron: "43 4 * * 3"
   workflow_dispatch:
 
 env:
