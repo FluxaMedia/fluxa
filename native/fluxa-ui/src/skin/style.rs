@@ -330,6 +330,28 @@ pub(super) fn paint_shape(
     }
 }
 
+fn clip_band(polygon: &[Pos2], along: &impl Fn(Pos2) -> f32, low: f32, high: f32) -> Vec<Pos2> {
+    let clip = |points: Vec<Pos2>, keep: &dyn Fn(f32) -> f32| {
+        let mut out = Vec::with_capacity(points.len() + 2);
+        for (index, current) in points.iter().enumerate() {
+            let next = points[(index + 1) % points.len()];
+            let (a, b) = (keep(along(*current)), keep(along(next)));
+            if a >= 0.0 {
+                out.push(*current);
+            }
+            if (a >= 0.0) != (b >= 0.0) {
+                out.push(current.lerp(next, a / (a - b)));
+            }
+        }
+        out
+    };
+    let points = clip(polygon.to_vec(), &|t| t - low);
+    if points.len() < 3 {
+        return points;
+    }
+    clip(points, &|t| high - t)
+}
+
 pub(super) fn gradient_fill(
     painter: &crate::gfx::Painter,
     rect: Rect,
@@ -394,12 +416,33 @@ pub(super) fn gradient_fill(
         uv: Pos2::ZERO,
         color,
     };
-    mesh.vertices
-        .push(vertex(rect.center(), color_at(rect.center())));
+    let edge: Vec<Pos2> = outline
+        .iter()
+        .map(|(point, normal)| *point - *normal * 0.5)
+        .collect();
+    let along = |point: Pos2| (point - rect.center()).dot(direction) / length.max(0.001) + 0.5;
+    let stops = &gradient.stops[..gradient.len.max(1)];
+    let mut cuts: Vec<f32> = stops.iter().map(|stop| stop.0.clamp(0.0, 1.0)).collect();
+    cuts.extend([0.0, 1.0]);
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 0.0001);
+    for band in cuts.windows(2) {
+        let slice = clip_band(&edge, &along, band[0], band[1]);
+        if slice.len() < 3 {
+            continue;
+        }
+        let base = mesh.vertices.len() as u32;
+        for point in &slice {
+            mesh.vertices.push(vertex(*point, color_at(*point)));
+        }
+        for index in 1..slice.len() as u32 - 1 {
+            mesh.indices.extend([base, base + index, base + index + 1]);
+        }
+    }
     let count = outline.len() as u32;
-    for (point, normal) in &outline {
-        let color = color_at(*point);
-        mesh.vertices.push(vertex(*point - *normal * 0.5, color));
+    let base = mesh.vertices.len() as u32;
+    for point in &edge {
+        mesh.vertices.push(vertex(*point, color_at(*point)));
     }
     for (point, normal) in &outline {
         mesh.vertices
@@ -407,9 +450,8 @@ pub(super) fn gradient_fill(
     }
     for index in 0..count {
         let next = (index + 1) % count;
-        mesh.indices.extend([0, 1 + index, 1 + next]);
-        let (inner, inner_next) = (1 + index, 1 + next);
-        let (outer, outer_next) = (1 + count + index, 1 + count + next);
+        let (inner, inner_next) = (base + index, base + next);
+        let (outer, outer_next) = (base + count + index, base + count + next);
         mesh.indices
             .extend([inner, outer, outer_next, inner, outer_next, inner_next]);
     }
