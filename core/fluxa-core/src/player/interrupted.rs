@@ -104,7 +104,8 @@ mod tests {
         let stream = json!({"url": "https://example.com/local.mkv", "title": "ExampleSource"});
         let marker = marker("p1", &json!({"id": "tt1"}), Some("tt1:1:2"), Some(&stream)).unwrap();
         let synced = json!({"id": "tt1", "lastVideoId": "tt1:1:2", "timeOffset": 1200});
-        let Resume::Restore(item) = resume(&marker, &[synced.clone()], &profile()) else {
+        let Resume::Restore(item) = resume(&marker, std::slice::from_ref(&synced), &profile())
+        else {
             panic!("expected a restore");
         };
         assert_eq!(item["lastStreamUrl"], "https://example.com/local.mkv");
