@@ -1,5 +1,6 @@
 use super::*;
-use crate::Snapshot;
+use crate::{NativeAction, Snapshot};
+use fluxa_core::player::interrupted::Resume;
 
 pub(super) fn log_status_change(old: &VideoStatus, new: &VideoStatus) {
     if new.has_frame && !old.has_frame {
@@ -29,6 +30,8 @@ pub(super) fn log_status_change(old: &VideoStatus, new: &VideoStatus) {
     }
 }
 
+pub(crate) const INTERRUPTED_KEY: &str = "interrupted_playback";
+
 pub(crate) fn close(state: &mut RendererState) {
     let Some(player) = state.player.take() else {
         return;
@@ -54,6 +57,9 @@ pub(crate) fn close(state: &mut RendererState) {
         if let Some(link) = player.torrent_link.clone() {
             session.deactivate_torrent(link);
         }
+        if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &Value::Null) {
+            host_log(format!("interrupted playback clear failed: {error}"));
+        }
     }
     if let Some(video) = state.video.as_mut() {
         video.stop();
@@ -65,6 +71,55 @@ pub(crate) fn close(state: &mut RendererState) {
         gpu.set_hdr_wanted(false);
     }
     crate::reset_ui(state);
+}
+
+pub(crate) fn restore_interrupted(state: &mut RendererState) {
+    if state.interrupted_checked || state.profiles.is_some() {
+        return;
+    }
+    let (Some(session), Some(snapshot)) = (state.session.as_ref(), state.core_snapshot.as_ref())
+    else {
+        return;
+    };
+    let refreshed = snapshot
+        .pointer("/home/continueRefreshed")
+        .and_then(Value::as_u64);
+    if refreshed.unwrap_or(0) == 0 {
+        return;
+    }
+    state.interrupted_checked = true;
+    if state.player.is_some() {
+        return;
+    }
+    let Ok(Some(marker)) = session.storage().read_json(INTERRUPTED_KEY) else {
+        return;
+    };
+    if marker.is_null() {
+        return;
+    }
+    let watching = snapshot
+        .pointer("/home/continueWatching")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let profile = snapshot
+        .pointer("/profile/active")
+        .cloned()
+        .unwrap_or_default();
+    match fluxa_core::player::interrupted::resume(&marker, watching, &profile) {
+        Resume::Restore(item) => {
+            host_log("restoring interrupted playback into the mini player");
+            state
+                .pending_native_actions
+                .push(NativeAction::StartPlayback { item });
+        }
+        Resume::Drop => {
+            if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &Value::Null) {
+                host_log(format!("interrupted playback clear failed: {error}"));
+            }
+        }
+        Resume::Keep => {}
+    }
 }
 
 pub(crate) fn video_belongs_to(video: &str, meta: &Value) -> bool {
@@ -80,16 +135,32 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
     if player.local || player.status.duration <= 0.0 || player.status.position < 5.0 {
         return;
     }
+    let last_video = snapshot
+        .pointer("/player/currentVideoId")
+        .filter(|video| video_belongs_to(video.as_str().unwrap_or_default(), &player.meta));
+    let profile = session.active_profile();
     let stream = overlay::current_stream(player, snapshot);
+    let marker = fluxa_core::player::interrupted::marker(
+        profile
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        &player.meta,
+        last_video.and_then(Value::as_str),
+        stream,
+    );
+    if let Some(marker) = marker {
+        if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &marker) {
+            host_log(format!("interrupted playback save failed: {error}"));
+        }
+    }
     let command = json!({
         "type": "savePlaybackProgressRequested",
-        "profile": session.active_profile(),
+        "profile": profile,
         "meta": player.meta,
         "timeOffset": player.status.position as i64,
         "duration": player.status.duration as i64,
-        "lastVideoId": snapshot
-            .pointer("/player/currentVideoId")
-            .filter(|video| video_belongs_to(video.as_str().unwrap_or_default(), &player.meta)),
+        "lastVideoId": last_video,
         "lastEpisodeName": player.episode_title,
         "lastEpisodeThumbnail": player.episode_image,
         "lastEpisodeOverview": player.synopsis,

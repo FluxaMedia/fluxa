@@ -448,6 +448,10 @@ impl PlayerSession {
             .and_then(Value::as_f64)
             .filter(|offset| *offset > 5.0);
         self.start_paused = self.meta.get("startPaused").and_then(Value::as_bool) == Some(true);
+        if self.meta.get("startMinimized").and_then(Value::as_bool) == Some(true) {
+            self.minimized = true;
+            self.hide();
+        }
     }
 
     pub(super) fn streams_listing(&self) -> bool {

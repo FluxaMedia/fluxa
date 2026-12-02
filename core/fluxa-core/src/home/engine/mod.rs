@@ -30,6 +30,7 @@ pub(crate) struct HomeState {
     generation: u64,
     pending_feeds: u32,
     continue_pending: bool,
+    continue_refreshed: u64,
     #[serde(skip)]
     language: String,
     #[serde(skip)]
@@ -55,6 +56,7 @@ impl Default for HomeState {
             generation: 0,
             pending_feeds: 0,
             continue_pending: false,
+            continue_refreshed: 0,
             language: String::new(),
             plan: None,
         }
@@ -146,6 +148,7 @@ struct HomeRest<'a> {
     generation: u64,
     pending_feeds: u32,
     continue_pending: bool,
+    continue_refreshed: u64,
 }
 
 impl HomeState {
@@ -166,6 +169,7 @@ impl HomeState {
             generation: self.generation,
             pending_feeds: self.pending_feeds,
             continue_pending: self.continue_pending,
+            continue_refreshed: self.continue_refreshed,
         };
         crate::snapshot::HomeSlice::new(
             serde_json::to_value(rest).unwrap_or(Value::Null),
@@ -499,6 +503,7 @@ pub(crate) fn complete(
             {
                 engine.state.home.continue_watching =
                     add_continue_watching_episode_labels(cw.clone());
+                engine.state.home.continue_refreshed += 1;
             }
             return progressive::continue_done(engine, result);
         }

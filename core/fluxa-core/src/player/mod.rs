@@ -1,5 +1,6 @@
 pub(crate) mod audio_sync;
 pub(crate) mod engine;
+pub mod interrupted;
 pub(crate) mod media_session;
 pub(crate) mod overlay;
 pub(crate) mod playback;

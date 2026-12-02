@@ -21,6 +21,8 @@ pub(super) fn pick_another_source(state: &mut RendererState) {
             "lastStreamUrl",
             "lastStreamTitle",
             "lastStreamIndex",
+            "startPaused",
+            "startMinimized",
         ] {
             fields.remove(key);
         }

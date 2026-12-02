@@ -448,6 +448,7 @@ pub(super) fn render_frame(state: &mut RendererState) {
     }
     welcome::poll(state);
     sync_home_from_core_snapshot(state);
+    player::restore_interrupted(state);
     apply_notice(state);
     guide::tick(state);
     if let Some(gpu) = state.gpu.as_ref()
