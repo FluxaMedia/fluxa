@@ -409,7 +409,7 @@ hero-synopsis-size { font-size: 16; }
 
 .badge-text { font-size: card-subtitle; font-weight: 700; }
 .continue { width: continue-width; height: continue-height; }
-.continue .card-title { font-weight: 700; }
+.continue .card-title { font-size: var(--text-lg); font-weight: 700; }
 .continue-img { border-radius: var(--radius-md); background: var(--color-surface); }
 
 .rating-value { font-weight: 700; }
