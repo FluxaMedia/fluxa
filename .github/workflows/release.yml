@@ -81,7 +81,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-android-${{ matrix.abi }}
+          key: release-android-${{ matrix.abi }}-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install Android NDK
         run: |
@@ -253,7 +253,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-${{ matrix.name }}
+          key: release-${{ matrix.name }}-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -356,7 +356,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-apple-${{ matrix.name }}
+          key: release-apple-${{ matrix.name }}-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Stamp version
         run: node scripts/set-version.mjs "$RELEASE_TAG"
@@ -439,7 +439,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-webos-native
+          key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Restore toolchain
         id: toolchain

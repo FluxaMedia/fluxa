@@ -47,7 +47,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-${{ matrix.name }}
+          key: release-${{ matrix.name }}-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -90,7 +90,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-android-${{ matrix.abi }}
+          key: release-android-${{ matrix.abi }}-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install Android NDK
         run: |
@@ -132,7 +132,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-apple-${{ matrix.name }}
+          key: release-apple-${{ matrix.name }}-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Build Rust renderer
         env:
@@ -165,7 +165,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-webos-native
+          key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Cache toolchain
         id: toolchain
