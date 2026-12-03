@@ -74,6 +74,14 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
 
+      - name: Cache Rust build
+        if: runner.os == 'Linux'
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          workspaces: native
+          key: ci-linux
+
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
