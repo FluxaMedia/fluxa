@@ -53,6 +53,7 @@ pub struct PlayerModel {
     pub stats: Vec<StatsSection>,
     pub controls_visible: bool,
     pub overlay_mounted: bool,
+    pub loading_mounted: bool,
     pub show_pause_info: bool,
     pub logo: Option<String>,
     pub episode_title: Option<String>,
@@ -243,6 +244,13 @@ pub fn draw_player_with(
     _focused: Option<u64>,
 ) -> HomeLayout {
     let layout = HomeLayout::default();
+    let reveal = crate::motion::arrival_over(
+        context,
+        Id::new("player-video-reveal"),
+        player.has_video(),
+        crate::vars::px("player-video-reveal-ms") / 1000.0,
+        crate::motion::Ease::Token,
+    );
     let rect = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
     if !player.recommendations.is_empty() || (player.sources.is_some() && !player.has_video()) {
         return layout;
@@ -296,6 +304,18 @@ pub fn draw_player_with(
             painter.image(texture, rect, full_uv(), Color32::WHITE);
         }
         None => {}
+    }
+    if reveal < 1.0 && player.has_video() {
+        let radius = if side.is_some() {
+            crate::vars::px("player-video-radius")
+        } else {
+            0.0
+        };
+        painter.rect_filled(
+            rect,
+            radius,
+            Color32::from_black_alpha(((1.0 - reveal) * 255.0) as u8),
+        );
     }
     if player.pip {
         return layout;
@@ -530,6 +550,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "description": player.description,
         "stats": stats::stats_data(player, mobile),
         "loading": !player.has_video(),
+        "loadingMounted": !player.has_video() || player.loading_mounted,
         "background": player.background,
         "logo": player.logo,
         "hasLoadProgress": player.load_progress.is_some(),

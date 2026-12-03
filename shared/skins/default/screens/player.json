@@ -4,7 +4,10 @@
   "children": [
     {
       "type": "stack",
-      "when": "player.loading",
+      "when": "player.loadingMounted",
+      "props": {
+        "selected": "player.loading"
+      },
       "children": [
         {
           "type": "image",
@@ -137,7 +140,7 @@
           "class": "fill-space centered splash"
         }
       ],
-      "class": "fullscreen fill-space"
+      "class": "overlay-fade fullscreen fill-space"
     },
     {
       "type": "column",

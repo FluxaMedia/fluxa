@@ -182,6 +182,7 @@ const BASE: &[(&str, V)] = &[
     ("touch-slop", V::Px(10.0)),
     ("touch-field-reach", V::Px(4.0)),
     ("player-video-radius", V::Px(18.0)),
+    ("player-video-reveal-ms", V::Num(700.0)),
     ("player-watch-inset", V::Px(40.0)),
     ("player-thumb-radius", V::Px(6.0)),
     ("player-thumb-backdrop", V::Num(200.0)),

@@ -168,6 +168,16 @@ pub(crate) fn appear(context: &crate::gfx::Context, id: Id, seconds: f32, curve:
 }
 
 pub(crate) fn arrival(context: &crate::gfx::Context, id: Id, ready: bool) -> f32 {
+    arrival_over(context, id, ready, normal(), Ease::Out)
+}
+
+pub(crate) fn arrival_over(
+    context: &crate::gfx::Context,
+    id: Id,
+    ready: bool,
+    seconds: f32,
+    curve: Ease,
+) -> f32 {
     let tween = id.with("arrival");
     if !ready {
         context.data_mut(|data| data.insert_temp(id, true));
@@ -177,7 +187,7 @@ pub(crate) fn arrival(context: &crate::gfx::Context, id: Id, ready: bool) -> f32
     if reduced() || context.data(|data| data.get_temp::<bool>(id)).is_none() {
         return 1.0;
     }
-    let alpha = appear(context, tween, normal(), Ease::Out);
+    let alpha = appear(context, tween, seconds, curve);
     if alpha >= 1.0 {
         context.data_mut(|data| data.remove::<bool>(id));
     }

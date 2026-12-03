@@ -16,6 +16,7 @@ pub(crate) struct PlayerSession {
     pub(crate) had_frame: bool,
     pub(super) last_activity: Instant,
     overlay_seen: std::cell::Cell<Instant>,
+    loading_seen: std::cell::Cell<Instant>,
     pub(crate) locked: bool,
     pub(super) style: Value,
     pub(super) style_hidden: bool,
@@ -151,6 +152,7 @@ impl PlayerSession {
             had_frame: false,
             last_activity: Instant::now(),
             overlay_seen: std::cell::Cell::new(Instant::now()),
+            loading_seen: std::cell::Cell::new(Instant::now()),
             locked: false,
             style: Value::Null,
             style_hidden: false,
@@ -576,6 +578,10 @@ impl PlayerSession {
             self.overlay_seen.set(now);
         }
         model.overlay_mounted = now.duration_since(self.overlay_seen.get()) < OVERLAY_FADE;
+        if model.video.is_none() && !model.passthrough {
+            self.loading_seen.set(now);
+        }
+        model.loading_mounted = now.duration_since(self.loading_seen.get()) < OVERLAY_FADE;
         model
     }
 
@@ -613,6 +619,7 @@ impl PlayerSession {
             stats: self.stats.clone(),
             controls_visible: self.controls_visible(),
             overlay_mounted: false,
+            loading_mounted: false,
             show_pause_info: self.status.paused
                 && self.status.has_frame
                 && !self.controls_visible(),
