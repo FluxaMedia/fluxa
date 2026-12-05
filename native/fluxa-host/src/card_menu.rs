@@ -101,6 +101,7 @@ pub(crate) struct MenuView {
     pub(super) items: Vec<ActionMenuItem>,
     pub(super) selected: Option<usize>,
     pub(super) anchor: Pos2,
+    pub(super) card: Option<HomeCard>,
 }
 
 fn skin_card(state: &RendererState, node: u64) -> Option<HomeCard> {
@@ -525,6 +526,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
+                card: None,
             });
         }
         Target::Setting(row) => {
@@ -546,6 +548,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
+                card: None,
             });
         }
         Target::Choice(request) => {
@@ -566,6 +569,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
+                card: None,
             });
         }
         Target::QuitDownloads => {
@@ -585,6 +589,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
                 ],
                 selected: menu.selected,
                 anchor: menu.anchor,
+                card: None,
             });
         }
         Target::Stream {
@@ -605,6 +610,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
+                card: None,
             });
         }
         Target::CastDevices { then, .. } => {
@@ -639,6 +645,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
                 items,
                 selected: menu.selected,
                 anchor: menu.anchor,
+                card: None,
             });
         }
         Target::Source { key, title, .. } => {
@@ -655,6 +662,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
+                card: None,
             });
         }
     };
@@ -688,6 +696,7 @@ pub(super) fn view(state: &RendererState) -> Option<MenuView> {
         items,
         selected: menu.selected,
         anchor: menu.anchor,
+        card: Some(card.clone()),
     })
 }
 

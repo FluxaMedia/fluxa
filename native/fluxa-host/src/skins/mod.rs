@@ -106,7 +106,7 @@ pub(crate) fn page_open() -> bool {
     PAGE.lock().is_ok_and(|page| page.is_some())
 }
 
-fn menu_data(view: &crate::card_menu::MenuView) -> Value {
+fn menu_data(view: &crate::card_menu::MenuView, library: &fluxa_ui::LibraryModel) -> Value {
     let items: Vec<_> = view
         .items
         .iter()
@@ -121,8 +121,14 @@ fn menu_data(view: &crate::card_menu::MenuView) -> Value {
             })
         })
         .collect();
+    let card = view.card.as_ref().map(|source| {
+        let mut card = serde_json::to_value(source).unwrap_or_default();
+        decorate(&mut card, source, library);
+        card
+    });
     json!({
         "title": view.title,
+        "card": card,
         "short": items.len() <= 9,
         "long": items.len() > 9,
         "items": items,

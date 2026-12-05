@@ -1,180 +1,325 @@
 {
-  "type": "fixed",
+  "type": "stack",
   "children": [
     {
-      "type": "stack",
+      "type": "column",
+      "class": "menu-scrim fill-space",
+      "action": {
+        "name": "menu_dismiss"
+      },
+      "when": "!menu.card"
+    },
+    {
+      "type": "column",
+      "class": "menu-scrim menu-blur fill-space",
+      "when": "menu.card",
+      "action": {
+        "name": "menu_dismiss"
+      }
+    },
+    {
+      "type": "fixed",
+      "props": {
+        "x": "{menu.x}",
+        "y": "{menu.y}"
+      },
       "children": [
         {
           "type": "column",
-          "class": "menu-scrim fill-space",
-          "action": {
-            "name": "menu_dismiss"
-          }
-        },
-        {
-          "type": "fixed",
-          "props": {
-            "x": "{menu.x}",
-            "y": "{menu.y}"
-          },
+          "class": "popover menu-panel",
+          "width": "{const.menuWidth}",
+          "padding": "{const.menuPadding}",
           "children": [
             {
-              "type": "column",
-              "class": "popover menu-panel",
-              "width": "{const.menuWidth}",
-              "padding": "{const.menuPadding}",
-              "children": [
-                {
-                  "type": "text",
-                  "when": "menu.title",
-                  "class": "hero-meta",
-                  "text": "{menu.title}",
-                  "props": {
-                    "lines": 1
+              "type": "text",
+              "when": "menu.title",
+              "class": "hero-meta",
+              "text": "{menu.title}",
+              "props": {
+                "lines": 1
+              }
+            },
+            {
+              "each": "menu.items",
+              "as": "item",
+              "template": {
+                "type": "row",
+                "class": "select-row",
+                "props": {
+                  "selected": "{item.selected}"
+                },
+                "action": {
+                  "name": "menu_pick",
+                  "args": {
+                    "index": "{item.index}"
                   }
                 },
-                {
-                  "each": "menu.items",
-                  "as": "item",
-                  "template": {
-                    "type": "row",
-                    "class": "select-row",
+                "children": [
+                  {
+                    "type": "icon",
+                    "when": "item.icon",
                     "props": {
-                      "selected": "{item.selected}"
-                    },
-                    "action": {
-                      "name": "menu_pick",
-                      "args": {
-                        "index": "{item.index}"
-                      }
-                    },
-                    "children": [
-                      {
-                        "type": "icon",
-                        "when": "item.icon",
-                        "props": {
-                          "name": "{item.icon}",
-                          "size": 18
-                        }
-                      },
-                      {
-                        "type": "text",
-                        "text": "{item.label}",
-                        "props": {
-                          "lines": 1
-                        }
-                      }
-                    ]
-                  }
-                }
-              ]
-            }
-          ],
-          "class": "desktop-only"
-        },
-        {
-          "type": "fixed",
-          "props": {
-            "x": 0,
-            "y": 0,
-            "anchor": "bottom"
-          },
-          "children": [
-            {
-              "type": "column",
-              "class": "popover menu-panel menu-sheet",
-              "padding": "{const.menuPadding}",
-              "children": [
-                {
-                  "type": "text",
-                  "when": "menu.title",
-                  "class": "hero-meta",
-                  "text": "{menu.title}",
-                  "props": {
-                    "lines": 1
-                  }
-                },
-                {
-                  "include": "menu_sheet_items",
-                  "when": "menu.short"
-                },
-                {
-                  "type": "scroll",
-                  "when": "menu.long",
-                  "props": {
-                    "axis": "y"
-                  },
-                  "children": [
-                    {
-                      "include": "menu_sheet_items"
+                      "name": "{item.icon}",
+                      "size": 18
                     }
-                  ],
-                  "class": "sheet-list"
-                }
-              ]
-            }
-          ],
-          "class": "compact-only"
-        },
-        {
-          "type": "fixed",
-          "children": [
-            {
-              "type": "column",
-              "class": "popover menu-panel",
-              "width": "{const.menuWidth}",
-              "padding": "{const.menuPadding}",
-              "children": [
-                {
-                  "type": "text",
-                  "when": "menu.title",
-                  "class": "hero-meta",
-                  "text": "{menu.title}",
-                  "props": {
-                    "lines": 1
-                  }
-                },
-                {
-                  "each": "menu.items",
-                  "as": "item",
-                  "template": {
-                    "type": "row",
-                    "class": "select-row",
+                  },
+                  {
+                    "type": "text",
+                    "text": "{item.label}",
                     "props": {
-                      "selected": "{item.selected}"
-                    },
-                    "action": {
-                      "name": "menu_pick",
-                      "args": {
-                        "index": "{item.index}"
-                      }
-                    },
-                    "children": [
-                      {
-                        "type": "icon",
-                        "when": "item.icon",
-                        "props": {
-                          "name": "{item.icon}",
-                          "size": 18
-                        }
-                      },
-                      {
-                        "type": "text",
-                        "text": "{item.label}",
-                        "props": {
-                          "lines": 1
-                        }
-                      }
-                    ]
+                      "lines": 1
+                    }
                   }
-                }
-              ]
+                ]
+              }
             }
-          ],
-          "class": "tv-only"
+          ]
         }
       ],
-      "class": "fullscreen"
+      "class": "desktop-only",
+      "when": "!menu.card"
+    },
+    {
+      "type": "fixed",
+      "props": {
+        "x": 0,
+        "y": 0,
+        "anchor": "bottom"
+      },
+      "children": [
+        {
+          "type": "column",
+          "class": "popover menu-panel menu-sheet",
+          "padding": "{const.menuPadding}",
+          "children": [
+            {
+              "type": "text",
+              "when": "menu.title",
+              "class": "hero-meta",
+              "text": "{menu.title}",
+              "props": {
+                "lines": 1
+              }
+            },
+            {
+              "include": "menu_sheet_items",
+              "when": "menu.short"
+            },
+            {
+              "type": "scroll",
+              "when": "menu.long",
+              "props": {
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "include": "menu_sheet_items"
+                }
+              ],
+              "class": "sheet-list"
+            }
+          ]
+        }
+      ],
+      "class": "compact-only",
+      "when": "!menu.card"
+    },
+    {
+      "type": "fixed",
+      "children": [
+        {
+          "type": "column",
+          "class": "popover menu-panel",
+          "width": "{const.menuWidth}",
+          "padding": "{const.menuPadding}",
+          "children": [
+            {
+              "type": "text",
+              "when": "menu.title",
+              "class": "hero-meta",
+              "text": "{menu.title}",
+              "props": {
+                "lines": 1
+              }
+            },
+            {
+              "each": "menu.items",
+              "as": "item",
+              "template": {
+                "type": "row",
+                "class": "select-row",
+                "props": {
+                  "selected": "{item.selected}"
+                },
+                "action": {
+                  "name": "menu_pick",
+                  "args": {
+                    "index": "{item.index}"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "when": "item.icon",
+                    "props": {
+                      "name": "{item.icon}",
+                      "size": 18
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "{item.label}",
+                    "props": {
+                      "lines": 1
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "class": "tv-only",
+      "when": "!menu.card"
+    },
+    {
+      "type": "fixed",
+      "when": "menu.card",
+      "children": [
+        {
+          "type": "column",
+          "class": "menu-focus",
+          "children": [
+            {
+              "type": "stack",
+              "class": "menu-focus-art",
+              "children": [
+                {
+                  "type": "image",
+                  "src": "{menu.card.previewArt}",
+                  "class": "continue-img fill-space"
+                },
+                {
+                  "type": "column",
+                  "class": "continue-scrim fill-space"
+                },
+                {
+                  "type": "row",
+                  "tag": "header",
+                  "class": "badges fill-space",
+                  "children": [
+                    {
+                      "type": "spacer",
+                      "class": "grow"
+                    },
+                    {
+                      "type": "row",
+                      "when": "menu.card.detail",
+                      "class": "card-badge",
+                      "children": [
+                        {
+                          "type": "text",
+                          "class": "badge-text",
+                          "text": "{menu.card.detail}"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "column",
+                  "tag": "footer",
+                  "class": "layer bottom fill-space",
+                  "children": [
+                    {
+                      "when": "menu.card.episodes",
+                      "type": "text",
+                      "class": "menu-focus-kicker",
+                      "text": "{menu.card.episodes}",
+                      "props": {
+                        "lines": 1
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "class": "menu-focus-title",
+                      "text": "{menu.card.title}",
+                      "props": {
+                        "lines": 2
+                      }
+                    },
+                    {
+                      "when": "menu.card.subtitle",
+                      "type": "text",
+                      "class": "card-subtitle",
+                      "text": "{menu.card.subtitle}",
+                      "props": {
+                        "lines": 1
+                      }
+                    },
+                    {
+                      "include": "progress_wide",
+                      "with": {
+                        "value": "menu.card.percent"
+                      },
+                      "when": "menu.card.hasProgress"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "class": "popover menu-panel menu-focus-items",
+              "width": "{const.menuWidth}",
+              "padding": "{const.menuPadding}",
+              "children": [
+                {
+                  "type": "column",
+                  "class": "menu-items",
+                  "children": [
+                    {
+                      "each": "menu.items",
+                      "as": "item",
+                      "template": {
+                        "type": "row",
+                        "class": "select-row",
+                        "props": {
+                          "selected": "{item.selected}"
+                        },
+                        "action": {
+                          "name": "menu_pick",
+                          "args": {
+                            "index": "{item.index}"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "icon",
+                            "when": "item.icon",
+                            "props": {
+                              "name": "{item.icon}",
+                              "size": 18
+                            }
+                          },
+                          {
+                            "type": "text",
+                            "text": "{item.label}",
+                            "props": {
+                              "lines": 1
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
-  ]
+  ],
+  "class": "fullscreen"
 }

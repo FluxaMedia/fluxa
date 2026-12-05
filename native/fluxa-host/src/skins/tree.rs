@@ -186,7 +186,7 @@ pub(crate) fn tree(
         Extra::Folder(model, tab) => fluxa_ui::folder_data(model, tab),
         Extra::Guide(model) => fluxa_ui::guide_data(model),
         Extra::Welcome(model) => fluxa_ui::welcome_data(model),
-        Extra::Menu(view) => menu_data(view),
+        Extra::Menu(view) => menu_data(view, library),
         Extra::Toast(text) => json!({"text": text}),
         Extra::PlayerToast(data) => (*data).clone(),
         Extra::Modal => fluxa_ui::detail_data(detail),

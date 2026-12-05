@@ -792,6 +792,21 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 
 .menu-items .tall { height: 3rem; }
 
+.menu-blur { background: rgba(0, 0, 0, 0.4); backdrop-filter: blur(28px); }
+.menu-focus { height: 100%; align-items: center; justify-content: center; gap: var(--gap-loose); animation: menu-focus-in 0.24s ease-out; }
+.menu-focus-art { width: 40rem; aspect-ratio: 16 / 9; border-radius: var(--radius-lg); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); }
+.menu-focus-kicker { font-weight: 700; color: var(--ink-text); }
+.menu-focus-title { font-size: var(--text-xl); font-weight: 700; }
+
+@keyframes menu-focus-in {
+  0% { scale: 0.86; opacity: 0; }
+  100% { scale: 1; opacity: 1; }
+}
+
+@media (size: compact), (max-height: 479px) {
+  .menu-focus-art { width: 92vw; }
+}
+
 .toast-top { padding: var(--space-7) 0 0; align-items: center; }
 .gauge-track { width: var(--step-4); height: 40vh; justify-content: flex-end; }
 .gauge-fill { width: var(--step-4); }
