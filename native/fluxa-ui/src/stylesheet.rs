@@ -1642,7 +1642,7 @@ fn resolve_in(
         }
     }
     match rules.iter().rev().find_map(|r| r.animation.as_ref()) {
-        Some(animation) => animate(context, sheet, animation, result),
+        Some(animation) => animate(context, sheet, id, animation, result),
         None => result,
     }
 }
@@ -1650,6 +1650,7 @@ fn resolve_in(
 fn animate(
     context: &crate::gfx::Context,
     sheet: &Sheet,
+    id: Id,
     animation: &Animation,
     rest: Style,
 ) -> Style {
@@ -1660,12 +1661,29 @@ fn animate(
     else {
         return rest;
     };
-    context.request_repaint();
-    let elapsed = context.input(|input| input.time()) as f32 / animation.duration.max(0.001);
+    let now = context.input(|input| input.time());
+    let laps = if animation.alternate { 2.0 } else { 1.0 };
     let cycle = if animation.infinite {
-        elapsed.rem_euclid(if animation.alternate { 2.0 } else { 1.0 })
+        context.request_repaint();
+        (now as f32 / animation.duration.max(0.001)).rem_euclid(laps)
     } else {
-        elapsed.min(if animation.alternate { 2.0 } else { 1.0 })
+        let frame = context.cumulative_frame_nr();
+        let key = id.with("keyframes");
+        let start = match context.data(|data| data.get_temp::<(f64, u64)>(key)) {
+            Some((start, seen)) if seen + 1 >= frame => start,
+            _ => now,
+        };
+        context.data_mut(|data| data.insert_temp(key, (start, frame)));
+        let elapsed = ((now - start) as f32 / animation.duration.max(0.001)).min(laps);
+        if crate::motion::reduced() {
+            laps
+        } else {
+            if elapsed < laps {
+                crate::capture::mark_dirty();
+                context.request_repaint();
+            }
+            elapsed
+        }
     };
     let mut phase = if animation.alternate && cycle > 1.0 {
         2.0 - cycle
@@ -2224,7 +2242,7 @@ mod tests {
     fn keyframes_interpolate_between_stops() {
         let sheet = Sheet::parse(
             r#"{"@keyframes fade":{"0%":{"opacity":0.0},"100%":{"opacity":1.0}},
-                "a":{"animation":"fade 2s linear"}}"#,
+                "a":{"animation":"fade 2s linear infinite"}}"#,
         )
         .expect("parses");
         let animation = sheet.rules["a"].animation.as_ref().expect("animation");
@@ -2237,10 +2255,44 @@ mod tests {
                     time: Some(1.0),
                     ..Default::default()
                 },
-                |_| half = Some(animate(&context, &sheet, animation, Style::blank())),
+                |_| half = Some(animate(&context, &sheet, Id::NULL, animation, Style::blank())),
             )
             .drop_without_applying_deltas();
         assert!((half.expect("ran").opacity - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn one_shot_animation_restarts_when_a_node_comes_back() {
+        let sheet = Sheet::parse(
+            r#"{"@keyframes fade":{"0%":{"opacity":0.0},"100%":{"opacity":1.0}},
+                "a":{"animation":"fade 1s linear"}}"#,
+        )
+        .expect("parses");
+        let animation = sheet.rules["a"].animation.as_ref().expect("animation");
+        let context = crate::gfx::Context::default();
+        let id = Id::new("menu");
+        let at = |time: f64, draw: bool| {
+            let mut opacity = None;
+            context
+                .run_ui(
+                    crate::gfx::RawInput {
+                        time: Some(time),
+                        ..Default::default()
+                    },
+                    |_| {
+                        if draw {
+                            opacity = Some(animate(&context, &sheet, id, animation, Style::blank()).opacity);
+                        }
+                    },
+                )
+                .drop_without_applying_deltas();
+            opacity
+        };
+        assert_eq!(at(30.0, true), Some(0.0));
+        assert!((at(30.5, true).unwrap() - 0.5).abs() < 0.01);
+        assert_eq!(at(31.5, true), Some(1.0));
+        at(32.0, false);
+        assert_eq!(at(40.0, true), Some(0.0));
     }
 
     #[test]
