@@ -1,0 +1,14 @@
+bin/
+obj/
+res/*.h264
+res/*.h265
+res/log-host.txt
+res/experiment.txt
+shared/res/fxesprobe1.png
+res/ffmpeg
+res/libv4ltrace.so
+res/mfcdec
+res/libmfc.so
+res/libmpv.so
+res/mpvtest
+res/libcrash.so
