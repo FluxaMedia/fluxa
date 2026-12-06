@@ -72,7 +72,7 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.fluxa_core]
-opt-level = 3
+opt-level = 2
 
 [profile.dev.package.fluxa-app]
-opt-level = 3
+opt-level = 2
