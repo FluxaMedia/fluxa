@@ -242,6 +242,8 @@ pub struct HomeModel {
     #[serde(rename = "gifAutoplayEnabled")]
     pub gif_autoplay_enabled: bool,
     pub cards: Vec<HomeCard>,
+    #[serde(skip)]
+    pub resume_ids: std::sync::Arc<std::collections::HashMap<String, usize>>,
     pub rows: Vec<HomeRow>,
     #[serde(rename = "formFactor")]
     pub form_factor: UiFormFactorJson,
@@ -325,6 +327,7 @@ impl Default for HomeModel {
             title: "Recommended".to_owned(),
             eyebrow: "Featured title".to_owned(),
             description: "Your connected catalogs will appear here.".to_owned(),
+            resume_ids: Default::default(),
             cards: vec![
                 HomeCard {
                     title: "Bleach".to_owned(),
@@ -345,6 +348,19 @@ impl Default for HomeModel {
 }
 
 impl HomeModel {
+    pub fn index_resumes(&mut self) {
+        let mut ids = std::collections::HashMap::new();
+        for (index, card) in self.cards.iter().enumerate() {
+            if card.row_kind != HomeRowKind::Continue {
+                continue;
+            }
+            if let Some(id) = card.id.as_deref() {
+                ids.entry(id.to_owned()).or_insert(index);
+            }
+        }
+        self.resume_ids = std::sync::Arc::new(ids);
+    }
+
     pub(crate) fn default_empty() -> Self {
         Self {
             is_loading: false,
@@ -365,6 +381,7 @@ impl HomeModel {
             hero_slides: Vec::new(),
             show_hero_section: true,
             gif_autoplay_enabled: true,
+            resume_ids: Default::default(),
             cards: Vec::new(),
             rows: Vec::new(),
             form_factor: UiFormFactorJson::Desktop,
@@ -817,30 +834,15 @@ pub fn discover_data(discover: &DiscoverModel) -> serde_json::Value {
 }
 
 pub fn hero_resumes(home: &HomeModel) -> Vec<Option<&HomeCard>> {
-    let mut resumes: Vec<Option<&HomeCard>> = vec![None; home.hero_slides.len()];
-    let mut missing = home
-        .hero_slides
+    home.hero_slides
         .iter()
-        .filter(|hero| hero.item_id.is_some())
-        .count();
-    for card in &home.cards {
-        if missing == 0 {
-            break;
-        }
-        if card.row_kind != HomeRowKind::Continue {
-            continue;
-        }
-        let Some(id) = card.id.as_deref() else {
-            continue;
-        };
-        for (slot, hero) in resumes.iter_mut().zip(&home.hero_slides) {
-            if slot.is_none() && hero.item_id.as_deref() == Some(id) {
-                *slot = Some(card);
-                missing -= 1;
-            }
-        }
-    }
-    resumes
+        .map(|hero| {
+            let id = hero.item_id.as_deref()?;
+            let card = home.cards.get(*home.resume_ids.get(id)?)?;
+            (card.row_kind == HomeRowKind::Continue && card.id.as_deref() == Some(id))
+                .then_some(card)
+        })
+        .collect()
 }
 
 pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {

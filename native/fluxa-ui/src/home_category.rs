@@ -93,6 +93,7 @@ pub(crate) fn apply(model: &mut HomeModel, enabled: bool) {
         row.kind == crate::HomeRowKind::Collection || row_type(row) == active.catalog_type()
     });
     model.cards.clear();
+    model.index_resumes();
     let slides: Vec<_> = model
         .rows
         .iter()
