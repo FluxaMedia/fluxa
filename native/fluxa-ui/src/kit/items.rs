@@ -290,11 +290,10 @@ fn build<'a>(
     if item.children.is_empty() {
         return node;
     }
-    let children: Vec<Node> = item
-        .children
-        .into_iter()
-        .map(|child| build(child, item.vertical, paints, probes))
-        .collect();
+    let mut children = Vec::with_capacity(item.children.len());
+    for child in item.children {
+        children.push(build(child, item.vertical, paints, probes));
+    }
     node.with_children(children)
 }
 
@@ -359,10 +358,10 @@ fn lay_placed(
         bounds.max.x = bounds.max.x.min(bounds.min.x + tree.outer_size().x);
     }
     let placed = tree.solve(bounds);
-    let mut spots = std::collections::HashMap::new();
+    let mut spots = vec![None; paints.len()];
     spot(ui, &placed, Vec2::ZERO, None, &mut spots);
     for (index, paint) in paints.into_iter().enumerate() {
-        let Some(&(rect, clip)) = spots.get(&index) else {
+        let Some((rect, clip)) = spots[index] else {
             continue;
         };
         match paint {
@@ -403,7 +402,7 @@ fn spot(
     placed: &flex::Placed,
     shift: Vec2,
     clip: Option<Rect>,
-    spots: &mut std::collections::HashMap<usize, (Rect, Option<Rect>)>,
+    spots: &mut [Option<(Rect, Option<Rect>)>],
 ) {
     let (shift, clip) = match placed.pan {
         Some(pan) => {
@@ -417,10 +416,10 @@ fn spot(
         }
         None => (shift, clip),
     };
-    if let Some(id) = placed.id {
-        spots
-            .entry(id)
-            .or_insert((placed.rect.translate(shift), clip));
+    if let Some(id) = placed.id
+        && spots[id].is_none()
+    {
+        spots[id] = Some((placed.rect.translate(shift), clip));
     }
     for child in &placed.children {
         spot(ui, child, shift, clip, spots);
