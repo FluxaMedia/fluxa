@@ -139,7 +139,6 @@ pub(crate) fn tree(
             && behavior != "expanded"
             && behavior != "collapsed"
     );
-    let slides = fluxa_ui::hero_slides_data(home);
     let screen_data = || match route {
         Route::Library => fluxa_ui::library_data(library, library_tab),
         Route::Discover => fluxa_ui::discover_data(discover),
@@ -217,7 +216,7 @@ pub(crate) fn tree(
         settings,
         &fields,
         &nav,
-        &(json_key(&slides), screen_key, json_key(&extra_data)),
+        &(hero_key(home), screen_key, json_key(&extra_data)),
         ext::version(),
     );
     let key = {
@@ -276,7 +275,7 @@ pub(crate) fn tree(
             })
             .collect();
             let mut home_data = serde_json::to_value(home).ok()?;
-            home_data["heroSlides"] = slides;
+            home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
             home_data["addonsPage"] = json!(fluxa_ui::addons_page());
             fluxa_ui::set_top_numbers(settings.top_numbers());
             let landscape = settings.poster_landscape();
