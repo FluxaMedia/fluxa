@@ -15,8 +15,8 @@ data=$cache/data
 [ -f "$fixture" ] || node "$root/scripts/perf-fixture.mjs" "$fixture"
 target=${FLUXA_PERF_TARGET:-$HOME/.cache/claude-tmp/fluxa-target-perf}
 if [ -z "${FLUXA_PERF_NO_BUILD:-}" ]; then
-  CARGO_TARGET_DIR=$target CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true \
-    cargo build --release --manifest-path "$root/native/Cargo.toml" -p fluxa-desktop --offline -q
+  CARGO_TARGET_DIR=$target \
+    cargo build --release --config 'profile.release.package.fluxa-host.debug-assertions=true' --manifest-path "$root/native/Cargo.toml" -p fluxa-desktop --offline -q
 fi
 bin=${FLUXA_PERF_BIN:-$target/release/fluxa-desktop}
 rm -rf "$data"
