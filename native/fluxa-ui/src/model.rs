@@ -817,9 +817,31 @@ pub fn discover_data(discover: &DiscoverModel) -> serde_json::Value {
 }
 
 pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
-    let slides = home.hero_slides.iter().map(|hero| {
+    let mut resumes: Vec<Option<&HomeCard>> = vec![None; home.hero_slides.len()];
+    let mut missing = home
+        .hero_slides
+        .iter()
+        .filter(|hero| hero.item_id.is_some())
+        .count();
+    for card in &home.cards {
+        if missing == 0 {
+            break;
+        }
+        if card.row_kind != HomeRowKind::Continue {
+            continue;
+        }
+        let Some(id) = card.id.as_deref() else {
+            continue;
+        };
+        for (slot, hero) in resumes.iter_mut().zip(&home.hero_slides) {
+            if slot.is_none() && hero.item_id.as_deref() == Some(id) {
+                *slot = Some(card);
+                missing -= 1;
+            }
+        }
+    }
+    let slides = home.hero_slides.iter().zip(resumes).map(|(hero, resume)| {
         let mut slide = serde_json::to_value(hero).unwrap_or_default();
-        let resume = hero.item_id.as_deref().and_then(|id| home.resume_for(id));
         let series = matches!(hero.item_type.as_deref(), Some("series" | "tv" | "show"));
         let label = {
             let first = series
