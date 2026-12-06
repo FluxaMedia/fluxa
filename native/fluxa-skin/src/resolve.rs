@@ -44,7 +44,7 @@ impl ResolveCache {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Resolved {
     pub kind: String,
     pub key: String,
@@ -66,6 +66,32 @@ pub struct Resolved {
     pub align: Option<Align>,
     pub justify: Option<Justify>,
     pub children: std::sync::Arc<Vec<Resolved>>,
+}
+
+impl PartialEq for Resolved {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.kind == other.kind
+            && self.width == other.width
+            && self.height == other.height
+            && self.grow == other.grow
+            && self.fill == other.fill
+            && self.text == other.text
+            && self.src == other.src
+            && self.class == other.class
+            && self.style == other.style
+            && self.i18n == other.i18n
+            && self.width_vw == other.width_vw
+            && self.height_vh == other.height_vh
+            && self.gap == other.gap
+            && self.padding == other.padding
+            && self.align == other.align
+            && self.justify == other.justify
+            && self.action == other.action
+            && self.props == other.props
+            && (std::sync::Arc::ptr_eq(&self.children, &other.children)
+                || self.children == other.children)
+    }
 }
 
 impl Resolved {
