@@ -85,12 +85,6 @@ pub(super) fn boxed<'a, A: HomeAssets>(
     let popover = prop(node, "popover").into_owned();
     let hover_delay: Option<f64> = prop(node, "hover").parse().ok();
     let compact = node.props.get("hoverCompact").is_some_and(truthy);
-    let floats: Vec<Resolved> = node
-        .children
-        .iter()
-        .filter(|child| is_float(child))
-        .cloned()
-        .collect();
     if !container
         || (class.is_none()
             && target.is_none()
@@ -102,6 +96,12 @@ pub(super) fn boxed<'a, A: HomeAssets>(
     {
         return item;
     }
+    let floats: Vec<Resolved> = node
+        .children
+        .iter()
+        .filter(|child| is_float(child))
+        .cloned()
+        .collect();
     let class = class;
     let key = node.key.clone();
     item.painted_shared(move |ui, rect| {

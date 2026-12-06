@@ -87,39 +87,46 @@ pub(super) fn scroll<'a, A: HomeAssets>(
         }
         let mut x = 0.0;
         let mut near: Option<(usize, usize)> = None;
-        let items = node
-            .children
-            .iter()
-            .enumerate()
-            .map(|(index, child)| {
-                let Some(width) = card_width(child, env) else {
-                    return build(ui, child, env).shrink(0.0);
-                };
-                let start = x;
-                x += width + gap;
-                let far = start + width < offset - reach * 0.1 || start > offset + reach * 1.1;
-                if start + width >= offset - reach && start <= offset + reach * 2.0 {
-                    near = Some(near.map_or((index, index), |(first, _)| (first, index)));
+        let mut at = 0;
+        let mut items = Vec::with_capacity(node.children.len());
+        for child in node.children.iter() {
+            let count = child.run();
+            let Some(width) = card_width(child, env) else {
+                items.push(build(ui, child, env).shrink(0.0));
+                at += count;
+                continue;
+            };
+            let start = x;
+            let pitch = width + gap;
+            x += pitch * count as f32;
+            if count > 1 {
+                let lo = ((offset - reach - width - start) / pitch).ceil().max(0.0) as usize;
+                let hi = (offset + reach * 2.0 - start) / pitch;
+                if hi >= 0.0 && lo < count {
+                    let hi = (hi.floor() as usize).min(count - 1);
+                    if lo <= hi {
+                        near = Some(near.map_or((at + lo, at + hi), |(first, _)| (first, at + hi)));
+                    }
                 }
-                if child.kind == "far" || far || off_screen {
-                    far_card(child, width, measured.filter(|_| off_screen), env).shrink(0.0)
-                } else if let Some(height) =
-                    measured.filter(|_| !probing && !expanding_card(ui, child))
-                {
-                    cached_card(
-                        ui,
-                        &node.children,
-                        index,
-                        child,
-                        Vec2::new(width, height),
-                        env,
-                    )
-                    .shrink(0.0)
-                } else {
-                    build(ui, child, env).shrink(0.0)
-                }
-            })
-            .collect();
+                let span = count as f32 * width + (count - 1) as f32 * gap;
+                items.push(far_card(child, span, measured.filter(|_| off_screen), env).shrink(0.0));
+                at += count;
+                continue;
+            }
+            let far = start + width < offset - reach * 0.1 || start > offset + reach * 1.1;
+            if start + width >= offset - reach && start <= offset + reach * 2.0 {
+                near = Some(near.map_or((at, at), |(first, _)| (first, at)));
+            }
+            items.push(if child.kind == "far" || far || off_screen {
+                far_card(child, width, measured.filter(|_| off_screen), env).shrink(0.0)
+            } else if let Some(height) = measured.filter(|_| !probing && !expanding_card(ui, child))
+            {
+                cached_card(ui, child, Vec2::new(width, height), env).shrink(0.0)
+            } else {
+                build(ui, child, env).shrink(0.0)
+            });
+            at += 1;
+        }
         if !probing
             && let Some((first, last)) = near
             && let Ok(mut windows) = GRID_WINDOWS.lock()

@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) struct CardEntry {
-    pub(super) parent: Arc<Vec<Resolved>>,
+    pub(super) node: Resolved,
     pub(super) sig: CardSig,
     pub(super) origin: Pos2,
     pub(super) clip: Rect,
@@ -25,7 +25,7 @@ pub(super) struct CardSig {
 pub(super) const CARD_CACHE_LIMIT: usize = 512;
 
 thread_local! {
-    static CARDS: RefCell<HashMap<(usize, usize), std::rc::Rc<CardEntry>, crate::fast::Build>> =
+    static CARDS: RefCell<HashMap<u64, std::rc::Rc<CardEntry>, crate::fast::Build>> =
         RefCell::new(HashMap::default());
 }
 
@@ -64,18 +64,16 @@ pub(super) fn card_busy(ctx: &crate::gfx::Context, states: &[(String, Rect, u8)]
 
 pub(super) fn cached_card<'a, A: HomeAssets>(
     ui: &mut Ui,
-    parent: &Arc<Vec<Resolved>>,
-    index: usize,
     node: &Resolved,
     size: Vec2,
     env: &'a Env<'a, A>,
 ) -> kit::Item<'a> {
-    let slot = (Arc::as_ptr(parent) as usize, index);
+    let slot = key_hash(&node.key);
     let sig = card_sig(ui, size);
     let found = CARDS.with(|cards| cards.borrow().get(&slot).cloned());
     if let Some(entry) = found
         && entry.sig == sig
-        && Arc::ptr_eq(&entry.parent, parent)
+        && entry.node == *node
         && !card_busy(ui.ctx(), &entry.states)
         && entry.touches.iter().all(|touch| {
             env.assets
@@ -94,7 +92,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
     crate::capture::begin();
     let item = build(ui, node, env);
     let built = crate::capture::end();
-    let parent = parent.clone();
+    let node = node.clone();
     kit::shared(size, move |ui, rect| {
         let ctx = ui.ctx().clone();
         let layer = ui.layer_id();
@@ -113,7 +111,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         let mut touches = built.touches;
         touches.extend(painted.touches);
         let entry = CardEntry {
-            parent,
+            node,
             sig,
             origin: rect.min,
             clip,

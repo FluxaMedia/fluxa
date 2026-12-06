@@ -69,6 +69,19 @@ pub struct Resolved {
 }
 
 impl Resolved {
+    pub fn far_run(key: String, count: usize) -> Self {
+        let mut node = Self::far(key);
+        node.props.insert("run".to_owned(), Value::from(count));
+        node
+    }
+
+    pub fn run(&self) -> usize {
+        self.props
+            .get("run")
+            .and_then(Value::as_u64)
+            .map_or(1, |count| count as usize)
+    }
+
     pub fn far(key: String) -> Self {
         Self {
             kind: "far".to_owned(),
@@ -252,17 +265,29 @@ impl Resolver<'_> {
             window
         });
         let first = out.len();
-        for (index, item) in items.iter().take(limit).enumerate() {
+        let count = items.len().min(limit);
+        let mut index = 0;
+        while index < count {
+            let item = &items[index];
             let cached = window.is_some();
             let mut signature = 0;
             if let Some((start, end)) = window {
+                if !node.flow && index < start {
+                    let stop = start.min(count);
+                    out.push(Resolved::far_run(format!("{key}.{index}"), stop - index));
+                    index = stop;
+                    continue;
+                }
+                if !node.flow && index >= end {
+                    out.push(Resolved::far_run(format!("{key}.{index}"), count - index));
+                    break;
+                }
                 if !(start..end).contains(&index) {
                     let mut far = Resolved::far(format!("{key}.{index}"));
-                    if node.flow {
-                        far.props
-                            .insert("windowed".to_owned(), Value::String(far.key.clone()));
-                    }
+                    far.props
+                        .insert("windowed".to_owned(), Value::String(far.key.clone()));
                     out.push(far);
+                    index += 1;
                     continue;
                 }
                 let item_key = format!("{key}.{index}");
@@ -279,6 +304,7 @@ impl Resolver<'_> {
                     && self.reads_unchanged(&hit.reads)
                 {
                     out.extend(hit.nodes.iter().cloned());
+                    index += 1;
                     continue;
                 }
             }
@@ -309,6 +335,7 @@ impl Resolver<'_> {
                     },
                 );
             }
+            index += 1;
         }
         if window.is_some() {
             let shape = out[first..].iter().find(|node| node.kind != "far").cloned();
@@ -571,10 +598,10 @@ mod tests {
         cache.windows.insert("0".to_owned(), (2, 4));
         let out = resolve(&root, &BTreeMap::new(), &json!({"rows": rows}), &mut cache).unwrap();
         let kinds: Vec<_> = out.iter().map(|node| node.kind.as_str()).collect();
-        assert_eq!(out.len(), 10);
-        assert_eq!(kinds.iter().filter(|kind| **kind == "text").count(), 2);
-        assert_eq!(out[0].kind, "far");
-        assert_eq!(out[2].text.as_deref(), Some("2"));
+        assert_eq!(kinds, ["far", "text", "text", "far"]);
+        assert_eq!(out[0].run(), 2);
+        assert_eq!(out[3].run(), 6);
+        assert_eq!(out[1].text.as_deref(), Some("2"));
     }
 
     #[test]
@@ -619,8 +646,9 @@ mod tests {
         assert_eq!(out.iter().filter(|node| node.kind == "far").count(), 596);
         let strip = &out[0].children;
         assert_eq!(strip.iter().filter(|node| node.kind == "text").count(), 5);
-        assert_eq!(strip.len(), 30);
-        assert_eq!(strip[7].kind, "far");
+        assert_eq!(strip.iter().map(Resolved::run).sum::<usize>(), 30);
+        assert_eq!(strip[5].kind, "far");
+        assert_eq!(strip[5].run(), 25);
 
         cache.windows.insert("0.0".to_owned(), (2, 6));
         let out = resolve(
@@ -630,8 +658,10 @@ mod tests {
             &mut cache,
         )
         .unwrap();
-        assert_eq!(out[0].children[0].kind, "far");
-        assert_eq!(out[0].children[5].kind, "text");
-        assert_eq!(out[0].children[6].kind, "far");
+        let strip = &out[0].children;
+        assert_eq!(strip[0].run(), 2);
+        assert_eq!(strip[1].kind, "text");
+        assert_eq!(strip[4].kind, "text");
+        assert_eq!(strip[5].run(), 24);
     }
 }

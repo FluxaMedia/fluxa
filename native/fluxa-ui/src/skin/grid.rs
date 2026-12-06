@@ -53,6 +53,7 @@ pub(super) fn grid<'a, A: HomeAssets>(
     let row = node
         .children
         .iter()
+        .filter(|child| child.kind != "far")
         .find_map(|child| {
             ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", &child.key))))
         })
@@ -80,28 +81,62 @@ pub(super) fn grid<'a, A: HomeAssets>(
             ctx.request_repaint();
         }
     }
-    let items = node
-        .children
-        .iter()
-        .enumerate()
-        .map(|(index, child)| {
-            let far = child.kind == "far"
-                || known.is_some_and(|(top, row)| {
-                    let y = top + (index / columns) as f32 * (row + gap);
-                    y + row < clip.top() - clip.height() * 0.5
-                        || y > clip.bottom() + clip.height() * 0.5
-                });
-            if far {
-                far_card(child, cell, known.map(|(_, row)| row), env)
-            } else {
-                let mut child = child.clone();
-                if child.width.is_none() {
-                    child.width = Some(cell);
-                }
-                build(ui, &child, env)
+    let near = known.map(|(top, row)| {
+        let pitch = (row + gap).max(1.0);
+        let first = ((clip.top() - clip.height() * 0.5 - top - row) / pitch)
+            .ceil()
+            .max(0.0) as usize;
+        let last = ((clip.bottom() + clip.height() * 0.5 - top) / pitch)
+            .floor()
+            .max(0.0) as usize;
+        (first, last)
+    });
+    let total = node.children.iter().map(Resolved::run).sum::<usize>();
+    let rows = total.div_ceil(columns);
+    let (lead, trail) = match near {
+        Some((first, last)) => {
+            let lead = first.min(rows);
+            (lead, (last + 1).min(rows).max(lead))
+        }
+        None => (0, rows),
+    };
+    let row = known.map(|(_, row)| row);
+    let far_run = Far {
+        columns,
+        cell,
+        row,
+        gap,
+        width: (inner - 0.5).max(1.0),
+    };
+    let mut items = Vec::new();
+    let mut pending: Option<usize> = None;
+    let mut at = 0;
+    for child in node.children.iter() {
+        let count = child.run();
+        let far = child.kind == "far" || row.is_some() && !(lead..trail).contains(&(at / columns));
+        if far {
+            pending.get_or_insert(at);
+            at += count;
+            continue;
+        }
+        if let Some(from) = pending.take() {
+            far_run.emit(&mut items, from, at);
+        }
+        let mut child = child.clone();
+        if child.width.is_none() {
+            child.width = Some(cell);
+        }
+        items.push(match row {
+            Some(row) if !expanding_card(ui, &child) => {
+                cached_card(ui, &child, Vec2::new(child.width.unwrap_or(cell), row), env)
             }
-        })
-        .collect();
+            _ => build(ui, &child, env),
+        });
+        at += 1;
+    }
+    if let Some(from) = pending {
+        far_run.emit(&mut items, from, total);
+    }
     layout_items::row(items)
         .wrap()
         .gap(gap)
@@ -115,9 +150,40 @@ pub(super) fn grid<'a, A: HomeAssets>(
         })
 }
 
+struct Far {
+    columns: usize,
+    cell: f32,
+    row: Option<f32>,
+    gap: f32,
+    width: f32,
+}
+
+impl Far {
+    fn emit<'a>(&self, items: &mut Vec<kit::Item<'a>>, from: usize, to: usize) {
+        let Some(row) = self.row else {
+            items.extend((from..to).map(|_| kit::shared(Vec2::new(self.cell, 0.0), |_, _| {})));
+            return;
+        };
+        let one = || kit::shared(Vec2::new(self.cell, row), |_, _| {});
+        let head = if from % self.columns == 0 {
+            from
+        } else {
+            to.min(from.next_multiple_of(self.columns))
+        };
+        items.extend((from..head).map(|_| one()));
+        let rows = (to - head) / self.columns;
+        if rows > 0 {
+            let height = rows as f32 * row + (rows - 1) as f32 * self.gap;
+            items.push(kit::shared(Vec2::new(self.width, height), |_, _| {}));
+        }
+        items.extend((head + rows * self.columns..to).map(|_| one()));
+    }
+}
+
 pub(super) fn row_hint(cards: &[Resolved], ctx: &crate::gfx::Context) -> f32 {
     cards
         .iter()
+        .filter(|child| child.kind != "far")
         .find_map(|child| {
             ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", &child.key))))
         })
@@ -144,7 +210,7 @@ pub(super) fn request_more<A: HomeAssets>(
     }
     let id = Id::new(("skin-grid-more", &node.key));
     let now = ctx.input(|input| input.time());
-    let count = node.children.len();
+    let count = node.children.iter().map(Resolved::run).sum::<usize>();
     let retry = std::time::Duration::from_secs(2);
     let due = ctx.data_mut(|data| {
         let last = data.get_temp::<(i64, usize, f64)>(id);
