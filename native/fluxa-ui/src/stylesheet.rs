@@ -1342,8 +1342,7 @@ pub(crate) fn uses_position() -> bool {
         let positional = |name: &String| name.contains("-child");
         let used = sheet().rules.values().any(|rule| {
             rule.variants.iter().any(|variant| {
-                variant.modifiers.iter().any(positional)
-                    || variant.ancestors.iter().any(positional)
+                variant.modifiers.iter().any(positional) || variant.ancestors.iter().any(positional)
             })
         });
         *cache = (generation, used);
@@ -2274,7 +2273,15 @@ mod tests {
                     time: Some(1.0),
                     ..Default::default()
                 },
-                |_| half = Some(animate(&context, &sheet, Id::NULL, animation, Style::blank())),
+                |_| {
+                    half = Some(animate(
+                        &context,
+                        &sheet,
+                        Id::NULL,
+                        animation,
+                        Style::blank(),
+                    ))
+                },
             )
             .drop_without_applying_deltas();
         assert!((half.expect("ran").opacity - 0.5).abs() < 0.01);
@@ -2300,7 +2307,9 @@ mod tests {
                     },
                     |_| {
                         if draw {
-                            opacity = Some(animate(&context, &sheet, id, animation, Style::blank()).opacity);
+                            opacity = Some(
+                                animate(&context, &sheet, id, animation, Style::blank()).opacity,
+                            );
                         }
                     },
                 )
