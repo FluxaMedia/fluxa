@@ -13,6 +13,7 @@ pub type Windows = BTreeMap<String, (usize, usize)>;
 
 struct CachedItem {
     signature: u64,
+    stamp: u64,
     reads: crate::expr::Reads,
     nodes: Vec<Resolved>,
 }
@@ -342,7 +343,7 @@ impl<'a> Resolver<'a> {
                 };
                 if let Some(hit) = self.cache.items.get(&item_key)
                     && hit.signature == signature
-                    && self.reads_unchanged(&hit.reads)
+                    && self.reads_unchanged(&hit.reads, hit.stamp)
                 {
                     out.extend(hit.nodes.iter().cloned());
                     index += 1;
@@ -375,6 +376,7 @@ impl<'a> Resolver<'a> {
                     child_key(key, index),
                     CachedItem {
                         signature,
+                        stamp: self.cache.data_stamp,
                         reads,
                         nodes: out[from..].to_vec(),
                     },
@@ -408,7 +410,7 @@ impl<'a> Resolver<'a> {
             .unwrap_or((0, initial.unwrap_or(DEFAULT_WINDOW.1)))
     }
 
-    fn reads_unchanged(&self, reads: &crate::expr::Reads) -> bool {
+    fn reads_unchanged(&self, reads: &crate::expr::Reads, stamp: u64) -> bool {
         reads
             .iter()
             .all(|(name, hash)| match name.strip_prefix("@window|") {
@@ -420,7 +422,7 @@ impl<'a> Resolver<'a> {
                 }
                 None => true,
             })
-            && self.scope.reads_unchanged(reads)
+            && (stamp != 0 && stamp == self.cache.data_stamp || self.scope.reads_unchanged(reads))
     }
 
     fn build(&mut self, node: &Node, key: &str, depth: usize) -> Result<Resolved, ResolveError> {
