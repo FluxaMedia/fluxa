@@ -1,5 +1,7 @@
 use super::*;
 
+const BUILD_AHEAD: usize = 4;
+
 pub(super) fn grid<'a, A: HomeAssets>(
     ui: &mut Ui,
     node: &Resolved,
@@ -111,6 +113,7 @@ pub(super) fn grid<'a, A: HomeAssets>(
     let mut items = Vec::new();
     let mut pending: Option<usize> = None;
     let mut at = 0;
+    let mut ahead = BUILD_AHEAD;
     for child in node.children.iter() {
         let count = child.run();
         let far = child.kind == "far" || row.is_some() && !(lead..trail).contains(&(at / columns));
@@ -122,24 +125,31 @@ pub(super) fn grid<'a, A: HomeAssets>(
         if let Some(from) = pending.take() {
             far_run.emit(&mut items, from, at);
         }
-        let hidden = known.is_some_and(|(top, row)| {
-            let y = top + (at / columns) as f32 * (row + gap);
-            y + row < clip.top() || y > clip.bottom()
-        });
-        if hidden {
-            items.push(far_card(child, child.width.unwrap_or(cell), row, env));
-            at += 1;
-            continue;
+        let y = known.map(|(top, row)| top + (at / columns) as f32 * (row + gap));
+        let hidden = known
+            .zip(y)
+            .is_some_and(|((_, row), y)| y + row < clip.top() || y > clip.bottom());
+        let mut sized = child.clone();
+        if sized.width.is_none() {
+            sized.width = Some(cell);
         }
-        let mut child = child.clone();
-        if child.width.is_none() {
-            child.width = Some(cell);
+        let width = sized.width.unwrap_or(cell);
+        let early = hidden
+            && ahead > 0
+            && row.zip(y).is_some_and(|(row, y)| {
+                let x = clip.left() + margin + (at % columns) as f32 * (cell + gap);
+                let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, row));
+                !expanding_card(ui, &sized) && unbuilt_card(ui, &sized, rect)
+            });
+        if early {
+            ahead -= 1;
         }
         items.push(match row {
-            Some(row) if !expanding_card(ui, &child) => {
-                cached_card(ui, &child, Vec2::new(child.width.unwrap_or(cell), row), env)
+            Some(row) if hidden && !early => far_card(child, width, Some(row), env),
+            Some(row) if !expanding_card(ui, &sized) => {
+                cached_card(ui, &sized, Vec2::new(width, row), env)
             }
-            _ => build(ui, &child, env),
+            _ => build(ui, &sized, env),
         });
         at += 1;
     }

@@ -82,6 +82,19 @@ pub(super) fn card_busy(ctx: &crate::gfx::Context, states: &[(String, Rect, u8)]
     })
 }
 
+pub(super) fn unbuilt_card(ui: &Ui, node: &Resolved, rect: Rect) -> bool {
+    if unclipped(ui.clip_rect(), ui.ctx().content_rect(), rect).is_none() {
+        return false;
+    }
+    let sig = card_sig(ui, rect.size());
+    CARDS.with(|cards| {
+        cards
+            .borrow()
+            .get(&key_hash(&node.key))
+            .is_none_or(|entry| entry.sig != sig || entry.node != *node)
+    })
+}
+
 pub(super) fn cached_card<'a, A: HomeAssets>(
     ui: &mut Ui,
     node: &Resolved,
