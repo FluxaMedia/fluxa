@@ -299,6 +299,9 @@ pub fn draw_player_with(
             );
             painter.image(texture, fit_16_9(rect), full_uv(), Color32::WHITE);
         }
+        Some(texture) if player.passthrough => {
+            painter.image(texture, rect, full_uv(), Color32::WHITE);
+        }
         Some(texture) => {
             painter.rect_filled(rect, 0.0, crate::vars::paint("player-letterbox"));
             painter.image(texture, rect, full_uv(), Color32::WHITE);

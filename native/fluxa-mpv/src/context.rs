@@ -57,6 +57,40 @@ impl MpvRenderState {
         }
     }
 
+    pub fn create_opengl_context(&mut self, get_proc_address: GlProcAddress) -> Result<(), String> {
+        let api_type = CString::new("opengl").unwrap();
+        let mut init = MpvOpenGlInitParams {
+            get_proc_address,
+            get_proc_address_ctx: ptr::null_mut(),
+        };
+        let mut params = [
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_API_TYPE,
+                data: api_type.as_ptr() as *mut c_void,
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                data: (&mut init as *mut MpvOpenGlInitParams).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_INVALID,
+                data: ptr::null_mut(),
+            },
+        ];
+        let mut context: *mut MpvRenderContext = ptr::null_mut();
+        let result = unsafe {
+            (self.api.mpv_render_context_create)(&mut context, self.handle, params.as_mut_ptr())
+        };
+        if result < 0 || context.is_null() {
+            return Err(format!(
+                "mpv OpenGL render context failed: {}",
+                self.api.error_string(result)
+            ));
+        }
+        self.render_context = context;
+        Ok(())
+    }
+
     pub(super) fn create_software_context(&mut self) -> Result<(), String> {
         let api_type = CString::new("sw").unwrap();
         let mut params = [

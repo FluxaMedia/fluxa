@@ -1,0 +1,22 @@
+[package]
+name = "fluxa-tizen"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[lib]
+name = "fluxa"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+libloading = "0.9"
+glow = "0.17"
+fluxa-mpv = { path = "../fluxa-mpv" }
+fluxa-host = { path = "../fluxa-host" }
+fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
+raw-window-handle = "0.6"
+wgpu = { version = "30", default-features = false, features = ["gles", "wgsl"] }
+
+[build-dependencies]
+cc = "1"

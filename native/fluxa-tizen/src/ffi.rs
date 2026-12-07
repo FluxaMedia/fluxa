@@ -1,0 +1,89 @@
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+
+use libloading::Library;
+
+pub type Task = unsafe extern "C" fn(*mut c_void) -> u8;
+pub type Handler = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> u8;
+
+#[repr(C)]
+pub struct KeyEvent {
+    pub keyname: *const c_char,
+}
+
+#[repr(C)]
+pub struct Lifecycle {
+    pub create: unsafe extern "C" fn(*mut c_void) -> bool,
+    pub terminate: unsafe extern "C" fn(*mut c_void),
+    pub pause: unsafe extern "C" fn(*mut c_void),
+    pub resume: unsafe extern "C" fn(*mut c_void),
+    pub control: unsafe extern "C" fn(*mut c_void, *mut c_void),
+}
+
+macro_rules! library {
+    ($name:ident, $file:literal, { $($symbol:ident: $ty:ty),+ $(,)? }) => {
+        #[derive(Clone, Copy)]
+        pub struct $name {
+            $(pub $symbol: $ty,)+
+        }
+
+        impl $name {
+            pub fn load() -> Result<Self, String> {
+                let library = unsafe { Library::new($file) }.map_err(|e| e.to_string())?;
+                let loaded = Self {
+                    $($symbol: unsafe {
+                        *library
+                            .get::<$ty>(stringify!($symbol).as_bytes())
+                            .map_err(|e| e.to_string())?
+                    },)+
+                };
+                std::mem::forget(library);
+                Ok(loaded)
+            }
+        }
+    };
+}
+
+library!(App, "libcapi-appfw-application.so.0", {
+    ui_app_main: unsafe extern "C" fn(c_int, *mut *mut c_char, *const Lifecycle, *mut c_void) -> c_int,
+    ui_app_exit: unsafe extern "C" fn(),
+    app_get_data_path: unsafe extern "C" fn() -> *mut c_char,
+});
+
+library!(Wl2, "libecore_wl2.so.1", {
+    ecore_wl2_init: unsafe extern "C" fn() -> c_int,
+    ecore_wl2_display_connect: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    ecore_wl2_display_get: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    ecore_wl2_sync: unsafe extern "C" fn(),
+    ecore_wl2_display_screen_size_get: unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int),
+    ecore_wl2_window_new: unsafe extern "C" fn(*mut c_void, *mut c_void, c_int, c_int, c_int, c_int) -> *mut c_void,
+    ecore_wl2_window_show: unsafe extern "C" fn(*mut c_void),
+    ecore_wl2_window_alpha_set: unsafe extern "C" fn(*mut c_void, u8),
+    ecore_wl2_window_surface_get: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+});
+
+library!(Ecore, "libecore.so.1", {
+    ecore_timer_add: unsafe extern "C" fn(f64, Task, *const c_void) -> *mut c_void,
+    ecore_event_handler_add: unsafe extern "C" fn(c_int, Handler, *const c_void) -> *mut c_void,
+});
+
+pub fn key_down_event() -> Result<c_int, String> {
+    let library = unsafe { Library::new("libecore_input.so.1") }.map_err(|e| e.to_string())?;
+    let kind = unsafe {
+        **library
+            .get::<*const c_uint>(b"ECORE_EVENT_KEY_DOWN")
+            .map_err(|e| e.to_string())?
+    };
+    std::mem::forget(library);
+    Ok(kind as c_int)
+}
+
+pub unsafe fn owned(text: *mut c_char) -> Option<String> {
+    if text.is_null() {
+        return None;
+    }
+    let value = unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { libc::free(text.cast()) };
+    Some(value)
+}

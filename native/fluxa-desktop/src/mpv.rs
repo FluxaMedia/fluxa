@@ -12,7 +12,7 @@ use fluxa_host::{
     VideoCommand, VideoStatus,
 };
 
-use crate::mpv_common::{Chapters, SeekPreview, buffering, enable_thumbnails};
+use crate::mpv_common::{Chapters, SeekPreview, enable_thumbnails};
 
 const FRAME_SIZE: [u32; 2] = [1920, 1080];
 
@@ -270,73 +270,16 @@ impl VideoBackend for MpvBackend {
                 ..VideoStatus::default()
             };
         };
-        let position = player.client.fast_position_status();
-        let status = player.client.cached_static_status();
-        let number = |value: Option<&str>| value.and_then(|value| value.parse().ok());
-        VideoStatus {
-            position: number(position.time_pos.as_deref()).unwrap_or(0.0),
-            duration: number(status.duration.as_deref()).unwrap_or(0.0),
-            paused: status.pause.as_deref() == Some("yes"),
-            muted: status.mute.as_deref() == Some("yes"),
-            volume: number(status.volume.as_deref()).unwrap_or(100.0),
-            has_frame: player.first_frame,
-            error: self.error.clone(),
-            chapters: player.chapters.list().to_vec(),
-            buffering: buffering(&position),
-            stalled: position.paused_for_cache.as_deref() == Some("yes"),
-            buffered: number(position.demuxer_cache_duration.as_deref()).unwrap_or(0.0),
-            ended: status.eof_reached.as_deref() == Some("yes"),
-        }
+        crate::mpv_common::status(
+            &mut player.client,
+            player.first_frame,
+            &player.chapters,
+            self.error.clone(),
+        )
     }
 
     fn stats(&mut self) -> Option<PlaybackStats> {
-        let client = &self.player.as_ref()?.client;
-        let status = client.status();
-        let node = |name: &str| {
-            client
-                .query_property(name)
-                .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
-                .and_then(|value| value.as_object().cloned())
-        };
-        let dovi = node("dolby-vision-summary").map(|mut summary| {
-            summary.extend(node("dolby-vision-status").unwrap_or_default());
-            serde_json::Value::Object(summary)
-        });
-        let number = |value: &Option<String>| value.as_deref().and_then(|v| v.parse::<f64>().ok());
-        let count = |value: &Option<String>| number(value).map(|v| v as u64);
-        let text = |value: &Option<String>| value.clone().filter(|v| !v.is_empty());
-        Some(PlaybackStats {
-            container: text(&status.file_format),
-            video_codec: text(&status.video_codec),
-            hwdec: text(&status.hwdec_current),
-            width: number(&status.width).map(|v| v as u32),
-            height: number(&status.height).map(|v| v as u32),
-            fps: number(&status.fps),
-            container_fps: number(&status.container_fps),
-            display_fps: number(&status.display_fps),
-            video_bitrate: number(&status.video_bitrate),
-            primaries: text(&status.color_primaries),
-            gamma: text(&status.color_gamma),
-            out_primaries: text(&status.video_out_primaries),
-            out_gamma: text(&status.video_out_gamma),
-            peak: number(&status.sig_peak),
-            audio_codec: text(&status.audio_codec),
-            sample_rate: number(&status.audio_samplerate).map(|v| v as u32),
-            channels: text(&status.audio_channels),
-            audio_bitrate: number(&status.audio_bitrate),
-            cache_seconds: number(&status.demuxer_cache_duration),
-            cache_speed: number(&status.cache_speed),
-            decoder_drops: count(&status.decoder_frame_drop_count),
-            renderer_drops: count(&status.frame_drop_count),
-            mistimed: count(&status.mistimed_frame_count),
-            vo_delayed: count(&status.vo_delayed_frame_count),
-            avsync: number(&status.avsync),
-            dovi,
-            video_decoder: client
-                .query_property("current-tracks/video/decoder")
-                .filter(|name| !name.is_empty()),
-            audio: node("audio-status").map(serde_json::Value::Object),
-        })
+        Some(crate::mpv_common::stats(&self.player.as_ref()?.client))
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {

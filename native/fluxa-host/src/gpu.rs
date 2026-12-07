@@ -34,6 +34,20 @@ struct UnderModal {
     layers: egui::layers::GraphicLayers,
 }
 
+fn clear_value(color: egui::Color32, srgb: bool) -> wgpu::Color {
+    let [r, g, b, a] = if srgb {
+        egui::Rgba::from(color).to_array()
+    } else {
+        color.to_normalized_gamma_f32()
+    };
+    wgpu::Color {
+        r: f64::from(r),
+        g: f64::from(g),
+        b: f64::from(b),
+        a: f64::from(a),
+    }
+}
+
 fn under_areas(context: &egui::Context) -> Vec<(egui::LayerId, egui::containers::AreaState)> {
     let layers = context.memory(|memory| memory.areas().visible_layer_ids());
     layers
@@ -67,7 +81,7 @@ pub(super) struct Gpu {
     pub(super) egui_context: egui::Context,
     pub(super) egui_renderer: SharedBackend,
     presenter: Option<Presenter>,
-    pub(super) presented: Option<(Fingerprint, bool)>,
+    pub(super) presented: Option<(Fingerprint, bool, Option<egui::Color32>)>,
     under_modal: Option<UnderModal>,
     modifiers: egui::Modifiers,
     icons: SvgIconRegistry,
@@ -479,6 +493,24 @@ fn upload_mipmapped(
 #[cfg(not(target_arch = "wasm32"))]
 const BACKEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+struct Display(raw_window_handle::RawDisplayHandle);
+
+#[cfg(not(target_arch = "wasm32"))]
+unsafe impl Send for Display {}
+#[cfg(not(target_arch = "wasm32"))]
+unsafe impl Sync for Display {}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl raw_window_handle::HasDisplayHandle for Display {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(self.0) })
+    }
+}
+
 impl Gpu {
     pub(super) fn apply_reduced_motion(&mut self) {
         let reduced = fluxa_ui::reduce_motion();
@@ -634,6 +666,14 @@ impl Gpu {
     ) -> Result<Self, String> {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends = backends;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(display),
+            ..
+        } = (native_surface.target)()?
+        {
+            descriptor.display = Some(Box::new(Display(display)));
+        }
         let instance = wgpu::Instance::new(descriptor);
         let surface = unsafe {
             instance
@@ -683,11 +723,13 @@ impl Gpu {
             crate::hdr::pick_hdr_output(&capabilities),
             surface.display_hdr_info(&adapter)
         ));
+        let linear_blend =
+            !cfg!(target_os = "android") && adapter.get_info().backend != wgpu::Backend::Gl;
         let format = capabilities
             .formats
             .iter()
             .copied()
-            .find(|format| format.is_srgb() != cfg!(target_os = "android"))
+            .find(|format| format.is_srgb() == linear_blend)
             .or_else(|| capabilities.formats.first().copied())
             .ok_or_else(|| "surface has no compatible format".to_owned())?;
         let hdr_output = crate::hdr::requested()
@@ -1670,6 +1712,23 @@ impl Gpu {
         } else {
             Vec::new()
         };
+        let backdrop = (!passthrough && self.hdr.is_none())
+            .then(|| {
+                let screen = egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(screen_size[0] as f32, screen_size[1] as f32)
+                        / output.pixels_per_point,
+                );
+                fluxa_renderer::flatten::flatten(&mut output.shapes, screen)
+            })
+            .flatten();
+        let clear = if passthrough {
+            wgpu::Color::TRANSPARENT
+        } else {
+            backdrop.map_or(self.clear_color, |color| {
+                clear_value(color, self.config.format.is_srgb())
+            })
+        };
         let paint_jobs = self
             .egui_context
             .tessellate(output.shapes, output.pixels_per_point);
@@ -1689,7 +1748,8 @@ impl Gpu {
             size_in_pixels: screen_size,
             pixels_per_point: output.pixels_per_point,
         };
-        let drawn = fingerprint(&paint_jobs, glass_style).map(|print| (print, passthrough));
+        let drawn =
+            fingerprint(&paint_jobs, glass_style).map(|print| (print, passthrough, backdrop));
         timer.mark("fingerprint");
         let fresh = !output.textures_delta.set.is_empty();
         let mut deltas = std::mem::take(&mut output.textures_delta);
@@ -1726,11 +1786,7 @@ impl Gpu {
                     deltas,
                     jobs: paint_jobs,
                     descriptor: screen_descriptor,
-                    clear: if passthrough {
-                        wgpu::Color::TRANSPARENT
-                    } else {
-                        self.clear_color
-                    },
+                    clear,
                     surface,
                 });
             }
@@ -1764,11 +1820,7 @@ impl Gpu {
                 &self.queue,
                 &target,
                 self.hdr.is_none().then_some(&frame.texture),
-                if passthrough {
-                    wgpu::Color::TRANSPARENT
-                } else {
-                    self.clear_color
-                },
+                clear,
                 &paint_jobs,
                 &screen_descriptor,
                 glass_style,

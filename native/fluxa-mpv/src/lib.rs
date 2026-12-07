@@ -22,6 +22,9 @@ type MpvRenderContext = c_void;
 
 const MPV_RENDER_PARAM_INVALID: c_int = 0;
 const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
+const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
+const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
+const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
 const MPV_RENDER_PARAM_ICC_PROFILE: c_int = 6;
 const MPV_RENDER_PARAM_SW_SIZE: c_int = 17;
 const MPV_RENDER_PARAM_SW_FORMAT: c_int = 18;
@@ -139,6 +142,22 @@ fn audio_output_mode_for_policy(policy: MpvAudioPolicyState) -> &'static str {
     } else {
         "pcm"
     }
+}
+
+pub type GlProcAddress = unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void;
+
+#[repr(C)]
+struct MpvOpenGlInitParams {
+    get_proc_address: GlProcAddress,
+    get_proc_address_ctx: *mut c_void,
+}
+
+#[repr(C)]
+struct MpvOpenGlFbo {
+    fbo: c_int,
+    w: c_int,
+    h: c_int,
+    internal_format: c_int,
 }
 
 #[repr(C)]
@@ -639,6 +658,12 @@ fn load_library(path: &str) -> Result<Library, String> {
     unsafe { Library::new(path) }.map_err(|error| error.to_string())
 }
 
+static LIBRARY_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_library_dir(directory: PathBuf) {
+    let _ = LIBRARY_DIR.set(directory);
+}
+
 pub(crate) fn find_libmpv_path() -> String {
     #[cfg(target_os = "windows")]
     let lib_names: &[&str] = &["mpv-2.dll", "libmpv-2.dll", "libmpv.dll"];
@@ -649,7 +674,7 @@ pub(crate) fn find_libmpv_path() -> String {
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     let lib_names: &[&str] = &[];
 
-    let mut search_dirs: Vec<PathBuf> = Vec::new();
+    let mut search_dirs: Vec<PathBuf> = LIBRARY_DIR.get().cloned().into_iter().collect();
 
     // Cargo's manifest path is a compile-time value. Relying only on a
     // runtime CARGO_MANIFEST_DIR made the standalone native shell silently
