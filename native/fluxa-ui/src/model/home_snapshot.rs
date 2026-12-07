@@ -357,6 +357,7 @@ pub fn home_model_with_rows(
     }
     finish_continue_cards(&mut model, snapshot);
     apply_row_layout(&mut model);
+    model.index_resumes();
     let setting = |key: &str| {
         snapshot
             .pointer(&format!("/settings/values/{key}"))

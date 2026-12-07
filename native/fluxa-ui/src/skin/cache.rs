@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) struct CardEntry {
-    pub(super) parent: Arc<Vec<Resolved>>,
+    pub(super) node: Resolved,
     pub(super) sig: CardSig,
     pub(super) origin: Pos2,
     pub(super) clip: Rect,
@@ -25,7 +25,7 @@ pub(super) struct CardSig {
 pub(super) const CARD_CACHE_LIMIT: usize = 512;
 
 thread_local! {
-    static CARDS: RefCell<HashMap<(usize, usize), std::rc::Rc<CardEntry>, crate::fast::Build>> =
+    static CARDS: RefCell<HashMap<u64, std::rc::Rc<CardEntry>, crate::fast::Build>> =
         RefCell::new(HashMap::default());
 }
 
@@ -48,7 +48,27 @@ pub(super) fn key_hash(key: &str) -> u64 {
 }
 
 pub(super) fn fully_in_view(clip: Rect, top: f32, height: f32) -> bool {
-    top >= clip.top() && top + height <= clip.bottom()
+    top >= clip.top() - SNAP && top + height <= clip.bottom() + SNAP
+}
+
+const SNAP: f32 = 1.0;
+
+fn unclipped(clip: Rect, screen: Rect, card: Rect) -> Option<Rect> {
+    let hidden_above = card.top() < clip.top() - SNAP && clip.top() > screen.top() + SNAP;
+    let hidden_below =
+        card.bottom() > clip.bottom() + SNAP && clip.bottom() < screen.bottom() - SNAP;
+    (!hidden_above && !hidden_below).then(|| {
+        let mut wide = clip;
+        wide.min.y = wide.min.y.min(card.top());
+        wide.max.y = wide.max.y.max(card.bottom());
+        if clip.right() >= screen.right() {
+            wide.max.x = wide.max.x.max(card.right());
+        }
+        if clip.left() <= screen.left() {
+            wide.min.x = wide.min.x.min(card.left());
+        }
+        wide
+    })
 }
 
 pub(super) fn card_busy(ctx: &crate::gfx::Context, states: &[(String, Rect, u8)]) -> bool {
@@ -62,20 +82,31 @@ pub(super) fn card_busy(ctx: &crate::gfx::Context, states: &[(String, Rect, u8)]
     })
 }
 
+pub(super) fn unbuilt_card(ui: &Ui, node: &Resolved, rect: Rect) -> bool {
+    if unclipped(ui.clip_rect(), ui.ctx().content_rect(), rect).is_none() {
+        return false;
+    }
+    let sig = card_sig(ui, rect.size());
+    CARDS.with(|cards| {
+        cards
+            .borrow()
+            .get(&key_hash(&node.key))
+            .is_none_or(|entry| entry.sig != sig || entry.node != *node)
+    })
+}
+
 pub(super) fn cached_card<'a, A: HomeAssets>(
     ui: &mut Ui,
-    parent: &Arc<Vec<Resolved>>,
-    index: usize,
     node: &Resolved,
     size: Vec2,
     env: &'a Env<'a, A>,
 ) -> kit::Item<'a> {
-    let slot = (Arc::as_ptr(parent) as usize, index);
+    let slot = key_hash(&node.key);
     let sig = card_sig(ui, size);
     let found = CARDS.with(|cards| cards.borrow().get(&slot).cloned());
     if let Some(entry) = found
         && entry.sig == sig
-        && Arc::ptr_eq(&entry.parent, parent)
+        && entry.node == *node
         && !card_busy(ui.ctx(), &entry.states)
         && entry.touches.iter().all(|touch| {
             env.assets
@@ -94,26 +125,28 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
     crate::capture::begin();
     let item = build(ui, node, env);
     let built = crate::capture::end();
-    let parent = parent.clone();
+    let node = node.clone();
     kit::shared(size, move |ui, rect| {
         let ctx = ui.ctx().clone();
         let layer = ui.layer_id();
         let start = ctx.layer_cursor(layer);
-        let clip = ui.clip_rect();
+        let visible = ui.clip_rect();
+        let clip = unclipped(visible, ctx.content_rect(), rect);
+        ui.set_clip_rect(clip.unwrap_or(visible));
         crate::capture::begin();
         kit::lay_in(ui, rect, item);
         let painted = crate::capture::end();
-        if built.dirty
-            || painted.dirty
-            || card_busy(&ctx, &painted.states)
-            || !fully_in_view(clip, rect.top(), rect.height())
-        {
+        ui.set_clip_rect(visible);
+        let Some(clip) = clip else {
+            return;
+        };
+        if built.dirty || painted.dirty || card_busy(&ctx, &painted.states) {
             return;
         }
         let mut touches = built.touches;
         touches.extend(painted.touches);
         let entry = CardEntry {
-            parent,
+            node,
             sig,
             origin: rect.min,
             clip,

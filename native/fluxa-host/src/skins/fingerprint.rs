@@ -30,6 +30,40 @@ pub(super) fn json_key(value: &Value) -> u64 {
     hasher.finish()
 }
 
+pub(super) fn hero_key(home: &HomeModel) -> u64 {
+    let mut hasher = fluxa_ui::FastHasher::default();
+    (
+        &home.language,
+        home.playback_unavailable.is_some(),
+        home.hero_slides.len(),
+    )
+        .hash(&mut hasher);
+    for (hero, resume) in home.hero_slides.iter().zip(fluxa_ui::hero_resumes(home)) {
+        (
+            &hero.title,
+            &hero.eyebrow,
+            &hero.description,
+            &hero.background_url,
+            &hero.logo_url,
+            &hero.item_id,
+            &hero.item_type,
+            &hero.trailers,
+        )
+            .hash(&mut hasher);
+        hash_json(&hero.raw, &mut hasher);
+        resume
+            .map(|card| {
+                (
+                    card.progress.to_bits(),
+                    fluxa_ui::resume_episode(card),
+                    card.raw.get("lastEpisodeName").and_then(Value::as_str),
+                )
+            })
+            .hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 pub(super) fn manager_fingerprint(hasher: &mut impl Hasher) {
     if let Ok(slot) = ACTIVE.read() {
         slot.as_ref().map(|skin| &skin.manifest.id).hash(hasher);

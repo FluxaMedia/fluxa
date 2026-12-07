@@ -1332,6 +1332,24 @@ pub(crate) fn uses_order() -> bool {
     cache.1
 }
 
+pub(crate) fn uses_position() -> bool {
+    static CACHE: Mutex<(u64, bool)> = Mutex::new((0, false));
+    let generation = generation();
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if cache.0 != generation {
+        let positional = |name: &String| name.contains("-child");
+        let used = sheet().rules.values().any(|rule| {
+            rule.variants.iter().any(|variant| {
+                variant.modifiers.iter().any(positional) || variant.ancestors.iter().any(positional)
+            })
+        });
+        *cache = (generation, used);
+    }
+    cache.1
+}
+
 pub(crate) fn hero_synopsis_size() -> f32 {
     base_with("hero-synopsis-size", &[])
         .font_size
@@ -2255,7 +2273,15 @@ mod tests {
                     time: Some(1.0),
                     ..Default::default()
                 },
-                |_| half = Some(animate(&context, &sheet, Id::NULL, animation, Style::blank())),
+                |_| {
+                    half = Some(animate(
+                        &context,
+                        &sheet,
+                        Id::NULL,
+                        animation,
+                        Style::blank(),
+                    ))
+                },
             )
             .drop_without_applying_deltas();
         assert!((half.expect("ran").opacity - 0.5).abs() < 0.01);
@@ -2281,7 +2307,9 @@ mod tests {
                     },
                     |_| {
                         if draw {
-                            opacity = Some(animate(&context, &sheet, id, animation, Style::blank()).opacity);
+                            opacity = Some(
+                                animate(&context, &sheet, id, animation, Style::blank()).opacity,
+                            );
                         }
                     },
                 )

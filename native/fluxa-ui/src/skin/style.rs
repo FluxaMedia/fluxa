@@ -37,6 +37,9 @@ thread_local! {
 }
 
 pub(super) fn positions_of(tree: &Arc<Vec<Resolved>>) -> Arc<Positions> {
+    if !crate::stylesheet::uses_position() {
+        return Arc::default();
+    }
     POSITIONS.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some((_, found)) = cache.iter().find(|(known, _)| Arc::ptr_eq(known, tree)) {

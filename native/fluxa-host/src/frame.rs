@@ -607,9 +607,21 @@ pub(super) fn render_frame(state: &mut RendererState) {
     skins::begin_frame(
         matches!(
             state.wake_cause,
-            "egui" | "artwork-pending" | "artwork-arrived" | "artwork-animation" | "skin-watch"
-        ) && state.egui_events.is_empty()
-            && state.session_revision == revision_before,
+            "egui"
+                | "artwork-pending"
+                | "artwork-arrived"
+                | "artwork-animation"
+                | "skin-watch"
+                | "scroll-motion"
+                | "bench"
+        ) && state.egui_events.iter().all(|event| {
+            matches!(
+                event,
+                egui::Event::PointerMoved(_)
+                    | egui::Event::PointerGone
+                    | egui::Event::MouseWheel { .. }
+            )
+        }) && state.session_revision == revision_before,
     );
     let render_result = {
         let RendererState {
