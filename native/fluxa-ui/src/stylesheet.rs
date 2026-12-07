@@ -1332,6 +1332,25 @@ pub(crate) fn uses_order() -> bool {
     cache.1
 }
 
+pub(crate) fn uses_position() -> bool {
+    static CACHE: Mutex<(u64, bool)> = Mutex::new((0, false));
+    let generation = generation();
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if cache.0 != generation {
+        let positional = |name: &String| name.contains("-child");
+        let used = sheet().rules.values().any(|rule| {
+            rule.variants.iter().any(|variant| {
+                variant.modifiers.iter().any(positional)
+                    || variant.ancestors.iter().any(positional)
+            })
+        });
+        *cache = (generation, used);
+    }
+    cache.1
+}
+
 pub(crate) fn hero_synopsis_size() -> f32 {
     base_with("hero-synopsis-size", &[])
         .font_size

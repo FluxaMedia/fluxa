@@ -121,6 +121,79 @@ pub(super) fn plan_prefetch<A: HomeAssets>(
                 into.push((url, crate::artwork_target_size(size, 1.0)));
             }
         }
-        plan_prefetch(env, &node.children, width, expand, into, logos);
+        if !node.children.is_empty() {
+            plan_subtree(env, &node.children, width, expand, into, logos);
+        }
     }
+}
+
+type Wanted = Vec<(String, [u32; 2])>;
+
+struct Subtree {
+    children: Arc<Vec<Resolved>>,
+    requests: Wanted,
+    logos: Wanted,
+}
+
+#[derive(Default)]
+struct Subtrees {
+    stamp: Option<Stamp>,
+    entries: HashMap<(usize, u32, u32), Subtree, crate::fast::Build>,
+}
+
+type Stamp = (u64, Option<crate::metrics::MetricsKey>, [u32; 2]);
+
+const SUBTREE_LIMIT: usize = 4096;
+
+thread_local! {
+    static SUBTREES: RefCell<Subtrees> = RefCell::new(Subtrees::default());
+}
+
+fn plan_subtree<A: HomeAssets>(
+    env: &Env<'_, A>,
+    children: &Arc<Vec<Resolved>>,
+    hint: Option<f32>,
+    expand: Option<f32>,
+    into: &mut Wanted,
+    logos: &mut Wanted,
+) {
+    let view = env.view.get();
+    let stamp = (
+        crate::stylesheet::generation(),
+        crate::metrics::active_key(),
+        [view.x.to_bits(), view.y.to_bits()],
+    );
+    let slot = (
+        Arc::as_ptr(children) as usize,
+        hint.map_or(u32::MAX, f32::to_bits),
+        expand.map_or(u32::MAX, f32::to_bits),
+    );
+    let hit = SUBTREES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.stamp != Some(stamp) || cache.entries.len() >= SUBTREE_LIMIT {
+            cache.entries.clear();
+            cache.stamp = Some(stamp);
+        }
+        let Some(found) = cache
+            .entries
+            .get(&slot)
+            .filter(|found| Arc::ptr_eq(&found.children, children))
+        else {
+            return false;
+        };
+        into.extend_from_slice(&found.requests);
+        logos.extend_from_slice(&found.logos);
+        true
+    });
+    if hit {
+        return;
+    }
+    let (from, logos_from) = (into.len(), logos.len());
+    plan_prefetch(env, children, hint, expand, into, logos);
+    let entry = Subtree {
+        children: children.clone(),
+        requests: into[from..].to_vec(),
+        logos: logos[logos_from..].to_vec(),
+    };
+    SUBTREES.with(|cache| cache.borrow_mut().entries.insert(slot, entry));
 }
