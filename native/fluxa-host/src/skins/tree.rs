@@ -88,14 +88,19 @@ pub(crate) fn tree(
     let skin = skin_for(screen)?;
     let windows = fluxa_ui::grid_windows();
     let stamp = windows_stamp(&windows);
-    if IDLE.load(std::sync::atomic::Ordering::Relaxed)
-        && let Ok(cache) = CACHE.lock()
-        && let Some((_, tree)) = cache.get(screen)
-        && STAMPS
-            .lock()
-            .is_ok_and(|stamps| stamps.get(screen) == Some(&stamp))
-    {
-        return Some(tree.clone());
+    if IDLE.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Ok(cache) = CACHE.lock()
+            && let Some((_, tree)) = cache.get(screen)
+            && STAMPS
+                .lock()
+                .is_ok_and(|stamps| stamps.get(screen) == Some(&stamp))
+        {
+            return Some(tree.clone());
+        }
+        let known = DATA.lock().ok().and_then(|data| data.get(screen).cloned());
+        if let Some((base, data)) = known {
+            return resolve_screen(&skin, screen, home, settings, &data, base, windows, stamp);
+        }
     }
     let fields = FIELDS
         .lock()
@@ -219,11 +224,7 @@ pub(crate) fn tree(
         &(hero_key(home), screen_key, json_key(&extra_data)),
         ext::version(),
     );
-    let key = {
-        let mut hasher = fluxa_ui::FastHasher::default();
-        (base, &windows).hash(&mut hasher);
-        hasher.finish()
-    };
+    let key = tree_key(base, &windows);
     if let Ok(cache) = CACHE.lock()
         && let Some((cached, tree)) = cache.get(screen)
         && *cached == key
@@ -239,12 +240,6 @@ pub(crate) fn tree(
         .and_then(Value::as_str)
         .unwrap_or("en")
         .to_owned();
-    let items_base = {
-        let mut hasher = fluxa_ui::FastHasher::default();
-        (screen, &skin.manifest.id, &skin.manifest.version, &language).hash(&mut hasher);
-        std::mem::discriminant(&home.form_factor).hash(&mut hasher);
-        hasher.finish()
-    };
     let cached = DATA.lock().ok().and_then(|data| {
         data.get(screen)
             .filter(|(cached, _)| *cached == base)
@@ -390,6 +385,38 @@ pub(crate) fn tree(
             data
         }
     };
+    resolve_screen(&skin, screen, home, settings, &data, base, windows, stamp)
+}
+
+fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {
+    let mut hasher = fluxa_ui::FastHasher::default();
+    (base, windows).hash(&mut hasher);
+    hasher.finish()
+}
+
+fn resolve_screen(
+    skin: &Skin,
+    screen: &str,
+    home: &HomeModel,
+    settings: &SettingsModel,
+    data: &Value,
+    base: u64,
+    windows: fluxa_skin::Windows,
+    stamp: u64,
+) -> Option<Arc<Vec<Resolved>>> {
+    let language = settings
+        .values
+        .get("language")
+        .and_then(Value::as_str)
+        .unwrap_or("en")
+        .to_owned();
+    let items_base = {
+        let mut hasher = fluxa_ui::FastHasher::default();
+        (screen, &skin.manifest.id, &skin.manifest.version, &language).hash(&mut hasher);
+        std::mem::discriminant(&home.form_factor).hash(&mut hasher);
+        hasher.finish()
+    };
+    let key = tree_key(base, &windows);
     let resolved = {
         let mut caches = RESOLVE.lock().ok()?;
         let cache = caches
@@ -401,9 +428,9 @@ pub(crate) fn tree(
         }
         cache.0.windows = windows;
         cache.0.data_stamp = base;
-        cache.0.language = language.clone();
+        cache.0.language = language;
         cache.0.translate = Some(fluxa_ui::localized);
-        skin.resolve(screen, &data, &mut cache.0)?
+        skin.resolve(screen, data, &mut cache.0)?
     };
     match resolved {
         Ok(tree) => {
