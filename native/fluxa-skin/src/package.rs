@@ -1,7 +1,7 @@
 use crate::contract::{contract, valid_id};
 use crate::extension::{Extension, ExtensionKind, parse_extension};
 use crate::layout::{FormFactor, Node, validate_node};
-use crate::resolve::{ResolveCache, ResolveError, Resolved, resolve};
+use crate::resolve::{ResolveCache, ResolveError, Resolved, resolve, warm};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -201,6 +201,12 @@ impl Skin {
     ) -> Option<Result<Vec<Resolved>, ResolveError>> {
         let root = self.screens.get(screen)?;
         Some(resolve(root, &self.includes, data, cache))
+    }
+
+    pub fn warm(&self, screen: &str, data: &Value, cache: &mut ResolveCache, budget: usize) {
+        if let Some(root) = self.screens.get(screen) {
+            let _ = warm(root, &self.includes, data, cache, budget);
+        }
     }
 }
 

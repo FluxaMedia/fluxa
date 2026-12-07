@@ -95,7 +95,9 @@ pub(crate) fn tree(
                 .lock()
                 .is_ok_and(|stamps| stamps.get(screen) == Some(&stamp))
         {
-            return Some(tree.clone());
+            let tree = tree.clone();
+            warm(&skin, screen);
+            return Some(tree);
         }
         let known = DATA.lock().ok().and_then(|data| data.get(screen).cloned());
         if let Some((base, data)) = known {
@@ -392,6 +394,20 @@ fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {
     let mut hasher = fluxa_ui::FastHasher::default();
     (base, windows).hash(&mut hasher);
     hasher.finish()
+}
+
+const WARM_PER_FRAME: usize = 6;
+
+fn warm(skin: &Skin, screen: &str) {
+    let Some((base, data)) = DATA.lock().ok().and_then(|data| data.get(screen).cloned()) else {
+        return;
+    };
+    if let Ok(mut caches) = RESOLVE.lock()
+        && let Some((cache, _)) = caches.get_mut(screen)
+        && cache.data_stamp == base
+    {
+        skin.warm(screen, &data, cache, WARM_PER_FRAME);
+    }
 }
 
 fn resolve_screen(

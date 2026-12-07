@@ -27,6 +27,7 @@ pub struct ResolveCache {
     pub language: String,
     pub translate: Option<fn(&str, &str) -> String>,
     items: BTreeMap<String, CachedItem>,
+    warmed: bool,
 }
 
 impl ResolveCache {
@@ -39,11 +40,13 @@ impl ResolveCache {
             language: String::new(),
             translate: None,
             items: BTreeMap::new(),
+            warmed: false,
         }
     }
 
     pub fn clear_items(&mut self) {
         self.items.clear();
+        self.warmed = false;
     }
 }
 
@@ -191,15 +194,48 @@ pub fn resolve(
         cache.signatures.clear();
         cache.signature_stamp = cache.data_stamp;
     }
+    cache.warmed = false;
     let mut resolver = Resolver {
         includes,
         cache,
         scope: Scope::new(data),
         nodes: 0,
+        ahead: None,
     };
     let mut out = Vec::new();
     resolver.expand(root, "0", 0, &mut out)?;
     Ok(out)
+}
+
+pub fn warm(
+    root: &Node,
+    includes: &BTreeMap<String, Node>,
+    data: &Value,
+    cache: &mut ResolveCache,
+    budget: usize,
+) -> Result<(), ResolveError> {
+    if cache.warmed || cache.signature_stamp != cache.data_stamp {
+        return Ok(());
+    }
+    let mut resolver = Resolver {
+        includes,
+        cache,
+        scope: Scope::new(data),
+        nodes: 0,
+        ahead: Some(budget),
+    };
+    resolver.expand(root, "0", 0, &mut Vec::new())?;
+    resolver.cache.warmed = resolver.ahead.is_some_and(|left| left > 0);
+    Ok(())
+}
+
+struct List<'l, 'a> {
+    node: &'l Node,
+    template: &'l Node,
+    alias: &'l str,
+    items: &'l Cow<'a, [Value]>,
+    key: &'l str,
+    depth: usize,
 }
 
 struct Resolver<'a> {
@@ -207,6 +243,7 @@ struct Resolver<'a> {
     cache: &'a mut ResolveCache,
     scope: Scope<'a>,
     nodes: usize,
+    ahead: Option<usize>,
 }
 
 impl<'a> Resolver<'a> {
@@ -308,11 +345,21 @@ impl<'a> Resolver<'a> {
         });
         let first = out.len();
         let count = items.len().min(limit);
+        let list = List {
+            node,
+            template,
+            alias,
+            items: &items,
+            key,
+            depth,
+        };
+        if self.ahead.is_some()
+            && let Some(window) = window
+        {
+            return self.prepare(&list, window, count);
+        }
         let mut index = 0;
         while index < count {
-            let item = &items[index];
-            let cached = window.is_some();
-            let mut signature = 0;
             if let Some((start, end)) = window {
                 if !node.flow && index < start {
                     let stop = start.min(count);
@@ -332,55 +379,9 @@ impl<'a> Resolver<'a> {
                     index += 1;
                     continue;
                 }
-                let item_key = child_key(key, index);
-                signature = match self.cache.signatures.get(&item_key) {
-                    Some(signature) if self.cache.data_stamp != 0 => *signature,
-                    _ => {
-                        let signature = self.scope.signature(item);
-                        self.cache.signatures.insert(item_key.clone(), signature);
-                        signature
-                    }
-                };
-                if let Some(hit) = self.cache.items.get(&item_key)
-                    && hit.signature == signature
-                    && self.reads_unchanged(&hit.reads, hit.stamp)
-                {
-                    out.extend(hit.nodes.iter().cloned());
-                    index += 1;
-                    continue;
-                }
-            }
-            match &items {
-                Cow::Borrowed(items) => {
-                    let items: &'a [Value] = items;
-                    self.scope.push(alias, Cow::Borrowed(&items[index]));
-                }
-                Cow::Owned(items) => self.scope.push(alias, Cow::Owned(items[index].clone())),
-            }
-            self.scope.push("index", Cow::Owned(Value::from(index)));
-            let from = out.len();
-            self.scope.begin_reads();
-            let result = self.expand(template, &child_key(key, index), depth + 1, out);
-            let reads = self.scope.end_reads();
-            self.scope.pop();
-            self.scope.pop();
-            result?;
-            if cached {
-                if node.flow {
-                    for node in &mut out[from..] {
-                        std::sync::Arc::make_mut(&mut node.props)
-                            .insert("windowed".to_owned(), Value::String(child_key(key, index)));
-                    }
-                }
-                self.cache.items.insert(
-                    child_key(key, index),
-                    CachedItem {
-                        signature,
-                        stamp: self.cache.data_stamp,
-                        reads,
-                        nodes: out[from..].to_vec(),
-                    },
-                );
+                self.windowed_item(&list, index, out)?;
+            } else {
+                self.item(&list, index, out)?;
             }
             index += 1;
         }
@@ -400,6 +401,105 @@ impl<'a> Resolver<'a> {
             }
         }
         Ok(())
+    }
+
+    fn prepare(
+        &mut self,
+        list: &List<'_, 'a>,
+        (start, end): (usize, usize),
+        count: usize,
+    ) -> Result<(), ResolveError> {
+        let span = (end.saturating_sub(start) / 4).max(8);
+        let after = end.min(count)..(end + span).min(count);
+        let before = start.saturating_sub(span)..start.min(count);
+        let budget = self.ahead.take();
+        let mut left = budget.unwrap_or(0);
+        let mut scratch = Vec::new();
+        for index in after.chain(before.rev()) {
+            if left == 0 {
+                break;
+            }
+            if self.windowed_item(list, index, &mut scratch)? {
+                left -= 1;
+            }
+            scratch.clear();
+        }
+        self.ahead = Some(left);
+        Ok(())
+    }
+
+    fn windowed_item(
+        &mut self,
+        list: &List<'_, 'a>,
+        index: usize,
+        out: &mut Vec<Resolved>,
+    ) -> Result<bool, ResolveError> {
+        let item_key = child_key(list.key, index);
+        let signature = match self.cache.signatures.get(&item_key) {
+            Some(signature) if self.cache.data_stamp != 0 => *signature,
+            _ => {
+                let signature = self.scope.signature(&list.items[index]);
+                self.cache.signatures.insert(item_key.clone(), signature);
+                signature
+            }
+        };
+        if let Some(hit) = self.cache.items.get(&item_key)
+            && hit.signature == signature
+            && self.reads_unchanged(&hit.reads, hit.stamp)
+        {
+            out.extend(hit.nodes.iter().cloned());
+            return Ok(false);
+        }
+        let from = out.len();
+        self.scope.begin_reads();
+        let result = self.item(list, index, out);
+        let reads = self.scope.end_reads();
+        result?;
+        if list.node.flow {
+            for node in &mut out[from..] {
+                std::sync::Arc::make_mut(&mut node.props)
+                    .insert("windowed".to_owned(), Value::String(item_key.clone()));
+            }
+        }
+        self.cache.items.insert(
+            item_key,
+            CachedItem {
+                signature,
+                stamp: self.cache.data_stamp,
+                reads,
+                nodes: out[from..].to_vec(),
+            },
+        );
+        Ok(true)
+    }
+
+    fn item(
+        &mut self,
+        list: &List<'_, 'a>,
+        index: usize,
+        out: &mut Vec<Resolved>,
+    ) -> Result<(), ResolveError> {
+        match list.items {
+            Cow::Borrowed(items) => {
+                let items: &'a [Value] = items;
+                self.scope.push(list.alias, Cow::Borrowed(&items[index]));
+            }
+            Cow::Owned(items) => self
+                .scope
+                .push(list.alias, Cow::Owned(items[index].clone())),
+        }
+        self.scope.push("index", Cow::Owned(Value::from(index)));
+        let ahead = self.ahead.take();
+        let result = self.expand(
+            list.template,
+            &child_key(list.key, index),
+            list.depth + 1,
+            out,
+        );
+        self.ahead = ahead;
+        self.scope.pop();
+        self.scope.pop();
+        result
     }
 
     fn window_of(&self, owner: &str, initial: Option<usize>) -> (usize, usize) {
@@ -649,6 +749,33 @@ mod tests {
         assert_eq!(out[0].run(), 2);
         assert_eq!(out[3].run(), 6);
         assert_eq!(out[1].text.as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn warmed_items_match_a_cold_resolve_after_the_window_moves() {
+        let rows: Vec<Value> = (0..40).map(|n| json!(n)).collect();
+        let data = json!({"rows": rows, "total": 40});
+        let root: Node = serde_json::from_value(json!({
+            "each": "rows", "window": true, "limit": 100,
+            "template": {"type": "text", "text": "{item}/{total}"}
+        }))
+        .unwrap();
+        let includes = BTreeMap::new();
+        let mut cache = ResolveCache {
+            data_stamp: 1,
+            ..Default::default()
+        };
+        cache.windows.insert("0".to_owned(), (0, 16));
+        resolve(&root, &includes, &data, &mut cache).unwrap();
+        warm(&root, &includes, &data, &mut cache, 5).unwrap();
+        assert_eq!(cache.items.len(), 21);
+        warm(&root, &includes, &data, &mut cache, 50).unwrap();
+        assert_eq!(cache.items.len(), 24);
+        cache.windows.insert("0".to_owned(), (8, 24));
+        let moved = resolve(&root, &includes, &data, &mut cache).unwrap();
+        let mut cold = ResolveCache::default();
+        cold.windows.insert("0".to_owned(), (8, 24));
+        assert_eq!(moved, resolve(&root, &includes, &data, &mut cold).unwrap());
     }
 
     #[test]
