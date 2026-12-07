@@ -220,7 +220,7 @@ fn library_filter_options_come_from_the_core_plan() {
 #[test]
 fn settings_choices_cycle_without_coercing_strings_to_booleans() {
     let model = SettingsModel {
-        values: serde_json::json!({"language":"en", "posterHideTitles":false}),
+        values: serde_json::json!({"language":"en", "posterHideTitles":false}).into(),
         last_write_error: None,
         active_section: 0,
         ..Default::default()

@@ -30,7 +30,7 @@ fn library(state: &RendererState) -> Value {
 }
 
 fn public_settings(state: &RendererState) -> Value {
-    let mut values = state.settings.values.clone();
+    let mut values = (*state.settings.values).clone();
     if let Some(map) = values.as_object_mut() {
         map.retain(|key, _| {
             let key = key.to_ascii_lowercase();
@@ -138,7 +138,8 @@ mod tests {
             .unwrap_or_else(|held| held.into_inner());
         let host = FluxaHost::new(1.0, None);
         host.peek(|state| {
-            state.settings.values = json!({"theme": "dark", "traktApiKey": "x", "authToken": "y"});
+            state.settings.values =
+                json!({"theme": "dark", "traktApiKey": "x", "authToken": "y"}).into();
             state.route = Route::Library;
             sync(state);
         });

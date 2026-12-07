@@ -32,6 +32,7 @@ mod interact;
 mod kit;
 mod layout;
 mod library;
+mod memo;
 mod metrics;
 mod model;
 mod motion;
@@ -68,6 +69,7 @@ pub use interact::{
     take_focus_neighbors, take_focus_targets,
 };
 pub use layout::*;
+pub use memo::Memo;
 pub use metrics::*;
 pub use model::*;
 pub use navigation::*;

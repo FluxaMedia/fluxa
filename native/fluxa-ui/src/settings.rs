@@ -590,7 +590,7 @@ mod setup_tests {
     #[test]
     fn slider_value_between_marks_stays_selectable() {
         let settings = SettingsModel {
-            values: serde_json::json!({"autoPlayCountdownSecs": "7"}),
+            values: serde_json::json!({"autoPlayCountdownSecs": "7"}).into(),
             active_section: SETTINGS_SECTIONS
                 .iter()
                 .position(|section| section.title == "Playback")
@@ -605,7 +605,7 @@ mod setup_tests {
     #[test]
     fn disconnected_sync_source_shows_the_connected_one() {
         let settings = SettingsModel {
-            values: serde_json::json!({"continueWatchingSource": "simkl"}),
+            values: serde_json::json!({"continueWatchingSource": "simkl"}).into(),
             profile: serde_json::json!({"nuvioAccessToken": "t"}),
             ..Default::default()
         };

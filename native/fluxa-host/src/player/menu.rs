@@ -906,7 +906,7 @@ pub(super) fn open(state: &mut RendererState, menu: Menu) {
     {
         player.tracks = video.tracks();
     }
-    let style = state.settings.values.clone();
+    let style = (*state.settings.values).clone();
     if let Some(player) = state.player.as_mut() {
         player.style = style;
         player.track_lang = None;
@@ -1063,7 +1063,7 @@ fn set_style(state: &mut RendererState, key: &'static str, value: Value) {
             key: key.to_owned(),
             value,
         });
-    let style = state.settings.values.clone();
+    let style = (*state.settings.values).clone();
     if let Some(video) = state.video.as_mut() {
         super::apply_subtitle_style(video.as_mut(), &style);
     }

@@ -4,7 +4,7 @@ pub const APP_ICON_KEY: &str = "appIcon";
 
 #[derive(Clone, Debug, Default)]
 pub struct SettingsModel {
-    pub values: serde_json::Value,
+    pub values: crate::Memo<serde_json::Value>,
     pub last_write_error: Option<String>,
     pub active_section: usize,
     pub profile: serde_json::Value,
@@ -264,7 +264,8 @@ pub fn settings_model_from_core_snapshot(snapshot: &serde_json::Value) -> Settin
         values: settings
             .get("values")
             .cloned()
-            .unwrap_or_else(|| serde_json::json!({})),
+            .unwrap_or_else(|| serde_json::json!({}))
+            .into(),
         last_write_error: settings
             .get("lastWriteError")
             .and_then(serde_json::Value::as_str)
