@@ -1,4 +1,5 @@
 use serde_json::Value;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 const MAX_DEPTH: usize = 32;
@@ -34,7 +35,7 @@ pub type Reads = Vec<(String, u64)>;
 
 pub struct Scope<'a> {
     data: &'a Value,
-    vars: Vec<(String, Value)>,
+    vars: Vec<(String, Cow<'a, Value>)>,
     var_sigs: std::cell::RefCell<Vec<Option<u64>>>,
     frames: std::cell::RefCell<Vec<Reads>>,
 }
@@ -113,7 +114,7 @@ impl<'a> Scope<'a> {
         }
     }
 
-    pub fn push(&mut self, name: &str, value: Value) {
+    pub fn push(&mut self, name: &str, value: Cow<'a, Value>) {
         self.vars.push((name.to_owned(), value));
         self.var_sigs.borrow_mut().push(None);
     }
@@ -193,19 +194,12 @@ impl<'a> Scope<'a> {
         }
     }
 
-    fn data_root(&self, key: &str) -> Option<&'a Value> {
-        if self.vars.iter().any(|(name, _)| name == key) {
-            return None;
-        }
-        self.data.get(key)
-    }
-
     fn root(&self, key: &str) -> Option<&Value> {
         self.vars
             .iter()
             .rev()
             .find(|(name, _)| name == key)
-            .map(|(_, value)| value)
+            .map(|(_, value)| value.as_ref())
             .or_else(|| self.data.get(key))
     }
 
@@ -228,6 +222,21 @@ impl Expr {
         }
     }
 
+    pub fn parse_shared(source: &str) -> Result<std::rc::Rc<Expr>, String> {
+        EXPRS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if let Some(found) = cache.get(source) {
+                return Ok(found.clone());
+            }
+            let parsed = std::rc::Rc::new(Expr::parse(source)?);
+            if cache.len() >= PARSED_LIMIT {
+                cache.clear();
+            }
+            cache.insert(source.to_owned(), parsed.clone());
+            Ok(parsed)
+        })
+    }
+
     pub fn borrow<'a>(&self, scope: &Scope<'a>) -> Option<&'a Value> {
         let Expr::Path(segments) = self else {
             return None;
@@ -235,7 +244,13 @@ impl Expr {
         let (Segment::Key(first), rest) = segments.split_first()? else {
             return None;
         };
-        let found = scope.data_root(first).and_then(|root| walk(root, rest));
+        if let Some((_, value)) = scope.vars.iter().rev().find(|(name, _)| name == first) {
+            return match value {
+                Cow::Borrowed(root) => walk(root, rest),
+                Cow::Owned(_) => None,
+            };
+        }
+        let found = scope.data.get(first).and_then(|root| walk(root, rest));
         scope.record(first, rest, found);
         found
     }
@@ -533,6 +548,11 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+thread_local! {
+    static EXPRS: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<Expr>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 const PARSED_LIMIT: usize = 8192;
 
 impl Template {
@@ -718,7 +738,7 @@ mod tests {
     fn scope_variables_shadow_data() {
         let data = json!({"row": "data"});
         let mut scope = Scope::new(&data);
-        scope.push("row", json!("var"));
+        scope.push("row", Cow::Owned(json!("var")));
         assert_eq!(Expr::parse("row").unwrap().eval(&scope), json!("var"));
         scope.pop();
         assert_eq!(Expr::parse("row").unwrap().eval(&scope), json!("data"));
