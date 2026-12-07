@@ -1,4 +1,6 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::gfx::Rect;
 use crate::home::ArtworkPriority;
@@ -33,8 +35,8 @@ pub(crate) struct Log {
     pub strict: bool,
     pub touches: Vec<Touch>,
     pub registers: Vec<(u64, Rect)>,
-    pub states: Vec<(String, Rect, u8)>,
-    pub claims: Vec<(String, crate::skin::SkinTarget)>,
+    pub states: Vec<(Arc<str>, Rect, u8)>,
+    pub claims: Vec<(Arc<str>, crate::skin::SkinTarget)>,
     pub regions: Vec<crate::ScrollRegion>,
     pub widgets: Vec<Widget>,
     pub focus: Vec<Focus>,
@@ -44,6 +46,7 @@ pub(crate) struct Log {
 thread_local! {
     static STACK: RefCell<Vec<Log>> = const { RefCell::new(Vec::new()) };
     static EPOCH: Cell<u64> = const { Cell::new(0) };
+    static KEYS: RefCell<HashSet<Arc<str>, crate::fast::Build>> = RefCell::new(HashSet::default());
 }
 
 pub(crate) fn begin() {
@@ -107,11 +110,27 @@ pub(crate) fn note_register(node: u64, rect: Rect) {
 }
 
 pub(crate) fn note_state(key: &str, rect: Rect, flags: u8) {
-    with(|log| log.states.push((key.to_owned(), rect, flags)));
+    with(|log| log.states.push((intern(key), rect, flags)));
 }
 
 pub(crate) fn note_claim(key: &str, target: &crate::skin::SkinTarget) {
-    with(|log| log.claims.push((key.to_owned(), target.clone())));
+    with(|log| log.claims.push((intern(key), target.clone())));
+}
+
+const INTERNED_KEYS: usize = 8192;
+
+fn intern(key: &str) -> Arc<str> {
+    KEYS.with_borrow_mut(|keys| {
+        if let Some(shared) = keys.get(key) {
+            return shared.clone();
+        }
+        if keys.len() >= INTERNED_KEYS {
+            keys.clear();
+        }
+        let shared: Arc<str> = key.into();
+        keys.insert(shared.clone());
+        shared
+    })
 }
 
 pub fn bump_epoch() {

@@ -64,12 +64,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         node.children
             .iter()
             .filter(|child| !is_float(child))
-            .map(|child| {
-                (
-                    child.key.clone(),
-                    env.claimed.borrow().get(&child.key).copied(),
-                )
-            })
+            .map(|child| (child.key.clone(), env.claimed_node(&child.key)))
             .collect()
     };
     let drag_max = node
@@ -318,6 +313,11 @@ pub(super) fn hover_float<'a, A: HomeAssets>(
             data.remove::<Rect>(shown_id);
         });
         return;
+    }
+    if shown.is_none() {
+        for float in floats {
+            warm_float(env, float);
+        }
     }
     let since = ctx.data_mut(|data| match data.get_temp::<f64>(since_id) {
         Some(since) => since,

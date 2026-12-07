@@ -7,7 +7,7 @@ use crate::stylesheet::{Alignment, Justify as StyleJustify};
 use fluxa_skin::{Align, Justify, Resolved, ResolvedAction, truthy};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 mod boxed;
@@ -21,6 +21,7 @@ mod pinned;
 mod prefetch;
 mod replay;
 mod scroll;
+mod slots;
 mod style;
 #[cfg(test)]
 mod tests;
@@ -71,13 +72,15 @@ pub(crate) fn field_kind(node: u64) -> Option<InputKind> {
 
 struct Env<'a, A: HomeAssets> {
     view: Cell<Vec2>,
+    ppp: f32,
     safe: Insets,
     assets: &'a RefCell<&'a mut A>,
     targets: &'a RefCell<Vec<(u64, SkinTarget)>>,
     fields: &'a RefCell<Vec<(u64, InputKind)>>,
     layout: &'a RefCell<HomeLayout>,
-    next: &'a Cell<u64>,
-    claimed: &'a RefCell<HashMap<String, u64, crate::fast::Build>>,
+    first_slot: u64,
+    frame: u64,
+    claimed: &'a RefCell<HashSet<u64, crate::fast::Build>>,
     ancestors: &'a RefCell<Vec<std::rc::Rc<Ancestor>>>,
     positions: &'a Positions,
     inner: &'a RefCell<Vec<Option<f32>>>,
@@ -105,19 +108,17 @@ impl<A: HomeAssets> Env<'_, A> {
         Some(node)
     }
 
+    fn claimed_node(&self, key: &str) -> Option<u64> {
+        let node = NODE_SKIN_BASE + slots::known(self.first_slot, key)?;
+        self.claimed.borrow().contains(&node).then_some(node)
+    }
+
     fn claim_target(&self, key: &str, target: SkinTarget) -> Option<u64> {
+        let node = NODE_SKIN_BASE + slots::slot(self.first_slot, key, self.frame)?;
         crate::capture::note_claim(key, &target);
-        if let Some(node) = self.claimed.borrow().get(key) {
-            return Some(*node);
+        if self.claimed.borrow_mut().insert(node) {
+            self.targets.borrow_mut().push((node, target));
         }
-        let slot = self.next.get();
-        if slot >= NODE_SKIN_COUNT {
-            return None;
-        }
-        self.next.set(slot + 1);
-        let node = NODE_SKIN_BASE + slot;
-        self.claimed.borrow_mut().insert(key.to_owned(), node);
-        self.targets.borrow_mut().push((node, target));
         Some(node)
     }
 }
@@ -243,6 +244,7 @@ fn draw_tree(
     opacity: f32,
     first_slot: u64,
 ) -> SkinFrame {
+    crate::metrics::enter(viewport);
     let screen = Rect::from_min_max(Pos2::ZERO, Pos2::new(viewport.width, viewport.height));
     if opaque {
         let painter = context.layer_painter(crate::gfx::LayerId::background());
@@ -254,20 +256,21 @@ fn draw_tree(
     let targets = RefCell::new(Vec::new());
     let fields = RefCell::new(Vec::new());
     let layout = RefCell::new(HomeLayout::default());
-    let next = Cell::new(first_slot);
-    let claimed = RefCell::new(HashMap::default());
+    let claimed = RefCell::new(HashSet::default());
     let ancestors = RefCell::new(Vec::new());
     let inner = RefCell::new(Vec::new());
     let styles = RefCell::new(HashMap::default());
     let positions = positions_of(tree);
     let env = Env {
         view: Cell::new(Vec2::new(viewport.width, viewport.height)),
+        ppp: context.pixels_per_point(),
         safe,
         assets: &assets,
         targets: &targets,
         fields: &fields,
         layout: &layout,
-        next: &next,
+        first_slot,
+        frame: context.cumulative_frame_nr(),
         claimed: &claimed,
         ancestors: &ancestors,
         positions: &positions,
@@ -490,6 +493,7 @@ fn build_node<'a, A: HomeAssets>(
         }));
     }
     let outer = expanding.map(|state| EXPAND.replace(Some(state)));
+    let outer_pop = pop.then(|| POP.replace(Some(scale_now)));
     let item = match node.kind.as_str() {
         "row" => {
             let row = layout_items::row(children(ui, node, env));
@@ -519,6 +523,9 @@ fn build_node<'a, A: HomeAssets>(
     };
     if let Some(outer) = outer {
         EXPAND.set(outer);
+    }
+    if let Some(outer_pop) = outer_pop {
+        POP.set(outer_pop);
     }
     if scoped {
         env.ancestors.borrow_mut().pop();

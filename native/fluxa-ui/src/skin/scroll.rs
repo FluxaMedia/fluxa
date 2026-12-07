@@ -211,6 +211,7 @@ pub(super) fn motion_overlay(
     rect: Rect,
     url: &str,
     autoplay: bool,
+    keys: &[String],
     assets: &mut impl HomeAssets,
 ) {
     let clip = ui.clip_rect();
@@ -221,7 +222,9 @@ pub(super) fn motion_overlay(
         rect.size(),
         ui.ctx().pixels_per_point(),
     ));
-    if !(autoplay && on_screen || hovered) {
+    let playing =
+        autoplay && on_screen && (!fluxa_artwork::low_memory() || focused_within(ui.ctx(), keys));
+    if !(playing || hovered) {
         return;
     }
     let Some(animated) = assets.animated_texture_for(Some(url), target, ArtworkPriority::Visible)
@@ -239,4 +242,12 @@ pub(super) fn motion_overlay(
         Color32::WHITE,
     );
     ui.ctx().request_repaint();
+}
+
+fn focused_within(context: &crate::gfx::Context, keys: &[String]) -> bool {
+    keys.iter().any(|key| {
+        context
+            .data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key))))
+            .is_some_and(|(_, flags)| flags & crate::stylesheet::FOCUSED != 0)
+    })
 }

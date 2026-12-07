@@ -7,8 +7,8 @@ pub(super) struct CardEntry {
     pub(super) clip: Rect,
     pub(super) shapes: Vec<crate::gfx::ClippedShape>,
     pub(super) registers: Vec<(u64, Rect)>,
-    pub(super) states: Vec<(String, Rect, u8)>,
-    pub(super) claims: Vec<(String, SkinTarget)>,
+    pub(super) states: Vec<(Arc<str>, Rect, u8)>,
+    pub(super) claims: Vec<(Arc<str>, SkinTarget)>,
     pub(super) touches: Vec<crate::capture::Touch>,
 }
 
@@ -71,7 +71,7 @@ fn unclipped(clip: Rect, screen: Rect, card: Rect) -> Option<Rect> {
     })
 }
 
-pub(super) fn card_busy(ctx: &crate::gfx::Context, states: &[(String, Rect, u8)]) -> bool {
+pub(super) fn card_busy(ctx: &crate::gfx::Context, states: &[(Arc<str>, Rect, u8)]) -> bool {
     let pointer = hover_pos(ctx);
     states.iter().any(|(key, _, _)| {
         ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key))))
@@ -176,20 +176,17 @@ pub(super) fn replay_shapes(
     let delta = at - origin;
     let transform = crate::gfx::TSTransform::from_translation(delta);
     let current = ui.clip_rect();
-    let moved = shapes
-        .iter()
-        .map(|shape| {
-            let outer = shape.clip_rect == clip;
-            let mut shape = shape.clone();
-            shape.transform(transform);
-            if outer {
-                shape.clip_rect = current;
-            } else {
-                shape.clip_rect = shape.clip_rect.intersect(current);
-            }
-            shape
-        })
-        .collect();
+    let moved = shapes.iter().map(|shape| {
+        let outer = shape.clip_rect == clip;
+        let mut shape = shape.clone();
+        shape.transform(transform);
+        if outer {
+            shape.clip_rect = current;
+        } else {
+            shape.clip_rect = shape.clip_rect.intersect(current);
+        }
+        shape
+    });
     ui.ctx().layer_add_shapes(ui.layer_id(), moved);
     delta
 }
@@ -216,8 +213,8 @@ pub(super) struct StripEntry {
     pub(super) used: Vec2,
     pub(super) shapes: Vec<crate::gfx::ClippedShape>,
     pub(super) registers: Vec<(u64, Rect)>,
-    pub(super) states: Vec<(String, Rect, u8)>,
-    pub(super) claims: Vec<(String, SkinTarget)>,
+    pub(super) states: Vec<(Arc<str>, Rect, u8)>,
+    pub(super) claims: Vec<(Arc<str>, SkinTarget)>,
     pub(super) touches: Vec<crate::capture::Touch>,
     pub(super) regions: Vec<crate::ScrollRegion>,
 }
