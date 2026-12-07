@@ -380,8 +380,7 @@ fn build_node<'a, A: HomeAssets>(
                 }) {
                     let wide = base * 1.5 * crate::vars::px("screen-poster-expand-aspect");
                     grown.width = Some(base + (wide - base).max(0.0) * ease);
-                    grown
-                        .props
+                    std::sync::Arc::make_mut(&mut grown.props)
                         .insert("expandBase".to_owned(), Value::from(base));
                 }
                 expanding = Some((ease, grown.props.get("expandBase").and_then(Value::as_f64)));
@@ -725,13 +724,12 @@ fn children<'a, A: HomeAssets>(
                     let full = expanded_width(base, 1.0);
                     sized.width = Some(expanded_width(base, ease));
                     sized.height = child.height.or(Some(base * 1.5));
-                    sized
-                        .props
+                    std::sync::Arc::make_mut(&mut sized.props)
                         .insert("expandedW".to_owned(), Value::from(full));
-                    sized
-                        .props
+                    std::sync::Arc::make_mut(&mut sized.props)
                         .insert("expandedH".to_owned(), Value::from(base * 1.5));
-                    sized.props.insert("posterW".to_owned(), Value::from(base));
+                    std::sync::Arc::make_mut(&mut sized.props)
+                        .insert("posterW".to_owned(), Value::from(base));
                     build(ui, &sized, env)
                 }
                 _ => build_in(ui, child, node, env),

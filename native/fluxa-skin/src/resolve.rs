@@ -56,7 +56,7 @@ pub struct Resolved {
     pub i18n: Option<String>,
     pub text: Option<String>,
     pub src: Option<String>,
-    pub props: BTreeMap<String, Value>,
+    pub props: std::sync::Arc<BTreeMap<String, Value>>,
     pub action: Option<std::sync::Arc<ResolvedAction>>,
     pub width: Option<f32>,
     pub height: Option<f32>,
@@ -100,7 +100,7 @@ impl PartialEq for Resolved {
 impl Resolved {
     pub fn far_run(key: String, count: usize) -> Self {
         let mut node = Self::far(key);
-        node.props.insert("run".to_owned(), Value::from(count));
+        std::sync::Arc::make_mut(&mut node.props).insert("run".to_owned(), Value::from(count));
         node
     }
 
@@ -120,7 +120,7 @@ impl Resolved {
             i18n: None,
             text: None,
             src: None,
-            props: BTreeMap::new(),
+            props: Default::default(),
             action: None,
             width: None,
             height: None,
@@ -326,7 +326,7 @@ impl<'a> Resolver<'a> {
                 }
                 if !(start..end).contains(&index) {
                     let mut far = Resolved::far(child_key(key, index));
-                    far.props
+                    std::sync::Arc::make_mut(&mut far.props)
                         .insert("windowed".to_owned(), Value::String(far.key.clone()));
                     out.push(far);
                     index += 1;
@@ -368,7 +368,7 @@ impl<'a> Resolver<'a> {
             if cached {
                 if node.flow {
                     for node in &mut out[from..] {
-                        node.props
+                        std::sync::Arc::make_mut(&mut node.props)
                             .insert("windowed".to_owned(), Value::String(child_key(key, index)));
                     }
                 }
@@ -436,7 +436,7 @@ impl<'a> Resolver<'a> {
                 .and_then(Template::parse_shared)
                 .map(|template| template.render(scope))
         };
-        let props = node
+        let props: BTreeMap<_, _> = node
             .props
             .iter()
             .map(|(name, value)| (name.clone(), self.value(value)))
@@ -466,7 +466,7 @@ impl<'a> Resolver<'a> {
             i18n,
             text,
             src: render(&node.src, &self.scope),
-            props,
+            props: std::sync::Arc::new(props),
             action,
             width: width.as_ref().and_then(Size::px),
             height: height.as_ref().and_then(Size::px),
