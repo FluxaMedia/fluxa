@@ -41,6 +41,7 @@ struct Targets {
     scene: Level,
     down: Vec<Level>,
     up: Vec<Level>,
+    canvas: Option<Level>,
 }
 
 pub(crate) struct GlassPass {
@@ -195,6 +196,7 @@ impl GlassPass {
             format: self.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -248,6 +250,7 @@ impl GlassPass {
                 scene,
                 down,
                 up,
+                canvas: None,
             });
         }
         let needed = PANE_STRIDE * panes.len().max(1) as u64;
@@ -347,13 +350,25 @@ impl GlassPass {
         );
     }
 
-    pub fn scene(&self) -> &wgpu::TextureView {
-        &self
+    pub fn canvas(
+        &mut self,
+        device: &wgpu::Device,
+    ) -> (wgpu::Texture, wgpu::TextureView, wgpu::BindGroup) {
+        let size = self.targets.as_ref().expect("prepare before canvas").size;
+        let canvas = self
             .targets
-            .as_ref()
-            .expect("prepare before scene")
-            .scene
-            .view
+            .as_mut()
+            .and_then(|targets| targets.canvas.take())
+            .unwrap_or_else(|| self.level(device, size));
+        let handles = (
+            canvas.texture.clone(),
+            canvas.view.clone(),
+            canvas.bind.clone(),
+        );
+        if let Some(targets) = self.targets.as_mut() {
+            targets.canvas = Some(canvas);
+        }
+        handles
     }
 
     fn fullscreen(
@@ -432,8 +447,12 @@ impl GlassPass {
         pass.draw(0..4, 0..1);
     }
 
-    pub fn present(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
-        let targets = self.targets.as_ref().expect("prepare before present");
-        Self::fullscreen(encoder, &self.blit, &targets.scene.bind, target, None);
+    pub fn present(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::BindGroup,
+        target: &wgpu::TextureView,
+    ) {
+        Self::fullscreen(encoder, &self.blit, source, target, None);
     }
 }

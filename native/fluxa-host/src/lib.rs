@@ -160,6 +160,8 @@ mod hero_catalogs;
 mod input;
 mod launcher;
 mod layout;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mpv;
 mod player;
 mod poster_data;
 mod prefetch;

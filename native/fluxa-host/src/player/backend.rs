@@ -96,6 +96,9 @@ pub trait VideoBackend: Send {
     }
     fn load(&mut self, instance: &wgpu::Instance, device: &wgpu::Device, url: &str);
     fn configure(&mut self, _settings: &Value) {}
+    fn previews(&self) -> bool {
+        true
+    }
     fn load_preview(&mut self, instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         self.load(instance, device, url);
     }

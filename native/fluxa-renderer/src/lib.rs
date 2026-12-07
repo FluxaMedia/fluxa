@@ -12,6 +12,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 pub mod egui_wgpu_backend;
+pub mod flatten;
 pub mod glass;
 pub mod hdr_compose;
 pub mod hole;

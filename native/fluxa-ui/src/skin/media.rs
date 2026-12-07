@@ -195,7 +195,10 @@ pub(super) fn image<'a, A: HomeAssets>(
     let rank = prop(node, "rank").parse::<usize>().ok();
     let styled = class_parts(node, env.positions.get(&node.key).copied())
         .map(|(rule, modifiers)| crate::stylesheet::base_with(&rule, &modifiers));
+    let pop = POP.get();
+    let measured = Id::new(("skin-art-resting", &node.key));
     kit::shared(size, move |ui, rect| {
+        let resting = resting_size(ui.ctx(), measured, pop, rect.size());
         let rect = lens(ui.ctx(), &keys, rect);
         let source = if logo_of.is_empty() {
             source.clone()
@@ -224,7 +227,7 @@ pub(super) fn image<'a, A: HomeAssets>(
         let mut assets = assets.borrow_mut();
         if !motion.is_empty() && source.is_none() {
             if !kit::probing() {
-                motion_overlay(ui, rect, &motion, autoplay, &mut **assets);
+                motion_overlay(ui, rect, &motion, autoplay, &keys, &mut **assets);
             }
             return;
         }
@@ -232,7 +235,7 @@ pub(super) fn image<'a, A: HomeAssets>(
             ui.painter().rect_filled(rect, radius, fill);
         }
         let ppp = ui.ctx().pixels_per_point();
-        let target = crate::artwork_target_size(final_size.unwrap_or(rect.size()), ppp);
+        let target = crate::artwork_target_size(final_size.unwrap_or(resting), ppp);
         let mut source = source;
         let texture = match assets
             .texture_for(source.as_deref(), target, ArtworkPriority::Visible)
@@ -242,7 +245,7 @@ pub(super) fn image<'a, A: HomeAssets>(
             None => {
                 let held = (!fallback.is_empty())
                     .then(|| {
-                        let size = poster_size.unwrap_or(rect.size());
+                        let size = poster_size.unwrap_or(resting);
                         assets.texture_for(
                             Some(&*fallback),
                             crate::artwork_target_size(size, ppp),
@@ -284,7 +287,7 @@ pub(super) fn image<'a, A: HomeAssets>(
             None => crate::components::rounded_image(ui.painter(), texture, dest, radius, uv, tint),
         }
         if !motion.is_empty() && !kit::probing() {
-            motion_overlay(ui, rect, &motion, autoplay, &mut **assets);
+            motion_overlay(ui, rect, &motion, autoplay, &keys, &mut **assets);
         }
         if kit::probing() {
             return;
@@ -344,6 +347,19 @@ pub(super) fn card_art(ui: &Ui, id: &str) -> Option<String> {
             .then(|| card.poster_art().map(str::to_owned))
             .flatten()
     })
+}
+
+fn resting_size(ctx: &crate::gfx::Context, id: Id, pop: Option<f32>, size: Vec2) -> Vec2 {
+    match pop {
+        None => size,
+        Some(scale) if (scale - 1.0).abs() <= 0.001 => {
+            ctx.data_mut(|data| data.insert_temp(id, size));
+            size
+        }
+        Some(scale) => ctx
+            .data(|data| data.get_temp::<Vec2>(id))
+            .unwrap_or(size / scale),
+    }
 }
 
 pub(super) type PagerState = (usize, f64, Option<usize>, f64);

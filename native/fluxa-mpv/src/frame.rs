@@ -238,6 +238,58 @@ impl MpvRenderState {
         Ok(())
     }
 
+    pub fn render_opengl_frame(
+        &mut self,
+        fbo: u32,
+        width: i32,
+        height: i32,
+    ) -> Result<bool, String> {
+        if self.render_context.is_null() {
+            return Err("OpenGL render context not created".to_string());
+        }
+        let flags = unsafe { (self.api.mpv_render_context_update)(self.render_context) };
+        if flags & MPV_RENDER_UPDATE_FRAME == 0 {
+            return Ok(false);
+        }
+        let mut target = MpvOpenGlFbo {
+            fbo: fbo as c_int,
+            w: width,
+            h: height,
+            internal_format: 0,
+        };
+        let mut block: c_int = 0;
+        let mut params = [
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_OPENGL_FBO,
+                data: (&mut target as *mut MpvOpenGlFbo).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                data: (&mut block as *mut c_int).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_INVALID,
+                data: ptr::null_mut(),
+            },
+        ];
+        let result = unsafe {
+            (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
+        };
+        if result < 0 {
+            return Err(format!(
+                "mpv_render_context_render (OpenGL) failed: {}",
+                self.api.error_string(result)
+            ));
+        }
+        self.frame_state
+            .frames_rendered
+            .fetch_add(1, Ordering::Relaxed);
+        self.frame_state
+            .frame_ready_to_restore_audio
+            .store(true, Ordering::Release);
+        Ok(true)
+    }
+
     pub fn report_swap(&mut self) {
         if self.render_context.is_null() {
             return;

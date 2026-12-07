@@ -1001,7 +1001,7 @@ mod tests {
 
     fn nuvio_only(values: Value) -> fluxa_ui::SettingsModel {
         fluxa_ui::SettingsModel {
-            values,
+            values: values.into(),
             profile: json!({"nuvioAccessToken": "token"}),
             ..Default::default()
         }
@@ -1033,7 +1033,7 @@ mod tests {
     #[test]
     fn every_account_source_with_options_resolves_by_key() {
         let settings = fluxa_ui::SettingsModel {
-            values: json!({}),
+            values: json!({}).into(),
             profile: json!({
                 "nuvioAccessToken": "a",
                 "traktAccessToken": "b",

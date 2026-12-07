@@ -236,7 +236,7 @@ pub struct HomeModel {
     #[serde(rename = "itemType")]
     pub item_type: Option<String>,
     #[serde(rename = "heroSlides")]
-    pub hero_slides: Vec<HomeHero>,
+    pub hero_slides: crate::Memo<Vec<HomeHero>>,
     #[serde(rename = "showHeroSection")]
     pub show_hero_section: bool,
     #[serde(rename = "gifAutoplayEnabled")]
@@ -244,7 +244,7 @@ pub struct HomeModel {
     pub cards: Vec<HomeCard>,
     #[serde(skip)]
     pub resume_ids: std::sync::Arc<std::collections::HashMap<String, usize>>,
-    pub rows: Vec<HomeRow>,
+    pub rows: crate::Memo<Vec<HomeRow>>,
     #[serde(rename = "formFactor")]
     pub form_factor: UiFormFactorJson,
     #[serde(skip)]
@@ -378,12 +378,12 @@ impl HomeModel {
             hover_tip: None,
             item_id: None,
             item_type: None,
-            hero_slides: Vec::new(),
+            hero_slides: Vec::new().into(),
             show_hero_section: true,
             gif_autoplay_enabled: true,
             resume_ids: Default::default(),
             cards: Vec::new(),
-            rows: Vec::new(),
+            rows: Vec::new().into(),
             form_factor: UiFormFactorJson::Desktop,
             platform: UiPlatform::default(),
             scroll_offset: 0.0,

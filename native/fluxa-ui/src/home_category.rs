@@ -112,7 +112,7 @@ pub(crate) fn apply(model: &mut HomeModel, enabled: bool) {
         model.item_id = first.item_id.clone();
         model.item_type = first.item_type.clone();
     }
-    model.hero_slides = slides;
+    model.hero_slides = slides.into();
 }
 
 const HERO_SLIDES: usize = 5;

@@ -13,6 +13,7 @@ impl MpvClientHandle {
         scripts: &[PathBuf],
         apple_layer: Option<(usize, String)>,
         disable_ytdl: bool,
+        overrides: &[(&str, &str)],
     ) -> Result<(Self, MpvRenderState), String> {
         let api = MpvApi::load()?;
         let handle = unsafe { (api.mpv_create)() };
@@ -159,6 +160,10 @@ impl MpvClientHandle {
             }
         }
 
+        for (name, value) in overrides {
+            client.set_option(name, value)?;
+        }
+
         let init_result = unsafe { (client.api.mpv_initialize)(client.handle) };
         if init_result < 0 {
             let message = client.api.error_string(init_result);
@@ -240,11 +245,11 @@ impl MpvClientHandle {
     }
 
     pub fn new_without_ytdl() -> Result<(Self, MpvRenderState), String> {
-        Self::new_internal(Profile::Player, &[], None, true)
+        Self::new_internal(Profile::Player, &[], None, true, &[])
     }
 
     pub fn new_with_scripts(scripts: Vec<PathBuf>) -> Result<(Self, MpvRenderState), String> {
-        Self::new_internal(Profile::Player, &scripts, None, false)
+        Self::new_internal(Profile::Player, &scripts, None, false, &[])
     }
 
     #[cfg(target_os = "macos")]
@@ -257,17 +262,22 @@ impl MpvClientHandle {
             &[],
             Some((layer, profile.to_owned())),
             false,
+            &[],
         )
     }
 
+    pub fn new_embedded(options: &[(&str, &str)]) -> Result<(Self, MpvRenderState), String> {
+        Self::new_internal(Profile::Player, &[], None, true, options)
+    }
+
     pub fn new_thumbnail() -> Result<(Self, MpvRenderState), String> {
-        let (client, mut render) = Self::new_internal(Profile::Thumbnail, &[], None, false)?;
+        let (client, mut render) = Self::new_internal(Profile::Thumbnail, &[], None, false, &[])?;
         render.create_software_context()?;
         Ok((client, render))
     }
 
     pub(super) fn new_clip() -> Result<(Self, MpvRenderState), String> {
-        let (client, mut render) = Self::new_internal(Profile::Clip, &[], None, true)?;
+        let (client, mut render) = Self::new_internal(Profile::Clip, &[], None, true, &[])?;
         render.create_software_context()?;
         Ok((client, render))
     }

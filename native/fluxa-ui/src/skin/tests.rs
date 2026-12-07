@@ -945,3 +945,174 @@ fn bleed_reaches_the_screen_edge_while_inset_keeps_content_in_the_safe_area() {
     assert_eq!(backdrop.height(), 230.0);
     assert_eq!(leaf.min.x, 40.0);
 }
+
+#[derive(Default)]
+struct Sizes(Vec<(bool, [u32; 2])>);
+
+impl HomeAssets for Sizes {
+    fn texture(&mut self, _url: Option<&str>) -> Option<TextureId> {
+        None
+    }
+
+    fn texture_for(
+        &mut self,
+        _url: Option<&str>,
+        target_size: [u32; 2],
+        priority: ArtworkPriority,
+    ) -> Option<TextureId> {
+        self.0
+            .push((matches!(priority, ArtworkPriority::Prefetch), target_size));
+        None
+    }
+}
+
+#[test]
+fn artwork_is_prefetched_at_the_size_it_is_drawn_on_a_dense_screen() {
+    crate::reload_styles_with(".art { width: 128px; aspect-ratio: 2 / 3; }").unwrap();
+    let tree = Arc::new(skin_from(json!({
+        "type": "column",
+        "children": [
+            {"type": "image", "src": "https://example.test/poster.jpg", "class": "art"},
+            {
+                "type": "image",
+                "src": "https://example.test/hero.jpg",
+                "height": 300,
+                "props": {"fit": "cover"}
+            }
+        ]
+    })));
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::fonts::definitions());
+    context.set_ppp_for_test(2.0);
+    let mut assets = Sizes::default();
+    for _ in 0..2 {
+        context
+            .run_ui(Default::default(), |ui| {
+                draw_skin(
+                    ui.ctx(),
+                    Viewport::new(1280, 800, UiFormFactor::Desktop),
+                    &tree,
+                    &mut assets,
+                );
+            })
+            .drop_without_applying_deltas();
+    }
+    let sizes = |prefetched: bool| {
+        assets
+            .0
+            .iter()
+            .filter(|(prefetch, _)| *prefetch == prefetched)
+            .map(|(_, size)| *size)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert!(!sizes(false).is_empty());
+    assert_eq!(sizes(true), sizes(false));
+}
+
+#[test]
+fn first_frame_prefetches_for_the_screen_being_drawn() {
+    crate::reload_styles_with(".art { width: poster-width; aspect-ratio: 2 / 3; }").unwrap();
+    crate::metrics::enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
+    let tree = Arc::new(skin_from(json!({
+        "type": "column",
+        "children": [{"type": "image", "src": "https://example.test/poster.jpg", "class": "art"}]
+    })));
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::fonts::definitions());
+    let mut assets = Sizes::default();
+    context
+        .run_ui(Default::default(), |ui| {
+            draw_skin(
+                ui.ctx(),
+                Viewport::new(960, 540, UiFormFactor::Tv),
+                &tree,
+                &mut assets,
+            );
+        })
+        .drop_without_applying_deltas();
+    let planned: Vec<_> = assets.0.iter().filter(|(prefetch, _)| *prefetch).collect();
+    let drawn: Vec<_> = assets.0.iter().filter(|(prefetch, _)| !*prefetch).collect();
+    assert_eq!(planned[0].1, drawn[0].1);
+}
+
+#[test]
+fn a_popping_card_keeps_asking_for_one_artwork_size() {
+    crate::reload_styles_with(
+        ".card { width: 128px; transition: 0.2s; } .card:focus { scale: 1.12; } .art { aspect-ratio: 2 / 3; }",
+    )
+    .unwrap();
+    let tree = Arc::new(skin_from(json!({
+        "type": "column",
+        "children": [{
+            "type": "stack",
+            "class": "card",
+            "action": {"name": "back"},
+            "props": {"pop": "true"},
+            "children": [{
+                "type": "image",
+                "src": "https://example.test/poster.jpg",
+                "class": "art fill-space"
+            }]
+        }]
+    })));
+    let viewport = Viewport::new(1280, 800, UiFormFactor::Tv);
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::fonts::definitions());
+    let mut assets = Sizes::default();
+    let mut node = None;
+    for step in 0..30 {
+        crate::begin_focus_frame(&context, node);
+        let input = crate::gfx::RawInput {
+            time: Some(f64::from(step) / 60.0),
+            ..Default::default()
+        };
+        context
+            .run_ui(input, |ui| {
+                draw_skin(ui.ctx(), viewport, &tree, &mut assets);
+            })
+            .drop_without_applying_deltas();
+        node = crate::take_focus_targets(&context).0.first().map(|t| t.0);
+    }
+    let drawn: std::collections::BTreeSet<_> = assets
+        .0
+        .iter()
+        .filter(|(prefetch, _)| !*prefetch)
+        .map(|(_, size)| *size)
+        .collect();
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+}
+
+#[test]
+fn artwork_inside_a_hover_popover_is_not_prefetched_for_every_card() {
+    crate::reload_styles_with(".art { width: 128px; aspect-ratio: 2 / 3; }").unwrap();
+    let tree = Arc::new(skin_from(json!({
+        "type": "column",
+        "children": [
+            {"type": "image", "src": "https://example.test/poster.jpg", "class": "art"},
+            {
+                "type": "column",
+                "props": {"float": true},
+                "children": [{
+                    "type": "image",
+                    "src": "https://example.test/preview.jpg",
+                    "class": "art"
+                }]
+            }
+        ]
+    })));
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::fonts::definitions());
+    let mut assets = Sizes::default();
+    context
+        .run_ui(Default::default(), |ui| {
+            draw_skin(
+                ui.ctx(),
+                Viewport::new(1280, 800, UiFormFactor::Desktop),
+                &tree,
+                &mut assets,
+            );
+        })
+        .drop_without_applying_deltas();
+    let planned = assets.0.iter().filter(|(prefetch, _)| *prefetch).count();
+    assert_eq!(planned, 1);
+}

@@ -32,7 +32,7 @@ pub(crate) fn preview_scene(state: &mut RendererState, scene: &str) {
             forced: false,
             format: (!subtitle).then(|| "Stereo · AAC".to_owned()),
         };
-    let style = state.settings.values.clone();
+    let style = (*state.settings.values).clone();
     let Some(player) = state.player.as_mut() else {
         return;
     };

@@ -30,15 +30,27 @@ pub(super) fn json_key(value: &Value) -> u64 {
     hasher.finish()
 }
 
-pub(super) fn hero_key(home: &HomeModel) -> u64 {
+fn rows_key(rows: &[fluxa_ui::HomeRow]) -> u64 {
     let mut hasher = fluxa_ui::FastHasher::default();
-    (
-        &home.language,
-        home.playback_unavailable.is_some(),
-        home.hero_slides.len(),
-    )
-        .hash(&mut hasher);
-    for (hero, resume) in home.hero_slides.iter().zip(fluxa_ui::hero_resumes(home)) {
+    for row in rows {
+        (&row.id, &row.title, row.cards.len()).hash(&mut hasher);
+        for card in row.cards.iter().take(FINGERPRINT_CARDS) {
+            (
+                &card.id,
+                &card.title,
+                &card.subtitle,
+                &card.artwork_url,
+                card.progress.to_bits(),
+            )
+                .hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+fn slides_key(slides: &[fluxa_ui::HomeHero]) -> u64 {
+    let mut hasher = fluxa_ui::FastHasher::default();
+    for hero in slides {
         (
             &hero.title,
             &hero.eyebrow,
@@ -51,6 +63,25 @@ pub(super) fn hero_key(home: &HomeModel) -> u64 {
         )
             .hash(&mut hasher);
         hash_json(&hero.raw, &mut hasher);
+    }
+    hasher.finish()
+}
+
+pub(super) fn hero_key(home: &HomeModel) -> u64 {
+    let mut hasher = fluxa_ui::FastHasher::default();
+    (
+        &home.language,
+        home.playback_unavailable.is_some(),
+        home.hero_slides.len(),
+    )
+        .hash(&mut hasher);
+    home.hero_slides
+        .digest(|slides| slides_key(slides))
+        .hash(&mut hasher);
+    for resume in fluxa_ui::hero_resumes(home)
+        .into_iter()
+        .take(home.hero_slides.len())
+    {
         resume
             .map(|card| {
                 (
@@ -107,20 +138,8 @@ pub(super) fn fingerprint(
     std::mem::discriminant(&home.form_factor).hash(&mut hasher);
     extra.hash(&mut hasher);
     scripts.hash(&mut hasher);
-    for row in &home.rows {
-        (&row.id, &row.title, row.cards.len()).hash(&mut hasher);
-        for card in row.cards.iter().take(FINGERPRINT_CARDS) {
-            (
-                &card.id,
-                &card.title,
-                &card.subtitle,
-                &card.artwork_url,
-                card.progress.to_bits(),
-            )
-                .hash(&mut hasher);
-        }
-    }
-    hash_json(&settings.values, &mut hasher);
+    home.rows.digest(|rows| rows_key(rows)).hash(&mut hasher);
+    settings.values.digest(json_key).hash(&mut hasher);
     (
         settings.active_section,
         settings.section_open,

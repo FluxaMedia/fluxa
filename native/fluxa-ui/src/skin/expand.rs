@@ -4,6 +4,7 @@ pub(super) const EXPAND_PATIENCE: f64 = 1.5;
 
 thread_local! {
     pub(super) static EXPAND: Cell<Option<(f32, Option<f64>)>> = const { Cell::new(None) };
+    pub(super) static POP: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
 pub(super) fn expanding_card(ui: &Ui, node: &Resolved) -> bool {
@@ -81,6 +82,7 @@ pub(super) fn expand_ease(
 pub(super) fn expanded_targets(
     node: &Resolved,
     base: f32,
+    ppp: f32,
     art: &mut Vec<(String, [u32; 2])>,
     logos: &mut Vec<(String, [u32; 2])>,
 ) {
@@ -94,17 +96,17 @@ pub(super) fn expanded_targets(
                     .unwrap_or_else(|| expanded_width(base, 1.0) * share),
                 child.height.unwrap_or(base * 1.5),
             );
-            logos.push((logo.into_owned(), crate::artwork_target_size(size, 1.0)));
+            logos.push((logo.into_owned(), crate::artwork_target_size(size, ppp)));
         } else if child.kind == "image" && child.props.get("expandedOnly").is_some_and(truthy) {
             if let Some(url) = child.src.clone().filter(|url| !url.is_empty()) {
                 let size = Vec2::new(
                     expanded_width(base, 1.0),
                     child.height.unwrap_or(base * 1.5),
                 );
-                art.push((url, crate::artwork_target_size(size, 1.0)));
+                art.push((url, crate::artwork_target_size(size, ppp)));
             }
         }
-        expanded_targets(child, base, art, logos);
+        expanded_targets(child, base, ppp, art, logos);
     }
 }
 
@@ -114,7 +116,7 @@ pub(super) fn expand_ready<A: HomeAssets>(node: &Resolved, env: &Env<'_, A>) -> 
     };
     let mut art = Vec::new();
     let mut logos = Vec::new();
-    expanded_targets(node, base, &mut art, &mut logos);
+    expanded_targets(node, base, env.ppp, &mut art, &mut logos);
     let mut assets = env.assets.borrow_mut();
     let mut ready = true;
     for (url, target) in &art {

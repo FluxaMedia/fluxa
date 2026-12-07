@@ -532,6 +532,10 @@ fn resolve(state: &mut RendererState) {
     if active.loaded || active.failed || Instant::now() < active.due {
         return;
     }
+    if video.as_ref().is_some_and(|video| !video.previews()) {
+        active.failed = true;
+        return;
+    }
     if let Some(request) = active.request.as_deref() {
         let snapshot = session.snapshot();
         let Some(resolution) = snapshot

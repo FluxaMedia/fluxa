@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version="${1:-$(node -p "require('$root/package.json').version")}"
+version="${version#v}"
+sdk="${WEBOS_SDK:-$HOME/.cache/webos-toolchain/sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
+dotnet="${DOTNET_ROOT:-$HOME/.dotnet}/dotnet"
+src="$root/native/fluxa-tizen/package"
+app="$root/dist-web/tizen-native-app"
+out="$root/dist-web/fluxa-$version-tizen-armv7.tpk"
+
+"$root/scripts/build-tizen-native.sh"
+target="$(cargo metadata --manifest-path "$root/native/Cargo.toml" --no-deps --format-version 1 | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")"
+
+rm -rf "$app" "$out"
+libmpv="${TIZEN_LIBMPV:-$HOME/projects-i-made/mpv-fork-tizen/tizen-build/out/libmpv.so}"
+mkdir -p "$app/native" "$app/shared/res"
+install -m 755 "$libmpv" "$app/native/libmpv.so"
+install -m 755 "$target/armv7-unknown-linux-gnueabi/release/libfluxa.so" "$app/native/libfluxa.so"
+"$sdk/bin/arm-linux-strip" "$app/native/libfluxa.so"
+cp "$src/FluxaTv.csproj" "$src/Program.cs" "$app/"
+cp "$src/icon.png" "$app/shared/res/"
+sed "s/__VERSION__/$version/" "$src/tizen-manifest.xml" > "$app/tizen-manifest.xml"
+DOTNET_CLI_TELEMETRY_OPTOUT=1 "$dotnet" build "$app/FluxaTv.csproj" -c Release -nologo -v:q
+cp "$(find "$app/bin/Release" -name '*.tpk' | head -1)" "$out"
+ls -l "$out"

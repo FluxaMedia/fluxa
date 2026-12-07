@@ -31,7 +31,7 @@ mod emoji;
 mod mpris;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod mpv;
-mod mpv_common;
+use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
 

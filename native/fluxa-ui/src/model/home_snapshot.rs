@@ -251,7 +251,7 @@ pub fn home_model_with_rows(
             hero_slides.push(hero);
         }
     }
-    model.hero_slides = hero_slides;
+    model.hero_slides = hero_slides.into();
     if let Some(items) = [
         home.get("continueWatching"),
         home.get("currentWatchlist"),

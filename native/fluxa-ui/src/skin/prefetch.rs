@@ -5,6 +5,7 @@ pub(super) struct PrefetchPlan {
     pub(super) sheet: Arc<crate::stylesheet::Sheet>,
     pub(super) key: Option<crate::metrics::MetricsKey>,
     pub(super) view: Vec2,
+    pub(super) ppp: f32,
     pub(super) requests: Vec<(String, [u32; 2])>,
     pub(super) logos: Vec<(String, [u32; 2])>,
     pub(super) issued: Option<std::time::Instant>,
@@ -27,6 +28,7 @@ pub(super) fn prefetch<A: HomeAssets>(env: &Env<'_, A>, tree: &Arc<Vec<Resolved>
                 && Arc::ptr_eq(&plan.sheet, &sheet)
                 && plan.key == crate::metrics::active_key()
                 && plan.view == env.view.get()
+                && plan.ppp == env.ppp
         });
         let at = at.unwrap_or_else(|| {
             let mut requests = Vec::new();
@@ -40,6 +42,7 @@ pub(super) fn prefetch<A: HomeAssets>(env: &Env<'_, A>, tree: &Arc<Vec<Resolved>
                 sheet,
                 key: crate::metrics::active_key(),
                 view: env.view.get(),
+                ppp: env.ppp,
                 requests,
                 logos,
                 issued: None,
@@ -77,7 +80,7 @@ pub(super) fn plan_prefetch<A: HomeAssets>(
     into: &mut Vec<(String, [u32; 2])>,
     logos: &mut Vec<(String, [u32; 2])>,
 ) {
-    for node in nodes {
+    for node in nodes.iter().filter(|node| !is_float(node)) {
         let width = card_width(node, env).or(hint);
         let expand = if prop(node, "expand").is_empty() || !prop(node, "expandOff").is_empty() {
             expand
@@ -98,12 +101,12 @@ pub(super) fn plan_prefetch<A: HomeAssets>(
                         .unwrap_or_else(|| expanded_width(base, 1.0) * share),
                     node.height.unwrap_or(base * 1.5),
                 );
-                logos.push((logo, crate::artwork_target_size(size, 1.0)));
+                logos.push((logo, crate::artwork_target_size(size, env.ppp)));
             } else if node.kind == "image"
                 && let Some(url) = node.src.clone().filter(|url| !url.is_empty())
             {
                 let size = Vec2::new(expanded_width(base, 1.0), node.height.unwrap_or(base * 1.5));
-                into.push((url, crate::artwork_target_size(size, 1.0)));
+                into.push((url, crate::artwork_target_size(size, env.ppp)));
             }
             continue;
         }
@@ -117,13 +120,34 @@ pub(super) fn plan_prefetch<A: HomeAssets>(
                 }
                 _ => Vec2::new(env.view.get().x, env.view.get().y * 0.62),
             };
+            let target = if prop(node, "fit") == "cover" {
+                crate::backdrop_target_size(env.view.get().x, env.ppp)
+            } else {
+                crate::artwork_target_size(size, env.ppp)
+            };
             if let Some(url) = node.src.clone().filter(|url| !url.is_empty()) {
-                into.push((url, crate::artwork_target_size(size, 1.0)));
+                into.push((url, target));
             }
         }
         if !node.children.is_empty() {
             plan_subtree(env, &node.children, width, expand, into, logos);
         }
+    }
+}
+
+pub(super) fn warm_float<A: HomeAssets>(env: &Env<'_, A>, float: &Resolved) {
+    let (mut art, mut logos) = (Vec::new(), Vec::new());
+    plan_prefetch(
+        env,
+        &float.children,
+        float.width,
+        None,
+        &mut art,
+        &mut logos,
+    );
+    let mut assets = env.assets.borrow_mut();
+    for (url, target) in &art {
+        assets.prefetch_for(Some(url), *target, ArtworkPriority::Visible);
     }
 }
 
@@ -141,7 +165,7 @@ struct Subtrees {
     entries: HashMap<(usize, u32, u32), Subtree, crate::fast::Build>,
 }
 
-type Stamp = (u64, Option<crate::metrics::MetricsKey>, [u32; 2]);
+type Stamp = (u64, Option<crate::metrics::MetricsKey>, [u32; 3]);
 
 const SUBTREE_LIMIT: usize = 4096;
 
@@ -161,7 +185,7 @@ fn plan_subtree<A: HomeAssets>(
     let stamp = (
         crate::stylesheet::generation(),
         crate::metrics::active_key(),
-        [view.x.to_bits(), view.y.to_bits()],
+        [view.x.to_bits(), view.y.to_bits(), env.ppp.to_bits()],
     );
     let slot = (
         Arc::as_ptr(children) as usize,

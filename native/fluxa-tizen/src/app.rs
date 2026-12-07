@@ -1,0 +1,194 @@
+use std::cell::RefCell;
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::ptr::{NonNull, null, null_mut};
+
+use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface};
+use fluxa_renderer::platform::GraphicsBackend;
+use raw_window_handle::{
+    RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
+};
+
+use crate::ffi::{self, App, Ecore, KeyEvent, Lifecycle, Wl2};
+use crate::video::TizenVideo;
+
+const BACKENDS: &[GraphicsBackend] = &[GraphicsBackend::Gles];
+
+struct Tv {
+    app: App,
+    host: FluxaHost,
+}
+
+thread_local! {
+    static TV: RefCell<Option<Tv>> = const { RefCell::new(None) };
+}
+
+fn with<R>(f: impl FnOnce(&Tv) -> R) -> Option<R> {
+    TV.with(|tv| tv.borrow().as_ref().map(f))
+}
+
+fn target(display: usize, surface: usize) -> Result<wgpu::SurfaceTargetUnsafe, String> {
+    let display = NonNull::new(display as *mut c_void).ok_or("no wl_display")?;
+    let surface = NonNull::new(surface as *mut c_void).ok_or("no wl_surface")?;
+    Ok(wgpu::SurfaceTargetUnsafe::RawHandle {
+        raw_display_handle: Some(RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
+            display,
+        ))),
+        raw_window_handle: RawWindowHandle::Wayland(WaylandWindowHandle::new(surface)),
+    })
+}
+
+fn start(app: App) -> Result<Tv, String> {
+    let wl = Wl2::load()?;
+    let ecore = Ecore::load()?;
+    let (mut width, mut height) = (0, 0);
+    let (window, display, surface) = unsafe {
+        (wl.ecore_wl2_init)();
+        let connection = (wl.ecore_wl2_display_connect)(null());
+        if connection.is_null() {
+            return Err("no Wayland display".into());
+        }
+        (wl.ecore_wl2_sync)();
+        (wl.ecore_wl2_display_screen_size_get)(connection, &mut width, &mut height);
+        let window = (wl.ecore_wl2_window_new)(connection, null_mut(), 0, 0, width, height);
+        if window.is_null() {
+            return Err("no window".into());
+        }
+        (wl.ecore_wl2_window_alpha_set)(window, 1);
+        (wl.ecore_wl2_window_show)(window);
+        (
+            window as usize,
+            (wl.ecore_wl2_display_get)(connection) as usize,
+            (wl.ecore_wl2_window_surface_get)(window) as usize,
+        )
+    };
+
+    let data = unsafe { ffi::owned((app.app_get_data_path)()) }
+        .map(PathBuf::from)
+        .ok_or("no data directory")?;
+    redirect_stderr(&data.join("fluxa.log"));
+    unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
+    prepare_mpv_config(&data.join("mpv"));
+    let host = FluxaHost::new(1.0, Some(data.join("artwork-cache")));
+    host.set_form_factor("tv");
+    host.set_platform("tizen");
+    host.set_video_backend(Box::new(TizenVideo::new(
+        window,
+        [width as u32, height as u32],
+    )));
+    host.start_session(data)?;
+    let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
+    host.surface_created(native, width as u32, height as u32);
+
+    let key_down = ffi::key_down_event()?;
+    unsafe {
+        (ecore.ecore_event_handler_add)(key_down, on_key, null());
+        (ecore.ecore_timer_add)(0.004, on_tick, null());
+    }
+    Ok(Tv { app, host })
+}
+
+fn redirect_stderr(path: &Path) {
+    if let Ok(file) = std::fs::File::create(path) {
+        unsafe { libc::dup2(file.as_raw_fd(), 2) };
+    }
+}
+
+fn prepare_mpv_config(directory: &Path) {
+    let target = directory.join("subfont.ttf");
+    if std::fs::create_dir_all(directory).is_ok() && !target.exists() {
+        if let Err(error) = std::fs::copy("/usr/share/fonts/SamsungOneUI-400.ttf", &target) {
+            eprintln!("fluxa: no subtitle font: {error}");
+        }
+    }
+    fluxa_mpv::set_user_config_dir(directory.to_path_buf());
+}
+
+unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 {
+    let name = unsafe { CStr::from_ptr((*event.cast::<KeyEvent>()).keyname) };
+    let key = match name.to_bytes() {
+        b"Up" => Key::Up,
+        b"Down" => Key::Down,
+        b"Left" => Key::Left,
+        b"Right" => Key::Right,
+        b"Return" => Key::Enter,
+        b"XF86Back" => Key::Back,
+        _ => return 1,
+    };
+    with(|tv| tv.host.key_down(KeyInput::Key(key)));
+    1
+}
+
+unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
+    with(|tv| {
+        tv.host.render_due();
+        if tv.host.take_exit_request() {
+            unsafe { (tv.app.ui_app_exit)() };
+        }
+    });
+    1
+}
+
+unsafe extern "C" fn on_create(data: *mut c_void) -> bool {
+    let app = unsafe { *data.cast::<App>() };
+    match start(app) {
+        Ok(tv) => {
+            TV.with(|slot| *slot.borrow_mut() = Some(tv));
+            true
+        }
+        Err(error) => {
+            eprintln!("fluxa: {error}");
+            false
+        }
+    }
+}
+
+unsafe extern "C" fn on_pause(_: *mut c_void) {
+    with(|tv| tv.host.media_command("pause", 0.0));
+}
+
+unsafe extern "C" fn on_resume(_: *mut c_void) {}
+
+unsafe extern "C" fn on_terminate(_: *mut c_void) {
+    if let Some(tv) = TV.with(|slot| slot.borrow_mut().take()) {
+        tv.host.surface_destroyed();
+    }
+}
+
+unsafe extern "C" fn on_control(_: *mut c_void, _: *mut c_void) {}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_run(count: c_int, args: *mut *mut c_char) -> c_int {
+    let mut app = match App::load() {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("fluxa: {error}");
+            return 1;
+        }
+    };
+    if let Some(directory) = library_directory() {
+        fluxa_mpv::set_library_dir(directory);
+    }
+    let lifecycle = Lifecycle {
+        create: on_create,
+        pause: on_pause,
+        resume: on_resume,
+        terminate: on_terminate,
+        control: on_control,
+    };
+    let main = app.ui_app_main;
+    unsafe { main(count, args, &lifecycle, std::ptr::from_mut(&mut app).cast()) }
+}
+
+fn library_directory() -> Option<PathBuf> {
+    let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
+    let symbol = fluxa_run as *const c_void;
+    if unsafe { libc::dladdr(symbol, &mut info) } == 0 || info.dli_fname.is_null() {
+        return None;
+    }
+    let path = unsafe { CStr::from_ptr(info.dli_fname) };
+    Path::new(path.to_str().ok()?)
+        .parent()
+        .map(Path::to_path_buf)
+}

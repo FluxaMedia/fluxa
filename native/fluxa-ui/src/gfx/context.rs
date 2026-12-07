@@ -398,7 +398,11 @@ impl Context {
         })
     }
 
-    pub fn layer_add_shapes(&self, layer: LayerId, shapes: Vec<egui::epaint::ClippedShape>) {
+    pub fn layer_add_shapes(
+        &self,
+        layer: LayerId,
+        shapes: impl IntoIterator<Item = egui::epaint::ClippedShape>,
+    ) {
         self.0.graphics_mut(|graphics| {
             let list = graphics.entry(layer);
             for shape in shapes {

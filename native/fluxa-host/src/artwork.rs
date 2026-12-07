@@ -18,7 +18,7 @@ const MAX_ARTWORK_TEXTURES: usize = 1024;
 const MIN_DECODED_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 384 * 1024 * 1024;
 const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
-const LOW_MEMORY_ARTWORK_TEXTURES: usize = 48;
+const LOW_MEMORY_TEXTURE_SHARE: u64 = 16;
 const LOW_MEMORY_TOTAL_KB: u64 = 3 * 1024 * 1024;
 
 fn color_image(size: [usize; 2], raw: Vec<u8>) -> egui::ColorImage {
@@ -417,12 +417,7 @@ impl ArtworkLoader {
                     },
                 );
             }
-            let texture_cap = if fluxa_artwork::low_memory() {
-                LOW_MEMORY_ARTWORK_TEXTURES
-            } else {
-                texture_cap(total_memory_kb())
-            };
-            while self.textures.len() > texture_cap {
+            while self.over_texture_budget() {
                 let frame = self.frame;
                 let texture_frame = &self.texture_frame;
                 let Some(oldest) = self
@@ -522,6 +517,14 @@ impl ArtworkLoader {
             }
         }
         totals
+    }
+
+    fn over_texture_budget(&self) -> bool {
+        if !fluxa_artwork::low_memory() {
+            return self.textures.len() > texture_cap(total_memory_kb());
+        }
+        let budget = total_memory_kb().map_or(0, |kb| kb * 1024 / LOW_MEMORY_TEXTURE_SHARE);
+        self.resident_bytes().0 as u64 > budget
     }
 
     fn evict_idle_animations(&mut self) {
