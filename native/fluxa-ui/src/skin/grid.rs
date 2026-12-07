@@ -122,6 +122,15 @@ pub(super) fn grid<'a, A: HomeAssets>(
         if let Some(from) = pending.take() {
             far_run.emit(&mut items, from, at);
         }
+        let hidden = known.is_some_and(|(top, row)| {
+            let y = top + (at / columns) as f32 * (row + gap);
+            y + row < clip.top() || y > clip.bottom()
+        });
+        if hidden {
+            items.push(far_card(child, child.width.unwrap_or(cell), row, env));
+            at += 1;
+            continue;
+        }
         let mut child = child.clone();
         if child.width.is_none() {
             child.width = Some(cell);
