@@ -20,6 +20,15 @@ pub(crate) fn set_nav_bottom(bottom: f32) {
 pub fn nav_bar_bottom() -> f32 {
     f32::from_bits(NAV_BOTTOM.load(Ordering::Relaxed))
 }
+static NAV_BAND: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn set_nav_band(height: f32) {
+    NAV_BAND.store(height.to_bits(), Ordering::Relaxed);
+}
+
+pub fn nav_band() -> f32 {
+    f32::from_bits(NAV_BAND.load(Ordering::Relaxed))
+}
 static NAV_LANGUAGE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 
 pub fn set_nav_language(language: &str) {

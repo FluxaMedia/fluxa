@@ -126,13 +126,23 @@ pub(super) fn fixed<'a, A: HomeAssets>(
         .align(FlexAlign::Center)
         .padding(inset);
     env.view.set(full);
+    let band = env
+        .band
+        .filter(|_| node.children.iter().any(super::is_navbar));
     kit::item(Vec2::ZERO, move |ui, _| {
-        let view = ui.clip_rect();
+        let body = ui.clip_rect();
+        let mut view = body;
+        if let Some((band, safe_top)) = band {
+            view.min.y -= band;
+            ui.set_clip_rect(view);
+            view.min.y += safe_top;
+        }
         let view = Rect::from_min_max(
             view.min + Vec2::new(safe.left, safe.top),
             view.max - Vec2::new(safe.right, safe.bottom),
         );
         kit::lay_in(ui, view, content);
+        ui.set_clip_rect(body);
     })
 }
 

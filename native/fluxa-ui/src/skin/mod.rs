@@ -71,6 +71,7 @@ pub(crate) fn field_kind(node: u64) -> Option<InputKind> {
 }
 
 struct Env<'a, A: HomeAssets> {
+    band: Option<(f32, f32)>,
     view: Cell<Vec2>,
     ppp: f32,
     safe: Insets,
@@ -235,6 +236,27 @@ fn hover_pos(context: &crate::gfx::Context) -> Option<Pos2> {
     context.pointer_hover_pos()
 }
 
+fn is_navbar(node: &Resolved) -> bool {
+    prop(node, "group") == "navbar"
+}
+
+fn nav_band_height(tree: &[Resolved], viewport: Viewport) -> f32 {
+    let shown = |node: &Resolved| {
+        is_navbar(node)
+            && !class_parts(node, None).is_some_and(|(rule, modifiers)| {
+                crate::stylesheet::base_with(&rule, &modifiers).hidden
+            })
+    };
+    let pinned = tree
+        .iter()
+        .flat_map(|node| std::iter::once(node).chain(node.children.iter()))
+        .filter(|node| node.kind == "fixed");
+    if !viewport.is_tv() || !pinned.flat_map(|node| node.children.iter()).any(shown) {
+        return 0.0;
+    }
+    crate::stylesheet::base("nav-band").height.unwrap_or(0.0)
+}
+
 fn draw_tree(
     context: &crate::gfx::Context,
     viewport: Viewport,
@@ -261,7 +283,8 @@ fn draw_tree(
     let inner = RefCell::new(Vec::new());
     let styles = RefCell::new(HashMap::default());
     let positions = positions_of(tree);
-    let env = Env {
+    let mut env = Env {
+        band: None,
         view: Cell::new(Vec2::new(viewport.width, viewport.height)),
         ppp: context.pixels_per_point(),
         safe,
@@ -277,6 +300,16 @@ fn draw_tree(
         inner: &inner,
         styles: &styles,
     };
+    let band = nav_band_height(tree, viewport);
+    if opaque {
+        crate::navigation::set_nav_band(band);
+        if band > 0.0 {
+            env.band = Some((band, safe.top));
+            env.safe.top = 0.0;
+        }
+    }
+    let top = env.band.map_or(0.0, |(band, _)| band);
+    let inner_safe = env.safe;
     prefetch(&env, tree);
     let body = |ui: &mut Ui| {
         if opacity < 1.0 {
@@ -299,10 +332,10 @@ fn draw_tree(
             })
             .collect();
         let root = layout_items::column(items)
-            .padding(safe)
+            .padding(inner_safe)
             .percent_of(Vec2::new(
-                viewport.width - safe.left - safe.right,
-                viewport.height - safe.top - safe.bottom,
+                viewport.width - inner_safe.left - inner_safe.right,
+                viewport.height - top - inner_safe.top - inner_safe.bottom,
             ));
         kit::lay(ui, vec![root]);
         if let replay::Plan::Build(session) = plan {
@@ -310,7 +343,7 @@ fn draw_tree(
         }
     };
     if opaque {
-        kit::screen_body(context, viewport, "fluxa-skin", (), body);
+        crate::kit::screen_body_below(context, viewport, "fluxa-skin", (), top, body);
     } else {
         kit::overlay_body(context, viewport, "fluxa-skin", body);
     }

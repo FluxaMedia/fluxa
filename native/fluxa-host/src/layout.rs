@@ -540,8 +540,12 @@ pub(super) fn ensure_focused_visible(state: &mut RendererState) {
     let Some(node) = state.ui.node(focused) else {
         return;
     };
-    let is_navigation =
-        fluxa_ui::is_navigation_node(focused) && focused != fluxa_ui::NODE_UPDATE_OPEN;
+    let is_navigation = fluxa_ui::is_navigation_node(focused)
+        && focused != fluxa_ui::NODE_UPDATE_OPEN
+        || matches!(
+            crate::skins::action_for_node(focused),
+            Some(NativeAction::Navigate { .. })
+        );
     if is_navigation {
         if state.route == Route::Home && state.home.form_factor == UiFormFactorJson::Tv {
             state.scroll_reset(ScrollKey::Screen(Route::Home));
@@ -561,8 +565,8 @@ pub(super) fn ensure_focused_visible(state: &mut RendererState) {
         state.scroll_reset(ScrollKey::Screen(active_route(state)));
         return;
     }
-    let top_inset = if viewport.is_tv() && matches!(state.route, Route::Home | Route::Detail) {
-        fluxa_ui::nav_bar_bottom() + 12.0
+    let top_inset = if viewport.is_tv() {
+        fluxa_ui::nav_band() + 12.0
     } else {
         12.0
     };

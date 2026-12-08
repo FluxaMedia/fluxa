@@ -836,6 +836,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .detail-hero { height: 88vh; }
   .detail-hero .actions span { max-width: 22rem; }
   .rows nav { width: 15rem; }
+  .nav-band { height: 112px; }
+  .lead { display: none; }
 }
 .sources-body footer { padding: var(--space-8) 0 var(--space-5); justify-content: flex-end; }
 .sources-body aside { padding: var(--space-4); align-items: flex-start; }
