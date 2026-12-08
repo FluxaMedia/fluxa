@@ -1,5 +1,5 @@
 use super::*;
-use crate::presenter::{Frame, Presenter, SharedBackend};
+use crate::presenter::{Drawn, Frame, Mesher, Presenter, SharedBackend};
 use fluxa_renderer::glass::GlassStyle;
 
 pub(super) fn surface_alpha_mode(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeAlphaMode {
@@ -81,7 +81,7 @@ pub(super) struct Gpu {
     pub(super) egui_context: egui::Context,
     pub(super) egui_renderer: SharedBackend,
     presenter: Option<Presenter>,
-    pub(super) presented: Option<(Fingerprint, bool, Option<egui::Color32>)>,
+    presented: Drawn,
     under_modal: Option<UnderModal>,
     modifiers: egui::Modifiers,
     icons: SvgIconRegistry,
@@ -736,8 +736,7 @@ impl Gpu {
             .then(|| crate::hdr::pick_hdr_output(&capabilities))
             .flatten();
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | (capabilities.usages & wgpu::TextureUsages::COPY_SRC),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: size[0].max(1),
@@ -912,7 +911,7 @@ impl Gpu {
             self.hdr.is_some(),
             crate::hdr::describe_display(&display)
         ));
-        self.presented = None;
+        self.forget_presented();
     }
 
     pub(super) fn hdr_active(&self) -> bool {
@@ -927,7 +926,7 @@ impl Gpu {
 
     pub(super) fn resize(&mut self, size: [u32; 2]) {
         self.flush();
-        self.presented = None;
+        self.forget_presented();
         self.config.width = size[0].max(1);
         self.config.height = size[1].max(1);
         if let Some(surface) = self.surface.as_ref() {
@@ -941,6 +940,13 @@ impl Gpu {
         }
     }
 
+    pub(super) fn forget_presented(&mut self) {
+        self.presented = None;
+        if let Some(presenter) = self.presenter.as_ref() {
+            presenter.forget();
+        }
+    }
+
     pub(super) fn flush(&self) {
         if let Some(presenter) = self.presenter.as_ref() {
             presenter.flush();
@@ -949,7 +955,7 @@ impl Gpu {
 
     pub(super) fn detach_surface(&mut self) {
         self.flush();
-        self.presented = None;
+        self.forget_presented();
         self.surface = None;
     }
 
@@ -981,7 +987,7 @@ impl Gpu {
             surface.configure(&self.device, &self.config);
         }
         self.surface = Some(Arc::new(surface));
-        self.presented = None;
+        self.forget_presented();
         self._surface = native_surface;
         Ok(())
     }
@@ -1016,7 +1022,7 @@ impl Gpu {
         timer: &mut FrameTimer,
     ) -> Result<FrameOutput, String> {
         if let Some(error) = self.presenter.as_ref().and_then(Presenter::take_failure) {
-            self.presented = None;
+            self.forget_presented();
             return Err(error);
         }
         let pipelined = pre_present.is_none() && self.hdr.is_none();
@@ -1729,123 +1735,115 @@ impl Gpu {
                 clear_value(color, self.config.format.is_srgb())
             })
         };
-        let paint_jobs = self
-            .egui_context
-            .tessellate(output.shapes, output.pixels_per_point);
-        timer.mark("tessellate");
-        if crate::frame::stats_enabled() {
-            crate::frame::note_paint(&paint_jobs);
-        }
-        if !pipelined {
-            self.egui_renderer.lock().apply_texture_deltas(
-                &self.device,
-                &self.queue,
-                &output.textures_delta,
-            );
-        }
-        timer.mark("upload");
         let screen_descriptor = ScreenDescriptor {
             size_in_pixels: screen_size,
             pixels_per_point: output.pixels_per_point,
         };
-        let drawn =
-            fingerprint(&paint_jobs, glass_style).map(|print| (print, passthrough, backdrop));
-        timer.mark("fingerprint");
-        let fresh = !output.textures_delta.set.is_empty();
         let mut deltas = std::mem::take(&mut output.textures_delta);
-        let freed = if pipelined {
-            Vec::new()
-        } else {
-            let freed = deltas.free.iter().copied().collect();
-            deltas.clear();
-            freed
-        };
-        let hdr_dirty = self.hdr.as_mut().is_some_and(|hdr| {
-            hdr.set_video_rect(hdr_video_rect);
-            hdr.report_first_video(&self.adapter.get_info());
-            std::mem::take(&mut hdr.dirty)
-        });
-        let present = fresh || hdr_dirty || drawn.is_none() || drawn != self.presented;
         if pipelined {
-            let surface = if present {
-                self.presented = drawn;
-                self.surface.clone()
-            } else {
-                None
-            };
-            if present || !deltas.set.is_empty() || !deltas.free.is_empty() {
-                let presenter = self.presenter.get_or_insert_with(|| {
-                    Presenter::spawn(
-                        self.device.clone(),
-                        self.queue.clone(),
-                        self.egui_renderer.clone(),
-                        glass_style,
-                    )
-                });
-                presenter.submit(Frame {
-                    deltas,
-                    jobs: paint_jobs,
-                    descriptor: screen_descriptor,
-                    clear,
-                    surface,
-                });
-            }
-            timer.mark("queue");
-        } else if present {
-            self.presented = None;
-            let Some(surface) = self.surface.as_ref() else {
-                return Err("surface detached".to_owned());
-            };
-            let frame = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(frame)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-                wgpu::CurrentSurfaceTexture::Timeout => return Err("surface timeout".to_owned()),
-                wgpu::CurrentSurfaceTexture::Occluded => return Err("surface occluded".to_owned()),
-                wgpu::CurrentSurfaceTexture::Outdated => return Err("surface outdated".to_owned()),
-                wgpu::CurrentSurfaceTexture::Lost => return Err("surface lost".to_owned()),
-                wgpu::CurrentSurfaceTexture::Validation => {
-                    return Err("surface validation error".to_owned());
-                }
-            };
-            timer.mark("acquire");
-            let view = frame
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            let target = match self.hdr.as_mut() {
-                Some(hdr) => hdr.ui_target(&self.device, screen_size),
-                None => view.clone(),
-            };
-            let commands = self.egui_renderer.lock().render_frame(
-                &self.device,
-                &self.queue,
-                &target,
-                self.hdr.is_none().then_some(&frame.texture),
+            let presenter = self.presenter.get_or_insert_with(|| {
+                Presenter::spawn(
+                    self.device.clone(),
+                    self.queue.clone(),
+                    self.egui_renderer.clone(),
+                    glass_style,
+                )
+            });
+            presenter.submit(Frame {
+                deltas,
+                mesher: Mesher::of(&self.egui_context),
+                shapes: output.shapes,
+                passthrough,
+                backdrop,
+                descriptor: screen_descriptor,
                 clear,
-                &paint_jobs,
-                &screen_descriptor,
-                glass_style,
-            );
-            timer.mark("encode");
-            let composed = self
-                .hdr
-                .as_ref()
-                .and_then(|hdr| hdr.compose(&self.device, &self.queue, &view));
-            {
-                let _queue = fluxa_renderer::queue_gate::guard();
-                self.queue.submit(std::iter::once(commands).chain(composed));
+                surface: self.surface.clone(),
+            });
+            timer.mark("queue");
+        } else {
+            let paint_jobs = self
+                .egui_context
+                .tessellate(output.shapes, output.pixels_per_point);
+            timer.mark("tessellate");
+            if crate::frame::stats_enabled() {
+                crate::frame::note_paint(&paint_jobs);
             }
-            timer.mark("submit");
-            if let Some(pre_present) = pre_present {
-                pre_present();
+            self.egui_renderer
+                .lock()
+                .apply_texture_deltas(&self.device, &self.queue, &deltas);
+            timer.mark("upload");
+            let drawn =
+                fingerprint(&paint_jobs, glass_style).map(|print| (print, passthrough, backdrop));
+            timer.mark("fingerprint");
+            let fresh = !deltas.set.is_empty();
+            let freed: Vec<_> = deltas.free.iter().copied().collect();
+            deltas.clear();
+            let hdr_dirty = self.hdr.as_mut().is_some_and(|hdr| {
+                hdr.set_video_rect(hdr_video_rect);
+                hdr.report_first_video(&self.adapter.get_info());
+                std::mem::take(&mut hdr.dirty)
+            });
+            if fresh || hdr_dirty || drawn.is_none() || drawn != self.presented {
+                self.presented = None;
+                let Some(surface) = self.surface.as_ref() else {
+                    return Err("surface detached".to_owned());
+                };
+                let frame = match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(frame)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                    wgpu::CurrentSurfaceTexture::Timeout => {
+                        return Err("surface timeout".to_owned());
+                    }
+                    wgpu::CurrentSurfaceTexture::Occluded => {
+                        return Err("surface occluded".to_owned());
+                    }
+                    wgpu::CurrentSurfaceTexture::Outdated => {
+                        return Err("surface outdated".to_owned());
+                    }
+                    wgpu::CurrentSurfaceTexture::Lost => return Err("surface lost".to_owned()),
+                    wgpu::CurrentSurfaceTexture::Validation => {
+                        return Err("surface validation error".to_owned());
+                    }
+                };
+                timer.mark("acquire");
+                let view = frame
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default());
+                let target = match self.hdr.as_mut() {
+                    Some(hdr) => hdr.ui_target(&self.device, screen_size),
+                    None => view.clone(),
+                };
+                let commands = self.egui_renderer.lock().render_frame(
+                    &self.device,
+                    &self.queue,
+                    &target,
+                    clear,
+                    &paint_jobs,
+                    &screen_descriptor,
+                    glass_style,
+                );
+                timer.mark("encode");
+                let composed = self
+                    .hdr
+                    .as_ref()
+                    .and_then(|hdr| hdr.compose(&self.device, &self.queue, &view));
+                {
+                    let _queue = fluxa_renderer::queue_gate::guard();
+                    self.queue.submit(std::iter::once(commands).chain(composed));
+                }
+                timer.mark("submit");
+                if let Some(pre_present) = pre_present {
+                    pre_present();
+                }
+                {
+                    let _queue = fluxa_renderer::queue_gate::guard();
+                    self.queue.present(frame);
+                }
+                timer.mark("present");
+                self.presented = drawn;
             }
-            {
-                let _queue = fluxa_renderer::queue_gate::guard();
-                self.queue.present(frame);
-            }
-            timer.mark("present");
-            self.presented = drawn;
+            self.egui_renderer.lock().free_textures(&freed);
         }
-        self.egui_renderer.lock().free_textures(&freed);
         Ok(FrameOutput {
             layout: rendered_layout,
             cursor: if hides_cursor {

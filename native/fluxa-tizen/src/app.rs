@@ -42,6 +42,7 @@ fn target(display: usize, surface: usize) -> Result<wgpu::SurfaceTargetUnsafe, S
 fn start(app: App) -> Result<Tv, String> {
     let wl = Wl2::load()?;
     let ecore = Ecore::load()?;
+    unsafe { std::env::set_var("WGPU_GL_DIRECT_PRESENT", "1") };
     let (mut width, mut height) = (0, 0);
     let (window, display, surface) = unsafe {
         (wl.ecore_wl2_init)();

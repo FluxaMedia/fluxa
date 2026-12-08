@@ -35,6 +35,17 @@ pub(super) fn scroll_y<'a, A: HomeAssets>(
     .grow(1.0)
 }
 
+#[derive(Clone)]
+struct ProbedStrip {
+    sig: StripSig,
+    children: Arc<Vec<Resolved>>,
+    size: Vec2,
+}
+
+fn strip_height(key: &str, reach: f32) -> Id {
+    Id::new(("skin-strip-height", key, reach as i32))
+}
+
 pub(super) fn scroll<'a, A: HomeAssets>(
     ui: &mut Ui,
     node: &Resolved,
@@ -48,12 +59,30 @@ pub(super) fn scroll<'a, A: HomeAssets>(
     let node = node.clone();
     let share = node.grow.is_some() || node.fill;
     let within = prop(&node, "within") == "true";
-    let item = kit::widget(ui, move |ui| {
+    let reach = ui.ctx().content_rect().width();
+    let size_id = Id::new(("skin-strip-size", &node.key));
+    let available = ui.available_rect_before_wrap().size();
+    let sig = ui
+        .ctx()
+        .data(|data| data.get_temp::<f32>(strip_height(&node.key, reach)))
+        .map(|height| StripSig {
+            card: card_sig(ui, available),
+            shown: height.to_bits(),
+            reach: reach.to_bits(),
+        });
+    let children = node.children.clone();
+    let known = ui
+        .ctx()
+        .data(|data| data.get_temp::<ProbedStrip>(size_id))
+        .filter(|probed| Some(&probed.sig) == sig.as_ref())
+        .filter(|probed| Arc::ptr_eq(&probed.children, &children))
+        .map(|probed| probed.size);
+    let (item, size) = kit::measured_widget(ui, known, move |ui| {
         let offset = name.map_or(0.0, |name| {
             crate::scroll_region::strip_offset(ui.ctx(), name)
         });
         let reach = ui.ctx().content_rect().width();
-        let height_id = Id::new(("skin-strip-height", &node.key, reach as i32));
+        let height_id = strip_height(&node.key, reach);
         let measured = ui.ctx().data(|data| data.get_temp::<f32>(height_id));
         let probing = kit::probing();
         let rect = ui.max_rect();
@@ -199,6 +228,18 @@ pub(super) fn scroll<'a, A: HomeAssets>(
                 .data_mut(|data| data.insert_temp(height_id, height));
         }
     });
+    if let Some(sig) = sig.filter(|_| known.is_none()) {
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                size_id,
+                ProbedStrip {
+                    sig,
+                    children,
+                    size,
+                },
+            )
+        });
+    }
     if share {
         item.basis(0.0).min_width(0.0)
     } else {

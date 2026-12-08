@@ -11,7 +11,7 @@ use egui::{ClippedPrimitive, Rect, TextureId, TexturesDelta};
 use egui_wgpu::{Renderer, RendererOptions};
 
 use crate::glass::{GlassPane, GlassPass, GlassStyle};
-use crate::mipmaps::Mipmaps;
+use crate::mipmaps;
 
 pub use egui_wgpu::ScreenDescriptor;
 
@@ -70,7 +70,7 @@ pub fn fingerprint(
 pub struct EguiWgpuBackend {
     renderer: Renderer,
     glass: GlassPass,
-    mipmaps: Option<Mipmaps>,
+    flipped: bool,
 }
 
 impl EguiWgpuBackend {
@@ -80,7 +80,7 @@ impl EguiWgpuBackend {
         Self {
             renderer,
             glass: GlassPass::new(device, format),
-            mipmaps: None,
+            flipped: std::env::var_os("WGPU_GL_DIRECT_PRESENT").is_some(),
         }
     }
 
@@ -91,42 +91,22 @@ impl EguiWgpuBackend {
         id: TextureId,
         delta: &ImageDelta,
     ) {
-        self.renderer.update_texture(device, queue, id, delta);
-        let Some(filter) = delta.options.mipmap_mode.filter(|_| delta.pos.is_none()) else {
-            return;
-        };
         let [width, height] = delta.image.size();
-        if width == 0 || height == 0 {
+        let mipmapped =
+            delta.options.mipmap_mode.is_some() && delta.pos.is_none() && width > 0 && height > 0;
+        if !mipmapped {
+            self.renderer.update_texture(device, queue, id, delta);
             return;
         }
         let egui::ImageData::Color(image) = &delta.image;
-        let rgba: Vec<u8> = image
-            .pixels
-            .iter()
-            .flat_map(|pixel| pixel.to_array())
-            .collect();
-        let mipmaps = self.mipmaps.get_or_insert_with(|| Mipmaps::new(device));
-        let view = mipmaps.texture(device, queue, [width as u32, height as u32], &rgba);
-        let filter_mode = |filter| match filter {
-            egui::TextureFilter::Nearest => wgpu::FilterMode::Nearest,
-            egui::TextureFilter::Linear => wgpu::FilterMode::Linear,
-        };
+        let texture = mipmaps::texture(
+            device,
+            queue,
+            [width as u32, height as u32],
+            bytemuck::cast_slice(&image.pixels),
+        );
         self.renderer
-            .update_egui_texture_from_wgpu_texture_with_sampler_options(
-                device,
-                &view,
-                wgpu::SamplerDescriptor {
-                    label: Some("fluxa-mipmapped-artwork"),
-                    mag_filter: filter_mode(delta.options.magnification),
-                    min_filter: filter_mode(delta.options.minification),
-                    mipmap_filter: match filter {
-                        egui::TextureFilter::Nearest => wgpu::MipmapFilterMode::Nearest,
-                        egui::TextureFilter::Linear => wgpu::MipmapFilterMode::Linear,
-                    },
-                    ..Default::default()
-                },
-                id,
-            );
+            .adopt_texture(device, id, texture, delta.options);
     }
 
     pub fn update_buffers(
@@ -156,7 +136,6 @@ impl EguiWgpuBackend {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
-        target_texture: Option<&wgpu::Texture>,
         clear: wgpu::Color,
         paint_jobs: &[ClippedPrimitive],
         descriptor: &ScreenDescriptor,
@@ -185,9 +164,39 @@ impl EguiWgpuBackend {
         if panes.is_empty() {
             self.update_buffers(device, queue, &mut encoder, paint_jobs, descriptor);
             let mut pass = begin(&mut encoder, target, wgpu::LoadOp::Clear(clear));
+            self.renderer.set_flipped(self.flipped);
             self.renderer.render(&mut pass, paint_jobs, descriptor);
+            self.renderer.set_flipped(false);
             drop(pass);
             return encoder.finish();
+        }
+
+        let reach = BLUR_REACH_PX / descriptor.pixels_per_point + REFRACTION_REACH_PT;
+        let wanted: Vec<Rect> = panes
+            .iter()
+            .map(|pane| pane.rect.intersect(pane.clip).expand(reach))
+            .collect();
+        let job_bounds: Vec<Option<Rect>> = paint_jobs.iter().map(bounds).collect();
+        let mut group_of = vec![usize::MAX; panes.len()];
+        let mut groups: Vec<usize> = Vec::new();
+        for index in 0..panes.len() {
+            if group_of[index] != usize::MAX {
+                continue;
+            }
+            for later in index..panes.len() {
+                let clear_of_jobs = (pane_jobs[index] + 1..pane_jobs[later]).all(|at| {
+                    pane_jobs.contains(&at)
+                        || job_bounds[at].is_none_or(|rect| !rect.intersects(wanted[later]))
+                });
+                let clear_of_panes =
+                    (index..later).all(|before| !panes[before].rect.intersects(wanted[later]));
+                if group_of[later] == usize::MAX
+                    && (later == index || (clear_of_jobs && clear_of_panes))
+                {
+                    group_of[later] = groups.len();
+                }
+            }
+            groups.push(index);
         }
 
         self.glass.prepare(
@@ -196,98 +205,106 @@ impl EguiWgpuBackend {
             descriptor.size_in_pixels,
             descriptor.pixels_per_point,
             &panes,
+            groups.len(),
+            self.flipped,
         );
-        let direct = target_texture
-            .filter(|texture| texture.usage().contains(wgpu::TextureUsages::COPY_SRC));
-        let (texture, view, offscreen) = match direct {
-            Some(texture) => (texture.clone(), target.clone(), None),
-            None => {
-                let (texture, view, bind) = self.glass.canvas(device);
-                (texture, view, Some(bind))
-            }
-        };
-        let surface = target;
-        let target = &view;
         self.update_buffers(device, queue, &mut encoder, paint_jobs, descriptor);
-        let reach = BLUR_REACH_PX / descriptor.pixels_per_point + REFRACTION_REACH_PT;
-        let backdrop = |pane: &GlassPane| pane.rect.intersect(pane.clip).expand(reach);
         let meshes_before = |end: usize| {
             paint_jobs[..end]
                 .iter()
                 .filter(|job| matches!(job.primitive, Primitive::Mesh(_)))
                 .count()
         };
-        let job_bounds: Vec<Option<Rect>> = paint_jobs.iter().map(bounds).collect();
-        let wanted: Vec<Rect> = panes.iter().map(backdrop).collect();
-        let mut covered = vec![false; panes.len()];
-        let mut pass: Option<wgpu::RenderPass<'static>> = None;
-        let mut drawn = false;
-        let mut cursor = 0;
-        let mut stops = pane_jobs.iter().copied().enumerate();
-        loop {
-            let next = stops.next();
-            let end = next.map_or(paint_jobs.len(), |(_, job)| job);
-            if end > cursor {
-                let jobs = &paint_jobs[cursor..end];
-                let active = pass.get_or_insert_with(|| {
-                    let load = if drawn {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(clear)
-                    };
-                    drawn = true;
-                    begin(&mut encoder, target, load)
-                });
-                self.renderer
-                    .render_from(active, jobs, meshes_before(cursor), descriptor);
-            }
-            let Some((index, job)) = next else {
-                break;
+
+        for (group, &first) in groups.iter().enumerate() {
+            let size = self.glass.scene_size(group);
+            let small = ScreenDescriptor {
+                size_in_pixels: size,
+                pixels_per_point: descriptor.pixels_per_point * size[0] as f32
+                    / descriptor.size_in_pixels[0] as f32,
             };
+            let regions: Vec<Rect> = (first..panes.len())
+                .filter(|&index| group_of[index] == group)
+                .map(|index| wanted[index])
+                .collect();
+            let mut pass = begin(
+                &mut encoder,
+                self.glass.scene(group),
+                wgpu::LoadOp::Clear(clear),
+            );
+            for &region in &regions {
+                let mut cursor = 0;
+                for earlier in 0..=first {
+                    let end = pane_jobs[earlier];
+                    self.renderer.render_within(
+                        &mut pass,
+                        &paint_jobs[cursor..end],
+                        meshes_before(cursor),
+                        &small,
+                        |at, clip| match job_bounds[cursor + at] {
+                            Some(rect) if rect.intersects(region) => clip.intersect(region),
+                            _ => Rect::NOTHING,
+                        },
+                    );
+                    cursor = end + 1;
+                    let seen = panes[earlier].clip.intersect(region);
+                    if earlier < first
+                        && panes[earlier].rect.intersects(seen)
+                        && let Some(clip) = scissor(seen, &small)
+                    {
+                        self.glass.draw(
+                            &mut pass,
+                            group_of[earlier],
+                            panes.len() + earlier,
+                            size,
+                            clip,
+                        );
+                    }
+                }
+            }
+            drop(pass);
+            for region in regions {
+                if let Some(region) = scissor(region, descriptor) {
+                    self.glass.blur(&mut encoder, group, region);
+                }
+            }
+        }
+
+        let mut pass = begin(&mut encoder, target, wgpu::LoadOp::Clear(clear));
+        self.renderer.set_flipped(self.flipped);
+        let mut cursor = 0;
+        for (index, &job) in pane_jobs.iter().enumerate() {
+            self.renderer.render_from(
+                &mut pass,
+                &paint_jobs[cursor..job],
+                meshes_before(cursor),
+                descriptor,
+            );
             cursor = job + 1;
-            if !covered[index] {
-                drop(pass.take());
-                if !drawn {
-                    drop(begin(&mut encoder, target, wgpu::LoadOp::Clear(clear)));
-                    drawn = true;
-                }
-                for later in index..panes.len() {
-                    let clear_of_jobs = (pane_jobs[index] + 1..pane_jobs[later]).all(|at| {
-                        pane_jobs.contains(&at)
-                            || job_bounds[at].is_some_and(|rect| !rect.intersects(wanted[later]))
-                    });
-                    let clear_of_panes =
-                        (index..later).all(|before| !panes[before].rect.intersects(wanted[later]));
-                    if covered[later] || !(later == index || (clear_of_jobs && clear_of_panes)) {
-                        continue;
-                    }
-                    if let Some(region) = scissor(wanted[later], descriptor) {
-                        self.glass.capture(&mut encoder, &texture, region);
-                        self.glass.blur(&mut encoder, region);
-                    }
-                    covered[later] = true;
-                }
-            }
-            let active = pass.get_or_insert_with(|| {
-                let load = if drawn {
-                    wgpu::LoadOp::Load
+            if let Some([x, y, width, height]) = scissor(panes[index].clip, descriptor) {
+                let y = if self.flipped {
+                    descriptor.size_in_pixels[1] - y - height
                 } else {
-                    wgpu::LoadOp::Clear(clear)
+                    y
                 };
-                drawn = true;
-                begin(&mut encoder, target, load)
-            });
-            if let Some(clip) = scissor(panes[index].clip, descriptor) {
-                self.glass.draw(active, index, clip);
+                let clip = [x, y, width, height];
+                self.glass.draw(
+                    &mut pass,
+                    group_of[index],
+                    index,
+                    descriptor.size_in_pixels,
+                    clip,
+                );
             }
         }
+        self.renderer.render_from(
+            &mut pass,
+            &paint_jobs[cursor..],
+            meshes_before(cursor),
+            descriptor,
+        );
+        self.renderer.set_flipped(false);
         drop(pass);
-        if let Some(source) = offscreen {
-            if !drawn {
-                drop(begin(&mut encoder, target, wgpu::LoadOp::Clear(clear)));
-            }
-            self.glass.present(&mut encoder, &source, surface);
-        }
         encoder.finish()
     }
 

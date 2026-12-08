@@ -85,17 +85,27 @@ pub(crate) fn measured<'a>(
     }
 }
 
-pub(crate) fn widget<'a>(ui: &mut Ui, mut add: impl FnMut(&mut Ui) + 'a) -> Item<'a> {
-    let mut probe = ui.new_child(
-        UiBuilder::new()
-            .id_salt(PROBE_SALT)
-            .max_rect(ui.available_rect_before_wrap())
-            .sizing_pass()
-            .invisible(),
-    );
-    probe_run(&mut probe, &mut add);
-    let size = probe.min_rect().size();
-    item(size, move |ui, _| add(ui))
+pub(crate) fn widget<'a>(ui: &mut Ui, add: impl FnMut(&mut Ui) + 'a) -> Item<'a> {
+    measured_widget(ui, None, add).0
+}
+
+pub(crate) fn measured_widget<'a>(
+    ui: &mut Ui,
+    known: Option<Vec2>,
+    mut add: impl FnMut(&mut Ui) + 'a,
+) -> (Item<'a>, Vec2) {
+    let size = known.unwrap_or_else(|| {
+        let mut probe = ui.new_child(
+            UiBuilder::new()
+                .id_salt(PROBE_SALT)
+                .max_rect(ui.available_rect_before_wrap())
+                .sizing_pass()
+                .invisible(),
+        );
+        probe_run(&mut probe, &mut add);
+        probe.min_rect().size()
+    });
+    (item(size, move |ui, _| add(ui)), size)
 }
 
 pub(crate) fn gap<'a>(px: f32) -> Item<'a> {

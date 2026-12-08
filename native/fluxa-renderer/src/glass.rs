@@ -2,6 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use egui::{Color32, Rect, Rgba};
 
 const PANE_STRIDE: u64 = 256;
+const SCENE_SHIFT: u32 = 1;
 const DOWN_SHIFTS: [u32; 2] = [2, 3];
 const UP_SHIFTS: [u32; 1] = [2];
 
@@ -28,10 +29,10 @@ struct PaneUniform {
     tint: [f32; 4],
     params: [f32; 4],
     screen: [f32; 4],
+    flip: [f32; 4],
 }
 
 struct Level {
-    texture: wgpu::Texture,
     view: wgpu::TextureView,
     bind: wgpu::BindGroup,
 }
@@ -41,7 +42,6 @@ struct Targets {
     scene: Level,
     down: Vec<Level>,
     up: Vec<Level>,
-    canvas: Option<Level>,
 }
 
 pub(crate) struct GlassPass {
@@ -51,10 +51,9 @@ pub(crate) struct GlassPass {
     sampler: wgpu::Sampler,
     down: wgpu::RenderPipeline,
     up: wgpu::RenderPipeline,
-    blit: wgpu::RenderPipeline,
     pane: wgpu::RenderPipeline,
     panes: Option<(wgpu::Buffer, wgpu::BindGroup, u64)>,
-    targets: Option<Targets>,
+    targets: Vec<Targets>,
 }
 
 impl GlassPass {
@@ -153,14 +152,6 @@ impl GlassPass {
                 list,
                 None,
             ),
-            blit: pipeline(
-                "fluxa-glass-blit",
-                &full_layout,
-                "vs_full",
-                "fs_blit",
-                list,
-                None,
-            ),
             pane: pipeline(
                 "fluxa-glass-pane",
                 &pane_pipeline_layout,
@@ -178,7 +169,7 @@ impl GlassPass {
             layout,
             pane_layout,
             panes: None,
-            targets: None,
+            targets: Vec::new(),
         }
     }
 
@@ -194,10 +185,7 @@ impl GlassPass {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: self.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -215,11 +203,7 @@ impl GlassPass {
                 },
             ],
         });
-        Level {
-            texture,
-            view,
-            bind,
-        }
+        Level { view, bind }
     }
 
     pub fn prepare(
@@ -229,14 +213,15 @@ impl GlassPass {
         size: [u32; 2],
         pixels_per_point: f32,
         panes: &[GlassPane],
+        groups: usize,
+        flipped: bool,
     ) {
-        if self
-            .targets
-            .as_ref()
-            .is_none_or(|targets| targets.size != size)
-        {
+        if self.targets.first().is_some_and(|first| first.size != size) {
+            self.targets.clear();
+        }
+        while self.targets.len() < groups {
             let scaled = |shift: u32| [size[0] >> shift, size[1] >> shift];
-            let scene = self.level(device, size);
+            let scene = self.level(device, scaled(SCENE_SHIFT));
             let down = DOWN_SHIFTS
                 .iter()
                 .map(|shift| self.level(device, scaled(*shift)))
@@ -245,15 +230,14 @@ impl GlassPass {
                 .iter()
                 .map(|shift| self.level(device, scaled(*shift)))
                 .collect();
-            self.targets = Some(Targets {
+            self.targets.push(Targets {
                 size,
                 scene,
                 down,
                 up,
-                canvas: None,
             });
         }
-        let needed = PANE_STRIDE * panes.len().max(1) as u64;
+        let needed = PANE_STRIDE * 2 * panes.len().max(1) as u64;
         if self
             .panes
             .as_ref()
@@ -282,93 +266,66 @@ impl GlassPass {
         }
         let mut bytes = vec![0u8; needed as usize];
         let srgb = self.format.is_srgb();
-        for (index, pane) in panes.iter().enumerate() {
-            let tint = if srgb {
-                Rgba::from(pane.style.tint).to_array()
-            } else {
-                pane.style.tint.to_normalized_gamma_f32()
-            };
-            let px = |value: f32| value * pixels_per_point;
-            let uniform = PaneUniform {
-                rect: [
-                    px(pane.rect.min.x),
-                    px(pane.rect.min.y),
-                    px(pane.rect.max.x),
-                    px(pane.rect.max.y),
-                ],
-                tint,
-                params: [
-                    px(pane.style.radius),
-                    px(pane.style.refraction),
-                    px(pane.style.bevel),
-                    pane.style.rim,
-                ],
-                screen: [
-                    size[0] as f32,
-                    size[1] as f32,
-                    pixels_per_point,
-                    pane.style.frost,
-                ],
-            };
-            let start = index * PANE_STRIDE as usize;
-            bytes[start..start + size_of::<PaneUniform>()]
-                .copy_from_slice(bytemuck::bytes_of(&uniform));
+        let scene = [size[0] >> SCENE_SHIFT, size[1] >> SCENE_SHIFT];
+        let targets = [
+            (size, pixels_per_point),
+            (scene, pixels_per_point / (1 << SCENE_SHIFT) as f32),
+        ];
+        for (slot, (size, pixels_per_point)) in targets.into_iter().enumerate() {
+            for (index, pane) in panes.iter().enumerate() {
+                let tint = if srgb {
+                    Rgba::from(pane.style.tint).to_array()
+                } else {
+                    pane.style.tint.to_normalized_gamma_f32()
+                };
+                let px = |value: f32| value * pixels_per_point;
+                let uniform = PaneUniform {
+                    rect: [
+                        px(pane.rect.min.x),
+                        px(pane.rect.min.y),
+                        px(pane.rect.max.x),
+                        px(pane.rect.max.y),
+                    ],
+                    tint,
+                    params: [
+                        px(pane.style.radius),
+                        px(pane.style.refraction),
+                        px(pane.style.bevel),
+                        pane.style.rim,
+                    ],
+                    screen: [
+                        size[0] as f32,
+                        size[1] as f32,
+                        pixels_per_point,
+                        pane.style.frost,
+                    ],
+                    flip: [
+                        if flipped && slot == 0 {
+                            size[1] as f32
+                        } else {
+                            0.0
+                        },
+                        0.0,
+                        0.0,
+                        0.0,
+                    ],
+                };
+                let start = (slot * panes.len() + index) * PANE_STRIDE as usize;
+                bytes[start..start + size_of::<PaneUniform>()]
+                    .copy_from_slice(bytemuck::bytes_of(&uniform));
+            }
         }
         if let Some((buffer, _, _)) = &self.panes {
             queue.write_buffer(buffer, 0, &bytes);
         }
     }
 
-    pub fn capture(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        source: &wgpu::Texture,
-        region: [u32; 4],
-    ) {
-        let Some(targets) = self.targets.as_ref() else {
-            return;
-        };
-        let origin = wgpu::Origin3d {
-            x: region[0],
-            y: region[1],
-            z: 0,
-        };
-        let at = |texture| wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin,
-            aspect: wgpu::TextureAspect::All,
-        };
-        encoder.copy_texture_to_texture(
-            at(source),
-            at(&targets.scene.texture),
-            wgpu::Extent3d {
-                width: region[2],
-                height: region[3],
-                depth_or_array_layers: 1,
-            },
-        );
+    pub fn scene(&self, group: usize) -> &wgpu::TextureView {
+        &self.targets[group].scene.view
     }
 
-    pub fn canvas(
-        &mut self,
-        device: &wgpu::Device,
-    ) -> (wgpu::Texture, wgpu::TextureView, wgpu::BindGroup) {
-        let size = self.targets.as_ref().expect("prepare before canvas").size;
-        let canvas = self
-            .targets
-            .as_mut()
-            .and_then(|targets| targets.canvas.take())
-            .unwrap_or_else(|| self.level(device, size));
-        let handles = (
-            canvas.texture.clone(),
-            canvas.view.clone(),
-            canvas.bind.clone(),
-        );
-        if let Some(targets) = self.targets.as_mut() {
-            targets.canvas = Some(canvas);
-        }
-        handles
+    pub fn scene_size(&self, group: usize) -> [u32; 2] {
+        self.targets[group].size.map(|side| side >> SCENE_SHIFT)
     }
 
     fn fullscreen(
@@ -402,8 +359,8 @@ impl GlassPass {
         pass.draw(0..3, 0..1);
     }
 
-    pub fn blur(&self, encoder: &mut wgpu::CommandEncoder, region: [u32; 4]) {
-        let targets = self.targets.as_ref().expect("prepare before blur");
+    pub fn blur(&self, encoder: &mut wgpu::CommandEncoder, group: usize, region: [u32; 4]) {
+        let targets = &self.targets[group];
         let scaled = |shift: u32| {
             let size = [
                 (targets.size[0] >> shift).max(1),
@@ -426,33 +383,25 @@ impl GlassPass {
         }
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'static>, index: usize, clip: [u32; 4]) {
-        let (Some(targets), Some((_, panes, _))) = (&self.targets, &self.panes) else {
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'static>,
+        group: usize,
+        slot: usize,
+        size: [u32; 2],
+        clip: [u32; 4],
+    ) {
+        let Some((_, panes, _)) = &self.panes else {
             return;
         };
+        let targets = &self.targets[group];
         let blurred = targets.up.first().unwrap_or(&targets.down[0]);
-        pass.set_viewport(
-            0.0,
-            0.0,
-            targets.size[0] as f32,
-            targets.size[1] as f32,
-            0.0,
-            1.0,
-        );
+        pass.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
         pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
         pass.set_pipeline(&self.pane);
         pass.set_bind_group(0, &blurred.bind, &[]);
-        pass.set_bind_group(1, panes, &[(index as u64 * PANE_STRIDE) as u32]);
+        pass.set_bind_group(1, panes, &[(slot as u64 * PANE_STRIDE) as u32]);
         pass.set_bind_group(2, &targets.scene.bind, &[]);
         pass.draw(0..4, 0..1);
-    }
-
-    pub fn present(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        source: &wgpu::BindGroup,
-        target: &wgpu::TextureView,
-    ) {
-        Self::fullscreen(encoder, &self.blit, source, target, None);
     }
 }

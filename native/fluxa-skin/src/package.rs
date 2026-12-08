@@ -203,11 +203,43 @@ impl Skin {
         Some(resolve(root, &self.includes, data, cache))
     }
 
+    pub fn reads(&self, screen: &str, root: &str) -> bool {
+        let Some(node) = self.screens.get(screen) else {
+            return false;
+        };
+        let mut pending = vec![node];
+        let mut visited = vec![node];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(node) = pending.pop() {
+            if let Some(name) = &node.include {
+                if name.contains('{') {
+                    return true;
+                }
+                if let Some(included) = self.includes.get(name)
+                    && seen.insert(name)
+                {
+                    visited.push(included);
+                    pending.push(included);
+                }
+            }
+            pending.extend(node.children.iter().chain(node.template.as_deref()));
+        }
+        visited.iter().any(|node| names(&format!("{node:?}"), root))
+    }
+
     pub fn warm(&self, screen: &str, data: &Value, cache: &mut ResolveCache, budget: usize) {
         if let Some(root) = self.screens.get(screen) {
             let _ = warm(root, &self.includes, data, cache, budget);
         }
     }
+}
+
+fn names(source: &str, root: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    source.match_indices(root).any(|(at, _)| {
+        !source[..at].ends_with(|c| part(c) || c == '.')
+            && !source[at + root.len()..].starts_with(part)
+    })
 }
 
 fn safe_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
@@ -579,6 +611,13 @@ pub fn load_skins(directory: &Path) -> (Vec<Skin>, Vec<String>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn class_names_and_i18n_keys_are_not_data_reads() {
+        assert!(!super::names(r#""home-hero" "nav.home" "homepage""#, "home"));
+        assert!(super::names(r#""{home.title}""#, "home"));
+        assert!(super::names(r#""!home""#, "home"));
+    }
+
     use super::*;
 
     const MANIFEST: &str = r#"{

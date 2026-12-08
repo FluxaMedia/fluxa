@@ -1,7 +1,10 @@
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use fluxa_renderer::egui_wgpu_backend::{EguiWgpuBackend, ScreenDescriptor};
+use egui::epaint::{ClippedShape, PreparedDisc, TessellationOptions, Tessellator};
+use fluxa_renderer::egui_wgpu_backend::{
+    EguiWgpuBackend, Fingerprint, ScreenDescriptor, fingerprint,
+};
 use fluxa_renderer::glass::GlassStyle;
 
 #[derive(Clone)]
@@ -39,9 +42,33 @@ fn note_present() {
     slot.0 = Some(now);
 }
 
+pub(super) type Drawn = Option<(Fingerprint, bool, Option<egui::Color32>)>;
+
+pub(super) struct Mesher {
+    options: TessellationOptions,
+    atlas: [usize; 2],
+    discs: Vec<PreparedDisc>,
+}
+
+impl Mesher {
+    pub(super) fn of(context: &egui::Context) -> Self {
+        let options = context.tessellation_options(|options| *options);
+        let (atlas, discs) =
+            context.fonts(|fonts| (fonts.font_image_size(), fonts.prepared_discs()));
+        Self {
+            options,
+            atlas,
+            discs,
+        }
+    }
+}
+
 pub(super) struct Frame {
     pub(super) deltas: egui::TexturesDelta,
-    pub(super) jobs: Vec<egui::ClippedPrimitive>,
+    pub(super) shapes: Vec<ClippedShape>,
+    pub(super) mesher: Mesher,
+    pub(super) passthrough: bool,
+    pub(super) backdrop: Option<egui::Color32>,
     pub(super) descriptor: ScreenDescriptor,
     pub(super) clear: wgpu::Color,
     pub(super) surface: Option<Arc<wgpu::Surface<'static>>>,
@@ -57,6 +84,7 @@ pub(super) struct Presenter {
     sender: SyncSender<Frame>,
     pending: Arc<Pending>,
     failure: Arc<Mutex<Option<String>>>,
+    drawn: Arc<Mutex<Drawn>>,
 }
 
 impl Presenter {
@@ -66,16 +94,20 @@ impl Presenter {
         renderer: SharedBackend,
         glass: fn(&egui::epaint::PaintCallback) -> Option<GlassStyle>,
     ) -> Self {
-        let (sender, receiver) = sync_channel::<Frame>(0);
+        let (sender, receiver) = sync_channel::<Frame>(1);
         let pending = Arc::new(Pending::default());
         let failure = Arc::new(Mutex::new(None));
         let worker_pending = pending.clone();
         let worker_failure = failure.clone();
+        let drawn = Arc::new(Mutex::new(None));
+        let worker_drawn = drawn.clone();
         let _ = std::thread::Builder::new()
             .name("fluxa-present".to_owned())
             .spawn(move || {
                 while let Ok(frame) = receiver.recv() {
-                    if let Err(error) = present(&device, &queue, &renderer, glass, frame) {
+                    if let Err(error) =
+                        present(&device, &queue, &renderer, glass, &worker_drawn, frame)
+                    {
                         *worker_failure
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner) = Some(error);
@@ -92,6 +124,7 @@ impl Presenter {
             sender,
             pending,
             failure,
+            drawn,
         }
     }
 
@@ -125,6 +158,10 @@ impl Presenter {
         }
     }
 
+    pub(super) fn forget(&self) {
+        *self.drawn.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     pub(super) fn take_failure(&self) -> Option<String> {
         self.failure
             .lock()
@@ -138,10 +175,30 @@ fn present(
     queue: &wgpu::Queue,
     renderer: &SharedBackend,
     glass: fn(&egui::epaint::PaintCallback) -> Option<GlassStyle>,
+    drawn: &Mutex<Drawn>,
     mut frame: Frame,
 ) -> Result<(), String> {
+    let mesher = &mut frame.mesher;
+    let jobs = Tessellator::new(
+        frame.descriptor.pixels_per_point,
+        mesher.options,
+        mesher.atlas,
+        std::mem::take(&mut mesher.discs),
+    )
+    .tessellate_shapes(std::mem::take(&mut frame.shapes));
+    if super::frame::stats_enabled() {
+        super::frame::note_paint(&jobs);
+    }
+    let surface = frame.surface.as_deref().filter(|_| {
+        let next =
+            fingerprint(&jobs, glass).map(|print| (print, frame.passthrough, frame.backdrop));
+        let mut last = drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = !frame.deltas.set.is_empty() || next.is_none() || next != *last;
+        *last = next;
+        changed
+    });
     let t0 = web_time::Instant::now();
-    let acquired = frame.surface.as_deref().map(acquire);
+    let acquired = surface.map(acquire);
     let t1 = web_time::Instant::now();
     let (texture, commands, failure) = {
         let mut renderer = renderer.lock();
@@ -155,9 +212,8 @@ fn present(
                     device,
                     queue,
                     &view,
-                    Some(&texture.texture),
                     frame.clear,
-                    &frame.jobs,
+                    &jobs,
                     &frame.descriptor,
                     glass,
                 );
