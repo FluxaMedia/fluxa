@@ -45,6 +45,17 @@ pub(crate) fn required(storage: &Storage) -> bool {
     .unwrap_or(false)
 }
 
+pub(crate) fn choose_offline(storage: &Storage) {
+    profiles::write(storage, OFFLINE_KEY, &json!(true));
+}
+
+pub(crate) fn signed_in(profile: &Value) -> bool {
+    profile
+        .get("nuvioAccessToken")
+        .and_then(Value::as_str)
+        .is_some_and(|token| !token.is_empty())
+}
+
 pub(crate) fn open(state: &mut RendererState) {
     let Some(session) = state.session.as_ref() else {
         return;
@@ -63,12 +74,7 @@ pub(crate) fn log_out(state: &mut RendererState) {
     let storage = session.storage().clone();
     let local = profiles::stored_profiles(&storage)
         .into_iter()
-        .filter(|profile| {
-            profile
-                .get("nuvioAccessToken")
-                .and_then(Value::as_str)
-                .is_none_or(str::is_empty)
-        })
+        .filter(|profile| !signed_in(profile))
         .collect::<Vec<_>>();
     profiles::write(&storage, "profiles", &Value::Array(local));
     profiles::hide_local_profiles(&storage, false);
@@ -108,7 +114,6 @@ pub(crate) fn handle(state: &mut RendererState, request: WelcomeRequest) {
         }
         WelcomeRequest::Offline => {
             let storage = session.storage().clone();
-            profiles::write(&storage, OFFLINE_KEY, &json!(true));
             state.welcome = None;
             state.welcome_flow = None;
             let stored = profiles::stored_profiles(&storage);

@@ -79,6 +79,7 @@ pub enum PinFailure {
 
 #[derive(Clone, Debug, Default)]
 pub struct ProfilesModel {
+    pub can_sign_in: bool,
     pub profiles: Vec<ProfileEntry>,
     pub primary_id: Option<String>,
     pub mode: ProfilesMode,

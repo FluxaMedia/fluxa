@@ -95,6 +95,16 @@ fn account(settings: &SettingsModel, language: &str) -> Vec<Value> {
         .iter()
         .find_map(|key| settings.profile.get(*key).and_then(Value::as_str))
         .unwrap_or_default();
+    let signed_in = settings
+        .profile
+        .get("nuvioAccessToken")
+        .and_then(Value::as_str)
+        .is_some_and(|token| !token.is_empty());
+    let session_label = if signed_in {
+        "auto.log_out"
+    } else {
+        "auth.nuvio.title"
+    };
     let profile = group(
         localized("settings.group.account_profile", language),
         vec![
@@ -108,8 +118,8 @@ fn account(settings: &SettingsModel, language: &str) -> Vec<Value> {
             }),
             json!({
                 "kind": "link",
-                "title": localized("auto.log_out", language),
-                "danger": true,
+                "title": localized(session_label, language),
+                "danger": signed_in,
                 "node": NODE_SETTINGS_LOG_OUT.to_string(),
             }),
         ],

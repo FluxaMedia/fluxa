@@ -120,6 +120,8 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
         })),
         "title": t("profiles.who_watching"),
         "manage": model.manage,
+        "canSignIn": model.can_sign_in,
+        "signInLabel": t("auth.nuvio.title"),
         "empty": empty,
         "items": items,
         "columns": columns,

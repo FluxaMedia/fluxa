@@ -122,6 +122,7 @@ fn load_model(storage: &Storage, language: String) -> ProfilesModel {
         .map(catalog_packs)
         .unwrap_or_default();
     ProfilesModel {
+        can_sign_in: !stored_profiles(storage).iter().any(crate::welcome::signed_in),
         catalog,
         profiles: profiles.iter().map(entry).collect(),
         primary_id,
@@ -209,7 +210,23 @@ pub(crate) fn activate_node(state: &mut RendererState, node: u64) -> bool {
     true
 }
 
+fn leave_for_welcome(state: &mut RendererState) {
+    state.profiles = None;
+    crate::welcome::open(state);
+}
+
+fn at_first_run(model: &ProfilesModel) -> bool {
+    model.can_sign_in
+        && model.pin_prompt.is_none()
+        && matches!(model.mode, ProfilesMode::Select | ProfilesMode::Form)
+        && model.profiles.iter().all(|profile| profile.name.is_empty())
+}
+
 pub(crate) fn back(state: &mut RendererState) -> bool {
+    if state.profiles.as_ref().is_some_and(at_first_run) {
+        leave_for_welcome(state);
+        return true;
+    }
     let Some(model) = state.profiles.as_mut() else {
         return false;
     };
@@ -555,6 +572,13 @@ pub(crate) fn clear_typed_settings(state: &mut RendererState) {
 
 pub(crate) fn activate(state: &mut RendererState, storage: &Storage, id: &str) {
     write(storage, "active_profile_id", &json!(id));
+    if stored_profiles(storage)
+        .iter()
+        .find(|profile| profile.get("id").and_then(Value::as_str) == Some(id))
+        .is_some_and(|profile| !crate::welcome::signed_in(profile))
+    {
+        crate::welcome::choose_offline(storage);
+    }
     clear_typed_settings(state);
     match SessionHandle::open(storage.clone()) {
         Ok(session) => {
@@ -1158,6 +1182,12 @@ pub(crate) fn sync_skin_fields(model: &mut ProfilesModel) {
 }
 
 pub(crate) fn skin_op(state: &mut RendererState, op: &str, index: usize) {
+    if op == "sign_in"
+        || op == "back" && state.profiles.as_ref().is_some_and(at_first_run)
+    {
+        leave_for_welcome(state);
+        return;
+    }
     let Some(model) = state.profiles.as_mut() else {
         return;
     };
