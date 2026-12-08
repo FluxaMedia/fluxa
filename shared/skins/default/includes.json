@@ -1491,7 +1491,10 @@
                       {
                         "type": "text",
                         "tag": "span",
-                        "text": "{detail.playLabel}"
+                        "text": "{detail.playLabel}",
+                        "props": {
+                          "lines": 1
+                        }
                       }
                     ]
                   }
