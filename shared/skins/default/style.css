@@ -819,6 +819,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .sources-screen, .sources-split { display: none; background: var(--color-background); bleed: safe; inset: safe; }
 .sources-pane { width: 18rem; height: 100%; }
 .sources-split .sources-pane header { height: 100%; }
+.sources-split .sources-pane .scrim-bottom { display: none; }
 .sources-split .sources-list { width: calc(100vw - 18rem - 96px); height: 100%; padding: var(--space-4) 0 0; }
 
 @media (size: compact), (max-height: 479px), (platform: mobile) {
