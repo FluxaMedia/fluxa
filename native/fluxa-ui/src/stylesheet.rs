@@ -1357,27 +1357,40 @@ pub(crate) fn hero_synopsis_size() -> f32 {
         .max(14.0)
 }
 
-pub(crate) fn base_with(rule: &str, modifiers: &[&str]) -> Style {
-    struct Entry {
-        rule: Box<str>,
-        modifiers: Box<[Box<str>]>,
-        scope: u64,
-        style: Style,
+struct Memo<T> {
+    generation: u64,
+    metrics: Option<crate::metrics::MetricsKey>,
+    entries: std::collections::HashMap<u64, Vec<Memoized<T>>, crate::fast::Build>,
+}
+
+struct Memoized<T> {
+    rule: Box<str>,
+    modifiers: Box<[Box<str>]>,
+    scope: u64,
+    value: T,
+}
+
+impl<T> Default for Memo<T> {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            metrics: None,
+            entries: Default::default(),
+        }
     }
-    #[derive(Default)]
-    struct Memo {
-        generation: u64,
-        metrics: Option<crate::metrics::MetricsKey>,
-        entries: std::collections::HashMap<u64, Vec<Entry>, crate::fast::Build>,
-    }
-    thread_local! {
-        static MEMO: std::cell::RefCell<Memo> = std::cell::RefCell::new(Memo::default());
-    }
+}
+
+fn memoized<T: Clone>(
+    cell: &'static std::thread::LocalKey<std::cell::RefCell<Memo<T>>>,
+    rule: &str,
+    modifiers: &[&str],
+    make: impl FnOnce(&Sheet) -> T,
+) -> T {
     let generation = generation();
     let metrics = crate::metrics::active_key();
     let scope = scope_signature();
     let key = crate::fast::hash((rule, modifiers, scope));
-    let cached = MEMO.with(|memo| {
+    let cached = cell.with(|memo| {
         let mut memo = memo.borrow_mut();
         if memo.generation != generation || memo.metrics != metrics {
             memo.entries.clear();
@@ -1397,30 +1410,38 @@ pub(crate) fn base_with(rule: &str, modifiers: &[&str]) -> Style {
                             .zip(modifiers)
                             .all(|(known, wanted)| **known == **wanted)
                 })
-                .map(|entry| entry.style)
+                .map(|entry| entry.value.clone())
         })
     });
-    if let Some(style) = cached {
-        return style;
+    if let Some(value) = cached {
+        return value;
     }
-    let sheet = sheet();
-    let style = base_in(&sheet, rule, modifiers);
-    MEMO.with(|memo| {
+    let value = make(&sheet());
+    cell.with(|memo| {
         memo.borrow_mut()
             .entries
             .entry(key)
             .or_default()
-            .push(Entry {
+            .push(Memoized {
                 rule: rule.into(),
                 modifiers: modifiers
                     .iter()
                     .map(|modifier| (*modifier).into())
                     .collect(),
                 scope,
-                style,
+                value: value.clone(),
             });
     });
-    style
+    value
+}
+
+pub(crate) fn base_with(rule: &str, modifiers: &[&str]) -> Style {
+    thread_local! {
+        static BASE: std::cell::RefCell<Memo<Style>> = Default::default();
+    }
+    memoized(&BASE, rule, modifiers, |sheet| {
+        base_in(sheet, rule, modifiers)
+    })
 }
 
 fn base_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Style {
@@ -1541,23 +1562,30 @@ pub(crate) fn resolve_with(
     state: State,
     modifiers: &[&str],
 ) -> Style {
-    resolve_in(context, &sheet(), rule, id, state, modifiers)
+    thread_local! {
+        static PLANS: std::cell::RefCell<Memo<Option<std::rc::Rc<Plan>>>> = Default::default();
+    }
+    let plan = memoized(&PLANS, rule, modifiers, |sheet| {
+        plan_in(sheet, rule, modifiers).map(std::rc::Rc::new)
+    });
+    resolve_plan(context, &sheet(), plan.as_deref(), id, state)
 }
 
-fn resolve_in(
-    context: &crate::gfx::Context,
-    sheet: &Sheet,
-    rule: &str,
-    id: Id,
-    state: State,
-    modifiers: &[&str],
-) -> Style {
+struct Plan {
+    own: u32,
+    base: Style,
+    derive: bool,
+    disabled: Vec<Patch>,
+    duration: f32,
+    easing: crate::motion::Ease,
+    stages: [Vec<Patch>; 4],
+    variants: Vec<Variant>,
+    animation: Option<Animation>,
+}
+
+fn plan_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Option<Plan> {
     if !sheet.rules.contains_key(canonical(rule)) {
-        return Style {
-            fill: Color32::MAGENTA,
-            text: Color32::MAGENTA,
-            ..Style::blank()
-        };
+        return None;
     }
     let layers = layers(sheet, rule, modifiers);
     let rules: Vec<&Rule> = kinds(sheet, modifiers)
@@ -1580,38 +1608,77 @@ fn resolve_in(
         .unwrap_or(false)
         && base.gradient.is_none()
         && layers.iter().any(|layer| layer.base.fill.is_some());
-    if !state.enabled {
-        for layer in &layers {
-            apply(&mut base, &layer.disabled);
-        }
-        if derive
-            && layers
-                .iter()
-                .all(|layer| layer.disabled == Patch::default())
-        {
-            base.fill = ink(tone::soft());
-            base.text = ink(tone::dim());
-            base.text_declared = true;
-        }
-        return base;
-    }
-    let duration = seconds(pick(|r| r.transition.as_deref()));
-    let easing = match pick(|r| r.easing.as_deref()) {
-        Some("token") => crate::motion::Ease::Token,
-        Some("out") => crate::motion::Ease::Out,
-        _ => crate::motion::Ease::Linear,
+    let declared = |patch: fn(&Layer) -> &Patch| -> Vec<Patch> {
+        layers
+            .iter()
+            .map(|layer| patch(layer))
+            .filter(|patch| **patch != Patch::default())
+            .cloned()
+            .collect()
     };
-    let mut result = base;
-    type Pick = fn(&Layer) -> &Patch;
-    let stages: [(&str, bool, Pick); 4] = [
-        ("select", state.selected, |l| &l.selected),
-        ("hover", state.hovered, |l| &l.hover),
-        ("focus", state.focused, |l| &l.focused),
-        ("press", state.pressed, |l| &l.pressed),
+    Some(Plan {
+        own,
+        base,
+        derive,
+        disabled: declared(|l| &l.disabled),
+        duration: seconds(pick(|r| r.transition.as_deref())),
+        easing: match pick(|r| r.easing.as_deref()) {
+            Some("token") => crate::motion::Ease::Token,
+            Some("out") => crate::motion::Ease::Out,
+            _ => crate::motion::Ease::Linear,
+        },
+        stages: [
+            declared(|l| &l.selected),
+            declared(|l| &l.hover),
+            declared(|l| &l.focused),
+            declared(|l| &l.pressed),
+        ],
+        variants: stateful(sheet, rule, modifiers)
+            .into_iter()
+            .cloned()
+            .collect(),
+        animation: rules.iter().rev().find_map(|r| r.animation.clone()),
+    })
+}
+
+fn resolve_plan(
+    context: &crate::gfx::Context,
+    sheet: &Sheet,
+    plan: Option<&Plan>,
+    id: Id,
+    state: State,
+) -> Style {
+    let Some(plan) = plan else {
+        return Style {
+            fill: Color32::MAGENTA,
+            text: Color32::MAGENTA,
+            ..Style::blank()
+        };
+    };
+    let _own = scoped::Own::enter(plan.own);
+    if !state.enabled {
+        let mut style = plan.base;
+        for patch in &plan.disabled {
+            apply(&mut style, patch);
+        }
+        if plan.derive && plan.disabled.is_empty() {
+            style.fill = ink(tone::soft());
+            style.text = ink(tone::dim());
+            style.text_declared = true;
+        }
+        return style;
+    }
+    let (duration, easing) = (plan.duration, plan.easing);
+    let mut result = plan.base;
+    let stages = [
+        ("select", state.selected),
+        ("hover", state.hovered),
+        ("focus", state.focused),
+        ("press", state.pressed),
     ];
-    for (key, on, patch) in stages {
-        let undeclared = layers.iter().all(|layer| *patch(layer) == Patch::default());
-        let derived = derive
+    for ((key, on), patches) in stages.into_iter().zip(&plan.stages) {
+        let undeclared = patches.is_empty();
+        let derived = plan.derive
             && !state.passive
             && undeclared
             && matches!(key, "hover" | "focus")
@@ -1628,8 +1695,8 @@ fn resolve_in(
         );
         if t > 0.0 {
             let mut target = result;
-            for layer in &layers {
-                apply(&mut target, patch(layer));
+            for patch in patches {
+                apply(&mut target, patch);
             }
             if derived {
                 target.fill = scoped::hover_fill(result.fill);
@@ -1642,7 +1709,7 @@ fn resolve_in(
             result = mix(result, target, t);
         }
     }
-    for (index, variant) in stateful(&sheet, rule, modifiers).into_iter().enumerate() {
+    for (index, variant) in plan.variants.iter().enumerate() {
         let t = crate::motion::ease(
             context,
             id.with(("ancestor", index)),
@@ -1659,10 +1726,23 @@ fn resolve_in(
             result = mix(result, target, t);
         }
     }
-    match rules.iter().rev().find_map(|r| r.animation.as_ref()) {
+    match &plan.animation {
         Some(animation) => animate(context, sheet, id, animation, result),
         None => result,
     }
+}
+
+#[cfg(test)]
+fn resolve_in(
+    context: &crate::gfx::Context,
+    sheet: &Sheet,
+    rule: &str,
+    id: Id,
+    state: State,
+    modifiers: &[&str],
+) -> Style {
+    let plan = plan_in(sheet, rule, modifiers);
+    resolve_plan(context, sheet, plan.as_ref(), id, state)
 }
 
 fn animate(
