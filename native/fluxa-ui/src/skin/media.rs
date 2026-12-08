@@ -218,6 +218,14 @@ pub(super) fn image<'a, A: HomeAssets>(
                 style.radius.of(rect.height())
             })
             .min(rect.width().min(rect.height()) * 0.5);
+        let focused = keys.iter().find_map(|key| {
+            ui.ctx()
+                .data(|data| data.get_temp::<Option<u64>>(Id::new(("skin-hug", key))))
+                .flatten()
+        });
+        if let Some(node) = focused {
+            crate::components::hug_art(ui.ctx(), node, rect, radius);
+        }
         let fill = styled
             .as_ref()
             .map_or(Color32::TRANSPARENT, |style| style.fill);

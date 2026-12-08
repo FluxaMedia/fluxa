@@ -53,6 +53,7 @@ pub(crate) struct Style {
     pub grow: Option<f32>,
     pub hidden: bool,
     pub bleed: u8,
+    pub ringless: bool,
     pub inset: u8,
     pub fill_space: bool,
     pub order: i32,
@@ -162,6 +163,7 @@ impl Style {
             grow: None,
             hidden: false,
             bleed: 0,
+            ringless: false,
             inset: 0,
             fill_space: false,
             order: 0,
@@ -387,6 +389,7 @@ struct Patch {
     grow: Option<f32>,
     hidden: Option<bool>,
     bleed: Option<u8>,
+    ringless: Option<bool>,
     inset: Option<u8>,
     fill_space: Option<bool>,
     order: Option<i32>,
@@ -1096,6 +1099,9 @@ fn apply(style: &mut Style, patch: &Patch) {
     if let Some(bleed) = patch.bleed {
         style.bleed = bleed;
     }
+    if let Some(ringless) = patch.ringless {
+        style.ringless = ringless;
+    }
     if let Some(inset) = patch.inset {
         style.inset = inset;
     }
@@ -1158,6 +1164,7 @@ fn mix(from: Style, to: Style, t: f32) -> Style {
         grow: to.grow,
         hidden: to.hidden,
         bleed: to.bleed,
+        ringless: to.ringless,
         inset: to.inset,
         fill_space: to.fill_space,
         order: to.order,

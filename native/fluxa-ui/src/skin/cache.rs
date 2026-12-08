@@ -71,15 +71,23 @@ fn unclipped(clip: Rect, screen: Rect, card: Rect) -> Option<Rect> {
     })
 }
 
-pub(super) fn card_busy(ctx: &crate::gfx::Context, states: &[(Arc<str>, Rect, u8)]) -> bool {
+pub(super) fn card_busy(
+    ctx: &crate::gfx::Context,
+    states: &[(Arc<str>, Rect, u8)],
+    registers: &[(u64, Rect)],
+) -> bool {
     let pointer = hover_pos(ctx);
-    states.iter().any(|(key, _, _)| {
-        ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key))))
-            .is_some_and(|(rect, flags)| {
-                flags & (crate::stylesheet::FOCUSED | crate::stylesheet::PRESSED) != 0
-                    || pointer.is_some_and(|pos| rect.contains(pos))
-            })
-    })
+    let focused = registers
+        .iter()
+        .any(|(node, _)| crate::interact::is_focused(ctx, *node));
+    focused
+        || states.iter().any(|(key, _, _)| {
+            ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key))))
+                .is_some_and(|(rect, flags)| {
+                    flags & (crate::stylesheet::FOCUSED | crate::stylesheet::PRESSED) != 0
+                        || pointer.is_some_and(|pos| rect.contains(pos))
+                })
+        })
 }
 
 pub(super) fn unbuilt_card(ui: &Ui, node: &Resolved, rect: Rect) -> bool {
@@ -107,7 +115,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
     if let Some(entry) = found
         && entry.sig == sig
         && entry.node == *node
-        && !card_busy(ui.ctx(), &entry.states)
+        && !card_busy(ui.ctx(), &entry.states, &entry.registers)
         && entry.touches.iter().all(|touch| {
             env.assets
                 .borrow_mut()
@@ -140,7 +148,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         let Some(clip) = clip else {
             return;
         };
-        if built.dirty || painted.dirty || card_busy(&ctx, &painted.states) {
+        if built.dirty || painted.dirty || card_busy(&ctx, &painted.states, &painted.registers) {
             return;
         }
         let mut touches = built.touches;
@@ -243,7 +251,7 @@ pub(super) fn cached_strip<A: HomeAssets>(
     };
     if entry.sig != *sig
         || !Arc::ptr_eq(&entry.parent, parent)
-        || card_busy(ui.ctx(), &entry.states)
+        || card_busy(ui.ctx(), &entry.states, &entry.registers)
         || !entry.touches.iter().all(|touch| {
             env.assets
                 .borrow_mut()

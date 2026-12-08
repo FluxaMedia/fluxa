@@ -1,5 +1,7 @@
 use super::*;
 
+const RING_GAP: f32 = 3.0;
+
 pub fn skin_group_rect(context: &crate::gfx::Context, group: &str) -> Option<Rect> {
     context.data(|data| data.get_temp::<Rect>(Id::new(("skin-group", group))))
 }
@@ -229,6 +231,26 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                 style.stroke = style.stroke.max(1.0);
             }
             let radius = style.radius.of(rect.height());
+            if let Some(node) = target {
+                let solid = style.fill.a() > 0 || style.gradient.is_some();
+                let ringed = solid && !style.ringless;
+                if has_focus {
+                    crate::components::hug(
+                        ui.ctx(),
+                        node,
+                        ringed.then(|| {
+                            let radius = radius.min(rect.height() * 0.5);
+                            (rect.expand(RING_GAP), radius + RING_GAP)
+                        }),
+                    );
+                }
+                let art = (has_focus && !solid && !style.ringless).then_some(node);
+                let grown = (has_focus && style.ringless).then_some(style.scale);
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(Id::new(("skin-hug", &key)), art);
+                    data.insert_temp(Id::new(("skin-grow", &key)), grown);
+                });
+            }
             let painter = ui.painter();
             let mut rect = rect;
             let width = rect.width();

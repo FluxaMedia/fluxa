@@ -646,6 +646,13 @@ fn icon<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> kit::Item<'a
     let filled = prop(node, "fill") == "true";
     kit::shared(Vec2::splat(size), move |ui, rect| {
         let rect = lens(ui.ctx(), &keys, rect);
+        let grown = keys.iter().find_map(|key| {
+            ui.ctx()
+                .data(|data| data.get_temp::<Option<f32>>(Id::new(("skin-grow", key))))
+                .flatten()
+        });
+        let rect = grown.map_or(rect, |scale| crate::flex::scaled(rect, scale));
+        let filled = filled || grown.is_some();
         let assets = assets.borrow();
         let texture = filled
             .then(|| assets.icon(&format!("{name}Fill")))

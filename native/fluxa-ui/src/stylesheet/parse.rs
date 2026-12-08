@@ -409,6 +409,10 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             .map(|fill| fill > 0.0),
         bleed: value.get("bleed").and_then(Value::as_str).map(side_mask),
         inset: value.get("inset").and_then(Value::as_str).map(side_mask),
+        ringless: value
+            .get("outline")
+            .and_then(Value::as_str)
+            .map(|outline| outline == "none"),
         hidden: match value.get("display").and_then(Value::as_str) {
             Some("none") => Some(true),
             Some(_) => Some(false),

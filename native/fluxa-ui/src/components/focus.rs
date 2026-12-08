@@ -19,50 +19,64 @@ pub(crate) fn focus_ring(
         context.data_mut(|data| data.remove::<RingState>(state_id));
         return;
     }
-    if let Some((_, rect)) = focusable.iter().find(|(id, _)| *id == node) {
-        let skinned = ring_style();
-        let expand = ring_expand();
-        let width = skinned
-            .filter(|style| style.stroke > 0.0)
-            .map_or(crate::vars::px("focus-ring-width"), |style| style.stroke);
-        let color = skinned
-            .filter(|style| style.border.a() > 0)
-            .map_or_else(accent, |style| style.border);
-        let rect = rect.expand(expand);
-        let radius = if in_player {
-            if (NODE_PLAYER_SOURCE_BASE..NODE_PLAYER_PANEL_ROW_BASE).contains(&node) {
-                crate::vars::px("card-radius") + crate::vars::px("focus-ring-expand")
-            } else {
-                rect.height().min(rect.width()) * 0.5
-            }
-        } else if is_pill_node(node) {
-            rect.height() * 0.5
-        } else {
-            crate::vars::px("focus-ring-radius")
-        };
-        let (rect, radius) = slide(&context, state_id, node, scope, rect, radius);
-        if let Some(glow) = skinned.and_then(|style| style.shadow)
-            && glow.color.a() > 0
-        {
-            painter.add(
-                crate::gfx::Shadow {
-                    offset: [glow.x.round() as i8, glow.y.round() as i8],
-                    blur: glow.blur.clamp(0.0, 255.0) as u8,
-                    spread: glow.spread.clamp(0.0, 255.0) as u8,
-                    color: glow.color,
-                }
-                .as_shape(rect, radius),
-            );
-        }
-        painter.rect_stroke(
-            rect,
-            radius,
-            crate::gfx::Stroke::new(width, color),
-            crate::gfx::StrokeKind::Outside,
-        );
-    } else {
+    let Some((_, rect)) = focusable.iter().find(|(id, _)| *id == node) else {
         context.data_mut(|data| data.remove::<RingState>(state_id));
-    }
+        return;
+    };
+    let declared = context.data(|data| data.get_temp::<Hug>(hug_id(node)));
+    let (rect, radius) = match declared {
+        Some(Some(shape)) => shape,
+        Some(None) => {
+            context.data_mut(|data| data.remove::<RingState>(state_id));
+            return;
+        }
+        None => {
+            let rect = rect.expand(ring_expand());
+            let radius = if in_player {
+                if (NODE_PLAYER_SOURCE_BASE..NODE_PLAYER_PANEL_ROW_BASE).contains(&node) {
+                    crate::vars::px("card-radius") + crate::vars::px("focus-ring-expand")
+                } else {
+                    rect.height().min(rect.width()) * 0.5
+                }
+            } else if is_pill_node(node) {
+                rect.height() * 0.5
+            } else {
+                crate::vars::px("focus-ring-radius")
+            };
+            (rect, radius)
+        }
+    };
+    let skinned = ring_style();
+    let width = skinned
+        .filter(|style| style.stroke > 0.0)
+        .map_or(crate::vars::px("focus-ring-width"), |style| style.stroke);
+    let color = skinned
+        .filter(|style| style.border.a() > 0)
+        .map_or_else(accent, |style| style.border);
+    let (rect, radius) = slide(&context, state_id, node, scope, rect, radius);
+    painter.rect_stroke(
+        rect,
+        radius,
+        crate::gfx::Stroke::new(width, color),
+        crate::gfx::StrokeKind::Outside,
+    );
+}
+
+type Hug = Option<(Rect, f32)>;
+
+fn hug_id(node: u64) -> Id {
+    Id::new(("fluxa-hug", node))
+}
+
+pub(crate) fn hug(context: &crate::gfx::Context, node: u64, shape: Hug) {
+    context.data_mut(|data| data.insert_temp::<Hug>(hug_id(node), shape));
+}
+
+pub(crate) fn hug_art(context: &crate::gfx::Context, node: u64, rect: Rect, radius: f32) {
+    context.data_mut(|data| {
+        let shape = data.get_temp_mut_or_default::<Hug>(hug_id(node));
+        shape.get_or_insert((rect, radius));
+    });
 }
 
 fn ring_style() -> Option<crate::stylesheet::Style> {
