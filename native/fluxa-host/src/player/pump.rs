@@ -135,6 +135,14 @@ pub(crate) fn pump(state: &mut RendererState) {
         player.loaded_url = None;
         player.started = false;
     }
+    if player.failed_url.is_some()
+        && player.loaded_url.is_none()
+        && let Some(error) = snapshot
+            .pointer("/player/playerError")
+            .and_then(Value::as_str)
+    {
+        player.error = Some(error.to_owned());
+    }
     let mut advance = false;
     let mut restart_at = None;
     if let Some(video) = video.as_mut() {

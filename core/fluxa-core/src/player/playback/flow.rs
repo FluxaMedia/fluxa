@@ -161,8 +161,13 @@ pub(crate) fn playable_url(stream: &Value) -> Option<String> {
 }
 
 pub(crate) fn next_failover_index(streams: &[Value], tried: &[i64]) -> Option<usize> {
+    let url = |index: usize| streams.get(index).and_then(playable_url);
+    let failed: Vec<_> = tried
+        .iter()
+        .filter_map(|index| url(usize::try_from(*index).ok()?))
+        .collect();
     let untried = |index: &usize| {
-        !tried.contains(&(*index as i64)) && streams.get(*index).and_then(playable_url).is_some()
+        !tried.contains(&(*index as i64)) && url(*index).is_some_and(|url| !failed.contains(&url))
     };
     let last = tried.last().copied().unwrap_or(-1).max(-1) + 1;
     (last as usize..streams.len())
@@ -192,6 +197,12 @@ mod tests {
     #[test]
     fn failover_wraps_to_earlier_untried_streams() {
         assert_eq!(next_failover_index(&streams(), &[2, 3]), Some(0));
+    }
+
+    #[test]
+    fn failover_skips_a_url_that_already_failed() {
+        let streams = vec![json!({"url": "http://a/1"}), json!({"url": "http://a/1"})];
+        assert_eq!(next_failover_index(&streams, &[0]), None);
     }
 
     #[test]
