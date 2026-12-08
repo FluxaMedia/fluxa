@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use bytemuck::{Pod, Zeroable};
 use egui::Rect;
-use egui_wgpu::{Callback, CallbackResources, CallbackTrait, ScreenDescriptor};
+use egui_wgpu::{Callback, CallbackResources, CallbackTrait, Flipped, ScreenDescriptor};
 use wgpu::util::DeviceExt;
 
 pub fn shape(rect: Rect, radius: f32) -> egui::PaintCallback {
@@ -29,6 +29,7 @@ struct Uniform {
 
 struct Pipeline {
     pipeline: wgpu::RenderPipeline,
+    flipped: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
 }
 
@@ -61,35 +62,41 @@ pub(crate) fn install(
         dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
         operation: wgpu::BlendOperation::Add,
     };
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("fluxa-hole"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState {
-                    color: erase,
-                    alpha: erase,
-                }),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
+    let build = |entry| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("fluxa-hole"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: erase,
+                        alpha: erase,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    resources.insert(Pipeline {
+        pipeline: build("fs"),
+        flipped: build("fs_flipped"),
+        layout,
     });
-    resources.insert(Pipeline { pipeline, layout });
 }
 
 struct Hole {
@@ -118,7 +125,12 @@ impl CallbackTrait for Hole {
                 self.rect.width() * scale,
                 self.rect.height() * scale,
             ],
-            radius: [self.radius * scale, 0.0, 0.0, 0.0],
+            radius: [
+                self.radius * scale,
+                screen.size_in_pixels[1] as f32,
+                0.0,
+                0.0,
+            ],
         };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fluxa-hole"),
@@ -148,7 +160,12 @@ impl CallbackTrait for Hole {
         else {
             return;
         };
-        pass.set_pipeline(&pipeline.pipeline);
+        let flipped = resources.get::<Flipped>().is_some_and(|flipped| flipped.0);
+        pass.set_pipeline(if flipped {
+            &pipeline.flipped
+        } else {
+            &pipeline.pipeline
+        });
         pass.set_bind_group(0, bind, &[]);
         pass.draw(0..3, 0..1);
     }

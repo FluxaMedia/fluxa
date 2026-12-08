@@ -177,10 +177,24 @@ struct EglContext {
     pbuffer: Option<khronos_egl::Surface>,
 }
 
+static DIRECT_SURFACE: core::sync::atomic::AtomicPtr<ffi::c_void> =
+    core::sync::atomic::AtomicPtr::new(ptr::null_mut());
+
+fn direct_present() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("WGPU_GL_DIRECT_PRESENT").is_some())
+}
+
 impl EglContext {
     fn make_current(&self) {
+        let window = DIRECT_SURFACE.load(core::sync::atomic::Ordering::Acquire);
+        let target = if window.is_null() {
+            self.pbuffer
+        } else {
+            Some(unsafe { khronos_egl::Surface::from_ptr(window) })
+        };
         self.instance
-            .make_current(self.display, self.pbuffer, self.pbuffer, Some(self.raw))
+            .make_current(self.display, target, target, Some(self.raw))
             .unwrap();
     }
 
@@ -246,9 +260,7 @@ impl GlLoader {
         };
         self.egl
             .as_ref()
-            .and_then(|library| {
-                unsafe { library.get::<GetProcAddress>(b"eglGetProcAddress") }.ok()
-            })
+            .and_then(|library| unsafe { library.get::<GetProcAddress>(b"eglGetProcAddress") }.ok())
             .map_or(ptr::null(), |get| unsafe { get(symbol.as_ptr()) })
     }
 }
@@ -504,7 +516,8 @@ impl Inner {
             egl.get_configs(display, &mut configurations)
                 .map_err(instance_err("failed to get configs"))?;
             for &config in configurations.iter() {
-                log::trace!("\tCONFORMANT=0x{:X?}, RENDERABLE=0x{:X?}, NATIVE_RENDERABLE=0x{:X?}, SURFACE_TYPE=0x{:X?}, ALPHA_SIZE={:?}",
+                log::trace!(
+                    "\tCONFORMANT=0x{:X?}, RENDERABLE=0x{:X?}, NATIVE_RENDERABLE=0x{:X?}, SURFACE_TYPE=0x{:X?}, ALPHA_SIZE={:?}",
                     egl.get_config_attrib(display, config, khronos_egl::CONFORMANT),
                     egl.get_config_attrib(display, config, khronos_egl::RENDERABLE_TYPE),
                     egl.get_config_attrib(display, config, khronos_egl::NATIVE_RENDERABLE),
@@ -833,11 +846,10 @@ impl crate::Instance for Instance {
 
         let (display, wsi_kind) = match (desc.display.map(|d| d.as_raw()), egl1_5) {
             (Some(Rdh::Wayland(wayland_display_handle)), None) => {
-                let display =
-                    unsafe { egl.get_display(wayland_display_handle.display.as_ptr()) }
-                        .ok_or_else(|| {
-                            crate::InstanceError::new("Failed to get Wayland display".into())
-                        })?;
+                let display = unsafe { egl.get_display(wayland_display_handle.display.as_ptr()) }
+                    .ok_or_else(|| {
+                    crate::InstanceError::new("Failed to get Wayland display".into())
+                })?;
                 (display, WindowKind::Wayland)
             }
             (Some(Rdh::Wayland(wayland_display_handle)), Some(egl))
@@ -1212,41 +1224,43 @@ impl Surface {
                 crate::SurfaceError::Lost
             })?;
 
-        unsafe { gl.disable(glow::SCISSOR_TEST) };
-        unsafe { gl.color_mask(true, true, true, true) };
+        if !direct_present() {
+            unsafe { gl.disable(glow::SCISSOR_TEST) };
+            unsafe { gl.color_mask(true, true, true, true) };
 
-        unsafe { gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None) };
-        unsafe { gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(sc.framebuffer)) };
+            unsafe { gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None) };
+            unsafe { gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(sc.framebuffer)) };
 
-        if !matches!(self.srgb_kind, SrgbFrameBufferKind::None) {
-            // Disable sRGB conversions for `glBlitFramebuffer` as behavior does diverge between
-            // drivers and formats otherwise and we want to ensure no sRGB conversions happen.
-            unsafe { gl.disable(glow::FRAMEBUFFER_SRGB) };
+            if !matches!(self.srgb_kind, SrgbFrameBufferKind::None) {
+                // Disable sRGB conversions for `glBlitFramebuffer` as behavior does diverge between
+                // drivers and formats otherwise and we want to ensure no sRGB conversions happen.
+                unsafe { gl.disable(glow::FRAMEBUFFER_SRGB) };
+            }
+
+            // Note the Y-flipping here. GL's presentation is not flipped,
+            // but main rendering is. Therefore, we Y-flip the output positions
+            // in the shader, and also this blit.
+            unsafe {
+                gl.blit_framebuffer(
+                    0,
+                    sc.extent.height as i32,
+                    sc.extent.width as i32,
+                    0,
+                    0,
+                    0,
+                    sc.extent.width as i32,
+                    sc.extent.height as i32,
+                    glow::COLOR_BUFFER_BIT,
+                    glow::NEAREST,
+                )
+            };
+
+            if !matches!(self.srgb_kind, SrgbFrameBufferKind::None) {
+                unsafe { gl.enable(glow::FRAMEBUFFER_SRGB) };
+            }
+
+            unsafe { gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None) };
         }
-
-        // Note the Y-flipping here. GL's presentation is not flipped,
-        // but main rendering is. Therefore, we Y-flip the output positions
-        // in the shader, and also this blit.
-        unsafe {
-            gl.blit_framebuffer(
-                0,
-                sc.extent.height as i32,
-                sc.extent.width as i32,
-                0,
-                0,
-                0,
-                sc.extent.width as i32,
-                sc.extent.height as i32,
-                glow::COLOR_BUFFER_BIT,
-                glow::NEAREST,
-            )
-        };
-
-        if !matches!(self.srgb_kind, SrgbFrameBufferKind::None) {
-            unsafe { gl.enable(glow::FRAMEBUFFER_SRGB) };
-        }
-
-        unsafe { gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None) };
 
         self.egl
             .instance
@@ -1274,6 +1288,7 @@ impl Surface {
         khronos_egl::Surface,
         Option<*mut wayland_sys::egl::wl_egl_window>,
     )> {
+        DIRECT_SURFACE.store(ptr::null_mut(), core::sync::atomic::Ordering::Release);
         let gl = &device.shared.context.lock();
         match self.swapchain.write().take() {
             Some(sc) => {
@@ -1496,6 +1511,9 @@ impl crate::Surface for Surface {
             format_desc,
             sample_type: wgt::TextureSampleType::Float { filterable: false },
         });
+        if direct_present() {
+            DIRECT_SURFACE.store(surface.as_ptr(), core::sync::atomic::Ordering::Release);
+        }
 
         Ok(())
     }
@@ -1526,8 +1544,12 @@ impl crate::Surface for Surface {
             "Surface has no swap-chain configured",
         ))?;
         let texture = super::Texture {
-            inner: super::TextureInner::Renderbuffer {
-                raw: sc.renderbuffer,
+            inner: if direct_present() {
+                super::TextureInner::DefaultRenderbuffer
+            } else {
+                super::TextureInner::Renderbuffer {
+                    raw: sc.renderbuffer,
+                }
             },
             drop_guard: None,
             array_layer_count: 1,

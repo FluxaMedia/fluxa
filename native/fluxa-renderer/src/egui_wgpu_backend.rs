@@ -71,6 +71,7 @@ pub struct EguiWgpuBackend {
     renderer: Renderer,
     glass: GlassPass,
     mipmaps: Option<Mipmaps>,
+    flipped: bool,
 }
 
 impl EguiWgpuBackend {
@@ -81,6 +82,7 @@ impl EguiWgpuBackend {
             renderer,
             glass: GlassPass::new(device, format),
             mipmaps: None,
+            flipped: std::env::var_os("WGPU_GL_DIRECT_PRESENT").is_some(),
         }
     }
 
@@ -184,7 +186,9 @@ impl EguiWgpuBackend {
         if panes.is_empty() {
             self.update_buffers(device, queue, &mut encoder, paint_jobs, descriptor);
             let mut pass = begin(&mut encoder, target, wgpu::LoadOp::Clear(clear));
+            self.renderer.set_flipped(self.flipped);
             self.renderer.render(&mut pass, paint_jobs, descriptor);
+            self.renderer.set_flipped(false);
             drop(pass);
             return encoder.finish();
         }
@@ -224,6 +228,7 @@ impl EguiWgpuBackend {
             descriptor.pixels_per_point,
             &panes,
             groups.len(),
+            self.flipped,
         );
         self.update_buffers(device, queue, &mut encoder, paint_jobs, descriptor);
         let meshes_before = |end: usize| {
@@ -288,6 +293,7 @@ impl EguiWgpuBackend {
         }
 
         let mut pass = begin(&mut encoder, target, wgpu::LoadOp::Clear(clear));
+        self.renderer.set_flipped(self.flipped);
         let mut cursor = 0;
         for (index, &job) in pane_jobs.iter().enumerate() {
             self.renderer.render_from(
@@ -297,7 +303,13 @@ impl EguiWgpuBackend {
                 descriptor,
             );
             cursor = job + 1;
-            if let Some(clip) = scissor(panes[index].clip, descriptor) {
+            if let Some([x, y, width, height]) = scissor(panes[index].clip, descriptor) {
+                let y = if self.flipped {
+                    descriptor.size_in_pixels[1] - y - height
+                } else {
+                    y
+                };
+                let clip = [x, y, width, height];
                 self.glass.draw(
                     &mut pass,
                     group_of[index],
@@ -313,6 +325,7 @@ impl EguiWgpuBackend {
             meshes_before(cursor),
             descriptor,
         );
+        self.renderer.set_flipped(false);
         drop(pass);
         encoder.finish()
     }

@@ -20,6 +20,7 @@ struct Locals {
 
 override DITHER: bool = true;
 override PREDICTABLE: bool = false;
+override FLIP: bool = false;
 
 
 // -----------------------------------------------
@@ -93,6 +94,9 @@ fn vs_main(
     out.tex_coord = a_tex_coord;
     out.color = unpack_color(a_color);
     out.position = position_from_screen(a_pos);
+    if FLIP {
+        out.position.y = -out.position.y;
+    }
     return out;
 }
 

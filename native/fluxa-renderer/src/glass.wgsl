@@ -8,6 +8,7 @@ struct Pane {
     tint: vec4<f32>,
     params: vec4<f32>,
     screen: vec4<f32>,
+    flip: vec4<f32>,
 }
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -54,7 +55,11 @@ fn fs_up(in: FullOut) -> @location(0) vec4<f32> {
 fn vs_pane(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let corner = vec2<f32>(f32(i & 1u), f32((i >> 1u) & 1u));
     let p = mix(pane.rect.xy - 1.0, pane.rect.zw + 1.0, corner);
-    return vec4<f32>(p / pane.screen.xy * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
+    var at = p / pane.screen.xy * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    if pane.flip.x > 0.0 {
+        at.y = -at.y;
+    }
+    return vec4<f32>(at, 0.0, 1.0);
 }
 
 fn rounded_box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
@@ -63,11 +68,15 @@ fn rounded_box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
 }
 
 @fragment
-fn fs_pane(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_pane(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    var frag = position.xy;
+    if pane.flip.x > 0.0 {
+        frag.y = pane.flip.x - frag.y;
+    }
     let center = (pane.rect.xy + pane.rect.zw) * 0.5;
     let half = (pane.rect.zw - pane.rect.xy) * 0.5;
     let r = min(pane.params.x, min(half.x, half.y));
-    let p = frag.xy - center;
+    let p = frag - center;
     let d = rounded_box(p, half, r);
     let coverage = clamp(0.5 - d, 0.0, 1.0);
 
@@ -81,7 +90,7 @@ fn fs_pane(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let edge = clamp(1.0 + d / bevel, 0.0, 1.0);
     let bend = edge * edge * edge * pane.params.y;
 
-    let uv = (frag.xy - n * bend) / pane.screen.xy;
+    let uv = (frag - n * bend) / pane.screen.xy;
     let spread = n * bend * 0.18 / pane.screen.xy;
     let frost = select(mix(0.55, 0.12, edge), pane.screen.w, pane.screen.w >= 0.0);
     let sharp = vec3<f32>(

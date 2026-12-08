@@ -29,6 +29,7 @@ struct PaneUniform {
     tint: [f32; 4],
     params: [f32; 4],
     screen: [f32; 4],
+    flip: [f32; 4],
 }
 
 struct Level {
@@ -213,6 +214,7 @@ impl GlassPass {
         pixels_per_point: f32,
         panes: &[GlassPane],
         groups: usize,
+        flipped: bool,
     ) {
         if self.targets.first().is_some_and(|first| first.size != size) {
             self.targets.clear();
@@ -296,6 +298,16 @@ impl GlassPass {
                         size[1] as f32,
                         pixels_per_point,
                         pane.style.frost,
+                    ],
+                    flip: [
+                        if flipped && slot == 0 {
+                            size[1] as f32
+                        } else {
+                            0.0
+                        },
+                        0.0,
+                        0.0,
+                        0.0,
                     ],
                 };
                 let start = (slot * panes.len() + index) * PANE_STRIDE as usize;

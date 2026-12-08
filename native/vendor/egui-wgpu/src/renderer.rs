@@ -233,10 +233,17 @@ impl Default for RendererOptions {
     }
 }
 
+struct Shaders {
+    plain: wgpu::RenderPipeline,
+    dithered: Option<wgpu::RenderPipeline>,
+}
+
+pub struct Flipped(pub bool);
+
 /// Renderer for a egui based GUI.
 pub struct Renderer {
-    pipeline: wgpu::RenderPipeline,
-    dithered: Option<wgpu::RenderPipeline>,
+    upright: Shaders,
+    mirrored: Shaders,
     gradients: Vec<bool>,
 
     index_buffer: SlicedBuffer,
@@ -398,8 +405,9 @@ impl Renderer {
                 bias: wgpu::DepthBiasState::default(),
             });
 
-        let pipeline_for = |dither: bool| {
+        let pipeline_for = |dither: bool, flip: bool| {
             let constants = [
+                ("FLIP", f64::from(u8::from(flip))),
                 ("DITHER", f64::from(u8::from(dither))),
                 (
                     "PREDICTABLE",
@@ -421,7 +429,10 @@ impl Renderer {
                         // 2: uint color
                         attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32],
                     })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default()
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &constants[..1],
+                        ..Default::default()
+                    },
                 },
                 primitive: wgpu::PrimitiveState {
                     topology: wgpu::PrimitiveTopology::TriangleList,
@@ -464,7 +475,7 @@ impl Renderer {
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                     compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &constants,
+                        constants: &constants[1..],
                         ..Default::default()
                     },
                 }),
@@ -474,8 +485,12 @@ impl Renderer {
         )
         };
 
-        let pipeline = pipeline_for(false);
-        let dithered = options.dithering.then(|| pipeline_for(true));
+        let shaders = |flip| Shaders {
+            plain: pipeline_for(false, flip),
+            dithered: options.dithering.then(|| pipeline_for(true, flip)),
+        };
+        let upright = shaders(false);
+        let mirrored = shaders(true);
 
         const VERTEX_BUFFER_START_CAPACITY: wgpu::BufferAddress =
             (core::mem::size_of::<Vertex>() * 1024) as _;
@@ -483,8 +498,8 @@ impl Renderer {
             (core::mem::size_of::<u32>() * 1024 * 3) as _;
 
         Self {
-            pipeline,
-            dithered,
+            upright,
+            mirrored,
             gradients: Vec::new(),
             vertex_buffer: SlicedBuffer {
                 buffer: create_vertex_buffer(device, VERTEX_BUFFER_START_CAPACITY),
@@ -529,6 +544,16 @@ impl Renderer {
         self.render_from(render_pass, paint_jobs, 0, screen_descriptor);
     }
 
+    pub fn set_flipped(&mut self, flipped: bool) {
+        self.callback_resources.insert(Flipped(flipped));
+    }
+
+    fn flipped(&self) -> bool {
+        self.callback_resources
+            .get::<Flipped>()
+            .is_some_and(|flipped| flipped.0)
+    }
+
     pub fn render_from(
         &self,
         render_pass: &mut wgpu::RenderPass<'static>,
@@ -562,6 +587,12 @@ impl Renderer {
         // run.
         let mut needs_reset = true;
         let mut shading = false;
+        let flipped = self.flipped();
+        let shaders = if flipped {
+            &self.mirrored
+        } else {
+            &self.upright
+        };
         let mut gradients = self.gradients.iter().skip(skipped_meshes);
 
         let mut index_buffer_slices = self.index_buffer.slices.iter().skip(skipped_meshes);
@@ -584,7 +615,7 @@ impl Renderer {
                     0.0,
                     1.0,
                 );
-                render_pass.set_pipeline(&self.pipeline);
+                render_pass.set_pipeline(&shaders.plain);
                 shading = false;
                 render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                 needs_reset = false;
@@ -612,7 +643,12 @@ impl Renderer {
                     continue;
                 }
 
-                render_pass.set_scissor_rect(rect.x, rect.y, rect.width, rect.height);
+                let y = if flipped {
+                    size_in_pixels[1] - rect.y - rect.height
+                } else {
+                    rect.y
+                };
+                render_pass.set_scissor_rect(rect.x, y, rect.width, rect.height);
             }
 
             match primitive {
@@ -626,14 +662,14 @@ impl Renderer {
                     let gradient = gradients.next().copied().unwrap_or_default();
 
                     if let Some(Texture { bind_group, .. }) = self.textures.get(&mesh.texture_id) {
-                        if let Some(dithered) = &self.dithered
+                        if let Some(dithered) = &shaders.dithered
                             && gradient != shading
                         {
                             shading = gradient;
                             render_pass.set_pipeline(if gradient {
                                 dithered
                             } else {
-                                &self.pipeline
+                                &shaders.plain
                             });
                         }
                         render_pass.set_bind_group(1, bind_group, &[]);
@@ -683,7 +719,11 @@ impl Renderer {
                         // one.
                         render_pass.set_viewport(
                             viewport_px.left_px as f32,
-                            viewport_px.top_px as f32,
+                            if flipped {
+                                viewport_px.from_bottom_px as f32
+                            } else {
+                                viewport_px.top_px as f32
+                            },
                             viewport_px.width_px as f32,
                             viewport_px.height_px as f32,
                             0.0,
