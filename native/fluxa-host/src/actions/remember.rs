@@ -21,7 +21,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
             UiAction::Activated(node) | UiAction::PointerReleased(node) => Some(*node),
             _ => None,
         }
-        .map(|node| crate::skins::detail_node(node).unwrap_or(node));
+        .map(|node| crate::skins::canonical(node));
         if let Some(node) = node {
             host_log(format!(
                 "ui activate node={node} route={}{}",

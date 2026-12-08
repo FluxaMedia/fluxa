@@ -162,6 +162,10 @@ pub(crate) fn fill_for_node(node: u64) -> Vec<(u64, String)> {
         .collect()
 }
 
+pub(crate) fn canonical(node: u64) -> u64 {
+    detail_node(node).unwrap_or(node)
+}
+
 pub(crate) fn detail_node(node: u64) -> Option<u64> {
     use fluxa_ui::*;
     let local = local_for_node(node)?;

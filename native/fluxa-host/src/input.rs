@@ -638,11 +638,8 @@ pub(super) fn key_down(state: &mut RendererState, input: KeyInput) {
     }
     if up
         && state.route == Route::Detail
-        && previous
-            .is_some_and(|id| id != fluxa_ui::NODE_DETAIL_BACK && !fluxa_ui::is_navigation_node(id))
-        && let Some(action) = state.ui.move_up_where(|id| {
-            id != fluxa_ui::NODE_DETAIL_BACK && !fluxa_ui::is_navigation_node(id)
-        })
+        && previous.is_some_and(detail_content)
+        && let Some(action) = state.ui.move_up_where(detail_content)
     {
         remember_actions(state, vec![action]);
         ensure_focused_visible(state);
@@ -661,6 +658,11 @@ pub(super) fn key_down(state: &mut RendererState, input: KeyInput) {
         focus_row_start(state, previous);
     }
     ensure_focused_visible(state);
+}
+
+fn detail_content(node: u64) -> bool {
+    let node = crate::skins::canonical(node);
+    node != fluxa_ui::NODE_DETAIL_BACK && !fluxa_ui::is_navigation_node(node)
 }
 
 fn focus_row_start(state: &mut RendererState, previous: Option<u64>) {

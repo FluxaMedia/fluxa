@@ -473,11 +473,13 @@ pub(super) fn rebuild_ui_from_layout(
         _ if state.home.item_id.is_some() => fluxa_ui::NODE_PLAY,
         _ => fluxa_ui::NODE_HOME,
     };
-    let fallback = if ui.node(fallback).is_some() {
-        fallback
-    } else {
-        first_target.unwrap_or(fallback)
-    };
+    let fallback = layout
+        .focusable
+        .iter()
+        .map(|(id, _)| *id)
+        .find(|id| ui.node(*id).is_some() && crate::skins::canonical(*id) == fallback)
+        .or(first_target)
+        .unwrap_or(fallback);
     ui.set_focus(Some(retained_focus.unwrap_or(fallback)));
     state.ui = ui;
 }
@@ -521,7 +523,9 @@ pub(super) fn ensure_focused_visible(state: &mut RendererState) {
     )
     .with_platform(state.home.platform)
     .with_safe_bottom(state.safe_bottom);
-    if focused == fluxa_ui::NODE_DETAIL_BACK && state.route == Route::Detail {
+    if crate::skins::canonical(focused) == fluxa_ui::NODE_DETAIL_BACK
+        && state.route == Route::Detail
+    {
         state.scroll_reset(ScrollKey::Screen(active_route(state)));
         return;
     }
