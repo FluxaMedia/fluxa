@@ -495,6 +495,14 @@ pub(super) fn rebuild_ui_from_layout(
         let sources = fluxa_ui::NODE_PLAYER_SOURCE_BASE..fluxa_ui::NODE_PLAYER_SOURCE_BASE + 1000;
         find(&|node| sources.contains(&node))
             .or_else(|| find(&|node| node == fluxa_ui::NODE_PLAYER_CHANGE_SOURCE))
+    } else if route == Route::Profiles {
+        layout.focusable.iter().map(|(id, _)| *id).find(|id| {
+            ui.node(*id).is_some()
+                && matches!(
+                    crate::skins::local_for_node(*id),
+                    Some(crate::skins::Local::Profiles(op, _)) if op == "select" || op == "add"
+                )
+        })
     } else {
         find(&|node| node == fallback)
     };

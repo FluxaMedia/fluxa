@@ -234,7 +234,7 @@ text.subtle { background: var(--ink-subtle); }
 raised,
 .navbar-item:hover,
 .download-row:hover,
-.profile-tile:hover { background: var(--ink-raised); }
+.profile-tile:hover, .profile-tile:focus { background: var(--ink-raised); }
 
 panel {
   background: var(--color-surface-raised);
