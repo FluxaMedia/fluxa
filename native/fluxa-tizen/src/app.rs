@@ -91,6 +91,7 @@ fn start(app: App) -> Result<Tv, String> {
 }
 
 fn redirect_stderr(path: &Path) {
+    let _ = std::fs::rename(path, path.with_extension("previous.log"));
     if let Ok(file) = std::fs::File::create(path) {
         unsafe { libc::dup2(file.as_raw_fd(), 2) };
     }
