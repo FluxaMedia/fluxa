@@ -185,7 +185,18 @@ const writeWeb = () => {
   write(join(root, "native/fluxa-web/www/favicon.svg"), markSvg(icons.find((icon) => icon.id === defaultId)));
 };
 
+const writeTv = () => {
+  const main = icons.find((icon) => icon.id === defaultId);
+  const targets = [
+    ["native/fluxa-tizen/package/icon.png", 130],
+    ["native/fluxa-webos/package/icon.png", 80],
+    ["native/fluxa-webos/package/largeIcon.png", 130],
+  ];
+  for (const [path, size] of targets) png(tileSvg(main, size, "#131313"), join(root, path));
+};
+
 if (!existsSync(join(android, "mobile/AndroidManifest.xml"))) throw new Error("run from the repository");
 writeAndroid();
 writeApple();
 writeWeb();
+writeTv();
