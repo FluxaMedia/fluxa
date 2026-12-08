@@ -349,6 +349,10 @@ impl FontsView<'_> {
         self.fonts.glyphs.atlas().size()
     }
 
+    pub fn prepared_discs(&self) -> Vec<crate::texture_atlas::PreparedDisc> {
+        self.fonts.glyphs.atlas().prepared_discs()
+    }
+
     /// Width of this character in points.
     ///
     /// If the font doesn't exist, this will return `0.0`.

@@ -670,7 +670,7 @@ impl FluxaHost {
     pub fn expose(&self) {
         self.with_state(|state| {
             if let Some(gpu) = state.gpu.as_mut() {
-                gpu.presented = None;
+                gpu.forget_presented();
             }
         });
     }
