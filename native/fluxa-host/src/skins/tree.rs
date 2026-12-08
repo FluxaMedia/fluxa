@@ -271,54 +271,15 @@ pub(crate) fn tree(
                 })
             })
             .collect();
-            let mut home_data = serde_json::to_value(home).ok()?;
-            home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
-            home_data["addonsPage"] = json!(fluxa_ui::addons_page());
             fluxa_ui::set_top_numbers(settings.top_numbers());
-            let landscape = settings.poster_landscape();
-            for (row, data) in home.rows.iter().zip(home_data["rows"].as_array_mut()?) {
-                for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
-                    if landscape && row.kind != fluxa_ui::HomeRowKind::Collection {
-                        card["shape"] = json!("landscape");
-                    }
-                    if let Some(rank) = fluxa_ui::poster_rank(&row.title, row.kind, index) {
-                        card["rank"] = json!(rank);
-                    }
-                    decorate(card, &row.cards[index], library);
-                }
-            }
-            for (source, card) in home.cards.iter().zip(home_data["cards"].as_array_mut()?) {
-                decorate(card, source, library);
-            }
-            fluxa_ui::register_cards(
-                home.cards
-                    .iter()
-                    .chain(home.rows.iter().flat_map(|row| row.cards.iter())),
-            );
-            home_data["categories"] = json!(
-                home.categories
-                    .iter()
-                    .map(|category| json!({
-                        "node": category.node(),
-                        "label": category.label_key(),
-                        "active": *category == home.active_category,
-                    }))
-                    .collect::<Vec<_>>()
-            );
-            home_data["lift"] = json!(if home.poster_lift { "true" } else { "" });
-            home_data["hoverDelay"] = if home.poster_hover_preview && !home.expanded_posters {
-                json!(home.hover_preview_delay.to_string())
+            let home_data = if skin.reads(screen, "home") {
+                home_value(home, settings, library)?
             } else {
-                json!("")
-            };
-            home_data["expandDelay"] = if home.expanded_posters {
-                json!(home.expanded_posters_delay.to_string())
-            } else {
-                json!("")
+                Value::Null
             };
             let mut screen_data = Some(screen_data());
             let mut data = json!({
-                "home": home_data,
+                "home": Value::Null,
                 "library": Value::Null,
                 "discover": Value::Null,
                 "calendar": Value::Null,
@@ -347,6 +308,7 @@ pub(crate) fn tree(
                 "ext": ext::snapshot(),
                 "app": ext::app(),
             });
+            data["home"] = home_data;
             let slot = match route {
                 Route::Library => Some("library"),
                 Route::Discover => Some("discover"),
@@ -388,6 +350,58 @@ pub(crate) fn tree(
         }
     };
     resolve_screen(&skin, screen, home, settings, &data, base, windows, stamp)
+}
+
+fn home_value(
+    home: &HomeModel,
+    settings: &SettingsModel,
+    library: &fluxa_ui::LibraryModel,
+) -> Option<Value> {
+    let mut home_data = serde_json::to_value(home).ok()?;
+    home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
+    home_data["addonsPage"] = json!(fluxa_ui::addons_page());
+    let landscape = settings.poster_landscape();
+    for (row, data) in home.rows.iter().zip(home_data["rows"].as_array_mut()?) {
+        for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
+            if landscape && row.kind != fluxa_ui::HomeRowKind::Collection {
+                card["shape"] = json!("landscape");
+            }
+            if let Some(rank) = fluxa_ui::poster_rank(&row.title, row.kind, index) {
+                card["rank"] = json!(rank);
+            }
+            decorate(card, &row.cards[index], library);
+        }
+    }
+    for (source, card) in home.cards.iter().zip(home_data["cards"].as_array_mut()?) {
+        decorate(card, source, library);
+    }
+    home_data["categories"] = json!(
+        home.categories
+            .iter()
+            .map(|category| json!({
+                "node": category.node(),
+                "label": category.label_key(),
+                "active": *category == home.active_category,
+            }))
+            .collect::<Vec<_>>()
+    );
+    home_data["lift"] = json!(if home.poster_lift { "true" } else { "" });
+    home_data["hoverDelay"] = if home.poster_hover_preview && !home.expanded_posters {
+        json!(home.hover_preview_delay.to_string())
+    } else {
+        json!("")
+    };
+    home_data["expandDelay"] = if home.expanded_posters {
+        json!(home.expanded_posters_delay.to_string())
+    } else {
+        json!("")
+    };
+    fluxa_ui::register_cards(
+        home.cards
+            .iter()
+            .chain(home.rows.iter().flat_map(|row| row.cards.iter())),
+    );
+    Some(home_data)
 }
 
 fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {
