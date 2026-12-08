@@ -87,7 +87,7 @@
     },
     {
       "type": "stack",
-      "when": "player.buffering",
+      "when": "player.buffering && !player.error",
       "children": [
         {
           "type": "column",
@@ -691,6 +691,9 @@
         {
           "type": "column",
           "class": "popover player-panel panel-list",
+          "props": {
+            "modal": true
+          },
           "children": [
             {
               "type": "row",
@@ -1622,6 +1625,9 @@
         {
           "type": "column",
           "class": "popover player-panel panel-form sync-panel",
+          "props": {
+            "modal": true
+          },
           "children": [
             {
               "type": "row",
@@ -1908,6 +1914,9 @@
         {
           "type": "column",
           "class": "popover player-panel panel-sheet",
+          "props": {
+            "modal": true
+          },
           "children": [
             {
               "type": "row",
@@ -1984,6 +1993,9 @@
         {
           "type": "column",
           "class": "popover player-panel panel-form panel-width watch-panel",
+          "props": {
+            "modal": true
+          },
           "children": [
             {
               "type": "scroll",

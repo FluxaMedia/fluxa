@@ -1,9 +1,13 @@
 {
   "type": "stack",
+  "class": "fullscreen",
   "children": [
     {
       "type": "column",
-      "class": "menu-scrim wide-only fill-space",
+      "class": "menu-scrim sources-modal fill-space",
+      "props": {
+        "modal": true
+      },
       "action": {
         "name": "node",
         "args": {
@@ -13,6 +17,7 @@
     },
     {
       "type": "column",
+      "class": "fullscreen centered fullscreen-center sources-modal",
       "children": [
         {
           "type": "column",
@@ -24,18 +29,40 @@
             }
           ]
         }
-      ],
-      "class": "fullscreen centered fullscreen-center wide-only"
+      ]
     },
     {
       "type": "column",
-      "class": "fullscreen slider-chapter compact-only",
+      "class": "fullscreen sources-screen",
+      "props": {
+        "modal": true
+      },
       "children": [
         {
           "include": "sources_body"
         }
       ]
+    },
+    {
+      "type": "row",
+      "class": "fullscreen sources-split sources-body",
+      "props": {
+        "modal": true
+      },
+      "children": [
+        {
+          "type": "column",
+          "class": "sources-pane",
+          "children": [
+            {
+              "include": "sources_head"
+            }
+          ]
+        },
+        {
+          "include": "sources_list"
+        }
+      ]
     }
-  ],
-  "class": "fullscreen"
+  ]
 }

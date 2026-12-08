@@ -8,7 +8,10 @@ struct FocusFrame {
     neighbors: Vec<(u64, Dir, u64)>,
     auto: bool,
     auto_next: u64,
+    barrier: bool,
 }
+
+const BARRIER: u64 = u64::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -85,6 +88,11 @@ pub(crate) fn replay_focus(ui: &crate::gfx::Ui, focus: &crate::capture::Focus) {
     let rect = ui.ctx().layer_rect_to_global(ui.layer_id(), focus.rect);
     ui.ctx().data_mut(|data| {
         let frame = data.get_temp_mut_or_default::<FocusFrame>(frame_id());
+        if focus.node == BARRIER {
+            frame.targets.clear();
+            frame.barrier = true;
+            return;
+        }
         frame.targets.push((focus.node, rect));
         if focus.clicked {
             frame.activated = Some(focus.node);
@@ -104,6 +112,32 @@ pub fn take_focus_targets(context: &crate::gfx::Context) -> (Vec<(u64, Rect)>, O
         let frame = data.get_temp_mut_or_default::<FocusFrame>(frame_id());
         frame.auto_next = 0;
         (std::mem::take(&mut frame.targets), frame.activated.take())
+    })
+}
+
+pub(crate) fn barrier(ui: &crate::gfx::Ui) {
+    crate::capture::note_focus(BARRIER, Rect::ZERO, false, false);
+    ui.ctx().data_mut(|data| {
+        let frame = data.get_temp_mut_or_default::<FocusFrame>(frame_id());
+        frame.targets.clear();
+        frame.barrier = true;
+    });
+}
+
+pub(crate) fn dismiss(ui: &crate::gfx::Ui, node: u64) {
+    ui.ctx().data_mut(|data| {
+        data.get_temp_mut_or_default::<FocusFrame>(frame_id())
+            .activated = Some(node);
+    });
+}
+
+pub fn take_focus_barrier(context: &crate::gfx::Context) -> bool {
+    context.data_mut(|data| {
+        std::mem::take(
+            &mut data
+                .get_temp_mut_or_default::<FocusFrame>(frame_id())
+                .barrier,
+        )
     })
 }
 

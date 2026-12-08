@@ -4,6 +4,9 @@
     {
       "type": "column",
       "class": "menu-scrim fill-space",
+      "props": {
+        "modal": true
+      },
       "action": {
         "name": "watch",
         "args": {

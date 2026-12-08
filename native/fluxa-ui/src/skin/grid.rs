@@ -15,7 +15,9 @@ pub(super) fn grid<'a, A: HomeAssets>(
     } else {
         crate::vars::px("gutter")
     };
-    let inner = own.unwrap_or(env.view.get().x - crate::vars::px("gutter") * 2.0);
+    let inner = own.unwrap_or(
+        env.view.get().x - env.safe.left - env.safe.right - crate::vars::px("gutter") * 2.0,
+    );
     let columns = node
         .props
         .get("columns")

@@ -66,7 +66,7 @@ pub use home_category::{HomeCategory, home_category, set_home_category};
 use interact::FocusNode;
 pub use interact::{
     Dir, Neighbors, Pinch, begin_focus_frame, is_auto_node, pinch, set_auto_focus,
-    take_focus_neighbors, take_focus_targets,
+    take_focus_barrier, take_focus_neighbors, take_focus_targets,
 };
 pub use layout::*;
 pub use memo::Memo;

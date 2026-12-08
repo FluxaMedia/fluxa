@@ -649,6 +649,13 @@
               "type": "row",
               "tag": "li",
               "when": "chip.selected",
+              "action": {
+                "name": "choose",
+                "args": {
+                  "key": "{chip.key}",
+                  "value": "{chip.id}"
+                }
+              },
               "children": [
                 {
                   "type": "text",
@@ -855,7 +862,7 @@
         "tag": "label",
         "text": "{row.label}",
         "when": "!row.toggle",
-        "class": "wide-only"
+        "class": "pointer-only"
       },
       {
         "type": "row",
@@ -890,7 +897,7 @@
       },
       {
         "type": "column",
-        "class": "setting-summary compact-only",
+        "class": "setting-summary menu-only",
         "action": {
           "name": "setting_menu",
           "args": {
@@ -1964,7 +1971,7 @@
     "children": [
       {
         "type": "column",
-        "class": "select wide-only",
+        "class": "select pointer-only",
         "width": "{width}",
         "props": {
           "popover": "{key}"
@@ -2048,7 +2055,7 @@
     "children": [
       {
         "type": "column",
-        "class": "select wide-only",
+        "class": "select pointer-only",
         "width": "{width}",
         "props": {
           "popover": "{key}"
@@ -2127,7 +2134,7 @@
       },
       {
         "type": "column",
-        "class": "select compact-only",
+        "class": "select menu-only",
         "width": "{width}",
         "action": {
           "name": "filter_menu",
@@ -3431,11 +3438,11 @@
             "type": "text",
             "tag": "label",
             "text": "{row.title}",
-            "class": "wide-only"
+            "class": "pointer-only"
           },
           {
             "type": "column",
-            "class": "setting-summary compact-only",
+            "class": "setting-summary menu-only",
             "action": {
               "name": "setting_menu",
               "args": {
@@ -4154,107 +4161,108 @@
       }
     ]
   },
-  "sources_body": {
-    "type": "column",
+  "sources_head": {
+    "type": "stack",
+    "tag": "header",
     "children": [
       {
-        "type": "stack",
-        "tag": "header",
+        "type": "image",
+        "src": "{sources.backdrop}",
+        "when": "sources.backdrop",
+        "props": {
+          "fit": "cover",
+          "focus": 0.2
+        }
+      },
+      {
+        "type": "column",
+        "class": "scrim-bottom fill-space"
+      },
+      {
+        "type": "column",
+        "tag": "footer",
         "children": [
           {
-            "type": "image",
-            "src": "{sources.backdrop}",
-            "when": "sources.backdrop",
-            "props": {
-              "fit": "cover",
-              "focus": 0.2
-            }
-          },
-          {
             "type": "column",
-            "class": "scrim-bottom fill-space"
-          },
-          {
-            "type": "column",
-            "tag": "footer",
+            "tag": "section",
             "children": [
               {
-                "type": "column",
-                "tag": "section",
-                "children": [
-                  {
-                    "type": "image",
-                    "src": "{sources.logo}",
-                    "when": "sources.logo",
-                    "props": {
-                      "fit": "contain"
-                    },
-                    "class": "source-logo"
-                  },
-                  {
-                    "type": "text",
-                    "tag": "h1",
-                    "text": "{sources.title}",
-                    "when": "!sources.logo"
-                  },
-                  {
-                    "type": "text",
-                    "text": "{sources.season}",
-                    "when": "sources.season",
-                    "class": "welcome-subtitle"
-                  },
-                  {
-                    "type": "text",
-                    "text": "{sources.episode}",
-                    "when": "sources.episode",
-                    "class": "sources-episode"
-                  }
-                ]
+                "type": "image",
+                "src": "{sources.logo}",
+                "when": "sources.logo",
+                "props": {
+                  "fit": "contain"
+                },
+                "class": "source-logo"
               },
               {
-                "type": "row",
-                "when": "sources.overview",
-                "children": [
-                  {
-                    "type": "text",
-                    "text": "{sources.overview}",
-                    "class": "welcome-subtitle",
-                    "props": {
-                      "lines": 3
-                    }
-                  }
-                ],
-                "class": "overview"
+                "type": "text",
+                "tag": "h1",
+                "text": "{sources.title}",
+                "when": "!sources.logo"
+              },
+              {
+                "type": "text",
+                "text": "{sources.season}",
+                "when": "sources.season",
+                "class": "welcome-subtitle"
+              },
+              {
+                "type": "text",
+                "text": "{sources.episode}",
+                "when": "sources.episode",
+                "class": "sources-episode"
               }
             ]
           },
           {
             "type": "row",
-            "tag": "aside",
+            "when": "sources.overview",
             "children": [
               {
-                "type": "row",
-                "class": "icon-btn",
-                "action": {
-                  "name": "node",
-                  "args": {
-                    "id": "{sources.closeNode}"
-                  }
-                },
-                "children": [
-                  {
-                    "type": "icon",
-                    "props": {
-                      "name": "ArrowLeft",
-                      "size": 18
-                    }
-                  }
-                ]
+                "type": "text",
+                "text": "{sources.overview}",
+                "class": "welcome-subtitle",
+                "props": {
+                  "lines": 3
+                }
+              }
+            ],
+            "class": "overview"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "tag": "aside",
+        "children": [
+          {
+            "type": "row",
+            "class": "icon-btn",
+            "action": {
+              "name": "node",
+              "args": {
+                "id": "{sources.closeNode}"
+              }
+            },
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "ArrowLeft",
+                  "size": 18
+                }
               }
             ]
           }
         ]
-      },
+      }
+    ]
+  },
+  "sources_list": {
+    "type": "column",
+    "class": "shelf-row sources-list",
+    "children": [
       {
         "type": "row",
         "tag": "section",
@@ -4456,8 +4464,19 @@
         ],
         "class": "grow"
       }
-    ],
-    "class": "shelf-row fill-space sources-body"
+    ]
+  },
+  "sources_body": {
+    "type": "column",
+    "class": "shelf-row fill-space sources-body",
+    "children": [
+      {
+        "include": "sources_head"
+      },
+      {
+        "include": "sources_list"
+      }
+    ]
   },
   "progress_wide": {
     "type": "stack",
