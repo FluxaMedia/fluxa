@@ -236,6 +236,8 @@ impl Default for RendererOptions {
 /// Renderer for a egui based GUI.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+    dithered: Option<wgpu::RenderPipeline>,
+    gradients: Vec<bool>,
 
     index_buffer: SlicedBuffer,
     vertex_buffer: SlicedBuffer,
@@ -396,7 +398,14 @@ impl Renderer {
                 bias: wgpu::DepthBiasState::default(),
             });
 
-        let pipeline = {
+        let pipeline_for = |dither: bool| {
+            let constants = [
+                ("DITHER", f64::from(u8::from(dither))),
+                (
+                    "PREDICTABLE",
+                    f64::from(u8::from(options.predictable_texture_filtering)),
+                ),
+            ];
             profiling::scope!("create_render_pipeline");
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("egui_pipeline"),
@@ -423,7 +432,7 @@ impl Renderer {
                     polygon_mode: wgpu::PolygonMode::default(),
                     strip_index_format: None,
                 },
-                depth_stencil,
+                depth_stencil: depth_stencil.clone(),
                 multisample: wgpu::MultisampleState {
                     alpha_to_coverage_enabled: false,
                     count: options.msaa_samples.max(1),
@@ -454,13 +463,19 @@ impl Renderer {
                         }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default()
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &constants,
+                        ..Default::default()
+                    },
                 }),
                 multiview_mask: None,
                 cache: None,
             }
         )
         };
+
+        let pipeline = pipeline_for(false);
+        let dithered = options.dithering.then(|| pipeline_for(true));
 
         const VERTEX_BUFFER_START_CAPACITY: wgpu::BufferAddress =
             (core::mem::size_of::<Vertex>() * 1024) as _;
@@ -469,6 +484,8 @@ impl Renderer {
 
         Self {
             pipeline,
+            dithered,
+            gradients: Vec::new(),
             vertex_buffer: SlicedBuffer {
                 buffer: create_vertex_buffer(device, VERTEX_BUFFER_START_CAPACITY),
                 slices: Vec::with_capacity(64),
@@ -544,6 +561,8 @@ impl Renderer {
         // Whether or not we need to reset the render pass because a paint callback has just
         // run.
         let mut needs_reset = true;
+        let mut shading = false;
+        let mut gradients = self.gradients.iter().skip(skipped_meshes);
 
         let mut index_buffer_slices = self.index_buffer.slices.iter().skip(skipped_meshes);
         let mut vertex_buffer_slices = self.vertex_buffer.slices.iter().skip(skipped_meshes);
@@ -566,6 +585,7 @@ impl Renderer {
                     1.0,
                 );
                 render_pass.set_pipeline(&self.pipeline);
+                shading = false;
                 render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                 needs_reset = false;
             }
@@ -580,6 +600,7 @@ impl Renderer {
                 if rect.width == 0 || rect.height == 0 {
                     // Skip rendering zero-sized clip areas.
                     if let Primitive::Mesh(_) = primitive {
+                        gradients.next();
                         // If this is a mesh, we need to advance the index and vertex buffer iterators:
                         index_buffer_slices
                             .next()
@@ -602,8 +623,19 @@ impl Renderer {
                     let vertex_buffer_slice = vertex_buffer_slices
                         .next()
                         .expect("You must call .update_buffers() before .render()");
+                    let gradient = gradients.next().copied().unwrap_or_default();
 
                     if let Some(Texture { bind_group, .. }) = self.textures.get(&mesh.texture_id) {
+                        if let Some(dithered) = &self.dithered
+                            && gradient != shading
+                        {
+                            shading = gradient;
+                            render_pass.set_pipeline(if gradient {
+                                dithered
+                            } else {
+                                &self.pipeline
+                            });
+                        }
                         render_pass.set_bind_group(1, bind_group, &[]);
                         render_pass.set_index_buffer(
                             self.index_buffer.buffer.slice(
@@ -1047,6 +1079,7 @@ impl Renderer {
             profiling::scope!("indices", index_count.to_string().as_str());
 
             self.index_buffer.slices.clear();
+            self.gradients.clear();
 
             let required_index_buffer_size = (core::mem::size_of::<u32>() * index_count) as u64;
             if self.index_buffer.capacity < required_index_buffer_size {
@@ -1081,6 +1114,7 @@ impl Renderer {
                             .slice(slice.clone())
                             .copy_from_slice(bytemuck::cast_slice(&mesh.indices));
                         self.index_buffer.slices.push(slice);
+                        self.gradients.push(has_gradient(mesh));
                         index_offset += size;
                     }
                     Primitive::Callback(_) => {}
@@ -1307,3 +1341,18 @@ const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Renderer>();
 };
+
+const GRADIENT_MIN_THICKNESS: f32 = 2.0;
+
+fn has_gradient(mesh: &epaint::Mesh) -> bool {
+    mesh.indices.chunks_exact(3).any(|triangle| {
+        let [a, b, c] = [0, 1, 2].map(|corner| mesh.vertices[triangle[corner] as usize]);
+        if a.color == b.color && b.color == c.color {
+            return false;
+        }
+        let (ab, ac, bc) = (b.pos - a.pos, c.pos - a.pos, c.pos - b.pos);
+        let doubled_area = (ab.x * ac.y - ab.y * ac.x).abs();
+        let longest = ab.length().max(ac.length()).max(bc.length());
+        doubled_area > longest * GRADIENT_MIN_THICKNESS
+    })
+}
