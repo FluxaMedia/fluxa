@@ -93,42 +93,23 @@ impl EguiWgpuBackend {
         id: TextureId,
         delta: &ImageDelta,
     ) {
-        self.renderer.update_texture(device, queue, id, delta);
-        let Some(filter) = delta.options.mipmap_mode.filter(|_| delta.pos.is_none()) else {
-            return;
-        };
         let [width, height] = delta.image.size();
-        if width == 0 || height == 0 {
+        let mipmapped =
+            delta.options.mipmap_mode.is_some() && delta.pos.is_none() && width > 0 && height > 0;
+        if !mipmapped {
+            self.renderer.update_texture(device, queue, id, delta);
             return;
         }
         let egui::ImageData::Color(image) = &delta.image;
-        let rgba: Vec<u8> = image
-            .pixels
-            .iter()
-            .flat_map(|pixel| pixel.to_array())
-            .collect();
         let mipmaps = self.mipmaps.get_or_insert_with(|| Mipmaps::new(device));
-        let view = mipmaps.texture(device, queue, [width as u32, height as u32], &rgba);
-        let filter_mode = |filter| match filter {
-            egui::TextureFilter::Nearest => wgpu::FilterMode::Nearest,
-            egui::TextureFilter::Linear => wgpu::FilterMode::Linear,
-        };
+        let texture = mipmaps.texture(
+            device,
+            queue,
+            [width as u32, height as u32],
+            bytemuck::cast_slice(&image.pixels),
+        );
         self.renderer
-            .update_egui_texture_from_wgpu_texture_with_sampler_options(
-                device,
-                &view,
-                wgpu::SamplerDescriptor {
-                    label: Some("fluxa-mipmapped-artwork"),
-                    mag_filter: filter_mode(delta.options.magnification),
-                    min_filter: filter_mode(delta.options.minification),
-                    mipmap_filter: match filter {
-                        egui::TextureFilter::Nearest => wgpu::MipmapFilterMode::Nearest,
-                        egui::TextureFilter::Linear => wgpu::MipmapFilterMode::Linear,
-                    },
-                    ..Default::default()
-                },
-                id,
-            );
+            .adopt_texture(device, id, texture, delta.options);
     }
 
     pub fn update_buffers(

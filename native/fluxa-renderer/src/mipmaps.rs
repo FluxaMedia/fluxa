@@ -107,7 +107,7 @@ impl Mipmaps {
         queue: &wgpu::Queue,
         size: [u32; 2],
         rgba: &[u8],
-    ) -> wgpu::TextureView {
+    ) -> wgpu::Texture {
         let levels = size[0].max(size[1]).max(1).ilog2() + 1;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fluxa-mipmapped-artwork"),
@@ -192,6 +192,6 @@ impl Mipmaps {
             pass.draw(0..3, 0..1);
         }
         queue.submit([encoder.finish()]);
-        texture.create_view(&wgpu::TextureViewDescriptor::default())
+        texture
     }
 }

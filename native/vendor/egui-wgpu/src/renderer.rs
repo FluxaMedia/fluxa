@@ -841,36 +841,8 @@ impl Renderer {
             (texture, origin, None)
         };
 
-        let bind_group = bind_group.unwrap_or_else(|| {
-            let nearest =
-                image_delta.options.magnification == epaint::textures::TextureFilter::Nearest;
-            let wrap_mode = wrap_mode_flag(image_delta.options.wrap_mode);
-            let sampler = self
-                .samplers
-                .entry(image_delta.options)
-                .or_insert_with(|| create_sampler(image_delta.options, device));
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label,
-                layout: &self.texture_bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(
-                            &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                        ),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: self.texture_flag_buffers[texture_flags(nearest, wrap_mode)]
-                            .as_entire_binding(),
-                    },
-                ],
-            })
-        });
+        let bind_group = bind_group
+            .unwrap_or_else(|| self.bind(device, &texture, image_delta.options, label));
 
         queue_write_data_to_texture(&texture, origin);
 
@@ -889,6 +861,60 @@ impl Renderer {
                 texture: Some(texture),
                 bind_group,
                 options: Some(image_delta.options),
+            },
+        );
+    }
+
+    fn bind(
+        &mut self,
+        device: &wgpu::Device,
+        texture: &wgpu::Texture,
+        options: epaint::textures::TextureOptions,
+        label: Option<&str>,
+    ) -> wgpu::BindGroup {
+        let nearest = options.magnification == epaint::textures::TextureFilter::Nearest;
+        let wrap_mode = wrap_mode_flag(options.wrap_mode);
+        let sampler = self
+            .samplers
+            .entry(options)
+            .or_insert_with(|| create_sampler(options, device));
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label,
+            layout: &self.texture_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.texture_flag_buffers[texture_flags(nearest, wrap_mode)]
+                        .as_entire_binding(),
+                },
+            ],
+        })
+    }
+
+    pub fn adopt_texture(
+        &mut self,
+        device: &wgpu::Device,
+        id: epaint::TextureId,
+        texture: wgpu::Texture,
+        options: epaint::textures::TextureOptions,
+    ) {
+        let bind_group = self.bind(device, &texture, options, None);
+        self.textures.insert(
+            id,
+            Texture {
+                texture: Some(texture),
+                bind_group,
+                options: Some(options),
             },
         );
     }
@@ -1305,6 +1331,10 @@ fn create_sampler(
         min_filter,
         address_mode_u: address_mode,
         address_mode_v: address_mode,
+        mipmap_filter: match options.mipmap_mode {
+            Some(epaint::textures::TextureFilter::Linear) => wgpu::MipmapFilterMode::Linear,
+            _ => wgpu::MipmapFilterMode::Nearest,
+        },
         ..Default::default()
     })
 }
