@@ -80,6 +80,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         .unwrap_or(0.0);
     let layout = env.layout;
     let popover = prop(node, "popover").into_owned();
+    let modal = node.props.get("modal").is_some_and(truthy);
     let hover_delay: Option<f64> = prop(node, "hover").parse().ok();
     let compact = node.props.get("hoverCompact").is_some_and(truthy);
     if !container
@@ -89,7 +90,8 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             && drag.is_empty()
             && indicator.is_empty()
             && popover.is_empty()
-            && hover_delay.is_none())
+            && hover_delay.is_none()
+            && !modal)
     {
         return item;
     }
@@ -129,6 +131,9 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         let interactive =
             !drag.is_empty() || !indicator.is_empty() || !popover.is_empty() || target.is_some();
         let response = ui.interact(rect, Id::new(("skin-box", &key)), sense);
+        if modal {
+            crate::interact::barrier(ui);
+        }
         if !drag.is_empty() && response.hovered() {
             ui.ctx()
                 .set_cursor_icon(crate::gfx::CursorIcon::PointingHand);
@@ -303,7 +308,11 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             );
         }
         if let Some(node) = target.filter(|_| !kit::probing()) {
-            response.focus_node(ui, node);
+            if !modal {
+                response.focus_node(ui, node);
+            } else if response.clicked() {
+                crate::interact::dismiss(ui, node);
+            }
         }
     })
 }

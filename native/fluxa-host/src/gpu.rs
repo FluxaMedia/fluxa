@@ -1567,6 +1567,9 @@ impl Gpu {
                     rendered_layout.focusable.extend(skin.focusable);
                 }
             }
+            if fluxa_ui::take_focus_barrier(fluxa_ui::gfx::Context::from_backend(ui.ctx())) {
+                rendered_layout.focusable.clear();
+            }
             let (bound, activated) =
                 fluxa_ui::take_focus_targets(fluxa_ui::gfx::Context::from_backend(ui.ctx()));
             rendered_layout.focusable.extend(bound);

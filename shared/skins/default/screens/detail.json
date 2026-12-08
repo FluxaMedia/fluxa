@@ -42,8 +42,8 @@
               "class": "picker",
               "children": [
                 {
-                  "type": "row",
-                  "tag": "ul",
+                  "type": "scroll",
+                  "class": "page-snug",
                   "when": "detail.multiSeason",
                   "children": [
                     {
@@ -255,7 +255,7 @@
       "children": [
         {
           "include": "navbar",
-          "class": "wide-only"
+          "class": "wide-only detail-nav"
         },
         {
           "type": "column",

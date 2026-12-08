@@ -552,6 +552,7 @@ hero-synopsis-size { font-size: 16; }
 
 .compact-only,
 .tv-only,
+.menu-only,
 .nav-dock { display: none; }
 
 .login header, .pick section, .pick li, .pack header, .stats-panel dl { align-items: center; }
@@ -630,9 +631,10 @@ hero-synopsis-size { font-size: 16; }
 }
 
 @media (size: compact), (max-height: 479px) {
-  .compact-only { display: flex; }
+  .compact-only, .menu-only { display: flex; }
 
   .wide-only,
+    .pointer-only,
     .desktop-only { display: none; }
 
   .nav-dock { display: flex; }
@@ -661,7 +663,7 @@ a { gap: var(--gap-base); padding: var(--space-4); border-radius: var(--radius-m
 icon.plain:hover, track, .surface.soft, .select-row:focus, .avatar-choice:selected, .source-row:hover, a:hover { background: var(--ink-soft); }
 a:hover, a:focus, a:selected { color: var(--ink-full); }
 a:focus, a:selected { background: var(--ink-raised); outline: none; }
-.select-row:focus, .source-row:focus, .rows li:focus { outline: none; }
+.select-row:focus, .rows li:focus { outline: none; }
 
 /* Buttons: every `button` node, and the Rust widgets through the legacy names.
    A variant only swaps the two scoped colors; hover (except primary) and
@@ -813,6 +815,25 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 
 .modal { height: 90vh; }
 .sources-body header { height: 16rem; }
+.sources-list { flex-grow: 1; }
+.sources-screen, .sources-split { display: none; background: var(--color-background); bleed: safe; inset: safe; }
+.sources-pane { width: 18rem; height: 100%; }
+.sources-split .sources-pane header { height: 100%; }
+.sources-split .sources-list { width: calc(100vw - 18rem - 96px); height: 100%; padding: var(--space-4) 0 0; }
+
+@media (size: compact), (max-height: 479px), (platform: mobile) {
+  .sources-modal { display: none; }
+  .sources-screen { display: flex; }
+}
+
+@media (platform: tv) {
+  .sources-modal, .sources-screen { display: none; }
+  .sources-split { display: flex; }
+  .pointer-only { display: none; }
+  .menu-only { display: flex; }
+  .detail-nav { display: none; }
+  .rows nav { width: 15rem; }
+}
 .sources-body footer { padding: var(--space-8) 0 var(--space-5); justify-content: flex-end; }
 .sources-body aside { padding: var(--space-4); align-items: flex-start; }
 .inset, .sources-body .filters, .sources-body .waiting { padding: 0 var(--space-4); }

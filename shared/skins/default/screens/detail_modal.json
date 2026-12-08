@@ -7,6 +7,9 @@
         {
           "type": "column",
           "class": "modal-scrim fill-space",
+          "props": {
+            "modal": true
+          },
           "action": {
             "name": "modal",
             "args": {

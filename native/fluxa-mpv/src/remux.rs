@@ -48,8 +48,8 @@ fn run(
     };
     set("terminal", "no")?;
     set("config", "no")?;
-    set("load-scripts", "no")?;
-    set("ytdl", "no")?;
+    let _ = set("load-scripts", "no");
+    let _ = set("ytdl", "no");
     set("sid", "no")?;
     set("vo", "null")?;
     set("ao", "null")?;

@@ -919,6 +919,9 @@
         {
           "type": "column",
           "class": "menu-scrim fill-space",
+          "props": {
+            "modal": true
+          },
           "action": {
             "name": "profiles",
             "args": {
@@ -1032,6 +1035,9 @@
         {
           "type": "column",
           "class": "menu-scrim fill-space",
+          "props": {
+            "modal": true
+          },
           "action": {
             "name": "profiles",
             "args": {

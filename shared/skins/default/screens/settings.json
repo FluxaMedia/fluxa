@@ -120,6 +120,7 @@
           "children": [
             {
               "type": "input",
+              "fill": true,
               "props": {
                 "key": "settingsSearch",
                 "placeholder": "{prefs.searchPlaceholder}",
