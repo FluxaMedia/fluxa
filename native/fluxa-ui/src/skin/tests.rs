@@ -1116,3 +1116,46 @@ fn artwork_inside_a_hover_popover_is_not_prefetched_for_every_card() {
     let planned = assets.0.iter().filter(|(prefetch, _)| *prefetch).count();
     assert_eq!(planned, 1);
 }
+
+#[test]
+fn focused_card_ring_hugs_the_artwork_not_the_title() {
+    let tree = Arc::new(skin_from(json!({
+        "type": "column",
+        "children": [{
+            "type": "column",
+            "class": "poster",
+            "action": {"name": "open_detail", "args": {"id": "a", "type": "movie"}},
+            "children": [
+                {"type": "image", "class": "poster-art surface solid"},
+                {"type": "text", "text": "Trending"}
+            ]
+        }]
+    })));
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::fonts::definitions());
+    let viewport = Viewport::new(960, 540, UiFormFactor::Tv);
+    let mut focused = None;
+    let mut targets = Vec::new();
+    for _ in 0..3 {
+        crate::begin_focus_frame(&context, focused);
+        context
+            .run_ui(
+                crate::gfx::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(960.0, 540.0))),
+                    ..Default::default()
+                },
+                |ui| {
+                    draw_skin(ui.ctx(), viewport, &tree, &mut NoAssets);
+                },
+            )
+            .drop_without_applying_deltas();
+        targets = crate::take_focus_targets(&context).0;
+        focused = targets.first().map(|(node, _)| *node);
+    }
+    let (node, card) = targets[0];
+    let (art, _) = context
+        .data(|data| data.get_temp::<Option<(Rect, f32)>>(Id::new(("fluxa-hug", node))))
+        .expect("declared")
+        .expect("ringed");
+    assert!(art.bottom() < card.bottom(), "{art:?} {card:?}");
+}

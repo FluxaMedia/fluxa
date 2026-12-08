@@ -278,7 +278,7 @@ hero-synopsis-size { font-size: 16; }
 .navbar a { gap: var(--gap-snug); padding: var(--space-1) var(--space-4); }
 .navbar .me { padding: var(--space-1) var(--space-4); }
 .navbar-item { color: var(--ink-subtle); border-radius: var(--radius-pill); }
-.navbar-item:focus { background: var(--ink-strong); }
+.navbar-item:focus { background: var(--ink-strong); outline: none; }
 .navbar-item-active { color: #ffffff; border-radius: var(--radius-pill); }
 
 .nav-pill, .chip-active { background: var(--ink-strong); border-radius: var(--radius-pill); }
@@ -287,7 +287,7 @@ hero-synopsis-size { font-size: 16; }
 .chip, .chip-active { height: 2rem; padding: 0 var(--space-4); justify-content: center; }
 .chip { background: var(--ink-raised); color: var(--ink-body); border-radius: var(--radius-pill); }
 .chip.selected { background: var(--ink-strong); color: var(--ink-full); }
-.download-row:focus, .profile-tile:focus { background: var(--ink-strong); }
+.download-row:focus { background: var(--ink-strong); outline: none; }
 .chip:selected, .current .episode-chip { background: #ffffff; }
 .chip:selected .chip-label,
 .current .episode-chip-label { color: #000000; }
@@ -306,7 +306,7 @@ hero-synopsis-size { font-size: 16; }
 
 .episode:hover { scale: 1.02; }
 
-.episode:focus { border: 2px solid #ffffff; scale: 1.06; }
+.episode:focus { scale: 1.06; }
 
 .episode.current { border: 2px solid #ffffff; }
 .watched .thumb { opacity: 0.55; }
@@ -368,7 +368,7 @@ hero-synopsis-size { font-size: 16; }
 .icon-btn, .avatar-choice, .back { border-radius: var(--radius-pill); }
 .icon-btn { width: icon-button; height: icon-button; align-items: center; justify-content: center; }
 .icon-btn.small { width: 2rem; height: 2rem; }
-.icon-btn:focus { background: var(--ink-soft); scale: 1.08; }
+.icon-btn:focus { background: transparent; outline: none; scale: 1.35; }
 
 .play-progress, .progress-bar, .slider-fill, .gauge-fill { background: var(--color-accent); border-radius: var(--radius-sm); }
 .bar .progress-track { background: color-mix(in srgb, var(--color-text-primary) 28%, transparent); }
@@ -484,8 +484,6 @@ hero-synopsis-size { font-size: 16; }
 .focus-ring {
   border-color: var(--color-text-primary);
   border-width: 2px;
-  padding: var(--space-1);
-  box-shadow: 0 0 18px 1px var(--ink-strong);
 }
 
 .num-label { font-size: var(--text-xs); }
@@ -662,7 +660,8 @@ div { flex-grow: 1; gap: var(--gap-tight); }
 a { gap: var(--gap-base); padding: var(--space-4); border-radius: var(--radius-md); color: var(--ink-muted); font-size: var(--text-md); font-weight: 500; transition: .15s; }
 icon.plain:hover, track, .surface.soft, .select-row:focus, .avatar-choice:selected, .source-row:hover, a:hover { background: var(--ink-soft); }
 a:hover, a:focus, a:selected { color: var(--ink-full); }
-a:focus, a:selected { background: var(--ink-raised); }
+a:focus, a:selected { background: var(--ink-raised); outline: none; }
+.select-row:focus, .source-row:focus, .rows li:focus { outline: none; }
 
 /* Buttons: every `button` node, and the Rust widgets through the legacy names.
    A variant only swaps the two scoped colors; hover (except primary) and

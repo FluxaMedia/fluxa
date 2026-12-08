@@ -195,7 +195,9 @@ pub(super) fn scroll<'a, A: HomeAssets>(
         if let Some((_, _, sig)) = strip_slot {
             let log = crate::capture::end();
             let used = ui.min_rect().size();
-            if !log.dirty && !card_busy(&ctx, &log.states) && fully_in_view(clip, origin.y, used.y)
+            if !log.dirty
+                && !card_busy(&ctx, &log.states, &log.registers)
+                && fully_in_view(clip, origin.y, used.y)
             {
                 let entry = StripEntry {
                     parent: node.children.clone(),
