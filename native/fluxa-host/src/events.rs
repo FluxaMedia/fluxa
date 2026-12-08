@@ -444,6 +444,7 @@ impl FluxaHost {
         self.with_state(|state| {
             state.keyboard_focus_visible = true;
             rebuild_current_ui(state);
+            state.auto_focus = None;
             let actions = state.ui.dispatch(UiEvent::FocusRequest(node));
             remember_actions(state, actions);
             ensure_focused_visible(state);

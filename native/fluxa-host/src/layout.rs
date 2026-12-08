@@ -473,14 +473,24 @@ pub(super) fn rebuild_ui_from_layout(
         _ if state.home.item_id.is_some() => fluxa_ui::NODE_PLAY,
         _ => fluxa_ui::NODE_HOME,
     };
-    let fallback = layout
-        .focusable
-        .iter()
-        .map(|(id, _)| *id)
-        .find(|id| ui.node(*id).is_some() && crate::skins::canonical(*id) == fallback)
-        .or(first_target)
-        .unwrap_or(fallback);
-    ui.set_focus(Some(retained_focus.unwrap_or(fallback)));
+    let sources = route == Route::Player;
+    let preferred = layout.focusable.iter().map(|(id, _)| *id).find(|id| {
+        let node = crate::skins::canonical(*id);
+        ui.node(*id).is_some()
+            && if sources {
+                (fluxa_ui::NODE_PLAYER_SOURCE_BASE..fluxa_ui::NODE_PLAYER_SOURCE_BASE + 1000)
+                    .contains(&node)
+            } else {
+                node == fallback
+            }
+    });
+    let untouched = state.auto_focus.is_some() && state.auto_focus == previous_focus;
+    let kept = retained_focus.filter(|_| !untouched || preferred.is_none());
+    let focus = kept.or(preferred).or(first_target).unwrap_or(fallback);
+    if kept.is_none() {
+        state.auto_focus = Some(focus);
+    }
+    ui.set_focus(Some(focus));
     state.ui = ui;
 }
 

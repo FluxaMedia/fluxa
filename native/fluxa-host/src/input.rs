@@ -483,6 +483,7 @@ pub(super) fn pointer_event(state: &mut RendererState, phase: PointerPhase, posi
     match phase {
         PointerPhase::Down => {
             state.keyboard_focus_visible = false;
+            state.auto_focus = None;
             state.touch_down_at = Some(Instant::now());
             state.field_touch = input_node_at(state, position) || state.access.field.is_some();
             if state.field_touch {
@@ -608,6 +609,7 @@ pub(super) fn key_down(state: &mut RendererState, input: KeyInput) {
         return;
     }
     rebuild_current_ui(state);
+    state.auto_focus = None;
     if matches!(input, KeyInput::Backspace)
         && let Some(node) = state.ui.focused()
         && edit_text(state, node, |text| {
