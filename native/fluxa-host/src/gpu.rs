@@ -736,8 +736,7 @@ impl Gpu {
             .then(|| crate::hdr::pick_hdr_output(&capabilities))
             .flatten();
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | (capabilities.usages & wgpu::TextureUsages::COPY_SRC),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: size[0].max(1),
@@ -1819,7 +1818,6 @@ impl Gpu {
                 &self.device,
                 &self.queue,
                 &target,
-                self.hdr.is_none().then_some(&frame.texture),
                 clear,
                 &paint_jobs,
                 &screen_descriptor,

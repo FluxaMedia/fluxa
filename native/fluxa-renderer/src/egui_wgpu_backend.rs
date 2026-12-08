@@ -156,7 +156,6 @@ impl EguiWgpuBackend {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
-        target_texture: Option<&wgpu::Texture>,
         clear: wgpu::Color,
         paint_jobs: &[ClippedPrimitive],
         descriptor: &ScreenDescriptor,
@@ -190,104 +189,131 @@ impl EguiWgpuBackend {
             return encoder.finish();
         }
 
+        let reach = BLUR_REACH_PX / descriptor.pixels_per_point + REFRACTION_REACH_PT;
+        let wanted: Vec<Rect> = panes
+            .iter()
+            .map(|pane| pane.rect.intersect(pane.clip).expand(reach))
+            .collect();
+        let job_bounds: Vec<Option<Rect>> = paint_jobs.iter().map(bounds).collect();
+        let mut group_of = vec![usize::MAX; panes.len()];
+        let mut groups: Vec<usize> = Vec::new();
+        for index in 0..panes.len() {
+            if group_of[index] != usize::MAX {
+                continue;
+            }
+            for later in index..panes.len() {
+                let clear_of_jobs = (pane_jobs[index] + 1..pane_jobs[later]).all(|at| {
+                    pane_jobs.contains(&at)
+                        || job_bounds[at].is_none_or(|rect| !rect.intersects(wanted[later]))
+                });
+                let clear_of_panes =
+                    (index..later).all(|before| !panes[before].rect.intersects(wanted[later]));
+                if group_of[later] == usize::MAX
+                    && (later == index || (clear_of_jobs && clear_of_panes))
+                {
+                    group_of[later] = groups.len();
+                }
+            }
+            groups.push(index);
+        }
+
         self.glass.prepare(
             device,
             queue,
             descriptor.size_in_pixels,
             descriptor.pixels_per_point,
             &panes,
+            groups.len(),
         );
-        let direct = target_texture
-            .filter(|texture| texture.usage().contains(wgpu::TextureUsages::COPY_SRC));
-        let (texture, view, offscreen) = match direct {
-            Some(texture) => (texture.clone(), target.clone(), None),
-            None => {
-                let (texture, view, bind) = self.glass.canvas(device);
-                (texture, view, Some(bind))
-            }
-        };
-        let surface = target;
-        let target = &view;
         self.update_buffers(device, queue, &mut encoder, paint_jobs, descriptor);
-        let reach = BLUR_REACH_PX / descriptor.pixels_per_point + REFRACTION_REACH_PT;
-        let backdrop = |pane: &GlassPane| pane.rect.intersect(pane.clip).expand(reach);
         let meshes_before = |end: usize| {
             paint_jobs[..end]
                 .iter()
                 .filter(|job| matches!(job.primitive, Primitive::Mesh(_)))
                 .count()
         };
-        let job_bounds: Vec<Option<Rect>> = paint_jobs.iter().map(bounds).collect();
-        let wanted: Vec<Rect> = panes.iter().map(backdrop).collect();
-        let mut covered = vec![false; panes.len()];
-        let mut pass: Option<wgpu::RenderPass<'static>> = None;
-        let mut drawn = false;
-        let mut cursor = 0;
-        let mut stops = pane_jobs.iter().copied().enumerate();
-        loop {
-            let next = stops.next();
-            let end = next.map_or(paint_jobs.len(), |(_, job)| job);
-            if end > cursor {
-                let jobs = &paint_jobs[cursor..end];
-                let active = pass.get_or_insert_with(|| {
-                    let load = if drawn {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(clear)
-                    };
-                    drawn = true;
-                    begin(&mut encoder, target, load)
-                });
-                self.renderer
-                    .render_from(active, jobs, meshes_before(cursor), descriptor);
-            }
-            let Some((index, job)) = next else {
-                break;
+
+        for (group, &first) in groups.iter().enumerate() {
+            let size = self.glass.scene_size(group);
+            let small = ScreenDescriptor {
+                size_in_pixels: size,
+                pixels_per_point: descriptor.pixels_per_point * size[0] as f32
+                    / descriptor.size_in_pixels[0] as f32,
             };
+            let regions: Vec<Rect> = (first..panes.len())
+                .filter(|&index| group_of[index] == group)
+                .map(|index| wanted[index])
+                .collect();
+            let mut pass = begin(
+                &mut encoder,
+                self.glass.scene(group),
+                wgpu::LoadOp::Clear(clear),
+            );
+            for &region in &regions {
+                let mut cursor = 0;
+                for earlier in 0..=first {
+                    let end = pane_jobs[earlier];
+                    self.renderer.render_within(
+                        &mut pass,
+                        &paint_jobs[cursor..end],
+                        meshes_before(cursor),
+                        &small,
+                        |at, clip| match job_bounds[cursor + at] {
+                            Some(rect) if rect.intersects(region) => clip.intersect(region),
+                            _ => Rect::NOTHING,
+                        },
+                    );
+                    cursor = end + 1;
+                    let seen = panes[earlier].clip.intersect(region);
+                    if earlier < first
+                        && panes[earlier].rect.intersects(seen)
+                        && let Some(clip) = scissor(seen, &small)
+                    {
+                        self.glass.draw(
+                            &mut pass,
+                            group_of[earlier],
+                            panes.len() + earlier,
+                            size,
+                            clip,
+                        );
+                    }
+                }
+            }
+            drop(pass);
+            for region in regions {
+                if let Some(region) = scissor(region, descriptor) {
+                    self.glass.blur(&mut encoder, group, region);
+                }
+            }
+        }
+
+        let mut pass = begin(&mut encoder, target, wgpu::LoadOp::Clear(clear));
+        let mut cursor = 0;
+        for (index, &job) in pane_jobs.iter().enumerate() {
+            self.renderer.render_from(
+                &mut pass,
+                &paint_jobs[cursor..job],
+                meshes_before(cursor),
+                descriptor,
+            );
             cursor = job + 1;
-            if !covered[index] {
-                drop(pass.take());
-                if !drawn {
-                    drop(begin(&mut encoder, target, wgpu::LoadOp::Clear(clear)));
-                    drawn = true;
-                }
-                for later in index..panes.len() {
-                    let clear_of_jobs = (pane_jobs[index] + 1..pane_jobs[later]).all(|at| {
-                        pane_jobs.contains(&at)
-                            || job_bounds[at].is_some_and(|rect| !rect.intersects(wanted[later]))
-                    });
-                    let clear_of_panes =
-                        (index..later).all(|before| !panes[before].rect.intersects(wanted[later]));
-                    if covered[later] || !(later == index || (clear_of_jobs && clear_of_panes)) {
-                        continue;
-                    }
-                    if let Some(region) = scissor(wanted[later], descriptor) {
-                        self.glass.capture(&mut encoder, &texture, region);
-                        self.glass.blur(&mut encoder, region);
-                    }
-                    covered[later] = true;
-                }
-            }
-            let active = pass.get_or_insert_with(|| {
-                let load = if drawn {
-                    wgpu::LoadOp::Load
-                } else {
-                    wgpu::LoadOp::Clear(clear)
-                };
-                drawn = true;
-                begin(&mut encoder, target, load)
-            });
             if let Some(clip) = scissor(panes[index].clip, descriptor) {
-                self.glass.draw(active, index, clip);
+                self.glass.draw(
+                    &mut pass,
+                    group_of[index],
+                    index,
+                    descriptor.size_in_pixels,
+                    clip,
+                );
             }
         }
+        self.renderer.render_from(
+            &mut pass,
+            &paint_jobs[cursor..],
+            meshes_before(cursor),
+            descriptor,
+        );
         drop(pass);
-        if let Some(source) = offscreen {
-            if !drawn {
-                drop(begin(&mut encoder, target, wgpu::LoadOp::Clear(clear)));
-            }
-            self.glass.present(&mut encoder, &source, surface);
-        }
         encoder.finish()
     }
 

@@ -50,11 +50,6 @@ fn fs_up(in: FullOut) -> @location(0) vec4<f32> {
     return c / 12.0;
 }
 
-@fragment
-fn fs_blit(in: FullOut) -> @location(0) vec4<f32> {
-    return textureSample(src, samp, in.uv);
-}
-
 @vertex
 fn vs_pane(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let corner = vec2<f32>(f32(i & 1u), f32((i >> 1u) & 1u));

@@ -519,6 +519,23 @@ impl Renderer {
         skipped_meshes: usize,
         screen_descriptor: &ScreenDescriptor,
     ) {
+        self.render_within(
+            render_pass,
+            paint_jobs,
+            skipped_meshes,
+            screen_descriptor,
+            |_, clip| clip,
+        );
+    }
+
+    pub fn render_within(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'static>,
+        paint_jobs: &[epaint::ClippedPrimitive],
+        skipped_meshes: usize,
+        screen_descriptor: &ScreenDescriptor,
+        within: impl Fn(usize, epaint::Rect) -> epaint::Rect,
+    ) {
         profiling::function_scope!();
 
         let pixels_per_point = screen_descriptor.pixels_per_point;
@@ -531,10 +548,13 @@ impl Renderer {
         let mut index_buffer_slices = self.index_buffer.slices.iter().skip(skipped_meshes);
         let mut vertex_buffer_slices = self.vertex_buffer.slices.iter().skip(skipped_meshes);
 
-        for epaint::ClippedPrimitive {
-            clip_rect,
-            primitive,
-        } in paint_jobs
+        for (
+            position,
+            epaint::ClippedPrimitive {
+                clip_rect,
+                primitive,
+            },
+        ) in paint_jobs.iter().enumerate()
         {
             if needs_reset {
                 render_pass.set_viewport(
@@ -551,7 +571,11 @@ impl Renderer {
             }
 
             {
-                let rect = ScissorRect::new(clip_rect, pixels_per_point, size_in_pixels);
+                let rect = ScissorRect::new(
+                    &within(position, *clip_rect),
+                    pixels_per_point,
+                    size_in_pixels,
+                );
 
                 if rect.width == 0 || rect.height == 0 {
                     // Skip rendering zero-sized clip areas.
