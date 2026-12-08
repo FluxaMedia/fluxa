@@ -353,11 +353,22 @@ pub(super) fn rebuild_ui_from_layout(
         .or(hint.map(|(_, node, input)| (node, input)))
         .filter(|(node, input)| *input || !crate::skins::is_field(*node))
         .map(|(node, _)| node);
-    let retained_focus = targets
+    let returning = state.built_route.replace(route) != Some(route);
+    let left = state
+        .left_focus
         .iter()
-        .any(|(id, _)| Some(*id) == previous_focus)
-        .then_some(previous_focus)
-        .flatten();
+        .find(|(left, _)| returning && *left == route)
+        .filter(|_| {
+            matches!(
+                route,
+                Route::Home | Route::Library | Route::Discover | Route::Folder
+            )
+        })
+        .map(|(_, node)| *node);
+    let retained_focus = [left, previous_focus]
+        .into_iter()
+        .flatten()
+        .find(|node| targets.iter().any(|(id, _)| id == node));
     let first_target = targets
         .iter()
         .map(|(id, _)| *id)

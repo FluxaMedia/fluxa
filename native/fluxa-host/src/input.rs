@@ -610,6 +610,11 @@ pub(super) fn key_down(state: &mut RendererState, input: KeyInput) {
     }
     rebuild_current_ui(state);
     state.auto_focus = None;
+    if let Some(node) = state.ui.focused() {
+        let route = active_route(state);
+        state.left_focus.retain(|(left, _)| *left != route);
+        state.left_focus.push((route, node));
+    }
     if matches!(input, KeyInput::Backspace)
         && let Some(node) = state.ui.focused()
         && edit_text(state, node, |text| {
