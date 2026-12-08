@@ -644,6 +644,7 @@ pub(super) fn key_down(state: &mut RendererState, input: KeyInput) {
         && let Some(action) = state.ui.move_up_where(detail_content)
     {
         remember_actions(state, vec![action]);
+        focus_current_season(state, previous);
         ensure_focused_visible(state);
         return;
     }
@@ -658,6 +659,7 @@ pub(super) fn key_down(state: &mut RendererState, input: KeyInput) {
     remember_actions(state, actions);
     if vertical {
         focus_row_start(state, previous);
+        focus_current_season(state, previous);
     }
     ensure_focused_visible(state);
 }
@@ -665,6 +667,32 @@ pub(super) fn key_down(state: &mut RendererState, input: KeyInput) {
 fn detail_content(node: u64) -> bool {
     let node = crate::skins::canonical(node);
     node != fluxa_ui::NODE_DETAIL_BACK && !fluxa_ui::is_navigation_node(node)
+}
+
+fn focus_current_season(state: &mut RendererState, previous: Option<u64>) {
+    if state.route != Route::Detail {
+        return;
+    }
+    let season = |node: u64| match crate::skins::local_for_node(node)? {
+        crate::skins::Local::Choose(key, value) if key == "detail:season" => {
+            value.parse::<i64>().ok()
+        }
+        _ => None,
+    };
+    if previous.and_then(season).is_some() || state.ui.focused().and_then(season).is_none() {
+        return;
+    }
+    let current = state.detail.current_season();
+    let root = state.ui.root();
+    let chip = state.ui.node(root).and_then(|root| {
+        root.children
+            .iter()
+            .copied()
+            .find(|node| season(*node) == Some(current))
+    });
+    if let Some(action) = chip.and_then(|chip| state.ui.set_focus(Some(chip))) {
+        remember_actions(state, vec![action]);
+    }
 }
 
 fn focus_row_start(state: &mut RendererState, previous: Option<u64>) {
