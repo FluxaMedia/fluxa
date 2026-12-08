@@ -120,6 +120,17 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
     .align_self(FlexAlign::Stretch)
 }
 
+fn hug_focused(context: &crate::gfx::Context, keys: &[String], rect: Rect, radius: f32) {
+    let focused = keys.iter().find_map(|key| {
+        context
+            .data(|data| data.get_temp::<Option<u64>>(Id::new(("skin-hug", key))))
+            .flatten()
+    });
+    if let Some(node) = focused {
+        crate::components::hug_art(context, node, rect, radius);
+    }
+}
+
 pub(super) fn image<'a, A: HomeAssets>(
     _ui: &mut Ui,
     node: &Resolved,
@@ -134,7 +145,17 @@ pub(super) fn image<'a, A: HomeAssets>(
             .and_then(|value| value.as_f64())
             .map_or(0.5, |value| value.clamp(0.0, 1.0) as f32);
         let view_width = env.view.get().x;
+        let keys = ancestor_keys(env);
+        let corner = class_parts(node, env.positions.get(&node.key).copied()).map_or(
+            0.0,
+            |(rule, modifiers)| {
+                let style = crate::stylesheet::base_with(&rule, &modifiers);
+                style.radius.of(node.height.unwrap_or(f32::MAX))
+            },
+        );
         let item = kit::item(Vec2::ZERO, move |ui, rect| {
+            let radius = corner.min(rect.width().min(rect.height()) * 0.5);
+            hug_focused(ui.ctx(), &keys, rect, radius);
             let mut assets = assets.borrow_mut();
             let target = crate::backdrop_target_size(view_width, ui.ctx().pixels_per_point());
             let texture = assets
@@ -148,9 +169,11 @@ pub(super) fn image<'a, A: HomeAssets>(
                 if profile.is_none() {
                     focus[1] = focus_y;
                 }
-                ui.painter().with_clip_rect(rect).image(
+                crate::components::rounded_image(
+                    &ui.painter().with_clip_rect(rect),
                     texture,
                     rect,
+                    radius,
                     crate::paint::cover_uv_focus(size, rect, focus),
                     crate::vars::paint("media-icon-ink").gamma_multiply(alpha),
                 );
@@ -218,14 +241,7 @@ pub(super) fn image<'a, A: HomeAssets>(
                 style.radius.of(rect.height())
             })
             .min(rect.width().min(rect.height()) * 0.5);
-        let focused = keys.iter().find_map(|key| {
-            ui.ctx()
-                .data(|data| data.get_temp::<Option<u64>>(Id::new(("skin-hug", key))))
-                .flatten()
-        });
-        if let Some(node) = focused {
-            crate::components::hug_art(ui.ctx(), node, rect, radius);
-        }
+        hug_focused(ui.ctx(), &keys, rect, radius);
         let fill = styled
             .as_ref()
             .map_or(Color32::TRANSPARENT, |style| style.fill);
