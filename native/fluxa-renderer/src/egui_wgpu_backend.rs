@@ -11,7 +11,7 @@ use egui::{ClippedPrimitive, Rect, TextureId, TexturesDelta};
 use egui_wgpu::{Renderer, RendererOptions};
 
 use crate::glass::{GlassPane, GlassPass, GlassStyle};
-use crate::mipmaps::Mipmaps;
+use crate::mipmaps;
 
 pub use egui_wgpu::ScreenDescriptor;
 
@@ -70,7 +70,6 @@ pub fn fingerprint(
 pub struct EguiWgpuBackend {
     renderer: Renderer,
     glass: GlassPass,
-    mipmaps: Option<Mipmaps>,
     flipped: bool,
 }
 
@@ -81,7 +80,6 @@ impl EguiWgpuBackend {
         Self {
             renderer,
             glass: GlassPass::new(device, format),
-            mipmaps: None,
             flipped: std::env::var_os("WGPU_GL_DIRECT_PRESENT").is_some(),
         }
     }
@@ -101,8 +99,7 @@ impl EguiWgpuBackend {
             return;
         }
         let egui::ImageData::Color(image) = &delta.image;
-        let mipmaps = self.mipmaps.get_or_insert_with(|| Mipmaps::new(device));
-        let texture = mipmaps.texture(
+        let texture = mipmaps::texture(
             device,
             queue,
             [width as u32, height as u32],
