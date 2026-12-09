@@ -138,7 +138,7 @@ impl EffectExecutor {
         let client = home_client()?;
         let fetches = visible_feeds
             .iter()
-            .map(|feed| home_feed_row(&client, &prefs, language, feed));
+            .map(|feed| home_feed_row(&self.storage, &client, &prefs, language, feed));
         let late = AtomicBool::new(false);
         let deadline = Instant::now() + FIRST_PAINT_DEADLINE;
         let left = || deadline.saturating_duration_since(Instant::now());
@@ -307,7 +307,7 @@ impl EffectExecutor {
             .get("feed")
             .ok_or_else(|| "home feed payload is missing the feed".to_owned())?;
         let prefs = self.profile_prefs(profile_id)?.unwrap_or_else(|| json!({}));
-        let row = home_feed_row(&home_client()?, &prefs, language, feed).await?;
+        let row = home_feed_row(&self.storage, &home_client()?, &prefs, language, feed).await?;
         Ok(json!({ "row": row }))
     }
 
@@ -469,17 +469,22 @@ impl EffectExecutor {
     }
 }
 
-async fn fetch_catalog_text(client: &Client, url: &str) -> Result<(i32, Option<String>), String> {
-    let first = fetch_text(client, url).await;
+async fn fetch_catalog_text(
+    storage: &Storage,
+    client: &Client,
+    url: &str,
+) -> Result<(i32, Option<String>), String> {
+    let first = fetch_text(storage, client, url).await;
     if matches!(&first, Ok((status, _)) if *status < 500) {
         return first;
     }
     #[cfg(not(target_arch = "wasm32"))]
     tokio::time::sleep(Duration::from_millis(700)).await;
-    fetch_text(client, url).await
+    fetch_text(storage, client, url).await
 }
 
 async fn home_feed_row(
+    storage: &Storage,
     client: &Client,
     prefs: &Value,
     language: &str,
@@ -535,7 +540,7 @@ async fn home_feed_row(
         .and_then(|value| value.as_str().map(ToOwned::to_owned)) else {
             return Ok(None);
         };
-        let (status_code, body) = match fetch_catalog_text(client, &url).await {
+        let (status_code, body) = match fetch_catalog_text(storage, client, &url).await {
             Ok(response) => response,
             Err(error) => {
                 crate::log!(

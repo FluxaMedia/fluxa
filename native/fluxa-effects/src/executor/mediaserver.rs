@@ -1,17 +1,10 @@
 use super::providers::{random_hex, send};
 use super::*;
-use std::sync::OnceLock;
 
 pub(super) const HOST: &str = "mediaserver.fluxa.internal";
 const LEGACY_SERVERS_KEY: &str = "media_servers";
 const CLIENT_KEY: &str = "media_client_id";
 const PAGE_SIZE: i64 = 50;
-
-static STORAGE: OnceLock<Storage> = OnceLock::new();
-
-pub(super) fn init(storage: &Storage) {
-    let _ = STORAGE.set(storage.clone());
-}
 
 pub(super) fn is_kind(provider: &str) -> bool {
     matches!(provider, "jellyfin" | "emby" | "plex")
@@ -236,8 +229,8 @@ pub(super) fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub(super) async fn respond(url: &reqwest::Url) -> (i32, Option<String>) {
-    match handle(url).await {
+pub(super) async fn respond(storage: &Storage, url: &reqwest::Url) -> (i32, Option<String>) {
+    match handle(storage, url).await {
         Ok(body) => (200, Some(body.to_string())),
         Err(error) => {
             crate::log!("[fluxa-native] media server request failed: {error}");
@@ -246,12 +239,7 @@ pub(super) async fn respond(url: &reqwest::Url) -> (i32, Option<String>) {
     }
 }
 
-async fn handle(url: &reqwest::Url) -> Result<Value, String> {
-    let storage = STORAGE.get().ok_or("storage is not ready")?;
-    handle_with(storage, url).await
-}
-
-async fn handle_with(storage: &Storage, url: &reqwest::Url) -> Result<Value, String> {
+async fn handle(storage: &Storage, url: &reqwest::Url) -> Result<Value, String> {
     let mut segments: Vec<String> = url
         .path_segments()
         .ok_or("media server url has no path")?
@@ -689,7 +677,7 @@ mod tests {
             "https://mediaserver.fluxa.internal/p1/jellyfin-abc/catalog/movie/lib1.json",
         )
         .unwrap();
-        let body = handle_with(&storage, &url).await.unwrap();
+        let body = handle(&storage, &url).await.unwrap();
         assert_eq!(body["metas"][0]["name"], "Heat");
         assert_eq!(body["metas"][0]["id"], "ms:jellyfin-abc:m1");
         let _ = std::fs::remove_dir_all(directory);
@@ -700,7 +688,7 @@ mod tests {
         let (storage, directory) = storage_with("http://127.0.0.1:1");
         let url = reqwest::Url::parse("https://mediaserver.fluxa.internal/p1/gone/manifest.json")
             .unwrap();
-        assert!(handle_with(&storage, &url).await.is_err());
+        assert!(handle(&storage, &url).await.is_err());
         let _ = std::fs::remove_dir_all(directory);
     }
 
@@ -748,7 +736,7 @@ mod tests {
         let get = |path: &str| {
             let url = reqwest::Url::parse(&format!("https://{HOST}/guest/{key}/{path}")).unwrap();
             let storage = storage.clone();
-            async move { handle_with(&storage, &url).await }
+            async move { handle(&storage, &url).await }
         };
         let item = std::env::var("DEMO_ITEM").unwrap_or("heat".into());
         let imdb = std::env::var("DEMO_IMDB").unwrap_or("tt0113277".into());

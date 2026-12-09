@@ -300,7 +300,7 @@ async fn scraper_code(repository_url: &str, filename: &str) -> Result<String, St
         .native_timeout(Duration::from_secs(20))
         .build()
         .map_err(|error| error.to_string())?;
-    let (status, body) = fetch_text(&client, &url).await?;
+    let (status, body) = fetch_remote_text(&client, &url).await?;
     let code = body
         .filter(|_| (200..300).contains(&status))
         .ok_or_else(|| format!("scraper code returned HTTP {status}"))?;

@@ -123,8 +123,6 @@ pub struct EffectCompletion {
 impl EffectExecutor {
     pub fn new(storage: Storage) -> Self {
         let _ = TORRENT_CACHE_DIR.set(storage.dir().join("torrent-cache"));
-        mediaserver::init(&storage);
-        kits::init(&storage);
         Self {
             storage,
             profile_id: None,
@@ -512,8 +510,22 @@ async fn fetch_json(client: &Client, url: &str) -> Result<Value, String> {
     serde_json::from_str(&body).map_err(|error| error.to_string())
 }
 
-async fn fetch_text(client: &Client, url: &str) -> Result<(i32, Option<String>), String> {
-    let result = fetch_text_unrecorded(client, url).await;
+async fn fetch_text(
+    storage: &Storage,
+    client: &Client,
+    url: &str,
+) -> Result<(i32, Option<String>), String> {
+    record_health(url, fetch_text_unrecorded(Some(storage), client, url).await)
+}
+
+async fn fetch_remote_text(client: &Client, url: &str) -> Result<(i32, Option<String>), String> {
+    record_health(url, fetch_text_unrecorded(None, client, url).await)
+}
+
+fn record_health(
+    url: &str,
+    result: Result<(i32, Option<String>), String>,
+) -> Result<(i32, Option<String>), String> {
     let failure = match &result {
         Err(error) => Some(error.clone()),
         Ok((status, _)) if *status >= 500 => Some(format!("HTTP {status}")),
@@ -524,6 +536,7 @@ async fn fetch_text(client: &Client, url: &str) -> Result<(i32, Option<String>),
 }
 
 async fn fetch_text_unrecorded(
+    storage: Option<&Storage>,
     client: &Client,
     url: &str,
 ) -> Result<(i32, Option<String>), String> {
@@ -534,11 +547,13 @@ async fn fetch_text_unrecorded(
             parsed.scheme()
         ));
     }
-    if kits::is_kit_host(parsed.host_str()) {
-        return Ok(kits::respond(&parsed).await);
-    }
-    if parsed.host_str() == Some(mediaserver::HOST) {
-        return Ok(mediaserver::respond(&parsed).await);
+    if let Some(storage) = storage {
+        if kits::is_kit_host(parsed.host_str()) {
+            return Ok(kits::respond(storage, &parsed).await);
+        }
+        if parsed.host_str() == Some(mediaserver::HOST) {
+            return Ok(mediaserver::respond(storage, &parsed).await);
+        }
     }
     match http_cache::lookup(url) {
         http_cache::Lookup::Fresh(status, body) => return Ok((status, Some(body))),

@@ -1,30 +1,22 @@
 use super::*;
 use fluxa_core::kits::{METADATAKIT_HOST, STREAMKIT_HOST};
-use std::sync::OnceLock;
-
-static STORAGE: OnceLock<Storage> = OnceLock::new();
-
-pub(super) fn init(storage: &Storage) {
-    let _ = STORAGE.set(storage.clone());
-}
 
 pub(super) fn is_kit_host(host: Option<&str>) -> bool {
     matches!(host, Some(STREAMKIT_HOST | METADATAKIT_HOST))
 }
 
-pub(super) async fn respond(url: &reqwest::Url) -> (i32, Option<String>) {
-    match handle(url).await {
+pub(super) async fn respond(storage: &Storage, url: &reqwest::Url) -> (i32, Option<String>) {
+    match handle(storage, url).await {
         Some(body) => (200, Some(body.to_string())),
         None => (404, Some("{}".to_owned())),
     }
 }
 
-async fn handle(url: &reqwest::Url) -> Option<Value> {
-    let storage = STORAGE.get()?.clone();
+async fn handle(storage: &Storage, url: &reqwest::Url) -> Option<Value> {
     let mut segments = url.path_segments()?;
     let profile_id = segments.next()?.to_owned();
     let resource = segments.next()?;
-    let executor = EffectExecutor::bound_to(storage, &profile_id);
+    let executor = EffectExecutor::bound_to(storage.clone(), &profile_id);
     let prefs = executor.kit_prefs(&profile_id);
     if prefs.is_null() {
         return None;

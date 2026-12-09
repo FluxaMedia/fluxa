@@ -95,7 +95,7 @@ impl EffectExecutor {
             let Some(url) = request.get("url").and_then(Value::as_str) else {
                 continue;
             };
-            let Ok((status_code, body)) = fetch_text(&client, url).await else {
+            let Ok((status_code, body)) = fetch_text(&self.storage, &client, url).await else {
                 continue;
             };
             let parsed = core_value(
@@ -272,11 +272,11 @@ impl EffectExecutor {
         let supplements = futures::future::join_all(
             trailer_requests
                 .iter()
-                .map(|request| fetch_supplemental_trailers(&client, request)),
+                .map(|request| fetch_supplemental_trailers(&self.storage, &client, request)),
         );
         let primary = async {
             for request in requests {
-                if let Some(meta) = fetch_primary_meta(&client, &request).await {
+                if let Some(meta) = fetch_primary_meta(&self.storage, &client, &request).await {
                     return meta;
                 }
             }
@@ -317,7 +317,8 @@ impl EffectExecutor {
             .build()
             .map_err(|error| error.to_string())?;
         for candidate in candidates.iter().filter_map(Value::as_str) {
-            let Ok((status_code, Some(body))) = fetch_text(&client, candidate).await else {
+            let Ok((status_code, Some(body))) = fetch_text(&self.storage, &client, candidate).await
+            else {
                 continue;
             };
             if !(200..300).contains(&status_code) {
@@ -369,7 +370,7 @@ impl EffectExecutor {
                 .and_then(|urls| urls.first())
                 .and_then(Value::as_str);
             if let Some(url) = url
-                && let Err(error) = fetch_text(&client, url).await
+                && let Err(error) = fetch_text(&self.storage, &client, url).await
             {
                 crate::report!("[fluxa-native] addon event failed: {error}");
             }
@@ -450,7 +451,7 @@ impl EffectExecutor {
             .build()
             .map_err(|error| error.to_string())?;
         for url in urls.iter().filter_map(Value::as_str) {
-            let Ok((status_code, body)) = fetch_text(&client, url).await else {
+            let Ok((status_code, body)) = fetch_text(&self.storage, &client, url).await else {
                 continue;
             };
             let Some(parsed) = core_value(
@@ -562,9 +563,9 @@ mod meta_cache_tests {
     }
 }
 
-async fn fetch_primary_meta(client: &Client, request: &Value) -> Option<Value> {
+async fn fetch_primary_meta(storage: &Storage, client: &Client, request: &Value) -> Option<Value> {
     let url = request.get("url").and_then(Value::as_str)?;
-    let parsed = parse_meta_response(client, request, url, "metaDetail").await?;
+    let parsed = parse_meta_response(storage, client, request, url, "metaDetail").await?;
     Some(
         parsed
             .pointer("/value/meta")
@@ -573,19 +574,24 @@ async fn fetch_primary_meta(client: &Client, request: &Value) -> Option<Value> {
     )
 }
 
-async fn fetch_supplemental_trailers(client: &Client, request: &Value) -> Option<Value> {
+async fn fetch_supplemental_trailers(
+    storage: &Storage,
+    client: &Client,
+    request: &Value,
+) -> Option<Value> {
     let url = request.get("url").and_then(Value::as_str)?;
-    let parsed = parse_meta_response(client, request, url, "metaTrailers").await?;
+    let parsed = parse_meta_response(storage, client, request, url, "metaTrailers").await?;
     parsed.pointer("/value/trailers").cloned()
 }
 
 async fn parse_meta_response(
+    storage: &Storage,
     client: &Client,
     request: &Value,
     url: &str,
     kind: &str,
 ) -> Option<Value> {
-    let (status_code, body) = match fetch_text(client, url).await {
+    let (status_code, body) = match fetch_text(storage, client, url).await {
         Ok(response) => response,
         Err(error) => {
             crate::log!(

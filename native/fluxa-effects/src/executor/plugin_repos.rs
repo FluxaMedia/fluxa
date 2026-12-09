@@ -13,7 +13,7 @@ impl EffectExecutor {
             .native_timeout(Duration::from_secs(20))
             .build()
             .map_err(|error| error.to_string())?;
-        let (status, body) = fetch_text(&client, manifest_url).await?;
+        let (status, body) = fetch_remote_text(&client, manifest_url).await?;
         let body = body
             .filter(|_| (200..300).contains(&status))
             .ok_or_else(|| format!("plugin repository returned HTTP {status}"))?;

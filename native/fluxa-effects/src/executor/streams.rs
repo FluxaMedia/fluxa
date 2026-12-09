@@ -409,6 +409,7 @@ impl EffectExecutor {
         let mut jobs: Vec<JobFuture> = Vec::new();
         for (index, item) in requests.into_iter().enumerate() {
             let client = client.clone();
+            let storage = self.storage.clone();
             let request_resource = request.get("resource").cloned();
             let progress = progress.clone();
             let debrid = kit_range
@@ -433,7 +434,7 @@ impl EffectExecutor {
                 )
                 .and_then(|value| value.as_str().map(ToOwned::to_owned))
                 .unwrap_or_else(|| "stream".to_owned());
-                let (status_code, body) = match fetch_text(&client, url).await {
+                let (status_code, body) = match fetch_text(&storage, &client, url).await {
                     Ok(response) => response,
                     Err(error) => {
                         crate::log!(
