@@ -1,5 +1,4 @@
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::OnceLock;
 
 use fluxa_host::mpv::{self, Chapters};
 use fluxa_host::{PlaybackStats, VideoBackend, VideoCommand, VideoStatus, VideoTrack};
@@ -7,47 +6,23 @@ use fluxa_mpv::{MpvClientHandle, MpvRenderState, PlayerEvent};
 use glow::HasContext;
 use wgpu::hal::api::Gles;
 
-type EglGetProcAddress = unsafe extern "C" fn(*const c_char) -> *mut c_void;
-
-struct Gl {
-    egl: EglGetProcAddress,
-    gles: libloading::Library,
-}
-
-static GL: OnceLock<Gl> = OnceLock::new();
-
 unsafe extern "C" fn proc_address(_: *mut c_void, name: *const c_char) -> *mut c_void {
-    let Some(gl) = GL.get() else {
-        return std::ptr::null_mut();
-    };
-    let address = unsafe { (gl.egl)(name) };
-    if !address.is_null() {
-        return address;
-    }
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes();
-    unsafe { gl.gles.get::<*mut c_void>(name) }.map_or(std::ptr::null_mut(), |symbol| *symbol)
-}
-
-fn load_proc_address() -> Result<(), String> {
-    if GL.get().is_some() {
-        return Ok(());
-    }
-    let library = unsafe { libloading::Library::new("libEGL.so.1") }.map_err(|e| e.to_string())?;
-    let egl = unsafe {
-        *library
-            .get::<EglGetProcAddress>(b"eglGetProcAddress")
-            .map_err(|e| e.to_string())?
-    };
-    std::mem::forget(library);
-    let gles = unsafe { libloading::Library::new("libGLESv2.so.2") }.map_err(|e| e.to_string())?;
-    let _ = GL.set(Gl { egl, gles });
-    Ok(())
+    unsafe { CStr::from_ptr(name) }
+        .to_str()
+        .map_or(std::ptr::null_mut(), |name| {
+            wgpu::hal::gles::gl_address(name).cast_mut()
+        })
 }
 
 fn with_gl<R>(device: &wgpu::Device, f: impl FnOnce(&glow::Context) -> R) -> Result<R, String> {
     let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not a GLES device")?;
     let gl = hal.context().lock();
     let vertex_array = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
+    unsafe {
+        for unit in 0..gl.get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS) as u32 {
+            gl.bind_sampler(unit, None);
+        }
+    }
     let result = f(&gl);
     unsafe {
         gl.bind_vertex_array(
@@ -78,12 +53,12 @@ impl Player {
         size: [u32; 2],
         url: &str,
     ) -> Result<Self, String> {
-        load_proc_address()?;
         let window = window.to_string();
         let (mut client, mut render) = MpvClientHandle::new_embedded(&[
             ("wid", &window),
             ("ao", "esplus"),
             ("hwdec", "no"),
+            ("tls-ca-file", "/etc/ssl/ca-bundle.pem"),
             ("audio-channels", "stereo"),
             ("vd-queue-enable", "yes"),
             ("vd-queue-max-secs", "2"),
