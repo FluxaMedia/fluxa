@@ -621,7 +621,7 @@ hero-synopsis-size { font-size: 16; }
   .desktop-only { display: none; }
   .tv-only { display: flex; }
   .hero .synopsis { width: 24rem; }
-  .poster-grid { column-width: poster-width; gap: 16px; }
+  .poster-grid { column-width: poster-width; gap: s16; }
   .search { width: 36rem; }
   .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
 }
