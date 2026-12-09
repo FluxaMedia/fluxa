@@ -44,6 +44,7 @@ struct Player {
     device: wgpu::Device,
     first_frame: bool,
     chapters: Chapters,
+    cache_logged: std::time::Instant,
 }
 
 impl Player {
@@ -107,6 +108,7 @@ impl Player {
             framebuffer,
             device: device.clone(),
             first_frame: false,
+            cache_logged: std::time::Instant::now(),
             chapters: Chapters::default(),
         })
     }
@@ -248,12 +250,25 @@ impl VideoBackend for TizenVideo {
 
     fn status(&mut self) -> VideoStatus {
         match self.player.as_mut() {
-            Some(player) => mpv::status(
-                &mut player.client,
-                player.first_frame,
-                &player.chapters,
-                self.error.clone(),
-            ),
+            Some(player) => {
+                if player.first_frame && player.cache_logged.elapsed().as_secs() >= 3 {
+                    player.cache_logged = std::time::Instant::now();
+                    let cache = player.client.status();
+                    eprintln!(
+                        "cache: ahead {:?}s, speed {:?} B/s, video {:?} b/s, audio {:?} b/s",
+                        cache.demuxer_cache_duration,
+                        cache.cache_speed,
+                        cache.video_bitrate,
+                        cache.audio_bitrate
+                    );
+                }
+                mpv::status(
+                    &mut player.client,
+                    player.first_frame,
+                    &player.chapters,
+                    self.error.clone(),
+                )
+            }
             None => VideoStatus {
                 error: self.error.clone(),
                 volume: 100.0,
