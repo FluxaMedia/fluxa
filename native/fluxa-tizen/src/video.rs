@@ -68,6 +68,7 @@ impl Player {
             ("sub-font-provider", "none"),
             ("cache-secs", "20"),
             ("demuxer-max-bytes", "48MiB"),
+            ("demuxer-hold-subs", "yes"),
         ])?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mpv overlay"),
