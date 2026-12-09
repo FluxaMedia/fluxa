@@ -50,17 +50,31 @@ impl Drop for TreeTiming {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Screens<'a> {
+    pub home: &'a HomeModel,
+    pub settings: &'a SettingsModel,
+    pub library: &'a fluxa_ui::LibraryModel,
+    pub library_tab: fluxa_ui::LibraryTab,
+    pub discover: &'a fluxa_ui::DiscoverModel,
+    pub calendar: &'a fluxa_ui::CalendarModel,
+    pub detail: &'a fluxa_ui::DetailModel,
+}
+
 pub(crate) fn tree(
+    screens: &Screens<'_>,
     route: Route,
-    home: &HomeModel,
-    settings: &SettingsModel,
-    library: &fluxa_ui::LibraryModel,
-    library_tab: fluxa_ui::LibraryTab,
-    discover: &fluxa_ui::DiscoverModel,
-    calendar: &fluxa_ui::CalendarModel,
-    detail: &fluxa_ui::DetailModel,
     extra: Extra<'_>,
 ) -> Option<Arc<Vec<Resolved>>> {
+    let Screens {
+        home,
+        settings,
+        library,
+        library_tab,
+        discover,
+        calendar,
+        detail,
+    } = *screens;
     let _timing = TreeTiming(web_time::Instant::now());
     let page = PAGE.lock().ok().and_then(|page| page.clone());
     let screen = match extra {

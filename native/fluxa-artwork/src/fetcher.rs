@@ -1,0 +1,371 @@
+use super::*;
+
+pub struct ArtworkFetcher {
+    pub(super) client: reqwest::Client,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) runtime: tokio::runtime::Runtime,
+    pub(super) decode_slots: Arc<Semaphore>,
+    pub(super) hero_decode_slots: Arc<Semaphore>,
+    pub(super) animation_decode_slots: Arc<Semaphore>,
+    pub(super) prefetch_decode_slots: Arc<Semaphore>,
+    pub(super) sender: Sender<(
+        String,
+        [u32; 2],
+        bool,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+    )>,
+    pub(super) receiver: Receiver<(
+        String,
+        [u32; 2],
+        bool,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+    )>,
+    /// Covers both queued and active work, so repeated immediate-mode draws
+    /// coalesce into one fetch instead of filling the queue with duplicates.
+    pub(super) pending: HashSet<String>,
+    pub(super) in_flight: HashSet<String>,
+    pub(super) in_flight_prefetch: HashSet<String>,
+    pub(super) queued: Vec<QueuedArtwork>,
+    pub(super) next_sequence: u64,
+    pub(super) epoch: u64,
+    pub(super) failed: HashMap<String, Instant>,
+    pub(super) cache_dir: Option<PathBuf>,
+}
+
+#[derive(Clone)]
+pub(super) struct QueuedArtwork {
+    pub(super) key: String,
+    pub(super) source_url: String,
+    pub(super) target_size: [u32; 2],
+    pub(super) priority: Priority,
+    pub(super) sequence: u64,
+    pub(super) epoch: u64,
+    pub(super) animated: bool,
+}
+
+impl ArtworkFetcher {
+    pub fn new(cache_dir: Option<PathBuf>, worker_threads: usize) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let decode_concurrency = worker_threads.clamp(2, 6);
+        #[cfg(not(target_arch = "wasm32"))]
+        let client = reqwest::Client::builder()
+            .tls_certs_only(
+                webpki_root_certs::TLS_SERVER_ROOT_CERTS
+                    .iter()
+                    .filter_map(|der| reqwest::Certificate::from_der(der).ok()),
+            )
+            .user_agent("Fluxa/1.0")
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(20))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        #[cfg(target_arch = "wasm32")]
+        let client = reqwest::Client::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(worker_threads.max(1))
+            .max_blocking_threads(decode_concurrency + 1)
+            .enable_all()
+            .thread_name("fluxa-artwork")
+            .on_thread_start(lower_thread_priority)
+            .build()
+            .expect("Fluxa artwork runtime must start");
+        Self {
+            client,
+            #[cfg(not(target_arch = "wasm32"))]
+            runtime,
+            decode_slots: Arc::new(Semaphore::new(decode_concurrency)),
+            hero_decode_slots: Arc::new(Semaphore::new(1)),
+            animation_decode_slots: Arc::new(Semaphore::new(MAX_ANIMATION_DECODE_IN_FLIGHT)),
+            prefetch_decode_slots: Arc::new(Semaphore::new(MAX_PREFETCH_DECODE_IN_FLIGHT)),
+            sender,
+            receiver,
+            pending: HashSet::new(),
+            in_flight: HashSet::new(),
+            in_flight_prefetch: HashSet::new(),
+            queued: Vec::new(),
+            next_sequence: 0,
+            epoch: 0,
+            failed: HashMap::new(),
+            cache_dir,
+        }
+    }
+
+    pub fn request(
+        &mut self,
+        source_url: Option<&str>,
+        target_size: [u32; 2],
+        priority: Priority,
+    ) -> Option<String> {
+        self.request_mode(source_url, target_size, priority, false)
+    }
+
+    pub fn request_animated(
+        &mut self,
+        source_url: Option<&str>,
+        target_size: [u32; 2],
+        priority: Priority,
+    ) -> Option<String> {
+        self.request_mode(source_url, target_size, priority, true)
+    }
+
+    pub fn prefetch_animated(
+        &mut self,
+        source_url: Option<&str>,
+        target_size: [u32; 2],
+    ) -> Option<String> {
+        self.request_mode(source_url, target_size, Priority::Prefetch, true)
+    }
+
+    pub(super) fn request_mode(
+        &mut self,
+        source_url: Option<&str>,
+        target_size: [u32; 2],
+        priority: Priority,
+        animated: bool,
+    ) -> Option<String> {
+        let source_url = normalize_url(source_url?)?;
+        let target_size = bounded_target(target_size);
+        let raster_key = request_key(&source_url, target_size);
+        let key = if animated {
+            format!("{raster_key}#animated")
+        } else {
+            raster_key.clone()
+        };
+        if self
+            .failed
+            .get(&key)
+            .is_some_and(|failed_at| failed_at.elapsed() < FAILED_REQUEST_RETRY_DELAY)
+        {
+            return Some(raster_key);
+        }
+        self.failed.remove(&key);
+
+        if self.pending.contains(&key) {
+            if let Some(queued) = self.queued.iter_mut().find(|queued| queued.key == key) {
+                if priority_rank(priority) > priority_rank(queued.priority) {
+                    queued.priority = priority;
+                }
+                queued.sequence = self.next_sequence;
+                queued.epoch = self.epoch;
+                self.next_sequence = self.next_sequence.wrapping_add(1);
+            }
+            return Some(key);
+        }
+
+        self.pending.insert(key.clone());
+        let result_key = key.clone();
+        let request = QueuedArtwork {
+            key,
+            source_url,
+            target_size,
+            priority,
+            sequence: self.next_sequence,
+            epoch: self.epoch,
+            animated,
+        };
+        self.next_sequence = self.next_sequence.wrapping_add(1);
+        if self.can_start(priority) {
+            self.start_request(request);
+        } else {
+            self.queued.push(request);
+        }
+        Some(if animated { raster_key } else { result_key })
+    }
+
+    pub(super) fn start_request(&mut self, request: QueuedArtwork) {
+        if request.priority == Priority::Prefetch {
+            self.in_flight_prefetch.insert(request.key.clone());
+        }
+        self.in_flight.insert(request.key.clone());
+        let sender = self.sender.clone();
+        let client = self.client.clone();
+        let cache_dir = self.cache_dir.clone();
+        let decode_slots = Arc::clone(if request.priority == Priority::Hero {
+            &self.hero_decode_slots
+        } else {
+            &self.decode_slots
+        });
+        let animation_decode_slots = Arc::clone(&self.animation_decode_slots);
+        let prefetch_decode_slots = Arc::clone(&self.prefetch_decode_slots);
+        let key_for_task = request.key;
+        let source_url = request.source_url;
+        let target_size = request.target_size;
+        let priority = request.priority;
+        let animated = request.animated;
+        self.spawn_task(async move {
+            let cache_path = cache_dir
+                .as_deref()
+                .map(|directory| cache_path(directory, &key_for_task));
+            let result = if animated {
+                prepare_animation(
+                    &client,
+                    cache_path,
+                    &source_url,
+                    target_size,
+                    priority,
+                    decode_slots,
+                    animation_decode_slots,
+                    prefetch_decode_slots,
+                )
+                .await
+            } else {
+                prepare_raster(
+                    &client,
+                    cache_path,
+                    &source_url,
+                    target_size,
+                    priority,
+                    decode_slots,
+                    animation_decode_slots,
+                    prefetch_decode_slots,
+                )
+                .await
+            };
+            let result = result.map(|mut prepared| {
+                if prepared.animation.is_none() && !prepared.warm_only {
+                    trim_transparent_margins(&mut prepared.image);
+                }
+                let ratio = transparent_ratio(&prepared.image);
+                let tones = edge_tones(&prepared.image);
+                let focus: std::sync::Arc<[f32]> = column_profile(&prepared.image).into();
+                (prepared, ratio, tones, focus)
+            });
+            let _ = sender.send((source_url, target_size, animated, result));
+        });
+    }
+
+    pub fn poll(&mut self, limit: usize) -> Vec<PreparedArtwork> {
+        self.epoch = self.epoch.wrapping_add(1);
+        let mut ready = Vec::new();
+        for _ in 0..limit {
+            let Ok((source_url, target_size, animated, result)) = self.receiver.try_recv() else {
+                break;
+            };
+            let raster_key = request_key(&source_url, target_size);
+            let key = if animated {
+                format!("{raster_key}#animated")
+            } else {
+                raster_key
+            };
+            self.pending.remove(&key);
+            self.in_flight.remove(&key);
+            self.in_flight_prefetch.remove(&key);
+            match result {
+                Ok((image, transparent_ratio, tones, focus)) => {
+                    self.failed.remove(&key);
+                    if image.warm_only {
+                        continue;
+                    }
+                    ready.push(PreparedArtwork {
+                        source_url,
+                        target_size,
+                        image: image.image,
+                        animation_source: image.animation,
+                        transparent_ratio,
+                        tones,
+                        focus,
+                        animation_requested: animated,
+                    });
+                }
+                Err(error) => {
+                    self.failed.insert(key, Instant::now());
+                    eprintln!(
+                        "[fluxa-native] artwork preparation failed for {source_url}: {error}"
+                    );
+                }
+            }
+        }
+        self.start_queued();
+        ready
+    }
+
+    pub(super) fn start_queued(&mut self) {
+        while self.in_flight.len() < MAX_IN_FLIGHT && !self.queued.is_empty() {
+            let Some(index) = next_queued_index(&self.queued) else {
+                break;
+            };
+            if self.queued[index].priority == Priority::Prefetch
+                && self.in_flight_prefetch.len() >= MAX_PREFETCH_IN_FLIGHT
+            {
+                break;
+            }
+            let request = self.queued.swap_remove(index);
+            self.start_request(request);
+        }
+    }
+
+    pub(super) fn can_start(&self, priority: Priority) -> bool {
+        self.in_flight.len() < MAX_IN_FLIGHT
+            && (priority != Priority::Prefetch
+                || self.in_flight_prefetch.len() < MAX_PREFETCH_IN_FLIGHT)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn spawn_task(&self, task: impl std::future::Future<Output = ()> + Send + 'static) {
+        self.runtime.spawn(task);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn spawn_task(&self, task: impl std::future::Future<Output = ()> + 'static) {
+        wasm_bindgen_futures::spawn_local(task);
+    }
+
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    pub fn has_foreground_pending(&self) -> bool {
+        self.queued
+            .iter()
+            .any(|request| request.priority != Priority::Prefetch)
+            || self.in_flight.len() > self.in_flight_prefetch.len()
+    }
+
+    pub fn request_is_backing_off(&self, source_url: &str, target_size: [u32; 2]) -> bool {
+        let Some(source_url) = normalize_url(source_url) else {
+            return false;
+        };
+        let key = request_key(&source_url, bounded_target(target_size));
+        self.failed
+            .get(&key)
+            .is_some_and(|failed_at| failed_at.elapsed() < FAILED_REQUEST_RETRY_DELAY)
+    }
+
+    pub fn animated_request_is_backing_off(&self, source_url: &str, target_size: [u32; 2]) -> bool {
+        let Some(source_url) = normalize_url(source_url) else {
+            return false;
+        };
+        let key = format!(
+            "{}#animated",
+            request_key(&source_url, bounded_target(target_size))
+        );
+        self.failed
+            .get(&key)
+            .is_some_and(|failed_at| failed_at.elapsed() < FAILED_REQUEST_RETRY_DELAY)
+    }
+}
+
+pub(super) const fn priority_rank(priority: Priority) -> u8 {
+    match priority {
+        Priority::Hero => 2,
+        Priority::Visible => 1,
+        Priority::Prefetch => 0,
+    }
+}
+
+pub(super) fn next_queued_index(queued: &[QueuedArtwork]) -> Option<usize> {
+    queued
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, item)| {
+            let foreground = item.priority != Priority::Prefetch;
+            (
+                priority_rank(item.priority),
+                item.animated,
+                if foreground { item.epoch } else { 0 },
+                Reverse(item.sequence),
+            )
+        })
+        .map(|(index, _)| index)
+}

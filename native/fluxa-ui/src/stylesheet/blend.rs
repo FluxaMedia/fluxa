@@ -1,0 +1,116 @@
+use super::*;
+
+pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
+    Style {
+        fill: from.fill.lerp_to_gamma(to.fill, t),
+        text: from.text.lerp_to_gamma(to.text, t),
+        border: from.border.lerp_to_gamma(to.border, t),
+        scale: from.scale + (to.scale - from.scale) * t,
+        radius: to.radius,
+        stroke: from.stroke + (to.stroke - from.stroke) * t,
+        selected: from.selected + (to.selected - from.selected) * t,
+        padding: from.padding + (to.padding - from.padding) * t,
+        gap: from.gap + (to.gap - from.gap) * t,
+        opacity: from.opacity + (to.opacity - from.opacity) * t,
+        max_width: match (from.max_width, to.max_width) {
+            (Some(a), Some(b)) => Some(a + (b - a) * t),
+            _ => to.max_width,
+        },
+        font_size: to.font_size,
+        direction: to.direction,
+        align: to.align,
+        text_declared: to.text_declared,
+        gradient: mix_gradient(from.gradient, to.gradient, t),
+        shadow: mix_shadow(from.shadow, to.shadow, t),
+        margin: from.margin + (to.margin - from.margin) * t,
+        backdrop: from.backdrop + (to.backdrop - from.backdrop) * t,
+        width: to.width,
+        height: to.height,
+        width_vw: to.width_vw,
+        width_pct: to.width_pct,
+        height_pct: to.height_pct,
+        width_calc: to.width_calc,
+        height_calc: to.height_calc,
+        column_width: to.column_width,
+        columns: to.columns,
+        height_vh: to.height_vh,
+        aspect: to.aspect,
+        weight: to.weight,
+        stretch: to.stretch,
+        squash: to.squash,
+        magnify: to.magnify,
+        reach: to.reach,
+        justify: to.justify,
+        place: to.place,
+        grow: to.grow,
+        hidden: to.hidden,
+        bleed: to.bleed,
+        ringless: to.ringless,
+        inset: to.inset,
+        fill_space: to.fill_space,
+        order: to.order,
+        padding_box: to.padding_box,
+        gap_set: to.gap_set,
+        vars: to.vars,
+        rotate: from.rotate + (to.rotate - from.rotate) * t,
+        clip: to.clip,
+    }
+}
+
+pub(super) fn mix_gradient(
+    from: Option<Gradient>,
+    to: Option<Gradient>,
+    t: f32,
+) -> Option<Gradient> {
+    match (from, to) {
+        (Some(a), Some(b)) if a.len == b.len => {
+            let mut stops = b.stops;
+            for index in 0..b.len {
+                stops[index] = (
+                    a.stops[index].0 + (b.stops[index].0 - a.stops[index].0) * t,
+                    a.stops[index].1.lerp_to_gamma(b.stops[index].1, t),
+                );
+            }
+            Some(Gradient {
+                angle: a.angle + (b.angle - a.angle) * t,
+                stops,
+                len: b.len,
+            })
+        }
+        (None, Some(b)) => {
+            let mut stops = b.stops;
+            for stop in stops.iter_mut().take(b.len) {
+                stop.1 = stop.1.gamma_multiply(t);
+            }
+            Some(Gradient { stops, ..b })
+        }
+        (Some(a), None) => {
+            let mut stops = a.stops;
+            for stop in stops.iter_mut().take(a.len) {
+                stop.1 = stop.1.gamma_multiply(1.0 - t);
+            }
+            Some(Gradient { stops, ..a })
+        }
+        (_, to) => to,
+    }
+}
+
+pub(super) fn mix_shadow(from: Option<Glow>, to: Option<Glow>, t: f32) -> Option<Glow> {
+    let clear = |glow: Glow| Glow {
+        color: Color32::TRANSPARENT,
+        ..glow
+    };
+    let (a, b) = match (from, to) {
+        (None, None) => return None,
+        (Some(a), Some(b)) => (a, b),
+        (None, Some(b)) => (clear(b), b),
+        (Some(a), None) => (a, clear(a)),
+    };
+    Some(Glow {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        blur: a.blur + (b.blur - a.blur) * t,
+        spread: a.spread + (b.spread - a.spread) * t,
+        color: a.color.lerp_to_gamma(b.color, t),
+    })
+}

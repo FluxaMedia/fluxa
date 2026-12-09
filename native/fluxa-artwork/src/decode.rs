@@ -1,0 +1,297 @@
+use super::*;
+
+pub(super) async fn prepare_raster(
+    client: &reqwest::Client,
+    cache_path: Option<PathBuf>,
+    source_url: &str,
+    target_size: [u32; 2],
+    priority: Priority,
+    decode_slots: Arc<Semaphore>,
+    animation_decode_slots: Arc<Semaphore>,
+    prefetch_decode_slots: Arc<Semaphore>,
+) -> Result<PreparedImage, String> {
+    let raster = |image| PreparedImage {
+        image,
+        animation: None,
+        warm_only: false,
+    };
+    if let Some(path) = cache_path.clone() {
+        let (decode_permit, prefetch_permit, _) = acquire_decode_permits(
+            Arc::clone(&decode_slots),
+            animation_decode_slots,
+            Arc::clone(&prefetch_decode_slots),
+            priority,
+            false,
+        )
+        .await;
+        let cached = blocking(move || {
+            let _decode_permit = decode_permit;
+            let _prefetch_permit = prefetch_permit;
+            read_raster_cache(&path)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(image) = cached {
+            return Ok(raster(image));
+        }
+    }
+    let bytes = fetch_bytes(client, &fetch_url(source_url, target_size)).await?;
+    let (decode_permit, prefetch_permit, _) = acquire_decode_permits(
+        decode_slots,
+        Arc::new(Semaphore::new(1)),
+        prefetch_decode_slots,
+        priority,
+        false,
+    )
+    .await;
+    blocking(move || {
+        let _decode_permit = decode_permit;
+        let _prefetch_permit = prefetch_permit;
+        let image = decode_target(&bytes, target_size)?;
+        if let Some(path) = cache_path.as_deref() {
+            write_raster_cache(path, &image);
+        }
+        Ok(raster(image))
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|result| result)
+}
+
+pub(super) async fn prepare_animation(
+    client: &reqwest::Client,
+    cache_path: Option<PathBuf>,
+    source_url: &str,
+    target_size: [u32; 2],
+    priority: Priority,
+    decode_slots: Arc<Semaphore>,
+    animation_decode_slots: Arc<Semaphore>,
+    prefetch_decode_slots: Arc<Semaphore>,
+) -> Result<PreparedImage, String> {
+    if stream::is_video_url(source_url) {
+        return Ok(PreparedImage {
+            image: RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255])),
+            animation: (priority != Priority::Prefetch)
+                .then(|| stream::MediaSource::Video(source_url.to_owned())),
+            warm_only: priority == Priority::Prefetch,
+        });
+    }
+    let cache_path = cache_path
+        .filter(|_| !source_url.starts_with("file://"))
+        .map(|path| path.with_extension("source"));
+    let cached = match cache_path.clone() {
+        Some(path) => blocking(move || read_source_cache(&path))
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    let bytes: Arc<[u8]> = match cached {
+        Some(bytes) => bytes.into(),
+        None => {
+            let bytes = fetch_bytes(client, source_url).await?;
+            if let Some(path) = cache_path {
+                let copy = bytes.clone();
+                let _ = blocking(move || write_source_cache(&path, &copy)).await;
+            }
+            bytes.into()
+        }
+    };
+    if priority == Priority::Prefetch {
+        return Ok(PreparedImage {
+            image: RgbaImage::new(1, 1),
+            animation: None,
+            warm_only: true,
+        });
+    }
+    let (decode_permit, prefetch_permit, animation_permit) = acquire_decode_permits(
+        decode_slots,
+        animation_decode_slots,
+        prefetch_decode_slots,
+        priority,
+        true,
+    )
+    .await;
+    blocking(move || {
+        let _decode_permit = decode_permit;
+        let _prefetch_permit = prefetch_permit;
+        let _animation_permit = animation_permit;
+        match stream::FrameStream::open(Arc::clone(&bytes), target_size) {
+            Ok(Some(stream)) => Ok(PreparedImage {
+                image: stream.poster().clone(),
+                animation: Some(stream::MediaSource::Bytes(bytes)),
+                warm_only: false,
+            }),
+            _ => Ok(PreparedImage {
+                image: decode_target(&bytes, target_size)?,
+                animation: None,
+                warm_only: false,
+            }),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|result| result)
+}
+
+pub(super) async fn acquire_decode_permits(
+    decode_slots: Arc<Semaphore>,
+    animation_decode_slots: Arc<Semaphore>,
+    prefetch_decode_slots: Arc<Semaphore>,
+    priority: Priority,
+    animated: bool,
+) -> (
+    OwnedSemaphorePermit,
+    Option<OwnedSemaphorePermit>,
+    Option<OwnedSemaphorePermit>,
+) {
+    let prefetch_permit = if priority == Priority::Prefetch {
+        Some(
+            prefetch_decode_slots
+                .acquire_owned()
+                .await
+                .expect("artwork prefetch semaphore remains open"),
+        )
+    } else {
+        None
+    };
+    let animation_permit = if animated {
+        Some(
+            animation_decode_slots
+                .acquire_owned()
+                .await
+                .expect("animation decode semaphore remains open"),
+        )
+    } else {
+        None
+    };
+    let decode_permit = decode_slots
+        .acquire_owned()
+        .await
+        .expect("artwork decode semaphore remains open");
+    (decode_permit, prefetch_permit, animation_permit)
+}
+
+pub type PlatformDecoder = fn(&[u8], [u32; 2]) -> Option<(u32, u32, Vec<u8>)>;
+
+pub(super) static PLATFORM_DECODER: std::sync::OnceLock<PlatformDecoder> =
+    std::sync::OnceLock::new();
+
+pub fn set_platform_decoder(decoder: PlatformDecoder) {
+    let _ = PLATFORM_DECODER.set(decoder);
+}
+
+pub(super) fn decode_target(bytes: &[u8], target_size: [u32; 2]) -> Result<RgbaImage, String> {
+    let without_bom = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let trimmed = without_bom
+        .iter()
+        .position(|byte| !byte.is_ascii_whitespace())
+        .map_or(without_bom, |index| &without_bom[index..]);
+    if trimmed.starts_with(b"<svg") || trimmed.starts_with(b"<?xml") {
+        let tree = resvg::usvg::Tree::from_data(trimmed, &resvg::usvg::Options::default())
+            .map_err(|error| error.to_string())?;
+        let size = tree.size();
+        let scale = (target_size[0] as f32 / size.width().max(1.0))
+            .min(target_size[1] as f32 / size.height().max(1.0));
+        let width = (size.width() * scale).round().max(1.0) as u32;
+        let height = (size.height() * scale).round().max(1.0) as u32;
+        let mut pixmap = tiny_skia::Pixmap::new(width, height)
+            .ok_or_else(|| "could not allocate SVG pixmap".to_owned())?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        // tiny-skia already produces premultiplied RGBA. Keep that layout:
+        // egui-wgpu uses `src_factor = One`, so handing it straight-alpha
+        // pixels creates bright/dark fringes around transparent logos.
+        return RgbaImage::from_raw(width, height, pixmap.data().to_vec())
+            .ok_or_else(|| "SVG pixmap had an invalid RGBA buffer".to_owned());
+    }
+    if let Some(decoder) = PLATFORM_DECODER.get()
+        && let Some((width, height, pixels)) = decoder(bytes, target_size)
+        && let Some(image) = RgbaImage::from_raw(width, height, pixels)
+    {
+        return Ok(resize_premultiplied(image, target_size));
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes));
+    reader = reader
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader
+        .decode()
+        .map_err(|error| error.to_string())?
+        .into_rgba8();
+    Ok(resize_rgba_preserving_alpha(image, target_size))
+}
+
+pub(super) fn resize_rgba_preserving_alpha(image: RgbaImage, target_size: [u32; 2]) -> RgbaImage {
+    resize_rgba_preserving_alpha_with_filter(image, target_size, FilterType::Lanczos3)
+}
+
+pub(super) fn resize_rgba_preserving_alpha_with_filter(
+    image: RgbaImage,
+    target_size: [u32; 2],
+    filter: FilterType,
+) -> RgbaImage {
+    // Resampling straight-alpha RGB mixes hidden transparent RGB values into
+    // edge pixels. Premultiply first and keep the result premultiplied for
+    // egui-wgpu's `src_factor = One` blending.
+    let mut premultiplied = image;
+    for pixel in premultiplied.pixels_mut() {
+        let alpha = pixel[3] as u16;
+        for channel in 0..3 {
+            pixel[channel] = ((pixel[channel] as u16 * alpha + 127) / 255) as u8;
+        }
+    }
+    resize_premultiplied_with_filter(premultiplied, target_size, filter)
+}
+
+pub(super) fn resize_premultiplied(image: RgbaImage, target_size: [u32; 2]) -> RgbaImage {
+    resize_premultiplied_with_filter(image, target_size, FilterType::Lanczos3)
+}
+
+pub(super) fn resize_premultiplied_with_filter(
+    image: RgbaImage,
+    target_size: [u32; 2],
+    filter: FilterType,
+) -> RgbaImage {
+    let (source_width, source_height) = image.dimensions();
+    let scale = (target_size[0] as f32 / source_width.max(1) as f32)
+        .min(target_size[1] as f32 / source_height.max(1) as f32)
+        .min(1.0);
+    let width = (source_width as f32 * scale).round().max(1.0) as u32;
+    let height = (source_height as f32 * scale).round().max(1.0) as u32;
+    if width == source_width && height == source_height {
+        return image;
+    }
+    image::imageops::resize(&image, width, height, filter)
+}
+
+/// Resize an already-composited animation canvas to an exact tile size.
+/// Unlike static artwork, every frame in an atlas must have identical
+/// dimensions; aspect-preserving "fit inside" rounding can otherwise leave
+/// adjacent frames one pixel apart after repeated budget-driven resizes.
+pub(super) fn resize_rgba_exact_with_filter(
+    image: RgbaImage,
+    target_size: [u32; 2],
+    filter: FilterType,
+) -> RgbaImage {
+    let mut premultiplied = image;
+    for pixel in premultiplied.pixels_mut() {
+        let alpha = pixel[3] as u16;
+        for channel in 0..3 {
+            pixel[channel] = ((pixel[channel] as u16 * alpha + 127) / 255) as u8;
+        }
+    }
+    if premultiplied.dimensions() == (target_size[0], target_size[1]) {
+        return premultiplied;
+    }
+    image::imageops::resize(&premultiplied, target_size[0], target_size[1], filter)
+}
