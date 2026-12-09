@@ -53,6 +53,7 @@ impl Player {
             ("wid", &window),
             ("ao", "esplus"),
             ("hwdec", "no"),
+            ("tls-ca-file", "/etc/ssl/ca-bundle.pem"),
             ("audio-channels", "stereo"),
             ("vd-queue-enable", "yes"),
             ("vd-queue-max-secs", "2"),
