@@ -271,6 +271,14 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                         }),
                     );
                 }
+                if has_focus && !solid && !style.ringless {
+                    let radius = radius.min(rect.height() * 0.5);
+                    crate::components::ring_fallback(
+                        ui.ctx(),
+                        node,
+                        (rect.expand(RING_GAP), radius + RING_GAP),
+                    );
+                }
                 let art = (has_focus && !solid && !style.ringless).then_some(node);
                 let grown = (has_focus && style.ringless).then_some(style.scale);
                 ui.ctx().data_mut(|data| {
