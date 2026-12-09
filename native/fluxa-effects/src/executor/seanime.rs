@@ -110,7 +110,7 @@ async fn extension_code(scraper: &Value) -> Result<String, String> {
                 .native_timeout(Duration::from_secs(20))
                 .build()
                 .map_err(|error| error.to_string())?;
-            let (status, body) = fetch_text(&client, url).await?;
+            let (status, body) = fetch_remote_text(&client, url).await?;
             body.filter(|_| (200..300).contains(&status))
                 .ok_or_else(|| format!("extension payload returned HTTP {status}"))?
         }

@@ -282,16 +282,17 @@ impl EffectExecutor {
                     }
                 }
             } else {
-                let (status_code, body) = match fetch_text_with_retry(client, url).await {
-                    Ok(response) => response,
-                    Err(error) => {
-                        crate::log!(
-                            "[fluxa-native] search request failed for {}: {error}",
-                            url_without_query(url)
-                        );
-                        return None;
-                    }
-                };
+                let (status_code, body) =
+                    match fetch_text_with_retry(&self.storage, client, url).await {
+                        Ok(response) => response,
+                        Err(error) => {
+                            crate::log!(
+                                "[fluxa-native] search request failed for {}: {error}",
+                                url_without_query(url)
+                            );
+                            return None;
+                        }
+                    };
                 let items = match parse_catalog_items(url, status_code, body.as_deref(), "search") {
                     Ok(items) => items,
                     Err(error) => {
@@ -577,7 +578,7 @@ impl EffectExecutor {
         .and_then(|value| value.as_str().map(ToOwned::to_owned))
         .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
         let client = super::home::home_client()?;
-        let (status_code, body) = fetch_text(&client, &url).await?;
+        let (status_code, body) = fetch_text(&self.storage, &client, &url).await?;
         let items = parse_catalog_items(&url, status_code, body.as_deref(), parse_kind)?;
         annotate_catalog_items(items, transport_url, content_type)
     }
@@ -630,12 +631,13 @@ impl EffectExecutor {
 }
 
 async fn fetch_text_with_retry(
+    storage: &Storage,
     client: &Client,
     url: &str,
 ) -> Result<(i32, Option<String>), String> {
     let mut attempt = 1;
     loop {
-        let result = fetch_text(client, url).await;
+        let result = fetch_text(storage, client, url).await;
         let retryable = match &result {
             Ok((status, _)) => *status >= 500 || *status == 429,
             Err(_) => true,
