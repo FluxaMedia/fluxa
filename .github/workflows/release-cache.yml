@@ -148,10 +148,7 @@ jobs:
     env:
       WEBOS_TOOLCHAIN: ${{ github.workspace }}/.webos-toolchain
       WEBOS_SDK: ${{ github.workspace }}/.webos-toolchain/sdk
-      FFMPEG_SRC: ${{ github.workspace }}/.webos-toolchain/ffmpeg-src
-      FFMPEG_OUT: ${{ github.workspace }}/.webos-toolchain/ffmpeg-arm
       SDK_URL: https://github.com/openlgtv/buildroot-nc4/releases/download/2026.08-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz
-      FFMPEG_URL: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
     steps:
       - uses: actions/checkout@v7
 
@@ -167,27 +164,44 @@ jobs:
           workspaces: native
           key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
 
-      - name: Cache toolchain
-        id: toolchain
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
+
+      - name: Check out the mpv fork
+        uses: actions/checkout@v7
+        with:
+          repository: KhooLy/mpv
+          ref: integrated
+          path: mpv-fork
+
+      - name: Resolve libmpv revision
+        id: mpv
+        run: echo "sha=$(git -C mpv-fork rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache libmpv
+        id: libmpv
         uses: actions/cache@v4
         with:
-          path: .webos-toolchain
-          key: webos-toolchain-2026.08-ffmpeg-9.0.2-${{ hashFiles('scripts/build-ffmpeg-webos.sh') }}
+          path: mpv-fork/webos-build/out
+          key: webos-libmpv-2026.08-${{ steps.mpv.outputs.sha }}
 
-      - name: Install toolchain
-        if: steps.toolchain.outputs.cache-hit != 'true'
+      - name: Install webOS SDK
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-dev nasm
-          mkdir -p "$WEBOS_SDK" "$FFMPEG_SRC"
+          mkdir -p "$WEBOS_SDK"
           curl -fsSL "$SDK_URL" | tar -xz --strip-components=1 -C "$WEBOS_SDK"
           "$WEBOS_SDK/relocate-sdk.sh"
-          curl -fsSL "$FFMPEG_URL" | tar -xJ --strip-components=1 -C "$FFMPEG_SRC"
-          ./scripts/build-ffmpeg-webos.sh
 
-      - name: Install clang
-        if: steps.toolchain.outputs.cache-hit == 'true'
-        run: sudo apt-get install -y --no-install-recommends clang libclang-dev
+      - name: Install cargo-c
+        if: steps.libmpv.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-c
+
+      - name: Build libmpv
+        if: steps.libmpv.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config
+          mpv-fork/ci/webos/build.sh
 
       - name: Build
-        run: ./scripts/build-webos-native.sh --features app --bin fluxa-webos
+        run: ./scripts/build-webos-native.sh --bin fluxa-webos
