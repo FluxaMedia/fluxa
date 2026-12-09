@@ -11,13 +11,23 @@ bin="$root/native/target/armv7-unknown-linux-gnueabi/release/fluxa-webos"
 out="$root/dist-web"
 work="${TMPDIR:-$HOME/.cache/claude-tmp}/fluxa-ipk"
 
-[ -f "$bin" ] || "$root/scripts/build-webos-native.sh" --features app --bin fluxa-webos
+libmpv="${FLUXA_WEBOS_LIBMPV:-}"
+features=app
+if [ -n "$libmpv" ]; then
+  features=app-mpv
+  export FLUXA_WEBOS_MPV=1
+fi
+[ -f "$bin" ] || "$root/scripts/build-webos-native.sh" --features "$features" --bin fluxa-webos
 
 rm -rf "$work"
 app="$work/data/usr/palm/applications/$id"
 mkdir -p "$app" "$work/data/usr/palm/packages/$id" "$work/control" "$out"
 install -m 755 "$bin" "$app/fluxa-webos"
 "$sdk/bin/arm-linux-strip" "$app/fluxa-webos"
+if [ -n "$libmpv" ]; then
+  [ -f "$libmpv" ] || { echo "FLUXA_WEBOS_LIBMPV is not a file: $libmpv" >&2; exit 1; }
+  install -m 755 "$libmpv" "$app/libmpv.so"
+fi
 cp "$src/icon.png" "$src/largeIcon.png" "$app/"
 node -e "
 const fs = require('fs');

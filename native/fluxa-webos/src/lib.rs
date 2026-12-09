@@ -27,6 +27,8 @@ pub mod screensaver;
 pub mod sdl;
 mod starfish;
 pub mod subtitle;
+#[cfg(feature = "mpv")]
+pub mod video;
 #[cfg(feature = "ffmpeg")]
 pub mod transcode;
 

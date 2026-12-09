@@ -19,7 +19,9 @@ mkdir -p "$TMPDIR"
 
 ffmpeg="${FFMPEG_OUT:-$HOME/.cache/webos-toolchain/ffmpeg/arm}/install"
 features=()
-if [ -d "$ffmpeg/lib" ]; then
+if [ "${FLUXA_WEBOS_MPV:-0}" = 1 ]; then
+  features=(--features app-mpv)
+elif [ -d "$ffmpeg/lib" ]; then
   export FFMPEG_DIR="$ffmpeg"
   export WEBOS_SYSROOT="$sdk/arm-webos-linux-gnueabi/sysroot"
   export BINDGEN_EXTRA_CLANG_ARGS="--target=arm-linux-gnueabi --sysroot=$WEBOS_SYSROOT"
