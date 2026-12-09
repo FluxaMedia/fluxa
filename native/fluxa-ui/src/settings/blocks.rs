@@ -142,6 +142,73 @@ fn account(settings: &SettingsModel, language: &str) -> Vec<Value> {
     vec![profile, services, sync]
 }
 
+fn speed_text(state: &SpeedState, need: Option<f64>, language: &str) -> String {
+    match state {
+        SpeedState::Idle => String::new(),
+        SpeedState::Running(mbps) if *mbps > 0.0 => {
+            format!("{} {mbps:.1} Mb/s", localized("settings.speed.running", language))
+        }
+        SpeedState::Running(_) => localized("settings.speed.running", language),
+        SpeedState::Failed(reason) => {
+            format!("{}: {reason}", localized("settings.speed.failed", language))
+        }
+        SpeedState::Done { mbps, first_byte_ms } => {
+            let mut text = format!(
+                "{mbps:.1} Mb/s · {} {first_byte_ms} ms",
+                localized("settings.speed.first_byte", language)
+            );
+            if let Some(need) = need {
+                let verdict = if *mbps >= need * 1.5 {
+                    "settings.speed.enough"
+                } else if *mbps >= need * 1.1 {
+                    "settings.speed.tight"
+                } else {
+                    "settings.speed.too_slow"
+                };
+                text.push_str(&format!(
+                    " · {} {need:.1} Mb/s · {}",
+                    localized("settings.speed.needs", language),
+                    localized(verdict, language)
+                ));
+            }
+            text
+        }
+    }
+}
+
+fn network(settings: &SettingsModel, language: &str) -> Vec<Value> {
+    let speed = &settings.speed;
+    let internet_hint = match speed_text(&speed.internet, None, language) {
+        text if text.is_empty() => localized("settings.speed.internet_hint", language),
+        text => text,
+    };
+    let source_hint = match (&speed.source, &speed.source_title) {
+        (SpeedState::Idle, None) => localized("settings.speed.source_none", language),
+        (SpeedState::Idle, Some(_)) if !speed.source_direct => {
+            localized("settings.speed.source_indirect", language)
+        }
+        (SpeedState::Idle, Some(title)) => title.clone(),
+        (state, _) => speed_text(state, speed.need_mbps, language),
+    };
+    vec![group(
+        localized("settings.group.speed_tests", language),
+        vec![
+            json!({
+                "kind": "link",
+                "title": localized("settings.speed.internet", language),
+                "hint": internet_hint,
+                "node": NODE_SETTINGS_SPEED_INTERNET.to_string(),
+            }),
+            json!({
+                "kind": "link",
+                "title": localized("settings.speed.source", language),
+                "hint": source_hint,
+                "node": NODE_SETTINGS_SPEED_SOURCE.to_string(),
+            }),
+        ],
+    )]
+}
+
 fn about(settings: &SettingsModel, language: &str) -> Vec<Value> {
     let (status, action) = super::about::about_update(&settings.update, language);
     let hero = json!({
@@ -179,6 +246,7 @@ pub(super) fn page_blocks(settings: &SettingsModel, title: &str, language: &str)
     match title {
         "Account" => account(settings, language),
         "About" => about(settings, language),
+        "Network" => network(settings, language),
         "Badges" => {
             let mut blocks = vec![source_group(
                 settings,

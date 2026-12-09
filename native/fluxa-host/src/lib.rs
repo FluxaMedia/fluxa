@@ -125,6 +125,7 @@ mod card_menu;
 mod cast;
 mod collections;
 mod crash;
+mod speedtest;
 mod detail_modal;
 mod detail_sections;
 pub mod dom_images;
@@ -343,6 +344,7 @@ struct RendererState {
     applied_app_icon: Option<String>,
     updates: updates::State,
     crash: crash::State,
+    speedtest: speedtest::State,
     open_url: Option<String>,
     external_play: Option<String>,
     external_pending: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
@@ -628,6 +630,7 @@ impl FluxaHost {
             applied_app_icon: None,
             updates: Default::default(),
             crash: Default::default(),
+            speedtest: Default::default(),
             open_url: None,
             external_play: None,
             external_pending: None,

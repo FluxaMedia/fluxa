@@ -3933,5 +3933,20 @@
   "skins.tracker_connected": "Connected",
   "skins.tracker_failed": "Failed:",
   "skins.allow_scripts": "Allow scripts",
-  "skins.revoke_scripts": "Block scripts"
+  "skins.revoke_scripts": "Block scripts",
+  "settings.section.network": "Network speed",
+  "settings.section.network.description": "Test your connection and your last source",
+  "settings.group.speed_tests": "Speed tests",
+  "settings.speed.internet": "Test internet speed",
+  "settings.speed.internet_hint": "Downloads from a public speed test server for a few seconds",
+  "settings.speed.source": "Test last played source",
+  "settings.speed.source_none": "Play something first",
+  "settings.speed.source_indirect": "The last source is not a direct link and cannot be probed",
+  "settings.speed.running": "Testing",
+  "settings.speed.failed": "Failed",
+  "settings.speed.first_byte": "first byte",
+  "settings.speed.needs": "video needs",
+  "settings.speed.enough": "enough",
+  "settings.speed.tight": "barely enough",
+  "settings.speed.too_slow": "too slow"
 }

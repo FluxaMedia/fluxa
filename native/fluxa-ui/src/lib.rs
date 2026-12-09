@@ -141,7 +141,7 @@ pub use settings::{
     BadgeCustomRow, BadgePackRow, CollectionEdit, CollectionListRow, DetailSectionRow, FieldKind,
     FolderEdit, FormatterPresetRow, FormatterRow, POSTER_FIELDS, PlayerBadgeChoice,
     REPORT_BODY_LIMIT, REPORT_TITLE_LIMIT, SETTINGS_SECTIONS, SettingsModel, SettingsRow,
-    SettingsSection, ShortcutRow, UpdateState, UpdateView, account_source, account_source_state,
+    SettingsSection, ShortcutRow, SpeedState, SpeedView, UpdateState, UpdateView, account_source, account_source_state,
     addon_action, addon_action_node, addon_configure_url, addon_enabled, addon_title,
     addon_tracking_consent, addon_transport_url, addons_page, badge_input, badge_input_label,
     category_pages, collection_input, collection_input_label, collection_view_modes, dialog_data,

@@ -3933,5 +3933,20 @@
   "skins.tracker_connected": "Bağlandı",
   "skins.tracker_failed": "Başarısız:",
   "skins.allow_scripts": "Betiklere izin ver",
-  "skins.revoke_scripts": "Betikleri engelle"
+  "skins.revoke_scripts": "Betikleri engelle",
+  "settings.section.network": "Ağ Hızı",
+  "settings.section.network.description": "Bağlantını ve son kaynağı test et",
+  "settings.group.speed_tests": "Hız testleri",
+  "settings.speed.internet": "İnternet hızını test et",
+  "settings.speed.internet_hint": "Herkese açık bir hız testi sunucusundan birkaç saniye indirir",
+  "settings.speed.source": "Son oynatılan kaynağı test et",
+  "settings.speed.source_none": "Önce bir şey oynat",
+  "settings.speed.source_indirect": "Son kaynak doğrudan bağlantı değil, test edilemez",
+  "settings.speed.running": "Test ediliyor",
+  "settings.speed.failed": "Başarısız",
+  "settings.speed.first_byte": "ilk bayt",
+  "settings.speed.needs": "video gerektiriyor",
+  "settings.speed.enough": "yeterli",
+  "settings.speed.tight": "zor yetiyor",
+  "settings.speed.too_slow": "çok yavaş"
 }
