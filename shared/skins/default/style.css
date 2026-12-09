@@ -620,6 +620,7 @@ hero-synopsis-size { font-size: 16; }
   .desktop-only { display: none; }
   .tv-only { display: flex; }
   .poster-grid { column-width: 12.5rem; }
+  .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
 }
 
 @media (platform: mobile) {
