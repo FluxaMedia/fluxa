@@ -5,7 +5,11 @@ edition = "2024"
 license = "GPL-3.0-only"
 description = "Platform-neutral host for the Fluxa renderer: screen state, input, artwork, frame loop and core session."
 
+[features]
+gl-video = ["dep:glow", "wgpu/gles"]
+
 [dependencies]
+glow = { version = "0.17", optional = true }
 raw-window-handle = "0.6"
 egui = "0.37"
 fluxa-artwork = { path = "../fluxa-artwork" }

@@ -4,6 +4,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null, null_mut};
 
+use fluxa_host::gl_video::{self, GlVideo};
 use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface};
 use fluxa_renderer::platform::GraphicsBackend;
 use raw_window_handle::{
@@ -11,7 +12,6 @@ use raw_window_handle::{
 };
 
 use crate::ffi::{self, App, Ecore, KeyEvent, Lifecycle, Wl2};
-use crate::video::TizenVideo;
 
 const BACKENDS: &[GraphicsBackend] = &[GraphicsBackend::Gles];
 
@@ -70,13 +70,21 @@ fn start(app: App) -> Result<Tv, String> {
         .ok_or("no data directory")?;
     redirect_stderr(&data.join("fluxa.log"));
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
-    prepare_mpv_config(&data.join("mpv"));
+    gl_video::prepare_config(
+        &data.join("mpv"),
+        &["/usr/share/fonts/SamsungOneUI-400.ttf"],
+    );
     let host = FluxaHost::new(1.0, Some(data.join("artwork-cache")));
     host.set_form_factor("tv");
     host.set_platform("tizen");
-    host.set_video_backend(Box::new(TizenVideo::new(
-        window,
+    host.set_video_backend(Box::new(GlVideo::new(
         [width as u32, height as u32],
+        vec![
+            ("wid", window.to_string()),
+            ("ao", "esplus".into()),
+            ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
+            ("audio-channels", "stereo".into()),
+        ],
     )));
     host.start_session(data)?;
     let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
@@ -95,16 +103,6 @@ fn redirect_stderr(path: &Path) {
     if let Ok(file) = std::fs::File::create(path) {
         unsafe { libc::dup2(file.as_raw_fd(), 2) };
     }
-}
-
-fn prepare_mpv_config(directory: &Path) {
-    let target = directory.join("subfont.ttf");
-    if std::fs::create_dir_all(directory).is_ok() && !target.exists() {
-        if let Err(error) = std::fs::copy("/usr/share/fonts/SamsungOneUI-400.ttf", &target) {
-            eprintln!("fluxa: no subtitle font: {error}");
-        }
-    }
-    fluxa_mpv::set_user_config_dir(directory.to_path_buf());
 }
 
 unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 {

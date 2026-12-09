@@ -11,9 +11,8 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 libloading = "0.9"
-glow = "0.17"
 fluxa-mpv = { path = "../fluxa-mpv" }
-fluxa-host = { path = "../fluxa-host" }
+fluxa-host = { path = "../fluxa-host", features = ["gl-video"] }
 fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
 raw-window-handle = "0.6"
 wgpu = { version = "30", default-features = false, features = ["gles", "wgsl"] }
