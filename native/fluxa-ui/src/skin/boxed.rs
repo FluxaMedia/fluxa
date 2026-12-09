@@ -156,13 +156,10 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                     let x = rect.left() + rect.width() * (time / drag_max) as f32;
                     Some((rect, x, time))
                 });
-            let dot = focused
-                .then(|| scrub.or(position))
-                .flatten()
-                .map(|time| {
-                    let fraction = (time / drag_max).clamp(0.0, 1.0) as f32;
-                    (rect, rect.left() + rect.width() * fraction)
-                });
+            let dot = focused.then(|| scrub.or(position)).flatten().map(|time| {
+                let fraction = (time / drag_max).clamp(0.0, 1.0) as f32;
+                (rect, rect.left() + rect.width() * fraction)
+            });
             ui.ctx()
                 .data_mut(|data| data.insert_temp(Id::new("player-seek-dot"), dot));
             layout.borrow_mut().seek_hover = hover.map(|(_, _, time)| time);

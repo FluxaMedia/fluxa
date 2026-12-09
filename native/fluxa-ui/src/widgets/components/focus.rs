@@ -26,15 +26,13 @@ pub(crate) fn focus_ring(
     let declared = context.data(|data| data.get_temp::<Hug>(hug_id(node)));
     let (rect, radius) = match declared {
         Some(Some(shape)) => shape,
-        Some(None) => {
-            match context.data(|data| data.get_temp::<(Rect, f32)>(fallback_id(node))) {
-                Some(shape) => shape,
-                None => {
-                    context.data_mut(|data| data.remove::<RingState>(state_id));
-                    return;
-                }
+        Some(None) => match context.data(|data| data.get_temp::<(Rect, f32)>(fallback_id(node))) {
+            Some(shape) => shape,
+            None => {
+                context.data_mut(|data| data.remove::<RingState>(state_id));
+                return;
             }
-        }
+        },
         None => {
             let rect = rect.expand(ring_expand());
             let radius = if in_player {

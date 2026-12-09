@@ -94,11 +94,8 @@ pub(crate) fn activate_node(state: &mut RendererState, node: u64) -> bool {
                 && let Some((url, headers)) = state.speedtest.last.clone()
             {
                 state.settings.speed.source = SpeedState::Running(0.0);
-                state.speedtest.source = Some(speedtest::measure(
-                    &url,
-                    headers,
-                    Duration::from_secs(8),
-                ));
+                state.speedtest.source =
+                    Some(speedtest::measure(&url, headers, Duration::from_secs(8)));
             }
             true
         }
@@ -144,8 +141,14 @@ fn drain(receiver: &mut Option<Receiver<SpeedUpdate>>, view: &mut SpeedState) {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn poll(state: &mut RendererState) {
-    drain(&mut state.speedtest.internet, &mut state.settings.speed.internet);
-    drain(&mut state.speedtest.source, &mut state.settings.speed.source);
+    drain(
+        &mut state.speedtest.internet,
+        &mut state.settings.speed.internet,
+    );
+    drain(
+        &mut state.speedtest.source,
+        &mut state.settings.speed.source,
+    );
 }
 
 #[cfg(target_arch = "wasm32")]

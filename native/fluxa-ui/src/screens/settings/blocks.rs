@@ -146,13 +146,19 @@ fn speed_text(state: &SpeedState, need: Option<f64>, language: &str) -> String {
     match state {
         SpeedState::Idle => String::new(),
         SpeedState::Running(mbps) if *mbps > 0.0 => {
-            format!("{} {mbps:.1} Mb/s", localized("settings.speed.running", language))
+            format!(
+                "{} {mbps:.1} Mb/s",
+                localized("settings.speed.running", language)
+            )
         }
         SpeedState::Running(_) => localized("settings.speed.running", language),
         SpeedState::Failed(reason) => {
             format!("{}: {reason}", localized("settings.speed.failed", language))
         }
-        SpeedState::Done { mbps, first_byte_ms } => {
+        SpeedState::Done {
+            mbps,
+            first_byte_ms,
+        } => {
             let mut text = format!(
                 "{mbps:.1} Mb/s · {} {first_byte_ms} ms",
                 localized("settings.speed.first_byte", language)

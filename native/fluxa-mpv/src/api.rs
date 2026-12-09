@@ -36,9 +36,8 @@ impl MpvApi {
             None => {
                 let lib_path = find_libmpv_path();
                 eprintln!("[fluxa-native] player: loading libmpv from {lib_path}");
-                let loaded = load_library(&lib_path).map_err(|error| {
-                    format!("failed to load libmpv from '{lib_path}': {error}")
-                })?;
+                let loaded = load_library(&lib_path)
+                    .map_err(|error| format!("failed to load libmpv from '{lib_path}': {error}"))?;
                 LIBRARY.get_or_init(|| loaded)
             }
         };
