@@ -48,6 +48,7 @@ pub struct SettingsModel {
     pub collection_edit: Option<CollectionEdit>,
     pub collection_status: Option<String>,
     pub update: UpdateView,
+    pub speed: SpeedView,
     pub watch_room: Option<String>,
     pub watch_code: String,
     pub report_open: bool,
@@ -143,6 +144,27 @@ pub enum UpdateState {
     Downloading(u8),
     Ready(String),
     Failed(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum SpeedState {
+    #[default]
+    Idle,
+    Running(f64),
+    Done {
+        mbps: f64,
+        first_byte_ms: u64,
+    },
+    Failed(String),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SpeedView {
+    pub internet: SpeedState,
+    pub source: SpeedState,
+    pub source_title: Option<String>,
+    pub source_direct: bool,
+    pub need_mbps: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -348,6 +370,7 @@ pub fn settings_model_from_core_snapshot(snapshot: &serde_json::Value) -> Settin
         collection_edit: None,
         collection_status: None,
         update: UpdateView::default(),
+        speed: SpeedView::default(),
         watch_room: None,
         watch_code: String::new(),
         report_open: false,

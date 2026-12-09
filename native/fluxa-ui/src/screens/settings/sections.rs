@@ -116,7 +116,7 @@ pub struct SettingsSection {
 }
 
 pub(super) const EMPTY_SETTINGS: [SettingsRow; 0] = [];
-pub const SETTINGS_SECTIONS: [SettingsSection; 29] = [
+pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
     SettingsSection {
         title: "Account",
         category: "Account",
@@ -312,6 +312,13 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 29] = [
         description: "Version and updates",
         rows: &ABOUT_SETTINGS,
         groups: &ABOUT_GROUPS,
+    },
+    SettingsSection {
+        title: "Network",
+        category: "About",
+        description: "Test your connection and your last source",
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
     },
     SettingsSection {
         title: "Licenses",

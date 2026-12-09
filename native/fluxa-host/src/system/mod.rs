@@ -1,4 +1,5 @@
 pub(crate) mod crash;
 pub(crate) mod downloads;
 pub(crate) mod presence;
+pub(crate) mod speedtest;
 pub(crate) mod updates;

@@ -379,6 +379,9 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 }
                 continue;
             }
+            if state.route == Route::Settings && crate::system::speedtest::activate_node(state, node) {
+                continue;
+            }
             if state.route == Route::Settings && node == fluxa_ui::NODE_SETTINGS_REPORT_PROBLEM {
                 crate::system::crash::open_report(state);
                 continue;

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use fluxa_mpv::{MpvClientHandle, MpvRenderState, PlayerEvent};
 use glow::HasContext;
+use web_time::Instant;
 use wgpu::hal::api::Gles;
 
 use crate::playback::mpv::{self, Chapters};
@@ -76,6 +77,7 @@ struct Player {
     device: wgpu::Device,
     first_frame: bool,
     chapters: Chapters,
+    cache_logged: Instant,
 }
 
 impl Player {
@@ -131,6 +133,7 @@ impl Player {
             framebuffer,
             device: device.clone(),
             first_frame: false,
+            cache_logged: Instant::now(),
             chapters: Chapters::default(),
         })
     }
@@ -272,12 +275,25 @@ impl VideoBackend for GlVideo {
 
     fn status(&mut self) -> VideoStatus {
         let status = match self.player.as_mut() {
-            Some(player) => mpv::status(
-                &mut player.client,
-                player.first_frame,
-                &player.chapters,
-                self.error.clone(),
-            ),
+            Some(player) => {
+                if player.first_frame && player.cache_logged.elapsed().as_secs() >= 3 {
+                    player.cache_logged = Instant::now();
+                    let cache = player.client.status();
+                    eprintln!(
+                        "cache: ahead {:?}s, speed {:?} B/s, video {:?} b/s, audio {:?} b/s",
+                        cache.demuxer_cache_duration,
+                        cache.cache_speed,
+                        cache.video_bitrate,
+                        cache.audio_bitrate
+                    );
+                }
+                mpv::status(
+                    &mut player.client,
+                    player.first_frame,
+                    &player.chapters,
+                    self.error.clone(),
+                )
+            }
             None => VideoStatus {
                 error: self.error.clone(),
                 volume: 100.0,

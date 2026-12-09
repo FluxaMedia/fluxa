@@ -69,6 +69,7 @@ fn start(app: App) -> Result<Tv, String> {
         .map(PathBuf::from)
         .ok_or("no data directory")?;
     redirect_stderr(&data.join("fluxa.log"));
+    fluxa_host::set_logger(|message| eprintln!("{message}"));
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
     gl_video::prepare_config(
         &data.join("mpv"),
@@ -84,6 +85,7 @@ fn start(app: App) -> Result<Tv, String> {
             ("ao", "esplus".into()),
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
             ("audio-channels", "stereo".into()),
+            ("demuxer-hold-subs", "yes".into()),
         ],
     )));
     host.start_session(data)?;
@@ -99,10 +101,37 @@ fn start(app: App) -> Result<Tv, String> {
 }
 
 fn redirect_stderr(path: &Path) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::fd::FromRawFd;
+
     let _ = std::fs::rename(path, path.with_extension("previous.log"));
-    if let Ok(file) = std::fs::File::create(path) {
+    let Ok(mut file) = std::fs::File::create(path) else {
+        return;
+    };
+    let mut ends = [0; 2];
+    if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
         unsafe { libc::dup2(file.as_raw_fd(), 2) };
+        return;
     }
+    unsafe {
+        libc::dup2(ends[1], 2);
+        libc::close(ends[1]);
+    }
+    let reader = unsafe { std::fs::File::from_raw_fd(ends[0]) };
+    let start = std::time::Instant::now();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(reader);
+        let mut line = Vec::new();
+        while reader
+            .read_until(b'\n', &mut line)
+            .is_ok_and(|read| read > 0)
+        {
+            let stamp = format!("[{:9.3}] ", start.elapsed().as_secs_f64());
+            let _ = file.write_all(stamp.as_bytes());
+            let _ = file.write_all(&line);
+            line.clear();
+        }
+    });
 }
 
 unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 {

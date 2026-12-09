@@ -3933,5 +3933,20 @@
   "skins.tracker_connected": "מחובר",
   "skins.tracker_failed": "נכשל:",
   "skins.allow_scripts": "אפשר סקריפטים",
-  "skins.revoke_scripts": "חסום סקריפטים"
+  "skins.revoke_scripts": "חסום סקריפטים",
+  "settings.section.network": "מהירות רשת",
+  "settings.section.network.description": "בדיקת החיבור והמקור האחרון",
+  "settings.group.speed_tests": "בדיקות מהירות",
+  "settings.speed.internet": "בדיקת מהירות האינטרנט",
+  "settings.speed.internet_hint": "מוריד משרת ציבורי לבדיקת מהירות למשך כמה שניות",
+  "settings.speed.source": "בדיקת המקור האחרון שנוגן",
+  "settings.speed.source_none": "יש לנגן משהו קודם",
+  "settings.speed.source_indirect": "המקור האחרון אינו קישור ישיר ולא ניתן לבדוק אותו",
+  "settings.speed.running": "בבדיקה",
+  "settings.speed.failed": "נכשל",
+  "settings.speed.first_byte": "בית ראשון",
+  "settings.speed.needs": "הווידאו דורש",
+  "settings.speed.enough": "מספיק",
+  "settings.speed.tight": "בקושי מספיק",
+  "settings.speed.too_slow": "איטי מדי"
 }

@@ -3933,5 +3933,20 @@
   "skins.tracker_connected": "متصل",
   "skins.tracker_failed": "فشل:",
   "skins.allow_scripts": "السماح بالنصوص",
-  "skins.revoke_scripts": "حظر النصوص"
+  "skins.revoke_scripts": "حظر النصوص",
+  "settings.section.network": "سرعة الشبكة",
+  "settings.section.network.description": "اختبر اتصالك وآخر مصدر",
+  "settings.group.speed_tests": "اختبارات السرعة",
+  "settings.speed.internet": "اختبار سرعة الإنترنت",
+  "settings.speed.internet_hint": "ينزّل من خادم عام لاختبار السرعة لبضع ثوانٍ",
+  "settings.speed.source": "اختبار آخر مصدر تم تشغيله",
+  "settings.speed.source_none": "شغّل شيئًا أولًا",
+  "settings.speed.source_indirect": "آخر مصدر ليس رابطًا مباشرًا ولا يمكن فحصه",
+  "settings.speed.running": "جارٍ الاختبار",
+  "settings.speed.failed": "فشل",
+  "settings.speed.first_byte": "أول بايت",
+  "settings.speed.needs": "يحتاج الفيديو إلى",
+  "settings.speed.enough": "كافٍ",
+  "settings.speed.tight": "بالكاد يكفي",
+  "settings.speed.too_slow": "بطيء جدًا"
 }

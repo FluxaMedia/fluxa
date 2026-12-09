@@ -30,6 +30,19 @@ pub(super) fn log_status_change(old: &VideoStatus, new: &VideoStatus) {
     }
 }
 
+fn remember_source(state: &mut RendererState, player: &PlayerSession) {
+    let Some(snapshot) = state.session.as_ref().map(|session| session.snapshot()) else {
+        return;
+    };
+    let Some(stream) = overlay::current_stream(player, &snapshot) else {
+        return;
+    };
+    let bits = player.last_stats.as_ref().map_or(0.0, |stats| {
+        stats.video_bitrate.unwrap_or_default() + stats.audio_bitrate.unwrap_or_default()
+    });
+    crate::system::speedtest::remember(state, player.title(), stream, bits);
+}
+
 pub(crate) const INTERRUPTED_KEY: &str = "interrupted_playback";
 
 pub(crate) fn close(state: &mut RendererState) {
@@ -41,6 +54,7 @@ pub(crate) fn close(state: &mut RendererState) {
         player.status.position, player.status.duration
     ));
     remember_summary(state, &player);
+    remember_source(state, &player);
     if let Some(session) = state.session.as_ref() {
         let snapshot = session.snapshot();
         if player.overlay.scrobbling() {

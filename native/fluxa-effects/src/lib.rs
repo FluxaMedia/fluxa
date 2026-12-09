@@ -119,6 +119,8 @@ mod fetch_text;
 #[cfg(not(target_arch = "wasm32"))]
 mod range_proxy;
 mod session;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod speedtest;
 pub mod storage;
 
 pub fn now_ms() -> i64 {
