@@ -274,7 +274,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                 }
                 if has_focus && !solid && !style.ringless {
                     let radius = radius.min(rect.height() * 0.5);
-                    crate::components::ring_fallback(
+                    crate::widgets::components::ring_fallback(
                         ui.ctx(),
                         node,
                         (rect.expand(RING_GAP), radius + RING_GAP),
