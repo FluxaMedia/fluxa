@@ -837,7 +837,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .detail-nav { display: none; }
   .detail-hero { height: 88vh; }
   .detail-hero .actions span { max-width: 22rem; }
-  .rows nav { width: 15rem; }
+  .rows nav { width: 14rem; padding: var(--space-4) var(--space-3); }
+  .rows main { width: 36rem; flex-grow: 0; padding: var(--space-4) var(--space-5) var(--space-5); }
   .nav-band { height: 112px; }
   .lead { display: none; }
 }
