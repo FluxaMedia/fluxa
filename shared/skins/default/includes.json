@@ -848,62 +848,12 @@
     ]
   },
   "setting_row": {
-    "type": "row",
-    "tag": "li",
+    "type": "column",
+    "class": "setting-slot",
     "children": [
       {
-        "type": "text",
-        "tag": "label",
-        "text": "{row.label}",
-        "when": "row.toggle"
-      },
-      {
-        "type": "text",
-        "tag": "label",
-        "text": "{row.label}",
-        "when": "!row.toggle",
-        "class": "pointer-only"
-      },
-      {
         "type": "row",
-        "class": "switch",
-        "props": {
-          "selected": "{row.on}"
-        },
-        "action": {
-          "name": "set_setting",
-          "args": {
-            "key": "{row.key}",
-            "value": "{!row.on}"
-          }
-        },
-        "when": "row.toggle",
-        "children": [
-          {
-            "type": "spacer",
-            "class": "grow",
-            "when": "row.on"
-          },
-          {
-            "type": "column",
-            "class": "knob"
-          },
-          {
-            "type": "spacer",
-            "class": "grow",
-            "when": "!row.on"
-          }
-        ]
-      },
-      {
-        "type": "column",
-        "class": "setting-summary menu-only",
-        "action": {
-          "name": "setting_menu",
-          "args": {
-            "key": "{row.key}"
-          }
-        },
+        "tag": "li",
         "children": [
           {
             "type": "text",
@@ -911,30 +861,98 @@
             "text": "{row.label}"
           },
           {
-            "each": "row.options",
-            "as": "opt",
-            "template": {
-              "type": "text",
-              "tag": "small",
-              "when": "opt.value == row.value",
-              "text": "{opt.label}",
-              "props": {
-                "lines": 1
+            "type": "row",
+            "class": "switch",
+            "props": {
+              "selected": "{row.on}"
+            },
+            "action": {
+              "name": "set_setting",
+              "args": {
+                "key": "{row.key}",
+                "value": "{!row.on}"
               }
-            }
+            },
+            "when": "row.toggle",
+            "children": [
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "row.on"
+              },
+              {
+                "type": "column",
+                "class": "knob"
+              },
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "!row.on"
+              }
+            ]
           }
         ],
-        "when": "!row.toggle"
+        "when": "row.toggle"
       },
       {
-        "include": "dropdown_setting",
-        "with": {
-          "key": "row.key",
-          "value": "row.value",
-          "options": "row.options",
-          "width": "220"
+        "type": "row",
+        "tag": "li",
+        "class": "menu-only",
+        "action": {
+          "name": "setting_menu",
+          "args": {
+            "key": "{row.key}"
+          }
         },
-        "when": "!row.toggle"
+        "when": "!row.toggle",
+        "children": [
+          {
+            "type": "column",
+            "class": "setting-summary",
+            "children": [
+              {
+                "type": "text",
+                "tag": "label",
+                "text": "{row.label}"
+              },
+              {
+                "each": "row.options",
+                "as": "opt",
+                "template": {
+                  "type": "text",
+                  "tag": "small",
+                  "when": "opt.value == row.value",
+                  "text": "{opt.label}",
+                  "props": {
+                    "lines": 1
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "tag": "li",
+        "class": "pointer-only",
+        "when": "!row.toggle",
+        "children": [
+          {
+            "type": "text",
+            "tag": "label",
+            "text": "{row.label}"
+          },
+          {
+            "include": "dropdown_setting",
+            "with": {
+              "key": "row.key",
+              "value": "row.value",
+              "options": "row.options",
+              "width": "220"
+            }
+          }
+        ]
       }
     ]
   },
