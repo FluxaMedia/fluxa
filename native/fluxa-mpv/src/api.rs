@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) struct MpvApi {
-    pub(super) _library: Library,
+    pub(super) _library: &'static Library,
     pub(super) mpv_create: MpvCreate,
     pub(super) mpv_initialize: MpvInitialize,
     pub(super) mpv_terminate_destroy: MpvTerminateDestroy,
@@ -30,10 +30,18 @@ unsafe impl Sync for MpvApi {}
 
 impl MpvApi {
     pub(super) fn load() -> Result<Self, String> {
-        let lib_path = find_libmpv_path();
-        eprintln!("[fluxa-native] player: loading libmpv from {lib_path}");
-        let library = load_library(&lib_path)
-            .map_err(|error| format!("failed to load libmpv from '{lib_path}': {error}"))?;
+        static LIBRARY: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
+        let library = match LIBRARY.get() {
+            Some(library) => library,
+            None => {
+                let lib_path = find_libmpv_path();
+                eprintln!("[fluxa-native] player: loading libmpv from {lib_path}");
+                let loaded = load_library(&lib_path).map_err(|error| {
+                    format!("failed to load libmpv from '{lib_path}': {error}")
+                })?;
+                LIBRARY.get_or_init(|| loaded)
+            }
+        };
         unsafe {
             let mpv_create = *library
                 .get::<MpvCreate>(b"mpv_create\0")
