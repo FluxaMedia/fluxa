@@ -1,7 +1,7 @@
 use super::*;
+use fluxa_effects::now_ms;
 use fluxa_ui::{NODE_GUIDE_CELL_BASE, NODE_GUIDE_CHANNEL_BASE};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use web_time::{SystemTime, UNIX_EPOCH};
 
 const HOUR_MS: i64 = 3_600_000;
 const LOOKBACK_HOURS: i64 = 2;
@@ -12,12 +12,6 @@ pub(crate) struct GuideState {
     pending: Option<Receiver<Option<Value>>>,
     next_refresh: Option<Instant>,
     started: bool,
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 fn utc_offset_ms() -> i64 {

@@ -1,4 +1,5 @@
 use crate::Snapshot;
+use fluxa_effects::now_ms;
 use std::collections::HashSet;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -198,13 +199,6 @@ impl Overlay {
             .filter(|next| next["autoPlay"].as_bool() == Some(true))
             .is_some_and(|next| self.countdown_left(next) == Some(0))
     }
-}
-
-fn now_ms() -> i64 {
-    web_time::SystemTime::now()
-        .duration_since(web_time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 fn without_nulls(value: Value) -> Value {

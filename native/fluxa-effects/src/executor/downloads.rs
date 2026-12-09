@@ -1,5 +1,6 @@
 use super::watch_together::ActionSink;
 use super::*;
+use crate::now_ms;
 use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::sync::Mutex;
@@ -31,10 +32,6 @@ impl Downloads {
             sink(action);
         }
     }
-}
-
-fn now_ms() -> u64 {
-    u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or_default()
 }
 
 fn extension(url: &str, stream: &Value) -> String {

@@ -1,3 +1,4 @@
+use fluxa_aggmeta::search::encode_component;
 use regex::Regex;
 use rquickjs::{Context, Runtime};
 use std::time::{Duration, Instant};
@@ -80,19 +81,6 @@ fn decode_component(value: &str) -> Option<String> {
         }
     }
     String::from_utf8(output).ok()
-}
-
-fn encode_component(value: &str) -> String {
-    value
-        .bytes()
-        .flat_map(|byte| {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                vec![byte as char].into_iter().collect::<Vec<_>>()
-            } else {
-                format!("%{:02X}", byte).chars().collect()
-            }
-        })
-        .collect()
 }
 
 fn signature_function(player_js: &str) -> Option<String> {

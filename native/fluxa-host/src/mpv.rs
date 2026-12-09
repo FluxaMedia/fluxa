@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::{PlaybackStats, Thumbnail, ThumbnailPlan, TrackSelection, VideoStatus, VideoTrack};
+use crate::{
+    PlaybackStats, Thumbnail, ThumbnailPlan, TrackSelection, VideoCommand, VideoStatus, VideoTrack,
+};
 
 const THUMBNAIL_WIDTH: &str = "320";
 const THUMBNAIL_RETRY: Duration = Duration::from_millis(150);
@@ -45,6 +47,24 @@ pub fn set_fit(client: &fluxa_mpv::MpvClientHandle, mode: &str) -> Result<(), St
     };
     client.command(&["set", "keepaspect", keepaspect])?;
     client.command(&["set", "panscan", panscan])
+}
+
+pub fn command(client: &fluxa_mpv::MpvClientHandle, command: VideoCommand) -> Result<(), String> {
+    match command {
+        VideoCommand::TogglePause => client.command(&["cycle", "pause"]),
+        VideoCommand::ToggleMute => client.command(&["cycle", "mute"]),
+        VideoCommand::Seek(delta) => client.command(&["seek", &delta.to_string(), "relative"]),
+        VideoCommand::SeekTo(position) => client.seek_to(position),
+        VideoCommand::SelectTracks(selection) => select_tracks(client, &selection),
+        VideoCommand::SetVolume(volume) => client.command(&["set", "volume", &volume.to_string()]),
+        VideoCommand::SetSpeed(rate) => client.command(&["set", "speed", &rate.to_string()]),
+        VideoCommand::Mpv(args) => {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            client.command(&args)
+        }
+        VideoCommand::Fit(mode) => set_fit(client, &mode),
+        VideoCommand::Shaders(_) | VideoCommand::Motion(_) => Ok(()),
+    }
 }
 
 pub fn select_tracks(

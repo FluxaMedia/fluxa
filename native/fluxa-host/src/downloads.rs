@@ -1,10 +1,10 @@
 use super::*;
 use crate::Snapshot;
+use fluxa_effects::now_ms;
 use fluxa_ui::{
     DownloadStatus, NODE_DOWNLOAD_BACK, NODE_DOWNLOAD_BASE, NODE_DOWNLOAD_GROUP_BASE,
     NODE_DOWNLOAD_LOCATION, format_bytes, localized,
 };
-use web_time::{SystemTime, UNIX_EPOCH};
 
 const NODE_SPAN: u64 = 4000;
 const STORAGE_POLL: Duration = Duration::from_secs(5);
@@ -80,12 +80,6 @@ fn open_location_picker(state: &mut RendererState) {
             selected,
         },
     );
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 pub(crate) fn close_group(state: &mut RendererState) -> bool {

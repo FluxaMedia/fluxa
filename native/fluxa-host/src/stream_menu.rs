@@ -1,4 +1,5 @@
 use super::*;
+use fluxa_aggmeta::search::encode_component;
 use fluxa_ui::localized;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,17 +18,6 @@ fn http_url(stream: &Value) -> Option<&str> {
         .filter(|url| url.starts_with("http"))
 }
 
-fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (byte as char).to_string()
-            }
-            _ => format!("%{byte:02X}"),
-        })
-        .collect()
-}
-
 fn magnet(stream: &Value) -> Option<String> {
     let hash = stream
         .get("infoHash")
@@ -40,7 +30,7 @@ fn magnet(stream: &Value) -> Option<String> {
         .or_else(|| stream.get("title").and_then(Value::as_str))
         .and_then(|name| name.lines().next());
     if let Some(name) = name {
-        link.push_str(&format!("&dn={}", encode(name)));
+        link.push_str(&format!("&dn={}", encode_component(name)));
     }
     for source in stream
         .get("sources")
@@ -50,7 +40,7 @@ fn magnet(stream: &Value) -> Option<String> {
         .filter_map(Value::as_str)
     {
         if let Some(tracker) = source.strip_prefix("tracker:") {
-            link.push_str(&format!("&tr={}", encode(tracker)));
+            link.push_str(&format!("&tr={}", encode_component(tracker)));
         }
     }
     Some(link)

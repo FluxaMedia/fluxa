@@ -1,4 +1,5 @@
 use crate::runtime::constants::DEFAULT_LANGUAGE;
+use fluxa_aggmeta::search::encode_component;
 
 pub(crate) fn tmdb_content_type(content_type: &str) -> &str {
     if content_type == "series" {
@@ -41,18 +42,6 @@ pub(crate) fn tmdb_resolve_id_hint(content_id: &str) -> (String, bool) {
     let imdb_part = content_id.split(':').next().unwrap_or(content_id);
     (imdb_part.to_string(), false)
 }
-pub(crate) fn encode_query(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
 pub(crate) fn tmdb_api_url(
     path: &str,
     api_key: &str,
@@ -61,11 +50,11 @@ pub(crate) fn tmdb_api_url(
 ) -> String {
     let mut params = format!(
         "api_key={}&language={}",
-        encode_query(api_key),
-        encode_query(&tmdb_language(language))
+        encode_component(api_key),
+        encode_component(&tmdb_language(language))
     );
     for (key, value) in extra {
-        params.push_str(&format!("&{key}={}", encode_query(value)));
+        params.push_str(&format!("&{key}={}", encode_component(value)));
     }
     format!("https://api.themoviedb.org/{path}?{params}")
 }

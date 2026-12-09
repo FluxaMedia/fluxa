@@ -373,13 +373,7 @@ pub struct WgpuRenderer {
     background_pipeline: wgpu::RenderPipeline,
     background_bind_group: wgpu::BindGroup,
     _background_texture: wgpu::Texture,
-    pipeline: wgpu::RenderPipeline,
-    globals_buffer: wgpu::Buffer,
-    globals_bind_group: wgpu::BindGroup,
-    vertex_buffer: wgpu::Buffer,
-    index_buffer: wgpu::Buffer,
-    instance_buffer: wgpu::Buffer,
-    instance_capacity: usize,
+    scene_pass: SceneRenderer,
 }
 
 #[cfg(feature = "desktop-demo")]
@@ -559,107 +553,7 @@ impl WgpuRenderer {
             cache: None,
         });
 
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fluxa-native-renderer-shader"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fluxa-native-renderer-globals"),
-            contents: bytemuck::bytes_of(&Globals {
-                viewport: [config.width as f32, config.height as f32],
-                padding: [0.0, 0.0],
-            }),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fluxa-native-renderer-globals-layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fluxa-native-renderer-globals-bind-group"),
-            layout: &globals_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals_buffer.as_entire_binding(),
-            }],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fluxa-native-renderer-pipeline-layout"),
-            bind_group_layouts: &[Some(&globals_layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("fluxa-native-renderer-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &[wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x2,
-                            offset: 0,
-                            shader_location: 0,
-                        }],
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Instance>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![
-                            1 => Float32x2,
-                            2 => Float32x2,
-                            3 => Float32x4,
-                            4 => Float32x4,
-                            5 => Float32x4,
-                        ],
-                    }),
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fluxa-native-renderer-quad-vertices"),
-            contents: bytemuck::cast_slice(QUAD_VERTICES),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fluxa-native-renderer-quad-indices"),
-            contents: bytemuck::cast_slice(QUAD_INDICES),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        let instance_capacity = 64;
-        let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fluxa-native-renderer-instances"),
-            size: (std::mem::size_of::<Instance>() * instance_capacity) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let scene_pass = SceneRenderer::new(&device, format);
 
         Ok(Self {
             window,
@@ -670,13 +564,7 @@ impl WgpuRenderer {
             background_pipeline,
             background_bind_group,
             _background_texture: background_texture,
-            pipeline,
-            globals_buffer,
-            globals_bind_group,
-            vertex_buffer,
-            index_buffer,
-            instance_buffer,
-            instance_capacity,
+            scene_pass,
         })
     }
 
@@ -687,14 +575,6 @@ impl WgpuRenderer {
             let _queue = queue_gate::guard();
             self.surface.configure(&self.device, &self.config);
         }
-        self.queue.write_buffer(
-            &self.globals_buffer,
-            0,
-            bytemuck::bytes_of(&Globals {
-                viewport: [self.config.width as f32, self.config.height as f32],
-                padding: [0.0, 0.0],
-            }),
-        );
     }
 
     pub fn request_redraw(&self) {
@@ -702,20 +582,6 @@ impl WgpuRenderer {
     }
 
     pub fn render(&mut self, scene: &RenderScene) -> Result<(), RendererError> {
-        let instances: Vec<Instance> = scene.nodes.iter().copied().map(Instance::from).collect();
-        if instances.len() > self.instance_capacity {
-            self.instance_capacity = instances.len().next_power_of_two();
-            self.instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("fluxa-native-renderer-instances-grown"),
-                size: (std::mem::size_of::<Instance>() * self.instance_capacity) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
-        if !instances.is_empty() {
-            self.queue
-                .write_buffer(&self.instance_buffer, 0, bytemuck::cast_slice(&instances));
-        }
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -767,15 +633,19 @@ impl WgpuRenderer {
             });
             pass.set_pipeline(&self.background_pipeline);
             pass.set_bind_group(0, &self.background_bind_group, &[]);
-            pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-            pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+            pass.set_vertex_buffer(0, self.scene_pass.vertex_buffer.slice(..));
+            pass.set_index_buffer(
+                self.scene_pass.index_buffer.slice(..),
+                wgpu::IndexFormat::Uint16,
+            );
             pass.draw_indexed(0..QUAD_INDICES.len() as u32, 0, 0..1);
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.globals_bind_group, &[]);
-            pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-            pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-            pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..QUAD_INDICES.len() as u32, 0, 0..instances.len() as u32);
+            self.scene_pass.render(
+                &self.device,
+                &self.queue,
+                &mut pass,
+                scene,
+                [self.config.width, self.config.height],
+            );
         }
         {
             let _queue = queue_gate::guard();

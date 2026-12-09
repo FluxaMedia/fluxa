@@ -213,24 +213,7 @@ impl VideoBackend for TizenVideo {
         let Some(player) = self.player.as_mut() else {
             return;
         };
-        let client = &player.client;
-        let result = match command {
-            VideoCommand::TogglePause => client.command(&["cycle", "pause"]),
-            VideoCommand::ToggleMute => client.command(&["cycle", "mute"]),
-            VideoCommand::Seek(delta) => client.command(&["seek", &delta.to_string(), "relative"]),
-            VideoCommand::SeekTo(position) => client.seek_to(position),
-            VideoCommand::SelectTracks(selection) => mpv::select_tracks(client, &selection),
-            VideoCommand::SetVolume(volume) => {
-                client.command(&["set", "volume", &volume.to_string()])
-            }
-            VideoCommand::SetSpeed(rate) => client.command(&["set", "speed", &rate.to_string()]),
-            VideoCommand::Mpv(args) => {
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                client.command(&args)
-            }
-            VideoCommand::Fit(mode) => mpv::set_fit(client, &mode),
-            VideoCommand::Shaders(_) | VideoCommand::Motion(_) => Ok(()),
-        };
+        let result = mpv::command(&player.client, command);
         if let Err(error) = result {
             eprintln!("fluxa: mpv command failed: {error}");
         }

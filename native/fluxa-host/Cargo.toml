@@ -9,6 +9,7 @@ description = "Platform-neutral host for the Fluxa renderer: screen state, input
 raw-window-handle = "0.6"
 egui = "0.37"
 fluxa-artwork = { path = "../fluxa-artwork" }
+fluxa_aggmeta = { path = "../../core/fluxa-core/fluxa-aggmeta" }
 fluxa-effects = { path = "../fluxa-effects", default-features = false }
 fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
 fluxa-ui = { path = "../fluxa-ui" }

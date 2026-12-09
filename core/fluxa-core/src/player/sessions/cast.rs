@@ -1,3 +1,4 @@
+use fluxa_aggmeta::search::encode_component;
 use serde_json::json;
 
 pub(crate) const AVTRANSPORT_URN: &str = "urn:schemas-upnp-org:service:AVTransport:1";
@@ -240,19 +241,6 @@ pub(crate) fn decode_cast_message(buf: &[u8]) -> Option<DecodedCastMessage> {
     })
 }
 
-fn roku_url_encode(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
-
 pub(crate) fn roku_device_name(xml: &str) -> Option<String> {
     extract_tag(xml, "friendly-device-name")
 }
@@ -273,10 +261,10 @@ pub(crate) fn roku_launch_url(
     const ROKU_MEDIA_PLAYER_APP_ID: &str = "2213";
     let mut url = format!(
         "http://{host}:8060/launch/{ROKU_MEDIA_PLAYER_APP_ID}?t=v&u={}",
-        roku_url_encode(media_url)
+        encode_component(media_url)
     );
     if let Some(sub) = subtitle_url {
-        url.push_str(&format!("&k={}", roku_url_encode(sub)));
+        url.push_str(&format!("&k={}", encode_component(sub)));
     }
     Some(url)
 }

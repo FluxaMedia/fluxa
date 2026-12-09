@@ -1,5 +1,6 @@
 use super::*;
 use crate::player::VideoCommand;
+use fluxa_effects::now_ms;
 
 const TICK: Duration = Duration::from_millis(250);
 const SAMPLE: Duration = Duration::from_millis(500);
@@ -27,12 +28,6 @@ impl State {
     pub(crate) fn is_shared(&self) -> bool {
         self.shared
     }
-}
-
-fn now_ms() -> i64 {
-    web_time::SystemTime::now()
-        .duration_since(web_time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 fn send(state: &mut RendererState, command: VideoCommand) {

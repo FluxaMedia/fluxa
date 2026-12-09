@@ -123,33 +123,7 @@ impl VideoBackend for MpvBackend {
         let Some(player) = self.player.as_mut() else {
             return;
         };
-        let result = match command {
-            VideoCommand::TogglePause => player.client.command(&["cycle", "pause"]),
-            VideoCommand::ToggleMute => player.client.command(&["cycle", "mute"]),
-            VideoCommand::Seek(delta) => {
-                player
-                    .client
-                    .command(&["seek", &delta.to_string(), "relative"])
-            }
-            VideoCommand::SeekTo(position) => player.client.seek_to(position),
-            VideoCommand::SelectTracks(selection) => {
-                crate::mpv_common::select_tracks(&player.client, &selection)
-            }
-            VideoCommand::SetVolume(volume) => {
-                player
-                    .client
-                    .command(&["set", "volume", &volume.to_string()])
-            }
-            VideoCommand::SetSpeed(rate) => {
-                player.client.command(&["set", "speed", &rate.to_string()])
-            }
-            VideoCommand::Mpv(args) => {
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                player.client.command(&args)
-            }
-            VideoCommand::Fit(mode) => crate::mpv_common::set_fit(&player.client, &mode),
-            VideoCommand::Shaders(_) | VideoCommand::Motion(_) => Ok(()),
-        };
+        let result = crate::mpv_common::command(&player.client, command);
         if let Err(error) = result {
             eprintln!("[fluxa-desktop] mpv command failed: {error}");
         }

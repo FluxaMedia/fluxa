@@ -127,8 +127,7 @@ pub(super) fn projection(items: &[Value]) -> Vec<Value> {
     values
 }
 
-pub(crate) fn progress_sync_request_plan_json(args_json: &str) -> Option<String> {
-    let args: Value = serde_json::from_str(args_json).ok()?;
+fn saved_state(args: &Value) -> (Option<&Map<String, Value>>, bool, i64) {
     let state = args.get("state").and_then(Value::as_object);
     let initialized = state
         .and_then(|value| value.get("initialized"))
@@ -139,49 +138,32 @@ pub(crate) fn progress_sync_request_plan_json(args_json: &str) -> Option<String>
         .and_then(Value::as_i64)
         .unwrap_or(0)
         .max(0);
-    serde_json::to_string(
-        &json!({ "mode": if initialized { "delta" } else { "bootstrap" }, "cursor": cursor }),
-    )
-    .ok()
+    (state, initialized, cursor)
 }
 
-pub(crate) fn delta_sync_request_plan_json(args_json: &str) -> Option<String> {
-    progress_sync_request_plan_json(args_json)
-}
-
-pub(crate) fn apply_delta_sync_json(args_json: &str) -> Option<String> {
-    let args: Value = serde_json::from_str(args_json).ok()?;
-    let resource = args.get("resource").and_then(Value::as_str)?;
-    let state = args.get("state").and_then(Value::as_object);
-    let initialized = state
-        .and_then(|value| value.get("initialized"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let mut cursor = state
-        .and_then(|value| value.get("cursor"))
+fn starting_items(args: &Value) -> (Vec<Value>, i64) {
+    let (state, initialized, cursor) = saved_state(args);
+    let list = |value: Option<&Value>| value.and_then(Value::as_array).cloned().unwrap_or_default();
+    if initialized {
+        return (list(state.and_then(|value| value.get("items"))), cursor);
+    }
+    let cursor = args
+        .get("snapshotCursor")
         .and_then(Value::as_i64)
-        .unwrap_or(0)
+        .unwrap_or(cursor)
         .max(0);
-    let items = if initialized {
-        state
-            .and_then(|value| value.get("items"))
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    } else {
-        cursor = args
-            .get("snapshotCursor")
-            .and_then(Value::as_i64)
-            .unwrap_or(cursor)
-            .max(0);
-        args.get("snapshot")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
+    (list(args.get("snapshot")), cursor)
+}
+
+fn replay(
+    args: &Value,
+    items: Vec<Value>,
+    mut cursor: i64,
+    key_of: impl Fn(&Value) -> Option<String>,
+) -> (Vec<Value>, i64) {
     let mut by_key: Map<String, Value> = items
         .into_iter()
-        .filter_map(|item| resource_key(resource, &item).map(|item_key| (item_key, item)))
+        .filter_map(|item| key_of(&item).map(|item_key| (item_key, item)))
         .collect();
     let mut events = args
         .get("events")
@@ -194,7 +176,7 @@ pub(crate) fn apply_delta_sync_json(args_json: &str) -> Option<String> {
         if event_id <= cursor {
             continue;
         }
-        if let Some(event_key) = resource_key(resource, &event) {
+        if let Some(event_key) = key_of(&event) {
             match event
                 .get("operation")
                 .and_then(Value::as_str)
@@ -214,7 +196,27 @@ pub(crate) fn apply_delta_sync_json(args_json: &str) -> Option<String> {
         }
         cursor = event_id;
     }
-    let mut items: Vec<Value> = by_key.into_values().collect();
+    (by_key.into_values().collect(), cursor)
+}
+
+pub(crate) fn progress_sync_request_plan_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let (_, initialized, cursor) = saved_state(&args);
+    serde_json::to_string(
+        &json!({ "mode": if initialized { "delta" } else { "bootstrap" }, "cursor": cursor }),
+    )
+    .ok()
+}
+
+pub(crate) fn delta_sync_request_plan_json(args_json: &str) -> Option<String> {
+    progress_sync_request_plan_json(args_json)
+}
+
+pub(crate) fn apply_delta_sync_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let resource = args.get("resource").and_then(Value::as_str)?;
+    let (items, cursor) = starting_items(&args);
+    let (mut items, cursor) = replay(&args, items, cursor, |item| resource_key(resource, item));
     items.sort_by(|left, right| {
         right
             .get("last_watched")
@@ -234,69 +236,9 @@ pub(crate) fn apply_delta_sync_json(args_json: &str) -> Option<String> {
 
 pub(crate) fn apply_progress_sync_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
-    let state = args.get("state").and_then(Value::as_object);
-    let initialized = state
-        .and_then(|value| value.get("initialized"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let mut cursor = state
-        .and_then(|value| value.get("cursor"))
-        .and_then(Value::as_i64)
-        .unwrap_or(0)
-        .max(0);
-    let items = if initialized {
-        state
-            .and_then(|value| value.get("items"))
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    } else {
-        cursor = args
-            .get("snapshotCursor")
-            .and_then(Value::as_i64)
-            .unwrap_or(cursor)
-            .max(0);
-        args.get("snapshot")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let mut by_key: Map<String, Value> = deduplicate(items)
-        .into_iter()
-        .filter_map(|item| key(&item).map(|item_key| (item_key, item)))
-        .collect();
-    let mut events = args
-        .get("events")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    events.sort_by_key(|event| event.get("event_id").and_then(Value::as_i64).unwrap_or(0));
-    for event in events {
-        let event_id = event.get("event_id").and_then(Value::as_i64).unwrap_or(0);
-        if event_id <= cursor {
-            continue;
-        }
-        if let Some(event_key) = key(&event) {
-            match event
-                .get("operation")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase()
-                .as_str()
-            {
-                "delete" => {
-                    by_key.remove(&event_key);
-                }
-                "upsert" => {
-                    by_key.insert(event_key, event);
-                }
-                _ => {}
-            }
-        }
-        cursor = event_id;
-    }
-    let items = deduplicate(by_key.into_values().collect());
+    let (items, cursor) = starting_items(&args);
+    let (items, cursor) = replay(&args, deduplicate(items), cursor, key);
+    let items = deduplicate(items);
     serde_json::to_string(&json!({ "initialized": true, "cursor": cursor, "items": items, "continueWatching": projection(&items) })).ok()
 }
 

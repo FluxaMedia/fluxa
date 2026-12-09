@@ -1,5 +1,6 @@
 use super::fluxa_account::{Supabase, client};
 use super::*;
+use crate::now_ms;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -73,10 +74,6 @@ impl WatchTogether {
             .filter(|connection| connection.party == party)
             .map(|connection| connection.nuvio)
     }
-}
-
-fn now_ms() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
 }
 
 fn frame(topic: &str, event: &str, payload: Value, reference: String) -> String {

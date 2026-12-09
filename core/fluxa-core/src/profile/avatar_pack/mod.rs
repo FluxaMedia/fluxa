@@ -1,3 +1,4 @@
+use fluxa_aggmeta::search::encode_component;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -74,7 +75,7 @@ pub(crate) fn profile_avatar_pack_discovery_plan_json(request_json: &str) -> Opt
             "https://api.github.com/repos/{}/{}/git/trees/{}?recursive=1",
             repository.owner,
             repository.name,
-            percent_encode(&reference),
+            encode_component(&reference),
         ),
     }))
     .ok()
@@ -305,29 +306,16 @@ fn valid_path(path: &str) -> bool {
 fn raw_file_url(repository: &GitHubRepository, reference: &str, path: &str) -> String {
     let path = path
         .split('/')
-        .map(percent_encode)
+        .map(encode_component)
         .collect::<Vec<_>>()
         .join("/");
     format!(
         "https://raw.githubusercontent.com/{}/{}/{}/{}",
         repository.owner,
         repository.name,
-        percent_encode(reference),
+        encode_component(reference),
         path,
     )
-}
-
-fn percent_encode(value: &str) -> String {
-    value
-        .bytes()
-        .flat_map(|byte| {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                vec![byte as char]
-            } else {
-                format!("%{byte:02X}").chars().collect()
-            }
-        })
-        .collect()
 }
 
 #[expect(

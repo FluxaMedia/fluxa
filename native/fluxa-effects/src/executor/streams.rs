@@ -681,9 +681,7 @@ struct PrefetchEntry {
 }
 
 pub(super) fn now_ms() -> u128 {
-    web_time::SystemTime::now()
-        .duration_since(web_time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis())
+    crate::now_ms() as u128
 }
 
 fn prefetch_key(request: &Value) -> String {

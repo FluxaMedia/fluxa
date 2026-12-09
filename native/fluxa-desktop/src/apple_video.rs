@@ -10,7 +10,7 @@ use objc2::{class, msg_send, msg_send_id};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use crate::mpv_common::{Chapters, SeekPreview, buffering, enable_thumbnails};
+use crate::mpv_common::{Chapters, SeekPreview, enable_thumbnails};
 
 #[link(name = "AVFoundation", kind = "framework")]
 unsafe extern "C" {}
@@ -215,33 +215,7 @@ impl VideoBackend for AppleBackend {
         let Some(player) = self.player.as_mut() else {
             return;
         };
-        let result = match command {
-            VideoCommand::TogglePause => player.client.command(&["cycle", "pause"]),
-            VideoCommand::ToggleMute => player.client.command(&["cycle", "mute"]),
-            VideoCommand::Seek(delta) => {
-                player
-                    .client
-                    .command(&["seek", &delta.to_string(), "relative"])
-            }
-            VideoCommand::SeekTo(position) => player.client.seek_to(position),
-            VideoCommand::SelectTracks(selection) => {
-                crate::mpv_common::select_tracks(&player.client, &selection)
-            }
-            VideoCommand::SetVolume(volume) => {
-                player
-                    .client
-                    .command(&["set", "volume", &volume.to_string()])
-            }
-            VideoCommand::SetSpeed(rate) => {
-                player.client.command(&["set", "speed", &rate.to_string()])
-            }
-            VideoCommand::Mpv(args) => {
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                player.client.command(&args)
-            }
-            VideoCommand::Fit(mode) => crate::mpv_common::set_fit(&player.client, &mode),
-            VideoCommand::Shaders(_) | VideoCommand::Motion(_) => Ok(()),
-        };
+        let result = crate::mpv_common::command(&player.client, command);
         if let Err(error) = result {
             eprintln!("[fluxa-desktop] mpv command failed: {error}");
         }
@@ -268,23 +242,18 @@ impl VideoBackend for AppleBackend {
                 ..VideoStatus::default()
             };
         };
-        let position = player.client.fast_position_status();
-        let status = player.client.cached_static_status();
-        let number = |value: Option<&str>| value.and_then(|value| value.parse().ok());
-        VideoStatus {
-            position: number(position.time_pos.as_deref()).unwrap_or(0.0),
-            duration: number(status.duration.as_deref()).unwrap_or(0.0),
-            paused: status.pause.as_deref() == Some("yes"),
-            muted: status.mute.as_deref() == Some("yes"),
-            volume: number(status.volume.as_deref()).unwrap_or(100.0),
-            has_frame: status.vo_configured.as_deref() == Some("yes"),
-            error: self.error.clone(),
-            chapters: player.chapters.list().to_vec(),
-            buffering: buffering(&position),
-            stalled: position.paused_for_cache.as_deref() == Some("yes"),
-            buffered: number(position.demuxer_cache_duration.as_deref()).unwrap_or(0.0),
-            ended: status.eof_reached.as_deref() == Some("yes"),
-        }
+        let has_frame = player
+            .client
+            .cached_static_status()
+            .vo_configured
+            .as_deref()
+            == Some("yes");
+        crate::mpv_common::status(
+            &mut player.client,
+            has_frame,
+            &player.chapters,
+            self.error.clone(),
+        )
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {

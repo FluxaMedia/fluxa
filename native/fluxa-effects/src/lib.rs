@@ -121,6 +121,12 @@ mod range_proxy;
 mod session;
 pub mod storage;
 
+pub fn now_ms() -> i64 {
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
 pub use addon_health::unreachable_addon_hosts;
 #[cfg(not(target_arch = "wasm32"))]
 pub use challenge::{

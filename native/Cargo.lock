@@ -2569,6 +2569,7 @@ dependencies = [
  "fluxa-theme",
  "fluxa-ui",
  "fluxa-updater",
+ "fluxa_aggmeta",
  "fluxa_core",
  "image",
  "jiff 1.0.3",

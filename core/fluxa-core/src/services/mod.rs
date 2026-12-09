@@ -7,6 +7,7 @@ pub(crate) mod franchise;
 pub(crate) mod mediaserver;
 pub(crate) mod metadata;
 pub(crate) mod registry;
+pub(crate) mod request;
 pub(crate) mod similar;
 pub(crate) mod sync;
 pub(crate) mod tracking;
