@@ -382,10 +382,18 @@
           },
           {
             "type": "text",
-            "class": "synopsis wide-only",
+            "class": "synopsis wide-only desktop-only",
             "text": "{slide.description}",
             "props": {
               "lines": 3
+            }
+          },
+          {
+            "type": "text",
+            "class": "synopsis tv-only",
+            "text": "{slide.description}",
+            "props": {
+              "lines": 5
             }
           },
           {
