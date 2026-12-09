@@ -69,6 +69,7 @@ fn start(app: App) -> Result<Tv, String> {
         .map(PathBuf::from)
         .ok_or("no data directory")?;
     redirect_stderr(&data.join("fluxa.log"));
+    fluxa_host::set_logger(|message| eprintln!("{message}"));
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
     prepare_mpv_config(&data.join("mpv"));
     let host = FluxaHost::new(1.0, Some(data.join("artwork-cache")));
