@@ -18,6 +18,11 @@ fn with_gl<R>(device: &wgpu::Device, f: impl FnOnce(&glow::Context) -> R) -> Res
     let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not a GLES device")?;
     let gl = hal.context().lock();
     let vertex_array = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
+    unsafe {
+        for unit in 0..gl.get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS) as u32 {
+            gl.bind_sampler(unit, None);
+        }
+    }
     let result = f(&gl);
     unsafe {
         gl.bind_vertex_array(
