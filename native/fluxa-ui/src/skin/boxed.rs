@@ -69,6 +69,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             .map(|child| (child.key.clone(), env.claimed_node(&child.key)))
             .collect()
     };
+    let scrub = prop(node, "scrub").parse::<f64>().ok();
     let drag_max = node
         .props
         .get("max")
@@ -139,10 +140,21 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                 .set_cursor_icon(crate::gfx::CursorIcon::PointingHand);
         }
         if drag == "seek" && drag_max > 0.0 {
-            let hover = response.hover_pos().map(|pointer| {
-                let fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-                (rect, pointer.x, drag_max * fraction as f64)
-            });
+            let focused = response.has_focus()
+                || target.is_some_and(|node| crate::interact::is_focused(ui.ctx(), node));
+            let scrubbing = focused.then_some(scrub).flatten();
+            let hover = response
+                .hover_pos()
+                .map(|pointer| {
+                    let fraction =
+                        ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+                    (rect, pointer.x, drag_max * fraction as f64)
+                })
+                .or_else(|| {
+                    let time = scrubbing?.clamp(0.0, drag_max);
+                    let x = rect.left() + rect.width() * (time / drag_max) as f32;
+                    Some((rect, x, time))
+                });
             layout.borrow_mut().seek_hover = hover.map(|(_, _, time)| time);
             ui.ctx()
                 .data_mut(|data| data.insert_temp(Id::new("player-seek-hover"), hover));

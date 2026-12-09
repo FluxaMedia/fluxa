@@ -306,8 +306,15 @@
             {
               "type": "stack",
               "class": "slider",
+              "action": {
+                "name": "player",
+                "args": {
+                  "op": "seek"
+                }
+              },
               "props": {
                 "drag": "seek",
+                "scrub": "{player.scrub}",
                 "max": "{player.duration}"
               },
               "children": [

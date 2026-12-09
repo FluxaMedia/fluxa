@@ -196,6 +196,13 @@ impl UiTree {
         self.focused
     }
 
+    pub fn find_focusable(&self, wanted: impl Fn(NodeId) -> bool) -> Option<NodeId> {
+        self.focusable_nodes()
+            .into_iter()
+            .map(|node| node.id)
+            .find(|id| wanted(*id))
+    }
+
     pub fn node(&self, id: NodeId) -> Option<&UiNode> {
         self.nodes.get(&id)
     }

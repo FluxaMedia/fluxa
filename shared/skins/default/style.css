@@ -524,7 +524,8 @@ hero-synopsis-size { font-size: 16; }
 
 .stats-panel { align-items: flex-start; border-radius: var(--radius-md); }
 
-.slider { height: 24px; flex-grow: 1; }
+.slider { height: 24px; flex-grow: 1; border-radius: var(--radius-pill); }
+.slider:focus { background: var(--ink-faint); }
 
 .hero, .hero-skeleton, .detail-hero, .sheet-list { height: 60vh; }
 

@@ -493,8 +493,10 @@ pub(super) fn rebuild_ui_from_layout(
     };
     let preferred = if route == Route::Player {
         let sources = fluxa_ui::NODE_PLAYER_SOURCE_BASE..fluxa_ui::NODE_PLAYER_SOURCE_BASE + 1000;
+        let card = crate::player::pending_card(state);
         find(&|node| sources.contains(&node))
             .or_else(|| find(&|node| node == fluxa_ui::NODE_PLAYER_CHANGE_SOURCE))
+            .or_else(|| find(&|node| Some(node) == card))
     } else if route == Route::Profiles {
         layout.focusable.iter().map(|(id, _)| *id).find(|id| {
             ui.node(*id).is_some()

@@ -505,6 +505,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "muted": player.muted,
         "muteIcon": if player.muted || player.volume <= 0.0 { "VolumeMuted" } else { "Volume" },
         "position": position,
+        "scrub": player.scrub,
         "duration": player.duration,
         "buffered": player.buffered,
         "played": if player.duration > 0.0 { (position / player.duration).clamp(0.0, 1.0) } else { 0.0 },

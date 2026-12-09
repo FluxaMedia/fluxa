@@ -348,14 +348,32 @@ fn locked_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutcome {
     if was_visible && navigates {
         return KeyOutcome::Focus;
     }
-    state.ui.set_focus(Some(fluxa_ui::NODE_PLAYER_LOCK));
+    focus_node(state, fluxa_ui::NODE_PLAYER_LOCK);
     KeyOutcome::Handled
+}
+
+pub(crate) fn pending_card(state: &RendererState) -> Option<u64> {
+    state.player.as_ref()?.overlay.card_node()
+}
+
+fn focus_node(state: &mut RendererState, node: u64) {
+    let slot = state
+        .ui
+        .find_focusable(|id| id == node || crate::skins::canonical(id) == node);
+    if slot.is_some() {
+        state.ui.set_focus(slot);
+    }
 }
 
 pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutcome {
     use crate::KeyInput;
     use fluxa_renderer::ui::{GamepadButton, Key};
-    let on_seek = state.ui.focused() == Some(fluxa_ui::NODE_PLAYER_SEEK);
+    let focused = state.ui.focused().map(crate::skins::canonical);
+    let on_seek = focused == Some(fluxa_ui::NODE_PLAYER_SEEK);
+    let on_layer = matches!(
+        focused,
+        Some(fluxa_ui::NODE_PLAYER_CONTROLS | fluxa_ui::NODE_PLAYER_HIDE_CONTROLS)
+    );
     let Some(player) = state.player.as_mut() else {
         return KeyOutcome::Focus;
     };
@@ -375,7 +393,7 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
             return KeyOutcome::Handled;
         }
     }
-    if visible && !on_seek {
+    if visible && !on_seek && !on_layer {
         player.touch();
         return KeyOutcome::Focus;
     }
@@ -386,13 +404,13 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
             Some((time, _)) => command(state, VideoCommand::SeekTo(time)),
             None => command(state, VideoCommand::TogglePause),
         }
-    } else if visible {
+    } else if visible && !on_layer {
         player.touch();
         return KeyOutcome::Focus;
     } else {
         player.touch();
     }
-    state.ui.set_focus(Some(fluxa_ui::NODE_PLAYER_SEEK));
+    focus_node(state, fluxa_ui::NODE_PLAYER_SEEK);
     KeyOutcome::Handled
 }
 
