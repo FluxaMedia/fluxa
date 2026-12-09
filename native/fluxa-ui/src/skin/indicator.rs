@@ -6,7 +6,7 @@ pub(super) fn lens(ctx: &crate::gfx::Context, keys: &[String], rect: Rect) -> Re
         if let Some((x, reach, magnify)) = found {
             let t = 1.0 - ((rect.center().x - x).abs() / reach.max(1.0)).clamp(0.0, 1.0);
             let scale = 1.0 + magnify * t * t * (3.0 - 2.0 * t);
-            return crate::flex::scaled(rect, scale);
+            return crate::geometry::flex::scaled(rect, scale);
         }
     }
     rect
@@ -62,18 +62,18 @@ pub(super) fn paint_indicator(
     let Some(target) = dragged_x.map(|x| x.clamp(first_x, last_x)).or(active) else {
         return;
     };
-    let x = crate::motion::ease(
+    let x = crate::theme::motion::ease(
         ui.ctx(),
         Id::new(("skin-indicator-x", key)),
         target,
-        crate::motion::normal(),
-        crate::motion::Ease::Linear,
+        crate::theme::motion::normal(),
+        crate::theme::motion::Ease::Linear,
     );
-    let style = crate::stylesheet::resolve_with(
+    let style = crate::theme::stylesheet::resolve_with(
         ui.ctx(),
         class,
         Id::new(("skin-indicator", key)),
-        crate::stylesheet::State {
+        crate::theme::stylesheet::State {
             hovered: false,
             pressed: false,
             focused: false,
@@ -91,7 +91,7 @@ pub(super) fn paint_indicator(
     } else {
         0.0
     };
-    let pill = crate::flex::centered_at_x(
+    let pill = crate::geometry::flex::centered_at_x(
         inner,
         x,
         Vec2::new(

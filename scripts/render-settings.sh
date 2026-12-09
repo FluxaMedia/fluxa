@@ -9,7 +9,7 @@ case $form in
   tv) size="1920 1080" ;;
   *) size="1280 800" ;;
 esac
-count=$(grep -c '^        title: "' "$root/native/fluxa-ui/src/settings/sections.rs" || true)
+count=$(grep -c '^        title: "' "$root/native/fluxa-ui/src/screens/settings/sections.rs" || true)
 mkdir -p "$out"
 cargo build --manifest-path "$root/native/Cargo.toml" -p fluxa-desktop --offline -q
 

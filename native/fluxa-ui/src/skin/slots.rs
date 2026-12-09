@@ -1,17 +1,17 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::nodes::{MENU_RESERVED, NODE_SKIN_COUNT};
+use crate::input::nodes::{MENU_RESERVED, NODE_SKIN_COUNT};
 
 #[derive(Default)]
 struct Range {
-    taken: HashMap<String, (u64, u64), crate::fast::Build>,
+    taken: HashMap<String, (u64, u64), crate::util::fast::Build>,
     free: Vec<u64>,
     issued: u64,
 }
 
 thread_local! {
-    static RANGES: RefCell<HashMap<u64, Range, crate::fast::Build>> =
+    static RANGES: RefCell<HashMap<u64, Range, crate::util::fast::Build>> =
         RefCell::new(HashMap::default());
 }
 
@@ -42,7 +42,7 @@ pub(super) fn slot(first: u64, key: &str, frame: u64) -> Option<u64> {
                 live
             });
             free.sort_unstable_by(|a, b| b.cmp(a));
-            crate::capture::bump_epoch();
+            crate::util::capture::bump_epoch();
         }
         let slot = match range.free.pop() {
             Some(slot) => slot,

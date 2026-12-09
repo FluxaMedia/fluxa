@@ -23,7 +23,7 @@ pub(super) fn scroll_y<'a, A: HomeAssets>(
     }
     kit::item(Vec2::ZERO, move |ui, rect| {
         ui.set_clip_rect(rect);
-        crate::components::pan_area(
+        crate::widgets::components::pan_area(
             ui,
             ("skin-scroll-y", &key),
             |area| area.max_height(rect.height()).auto_shrink([false, false]),
@@ -79,7 +79,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
         .map(|probed| probed.size);
     let (item, size) = kit::measured_widget(ui, known, move |ui| {
         let offset = name.map_or(0.0, |name| {
-            crate::scroll_region::strip_offset(ui.ctx(), name)
+            crate::input::scroll_region::strip_offset(ui.ctx(), name)
         });
         let reach = ui.ctx().content_rect().width();
         let height_id = strip_height(&node.key, reach);
@@ -95,7 +95,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
         let strip_slot = name
             .filter(|_| !probing && !off_screen && measured.is_some())
             .map(|name| {
-                let shown = crate::components::resolve_strip(ui, name);
+                let shown = crate::widgets::components::resolve_strip(ui, name);
                 let sig = StripSig {
                     card: card_sig(
                         ui,
@@ -112,7 +112,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
             return;
         }
         if strip_slot.is_some() {
-            crate::capture::begin();
+            crate::util::capture::begin();
         }
         let mut x = 0.0;
         let mut near: Option<(usize, usize)> = None;
@@ -174,17 +174,17 @@ pub(super) fn scroll<'a, A: HomeAssets>(
         let start = ctx.layer_cursor(layer);
         match (name, &strip_slot) {
             (Some(name), Some((_, shown, _))) => {
-                crate::components::pan_strip_shown(ui, name, *shown, !within, |ui| {
+                crate::widgets::components::pan_strip_shown(ui, name, *shown, !within, |ui| {
                     kit::lay_overflow(ui, strip);
                 });
             }
             (Some(name), None) if within => {
-                crate::components::pan_strip_within(ui, name, |ui| {
+                crate::widgets::components::pan_strip_within(ui, name, |ui| {
                     kit::lay_overflow(ui, strip);
                 });
             }
             (Some(name), None) => {
-                crate::components::pan_strip(ui, name, |ui| {
+                crate::widgets::components::pan_strip(ui, name, |ui| {
                     kit::lay_overflow(ui, strip);
                 });
             }
@@ -193,7 +193,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
             }
         }
         if let Some((_, _, sig)) = strip_slot {
-            let log = crate::capture::end();
+            let log = crate::util::capture::end();
             let used = ui.min_rect().size();
             if !log.dirty
                 && !card_busy(&ctx, &log.states, &log.registers)
@@ -276,7 +276,7 @@ pub(super) fn motion_overlay(
     };
     let dest = kit::fit_inside(rect, animated.image_size);
     ui.painter()
-        .rect_filled(rect, 0.0, crate::stylesheet::color("well"));
+        .rect_filled(rect, 0.0, crate::theme::stylesheet::color("well"));
     texture_image(
         ui.painter(),
         animated.texture,
@@ -291,6 +291,6 @@ fn focused_within(context: &crate::gfx::Context, keys: &[String]) -> bool {
     keys.iter().any(|key| {
         context
             .data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key))))
-            .is_some_and(|(_, flags)| flags & crate::stylesheet::FOCUSED != 0)
+            .is_some_and(|(_, flags)| flags & crate::theme::stylesheet::FOCUSED != 0)
     })
 }

@@ -3,7 +3,9 @@ use super::*;
 pub(super) fn rank_lead(node: &Resolved, width: Option<f32>) -> f32 {
     let rank = prop(node, "rank").parse::<usize>().ok();
     match (rank, width) {
-        (Some(rank), Some(width)) => crate::poster_overlay::lead_width(width * 1.5, Some(rank)),
+        (Some(rank), Some(width)) => {
+            crate::widgets::poster_overlay::lead_width(width * 1.5, Some(rank))
+        }
         _ => 0.0,
     }
 }
@@ -17,8 +19,9 @@ pub(super) fn card_width_base<A: HomeAssets>(node: &Resolved, env: &Env<'_, A>) 
     node.width
         .or(node.width_vw.map(|share| share * env.view.get().x))
         .or_else(|| {
-            class_parts(node, None)
-                .and_then(|(rule, modifiers)| crate::stylesheet::base_with(&rule, &modifiers).width)
+            class_parts(node, None).and_then(|(rule, modifiers)| {
+                crate::theme::stylesheet::base_with(&rule, &modifiers).width
+            })
         })
 }
 
@@ -109,7 +112,7 @@ pub(super) fn fixed<'a, A: HomeAssets>(
             let placed = kit::lay_point(ui, view, pos, content);
             state.pos = Some(pos);
             state.size = placed.size();
-            crate::components::mark_mini_player(ui.ctx(), placed);
+            crate::widgets::components::mark_mini_player(ui.ctx(), placed);
             ui.ctx().data_mut(|data| data.insert_temp(id, state));
         });
     }

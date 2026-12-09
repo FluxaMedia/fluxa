@@ -9,14 +9,14 @@ pub(super) struct CardEntry {
     pub(super) registers: Vec<(u64, Rect)>,
     pub(super) states: Vec<(Arc<str>, Rect, u8)>,
     pub(super) claims: Vec<(Arc<str>, SkinTarget)>,
-    pub(super) touches: Vec<crate::capture::Touch>,
+    pub(super) touches: Vec<crate::util::capture::Touch>,
 }
 
 #[derive(Clone, PartialEq)]
 pub(super) struct CardSig {
     pub(super) size: [u32; 2],
     pub(super) ppp: u32,
-    pub(super) metrics: Option<crate::metrics::MetricsKey>,
+    pub(super) metrics: Option<crate::geometry::metrics::MetricsKey>,
     pub(super) generation: u64,
     pub(super) epoch: u64,
     pub(super) opacity: u32,
@@ -25,7 +25,7 @@ pub(super) struct CardSig {
 pub(super) const CARD_CACHE_LIMIT: usize = 512;
 
 thread_local! {
-    static CARDS: RefCell<HashMap<u64, std::rc::Rc<CardEntry>, crate::fast::Build>> =
+    static CARDS: RefCell<HashMap<u64, std::rc::Rc<CardEntry>, crate::util::fast::Build>> =
         RefCell::new(HashMap::default());
 }
 
@@ -33,9 +33,9 @@ pub(super) fn card_sig(ui: &Ui, size: Vec2) -> CardSig {
     CardSig {
         size: [size.x.to_bits(), size.y.to_bits()],
         ppp: ui.ctx().pixels_per_point().to_bits(),
-        metrics: crate::metrics::active_key(),
-        generation: crate::stylesheet::generation(),
-        epoch: crate::capture::epoch(),
+        metrics: crate::geometry::metrics::active_key(),
+        generation: crate::theme::stylesheet::generation(),
+        epoch: crate::util::capture::epoch(),
         opacity: ui.opacity().to_bits(),
     }
 }
@@ -79,12 +79,13 @@ pub(super) fn card_busy(
     let pointer = hover_pos(ctx);
     let focused = registers
         .iter()
-        .any(|(node, _)| crate::interact::is_focused(ctx, *node));
+        .any(|(node, _)| crate::input::interact::is_focused(ctx, *node));
     focused
         || states.iter().any(|(key, _, _)| {
             ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key))))
                 .is_some_and(|(rect, flags)| {
-                    flags & (crate::stylesheet::FOCUSED | crate::stylesheet::PRESSED) != 0
+                    flags & (crate::theme::stylesheet::FOCUSED | crate::theme::stylesheet::PRESSED)
+                        != 0
                         || pointer.is_some_and(|pos| rect.contains(pos))
                 })
         })
@@ -130,9 +131,9 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         return kit::shared(size, move |ui, rect| replay_card(ui, rect, &entry));
     }
     CARD_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    crate::capture::begin();
+    crate::util::capture::begin();
     let item = build(ui, node, env);
-    let built = crate::capture::end();
+    let built = crate::util::capture::end();
     let node = node.clone();
     kit::shared(size, move |ui, rect| {
         let ctx = ui.ctx().clone();
@@ -141,9 +142,9 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         let visible = ui.clip_rect();
         let clip = unclipped(visible, ctx.content_rect(), rect);
         ui.set_clip_rect(clip.unwrap_or(visible));
-        crate::capture::begin();
+        crate::util::capture::begin();
         kit::lay_in(ui, rect, item);
-        let painted = crate::capture::end();
+        let painted = crate::util::capture::end();
         ui.set_clip_rect(visible);
         let Some(clip) = clip else {
             return;
@@ -205,12 +206,12 @@ pub(super) fn replay_card(ui: &mut Ui, rect: Rect, entry: &CardEntry) {
     for (key, state, flags) in &entry.states {
         let state = state.translate(delta);
         ctx.data_mut(|data| data.insert_temp(Id::new(("skin-state", key)), (state, *flags)));
-        crate::capture::note_state(key, state, *flags);
+        crate::util::capture::note_state(key, state, *flags);
     }
     for (node, at) in &entry.registers {
         activate(ui, at.translate(delta), Some(*node));
     }
-    crate::capture::note_touches(&entry.touches);
+    crate::util::capture::note_touches(&entry.touches);
 }
 
 pub(super) struct StripEntry {
@@ -223,7 +224,7 @@ pub(super) struct StripEntry {
     pub(super) registers: Vec<(u64, Rect)>,
     pub(super) states: Vec<(Arc<str>, Rect, u8)>,
     pub(super) claims: Vec<(Arc<str>, SkinTarget)>,
-    pub(super) touches: Vec<crate::capture::Touch>,
+    pub(super) touches: Vec<crate::util::capture::Touch>,
     pub(super) regions: Vec<crate::ScrollRegion>,
 }
 
@@ -235,7 +236,7 @@ pub(super) struct StripSig {
 }
 
 thread_local! {
-    pub(super) static STRIPS: RefCell<HashMap<usize, std::rc::Rc<StripEntry>, crate::fast::Build>> =
+    pub(super) static STRIPS: RefCell<HashMap<usize, std::rc::Rc<StripEntry>, crate::util::fast::Build>> =
         RefCell::new(HashMap::default());
 }
 
@@ -270,7 +271,7 @@ pub(super) fn cached_strip<A: HomeAssets>(
     for (key, state, flags) in &entry.states {
         let state = state.translate(delta);
         ctx.data_mut(|data| data.insert_temp(Id::new(("skin-state", key)), (state, *flags)));
-        crate::capture::note_state(key, state, *flags);
+        crate::util::capture::note_state(key, state, *flags);
     }
     for (node, at) in &entry.registers {
         activate(ui, at.translate(delta), Some(*node));
@@ -284,7 +285,7 @@ pub(super) fn cached_strip<A: HomeAssets>(
             },
         );
     }
-    crate::capture::note_touches(&entry.touches);
+    crate::util::capture::note_touches(&entry.touches);
     ui.allocate_exact_size(entry.used, Sense::hover());
     CARD_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     true

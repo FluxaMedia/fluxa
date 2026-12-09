@@ -368,7 +368,7 @@ pub fn home_model_with_rows(
         .pointer("/settings/values/navLayout")
         .and_then(serde_json::Value::as_str)
         == Some("sidebar");
-    crate::home_category::apply(
+    crate::screens::home_category::apply(
         &mut model,
         setting("homeCategoryBar") && sidebar && form_factor != UiFormFactorJson::Mobile,
     );
@@ -517,7 +517,7 @@ pub(crate) fn home_hero_index(context: &crate::gfx::Context, home: &HomeModel) -
             == Some(trailer.item_id.as_str())
     });
     let holding = current_trailer.is_some_and(|trailer| !trailer.finished)
-        || !crate::components::ui_settled(context);
+        || !crate::widgets::components::ui_settled(context);
     if current_trailer.is_some_and(|trailer| trailer.finished) {
         state.next_at = now;
     } else if state.next_at <= 0.0 || holding {

@@ -54,7 +54,7 @@ fn render_in(
     viewport: Viewport,
 ) -> (Vec<(u64, ResolvedAction)>, Vec<(u64, Rect)>) {
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = NoAssets;
     let tree = Arc::new(tree.to_vec());
     let mut frame = None;
@@ -98,7 +98,7 @@ fn text_inside_an_action_row_does_not_swallow_the_click() {
     let target = rects.iter().find(|(id, _)| *id == node).unwrap().1.center();
     let viewport = Viewport::new(1280, 800, UiFormFactor::Desktop);
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = NoAssets;
     let button = |pressed| crate::gfx::Event::PointerButton {
         pos: target,
@@ -321,10 +321,10 @@ fn grid_column_width_from_css_fits_as_many_columns_as_the_width_allows() {
         .collect();
     lefts.sort_unstable();
     lefts.dedup();
-    crate::metrics::enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
+    crate::geometry::metrics::enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
     let inner = 1280.0
         - crate::vars::px("gutter") * 2.0
-        - crate::sidebar::side_inset(1280.0, UiFormFactor::Desktop);
+        - crate::widgets::sidebar::side_inset(1280.0, UiFormFactor::Desktop);
     let expected = (((inner + 10.0) / 210.0).floor() as usize).max(1);
     assert_eq!(lefts.len(), expected, "{lefts:?}");
 }
@@ -632,7 +632,7 @@ fn run_sweep(mode: replay::Mode, tree: &Arc<Vec<Resolved>>, path: &[Option<Pos2>
     replay::force_mode(Some(mode));
     let viewport = Viewport::new(1280, 800, UiFormFactor::Desktop);
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = NoAssets;
     let mut last = None;
     let mut dumps = Vec::new();
@@ -707,7 +707,7 @@ struct Shot {
 impl Rig {
     fn new() -> Self {
         let context = crate::gfx::Context::default();
-        context.set_fonts(crate::fonts::definitions());
+        context.set_fonts(crate::render::fonts::definitions());
         replay::force_mode(Some(replay::Mode::On));
         Self { context, tick: 0 }
     }
@@ -860,7 +860,7 @@ fn a_stylesheet_change_is_never_skipped() {
     let tree = Arc::new(sample_tree(2, 6));
     let mut rig = Rig::new();
     settle(&mut rig, &Shot::new(&tree));
-    crate::capture::bump_epoch();
+    crate::util::capture::bump_epoch();
     assert!(!rig.frame(&Shot::new(&tree)));
 }
 
@@ -982,7 +982,7 @@ fn artwork_is_prefetched_at_the_size_it_is_drawn_on_a_dense_screen() {
         ]
     })));
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     context.set_ppp_for_test(2.0);
     let mut assets = Sizes::default();
     for _ in 0..2 {
@@ -1012,13 +1012,13 @@ fn artwork_is_prefetched_at_the_size_it_is_drawn_on_a_dense_screen() {
 #[test]
 fn first_frame_prefetches_for_the_screen_being_drawn() {
     crate::reload_styles_with(".art { width: poster-width; aspect-ratio: 2 / 3; }").unwrap();
-    crate::metrics::enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
+    crate::geometry::metrics::enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
     let tree = Arc::new(skin_from(json!({
         "type": "column",
         "children": [{"type": "image", "src": "https://example.test/poster.jpg", "class": "art"}]
     })));
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = Sizes::default();
     context
         .run_ui(Default::default(), |ui| {
@@ -1057,7 +1057,7 @@ fn a_popping_card_keeps_asking_for_one_artwork_size() {
     })));
     let viewport = Viewport::new(1280, 800, UiFormFactor::Tv);
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = Sizes::default();
     let mut node = None;
     for step in 0..30 {
@@ -1101,7 +1101,7 @@ fn artwork_inside_a_hover_popover_is_not_prefetched_for_every_card() {
         ]
     })));
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = Sizes::default();
     context
         .run_ui(Default::default(), |ui| {
@@ -1132,7 +1132,7 @@ fn focused_card_ring_hugs_the_artwork_not_the_title() {
         }]
     })));
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let viewport = Viewport::new(960, 540, UiFormFactor::Tv);
     let mut focused = None;
     let mut targets = Vec::new();

@@ -1,0 +1,796 @@
+use std::sync::{Arc, mpsc::Receiver};
+use std::time::Duration;
+
+use fluxa_ui::HeroTrailer;
+use serde_json::{Map, Value, json};
+use web_time::Instant;
+
+use crate::playback::player::VideoCommand;
+use crate::{RendererState, Route, core_value, profile_language};
+
+#[derive(Default)]
+pub(crate) struct Trailers {
+    fetched: Map<String, Value>,
+    fetched_ids: Vec<Value>,
+    fetching: Option<Receiver<Vec<(String, Value)>>>,
+    targets: Vec<Value>,
+    active: Option<Active>,
+    requests: u64,
+}
+
+pub(crate) struct AmbientVideo {
+    pub(crate) texture: Option<egui::TextureId>,
+    pub(crate) finished: bool,
+    pub(crate) failed: bool,
+}
+
+#[derive(Clone)]
+pub(crate) enum TrailerSource {
+    YouTube(String),
+    Direct(String),
+}
+
+struct Active {
+    key: String,
+    poster: bool,
+    ambient: bool,
+    urls: Vec<String>,
+    sources: Vec<TrailerSource>,
+    next: usize,
+    due: Instant,
+    request: Option<String>,
+    loaded: bool,
+    failed: bool,
+    finished: bool,
+    last_position: f64,
+    subtitle: Option<Receiver<Option<String>>>,
+    cues: Vec<Cue>,
+    cue: Option<String>,
+    texture: Option<egui::TextureId>,
+}
+
+impl Trailers {
+    pub(crate) fn playing(&self) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            !active.ambient && active.loaded && !active.failed && !active.finished
+        })
+    }
+
+    pub(crate) fn ambient_video(&self, key: &str) -> Option<AmbientVideo> {
+        self.active
+            .as_ref()
+            .filter(|active| active.ambient && active.key == key)
+            .map(|active| AmbientVideo {
+                texture: active.texture,
+                finished: active.finished,
+                failed: active.failed,
+            })
+    }
+
+    pub(crate) fn inputs(&self) -> Arc<Value> {
+        Arc::new(json!({"fetched": self.fetched, "ids": self.fetched_ids}))
+    }
+
+    fn fetched_urls(&self, id: &str) -> Vec<String> {
+        self.fetched
+            .get(id)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|trailer| {
+                ["url", "link"]
+                    .into_iter()
+                    .find_map(|key| trailer.get(key).and_then(Value::as_str))
+            })
+            .take(6)
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
+    fn urls_for(&self, id: &str, raw: &Value) -> Vec<String> {
+        let urls: Vec<String> = raw
+            .get("trailers")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|trailer| {
+                ["url", "link"]
+                    .into_iter()
+                    .find_map(|key| trailer.get(key).and_then(Value::as_str))
+            })
+            .take(6)
+            .map(ToOwned::to_owned)
+            .collect();
+        if urls.is_empty() {
+            self.fetched_urls(id)
+        } else {
+            urls
+        }
+    }
+
+    pub(crate) fn set_targets(&mut self, targets: Vec<Value>) {
+        self.targets = targets
+            .into_iter()
+            .filter(|target| {
+                target
+                    .get("id")
+                    .is_some_and(|id| !self.fetched_ids.contains(id))
+            })
+            .collect();
+    }
+}
+
+struct Wanted {
+    key: String,
+    urls: Vec<String>,
+    delay: f64,
+    poster: bool,
+    ambient: bool,
+}
+
+fn wanted(state: &RendererState) -> Option<Wanted> {
+    if state.player.is_some() {
+        return None;
+    }
+    if let Some(request) = state.gpu.as_ref().and_then(|gpu| {
+        fluxa_ui::take_video_request(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
+    }) {
+        let urls = if request.urls.is_empty() {
+            state.trailers.fetched_urls(&request.item)
+        } else {
+            request.urls
+        };
+        return Some(Wanted {
+            key: request.item,
+            urls,
+            delay: request.delay,
+            poster: false,
+            ambient: false,
+        });
+    }
+    let settings = &state.settings;
+    if settings.bool_value("autoplayTrailer")
+        && let Some(slide) = crate::screens::ambient::current_slide(state)
+    {
+        let urls = if slide.trailers.is_empty() {
+            state.trailers.fetched_urls(&slide.id)
+        } else {
+            slide.trailers.clone()
+        };
+        return Some(Wanted {
+            key: slide.id.clone(),
+            urls,
+            delay: 0.0,
+            poster: false,
+            ambient: true,
+        });
+    }
+    let delay = |key: &str| settings.number_value(key).unwrap_or(2.0).max(0.0);
+    if state.detail_modal && !state.detail.id.is_empty() {
+        if settings.bool_value("autoplayTrailer")
+            && let Some(poster) = state
+                .gpu
+                .as_ref()
+                .and_then(|gpu| {
+                    fluxa_ui::previewed_poster(fluxa_ui::gfx::Context::from_backend(
+                        &gpu.egui_context,
+                    ))
+                })
+                .filter(|poster| poster.trailer)
+        {
+            return Some(Wanted {
+                urls: state.trailers.urls_for(&poster.id, &poster.raw),
+                key: poster.id,
+                delay: delay("autoplayTrailerDelaySecs"),
+                poster: true,
+                ambient: false,
+            });
+        }
+        return Some(Wanted {
+            key: state.detail.id.clone(),
+            urls: state.detail.trailers.clone(),
+            delay: delay("autoplayTrailerDelaySecs"),
+            poster: false,
+            ambient: false,
+        });
+    }
+    match state.route {
+        Route::Home => {
+            let context = &state.gpu.as_ref()?.egui_context;
+            if settings.bool_value("autoplayTrailer")
+                && let Some(poster) =
+                    fluxa_ui::previewed_poster(fluxa_ui::gfx::Context::from_backend(context))
+                        .filter(|poster| poster.trailer)
+                        .or_else(|| {
+                            fluxa_ui::expanded_poster(fluxa_ui::gfx::Context::from_backend(context))
+                        })
+            {
+                return Some(Wanted {
+                    urls: state.trailers.urls_for(&poster.id, &poster.raw),
+                    key: poster.id,
+                    delay: delay("autoplayTrailerDelaySecs"),
+                    poster: true,
+                    ambient: false,
+                });
+            }
+            if !settings.bool_value("autoplayTrailer") || !state.home.show_hero_section {
+                return None;
+            }
+            let hero = focus_hero(state)?;
+            let key = hero.item_id.clone()?;
+            let urls = if hero.trailers.is_empty() {
+                state.trailers.fetched_urls(&key)
+            } else {
+                hero.trailers
+            };
+            Some(Wanted {
+                key,
+                urls,
+                delay: delay("autoplayTrailerDelaySecs"),
+                poster: false,
+                ambient: false,
+            })
+        }
+        Route::Detail if settings.bool_value("autoplayTrailer") && !state.detail.id.is_empty() => {
+            Some(Wanted {
+                key: state.detail.id.clone(),
+                urls: state.detail.trailers.clone(),
+                delay: delay("autoplayTrailerDelaySecs"),
+                poster: false,
+                ambient: false,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn focus_hero(state: &RendererState) -> Option<fluxa_ui::HomeHero> {
+    let context = &state.gpu.as_ref()?.egui_context;
+    fluxa_ui::pinned_focus_hero(fluxa_ui::gfx::Context::from_backend(context)).or_else(|| {
+        fluxa_ui::active_home_hero(fluxa_ui::gfx::Context::from_backend(context), &state.home)
+            .cloned()
+    })
+}
+
+fn queue_focus_hero(state: &mut RendererState) {
+    if state.route != Route::Home || !state.settings.bool_value("autoplayTrailer") {
+        return;
+    }
+    let Some(context) = state.gpu.as_ref().map(|gpu| &gpu.egui_context) else {
+        return;
+    };
+    let Some(hero) = fluxa_ui::pinned_focus_hero(fluxa_ui::gfx::Context::from_backend(context))
+    else {
+        return;
+    };
+    let Some(id) = hero.item_id.clone() else {
+        return;
+    };
+    let trailers = &mut state.trailers;
+    let id = Value::String(id);
+    let queued = trailers
+        .targets
+        .iter()
+        .any(|target| target.get("id") == Some(&id));
+    if hero.trailers.is_empty()
+        && trailers
+            .fetched_urls(id.as_str().unwrap_or_default())
+            .is_empty()
+        && !queued
+        && !trailers.fetched_ids.contains(&id)
+    {
+        trailers.targets.push(hero.raw);
+    }
+}
+
+fn fetch(state: &mut RendererState) {
+    let trailers = &mut state.trailers;
+    if let Some(receiver) = trailers.fetching.as_ref() {
+        let Ok(found) = receiver.try_recv() else {
+            return;
+        };
+        trailers.fetching = None;
+        for (id, list) in found {
+            if list.as_array().is_some_and(|items| !items.is_empty()) {
+                trailers.fetched.insert(id.clone(), list);
+            }
+            trailers.fetched_ids.push(Value::String(id));
+        }
+        state.last_snapshot_revision = None;
+        return;
+    }
+    if trailers.targets.is_empty() {
+        return;
+    }
+    let Some(session) = state.session.as_ref() else {
+        return;
+    };
+    let api_key = state
+        .settings
+        .values
+        .get("tmdbApiKey")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let language = profile_language(
+        session
+            .snapshot()
+            .pointer("/profile/active")
+            .unwrap_or(&Value::Null),
+    );
+    let targets = std::mem::take(&mut trailers.targets);
+    trailers.fetching = Some(
+        session
+            .executor()
+            .fetch_trailers(targets, api_key, language),
+    );
+}
+
+fn reset(state: &mut RendererState) {
+    let Some(active) = state.trailers.active.take() else {
+        return;
+    };
+    if active.loaded
+        && state.player.is_none()
+        && let Some(video) = state.video.as_mut()
+    {
+        video.stop();
+    }
+    if let (Some(texture), Some(gpu)) = (active.texture, state.gpu.as_mut())
+        && texture != fluxa_ui::DOM_TRAILER
+    {
+        gpu.egui_renderer.lock().free_texture(&texture);
+    }
+}
+
+pub(crate) fn subtitle_url(resolution: &Value, profile: Option<&Value>) -> Option<String> {
+    let profile = profile.unwrap_or(&Value::Null);
+    if profile.get("autoEnableSubtitles").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    let tracks = resolution
+        .get("subtitles")?
+        .as_array()
+        .filter(|tracks| !tracks.is_empty())?;
+    let language = profile_language(profile);
+    let track = core_value(
+        "trailerSubtitleSelectionPlan",
+        json!({
+            "tracks": tracks,
+            "preferred": profile.get("preferredSubtitleLanguage"),
+            "secondary": profile.get("secondarySubtitleLanguage"),
+            "systemLanguage": language,
+        }),
+    )
+    .filter(|track| !track.is_null())?;
+    core_value(
+        "normalizeTrailerSubtitleUrl",
+        json!({"url": track.get("url")?}),
+    )?
+    .as_str()
+    .map(ToOwned::to_owned)
+}
+
+fn youtube_ids(urls: &[String]) -> Vec<String> {
+    if urls.is_empty() {
+        return Vec::new();
+    }
+    core_value("trailerYoutubeVideoIds", json!({"urls": urls}))
+        .and_then(|ids| {
+            ids.as_array().map(|ids| {
+                ids.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn trailer_sources(urls: &[String]) -> Vec<TrailerSource> {
+    urls.iter()
+        .map(|url| match youtube_ids(std::slice::from_ref(url)).pop() {
+            Some(id) => TrailerSource::YouTube(id),
+            None => TrailerSource::Direct(url.clone()),
+        })
+        .collect()
+}
+
+fn queue_ambient(state: &mut RendererState) {
+    if !state.settings.bool_value("autoplayTrailer") {
+        return;
+    }
+    let Some(slide) = crate::screens::ambient::current_slide(state) else {
+        return;
+    };
+    let id = Value::String(slide.id.clone());
+    let raw = slide.raw.clone();
+    let missing = slide.trailers.is_empty() && state.trailers.fetched_urls(&slide.id).is_empty();
+    let trailers = &mut state.trailers;
+    let queued = trailers
+        .targets
+        .iter()
+        .any(|target| target.get("id") == Some(&id));
+    if missing && !queued && !trailers.fetched_ids.contains(&id) {
+        trailers.targets.push(raw);
+    }
+}
+
+fn queue_expanded(state: &mut RendererState) {
+    if !(state.route == Route::Home || state.detail_modal)
+        || !state.settings.bool_value("autoplayTrailer")
+    {
+        return;
+    }
+    let Some(gpu) = state.gpu.as_ref() else {
+        return;
+    };
+    let Some(poster) =
+        fluxa_ui::previewed_poster(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
+            .filter(|poster| poster.trailer)
+            .or_else(|| {
+                fluxa_ui::expanded_poster(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
+            })
+    else {
+        return;
+    };
+    let trailers = &mut state.trailers;
+    let id = Value::String(poster.id.clone());
+    let queued = trailers
+        .targets
+        .iter()
+        .any(|target| target.get("id") == Some(&id));
+    if trailers.urls_for(&poster.id, &poster.raw).is_empty()
+        && !queued
+        && !trailers.fetched_ids.contains(&id)
+    {
+        trailers.targets.push(poster.raw);
+    }
+}
+
+pub(crate) fn tick(state: &mut RendererState) {
+    if let Some(rect) = crate::images::dom_images::take_hole()
+        && let Some(video) = state.video.as_mut()
+    {
+        video.place_preview(rect);
+    }
+    queue_expanded(state);
+    queue_focus_hero(state);
+    queue_ambient(state);
+    fetch(state);
+    let wanted = wanted(state);
+    let current = state
+        .trailers
+        .active
+        .as_ref()
+        .map(|active| (active.key.as_str(), active.poster, active.ambient));
+    if current
+        != wanted
+            .as_ref()
+            .map(|wanted| (wanted.key.as_str(), wanted.poster, wanted.ambient))
+    {
+        reset(state);
+        if let Some(wanted) = wanted {
+            state.trailers.active = Some(Active {
+                sources: trailer_sources(&wanted.urls),
+                urls: wanted.urls,
+                key: wanted.key,
+                poster: wanted.poster,
+                ambient: wanted.ambient,
+                next: 0,
+                due: Instant::now() + Duration::from_secs_f64(wanted.delay),
+                request: None,
+                loaded: false,
+                failed: false,
+                finished: false,
+                last_position: 0.0,
+                subtitle: None,
+                cues: Vec::new(),
+                cue: None,
+                texture: None,
+            });
+        }
+    } else if let (Some(active), Some(wanted)) = (state.trailers.active.as_mut(), wanted)
+        && !active.loaded
+        && active.request.is_none()
+        && active.urls != wanted.urls
+    {
+        active.sources = trailer_sources(&wanted.urls);
+        active.urls = wanted.urls;
+        active.next = 0;
+        active.failed = false;
+    }
+    resolve(state);
+    play(state);
+    publish(state);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use fluxa_effects::{fetch_text, range_proxy};
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn range_proxy(_url: &str) -> Option<String> {
+    None
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn fetch_text(_url: &str) -> std::sync::mpsc::Receiver<Option<String>> {
+    std::sync::mpsc::channel().1
+}
+
+fn resolve(state: &mut RendererState) {
+    let RendererState {
+        trailers,
+        session,
+        video,
+        gpu,
+        ..
+    } = state;
+    let (Some(active), Some(session)) = (trailers.active.as_mut(), session.as_ref()) else {
+        return;
+    };
+    if active.loaded || active.failed || Instant::now() < active.due {
+        return;
+    }
+    if video.as_ref().is_some_and(|video| !video.previews()) {
+        active.failed = true;
+        return;
+    }
+    if let Some(request) = active.request.as_deref() {
+        let snapshot = session.snapshot();
+        let Some(resolution) = snapshot
+            .get("trailer")
+            .and_then(|trailer| trailer.get("resolutions"))
+            .and_then(|resolutions| resolutions.get(request))
+        else {
+            return;
+        };
+        active.request = None;
+        let url = resolution
+            .get("streamUrl")
+            .and_then(Value::as_str)
+            .filter(|_| resolution.get("status").and_then(Value::as_str) == Some("ok"));
+        match (url, video.as_mut(), gpu.as_ref()) {
+            (Some(url), Some(video), Some(gpu)) => {
+                let proxied = range_proxy(url);
+                video.load_preview(
+                    &gpu.instance,
+                    &gpu.device,
+                    proxied.as_deref().unwrap_or(url),
+                );
+                active.subtitle = subtitle_url(resolution, snapshot.pointer("/profile/active"))
+                    .map(|url| fetch_text(&url));
+                active.loaded = true;
+            }
+            (Some(_), _, _) => active.failed = true,
+            (None, _, _) => active.next += 1,
+        }
+        return;
+    }
+    if session.has_queued_dispatches() {
+        return;
+    }
+    let Some(source) = active.sources.get(active.next).cloned() else {
+        active.failed = true;
+        return;
+    };
+    let video_id = match source {
+        TrailerSource::Direct(url) => {
+            if let (Some(video), Some(gpu)) = (video.as_mut(), gpu.as_ref()) {
+                let proxied = range_proxy(&url);
+                video.load_preview(
+                    &gpu.instance,
+                    &gpu.device,
+                    proxied.as_deref().unwrap_or(url.as_str()),
+                );
+                active.loaded = true;
+            }
+            return;
+        }
+        TrailerSource::YouTube(id) => id,
+    };
+    trailers.requests += 1;
+    let request_id = format!("native-trailer-{}", trailers.requests);
+    let action = json!({
+        "type": "trailerResolveRequested",
+        "requestId": request_id,
+        "videoId": video_id,
+        "maxHeight": 1080,
+    });
+    match session.dispatch(action) {
+        Ok(()) => active.request = Some(request_id),
+        Err(_) => active.failed = true,
+    }
+}
+
+fn play(state: &mut RendererState) {
+    let RendererState {
+        trailers,
+        video,
+        gpu,
+        ..
+    } = state;
+    let (Some(active), Some(video), Some(gpu)) =
+        (trailers.active.as_mut(), video.as_mut(), gpu.as_mut())
+    else {
+        return;
+    };
+    if !active.loaded || active.failed {
+        return;
+    }
+    if video.status().error.is_some() {
+        video.stop();
+        active.loaded = false;
+        if active.next + 1 < active.sources.len() {
+            active.next += 1;
+        } else {
+            active.failed = true;
+        }
+        if let Some(texture) = active.texture.take()
+            && texture != fluxa_ui::DOM_TRAILER
+        {
+            gpu.egui_renderer.lock().free_texture(&texture);
+        }
+        return;
+    }
+    let status = video.status();
+    if !active.finished
+        && status.duration > 0.0
+        && (status.position + 0.6 >= status.duration
+            || status.position + 1.0 < active.last_position)
+    {
+        active.finished = true;
+    }
+    active.last_position = status.position;
+    if let Some(receiver) = active.subtitle.as_ref()
+        && let Ok(text) = receiver.try_recv()
+    {
+        active.cues = text.map(|text| parse_cues(&text)).unwrap_or_default();
+        active.subtitle = None;
+    }
+    active.cue = active
+        .cues
+        .iter()
+        .find(|cue| cue.start <= status.position && status.position < cue.end)
+        .map(|cue| cue.text.clone());
+    if crate::images::dom_images::enabled() || crate::images::dom_images::plane() {
+        active.texture = status.has_frame.then_some(fluxa_ui::DOM_TRAILER);
+    } else if let Some(view) = video.render(&gpu.device) {
+        if let Some(old) = active.texture.take() {
+            gpu.egui_renderer.lock().free_texture(&old);
+        }
+        active.texture = Some(gpu.egui_renderer.lock().register_native_texture(
+            &gpu.device,
+            &view,
+            wgpu::FilterMode::Linear,
+        ));
+    }
+}
+
+fn publish(state: &mut RendererState) {
+    let active = state
+        .trailers
+        .active
+        .as_ref()
+        .filter(|active| !active.failed && !active.ambient);
+    if let Some(gpu) = state.gpu.as_ref() {
+        fluxa_ui::set_playing_video(
+            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            active.and_then(|active| {
+                Some(fluxa_ui::PlayingVideo {
+                    item: active.key.clone(),
+                    texture: active.texture?,
+                    subtitle: active.cue.clone(),
+                    finished: active.finished,
+                })
+            }),
+        );
+    }
+    state.home.trailer = active
+        .filter(|active| state.route == Route::Home && !active.poster)
+        .map(|active| HeroTrailer {
+            item_id: active.key.clone(),
+            texture: active.texture,
+            finished: active.finished,
+            subtitle: active.cue.clone(),
+        });
+    state.home.poster_trailer = active
+        .filter(|active| state.route == Route::Home && active.poster)
+        .map(|active| HeroTrailer {
+            item_id: active.key.clone(),
+            texture: active.texture,
+            finished: active.finished,
+            subtitle: None,
+        });
+    state.detail.preview_trailer = active
+        .filter(|active| active.poster && state.detail_modal)
+        .map(|active| HeroTrailer {
+            item_id: active.key.clone(),
+            texture: active.texture,
+            finished: active.finished,
+            subtitle: None,
+        });
+    state.detail.trailer = active
+        .filter(|active| {
+            (state.route == Route::Detail || state.detail_modal) && active.key == state.detail.id
+        })
+        .and_then(|active| active.texture);
+    state.detail.trailer_subtitle = active
+        .filter(|active| {
+            (state.route == Route::Detail || state.detail_modal) && active.key == state.detail.id
+        })
+        .and_then(|active| active.cue.clone());
+}
+
+pub(crate) fn next_redraw(state: &RendererState, now: Instant) -> Option<Instant> {
+    let active = state.trailers.active.as_ref();
+    let fetching = state
+        .trailers
+        .fetching
+        .is_some()
+        .then(|| now + Duration::from_millis(100));
+    let playing = active.filter(|active| !active.failed).map(|active| {
+        if active.loaded {
+            now
+        } else if active.request.is_some() {
+            now + Duration::from_millis(50)
+        } else {
+            active.due.max(now)
+        }
+    });
+    [fetching, playing].into_iter().flatten().min()
+}
+
+struct Cue {
+    start: f64,
+    end: f64,
+    text: String,
+}
+
+fn timestamp(value: &str) -> Option<f64> {
+    let mut seconds = 0.0;
+    for part in value.trim().split(':') {
+        seconds = seconds * 60.0 + part.parse::<f64>().ok()?;
+    }
+    Some(seconds)
+}
+
+fn parse_cues(vtt: &str) -> Vec<Cue> {
+    let mut cues = Vec::new();
+    let mut lines = vtt.lines();
+    while let Some(line) = lines.next() {
+        let Some((start, rest)) = line.split_once("-->") else {
+            continue;
+        };
+        let end = rest.split_whitespace().next().unwrap_or("");
+        let (Some(start), Some(end)) = (timestamp(start), timestamp(end)) else {
+            continue;
+        };
+        let mut text = String::new();
+        let mut in_tag = false;
+        for line in lines.by_ref().take_while(|line| !line.trim().is_empty()) {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            for character in line.chars() {
+                match character {
+                    '<' => in_tag = true,
+                    '>' => in_tag = false,
+                    _ if !in_tag => text.push(character),
+                    _ => {}
+                }
+            }
+        }
+        let text = text
+            .replace("&nbsp;", " ")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&amp;", "&");
+        if !text.trim().is_empty() {
+            cues.push(Cue { start, end, text });
+        }
+    }
+    cues
+}

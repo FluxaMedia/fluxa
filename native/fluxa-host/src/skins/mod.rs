@@ -1,4 +1,4 @@
-use crate::route::{NativeAction, Route};
+use crate::state::route::{NativeAction, Route};
 use fluxa_skin::{FormFactor, Resolved, ResolvedAction, Skin};
 use fluxa_ui::{HomeLayout, HomeModel, SettingsModel, SkinFrame, SkinTarget, UiFormFactorJson};
 use serde_json::{Value, json};
@@ -107,7 +107,7 @@ pub(crate) fn page_open() -> bool {
     PAGE.lock().is_ok_and(|page| page.is_some())
 }
 
-fn menu_data(view: &crate::card_menu::MenuView, library: &fluxa_ui::LibraryModel) -> Value {
+fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::LibraryModel) -> Value {
     let items: Vec<_> = view
         .items
         .iter()

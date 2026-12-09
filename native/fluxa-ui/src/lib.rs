@@ -3,127 +3,93 @@ use crate::gfx::{Align2, Color32, FontId, Id, Pos2, Rect, RichText, Sense, Textu
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::Hash, sync::OnceLock, time::Duration};
 
-mod fast;
-pub use fast::Fx as FastHasher;
-mod ambient;
-mod calendar;
-pub mod capture;
-mod card_logos;
-mod card_registry;
-mod components;
-mod detail;
-mod discover;
-mod dp;
-mod draw;
-mod effects;
-mod emoji;
-mod flex;
-mod folder;
-pub mod fonts;
-mod gallery;
+pub use util::fast::Fx as FastHasher;
+mod geometry;
+mod input;
+mod render;
+mod screens;
+mod theme;
+mod util;
+mod widgets;
+pub use render::fonts;
+pub use util::capture;
+pub use util::stats;
 pub mod gfx;
-mod guide;
-mod haptics;
-mod home;
-mod home_category;
-mod ime;
-mod inputs;
-mod interact;
-mod kit;
-mod layout;
-mod library;
-mod memo;
-mod metrics;
 mod model;
-mod motion;
-mod navigation;
-mod nodes;
-mod paint;
-mod player;
-mod poster_overlay;
-mod profiles;
-mod scroll_physics;
-mod scroll_region;
-mod settings;
-mod sidebar;
 mod skin;
-pub mod stats;
-mod style;
-mod stylesheet;
-mod update;
-mod watch_together;
-mod welcome;
 
-pub use card_logos::{enable_card_logos, resolve_card_logos, take_wanted_logos};
-pub use components::{
-    DetailModalOutcome, detail_modal_is_open, push_detail_modal_outcome, set_detail_modal_open,
-    set_screen_covered, set_ui_settled, take_detail_modal_outcome,
-};
-use draw::*;
-use flex::*;
-pub use home::*;
-pub use home_category::{HomeCategory, home_category, set_home_category};
-use interact::FocusNode;
-pub use interact::{
+use geometry::flex::*;
+pub use geometry::layout::*;
+pub use geometry::metrics::*;
+use input::interact::FocusNode;
+pub use input::interact::{
     Dir, Neighbors, Pinch, begin_focus_frame, is_auto_node, pinch, set_auto_focus,
     take_focus_barrier, take_focus_neighbors, take_focus_targets,
 };
-pub use layout::*;
-pub use memo::Memo;
-pub use metrics::*;
-pub use model::*;
-pub use navigation::*;
-pub use nodes::*;
-use paint::*;
-pub use scroll_physics::{ScrollFeel, ScrollMotion, VelocityTracker, drag as scroll_drag};
-pub use scroll_region::{
+pub use input::navigation::*;
+pub use input::nodes::*;
+pub use input::scroll_physics::{ScrollFeel, ScrollMotion, VelocityTracker, drag as scroll_drag};
+pub use input::scroll_region::{
     ScrollAxis, ScrollId, ScrollRegion, report_scroll_region, set_strip_offset, take_scroll_regions,
 };
-pub use sidebar::{set_nav_focus, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search};
+pub use model::*;
+use render::draw::*;
+use render::paint::*;
+pub use screens::home::*;
+pub use screens::home_category::{HomeCategory, home_category, set_home_category};
 pub use skin::{
     BUILT_NODES, CARD_HITS, CARD_MISSES, PlayingVideo, SkinFrame, SkinTarget, VideoRequest,
     draw_skin, draw_skin_faded, draw_skin_overlay, draw_skin_pinned, draw_skin_transient,
     grid_windows, pager_swipe, row_strip, set_player_video, set_playing_video, skin_group_rect,
     take_skips, take_video_request,
 };
-use style::*;
-pub(crate) use stylesheet::vars;
-pub use stylesheet::{reload_styles, reload_styles_with};
+use theme::style::*;
+pub(crate) use theme::stylesheet::vars;
+pub use theme::stylesheet::{reload_styles, reload_styles_with};
+pub use util::memo::Memo;
+pub use widgets::card_logos::{enable_card_logos, resolve_card_logos, take_wanted_logos};
+pub use widgets::components::{
+    DetailModalOutcome, detail_modal_is_open, push_detail_modal_outcome, set_detail_modal_open,
+    set_screen_covered, set_ui_settled, take_detail_modal_outcome,
+};
+pub use widgets::sidebar::{
+    set_nav_focus, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search,
+};
 pub fn metric(name: &str) -> f32 {
     vars::px(name)
 }
-pub use update::set_nav_update;
+pub use screens::update::set_nav_update;
 
-pub use ambient::{
+pub use input::haptics::{Haptic, buzz, take_haptic};
+pub use input::ime::{ImeOp, ImeState};
+pub use screens::ambient::{
     AmbientView, HOLD_AT as AMBIENT_HOLD_AT, MOTION_COUNT as AMBIENT_MOTIONS,
     OVERLAY_IN as AMBIENT_FADE_IN, OVERLAY_OUT as AMBIENT_FADE_OUT,
     SLIDE_SECONDS as AMBIENT_SLIDE_SECONDS, draw_ambient, next_motion as next_ambient_motion,
 };
-pub use calendar::calendar_data;
-pub use card_registry::{card_raw, register_cards};
-pub use components::{
+pub use screens::calendar::calendar_data;
+pub use theme::motion::{page_transition, reduce_motion, set_reduce_motion};
+pub use widgets::card_registry::{card_raw, register_cards};
+pub use widgets::components::{
     ActionMenuItem, DOM_TRAILER, FocusedField, Glass, ImageFit, ImageHole, InputKind,
     NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole, caret_rect, discover_recent,
     dismiss_text_toolbar, focused_field, input_kind, is_text_node, keyboard_inset, set_input_caret,
     set_keyboard_inset, set_liquid_glass, set_pending_field, text_grip_hit,
 };
-pub use haptics::{Haptic, buzz, take_haptic};
-pub use ime::{ImeOp, ImeState};
-pub use motion::{page_transition, reduce_motion, set_reduce_motion};
-pub use poster_overlay::{
+pub use widgets::poster_overlay::{
     Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, TopNumbers,
     poster_rank, set_poster_enrichment, set_poster_landscape, set_poster_overlays,
     set_poster_personal, set_rating_logos, set_top_numbers,
 };
 
-pub use detail::detail_data;
-pub use folder::folder_data;
-pub use gallery::draw_gallery;
-pub use guide::guide_data;
-pub use guide::{
+pub use screens::detail::detail_data;
+pub use screens::folder::folder_data;
+pub use screens::gallery::draw_gallery;
+pub use screens::guide::guide_data;
+pub use screens::guide::{
     GuideChannel, GuideModel, GuideProgramme, NODE_GUIDE_CELL_SPAN, NODE_GUIDE_ROW_STRIDE,
 };
-pub use player::{
+pub use screens::player::{
     ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerModel, PlayerOptions, PlayerPanel,
     PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind, SourceBadge, StatsSection,
     SyncRole, ToastGauge, content_warning_duration, draw_player_with, format_time,
@@ -131,12 +97,12 @@ pub use player::{
     player_skinnable, player_toast_data, recommendations_data, sources_data, subtitle_lift,
     torrent_status_lines,
 };
-pub use profiles::{
+pub use screens::profiles::{
     PinFailure, PinPrompt, PinPurpose, ProfileAvatar, ProfileAvatarPack, ProfileDraft,
     ProfileEntry, ProfilePickerSettings, ProfilesMode, ProfilesModel, ProfilesRequest,
     profiles_data,
 };
-pub use settings::{
+pub use screens::settings::{
     ACCOUNT_PROVIDERS, ADDON_NAME_LIMIT, APP_ICON_KEY, AccountPrompt, AmbientCatalogRow,
     BadgeCustomRow, BadgePackRow, CollectionEdit, CollectionListRow, DetailSectionRow, FieldKind,
     FolderEdit, FormatterPresetRow, FormatterRow, POSTER_FIELDS, PlayerBadgeChoice,
@@ -150,11 +116,11 @@ pub use settings::{
     settings_model_from_core_snapshot, settings_page_for_node, settings_row_by_index,
     settings_row_label, setup_accepts, setup_export, subtitle_style_rows,
 };
-pub use watch_together::{
+pub use screens::watch_together::{
     WatchChatView, WatchMemberView, WatchTicket, WatchTogetherModel, WatchTogetherRequest,
     waiting_member, watch_data,
 };
-pub use welcome::{WelcomeModel, WelcomeQr, WelcomeRequest, welcome_data};
+pub use screens::welcome::{WelcomeModel, WelcomeQr, WelcomeRequest, welcome_data};
 
 pub fn draw_target_outlines(context: &crate::gfx::Context, layout: &HomeLayout) {
     let painter = context.layer_painter(crate::gfx::LayerId::new(
@@ -190,7 +156,7 @@ pub fn draw_focus(
         crate::gfx::Order::Debug,
         crate::gfx::Id::new("fluxa-focus"),
     ));
-    components::focus_ring(
+    widgets::components::focus_ring(
         &painter,
         &layout.focusable,
         focused,
@@ -321,8 +287,6 @@ fn setting_default(key: &str) -> Option<&'static serde_json::Value> {
         .get(key)
 }
 
-#[cfg(test)]
-mod frame_cost;
 #[cfg(test)]
 mod tests;
 

@@ -160,7 +160,7 @@ pub fn library_model_from_core_snapshot(snapshot: &serde_json::Value) -> Library
             .unwrap_or_default()
     };
     LibraryModel {
-        personal: std::sync::Arc::new(poster_overlay::personal_index(library)),
+        personal: std::sync::Arc::new(crate::widgets::poster_overlay::personal_index(library)),
         language: language.clone(),
         query: String::new(),
         sort_by: "recent".to_owned(),
@@ -184,7 +184,7 @@ pub fn library_model_from_core_snapshot(snapshot: &serde_json::Value) -> Library
                 "local".to_owned(),
                 localized("library.source_local", &language),
             )];
-            for (source, token_key) in crate::settings::SOURCE_TOKENS {
+            for (source, token_key) in crate::screens::settings::SOURCE_TOKENS {
                 if profile
                     .get(token_key)
                     .and_then(serde_json::Value::as_str)

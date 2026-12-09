@@ -30,7 +30,7 @@ fn draw_test_frames(
     mut draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
 ) -> HomeLayout {
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = EmptyHomeAssets;
     let mut layout = HomeLayout::default();
     for _ in 0..frames {
@@ -393,15 +393,15 @@ fn core_snapshot_projection_maps_detail_and_settings() {
 
 #[test]
 fn responsive_metrics_come_from_the_metrics_sheet() {
-    crate::metrics::enter(Viewport::new(1920, 1080, UiFormFactor::Desktop));
+    crate::geometry::metrics::enter(Viewport::new(1920, 1080, UiFormFactor::Desktop));
     assert_eq!(
-        crate::metrics::theme().accent,
+        crate::geometry::metrics::theme().accent,
         Color32::from_rgb(0xFF, 0x4D, 0x55)
     );
     assert_eq!(crate::metric("page-padding"), 24.0);
     assert_eq!(crate::metric("horizontal-card-width"), 300.0);
-    assert_eq!(crate::metrics::theme().poster_width, 200.0);
-    assert_eq!(crate::metrics::theme().poster_height, 300.0);
+    assert_eq!(crate::geometry::metrics::theme().poster_width, 200.0);
+    assert_eq!(crate::geometry::metrics::theme().poster_height, 300.0);
     assert_eq!(crate::metric("poster-height-ratio"), 1.5);
     assert_eq!(crate::metric("library-search-reserved-width"), 150.0);
     assert_eq!(crate::metric("focus-ring-width"), 2.5);
@@ -409,20 +409,20 @@ fn responsive_metrics_come_from_the_metrics_sheet() {
     assert_eq!(crate::metric("settings-content-offset"), 300.0);
     assert_eq!(crate::metric("settings-row-height"), 52.0);
 
-    crate::metrics::enter(Viewport::new(1100, 800, UiFormFactor::Desktop));
-    assert!((140.0..200.0).contains(&crate::metrics::theme().poster_width));
+    crate::geometry::metrics::enter(Viewport::new(1100, 800, UiFormFactor::Desktop));
+    assert!((140.0..200.0).contains(&crate::geometry::metrics::theme().poster_width));
 
-    crate::metrics::enter(Viewport::new(390, 844, UiFormFactor::Mobile));
+    crate::geometry::metrics::enter(Viewport::new(390, 844, UiFormFactor::Mobile));
     assert_eq!(
-        crate::metrics::theme().poster_height,
-        crate::metrics::theme().poster_width * 1.5
+        crate::geometry::metrics::theme().poster_height,
+        crate::geometry::metrics::theme().poster_width * 1.5
     );
     assert_eq!(crate::metric("page-padding"), 16.0);
     assert_eq!(crate::metric("horizontal-card-width"), 244.0);
     assert_eq!(crate::metric("settings-nav-width"), 196.0);
     assert_eq!(crate::metric("settings-row-height"), 46.0);
 
-    crate::metrics::enter(Viewport::new(1920, 1080, UiFormFactor::Tv));
+    crate::geometry::metrics::enter(Viewport::new(1920, 1080, UiFormFactor::Tv));
     assert_eq!(crate::metric("horizontal-card-width"), 356.0);
     assert_eq!(crate::metric("calendar-panel-width-tv"), 440.0);
 }
@@ -455,7 +455,7 @@ fn native_appearance_exposes_web_preferences_and_uses_white_default_accent() {
 #[test]
 fn shortcuts_only_listed_on_desktop() {
     let listed = |form_factor, width, height| {
-        super::settings::categories(Viewport::new(width, height, form_factor))
+        crate::screens::settings::categories(Viewport::new(width, height, form_factor))
             .any(|index| SETTINGS_SECTIONS[index].title == "Shortcuts")
     };
     assert!(listed(UiFormFactor::Desktop, 1920, 1080));
@@ -466,7 +466,7 @@ fn shortcuts_only_listed_on_desktop() {
 #[test]
 fn rows_follow_the_form_factor() {
     let applies = |key, form_factor, width, height| {
-        super::settings::row_applies(key, Viewport::new(width, height, form_factor))
+        crate::screens::settings::row_applies(key, Viewport::new(width, height, form_factor))
     };
     assert!(applies(
         "posterHoverPreview",
@@ -505,7 +505,7 @@ fn settings_search_spans_every_section() {
         ..Default::default()
     };
     let viewport = Viewport::new(1920, 1080, UiFormFactor::Desktop);
-    let groups = super::settings::visible_groups(&settings, viewport);
+    let groups = crate::screens::settings::visible_groups(&settings, viewport);
     let rows: Vec<_> = groups
         .iter()
         .flat_map(|(_, rows)| rows)
@@ -567,11 +567,11 @@ fn settings_row_labels_reuse_existing_web_translations() {
     };
 
     assert_eq!(
-        super::settings::settings_row_label(&anime_skip, "tr"),
+        crate::screens::settings::settings_row_label(&anime_skip, "tr"),
         localized("settings.use_animeskip", "tr")
     );
     assert_eq!(
-        super::settings::settings_row_label(&seek_thumbnails, "tr"),
+        crate::screens::settings::settings_row_label(&seek_thumbnails, "tr"),
         localized("settings.seek_thumbnails", "tr")
     );
 }
@@ -739,14 +739,18 @@ fn folder_all_tab_merges_sources_without_duplicates() {
 
 fn rtl_galley(text: &str) -> std::sync::Arc<crate::gfx::Galley> {
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     for _ in 0..2 {
         context
             .run_ui(crate::gfx::RawInput::default(), |_| {})
             .drop_without_applying_deltas();
     }
     context.fonts_mut(|fonts| {
-        fonts.layout_no_wrap(text.to_owned(), crate::fonts::regular(20.0), Color32::WHITE)
+        fonts.layout_no_wrap(
+            text.to_owned(),
+            crate::render::fonts::regular(20.0),
+            Color32::WHITE,
+        )
     })
 }
 
@@ -882,7 +886,7 @@ fn full_detail() -> DetailModel {
 #[test]
 fn rails_below_the_fold_keep_their_height() {
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut heights = Vec::new();
     for frame in 0..3 {
         heights.clear();
@@ -899,7 +903,7 @@ fn rails_below_the_fold_keep_their_height() {
                         Vec2::new(400.0, 20.0),
                     )),
                     |ui| {
-                        let out = crate::components::pan_row(
+                        let out = crate::widgets::components::pan_row(
                             ui,
                             "rail",
                             |area| area,
@@ -908,7 +912,7 @@ fn rails_below_the_fold_keep_their_height() {
                             },
                         );
                         heights.push(out.inner_rect.height());
-                        let strip = crate::components::pan_strip(ui, "strip", |ui| {
+                        let strip = crate::widgets::components::pan_strip(ui, "strip", |ui| {
                             ui.allocate_space(Vec2::new(900.0, 90.0));
                         });
                         heights.push(strip.inner_rect.height());
@@ -983,7 +987,7 @@ fn painted_bottom(
 ) -> f32 {
     let _screens = screens();
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = EmptyHomeAssets;
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
     let mut bounds = None;
@@ -1009,7 +1013,7 @@ fn focus_targets_after(
 ) -> Vec<(u64, Rect)> {
     let _screens = screens();
     let context = crate::gfx::Context::default();
-    context.set_fonts(crate::fonts::definitions());
+    context.set_fonts(crate::render::fonts::definitions());
     let mut assets = EmptyHomeAssets;
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
     let mut targets = Vec::new();
@@ -1067,7 +1071,7 @@ fn skin_strings_win_over_bundled_ones_and_clear_again() {
 
 #[test]
 fn css_root_sets_named_motion_durations() {
-    let (_, motion, curve) = crate::stylesheet::Sheet::parse_with_motion(
+    let (_, motion, curve) = crate::theme::stylesheet::Sheet::parse_with_motion(
         ":root { motion-fast: 90ms; motion-slow: 0.5s; motion-curve: 0.4 0 0.2 1; }",
     )
     .unwrap();

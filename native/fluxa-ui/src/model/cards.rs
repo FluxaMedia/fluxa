@@ -90,7 +90,7 @@ pub(crate) fn core_home_card_with_raw(
         overlay: if matches!(kind, HomeRowKind::Collection) {
             Default::default()
         } else {
-            poster_overlay::poster_facts(item)
+            crate::widgets::poster_overlay::poster_facts(item)
         },
         logo_url: first_value_string(item, &["logo", "logoUrl", "clearLogo", "titleLogo"]),
         backdrop_url: first_value_string(

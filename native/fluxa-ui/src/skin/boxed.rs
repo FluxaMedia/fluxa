@@ -114,8 +114,8 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             ui.ctx()
                 .data_mut(|data| data.insert_temp(Id::new(("skin-group", group)), rect));
             if group == "navbar" {
-                crate::navigation::set_nav_bottom(rect.bottom());
-                crate::navigation::set_nav_reserve(
+                crate::input::navigation::set_nav_bottom(rect.bottom());
+                crate::input::navigation::set_nav_reserve(
                     (ui.ctx().content_rect().bottom() - rect.top()).max(0.0),
                 );
             }
@@ -133,7 +133,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             !drag.is_empty() || !indicator.is_empty() || !popover.is_empty() || target.is_some();
         let response = ui.interact(rect, Id::new(("skin-box", &key)), sense);
         if modal {
-            crate::interact::barrier(ui);
+            crate::input::interact::barrier(ui);
         }
         if !drag.is_empty() && response.hovered() {
             ui.ctx()
@@ -141,7 +141,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         }
         if drag == "seek" && drag_max > 0.0 {
             let focused = response.has_focus()
-                || target.is_some_and(|node| crate::interact::is_focused(ui.ctx(), node));
+                || target.is_some_and(|node| crate::input::interact::is_focused(ui.ctx(), node));
             let scrubbing = focused.then_some(scrub).flatten();
             let hover = response
                 .hover_pos()
@@ -181,7 +181,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                         .data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", child))))?;
                     Some(IndicatorSlot {
                         rect,
-                        selected: flags & crate::stylesheet::SELECTED != 0,
+                        selected: flags & crate::theme::stylesheet::SELECTED != 0,
                         node: *node,
                     })
                 })
@@ -206,28 +206,29 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                         })
                 && let Some(node) = slot.node
             {
-                crate::interact::activate(ui, node, slot.rect);
+                crate::input::interact::activate(ui, node, slot.rect);
             }
         }
         let has_focus = response.has_focus()
-            || target.is_some_and(|node| crate::interact::is_focused(ui.ctx(), node));
+            || target.is_some_and(|node| crate::input::interact::is_focused(ui.ctx(), node));
         if !kit::probing() {
-            let flags = u8::from(has_focus) * crate::stylesheet::FOCUSED
-                | u8::from(response.is_pointer_button_down_on()) * crate::stylesheet::PRESSED
-                | u8::from(selected) * crate::stylesheet::SELECTED;
+            let flags = u8::from(has_focus) * crate::theme::stylesheet::FOCUSED
+                | u8::from(response.is_pointer_button_down_on())
+                    * crate::theme::stylesheet::PRESSED
+                | u8::from(selected) * crate::theme::stylesheet::SELECTED;
             ui.ctx().data_mut(|data| {
                 data.insert_temp(Id::new(("skin-state", &key)), (rect, flags));
             });
-            crate::capture::note_state(&key, rect, flags);
+            crate::util::capture::note_state(&key, rect, flags);
         }
         if let Some((class, modifiers)) = &class {
             let ancestors = ancestor_states(ui.ctx(), &chain);
-            let style = crate::stylesheet::within(&ancestors, || {
-                crate::stylesheet::resolve_with(
+            let style = crate::theme::stylesheet::within(&ancestors, || {
+                crate::theme::stylesheet::resolve_with(
                     ui.ctx(),
                     class,
                     response.id,
-                    crate::stylesheet::State {
+                    crate::theme::stylesheet::State {
                         hovered: response.hovered(),
                         pressed: response.is_pointer_button_down_on(),
                         focused: has_focus,
@@ -252,7 +253,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                 let solid = style.fill.a() > 0 || style.gradient.is_some();
                 let ringed = solid && !style.ringless;
                 if has_focus {
-                    crate::components::hug(
+                    crate::widgets::components::hug(
                         ui.ctx(),
                         node,
                         ringed.then(|| {
@@ -323,7 +324,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             if !modal {
                 response.focus_node(ui, node);
             } else if response.clicked() {
-                crate::interact::dismiss(ui, node);
+                crate::input::interact::dismiss(ui, node);
             }
         }
     })
@@ -345,7 +346,7 @@ pub(super) fn hover_float<'a, A: HomeAssets>(
     let now = ctx.input(|input| input.time());
     let shown: Option<Rect> = ctx.data(|data| data.get_temp(shown_id));
     if shown.is_some() {
-        crate::capture::mark_dirty();
+        crate::util::capture::mark_dirty();
     }
     let inside = shown
         .zip(hover_pos(&ctx))

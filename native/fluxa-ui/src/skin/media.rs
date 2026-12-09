@@ -71,12 +71,12 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
                 .data(|data| data.get_temp::<crate::gfx::TextureId>(Id::new("skin-player-video")));
             ui.painter().rect_filled(rect, radius, Color32::BLACK);
             if let Some(texture) = texture {
-                crate::components::rounded_image(
+                crate::widgets::components::rounded_image(
                     ui.painter(),
                     texture,
                     rect,
                     radius,
-                    crate::paint::full_uv(),
+                    crate::render::paint::full_uv(),
                     Color32::WHITE,
                 );
             }
@@ -103,7 +103,7 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
             .data(|data| data.get_temp::<PlayingVideo>(Id::new("skin-video-playing")))
             .filter(|playing| playing.item == item);
         if let Some(playing) = playing {
-            crate::paint::paint_trailer(
+            crate::render::paint::paint_trailer(
                 &context,
                 ui.painter(),
                 playing.texture,
@@ -112,7 +112,7 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
                 255,
             );
             if subtitles && let Some(text) = &playing.subtitle {
-                crate::paint::paint_trailer_subtitle(&context, rect, text);
+                crate::render::paint::paint_trailer_subtitle(&context, rect, text);
             }
         }
     })
@@ -127,7 +127,7 @@ fn hug_focused(context: &crate::gfx::Context, keys: &[String], rect: Rect, radiu
             .flatten()
     });
     if let Some(node) = focused {
-        crate::components::hug_art(context, node, rect, radius);
+        crate::widgets::components::hug_art(context, node, rect, radius);
     }
 }
 
@@ -149,7 +149,7 @@ pub(super) fn image<'a, A: HomeAssets>(
         let corner = class_parts(node, env.positions.get(&node.key).copied()).map_or(
             0.0,
             |(rule, modifiers)| {
-                let style = crate::stylesheet::base_with(&rule, &modifiers);
+                let style = crate::theme::stylesheet::base_with(&rule, &modifiers);
                 style.radius.of(node.height.unwrap_or(f32::MAX))
             },
         );
@@ -165,16 +165,16 @@ pub(super) fn image<'a, A: HomeAssets>(
             if let Some(texture) = texture {
                 let size = assets.texture_size(source.as_deref()).unwrap_or(target);
                 let profile = assets.artwork_focus(source.as_deref());
-                let mut focus = crate::paint::framed_focus(size, rect, profile.as_deref());
+                let mut focus = crate::render::paint::framed_focus(size, rect, profile.as_deref());
                 if profile.is_none() {
                     focus[1] = focus_y;
                 }
-                crate::components::rounded_image(
+                crate::widgets::components::rounded_image(
                     &ui.painter().with_clip_rect(rect),
                     texture,
                     rect,
                     radius,
-                    crate::paint::cover_uv_focus(size, rect, focus),
+                    crate::render::paint::cover_uv_focus(size, rect, focus),
                     crate::vars::paint("media-icon-ink").gamma_multiply(alpha),
                 );
             }
@@ -191,7 +191,8 @@ pub(super) fn image<'a, A: HomeAssets>(
             Some(expanded_width(base as f32, 1.0) * share),
         ),
         _ => (
-            node.width.unwrap_or(crate::metrics::theme().poster_width),
+            node.width
+                .unwrap_or(crate::geometry::metrics::theme().poster_width),
             None,
         ),
     };
@@ -217,7 +218,7 @@ pub(super) fn image<'a, A: HomeAssets>(
     let poster_size = number("posterW").map(|w| Vec2::new(w, w * 1.5));
     let rank = prop(node, "rank").parse::<usize>().ok();
     let styled = class_parts(node, env.positions.get(&node.key).copied())
-        .map(|(rule, modifiers)| crate::stylesheet::base_with(&rule, &modifiers));
+        .map(|(rule, modifiers)| crate::theme::stylesheet::base_with(&rule, &modifiers));
     let pop = POP.get();
     let measured = Id::new(("skin-art-resting", &node.key));
     kit::shared(size, move |ui, rect| {
@@ -226,9 +227,9 @@ pub(super) fn image<'a, A: HomeAssets>(
         let source = if logo_of.is_empty() {
             source.clone()
         } else {
-            crate::card_registry::card(&logo_of).and_then(|card| {
-                crate::card_logos::want(&card);
-                crate::card_logos::logo_of(&card)
+            crate::widgets::card_registry::card(&logo_of).and_then(|card| {
+                crate::widgets::card_logos::want(&card);
+                crate::widgets::card_logos::logo_of(&card)
             })
         };
         let source = match card_art(ui, &overlay_card) {
@@ -291,10 +292,10 @@ pub(super) fn image<'a, A: HomeAssets>(
                 if start {
                     dest = dest.translate(Vec2::new(rect.left() - dest.left(), 0.0));
                 }
-                (dest, crate::paint::full_uv())
+                (dest, crate::render::paint::full_uv())
             }
-            (false, Some(size)) => (rect, crate::paint::cover_uv(size, rect)),
-            _ => (rect, crate::paint::full_uv()),
+            (false, Some(size)) => (rect, crate::render::paint::cover_uv(size, rect)),
+            _ => (rect, crate::render::paint::full_uv()),
         };
         let radius = if contain { 0.0 } else { radius };
         let tint = tint.gamma_multiply(art_alpha(ui, source.as_deref(), target, true));
@@ -302,13 +303,29 @@ pub(super) fn image<'a, A: HomeAssets>(
             Some(share) => {
                 let share = share.clamp(0.0, 1.0);
                 let ghost = Color32::from_white_alpha(tint.a() / 4);
-                crate::components::rounded_image(ui.painter(), texture, dest, radius, uv, ghost);
+                crate::widgets::components::rounded_image(
+                    ui.painter(),
+                    texture,
+                    dest,
+                    radius,
+                    uv,
+                    ghost,
+                );
                 let mut clip = dest;
                 clip.set_right(dest.left() + dest.width() * share);
                 let painter = ui.painter().with_clip_rect(clip);
-                crate::components::rounded_image(&painter, texture, dest, radius, uv, tint);
+                crate::widgets::components::rounded_image(
+                    &painter, texture, dest, radius, uv, tint,
+                );
             }
-            None => crate::components::rounded_image(ui.painter(), texture, dest, radius, uv, tint),
+            None => crate::widgets::components::rounded_image(
+                ui.painter(),
+                texture,
+                dest,
+                radius,
+                uv,
+                tint,
+            ),
         }
         if !motion.is_empty() && !kit::probing() {
             motion_overlay(ui, rect, &motion, autoplay, &keys, &mut **assets);
@@ -317,39 +334,51 @@ pub(super) fn image<'a, A: HomeAssets>(
             return;
         }
         if let Some(card) = (!overlay_card.is_empty())
-            .then(|| crate::card_registry::card(&overlay_card))
+            .then(|| crate::widgets::card_registry::card(&overlay_card))
             .flatten()
         {
-            let custom = crate::poster_overlay::custom_url(ui.painter().ctx(), &card).is_some();
+            let custom =
+                crate::widgets::poster_overlay::custom_url(ui.painter().ctx(), &card).is_some();
             if card.is_landscape() {
                 if !custom {
-                    crate::components::landscape_logo(ui.painter(), rect, &card, &mut **assets);
+                    crate::widgets::components::landscape_logo(
+                        ui.painter(),
+                        rect,
+                        &card,
+                        &mut **assets,
+                    );
                 }
-                crate::poster_overlay::paint_landscape_band(ui.painter(), rect, &card);
+                crate::widgets::poster_overlay::paint_landscape_band(ui.painter(), rect, &card);
             } else {
-                if let Some(logo) = crate::poster_overlay::textless_art(ui.painter().ctx(), &card)
-                    .and_then(|art| art.logo)
+                if let Some(logo) =
+                    crate::widgets::poster_overlay::textless_art(ui.painter().ctx(), &card)
+                        .and_then(|art| art.logo)
                 {
-                    crate::components::textless_logo(ui.painter(), rect, &logo, &mut **assets);
+                    crate::widgets::components::textless_logo(
+                        ui.painter(),
+                        rect,
+                        &logo,
+                        &mut **assets,
+                    );
                 }
                 let tones = assets.artwork_tones(card.artwork_url.as_deref());
-                crate::poster_overlay::paint(ui.painter(), rect, &card, radius, tones);
+                crate::widgets::poster_overlay::paint(ui.painter(), rect, &card, radius, tones);
             }
         }
         if let Some(rank) = rank {
-            crate::poster_overlay::paint_beside(
+            crate::widgets::poster_overlay::paint_beside(
                 ui.painter(),
                 rect,
                 rank,
-                crate::metrics::theme().accent,
-                crate::metrics::theme().background,
+                crate::geometry::metrics::theme().accent,
+                crate::geometry::metrics::theme().background,
             );
-            crate::poster_overlay::paint_overlay(
+            crate::widgets::poster_overlay::paint_overlay(
                 ui.painter(),
                 rect,
                 rank,
-                crate::metrics::theme().accent,
-                crate::metrics::theme().background,
+                crate::geometry::metrics::theme().accent,
+                crate::geometry::metrics::theme().background,
             );
         }
     })
@@ -358,15 +387,15 @@ pub(super) fn image<'a, A: HomeAssets>(
 fn art_alpha(ui: &Ui, source: Option<&str>, target: [u32; 2], ready: bool) -> f32 {
     match source {
         Some(source) if !kit::probing() => {
-            crate::motion::arrival(ui.ctx(), Id::new(("art-arrival", source, target)), ready)
+            crate::theme::motion::arrival(ui.ctx(), Id::new(("art-arrival", source, target)), ready)
         }
         _ => 1.0,
     }
 }
 
 pub(super) fn card_art(ui: &Ui, id: &str) -> Option<String> {
-    let card = crate::card_registry::card(id)?;
-    crate::poster_overlay::custom_url(ui.painter().ctx(), &card).or_else(|| {
+    let card = crate::widgets::card_registry::card(id)?;
+    crate::widgets::poster_overlay::custom_url(ui.painter().ctx(), &card).or_else(|| {
         card.is_landscape()
             .then(|| card.poster_art().map(str::to_owned))
             .flatten()

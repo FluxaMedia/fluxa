@@ -12,6 +12,37 @@ core/          Shared Rust domain logic and streaming engine
 shared/skins/default/languages    Application strings carried by the default skin
 ```
 
+### Where a file goes
+
+`native/fluxa-ui/src` draws the interface:
+
+| Folder | Holds |
+|---|---|
+| `screens/` | one module per screen |
+| `widgets/` | UI elements shared between screens |
+| `skin/` | the skin engine |
+| `theme/` | stylesheet, style and motion |
+| `geometry/` | layout, flex and sizing |
+| `render/` | painting, fonts and emoji |
+| `input/` | focus, touch, scrolling and text input |
+| `model/` | data handed to the screens |
+| `gfx/` | the only place that touches egui |
+| `util/` | small helpers with no UI of their own |
+
+`native/fluxa-host/src` runs the app around it:
+
+| Folder | Holds |
+|---|---|
+| `screens/` | the state behind each screen |
+| `menus/` | card and stream menus, badges, hover tips |
+| `playback/` | player, mpv, HDR, trailers, casting |
+| `images/` | artwork, logos and posters |
+| `controls/` | keyboard, pointer, text input, accessibility |
+| `render/` | GPU surface and frames |
+| `state/` | actions, routing, sync and snapshots |
+| `system/` | downloads, updates, crashes, presence |
+| `skins/` | skin loading and installing |
+
 Put decisions, policies, state transitions, and cross-platform contracts in `core/fluxa-core`. Keep UI, storage, networking, lifecycle, players, and OS integrations in the relevant platform shell. Do not duplicate a business rule in a platform just because calling the core is inconvenient.
 
 ## Boundary questions

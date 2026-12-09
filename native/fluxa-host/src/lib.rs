@@ -116,31 +116,11 @@ impl NativeSurface {
     }
 }
 
-mod accounts;
-mod actions;
-mod ambient;
-mod artwork;
-mod bridge_video;
-mod card_menu;
-mod cast;
-mod collections;
-mod crash;
-mod detail_modal;
-mod detail_sections;
-pub mod dom_images;
-mod downloads;
-mod events;
-mod frame;
-
 pub fn count_alloc(bytes: usize) {
     use std::sync::atomic::Ordering::Relaxed;
-    frame::ALLOCS.fetch_add(1, Relaxed);
-    frame::ALLOC_BYTES.fetch_add(bytes as u64, Relaxed);
+    render::frame::ALLOCS.fetch_add(1, Relaxed);
+    render::frame::ALLOC_BYTES.fetch_add(bytes as u64, Relaxed);
 }
-mod gpu;
-mod guide;
-pub mod hdr;
-mod presenter;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn prewarm_gpu() {
@@ -153,68 +133,48 @@ pub fn prewarm_gpu() {
         ));
     });
 }
-mod card_logos;
-mod episode_details;
-mod hero_badges;
-mod hero_catalogs;
-mod input;
-mod launcher;
-mod layout;
+pub use render::preview::size as preview_size;
+mod controls;
+mod images;
+mod menus;
+mod playback;
+mod render;
+mod screens;
+mod state;
+mod system;
+pub use images::dom_images;
+pub use playback::hdr;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod mpv;
-mod player;
-mod poster_data;
-mod prefetch;
-mod presence;
-mod preview;
-mod script_bridge;
-pub use preview::size as preview_size;
-mod hover_tip;
-mod ime;
-mod profiles;
-mod projection;
-mod recent_searches;
-mod route;
-mod scroll;
-mod semantics;
+pub use playback::mpv;
 pub mod skins;
 
 #[derive(Default)]
 struct AccessFrame {
-    runs: Vec<gpu::TextRun>,
-    clicks: Vec<gpu::ClickTarget>,
+    runs: Vec<render::gpu::TextRun>,
+    clicks: Vec<render::gpu::ClickTarget>,
     field: Option<fluxa_ui::FocusedField>,
     caret: Option<[f32; 4]>,
 }
-mod shortcuts;
-mod stream_badges;
-mod stream_menu;
-mod surface;
-mod sync;
-mod trailer;
-mod updates;
-mod watch_together;
-mod welcome;
 
-use actions::*;
-use artwork::*;
-pub use bridge_video::{BridgeVideo, VideoBridge};
-use frame::*;
-use gpu::*;
-use input::*;
-use layout::*;
-pub use profiles::{ImagePicker, import_legacy};
-use route::*;
-use scroll::*;
-use sync::*;
+use controls::input::*;
+use controls::scroll::*;
+use images::artwork::*;
+pub use playback::bridge_video::{BridgeVideo, VideoBridge};
+use render::frame::*;
+use render::gpu::*;
+use render::layout::*;
+pub use screens::profiles::{ImagePicker, import_legacy};
+use state::actions::*;
+use state::route::*;
+use state::sync::*;
 
 pub type PrePresent = Box<dyn Fn() + Send>;
 
-pub use player::{
+pub use controls::semantics::{AccessNode, AccessTree, Role};
+pub use playback::player::{
     DeviceOpener, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
     TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack,
 };
-pub use semantics::{AccessNode, AccessTree, Role};
 
 static GPU_WAIT_LOGS: AtomicU32 = AtomicU32::new(0);
 static HOME_SYNC_LOGS: AtomicU32 = AtomicU32::new(0);
@@ -243,7 +203,7 @@ struct RendererState {
     discover_background_skip: Option<i64>,
     search_due: Option<Instant>,
     hero_page: u64,
-    heroes: hero_badges::HeroBadges,
+    heroes: screens::hero_badges::HeroBadges,
     prefetched: Option<String>,
     touch_start: Option<[f32; 2]>,
     pointer_down_at: [f32; 2],
@@ -261,7 +221,7 @@ struct RendererState {
     grip_drag: bool,
     field_touch: bool,
     touch_menu_opened: bool,
-    card_menu: Option<card_menu::CardMenu>,
+    card_menu: Option<menus::card_menu::CardMenu>,
     detail_modal: bool,
     detail_pending: Option<String>,
     hover_prefetched: Option<u64>,
@@ -293,7 +253,7 @@ struct RendererState {
     settings: SettingsModel,
     core_snapshot: Option<Snapshot>,
     core_generations: Option<Arc<fluxa_effects::SliceGenerations>>,
-    projector: projection::Projector,
+    projector: state::projection::Projector,
     core_snapshot_revision: u64,
     last_snapshot_revision: Option<u64>,
     stream_providers: bool,
@@ -305,7 +265,7 @@ struct RendererState {
     session_revision: Option<u64>,
     egui_events: Vec<egui::Event>,
     field_text: Option<fluxa_ui::PendingField>,
-    ime: ime::ImeSession,
+    ime: controls::ime::ImeSession,
     notified_field: u64,
     modifiers: egui::Modifiers,
     mouse_position: Option<Pos2>,
@@ -322,8 +282,8 @@ struct RendererState {
     auto_focus: Option<u64>,
     built_route: Option<Route>,
     left_focus: Vec<(Route, u64)>,
-    player: Option<player::PlayerSession>,
-    shuffle: Option<player::Shuffle>,
+    player: Option<playback::player::PlayerSession>,
+    shuffle: Option<playback::player::Shuffle>,
     video: Option<Box<dyn VideoBackend>>,
     fullscreen_toggle: bool,
     quit_requested: bool,
@@ -332,53 +292,53 @@ struct RendererState {
     storage_polled: Option<Instant>,
     shortcut_recording: Option<String>,
     pad_prefix: Option<web_time::Instant>,
-    collections: collections::State,
-    ambient: ambient::State,
-    watch: watch_together::State,
+    collections: screens::collections::State,
+    ambient: screens::ambient::State,
+    watch: screens::watch_together::State,
     watch_view: Option<fluxa_ui::WatchTogetherModel>,
     watch_panel: bool,
     window_fullscreen: bool,
     pip: bool,
-    stream_badges: stream_badges::State,
+    stream_badges: menus::stream_badges::State,
     applied_app_icon: Option<String>,
-    updates: updates::State,
-    crash: crash::State,
+    updates: system::updates::State,
+    crash: system::crash::State,
     open_url: Option<String>,
     external_play: Option<String>,
     external_pending: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
-    cast_scan: cast::Cast,
-    cast_next: Option<cast::Device>,
+    cast_scan: playback::cast::Cast,
+    cast_next: Option<playback::cast::Device>,
     cast_pending: Option<(
         std::sync::mpsc::Receiver<Result<String, String>>,
-        cast::Device,
+        playback::cast::Device,
         String,
     )>,
     profiles: Option<fluxa_ui::ProfilesModel>,
     welcome: Option<fluxa_ui::WelcomeModel>,
-    welcome_flow: Option<welcome::Flow>,
-    account_auth: Option<accounts::AccountAuth>,
-    mdblist_lists: accounts::MdblistLists,
-    tracker_profiles: accounts::TrackerProfiles,
-    pack_job: Option<profiles::PackJob>,
+    welcome_flow: Option<screens::welcome::Flow>,
+    account_auth: Option<screens::accounts::AccountAuth>,
+    mdblist_lists: screens::accounts::MdblistLists,
+    tracker_profiles: screens::accounts::TrackerProfiles,
+    pack_job: Option<screens::profiles::PackJob>,
     catalog_job: Option<std::sync::mpsc::Receiver<Result<serde_json::Value, String>>>,
-    pin_job: Option<profiles::PinJob>,
-    pin_change_job: Option<profiles::PinChangeJob>,
+    pin_job: Option<screens::profiles::PinJob>,
+    pin_change_job: Option<screens::profiles::PinChangeJob>,
     edit_pin: Option<(String, String)>,
     picker_background: Option<String>,
     image_picker: Option<ImagePicker>,
     folder_picker: Option<ImagePicker>,
     pre_present: Option<PrePresent>,
-    trailers: trailer::Trailers,
+    trailers: playback::trailer::Trailers,
     guide: fluxa_ui::GuideModel,
-    guide_state: guide::GuideState,
-    poster_data: poster_data::PosterData,
-    episode_details: episode_details::EpisodeDetails,
-    card_logos: card_logos::CardLogos,
+    guide_state: screens::guide::GuideState,
+    poster_data: images::poster_data::PosterData,
+    episode_details: screens::episode_details::EpisodeDetails,
+    card_logos: images::card_logos::CardLogos,
 }
 
-fn current_presence(state: &RendererState) -> presence::Presence {
+fn current_presence(state: &RendererState) -> system::presence::Presence {
     if !state.settings.bool_value("discordRichPresenceEnabled") {
-        return presence::Presence::Off;
+        return system::presence::Presence::Off;
     }
     if let Some(player) = state.player.as_ref() {
         let mut presence = player.presence();
@@ -387,13 +347,13 @@ fn current_presence(state: &RendererState) -> presence::Presence {
             .as_ref()
             .filter(|view| view.room_code.is_some() && view.members.len() > 1)
             .map(|view| (view.members.len() as i32, 6));
-        if let presence::Presence::Playing { party: slot, .. } = &mut presence {
+        if let system::presence::Presence::Playing { party: slot, .. } = &mut presence {
             *slot = party;
         }
         return presence;
     }
     if state.route == Route::Detail && !state.detail.title.is_empty() {
-        return presence::Presence::Viewing {
+        return system::presence::Presence::Viewing {
             title: state.detail.title.clone(),
             poster: state
                 .detail
@@ -410,7 +370,7 @@ fn current_presence(state: &RendererState) -> presence::Presence {
         Route::Settings => "In settings",
         _ => "Browsing",
     };
-    presence::Presence::Browsing(label.to_owned())
+    system::presence::Presence::Browsing(label.to_owned())
 }
 
 impl RendererState {
@@ -528,7 +488,7 @@ impl FluxaHost {
             discover_background_skip: None,
             search_due: None,
             hero_page: 0,
-            heroes: hero_badges::HeroBadges::default(),
+            heroes: screens::hero_badges::HeroBadges::default(),
             prefetched: None,
             touch_start: None,
             pointer_down_at: [0.0; 2],
@@ -578,7 +538,7 @@ impl FluxaHost {
             settings: SettingsModel::default(),
             core_snapshot: None,
             core_generations: None,
-            projector: projection::Projector::new(),
+            projector: state::projection::Projector::new(),
             core_snapshot_revision: 0,
             last_snapshot_revision: None,
             stream_providers: true,
@@ -590,7 +550,7 @@ impl FluxaHost {
             session_revision: None,
             egui_events: Vec::new(),
             field_text: None,
-            ime: ime::ImeSession::default(),
+            ime: controls::ime::ImeSession::default(),
             notified_field: 0,
             modifiers: egui::Modifiers::NONE,
             mouse_position: None,
@@ -649,12 +609,12 @@ impl FluxaHost {
             image_picker: None,
             folder_picker: None,
             pre_present: None,
-            trailers: trailer::Trailers::default(),
+            trailers: playback::trailer::Trailers::default(),
             guide: Default::default(),
             guide_state: Default::default(),
-            poster_data: poster_data::PosterData::default(),
-            episode_details: episode_details::EpisodeDetails::default(),
-            card_logos: card_logos::CardLogos::default(),
+            poster_data: images::poster_data::PosterData::default(),
+            episode_details: screens::episode_details::EpisodeDetails::default(),
+            card_logos: images::card_logos::CardLogos::default(),
         })))
     }
 
@@ -738,7 +698,7 @@ impl FluxaHost {
     }
 
     pub fn set_form_factor(&self, form_factor: &str) {
-        let form_factor = match preview::form_factor(form_factor).as_str() {
+        let form_factor = match render::preview::form_factor(form_factor).as_str() {
             "mobile" => UiFormFactorJson::Mobile,
             "tv" => UiFormFactorJson::Tv,
             "desktop" => UiFormFactorJson::Desktop,
@@ -787,7 +747,7 @@ impl FluxaHost {
         });
     }
 
-    pub fn accessibility_tree(&self) -> Option<semantics::AccessTree> {
+    pub fn accessibility_tree(&self) -> Option<controls::semantics::AccessTree> {
         self.peek(|state| {
             if let Some(gpu) = state.gpu.as_mut().filter(|gpu| !gpu.collect_text) {
                 gpu.collect_text = true;
@@ -795,12 +755,12 @@ impl FluxaHost {
                 state.redraw_at = Some(Instant::now());
             }
             rebuild_current_ui(state);
-            semantics::tree(state)
+            controls::semantics::tree(state)
         })
     }
 
     pub fn take_dom_images_json(&self) -> Option<String> {
-        dom_images::take()
+        images::dom_images::take()
     }
 
     pub fn accessibility_json(&self) -> Option<String> {
@@ -829,22 +789,22 @@ impl FluxaHost {
         load_user_theme(&data_dir);
         skins::load(&data_dir);
         let storage = Storage::open(data_dir.clone())?;
-        preview::seed_profiles(&storage);
+        render::preview::seed_profiles(&storage);
         let session = SessionHandle::open(storage)?;
-        profiles::load_profile(&session, false)?;
-        let pick = profiles::should_pick_on_start(session.storage());
-        let greet = welcome::required(session.storage());
-        let background = profiles::picker_settings(session.storage()).background_url;
+        screens::profiles::load_profile(&session, false)?;
+        let pick = screens::profiles::should_pick_on_start(session.storage());
+        let greet = screens::welcome::required(session.storage());
+        let background = screens::profiles::picker_settings(session.storage()).background_url;
         self.with_state(|state| {
-            updates::start(state, &data_dir);
-            crash::start(state, &data_dir);
-            preview::start(state);
+            system::updates::start(state, &data_dir);
+            system::crash::start(state, &data_dir);
+            render::preview::start(state);
             state.session = Some(session);
             state.picker_background = background;
             if greet {
-                welcome::open(state);
+                screens::welcome::open(state);
             } else if pick {
-                profiles::open(state);
+                screens::profiles::open(state);
             }
         });
         Ok(())
@@ -888,7 +848,7 @@ impl FluxaHost {
             state
                 .player
                 .as_ref()
-                .is_some_and(player::PlayerSession::wants_landscape)
+                .is_some_and(playback::player::PlayerSession::wants_landscape)
         })
         .unwrap_or(false)
     }
@@ -939,7 +899,7 @@ impl FluxaHost {
     }
 
     pub fn open_url_failed(&self) {
-        self.with_state(|state| sync::show_notice(state, "toast.open_url_failed"));
+        self.with_state(|state| state::sync::show_notice(state, "toast.open_url_failed"));
     }
 
     pub fn launcher_feed_json(&self) -> Option<String> {
@@ -948,7 +908,7 @@ impl FluxaHost {
                 Some(session) => session.snapshot(),
                 None => state.core_snapshot.clone()?,
             };
-            Some(launcher::feed(&snapshot).to_string())
+            Some(screens::launcher::feed(&snapshot).to_string())
         })
         .flatten()
     }
@@ -957,13 +917,14 @@ impl FluxaHost {
         self.peek(|state| {
             std::mem::take(&mut state.updates.exit_requested)
                 | std::mem::take(&mut state.quit_requested)
-                | (state.quit_when_idle && !downloads::active(state))
+                | (state.quit_when_idle && !system::downloads::active(state))
         })
         .unwrap_or(false)
     }
 
     pub fn request_close(&self) -> bool {
-        self.with_state(downloads::request_close).unwrap_or(true)
+        self.with_state(system::downloads::request_close)
+            .unwrap_or(true)
     }
 
     pub fn take_minimize_request(&self) -> bool {
@@ -1099,7 +1060,7 @@ mod tests {
             Some(json!(["https://a/manifest.json"]))
         );
         assert_eq!(
-            profiles::picker_settings(&storage).avatar_packs[0].manifest_url,
+            screens::profiles::picker_settings(&storage).avatar_packs[0].manifest_url,
             "https://pack"
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -1135,7 +1096,9 @@ mod tests {
     #[test]
     fn back_closes_player_instead_of_navigating() {
         let host = FluxaHost::new(1.0, None);
-        host.with_state(|state| state.player = Some(player::PlayerSession::new(json!({}))));
+        host.with_state(|state| {
+            state.player = Some(playback::player::PlayerSession::new(json!({})))
+        });
         host.key_down(KeyInput::Key(Key::Back));
         assert!(!host.is_playing());
         host.with_state(|state| assert!(state.pending_native_actions.is_empty()));
@@ -1145,16 +1108,16 @@ mod tests {
     fn minimized_player_keeps_playing_under_the_screen() {
         let host = FluxaHost::new(1.0, None);
         host.with_state(|state| {
-            let mut session = player::PlayerSession::new(json!({}));
+            let mut session = playback::player::PlayerSession::new(json!({}));
             session.status.has_frame = true;
             state.player = Some(session);
             state.home.form_factor = fluxa_ui::UiFormFactorJson::Desktop;
             state.route = Route::Library;
-            player::minimize(state);
+            playback::player::minimize(state);
             assert!(state.player.is_some());
-            assert_eq!(input::active_route(state), Route::Library);
-            player::expand(state);
-            assert_eq!(input::active_route(state), Route::Player);
+            assert_eq!(controls::input::active_route(state), Route::Library);
+            playback::player::expand(state);
+            assert_eq!(controls::input::active_route(state), Route::Player);
         });
     }
 }

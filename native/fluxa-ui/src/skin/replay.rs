@@ -64,18 +64,18 @@ struct Entry {
     sig: FrameSig,
     shapes: Vec<crate::gfx::ClippedShape>,
     used: Rect,
-    widgets: Vec<crate::capture::Widget>,
-    focus: Vec<crate::capture::Focus>,
+    widgets: Vec<crate::util::capture::Widget>,
+    focus: Vec<crate::util::capture::Focus>,
     cursors: Vec<crate::gfx::CursorIcon>,
     regions: Vec<crate::ScrollRegion>,
-    touches: Vec<crate::capture::Touch>,
+    touches: Vec<crate::util::capture::Touch>,
     targets: Vec<(u64, SkinTarget)>,
     fields: Vec<(u64, InputKind)>,
     layout: HomeLayout,
 }
 
 thread_local! {
-    static ENTRIES: RefCell<HashMap<u64, Rc<Entry>, crate::fast::Build>> =
+    static ENTRIES: RefCell<HashMap<u64, Rc<Entry>, crate::util::fast::Build>> =
         RefCell::new(HashMap::default());
 }
 
@@ -104,13 +104,13 @@ pub(super) fn frame_sig(
     FrameSig {
         card: card_sig(ui, size),
         tree: Arc::as_ptr(tree) as usize,
-        viewport: crate::fast::hash(format!("{viewport:?}")),
+        viewport: crate::util::fast::hash(format!("{viewport:?}")),
         opaque,
         first_slot,
         origin: bits(ui.max_rect().min),
         clip: rect_bits(ui.clip_rect()),
-        globals: crate::inputs::fingerprint(ctx),
-        auto: crate::interact::auto_state(ctx),
+        globals: crate::input::inputs::fingerprint(ctx),
+        auto: crate::input::interact::auto_state(ctx),
         keyboard: ctx.keyboard_focus(),
         latest: ctx.pointer_latest_pos().map(bits),
         hover: hover_pos(ctx).map(bits),
@@ -167,7 +167,7 @@ pub(super) fn begin<A: HomeAssets>(
         return Plan::Off;
     }
     let sig = frame_sig(ui, tree, viewport, opaque, first_slot);
-    let slot = crate::fast::hash((opaque, first_slot));
+    let slot = crate::util::fast::hash((opaque, first_slot));
     let found = ENTRIES
         .with(|entries| entries.borrow().get(&slot).cloned())
         .filter(|entry| {
@@ -180,7 +180,7 @@ pub(super) fn begin<A: HomeAssets>(
         count(|counts| counts.0 += 1);
         return Plan::Replayed;
     }
-    crate::capture::begin();
+    crate::util::capture::begin();
     let layer = ui.layer_id();
     Plan::Build(Session {
         slot,
@@ -194,7 +194,7 @@ pub(super) fn begin<A: HomeAssets>(
 
 impl Session {
     pub(super) fn finish<A: HomeAssets>(self, ui: &mut Ui, env: &Env<'_, A>) {
-        let log = crate::capture::end();
+        let log = crate::util::capture::end();
         count(|counts| counts.1 += 1);
         let layout = env.layout.borrow().clone();
         if log.dirty || log.strict || !layout_quiet(&layout) {
@@ -250,7 +250,7 @@ fn apply<A: HomeAssets>(ui: &mut Ui, env: &Env<'_, A>, entry: &Entry) {
         ui.replay_widget(widget);
     }
     for focus in &entry.focus {
-        crate::interact::replay_focus(ui, focus);
+        crate::input::interact::replay_focus(ui, focus);
     }
     let ctx = ui.ctx().clone();
     for icon in &entry.cursors {
@@ -259,7 +259,7 @@ fn apply<A: HomeAssets>(ui: &mut Ui, env: &Env<'_, A>, entry: &Entry) {
     for region in &entry.regions {
         crate::report_scroll_region(&ctx, *region);
     }
-    crate::capture::note_touches(&entry.touches);
+    crate::util::capture::note_touches(&entry.touches);
     ui.advance_cursor_after_rect(entry.used);
 }
 

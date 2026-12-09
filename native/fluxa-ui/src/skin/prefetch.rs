@@ -2,8 +2,8 @@ use super::*;
 
 pub(super) struct PrefetchPlan {
     pub(super) tree: Arc<Vec<Resolved>>,
-    pub(super) sheet: Arc<crate::stylesheet::Sheet>,
-    pub(super) key: Option<crate::metrics::MetricsKey>,
+    pub(super) sheet: Arc<crate::theme::stylesheet::Sheet>,
+    pub(super) key: Option<crate::geometry::metrics::MetricsKey>,
     pub(super) view: Vec2,
     pub(super) ppp: f32,
     pub(super) requests: Vec<(String, [u32; 2])>,
@@ -20,13 +20,13 @@ thread_local! {
 }
 
 pub(super) fn prefetch<A: HomeAssets>(env: &Env<'_, A>, tree: &Arc<Vec<Resolved>>) {
-    let sheet = crate::stylesheet::sheet();
+    let sheet = crate::theme::stylesheet::sheet();
     PREFETCH.with(|plans| {
         let mut plans = plans.borrow_mut();
         let at = plans.iter().position(|plan| {
             Arc::ptr_eq(&plan.tree, tree)
                 && Arc::ptr_eq(&plan.sheet, &sheet)
-                && plan.key == crate::metrics::active_key()
+                && plan.key == crate::geometry::metrics::active_key()
                 && plan.view == env.view.get()
                 && plan.ppp == env.ppp
         });
@@ -40,7 +40,7 @@ pub(super) fn prefetch<A: HomeAssets>(env: &Env<'_, A>, tree: &Arc<Vec<Resolved>
             plans.push(PrefetchPlan {
                 tree: tree.clone(),
                 sheet,
-                key: crate::metrics::active_key(),
+                key: crate::geometry::metrics::active_key(),
                 view: env.view.get(),
                 ppp: env.ppp,
                 requests,
@@ -61,11 +61,11 @@ pub(super) fn prefetch<A: HomeAssets>(env: &Env<'_, A>, tree: &Arc<Vec<Resolved>
             assets.prefetch_for(Some(url), *target, ArtworkPriority::Prefetch);
         }
         for (id, target) in &plans[at].logos {
-            let Some(card) = crate::card_registry::card(id) else {
+            let Some(card) = crate::widgets::card_registry::card(id) else {
                 continue;
             };
-            crate::card_logos::want(&card);
-            if let Some(url) = crate::card_logos::logo_of(&card) {
+            crate::widgets::card_logos::want(&card);
+            if let Some(url) = crate::widgets::card_logos::logo_of(&card) {
                 assets.prefetch_for(Some(&url), *target, ArtworkPriority::Prefetch);
             }
         }
@@ -112,7 +112,7 @@ pub(super) fn plan_prefetch<A: HomeAssets>(
         }
         if node.kind == "image" {
             let style = class_parts(node, None)
-                .map(|(rule, modifiers)| crate::stylesheet::base_with(&rule, &modifiers));
+                .map(|(rule, modifiers)| crate::theme::stylesheet::base_with(&rule, &modifiers));
             let size = match (width, style.and_then(|style| style.aspect)) {
                 (Some(width), Some(ratio)) => Vec2::new(width, width / ratio),
                 (Some(width), None) if node.fill || style.is_some_and(|style| style.fill_space) => {
@@ -162,10 +162,10 @@ struct Subtree {
 #[derive(Default)]
 struct Subtrees {
     stamp: Option<Stamp>,
-    entries: HashMap<(usize, u32, u32), Subtree, crate::fast::Build>,
+    entries: HashMap<(usize, u32, u32), Subtree, crate::util::fast::Build>,
 }
 
-type Stamp = (u64, Option<crate::metrics::MetricsKey>, [u32; 3]);
+type Stamp = (u64, Option<crate::geometry::metrics::MetricsKey>, [u32; 3]);
 
 const SUBTREE_LIMIT: usize = 4096;
 
@@ -183,8 +183,8 @@ fn plan_subtree<A: HomeAssets>(
 ) {
     let view = env.view.get();
     let stamp = (
-        crate::stylesheet::generation(),
-        crate::metrics::active_key(),
+        crate::theme::stylesheet::generation(),
+        crate::geometry::metrics::active_key(),
         [view.x.to_bits(), view.y.to_bits(), env.ppp.to_bits()],
     );
     let slot = (

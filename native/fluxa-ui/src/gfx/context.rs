@@ -293,13 +293,13 @@ impl Context {
 
     #[track_caller]
     pub fn request_repaint(&self) {
-        crate::capture::mark_strict();
+        crate::util::capture::mark_strict();
         self.0.request_repaint();
     }
 
     #[track_caller]
     pub fn request_repaint_after(&self, duration: Duration) {
-        crate::capture::mark_strict();
+        crate::util::capture::mark_strict();
         self.0.request_repaint_after(duration);
     }
 
@@ -360,7 +360,7 @@ impl Context {
     }
 
     pub fn set_cursor_icon(&self, icon: CursorIcon) {
-        crate::capture::note_cursor(icon);
+        crate::util::capture::note_cursor(icon);
         self.0.set_cursor_icon(icon);
     }
 

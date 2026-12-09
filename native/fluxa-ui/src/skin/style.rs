@@ -4,12 +4,12 @@ pub(super) struct Ancestor {
     pub(super) classes: Vec<std::sync::Arc<str>>,
     pub(super) key: String,
     pub(super) state_id: Id,
-    pub(super) inherited: crate::stylesheet::Style,
+    pub(super) inherited: crate::theme::stylesheet::Style,
 }
 
 pub(super) fn class_name(class: &str) -> std::sync::Arc<str> {
     thread_local! {
-        static NAMES: RefCell<HashMap<String, std::sync::Arc<str>, crate::fast::Build>> =
+        static NAMES: RefCell<HashMap<String, std::sync::Arc<str>, crate::util::fast::Build>> =
             RefCell::new(HashMap::default());
     }
     NAMES.with(|names| {
@@ -30,14 +30,14 @@ pub(super) fn index_positions(nodes: &[Resolved], into: &mut Positions) {
     }
 }
 
-pub(super) type Positions = HashMap<String, (usize, usize), crate::fast::Build>;
+pub(super) type Positions = HashMap<String, (usize, usize), crate::util::fast::Build>;
 
 thread_local! {
     static POSITIONS: RefCell<Vec<(Arc<Vec<Resolved>>, Arc<Positions>)>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn positions_of(tree: &Arc<Vec<Resolved>>) -> Arc<Positions> {
-    if !crate::stylesheet::uses_position() {
+    if !crate::theme::stylesheet::uses_position() {
         return Arc::default();
     }
     POSITIONS.with(|cache| {
@@ -68,14 +68,14 @@ pub(super) fn class_parts(node: &Resolved, position: Option<(usize, usize)>) -> 
     #[derive(Default)]
     struct Cache {
         generation: u64,
-        entries: HashMap<u64, Vec<Entry>, crate::fast::Build>,
+        entries: HashMap<u64, Vec<Entry>, crate::util::fast::Build>,
     }
     thread_local! {
         static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
     }
     let class = node.class.as_deref()?;
-    let generation = crate::stylesheet::generation();
-    let key = crate::fast::hash((class, &node.kind, position));
+    let generation = crate::theme::stylesheet::generation();
+    let key = crate::util::fast::hash((class, &node.kind, position));
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.generation != generation {
@@ -88,7 +88,7 @@ pub(super) fn class_parts(node: &Resolved, position: Option<(usize, usize)>) -> 
         }) {
             return found.parts;
         }
-        crate::stats::count(&crate::stats::CLASS_MISSES);
+        crate::util::stats::count(&crate::util::stats::CLASS_MISSES);
         let parts = compute_class_parts(class, &node.kind, position);
         bucket.push(Entry {
             class: class.into(),
@@ -108,7 +108,7 @@ pub(super) fn compute_class_parts(
     let classes: Vec<&str> = class.split_whitespace().collect();
     let index = classes
         .iter()
-        .position(|class| crate::stylesheet::has_rule(class))?;
+        .position(|class| crate::theme::stylesheet::has_rule(class))?;
     let mut modifiers: Vec<String> = classes
         .iter()
         .enumerate()
@@ -116,7 +116,7 @@ pub(super) fn compute_class_parts(
         .map(|(_, class)| (*class).to_owned())
         .collect();
     let default = format!("<{kind}>");
-    if crate::stylesheet::has_rule(&default) {
+    if crate::theme::stylesheet::has_rule(&default) {
         modifiers.push(default);
     }
     if let Some((at, count)) = position {
@@ -147,12 +147,14 @@ pub(super) fn compute_class_parts(
 
 /// The ancestor chain as style scopes without interaction state, for layout
 /// styles: descendant selectors (`.rows li`) then size and space their nodes too.
-pub(super) fn plain_frames(chain: &[std::rc::Rc<Ancestor>]) -> Vec<crate::stylesheet::Frame> {
+pub(super) fn plain_frames(
+    chain: &[std::rc::Rc<Ancestor>],
+) -> Vec<crate::theme::stylesheet::Frame> {
     chain
         .iter()
         .flat_map(|ancestor| {
             ancestor.classes.iter().enumerate().map(|(at, class)| {
-                let frame = crate::stylesheet::Frame::plain(std::sync::Arc::clone(class), 0);
+                let frame = crate::theme::stylesheet::Frame::plain(std::sync::Arc::clone(class), 0);
                 if at == 0 {
                     frame.inheriting(&ancestor.inherited)
                 } else {
@@ -166,7 +168,7 @@ pub(super) fn plain_frames(chain: &[std::rc::Rc<Ancestor>]) -> Vec<crate::styles
 pub(super) fn ancestor_states(
     context: &crate::gfx::Context,
     chain: &[std::rc::Rc<Ancestor>],
-) -> Vec<crate::stylesheet::Frame> {
+) -> Vec<crate::theme::stylesheet::Frame> {
     let pointer = hover_pos(context);
     let mut found = Vec::new();
     for ancestor in chain {
@@ -175,10 +177,11 @@ pub(super) fn ancestor_states(
         if let Some((rect, _)) = recorded
             && pointer.is_some_and(|pos| rect.contains(pos))
         {
-            states |= crate::stylesheet::HOVERED;
+            states |= crate::theme::stylesheet::HOVERED;
         }
         for (at, class) in ancestor.classes.iter().enumerate() {
-            let frame = crate::stylesheet::Frame::plain(std::sync::Arc::clone(class), states);
+            let frame =
+                crate::theme::stylesheet::Frame::plain(std::sync::Arc::clone(class), states);
             found.push(if at == 0 {
                 frame.inheriting(&ancestor.inherited)
             } else {
@@ -193,7 +196,7 @@ pub(super) fn paint_box(
     painter: &crate::gfx::Painter,
     rect: Rect,
     radius: f32,
-    style: &crate::stylesheet::Style,
+    style: &crate::theme::stylesheet::Style,
 ) {
     if let Some(glow) = style.shadow
         && glow.color.a() > 0
@@ -229,11 +232,11 @@ pub(super) fn paint_box(
     }
 }
 
-pub(super) fn shaped(style: &crate::stylesheet::Style) -> bool {
+pub(super) fn shaped(style: &crate::theme::stylesheet::Style) -> bool {
     style.rotate != 0.0 || style.clip.is_some()
 }
 
-pub(super) fn outline(rect: Rect, style: &crate::stylesheet::Style) -> Vec<Pos2> {
+pub(super) fn outline(rect: Rect, style: &crate::theme::stylesheet::Style) -> Vec<Pos2> {
     let corner = |(x, y): (f32, f32)| {
         Pos2::new(
             rect.left() + rect.width() * x,
@@ -315,7 +318,7 @@ pub(super) fn triangulate(points: &[Pos2]) -> Vec<u32> {
 pub(super) fn paint_shape(
     painter: &crate::gfx::Painter,
     rect: Rect,
-    style: &crate::stylesheet::Style,
+    style: &crate::theme::stylesheet::Style,
 ) {
     let points = outline(rect, style);
     let mut mesh = crate::gfx::epaint::Mesh::default();
@@ -359,7 +362,7 @@ pub(super) fn gradient_fill(
     painter: &crate::gfx::Painter,
     rect: Rect,
     radius: f32,
-    gradient: crate::stylesheet::Gradient,
+    gradient: crate::theme::stylesheet::Gradient,
     opacity: f32,
 ) {
     let radius = radius

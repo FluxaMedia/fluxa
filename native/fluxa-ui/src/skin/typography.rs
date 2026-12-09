@@ -24,25 +24,25 @@ pub(super) fn text_rule(
     node: &Resolved,
     chain: &[std::rc::Rc<Ancestor>],
     position: Option<(usize, usize)>,
-) -> Option<crate::stylesheet::Style> {
+) -> Option<crate::theme::stylesheet::Style> {
     let Some((class, modifiers)) = class_parts(node, position) else {
         if chain.is_empty() {
             return None;
         }
         let ancestors = ancestor_states(ui.ctx(), chain);
-        return Some(crate::stylesheet::within(&ancestors, || {
-            crate::stylesheet::base_with("", &[])
+        return Some(crate::theme::stylesheet::within(&ancestors, || {
+            crate::theme::stylesheet::base_with("", &[])
         }));
     };
     let follow = prop(node, "follow").into_owned();
     let hovered = !follow.is_empty() && group_hovered(ui.ctx(), &follow);
     let ancestors = ancestor_states(ui.ctx(), chain);
-    Some(crate::stylesheet::within(&ancestors, || {
-        crate::stylesheet::resolve_with(
+    Some(crate::theme::stylesheet::within(&ancestors, || {
+        crate::theme::stylesheet::resolve_with(
             ui.ctx(),
             &class,
             Id::new(("skin-text", &node.key)),
-            crate::stylesheet::State {
+            crate::theme::stylesheet::State {
                 hovered,
                 pressed: false,
                 focused: false,
@@ -85,7 +85,7 @@ pub(super) fn text<'a, A: HomeAssets>(
         .as_deref()
         .is_some_and(|style| style.split_whitespace().any(|word| word == "section"));
     let section_size = crate::vars::px("screen-section-title-size");
-    if !crate::emoji::contains(&content) {
+    if !crate::render::emoji::contains(&content) {
         let style = text_rule(
             ui,
             node,
@@ -148,8 +148,8 @@ pub(super) fn text<'a, A: HomeAssets>(
             .filter(|lines| *lines > 0)
             .map(|lines| lines as usize);
         if let Some(rows) = lines {
-            let size = font_size.unwrap_or(crate::stylesheet::hero_synopsis_size());
-            let color = color.unwrap_or(crate::metrics::theme().text_primary);
+            let size = font_size.unwrap_or(crate::theme::stylesheet::hero_synopsis_size());
+            let color = color.unwrap_or(crate::geometry::metrics::theme().text_primary);
             let grown = match EXPAND.get() {
                 Some((ease, Some(base))) if ease > 0.0 => Some(expanded_width(base as f32, ease)),
                 _ => None,
@@ -159,9 +159,9 @@ pub(super) fn text<'a, A: HomeAssets>(
             let explicit = node.width.or(grown.map(|width| width - inset * 2.0));
             let inherited = env.inner.borrow().last().copied().flatten();
             let font = match style.as_ref().and_then(|style| style.weight) {
-                Some(weight) if weight >= 600.0 => crate::fonts::bold(size),
-                Some(weight) if weight >= 500.0 => crate::fonts::medium(size),
-                _ => crate::fonts::regular(size),
+                Some(weight) if weight >= 600.0 => crate::render::fonts::bold(size),
+                Some(weight) if weight >= 500.0 => crate::render::fonts::medium(size),
+                _ => crate::render::fonts::regular(size),
             };
             if opacity >= 1.0 {
                 let wrap_width = explicit.or(inherited).unwrap_or(560.0);
@@ -297,8 +297,8 @@ pub(super) fn text<'a, A: HomeAssets>(
                 let galley = layout(rect.width());
                 match width {
                     Some(width) => {
-                        let clip =
-                            crate::flex::width_clip(rect, width).intersect(painter.clip_rect());
+                        let clip = crate::geometry::flex::width_clip(rect, width)
+                            .intersect(painter.clip_rect());
                         painter.with_clip_rect(clip).galley(rect.min, galley, tint);
                     }
                     None => painter.galley(rect.min, galley, tint),
@@ -314,7 +314,7 @@ pub(super) fn text<'a, A: HomeAssets>(
                 ui.multiply_opacity(opacity);
             }
             if let Some(width) = width {
-                let clip = crate::flex::width_clip(ui.max_rect(), width);
+                let clip = crate::geometry::flex::width_clip(ui.max_rect(), width);
                 ui.set_clip_rect(clip.intersect(ui.clip_rect()));
             }
             let mut text = kit::text(content.clone(), kind).role(role).inert();
@@ -340,13 +340,13 @@ pub(super) fn text<'a, A: HomeAssets>(
     }
     let assets = env.assets;
     kit::widget(ui, move |ui| {
-        crate::emoji::label(
+        crate::render::emoji::label(
             ui,
             &mut **assets.borrow_mut(),
             &content,
             if section { section_size } else { kind.size() },
             role.color(),
-            crate::emoji::Label::default(),
+            crate::render::emoji::Label::default(),
         );
     })
 }

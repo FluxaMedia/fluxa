@@ -101,7 +101,7 @@ const RAIL_GAP: f32 = 16.0;
 
 impl Viewport {
     pub fn new(width: u32, height: u32, form_factor: UiFormFactor) -> Self {
-        let inset = crate::sidebar::side_inset(width as f32, form_factor);
+        let inset = crate::widgets::sidebar::side_inset(width as f32, form_factor);
         Self {
             width: width as f32 - inset,
             side_inset: inset,
@@ -122,11 +122,11 @@ impl Viewport {
         self
     }
 
-    fn min_safe(form_factor: UiFormFactor) -> crate::flex::Insets {
+    fn min_safe(form_factor: UiFormFactor) -> crate::geometry::flex::Insets {
         if form_factor == UiFormFactor::Tv {
-            crate::flex::Insets::xy(48.0, 27.0)
+            crate::geometry::flex::Insets::xy(48.0, 27.0)
         } else {
-            crate::flex::Insets::default()
+            crate::geometry::flex::Insets::default()
         }
     }
 
@@ -145,8 +145,8 @@ impl Viewport {
         self
     }
 
-    pub(crate) fn safe_area(&self) -> crate::flex::Insets {
-        crate::flex::Insets {
+    pub(crate) fn safe_area(&self) -> crate::geometry::flex::Insets {
+        crate::geometry::flex::Insets {
             left: if self.side_inset > 0.0 {
                 self.safe_left.min(RAIL_GAP)
             } else {
@@ -553,7 +553,7 @@ pub struct HomeCard {
     #[serde(skip)]
     pub row_kind: HomeRowKind,
     #[serde(skip)]
-    pub overlay: poster_overlay::PosterFacts,
+    pub overlay: crate::widgets::poster_overlay::PosterFacts,
     #[serde(skip)]
     pub logo_url: Option<String>,
     #[serde(skip_deserializing, rename = "backdropUrl")]
@@ -576,7 +576,7 @@ pub struct HomeCard {
 
 impl HomeCard {
     pub(crate) fn is_landscape(&self) -> bool {
-        poster_overlay::landscape() && self.row_kind != HomeRowKind::Collection
+        crate::widgets::poster_overlay::landscape() && self.row_kind != HomeRowKind::Collection
     }
 
     pub(crate) fn poster_art(&self) -> Option<&str> {
@@ -750,9 +750,9 @@ pub fn downloads_data(library: &LibraryModel) -> serde_json::Value {
         serde_json::json!({
             "id": row.id,
             "title": row.title,
-            "status": crate::components::status_label(row, language),
-            "bytes": crate::components::bytes_label(row, language),
-            "timing": crate::components::timing_label(row, language),
+            "status": crate::widgets::components::status_label(row, language),
+            "bytes": crate::widgets::components::bytes_label(row, language),
+            "timing": crate::widgets::components::timing_label(row, language),
             "percent": row.percent / 100.0,
             "icon": icon,
             "thumbnail": row.thumbnail,
@@ -798,7 +798,7 @@ pub fn downloads_data(library: &LibraryModel) -> serde_json::Value {
 }
 
 pub fn discover_data(discover: &DiscoverModel) -> serde_json::Value {
-    let filters = crate::discover::filter_options(discover);
+    let filters = crate::screens::discover::filter_options(discover);
     let options = |pairs: &[(String, String)]| {
         pairs
             .iter()

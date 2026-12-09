@@ -1,9 +1,9 @@
 use super::*;
-use crate::components::{InputKind, texture_image};
-use crate::flex::{Align as FlexAlign, Insets, Justify as FlexJustify};
+use crate::geometry::flex::{Align as FlexAlign, Insets, Justify as FlexJustify};
 use crate::gfx::Ui;
-use crate::kit::{self, Role, Type, layout_items};
-use crate::stylesheet::{Alignment, Justify as StyleJustify};
+use crate::theme::stylesheet::{Alignment, Justify as StyleJustify};
+use crate::widgets::components::{InputKind, texture_image};
+use crate::widgets::kit::{self, Role, Type, layout_items};
 use fluxa_skin::{Align, Justify, Resolved, ResolvedAction, truthy};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -81,11 +81,13 @@ struct Env<'a, A: HomeAssets> {
     layout: &'a RefCell<HomeLayout>,
     first_slot: u64,
     frame: u64,
-    claimed: &'a RefCell<HashSet<u64, crate::fast::Build>>,
+    claimed: &'a RefCell<HashSet<u64, crate::util::fast::Build>>,
     ancestors: &'a RefCell<Vec<std::rc::Rc<Ancestor>>>,
     positions: &'a Positions,
     inner: &'a RefCell<Vec<Option<f32>>>,
-    styles: &'a RefCell<HashMap<u64, Option<crate::stylesheet::Style>, crate::fast::Build>>,
+    styles: &'a RefCell<
+        HashMap<u64, Option<crate::theme::stylesheet::Style>, crate::util::fast::Build>,
+    >,
 }
 
 impl<A: HomeAssets> Env<'_, A> {
@@ -100,7 +102,7 @@ impl<A: HomeAssets> Env<'_, A> {
     }
 
     fn claim_field(&self, key: &str, field: &str, kind: InputKind) -> Option<u64> {
-        crate::capture::mark_dirty();
+        crate::util::capture::mark_dirty();
         let node = self.claim_target(key, SkinTarget::Field(field.to_owned()))?;
         let mut fields = self.fields.borrow_mut();
         if !fields.iter().any(|(id, _)| *id == node) {
@@ -116,7 +118,7 @@ impl<A: HomeAssets> Env<'_, A> {
 
     fn claim_target(&self, key: &str, target: SkinTarget) -> Option<u64> {
         let node = NODE_SKIN_BASE + slots::slot(self.first_slot, key, self.frame)?;
-        crate::capture::note_claim(key, &target);
+        crate::util::capture::note_claim(key, &target);
         if self.claimed.borrow_mut().insert(node) {
             self.targets.borrow_mut().push((node, target));
         }
@@ -156,7 +158,7 @@ pub fn draw_skin_pinned(
         assets,
         false,
         1.0,
-        crate::nodes::NODE_SKIN_COUNT - reserved,
+        crate::input::nodes::NODE_SKIN_COUNT - reserved,
     )
 }
 
@@ -183,24 +185,24 @@ pub fn draw_skin_transient(
     let first_slot = if reserved == 0 {
         0
     } else {
-        crate::nodes::NODE_SKIN_COUNT - reserved
+        crate::input::nodes::NODE_SKIN_COUNT - reserved
     };
     let previous: Option<Arc<Vec<Resolved>>> = context.data(|data| data.get_temp(kept));
     match tree {
         Some(tree) => {
             if previous.is_none() {
-                crate::motion::reset(context, id);
+                crate::theme::motion::reset(context, id);
             }
             context.data_mut(|data| data.insert_temp(kept, tree.clone()));
             let opacity = if previous.is_none() {
-                crate::motion::appear(
+                crate::theme::motion::appear(
                     context,
                     id,
-                    crate::motion::normal(),
-                    crate::motion::Ease::Out,
+                    crate::theme::motion::normal(),
+                    crate::theme::motion::Ease::Out,
                 )
             } else {
-                crate::motion::presence(context, id, true, crate::motion::normal())
+                crate::theme::motion::presence(context, id, true, crate::theme::motion::normal())
             };
             TOP_LAYER.set(true);
             let frame = draw_tree(context, viewport, tree, assets, false, opacity, first_slot);
@@ -209,10 +211,11 @@ pub fn draw_skin_transient(
         }
         None => {
             let previous = previous?;
-            let opacity = crate::motion::presence(context, id, false, crate::motion::normal());
+            let opacity =
+                crate::theme::motion::presence(context, id, false, crate::theme::motion::normal());
             if opacity <= 0.001 {
                 context.data_mut(|data| data.remove::<Arc<Vec<Resolved>>>(kept));
-                crate::motion::reset(context, id);
+                crate::theme::motion::reset(context, id);
                 return None;
             }
             TOP_LAYER.set(true);
@@ -230,7 +233,7 @@ thread_local! {
 }
 
 fn hover_pos(context: &crate::gfx::Context) -> Option<Pos2> {
-    if !TOP_LAYER.get() && crate::components::screen_covered(context) {
+    if !TOP_LAYER.get() && crate::widgets::components::screen_covered(context) {
         return None;
     }
     context.pointer_hover_pos()
@@ -244,7 +247,7 @@ fn nav_band_height(tree: &[Resolved], viewport: Viewport) -> f32 {
     let shown = |node: &Resolved| {
         is_navbar(node)
             && !class_parts(node, None).is_some_and(|(rule, modifiers)| {
-                crate::stylesheet::base_with(&rule, &modifiers).hidden
+                crate::theme::stylesheet::base_with(&rule, &modifiers).hidden
             })
     };
     let pinned = tree
@@ -254,7 +257,9 @@ fn nav_band_height(tree: &[Resolved], viewport: Viewport) -> f32 {
     if !viewport.is_tv() || !pinned.flat_map(|node| node.children.iter()).any(shown) {
         return 0.0;
     }
-    crate::stylesheet::base("nav-band").height.unwrap_or(0.0)
+    crate::theme::stylesheet::base("nav-band")
+        .height
+        .unwrap_or(0.0)
 }
 
 fn draw_tree(
@@ -266,12 +271,12 @@ fn draw_tree(
     opacity: f32,
     first_slot: u64,
 ) -> SkinFrame {
-    crate::metrics::enter(viewport);
+    crate::geometry::metrics::enter(viewport);
     let screen = Rect::from_min_max(Pos2::ZERO, Pos2::new(viewport.width, viewport.height));
     if opaque {
         let painter = context.layer_painter(crate::gfx::LayerId::background());
         painter.rect_filled(screen, 0.0, background());
-        crate::paint::paint_ambient(&painter, screen, &*assets);
+        crate::render::paint::paint_ambient(&painter, screen, &*assets);
     }
     let safe = viewport.safe_area();
     let assets = RefCell::new(assets);
@@ -302,7 +307,7 @@ fn draw_tree(
     };
     let band = nav_band_height(tree, viewport);
     if opaque {
-        crate::navigation::set_nav_band(band);
+        crate::input::navigation::set_nav_band(band);
         if band > 0.0 {
             env.band = Some((band, safe.top));
             env.safe.top = 0.0;
@@ -325,9 +330,9 @@ fn draw_tree(
             .into_iter()
             .chain(pinned)
             .map(|node| {
-                let timer = crate::stats::start();
+                let timer = crate::util::stats::start();
                 let item = build(ui, node, &env);
-                timer.add(&crate::stats::BUILD_NS);
+                timer.add(&crate::util::stats::BUILD_NS);
                 item
             })
             .collect();
@@ -343,7 +348,7 @@ fn draw_tree(
         }
     };
     if opaque {
-        crate::kit::screen_body_below(context, viewport, "fluxa-skin", (), top, body);
+        crate::widgets::kit::screen_body_below(context, viewport, "fluxa-skin", (), top, body);
     } else {
         kit::overlay_body(context, viewport, "fluxa-skin", body);
     }
@@ -411,7 +416,9 @@ fn build_node<'a, A: HomeAssets>(
                 grown = node.clone();
                 if let Some(base) = node.width.or_else(|| {
                     class_parts(node, env.positions.get(&node.key).copied()).and_then(
-                        |(rule, modifiers)| crate::stylesheet::base_with(&rule, &modifiers).width,
+                        |(rule, modifiers)| {
+                            crate::theme::stylesheet::base_with(&rule, &modifiers).width
+                        },
                     )
                 }) {
                     let wide = base * 1.5 * crate::vars::px("screen-poster-expand-aspect");
@@ -431,7 +438,9 @@ fn build_node<'a, A: HomeAssets>(
         (Some(scale), ease) if ease == 0.0 => {
             let base = node.width.or_else(|| {
                 class_parts(node, env.positions.get(&node.key).copied()).and_then(
-                    |(rule, modifiers)| crate::stylesheet::base_with(&rule, &modifiers).width,
+                    |(rule, modifiers)| {
+                        crate::theme::stylesheet::base_with(&rule, &modifiers).width
+                    },
                 )
             });
             match base {
@@ -522,7 +531,7 @@ fn build_node<'a, A: HomeAssets>(
                 .collect(),
             key: node.key.clone(),
             state_id: Id::new(("skin-state", &node.key)),
-            inherited: sheet_style.unwrap_or_else(crate::stylesheet::Style::blank),
+            inherited: sheet_style.unwrap_or_else(crate::theme::stylesheet::Style::blank),
         }));
     }
     let outer = expanding.map(|state| EXPAND.replace(Some(state)));
@@ -653,12 +662,12 @@ fn icon<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> kit::Item<'a
         });
     let chain = plain_frames(&env.ancestors.borrow());
     let (rule, modifiers) = class_parts(node, None).unwrap_or(("", &[]));
-    let tint = crate::stylesheet::within(&chain, || {
-        let style = crate::stylesheet::base_with(rule, modifiers);
+    let tint = crate::theme::stylesheet::within(&chain, || {
+        let style = crate::theme::stylesheet::base_with(rule, modifiers);
         if style.text_declared {
             style.text
         } else {
-            crate::metrics::theme().text_primary
+            crate::geometry::metrics::theme().text_primary
         }
     });
     let assets = env.assets;
@@ -671,8 +680,12 @@ fn icon<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> kit::Item<'a
         };
         return kit::shared(aspect * size, move |ui, rect| {
             let rect = lens(ui.ctx(), &keys, rect);
-            ui.painter()
-                .image(texture, rect, crate::paint::full_uv(), Color32::WHITE);
+            ui.painter().image(
+                texture,
+                rect,
+                crate::render::paint::full_uv(),
+                Color32::WHITE,
+            );
         });
     }
     let spinning = prop(node, "spin") == "true";
@@ -684,7 +697,7 @@ fn icon<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> kit::Item<'a
                 .data(|data| data.get_temp::<Option<f32>>(Id::new(("skin-grow", key))))
                 .flatten()
         });
-        let rect = grown.map_or(rect, |scale| crate::flex::scaled(rect, scale));
+        let rect = grown.map_or(rect, |scale| crate::geometry::flex::scaled(rect, scale));
         let filled = filled || grown.is_some();
         let assets = assets.borrow();
         let texture = filled
@@ -696,13 +709,13 @@ fn icon<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> kit::Item<'a
         };
         if !spinning {
             ui.painter()
-                .image(texture, rect, crate::paint::full_uv(), tint);
+                .image(texture, rect, crate::render::paint::full_uv(), tint);
             return;
         }
         let angle = ui.input(|input| input.time()) as f32 * std::f32::consts::TAU;
         let (sin, cos) = angle.sin_cos();
         let center = rect.center();
-        let uv = crate::paint::full_uv();
+        let uv = crate::render::paint::full_uv();
         let mut mesh = crate::gfx::epaint::Mesh::with_texture(texture);
         let corners = [
             (rect.left_top(), uv.left_top()),
@@ -749,11 +762,11 @@ fn children<'a, A: HomeAssets>(
             (!flag("expandedOnly") || ease > after.max(0.0)) && (!flag("posterOnly") || ease < 0.5)
         })
         .collect();
-    if crate::stylesheet::uses_order() {
+    if crate::theme::stylesheet::uses_order() {
         shown.sort_by_key(|child| {
             class_parts(child, env.positions.get(&child.key).copied())
                 .map_or(0, |(rule, modifiers)| {
-                    crate::stylesheet::base_with(&rule, &modifiers).order
+                    crate::theme::stylesheet::base_with(&rule, &modifiers).order
                 })
         });
     }
@@ -792,30 +805,33 @@ fn is_hidden<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> bool {
 fn sheet_style<'a, A: HomeAssets>(
     node: &Resolved,
     env: &'a Env<'a, A>,
-) -> Option<crate::stylesheet::Style> {
-    let timer = crate::stats::start();
-    crate::stats::count(&crate::stats::STYLE_CALLS);
+) -> Option<crate::theme::stylesheet::Style> {
+    let timer = crate::util::stats::start();
+    crate::util::stats::count(&crate::util::stats::STYLE_CALLS);
     let depth = env.ancestors.borrow().len();
-    let memo = crate::fast::hash((&node.key, &node.class, &node.kind, depth));
+    let memo = crate::util::fast::hash((&node.key, &node.class, &node.kind, depth));
     if let Some(found) = env.styles.borrow().get(&memo) {
         return *found;
     }
     let style =
         class_parts(node, env.positions.get(&node.key).copied()).map(|(rule, modifiers)| {
             let chain = plain_frames(&env.ancestors.borrow());
-            crate::stylesheet::within(&chain, || crate::stylesheet::base_with(rule, modifiers))
+            crate::theme::stylesheet::within(&chain, || {
+                crate::theme::stylesheet::base_with(rule, modifiers)
+            })
         });
     env.styles.borrow_mut().insert(memo, style);
-    timer.add(&crate::stats::STYLE_NS);
+    timer.add(&crate::util::stats::STYLE_NS);
     style
 }
 
 fn calc_size(id: u32, view: Vec2, percent: Option<f32>) -> Option<f32> {
-    crate::stylesheet::math::get(id)?.eval(&crate::stylesheet::math::Env::at(view, percent))
+    crate::theme::stylesheet::math::get(id)?
+        .eval(&crate::theme::stylesheet::math::Env::at(view, percent))
 }
 
-fn calc_relative(id: u32) -> Option<std::sync::Arc<crate::stylesheet::math::Expr>> {
-    crate::stylesheet::math::get(id).filter(|expr| expr.uses_percent())
+fn calc_relative(id: u32) -> Option<std::sync::Arc<crate::theme::stylesheet::math::Expr>> {
+    crate::theme::stylesheet::math::get(id).filter(|expr| expr.uses_percent())
 }
 
 fn gap_of<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> Option<f32> {
@@ -873,7 +889,7 @@ fn frame<'a>(
     mut item: kit::Item<'a>,
     node: &Resolved,
     view: Vec2,
-    style: Option<&crate::stylesheet::Style>,
+    style: Option<&crate::theme::stylesheet::Style>,
     parent: Option<f32>,
     bleed: Insets,
     inset: Insets,
@@ -922,18 +938,18 @@ fn frame<'a>(
         .and_then(|style| calc_relative(style.width_calc))
         .filter(|_| width.is_none())
     {
-        item = item.width_rel(flex::Rel::Calc(
+        item = item.width_rel(crate::geometry::flex::Rel::Calc(
             expr,
-            crate::stylesheet::math::Env::at(view, None),
+            crate::theme::stylesheet::math::Env::at(view, None),
         ));
     }
     if let Some(expr) = style
         .and_then(|style| calc_relative(style.height_calc))
         .filter(|_| height.is_none())
     {
-        item = item.height_rel(flex::Rel::Calc(
+        item = item.height_rel(crate::geometry::flex::Rel::Calc(
             expr,
-            crate::stylesheet::math::Env::at(view, None),
+            crate::theme::stylesheet::math::Env::at(view, None),
         ));
     }
     if let Some(width) = width {
@@ -1101,7 +1117,7 @@ fn input<'a, A: HomeAssets>(ui: &mut Ui, node: &Resolved, env: &'a Env<'a, A>) -
         });
         let mut text = value.clone();
         let response = if matches!(kind, InputKind::Search) {
-            crate::components::search_field(
+            crate::widgets::components::search_field(
                 ui,
                 &mut text,
                 &hint,
@@ -1109,9 +1125,9 @@ fn input<'a, A: HomeAssets>(ui: &mut Ui, node: &Resolved, env: &'a Env<'a, A>) -
                 crate::vars::px("screen-control-height") + 4.0,
             )
         } else if let (InputKind::Multiline, Some(height)) = (kind, tall) {
-            crate::components::text_area(ui, &mut text, &hint, Vec2::new(width, height))
+            crate::widgets::components::text_area(ui, &mut text, &hint, Vec2::new(width, height))
         } else {
-            crate::components::text_input(ui, &mut text, &hint, width, kind)
+            crate::widgets::components::text_input(ui, &mut text, &hint, width, kind)
         };
         let Some(node) = target.filter(|_| !kit::probing()) else {
             return;
