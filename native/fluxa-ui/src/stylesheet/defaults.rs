@@ -316,7 +316,7 @@ const TV: &[(&str, V)] = &[
     ("poster-visible-cards", V::Num(6.0)),
     ("poster-card", V::Clamp("clamp(120px, 100%, 180px)")),
     ("continue-visible-cards", V::Num(6.5)),
-    ("continue-card", V::Clamp("clamp(240px, 100%, 320px)")),
+    ("continue-card", V::Clamp("clamp(300px, 100%, 360px)")),
 ];
 
 #[cfg(test)]
