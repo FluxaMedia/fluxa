@@ -205,9 +205,7 @@ impl EglContext {
     }
 }
 
-/// A wrapper around a [`glow::Context`] and the required EGL context that uses locking to guarantee
-/// exclusive access when shared with multiple threads.
-fn gl_address(name: &str) -> *const ffi::c_void {
+pub fn gl_address(name: &str) -> *const ffi::c_void {
     static LOADER: std::sync::OnceLock<GlLoader> = std::sync::OnceLock::new();
     let loader = LOADER.get_or_init(GlLoader::new);
     let address = loader.from_egl(name);
@@ -270,6 +268,8 @@ fn export(library: &libloading::Library, name: &str) -> *const ffi::c_void {
         .map_or(ptr::null(), |symbol| *symbol)
 }
 
+/// A wrapper around a [`glow::Context`] and the required EGL context that uses locking to guarantee
+/// exclusive access when shared with multiple threads.
 #[derive(Debug)]
 pub struct AdapterContext {
     glow: Mutex<ManuallyDrop<glow::Context>>,
