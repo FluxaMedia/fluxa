@@ -315,6 +315,7 @@
               "props": {
                 "drag": "seek",
                 "scrub": "{player.scrub}",
+                "position": "{player.position}",
                 "max": "{player.duration}"
               },
               "children": [

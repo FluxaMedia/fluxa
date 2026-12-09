@@ -497,6 +497,16 @@ pub(crate) fn rebuild_ui_from_layout(
         find(&|node| sources.contains(&node))
             .or_else(|| find(&|node| node == fluxa_ui::NODE_PLAYER_CHANGE_SOURCE))
             .or_else(|| find(&|node| Some(node) == card))
+    } else if route == Route::Discover && state.home.form_factor == UiFormFactorJson::Tv {
+        layout
+            .focusable
+            .iter()
+            .map(|(id, _)| *id)
+            .find(|id| {
+                ui.node(*id)
+                    .is_some_and(|node| node.kind == UiNodeKind::Input)
+            })
+            .or_else(|| find(&|node| node == fallback))
     } else if route == Route::Profiles {
         layout.focusable.iter().map(|(id, _)| *id).find(|id| {
             ui.node(*id).is_some()

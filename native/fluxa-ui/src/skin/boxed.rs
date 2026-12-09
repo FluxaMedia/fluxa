@@ -70,6 +70,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             .collect()
     };
     let scrub = prop(node, "scrub").parse::<f64>().ok();
+    let position = prop(node, "position").parse::<f64>().ok();
     let drag_max = node
         .props
         .get("max")
@@ -155,6 +156,15 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                     let x = rect.left() + rect.width() * (time / drag_max) as f32;
                     Some((rect, x, time))
                 });
+            let dot = focused
+                .then(|| scrub.or(position))
+                .flatten()
+                .map(|time| {
+                    let fraction = (time / drag_max).clamp(0.0, 1.0) as f32;
+                    (rect, rect.left() + rect.width() * fraction)
+                });
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(Id::new("player-seek-dot"), dot));
             layout.borrow_mut().seek_hover = hover.map(|(_, _, time)| time);
             ui.ctx()
                 .data_mut(|data| data.insert_temp(Id::new("player-seek-hover"), hover));
@@ -260,6 +270,14 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                             let radius = radius.min(rect.height() * 0.5);
                             (rect.expand(RING_GAP), radius + RING_GAP)
                         }),
+                    );
+                }
+                if has_focus && !solid && !style.ringless {
+                    let radius = radius.min(rect.height() * 0.5);
+                    crate::components::ring_fallback(
+                        ui.ctx(),
+                        node,
+                        (rect.expand(RING_GAP), radius + RING_GAP),
                     );
                 }
                 let art = (has_focus && !solid && !style.ringless).then_some(node);

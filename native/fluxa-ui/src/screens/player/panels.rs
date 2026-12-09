@@ -1,6 +1,17 @@
 use super::*;
 use crate::draw_text;
 
+pub(super) fn draw_seek_dot(context: &crate::gfx::Context, track: Rect, x: f32) {
+    let painter = context.layer_painter(crate::gfx::LayerId::new(
+        crate::gfx::Order::Foreground,
+        Id::new("fluxa-player-seek-dot"),
+    ));
+    let center = Pos2::new(x, track.center().y);
+    let radius = track.height() * 0.4;
+    painter.circle_filled(center, radius + 2.0, Color32::from_black_alpha(90));
+    painter.circle_filled(center, radius, crate::metrics::theme().text_primary);
+}
+
 pub(super) fn draw_seek_preview(
     context: &crate::gfx::Context,
     track: Rect,

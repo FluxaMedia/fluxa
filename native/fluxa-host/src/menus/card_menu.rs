@@ -933,7 +933,24 @@ pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
         }
         _ => {}
     }
+    let selected = state.card_menu.as_ref().and_then(|menu| menu.selected);
+    if let Some(index) = selected {
+        focus_item(state, index);
+    }
     true
+}
+
+fn focus_item(state: &mut RendererState, index: usize) {
+    rebuild_current_ui(state);
+    let node = state.ui.find_focusable(|node| {
+        matches!(
+            crate::skins::local_for_node(node),
+            Some(crate::skins::Local::MenuPick(pick)) if pick == index
+        )
+    });
+    if node.is_some() {
+        state.ui.set_focus(node);
+    }
 }
 
 pub(crate) fn dismiss(state: &mut RendererState) {

@@ -420,6 +420,7 @@ hero-synopsis-size { font-size: 16; }
 .slider-chapter { background: #000000; }
 
 .select, .select-field { height: control-height; }
+.select { border-radius: var(--radius-pill); }
 
 .select-field {
   gap: var(--gap-snug);
@@ -525,7 +526,6 @@ hero-synopsis-size { font-size: 16; }
 .stats-panel { align-items: flex-start; border-radius: var(--radius-md); }
 
 .slider { height: 24px; flex-grow: 1; border-radius: var(--radius-pill); }
-.slider:focus { background: var(--ink-faint); }
 
 .hero, .hero-skeleton, .detail-hero, .sheet-list { height: 60vh; }
 
@@ -620,7 +620,10 @@ hero-synopsis-size { font-size: 16; }
   .poster:focus { scale: 1.12; transition: 0.12s; }
   .desktop-only { display: none; }
   .tv-only { display: flex; }
-  .poster-grid { column-width: 12.5rem; }
+  .hero .synopsis { width: 24rem; }
+  .poster-grid { column-width: poster-width; gap: 16px; }
+  .search { width: 36rem; }
+  .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
 }
 
 @media (platform: mobile) {
@@ -836,7 +839,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .detail-nav { display: none; }
   .detail-hero { height: 88vh; }
   .detail-hero .actions span { max-width: 22rem; }
-  .rows nav { width: 15rem; }
+  .rows nav { width: 14rem; padding: var(--space-4) var(--space-3); }
+  .rows li:focus { outline: solid; }
+  .rows main { width: 36rem; flex-grow: 0; padding: var(--space-4) var(--space-5) var(--space-5); }
   .nav-band { height: 112px; }
   .lead { display: none; }
 }
