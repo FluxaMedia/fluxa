@@ -18,6 +18,9 @@ libmpv="${TIZEN_LIBMPV:-$HOME/projects-i-made/mpv-fork-tizen/tizen-build/out/lib
 mkdir -p "$app/native" "$app/shared/res"
 install -m 755 "$libmpv" "$app/native/libmpv.so"
 install -m 755 "$target/armv7-unknown-linux-gnueabi/release/libfluxa.so" "$app/native/libfluxa.so"
+if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
+    SENTRY_ORG=fluxamedia SENTRY_PROJECT=rust npx --yes @sentry/cli@2 debug-files upload "$app/native/libfluxa.so"
+fi
 "$sdk/bin/arm-linux-strip" "$app/native/libfluxa.so"
 cp "$src/FluxaTv.csproj" "$src/Program.cs" "$app/"
 cp "$src/icon.png" "$app/shared/res/"
