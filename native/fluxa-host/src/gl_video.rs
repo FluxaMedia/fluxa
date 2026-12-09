@@ -3,16 +3,40 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use fluxa_host::mpv::{self, Chapters};
-use fluxa_host::{PlaybackStats, VideoBackend, VideoCommand, VideoStatus, VideoTrack};
 use fluxa_mpv::{MpvClientHandle, MpvRenderState, PlayerEvent};
 use glow::HasContext;
 use wgpu::hal::api::Gles;
 
-const CA_FILES: [&str; 2] = [
-    "/etc/ssl/certs/ca-certificates.crt",
-    "/etc/ssl/ca-bundle.pem",
+use crate::mpv::{self, Chapters};
+use crate::{PlaybackStats, VideoBackend, VideoCommand, VideoStatus, VideoTrack};
+
+const OPTIONS: [(&str, &str); 8] = [
+    ("hwdec", "no"),
+    ("vd-queue-enable", "yes"),
+    ("vd-queue-max-secs", "2"),
+    ("gapless-audio", "no"),
+    ("hr-seek", "no"),
+    ("sub-font-provider", "none"),
+    ("cache-secs", "20"),
+    ("demuxer-max-bytes", "48MiB"),
 ];
+
+pub fn prepare_config(directory: &Path, system_fonts: &[&str]) {
+    let target = directory.join("subfont.ttf");
+    if std::fs::create_dir_all(directory).is_ok() && !target.exists() {
+        let copied = system_fonts
+            .iter()
+            .any(|font| std::fs::copy(font, &target).is_ok());
+        let bundled = egui::FontDefinitions::default();
+        if !copied
+            && let Some(font) = bundled.font_data.get("Ubuntu-Light")
+            && let Err(error) = std::fs::write(&target, (*font.font).as_ref())
+        {
+            eprintln!("fluxa: no subtitle font: {error}");
+        }
+    }
+    fluxa_mpv::set_user_config_dir(directory.to_path_buf());
+}
 
 unsafe extern "C" fn proc_address(_: *mut c_void, name: *const c_char) -> *mut c_void {
     unsafe { CStr::from_ptr(name) }
@@ -55,21 +79,17 @@ struct Player {
 }
 
 impl Player {
-    fn open(device: &wgpu::Device, size: [u32; 2], url: &str) -> Result<Self, String> {
-        let mut options = vec![
-            ("ao", "starfish"),
-            ("hwdec", "no"),
-            ("vd-queue-enable", "yes"),
-            ("vd-queue-max-secs", "2"),
-            ("gapless-audio", "no"),
-            ("hr-seek", "no"),
-            ("sub-font-provider", "none"),
-            ("cache-secs", "20"),
-            ("demuxer-max-bytes", "32MiB"),
-        ];
-        if let Some(file) = CA_FILES.iter().find(|file| Path::new(file).exists()) {
-            options.push(("tls-ca-file", file));
-        }
+    fn open(
+        device: &wgpu::Device,
+        platform: &[(&str, String)],
+        size: [u32; 2],
+        url: &str,
+    ) -> Result<Self, String> {
+        let options: Vec<(&str, &str)> = OPTIONS
+            .iter()
+            .copied()
+            .chain(platform.iter().map(|(name, value)| (*name, value.as_str())))
+            .collect();
         let (mut client, mut render) = MpvClientHandle::new_embedded(&options)?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mpv overlay"),
@@ -102,6 +122,7 @@ impl Player {
             render.create_opengl_context(proc_address)?;
             Ok::<_, String>(framebuffer)
         })??;
+        client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
         client.load(url, None)?;
         Ok(Self {
             render,
@@ -163,21 +184,34 @@ impl Player {
     }
 }
 
-pub struct WebosVideo {
+pub struct GlVideo {
+    options: Vec<(&'static str, String)>,
     size: [u32; 2],
     player: Option<Player>,
     error: Option<String>,
+    blocked: Option<String>,
     playing: Arc<AtomicBool>,
 }
 
-impl WebosVideo {
-    pub fn new(size: [u32; 2], playing: Arc<AtomicBool>) -> Self {
+impl GlVideo {
+    pub fn new(size: [u32; 2], options: Vec<(&'static str, String)>) -> Self {
         Self {
+            options,
             size,
             player: None,
             error: None,
-            playing,
+            blocked: None,
+            playing: Arc::default(),
         }
+    }
+
+    pub fn blocked(mut self, reason: Option<String>) -> Self {
+        self.blocked = reason;
+        self
+    }
+
+    pub fn playing(&self) -> Arc<AtomicBool> {
+        self.playing.clone()
     }
 
     fn fail(&mut self, error: String) {
@@ -194,11 +228,14 @@ impl WebosVideo {
     }
 }
 
-impl VideoBackend for WebosVideo {
+impl VideoBackend for GlVideo {
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         self.close();
         self.error = None;
-        match Player::open(device, self.size, url) {
+        if let Some(reason) = self.blocked.clone() {
+            return self.fail(reason);
+        }
+        match Player::open(device, &self.options, self.size, url) {
             Ok(player) => self.player = Some(player),
             Err(error) => self.fail(error),
         }

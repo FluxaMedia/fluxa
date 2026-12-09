@@ -16,17 +16,7 @@ export CC_armv7_unknown_linux_gnueabi=arm-linux-gcc
 export RUSTFLAGS="-C target-cpu=cortex-a9 ${RUSTFLAGS:-}"
 export TMPDIR="${TMPDIR:-$HOME/.cache/claude-tmp}"
 mkdir -p "$TMPDIR"
-
-ffmpeg="${FFMPEG_OUT:-$HOME/.cache/webos-toolchain/ffmpeg/arm}/install"
-features=()
-if [ "${FLUXA_WEBOS_MPV:-0}" = 1 ]; then
-  features=(--features app-mpv)
-elif [ -d "$ffmpeg/lib" ]; then
-  export FFMPEG_DIR="$ffmpeg"
-  export WEBOS_SYSROOT="$sdk/arm-webos-linux-gnueabi/sysroot"
-  export BINDGEN_EXTRA_CLANG_ARGS="--target=arm-linux-gnueabi --sysroot=$WEBOS_SYSROOT"
-  features=(--features ffmpeg-static)
-fi
+export BINDGEN_EXTRA_CLANG_ARGS="--target=arm-linux-gnueabi --sysroot=$sdk/arm-webos-linux-gnueabi/sysroot"
 
 cd "$root/native"
-cargo build -p fluxa-webos --target "$target" --release "${features[@]}" "$@"
+cargo build -p fluxa-webos --target "$target" --release --features app "$@"

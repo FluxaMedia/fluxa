@@ -160,6 +160,8 @@ mod hero_catalogs;
 mod input;
 mod launcher;
 mod layout;
+#[cfg(feature = "gl-video")]
+pub mod gl_video;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mpv;
 mod player;

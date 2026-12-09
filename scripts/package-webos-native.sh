@@ -7,27 +7,25 @@ version="${1:-$(node -p "require('$root/package.json').version")}"
 version="${version#v}"
 id=com.fluxa.native
 src="$root/native/fluxa-webos/package"
-bin="$root/native/target/armv7-unknown-linux-gnueabi/release/fluxa-webos"
+target_dir=$(cargo metadata --manifest-path "$root/native/Cargo.toml" --no-deps --format-version 1 |
+  node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).target_directory")
+bin="$target_dir/armv7-unknown-linux-gnueabi/release/fluxa-webos"
 out="$root/dist-web"
 work="${TMPDIR:-$HOME/.cache/claude-tmp}/fluxa-ipk"
 
-libmpv="${FLUXA_WEBOS_LIBMPV:-}"
-features=app
-if [ -n "$libmpv" ]; then
-  features=app-mpv
-  export FLUXA_WEBOS_MPV=1
-fi
-[ -f "$bin" ] || "$root/scripts/build-webos-native.sh" --features "$features" --bin fluxa-webos
+libmpv="${FLUXA_WEBOS_LIBMPV:-$HOME/projects-i-made/mpv-fork/webos-build/out/libmpv.so}"
+[ -f "$libmpv" ] || {
+  echo "webOS libmpv not found at $libmpv (build it with ci/webos/build.sh in the mpv fork, or set FLUXA_WEBOS_LIBMPV)" >&2
+  exit 1
+}
+"$root/scripts/build-webos-native.sh" --bin fluxa-webos
 
 rm -rf "$work"
 app="$work/data/usr/palm/applications/$id"
 mkdir -p "$app" "$work/data/usr/palm/packages/$id" "$work/control" "$out"
 install -m 755 "$bin" "$app/fluxa-webos"
 "$sdk/bin/arm-linux-strip" "$app/fluxa-webos"
-if [ -n "$libmpv" ]; then
-  [ -f "$libmpv" ] || { echo "FLUXA_WEBOS_LIBMPV is not a file: $libmpv" >&2; exit 1; }
-  install -m 755 "$libmpv" "$app/libmpv.so"
-fi
+install -m 755 "$libmpv" "$app/libmpv.so"
 cp "$src/icon.png" "$src/largeIcon.png" "$app/"
 node -e "
 const fs = require('fs');

@@ -7,7 +7,6 @@ epaint = { path = "vendor/epaint" }
 egui-wgpu = { path = "vendor/egui-wgpu" }
 wgpu-hal = { path = "vendor/wgpu-hal" }
 librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }
-ffmpeg-sys-next = { path = "vendor/ffmpeg-sys-next" }
 
 [workspace.package]
 edition = "2024"

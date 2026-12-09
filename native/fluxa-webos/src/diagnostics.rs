@@ -146,6 +146,38 @@ pub struct Sources {
     pub symbols: Vec<(String, bool)>,
 }
 
+const PLAYER_LIBRARY: &str = "libplayerAPIs.so.1";
+const ACB_LIBRARY: &str = "libAcbAPI.so.1";
+const PLAYER_SYMBOLS: [&str; 12] = [
+    "_ZN17StarfishMediaAPIsC1EPKc",
+    "_ZN17StarfishMediaAPIs4LoadEPKcPFvixS1_PvES2_",
+    "_ZN17StarfishMediaAPIs4FeedB5cxx11EPKc",
+    "_ZN17StarfishMediaAPIs4FeedEPKc",
+    "_ZN17StarfishMediaAPIs5flushEv",
+    "_ZN17StarfishMediaAPIs7pushEOSEv",
+    "_ZN17StarfishMediaAPIs10setHdrInfoEPKc",
+    "_ZN17StarfishMediaAPIs15setTimeToDecodeEPKc",
+    "_ZN17StarfishMediaAPIs11SetPlayRateEPKc",
+    "_ZN17StarfishMediaAPIs16changeAudioCodecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES7_",
+    "_ZN13mediapipeline14CustomPipeline16sendSegmentEventEv",
+    "_ZN13mediapipeline14CustomPipeline14setContentInfoE23MEDIA_CUSTOM_SRC_TYPE_TP25MEDIA_CUSTOM_CONTENT_INFO",
+];
+
+fn probe_symbols() -> Vec<(String, bool)> {
+    let acb = unsafe { libloading::Library::new(ACB_LIBRARY) }.is_ok();
+    let mut found = vec![(ACB_LIBRARY.to_owned(), acb)];
+    let Ok(library) = (unsafe { libloading::Library::new(PLAYER_LIBRARY) }) else {
+        found.push((PLAYER_LIBRARY.to_owned(), false));
+        return found;
+    };
+    found.push((PLAYER_LIBRARY.to_owned(), true));
+    for name in PLAYER_SYMBOLS {
+        let present = unsafe { library.get::<*const std::ffi::c_void>(name.as_bytes()) }.is_ok();
+        found.push((name.to_owned(), present));
+    }
+    found
+}
+
 #[derive(Default, Debug)]
 pub struct Report {
     pub tags: BTreeMap<String, String>,
@@ -282,7 +314,7 @@ impl Report {
                         .map(|value| (key.to_string(), value))
                 })
                 .collect(),
-            symbols: crate::ffi::probe_symbols(),
+            symbols: probe_symbols(),
         });
         if let Ok(notes) = NOTES.lock() {
             report.tags.extend(
