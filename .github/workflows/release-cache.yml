@@ -176,14 +176,17 @@ jobs:
 
       - name: Resolve libmpv revision
         id: mpv
-        run: echo "sha=$(git -C mpv-fork rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          libass=$(git ls-remote --exit-code https://github.com/KhooLy/libass.git refs/heads/integrated)
+          echo "sha=$(git -C mpv-fork rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "libass=${libass%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
 
       - name: Cache libmpv
         id: libmpv
         uses: actions/cache@v4
         with:
           path: mpv-fork/webos-build/out
-          key: webos-libmpv-2026.08-${{ steps.mpv.outputs.sha }}
+          key: webos-libmpv-2026.08-${{ steps.mpv.outputs.sha }}-${{ steps.mpv.outputs.libass }}
 
       - name: Install webOS SDK
         run: |
