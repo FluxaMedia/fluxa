@@ -332,6 +332,12 @@ pub fn draw_player_with(
         paint_subtitle_cue(&painter, rect, text, lift);
     }
     if player.controls_visible
+        && let Some(Some((track, x))) =
+            context.data(|data| data.get_temp::<Option<(Rect, f32)>>(Id::new("player-seek-dot")))
+    {
+        draw_seek_dot(context, track, x);
+    }
+    if player.controls_visible
         && let Some(Some((track, pointer_x, time))) = context
             .data(|data| data.get_temp::<Option<(Rect, f32, f64)>>(Id::new("player-seek-hover")))
     {
