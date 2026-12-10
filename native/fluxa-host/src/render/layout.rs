@@ -461,7 +461,10 @@ pub(crate) fn rebuild_ui_from_layout(
         .focusable
         .iter()
         .map(|(id, _)| *id)
-        .filter(|id| ui.node(*id).is_some_and(|node| node.bounds.x + node.bounds.width <= 0.0))
+        .filter(|id| {
+            ui.node(*id)
+                .is_some_and(|node| node.bounds.x + node.bounds.width <= 0.0)
+        })
         .collect::<Vec<_>>();
     let entry = docked
         .iter()
