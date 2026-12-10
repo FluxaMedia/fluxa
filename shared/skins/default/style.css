@@ -860,6 +860,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .modal-stack footer { align-items: flex-start; justify-content: flex-end; padding: var(--space-5); }
 .details { gap: var(--gap-base); padding: 0 var(--space-5) var(--space-5); }
 .mini-poster { gap: var(--gap-snug); }
+.reco-video { aspect-ratio: 16 / 9; width: 32vw; max-width: 40rem; }
 .reco-text { width: 35rem; gap: var(--gap-base); align-items: flex-start; }
 
 .dots .chip, .dots .chip-active { width: var(--step-8); height: var(--step-8); padding: 0; }

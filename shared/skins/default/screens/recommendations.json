@@ -15,6 +15,25 @@
     },
     {
       "type": "column",
+      "class": "fullscreen layer top-left",
+      "when": "recommendations.video",
+      "children": [
+        {
+          "type": "stack",
+          "class": "reco-video",
+          "children": [
+            {
+              "type": "video",
+              "props": {
+                "source": "player"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "column",
       "tag": "section",
       "class": "fullscreen layer bottom-right",
       "children": [

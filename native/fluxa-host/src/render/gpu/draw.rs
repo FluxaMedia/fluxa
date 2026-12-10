@@ -168,6 +168,12 @@ pub(super) fn draw_page(
             focused,
         );
         if let Some(tree) = tree {
+            if recommendations_view {
+                fluxa_ui::set_player_video(
+                    fluxa_ui::gfx::Context::from_backend(context),
+                    skin_video(player.video),
+                );
+            }
             let frame = fluxa_ui::draw_skin_overlay(
                 fluxa_ui::gfx::Context::from_backend(context),
                 viewport,
@@ -190,6 +196,14 @@ pub(super) fn draw_page(
             assets,
         );
         *layout = crate::skins::remember(frame);
+    }
+}
+
+fn skin_video(texture: Option<egui::TextureId>) -> Option<egui::TextureId> {
+    if crate::images::dom_images::plane() {
+        texture.map(|_| fluxa_ui::DOM_TRAILER)
+    } else {
+        texture
     }
 }
 
@@ -216,7 +230,7 @@ pub(super) fn draw_overlays(
         let skinned = crate::skins::tree(screens, route, crate::skins::Extra::Mini(mini));
         if let Some(tree) = skinned {
             let backend = fluxa_ui::gfx::Context::from_backend(context);
-            fluxa_ui::set_player_video(&backend, mini.video);
+            fluxa_ui::set_player_video(&backend, skin_video(mini.video));
             let frame = fluxa_ui::draw_skin_pinned(&backend, viewport, &tree, assets, 96);
             let skin = crate::skins::remember_more(frame);
             merge(layout, skin);

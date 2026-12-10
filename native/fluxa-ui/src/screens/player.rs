@@ -692,6 +692,7 @@ pub fn recommendations_data(player: &PlayerModel) -> serde_json::Value {
         })
         .collect();
     serde_json::json!({
+        "video": player.video.is_some(),
         "backdrop": hero.background_url,
         "logo": hero.logo_url.as_deref().filter(|url| !url.trim().is_empty()),
         "title": hero.title,

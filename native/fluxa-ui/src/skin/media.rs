@@ -70,7 +70,9 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
                 .ctx()
                 .data(|data| data.get_temp::<crate::gfx::TextureId>(Id::new("skin-player-video")));
             ui.painter().rect_filled(rect, radius, Color32::BLACK);
-            if let Some(texture) = texture {
+            if texture == Some(crate::DOM_TRAILER) {
+                crate::widgets::components::dom_video(&ui.painter().with_clip_rect(rect), rect);
+            } else if let Some(texture) = texture {
                 crate::widgets::components::rounded_image(
                     ui.painter(),
                     texture,
