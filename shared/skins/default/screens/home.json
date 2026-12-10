@@ -42,11 +42,16 @@
       ]
     },
     {
+      "type": "column",
+      "class": "hero-space {home.heroClass}",
+      "when": "home.pinned"
+    },
+    {
       "type": "pager",
       "props": {
         "interval": 8
       },
-      "when": "len(home.heroSlides) > 0",
+      "when": "len(home.heroSlides) > 0 && !home.pinned",
       "children": [
         {
           "each": "home.heroSlides",
@@ -168,6 +173,24 @@
           "template": {
             "include": "shelf"
           }
+        }
+      ]
+    },
+    {
+      "type": "column",
+      "class": "hero-tail",
+      "when": "home.pinned"
+    },
+    {
+      "type": "fixed",
+      "props": {
+        "x": 0,
+        "y": 0
+      },
+      "when": "home.pinned",
+      "children": [
+        {
+          "include": "pinned_hero"
         }
       ]
     },

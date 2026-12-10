@@ -424,6 +424,113 @@
       "lift": "{home.lift}"
     }
   },
+  "pinned_hero": {
+    "type": "stack",
+    "class": "pinned-hero {home.heroClass}",
+    "children": [
+      {
+        "type": "image",
+        "src": "{home.focusHero.backgroundUrl}",
+        "props": {
+          "fit": "cover",
+          "focus": 0.2
+        }
+      },
+      {
+        "type": "video",
+        "when": "settings.autoplayTrailer",
+        "props": {
+          "item": "{home.focusHero.itemId}",
+          "urls": "{home.focusHero.trailers}",
+          "delay": "{settings.autoplayTrailerDelaySecs}",
+          "subtitles": true
+        }
+      },
+      {
+        "type": "column",
+        "class": "scrim-side fill-space"
+      },
+      {
+        "type": "column",
+        "class": "scrim-bottom fill-space"
+      },
+      {
+        "type": "column",
+        "class": "hero-content fill-space",
+        "children": [
+          {
+            "include": "title_logo",
+            "with": {
+              "logo": "home.focusHero.logoUrl",
+              "title": "home.focusHero.title"
+            }
+          },
+          {
+            "type": "text",
+            "tag": "small",
+            "class": "hero-meta wide-only",
+            "text": "{home.focusHero.eyebrow}"
+          },
+          {
+            "type": "text",
+            "tag": "small",
+            "class": "hero-meta compact-only",
+            "text": "{home.focusHero.eyebrow}",
+            "props": {
+              "lines": 2,
+              "center": true
+            }
+          },
+          {
+            "type": "row",
+            "tag": "ul",
+            "class": "ratings",
+            "children": [
+              {
+                "each": "home.focusHero.ratings",
+                "as": "rating",
+                "template": {
+                  "type": "row",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "when": "rating.logo",
+                      "props": {
+                        "logo": "{rating.logo}",
+                        "name": "",
+                        "size": 16
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "tag": "small",
+                      "when": "!rating.logo",
+                      "text": "{rating.label}"
+                    },
+                    {
+                      "type": "text",
+                      "class": "rating-value",
+                      "text": "{rating.value}"
+                    }
+                  ],
+                  "class": "rating"
+                }
+              }
+            ],
+            "when": "len(home.focusHero.ratings) > 0"
+          },
+          {
+            "type": "text",
+            "class": "synopsis",
+            "text": "{home.focusHero.description}",
+            "props": {
+              "lines": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
   "hero_slide": {
     "type": "stack",
     "class": "hero",

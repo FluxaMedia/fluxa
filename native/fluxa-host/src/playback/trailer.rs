@@ -245,22 +245,18 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
 }
 
 fn focus_hero(state: &RendererState) -> Option<fluxa_ui::HomeHero> {
+    if state.home.hero_pinned() {
+        return state.home.focus_hero();
+    }
     let context = &state.gpu.as_ref()?.egui_context;
-    fluxa_ui::pinned_focus_hero(fluxa_ui::gfx::Context::from_backend(context)).or_else(|| {
-        fluxa_ui::active_home_hero(fluxa_ui::gfx::Context::from_backend(context), &state.home)
-            .cloned()
-    })
+    fluxa_ui::active_home_hero(fluxa_ui::gfx::Context::from_backend(context), &state.home).cloned()
 }
 
 fn queue_focus_hero(state: &mut RendererState) {
     if state.route != Route::Home || !state.settings.bool_value("autoplayTrailer") {
         return;
     }
-    let Some(context) = state.gpu.as_ref().map(|gpu| &gpu.egui_context) else {
-        return;
-    };
-    let Some(hero) = fluxa_ui::pinned_focus_hero(fluxa_ui::gfx::Context::from_backend(context))
-    else {
+    let Some(hero) = state.home.focus_hero().filter(|_| state.home.hero_pinned()) else {
         return;
     };
     let Some(id) = hero.item_id.clone() else {

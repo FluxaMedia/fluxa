@@ -351,7 +351,11 @@ fn project_light(
             snapshot,
         )),
         detail: detail_model(snapshot),
-        settings: settings_model_from_core_snapshot(snapshot),
+        settings: {
+            let mut settings = settings_model_from_core_snapshot(snapshot);
+            settings.apply_form_defaults(request.form_factor);
+            settings
+        },
         stream_providers: provider_cache.has_stream_providers(&request.snapshot),
         live_tv: provider_cache.has_guide(&request.snapshot),
     };

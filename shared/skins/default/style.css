@@ -539,6 +539,10 @@ hero-synopsis-size { font-size: 16; }
 .slider { height: 24px; flex-grow: 1; border-radius: var(--radius-pill); }
 
 .hero, .hero-skeleton, .detail-hero, .sheet-list { height: 60vh; }
+.pinned-hero, .hero-space { height: 50vh; }
+.pinned-hero.under-nav, .hero-space.under-nav { height: 29vh; }
+.pinned-hero { width: 100vw; background: var(--color-background); }
+.hero-tail { height: 40vh; }
 
 .fill-space { flex-fill: 1; }
 

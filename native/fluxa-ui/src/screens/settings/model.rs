@@ -206,6 +206,18 @@ impl SettingsModel {
             .or_else(|| crate::widgets::poster_overlay::setting_default(key))
     }
 
+    pub fn apply_form_defaults(&mut self, form_factor: crate::UiFormFactorJson) {
+        if form_factor != crate::UiFormFactorJson::Tv
+            || self.values.get("followFocusHero").is_some_and(|value| !value.is_null())
+            || !crate::tv_default("followFocusHero")
+        {
+            return;
+        }
+        let mut values = (*self.values).clone();
+        values["followFocusHero"] = true.into();
+        self.values = values.into();
+    }
+
     pub fn app_icon(&self) -> Option<&str> {
         self.value(APP_ICON_KEY).and_then(|value| value.as_str())
     }

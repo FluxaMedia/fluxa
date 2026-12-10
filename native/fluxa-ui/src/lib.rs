@@ -263,19 +263,32 @@ fn snapshot_language(snapshot: &serde_json::Value) -> String {
         .to_owned()
 }
 
+fn tv_default(key: &str) -> bool {
+    manifest_settings()
+        .iter()
+        .any(|entry| entry["key"] == key && entry["tvDefault"] == true)
+}
+
+fn manifest_settings() -> &'static [serde_json::Value] {
+    static SETTINGS: OnceLock<Vec<serde_json::Value>> = OnceLock::new();
+    SETTINGS.get_or_init(|| {
+        let mut manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../core/fluxa-core/settings/settings-manifest.json"
+        ))
+        .expect("Core settings manifest");
+        match manifest["settings"].take() {
+            serde_json::Value::Array(settings) => settings,
+            _ => Vec::new(),
+        }
+    })
+}
+
 fn setting_default(key: &str) -> Option<&'static serde_json::Value> {
     static DEFAULTS: OnceLock<HashMap<String, serde_json::Value>> = OnceLock::new();
     DEFAULTS
         .get_or_init(|| {
-            let manifest: serde_json::Value = serde_json::from_str(include_str!(
-                "../../../core/fluxa-core/settings/settings-manifest.json"
-            ))
-            .expect("Core settings manifest");
-            manifest
-                .get("settings")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
+            manifest_settings()
+                .iter()
                 .filter_map(|entry| {
                     Some((
                         entry.get("key")?.as_str()?.to_owned(),

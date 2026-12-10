@@ -136,6 +136,9 @@ pub(super) fn fingerprint(
     )
         .hash(&mut hasher);
     std::mem::discriminant(&home.form_factor).hash(&mut hasher);
+    home.hero_pinned()
+        .then_some(&home.focus_card)
+        .hash(&mut hasher);
     extra.hash(&mut hasher);
     scripts.hash(&mut hasher);
     home.rows.digest(|rows| rows_key(rows)).hash(&mut hasher);

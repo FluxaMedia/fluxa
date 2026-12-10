@@ -326,6 +326,9 @@ pub(crate) fn tree(
                 "app": ext::app(),
             });
             data["home"] = home_data;
+            if data["home"].is_object() && data["nav"]["rail"] != Value::Bool(true) {
+                data["home"]["heroClass"] = json!("under-nav");
+            }
             let slot = match route {
                 Route::Library => Some("library"),
                 Route::Discover => Some("discover"),
@@ -376,6 +379,10 @@ fn home_value(
 ) -> Option<Value> {
     let mut home_data = serde_json::to_value(home).ok()?;
     home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
+    home_data["pinned"] = json!(home.hero_pinned());
+    if home.hero_pinned() {
+        home_data["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
+    }
     home_data["addonsPage"] = json!(fluxa_ui::addons_page());
     let landscape = settings.poster_landscape();
     for (row, data) in home.rows.iter().zip(home_data["rows"].as_array_mut()?) {

@@ -278,6 +278,8 @@ pub struct HomeModel {
     #[serde(skip)]
     pub focus_driven: bool,
     #[serde(skip)]
+    pub focus_card: Option<String>,
+    #[serde(skip)]
     pub expanded_posters: bool,
     #[serde(skip)]
     pub expanded_posters_delay: f64,
@@ -403,6 +405,7 @@ impl HomeModel {
             poster_trailer: None,
             follow_focus_hero: false,
             focus_driven: false,
+            focus_card: None,
             expanded_posters: false,
             expanded_posters_delay: 1.0,
             poster_hover_preview: true,
@@ -853,7 +856,21 @@ pub fn hero_resumes(home: &HomeModel) -> Vec<Option<&HomeCard>> {
 
 pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
     let resumes = hero_resumes(home);
-    let slides = home.hero_slides.iter().zip(resumes).map(|(hero, resume)| {
+    let slides = home
+        .hero_slides
+        .iter()
+        .zip(resumes)
+        .map(|(hero, resume)| slide_data(home, hero, resume));
+    serde_json::Value::Array(slides.collect())
+}
+
+pub fn focus_hero_data(home: &HomeModel) -> Option<serde_json::Value> {
+    let hero = home.focus_hero()?;
+    let resume = hero.item_id.as_deref().and_then(|id| home.resume_for(id));
+    Some(slide_data(home, &hero, resume))
+}
+
+fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> serde_json::Value {
         let mut slide = serde_json::to_value(hero).unwrap_or_default();
         let series = matches!(hero.item_type.as_deref(), Some("series" | "tv" | "show"));
         let label = {
@@ -883,8 +900,43 @@ pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
             fields.insert("ratings".into(), ratings.into());
         }
         slide
-    });
-    serde_json::Value::Array(slides.collect())
+}
+
+impl HomeModel {
+    pub fn hero_pinned(&self) -> bool {
+        self.follow_focus_hero
+            && self.focus_driven
+            && self.show_hero_section
+            && self.form_factor != UiFormFactorJson::Mobile
+            && (!self.cards.is_empty() || !self.rows.is_empty())
+    }
+
+    pub fn focus_hero(&self) -> Option<HomeHero> {
+        let mut cards = self
+            .cards
+            .iter()
+            .chain(self.rows.iter().flat_map(|row| row.cards.iter()));
+        let card = self
+            .focus_card
+            .as_ref()
+            .and_then(|id| cards.find(|card| card.id.as_ref() == Some(id)))
+            .or_else(|| self.card_at(0))
+            .filter(|card| card.id.is_some())?;
+        let raw = card.raw.cloned();
+        let mut hero = home_snapshot::core_home_hero(&raw, &self.language);
+        hero.title.clone_from(&card.title);
+        if !card.synopsis.is_empty() {
+            hero.description.clone_from(&card.synopsis);
+        }
+        if hero.eyebrow.is_empty() {
+            hero.eyebrow.clone_from(&card.subtitle);
+        }
+        hero.background_url = card.backdrop_url.clone().or_else(|| card.artwork_url.clone());
+        hero.logo_url.clone_from(&card.logo_url);
+        hero.item_id.clone_from(&card.id);
+        hero.item_type.clone_from(&card.item_type);
+        Some(hero)
+    }
 }
 
 pub fn hero_from_meta(item: &serde_json::Value, language: &str) -> HomeHero {

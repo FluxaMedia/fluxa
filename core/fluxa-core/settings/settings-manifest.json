@@ -1181,6 +1181,7 @@
       "key": "followFocusHero",
       "type": "boolean",
       "default": false,
+      "tvDefault": true,
       "scope": "profile",
       "category": "appearance"
     },

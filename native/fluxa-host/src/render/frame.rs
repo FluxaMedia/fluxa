@@ -540,6 +540,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         .then(|| state.ui.focused())
         .flatten();
     fluxa_ui::set_nav_focus(focused);
+    if state.route == Route::Home
+        && let Some(id) = focused.and_then(crate::skins::item_for_node)
+    {
+        state.home.focus_card = Some(id);
+    }
     let safe_bottom = state.safe_bottom;
     let logical_size = logical_surface_size(state);
     if route != Route::Home && route != Route::Player {

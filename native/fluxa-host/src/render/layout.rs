@@ -616,9 +616,17 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     } else {
         0.0
     };
+    let pinned_card = state.route == Route::Home
+        && state.home.hero_pinned()
+        && crate::skins::item_for_node(focused).is_some();
     let node_top = node.bounds.y - pending_y - grow;
     let node_bottom = node.bounds.y + node.bounds.height - pending_y + grow;
-    let delta = if node_top < visible_top {
+    let delta = if pinned_card {
+        node.bounds.y
+            - pending_y
+            - viewport.height * fluxa_ui::metric("screen-hero-pinned-height-ratio")
+            - fluxa_ui::metric("screen-hero-pinned-heading")
+    } else if node_top < visible_top {
         node_top - visible_top
     } else if node_bottom > visible_bottom {
         node_bottom - visible_bottom

@@ -184,7 +184,7 @@ pub fn home_model_with_rows(
         follow_focus_hero: snapshot
             .pointer("/settings/values/followFocusHero")
             .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false),
+            .unwrap_or_else(|| form_factor == UiFormFactorJson::Tv && crate::tv_default("followFocusHero")),
         expanded_posters: snapshot
             .pointer("/settings/values/expandedPosters")
             .and_then(serde_json::Value::as_bool)

@@ -126,21 +126,6 @@ pub trait HomeAssets {
     }
 }
 
-#[derive(Clone)]
-struct FocusHeroMemo(HomeHero);
-
-pub fn pinned_focus_hero(context: &crate::gfx::Context) -> Option<HomeHero> {
-    let pinned = context
-        .data(|data| data.get_temp::<bool>(Id::new("fluxa-hero-pinned")))
-        .unwrap_or(false);
-    pinned
-        .then(|| {
-            context.data(|data| data.get_temp::<FocusHeroMemo>(Id::new("fluxa-focus-hero-memo")))
-        })
-        .flatten()
-        .map(|memo| memo.0)
-}
-
 pub(crate) fn lane(bounds: Rect, padding: crate::geometry::flex::Insets) -> Rect {
     crate::geometry::flex::stack(Align2::LEFT_TOP, [crate::geometry::flex::fill().id(0)])
         .padding(padding)
