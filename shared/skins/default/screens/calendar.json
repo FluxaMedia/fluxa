@@ -98,7 +98,7 @@
           }
         }
       ],
-      "class": "day-grid"
+      "class": "day-grid month-view"
     },
     {
       "type": "grid",
@@ -115,7 +115,7 @@
           }
         }
       ],
-      "class": "day-grid"
+      "class": "day-grid month-view"
     },
     {
       "type": "page",
@@ -127,11 +127,11 @@
           "i18n": "calendar.releases"
         }
       ],
-      "class": "page-snug"
+      "class": "page-snug month-view"
     },
     {
       "type": "grid",
-      "class": "poster-grid",
+      "class": "poster-grid month-view",
       "when": "len(calendar.selected) > 0",
       "children": [
         {
@@ -139,6 +139,51 @@
           "as": "card",
           "template": {
             "include": "card"
+          }
+        }
+      ]
+    },
+    {
+      "type": "page",
+      "class": "tv-only section",
+      "when": "calendar.valid",
+      "children": [
+        {
+          "include": "empty_state",
+          "with": {
+            "icon": "\"Calendar\"",
+            "title": "\"calendar.empty\"",
+            "hint": "\"\""
+          },
+          "when": "len(calendar.agenda) == 0"
+        },
+        {
+          "each": "calendar.agenda",
+          "as": "row",
+          "template": {
+            "type": "column",
+            "class": "shelf",
+            "children": [
+              {
+                "type": "text",
+                "class": "shelf-title",
+                "style": "title section",
+                "text": "{row.label}"
+              },
+              {
+                "type": "scroll",
+                "class": "shelf-row",
+                "children": [
+                  {
+                    "each": "row.cards",
+                    "as": "card",
+                    "template": {
+                      "include": "card"
+                    }
+                  }
+                ]
+              }
+            ]
           }
         }
       ]

@@ -54,23 +54,36 @@ pub fn calendar_data(calendar: &CalendarModel) -> serde_json::Value {
             }));
         }
     }
-    let selected: Vec<_> = calendar
-        .selected_day
-        .map(|day| {
-            calendar
-                .entries_for_day(day)
-                .map(|entry| {
-                    let mut card = serde_json::to_value(&entry.card).unwrap_or_default();
-                    card["title"] = entry.show.clone().into();
-                    card["subtitle"] = entry.episode.clone().into();
-                    if let Some(still) = &entry.still_url {
-                        card["artworkUrl"] = still.clone().into();
-                    }
-                    card
-                })
-                .collect()
+    let releases = |day: u32| -> Vec<serde_json::Value> {
+        calendar
+            .entries_for_day(day)
+            .map(|entry| {
+                let mut card = serde_json::to_value(&entry.card).unwrap_or_default();
+                card["title"] = entry.show.clone().into();
+                card["subtitle"] = entry.episode.clone().into();
+                if let Some(still) = &entry.still_url {
+                    card["artworkUrl"] = still.clone().into();
+                }
+                card
+            })
+            .collect()
+    };
+    let selected = calendar.selected_day.map(releases).unwrap_or_default();
+    let agenda: Vec<_> = (1..=if valid {
+        days_in_month(calendar.year, calendar.month) as u32
+    } else {
+        0
+    })
+        .filter_map(|day| {
+            let cards = releases(day);
+            let weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+                [weekday_sunday_zero(calendar.year, calendar.month, day as i32) as usize];
+            (!cards.is_empty()).then(|| {
+                let weekday = localized(&format!("calendar.weekday.{weekday}"), language);
+                serde_json::json!({"label": format!("{weekday} {day}"), "cards": cards})
+            })
         })
-        .unwrap_or_default();
+        .collect();
     serde_json::json!({
         "valid": valid,
         "title": title,
@@ -80,6 +93,7 @@ pub fn calendar_data(calendar: &CalendarModel) -> serde_json::Value {
         "cells": cells,
         "selectedDay": calendar.selected_day,
         "selected": selected,
+        "agenda": agenda,
     })
 }
 

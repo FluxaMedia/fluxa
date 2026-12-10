@@ -639,7 +639,7 @@ hero-synopsis-size { font-size: 16; }
   .poster-grid { column-width: poster-width; gap: s16; }
   .rail-strut { width: 80px; }
   .rail-strut.wide { width: 276px; }
-  .search { width: 36rem; }
+  .search { width: 22rem; }
   .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
 }
 
@@ -860,6 +860,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .chip:focus label,
   .select:focus .select-field .grow, .select:focus .focus-glyph { color: var(--color-background); }
   .nav-band { height: 112px; }
+  .month-view { display: none; }
   .settings-compact { padding: var(--space-4) 11rem var(--space-9); }
   .rows li:focus { background: var(--ink-full); color: var(--color-background); }
   .rows li:focus label, .rows li:focus small, .rows li:focus .focus-glyph { color: var(--color-background); }
