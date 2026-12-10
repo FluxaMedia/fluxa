@@ -457,6 +457,25 @@ pub(crate) fn rebuild_ui_from_layout(
         };
         ui.set_neighbor(from, direction, to);
     }
+    let docked = layout
+        .focusable
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| ui.node(*id).is_some_and(|node| node.bounds.x + node.bounds.width <= 0.0))
+        .collect::<Vec<_>>();
+    let entry = docked
+        .iter()
+        .copied()
+        .find(|id| {
+            matches!(
+                crate::skins::action_for_node(*id),
+                Some(NativeAction::Navigate { destination }) if destination == state.route
+            )
+        })
+        .or_else(|| docked.first().copied());
+    if let Some(entry) = entry {
+        ui.set_dock_entry(entry);
+    }
     let fallback = match state.route {
         Route::Library => state
             .library

@@ -281,6 +281,17 @@ hero-synopsis-size { font-size: 16; }
 .navbar-item:focus { background: var(--ink-strong); outline: none; }
 .navbar-item-active { color: #ffffff; border-radius: var(--radius-pill); }
 
+.sidebar { height: 100vh; padding: var(--space-5) var(--space-3); gap: var(--gap-snug); align-items: stretch; background: var(--color-background); }
+.rail-strut { width: 52px; }
+.rail-strut.wide { width: 208px; }
+.rail-item { gap: var(--gap-base); padding: var(--space-3) var(--space-4); align-items: center; color: var(--ink-subtle); border-radius: var(--radius-pill); }
+.rail-item.active { color: #ffffff; background: var(--ink-raised); }
+.rail-item:hover { background: var(--ink-raised); }
+.rail-item:focus { color: #ffffff; outline: none; scale: 1.1; }
+.rail-item:focus .rail-label, .rail-item:focus .rail-label-open, .rail-item:focus .rail-icon { color: #ffffff; }
+.rail-label { max-width: 0; opacity: 0; transition: 0.2s; }
+.rail-label:hover { max-width: 160; opacity: 1; }
+
 .nav-pill, .chip-active { background: var(--ink-strong); border-radius: var(--radius-pill); }
 .nav-pill { stretch: 0.6; squash: 0.1; magnify: 0.18; magnify-span: 0.9; }
 .shelf-title { color: #ffffff; }
@@ -622,6 +633,8 @@ hero-synopsis-size { font-size: 16; }
   .tv-only { display: flex; }
   .hero .synopsis { width: 24rem; }
   .poster-grid { column-width: poster-width; gap: s16; }
+  .rail-strut { width: 80px; }
+  .rail-strut.wide { width: 276px; }
   .search { width: 36rem; }
   .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
 }

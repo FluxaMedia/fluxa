@@ -150,11 +150,14 @@ pub(crate) fn tree(
                     "icon": entry.icon.as_deref().unwrap_or("NavLibrary"),
                     "class": if current == Some(entry.page.as_str()) { "navbar-item-active" } else { "navbar-item" },
                     "active": current == Some(entry.page.as_str()),
+                    "state": if current == Some(entry.page.as_str()) { "active" } else { "" },
                 }))
                 .collect::<Vec<_>>())
             .unwrap_or_default()
     );
     nav["expanded"] = json!(behavior == "expanded");
+    nav["collapsed"] = json!(behavior == "collapsed");
+    nav["width"] = json!(if behavior == "expanded" { "wide" } else { "" });
     nav["hover"] = json!(
         home.form_factor == UiFormFactorJson::Desktop
             && behavior != "expanded"

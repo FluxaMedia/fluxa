@@ -77,6 +77,7 @@ pub fn nav_data(active: &str) -> serde_json::Value {
                 "label": label,
                 "icon": icons[index],
                 "class": class,
+                "state": if screens[index] == active { "active" } else { "" },
                 "active": screens[index] == active,
             })
         })
@@ -84,6 +85,7 @@ pub fn nav_data(active: &str) -> serde_json::Value {
     let on_item = items.iter().any(|item| item["active"] == true);
     serde_json::json!({
         "items": items,
+        "rail": crate::widgets::sidebar::rail_enabled(),
         "profile": { "active": !on_item },
         "update": crate::screens::update::update_data(),
     })

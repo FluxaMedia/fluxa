@@ -1,12 +1,17 @@
 use super::*;
 
 const RING_GAP: f32 = 3.0;
+const PLAIN_FOCUS_SCALE: f32 = 1.25;
 
 pub fn skin_group_rect(context: &crate::gfx::Context, group: &str) -> Option<Rect> {
     context.data(|data| data.get_temp::<Rect>(Id::new(("skin-group", group))))
 }
 
 pub(super) fn group_hovered(context: &crate::gfx::Context, group: &str) -> bool {
+    if context.data(|data| data.get_temp::<bool>(Id::new(("skin-group-focus", group)))) == Some(true)
+    {
+        return true;
+    }
     let rect = context.data(|data| data.get_temp::<Rect>(Id::new(("skin-group", group))));
     rect.zip(hover_pos(context))
         .is_some_and(|(rect, pos)| rect.expand(6.0).contains(pos))
@@ -69,6 +74,12 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             .map(|child| (child.key.clone(), env.claimed_node(&child.key)))
             .collect()
     };
+    let focus_within = group.as_deref() == Some("sidebar")
+        && crate::widgets::sidebar::holds_focus(
+            node.children
+                .iter()
+                .filter_map(|child| env.claimed_node(&child.key)),
+        );
     let scrub = prop(node, "scrub").parse::<f64>().ok();
     let position = prop(node, "position").parse::<f64>().ok();
     let drag_max = node
@@ -113,7 +124,10 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             && !kit::probing()
         {
             ui.ctx()
-                .data_mut(|data| data.insert_temp(Id::new(("skin-group", group)), rect));
+                .data_mut(|data| {
+                    data.insert_temp(Id::new(("skin-group", group)), rect);
+                    data.insert_temp(Id::new(("skin-group-focus", group)), focus_within);
+                });
             if group == "navbar" {
                 crate::input::navigation::set_nav_bottom(rect.bottom());
                 crate::input::navigation::set_nav_reserve(
@@ -269,16 +283,14 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                         }),
                     );
                 }
-                if has_focus && !solid && !style.ringless {
-                    let radius = radius.min(rect.height() * 0.5);
-                    crate::widgets::components::ring_fallback(
-                        ui.ctx(),
-                        node,
-                        (rect.expand(RING_GAP), radius + RING_GAP),
-                    );
-                }
                 let art = (has_focus && !solid && !style.ringless).then_some(node);
-                let grown = (has_focus && style.ringless).then_some(style.scale);
+                let grown = (has_focus && (style.ringless || !solid)).then(|| {
+                    if solid || style.scale > 1.0 {
+                        style.scale
+                    } else {
+                        PLAIN_FOCUS_SCALE
+                    }
+                });
                 ui.ctx().data_mut(|data| {
                     data.insert_temp(Id::new(("skin-hug", &key)), art);
                     data.insert_temp(Id::new(("skin-grow", &key)), grown);

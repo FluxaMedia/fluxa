@@ -231,7 +231,13 @@
       "children": [
         {
           "include": "navbar",
-          "class": "wide-only"
+          "class": "wide-only",
+          "when": "!nav.rail"
+        },
+        {
+          "include": "sidebar",
+          "class": "wide-only",
+          "when": "nav.rail"
         },
         {
           "type": "column",

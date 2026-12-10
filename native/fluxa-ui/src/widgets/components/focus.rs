@@ -26,13 +26,10 @@ pub(crate) fn focus_ring(
     let declared = context.data(|data| data.get_temp::<Hug>(hug_id(node)));
     let (rect, radius) = match declared {
         Some(Some(shape)) => shape,
-        Some(None) => match context.data(|data| data.get_temp::<(Rect, f32)>(fallback_id(node))) {
-            Some(shape) => shape,
-            None => {
-                context.data_mut(|data| data.remove::<RingState>(state_id));
-                return;
-            }
-        },
+        Some(None) => {
+            context.data_mut(|data| data.remove::<RingState>(state_id));
+            return;
+        }
         None => {
             let rect = rect.expand(ring_expand());
             let radius = if in_player {
@@ -66,14 +63,6 @@ pub(crate) fn focus_ring(
 }
 
 type Hug = Option<(Rect, f32)>;
-
-fn fallback_id(node: u64) -> Id {
-    Id::new(("fluxa-ring-fallback", node))
-}
-
-pub(crate) fn ring_fallback(context: &crate::gfx::Context, node: u64, shape: (Rect, f32)) {
-    context.data_mut(|data| data.insert_temp(fallback_id(node), shape));
-}
 
 fn hug_id(node: u64) -> Id {
     Id::new(("fluxa-hug", node))

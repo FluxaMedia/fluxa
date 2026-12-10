@@ -125,6 +125,18 @@ pub(super) fn fixed<'a, A: HomeAssets>(
             safe.top + safe.bottom + FIXED_INSET * 2.0,
         ),
     );
+    let gutter = crate::widgets::sidebar::gutter(ui.ctx());
+    if gutter > 0.0 && node.children.iter().any(super::is_sidebar) {
+        env.view.set(full);
+        let rail = layout_items::column(children(ui, node, env)).align(FlexAlign::Start);
+        return kit::item(Vec2::ZERO, move |ui, _| {
+            let body = ui.clip_rect();
+            let screen = ui.ctx().content_rect();
+            ui.set_clip_rect(screen);
+            kit::lay_in(ui, screen, rail);
+            ui.set_clip_rect(body);
+        });
+    }
     let content = layout_items::column(children(ui, node, env))
         .align(FlexAlign::Center)
         .padding(inset);

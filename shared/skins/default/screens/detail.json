@@ -255,7 +255,13 @@
       "children": [
         {
           "include": "navbar",
-          "class": "wide-only detail-nav"
+          "class": "wide-only detail-nav",
+          "when": "!nav.rail"
+        },
+        {
+          "include": "sidebar",
+          "class": "wide-only detail-nav",
+          "when": "nav.rail"
         },
         {
           "type": "column",

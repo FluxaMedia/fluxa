@@ -166,6 +166,7 @@ pub struct UiTree {
     nodes: HashMap<NodeId, UiNode>,
     focused: Option<NodeId>,
     neighbors: HashMap<(NodeId, NavigationDirection), NodeId>,
+    dock_entry: Option<NodeId>,
 }
 
 impl Default for UiTree {
@@ -179,11 +180,16 @@ impl Default for UiTree {
             nodes,
             focused: None,
             neighbors: HashMap::new(),
+            dock_entry: None,
         }
     }
 }
 
 impl UiTree {
+    pub fn set_dock_entry(&mut self, id: NodeId) {
+        self.dock_entry = Some(id);
+    }
+
     pub fn set_neighbor(&mut self, from: NodeId, direction: NavigationDirection, to: NodeId) {
         self.neighbors.insert((from, direction), to);
     }
@@ -424,17 +430,22 @@ impl UiTree {
             NavigationDirection::Left | NavigationDirection::Right
         );
         let in_row = |rect: Rect| rect.bottom() > focused.y && rect.y < focused.bottom();
+        let docked = |rect: Rect| rect.right() <= 0.0;
         let stay_in_row = horizontal
-            && self
-                .focusable_nodes()
-                .iter()
-                .any(|node| node.id != current_id && in_row(node.bounds));
+            && !docked(focused)
+            && self.focusable_nodes().iter().any(|node| {
+                node.id != current_id && !docked(node.bounds) && in_row(node.bounds)
+            });
         let mut best: Option<(Rect, NodeId)> = None;
         for node in self.focusable_nodes() {
             if node.id == current_id || !allow(node.id) {
                 continue;
             }
-            if stay_in_row && !in_row(node.bounds) {
+            let crosses = docked(focused) != docked(node.bounds);
+            if crosses && !horizontal {
+                continue;
+            }
+            if stay_in_row && !crosses && !in_row(node.bounds) {
                 continue;
             }
             let better = match best {
@@ -444,6 +455,26 @@ impl UiTree {
             if better {
                 best = Some((node.bounds, node.id));
             }
+        }
+        if direction == NavigationDirection::Left
+            && !docked(focused)
+            && best.is_some_and(|(rect, _)| docked(rect))
+            && let Some(inside) = self
+                .focusable_nodes()
+                .into_iter()
+                .filter(|node| node.id != current_id && allow(node.id))
+                .filter(|node| !docked(node.bounds) && in_row(node.bounds))
+                .find(|node| is_candidate(node.bounds, focused, direction))
+        {
+            best = Some((inside.bounds, inside.id));
+        }
+        if !docked(focused)
+            && best.is_some_and(|(rect, _)| docked(rect))
+            && let Some(entry) = self
+                .dock_entry
+                .filter(|id| self.is_focusable(*id) && allow(*id))
+        {
+            return self.set_focus(Some(entry));
         }
         let (_, id) = best?;
         self.set_focus(Some(id))

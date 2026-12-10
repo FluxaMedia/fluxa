@@ -243,6 +243,10 @@ fn is_navbar(node: &Resolved) -> bool {
     prop(node, "group") == "navbar"
 }
 
+fn is_sidebar(node: &Resolved) -> bool {
+    prop(node, "group") == "sidebar"
+}
+
 fn nav_band_height(tree: &[Resolved], viewport: Viewport) -> f32 {
     let shown = |node: &Resolved| {
         is_navbar(node)
@@ -275,7 +279,9 @@ fn draw_tree(
     let screen = Rect::from_min_max(Pos2::ZERO, Pos2::new(viewport.width, viewport.height));
     if opaque {
         let painter = context.layer_painter(crate::gfx::LayerId::background());
-        painter.rect_filled(screen, 0.0, background());
+        let mut backdrop = screen;
+        backdrop.min.x -= viewport.side_inset;
+        painter.rect_filled(backdrop, 0.0, background());
         crate::render::paint::paint_ambient(&painter, screen, &*assets);
     }
     let safe = viewport.safe_area();
@@ -537,6 +543,12 @@ fn build_node<'a, A: HomeAssets>(
     let outer = expanding.map(|state| EXPAND.replace(Some(state)));
     let outer_pop = pop.then(|| POP.replace(Some(scale_now)));
     let item = match node.kind.as_str() {
+        "row"
+            if sheet_style.and_then(|style| style.direction)
+                == Some(crate::theme::stylesheet::Direction::Column) =>
+        {
+            layout_items::column(children(ui, node, env))
+        }
         "row" => {
             let row = layout_items::row(children(ui, node, env));
             if node.props.get("wrap").is_some_and(truthy) {
@@ -660,16 +672,37 @@ fn icon<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> kit::Item<'a
         .map_or(crate::vars::px("icon-button-size") * 0.5, |size| {
             size as f32
         });
-    let chain = plain_frames(&env.ancestors.borrow());
+    let key = node.key.clone();
+    let chain = env.ancestors.borrow().clone();
     let (rule, modifiers) = class_parts(node, None).unwrap_or(("", &[]));
-    let tint = crate::theme::stylesheet::within(&chain, || {
-        let style = crate::theme::stylesheet::base_with(rule, modifiers);
-        if style.text_declared {
-            style.text
-        } else {
-            crate::geometry::metrics::theme().text_primary
-        }
-    });
+    let tint = move |context: &crate::gfx::Context| {
+        let frames = ancestor_states(context, &chain);
+        crate::theme::stylesheet::within(&frames, || {
+            let style = if rule.is_empty() {
+                crate::theme::stylesheet::base_with(rule, modifiers)
+            } else {
+                crate::theme::stylesheet::resolve_with(
+                    context,
+                    rule,
+                    Id::new(("skin-icon", &key)),
+                    crate::theme::stylesheet::State {
+                        hovered: false,
+                        pressed: false,
+                        focused: false,
+                        enabled: true,
+                        selected: false,
+                        passive: true,
+                    },
+                    modifiers,
+                )
+            };
+            if style.text_declared {
+                style.text
+            } else {
+                crate::geometry::metrics::theme().text_primary
+            }
+        })
+    };
     let assets = env.assets;
     let keys = ancestor_keys(env);
     let logo = prop(node, "logo").into_owned();
@@ -691,6 +724,7 @@ fn icon<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> kit::Item<'a
     let spinning = prop(node, "spin") == "true";
     let filled = prop(node, "fill") == "true";
     kit::shared(Vec2::splat(size), move |ui, rect| {
+        let tint = tint(ui.ctx());
         let rect = lens(ui.ctx(), &keys, rect);
         let grown = keys.iter().find_map(|key| {
             ui.ctx()

@@ -42,6 +42,19 @@ pub fn set_nav_sidebar(layout: &str, behavior: &str) {
     MODE.store(mode, Ordering::Relaxed);
 }
 
+pub(crate) fn rail_enabled() -> bool {
+    MODE.load(Ordering::Relaxed) != OFF
+}
+
+pub(crate) fn gutter(context: &crate::gfx::Context) -> f32 {
+    (-context.content_rect().left()).max(0.0)
+}
+
+pub(crate) fn holds_focus(mut nodes: impl Iterator<Item = u64>) -> bool {
+    let focused = FOCUSED.load(Ordering::Relaxed);
+    focused != 0 && nodes.any(|node| node == focused)
+}
+
 pub fn set_nav_focus(node: Option<u64>) {
     FOCUSED.store(node.unwrap_or(0), Ordering::Relaxed);
 }
@@ -60,11 +73,12 @@ fn widths(form_factor: UiFormFactor) -> (f32, f32) {
 
 pub(crate) fn side_inset(width: f32, form_factor: UiFormFactor) -> f32 {
     let mode = MODE.load(Ordering::Relaxed);
-    if mode == OFF || form_factor == UiFormFactor::Mobile || width < 600.0 {
+    if mode == OFF || form_factor == UiFormFactor::Mobile {
         return 0.0;
     }
     let (rail, expanded) = widths(form_factor);
-    if mode == EXPANDED { expanded } else { rail }
+    let inset = if mode == EXPANDED { expanded } else { rail };
+    if width - inset < 600.0 { 0.0 } else { inset }
 }
 
 pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
