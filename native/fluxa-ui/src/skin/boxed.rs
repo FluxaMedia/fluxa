@@ -120,6 +120,14 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         if kit::probing() {
             return;
         }
+        if focus_within && crate::widgets::sidebar::tv() {
+            let alpha = (crate::vars::px("navigation-rail-scrim") * 255.0) as u8;
+            ui.painter().rect_filled(
+                ui.ctx().content_rect(),
+                0.0,
+                Color32::from_black_alpha(alpha),
+            );
+        }
         if let Some(group) = &group
             && !kit::probing()
         {

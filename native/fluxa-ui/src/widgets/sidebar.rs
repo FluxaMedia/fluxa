@@ -8,6 +8,7 @@ const COLLAPSED: u8 = 3;
 
 static LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MODE: AtomicU8 = AtomicU8::new(OFF);
+static TV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FOCUSED: AtomicU64 = AtomicU64::new(0);
 static QUERY: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 static TYPED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -71,7 +72,12 @@ fn widths(form_factor: UiFormFactor) -> (f32, f32) {
     )
 }
 
+pub(crate) fn tv() -> bool {
+    TV.load(Ordering::Relaxed)
+}
+
 pub(crate) fn side_inset(width: f32, form_factor: UiFormFactor) -> f32 {
+    TV.store(form_factor == UiFormFactor::Tv, Ordering::Relaxed);
     let mode = MODE.load(Ordering::Relaxed);
     if mode == OFF || form_factor == UiFormFactor::Mobile {
         return 0.0;
