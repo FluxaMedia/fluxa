@@ -1167,6 +1167,8 @@ fn input<'a, A: HomeAssets>(ui: &mut Ui, node: &Resolved, env: &'a Env<'a, A>) -
             return;
         };
         response.clone().focus_node(ui, node);
+        let field = ui.min_rect();
+        crate::widgets::components::hug(ui.ctx(), node, Some((field, field.height() * 0.5)));
         if response.changed() {
             let mut layout = layout.borrow_mut();
             layout.text_input = Some(text);

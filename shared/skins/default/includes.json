@@ -1252,6 +1252,7 @@
     "children": [
       {
         "type": "icon",
+        "class": "focus-glyph",
         "props": {
           "name": "{cat.icon}",
           "size": 20
@@ -2359,6 +2360,7 @@
               },
               {
                 "type": "icon",
+                "class": "focus-glyph",
                 "props": {
                   "name": "ChevronDown",
                   "size": 14
@@ -2443,6 +2445,7 @@
               },
               {
                 "type": "icon",
+                "class": "focus-glyph",
                 "props": {
                   "name": "ChevronDown",
                   "size": 14

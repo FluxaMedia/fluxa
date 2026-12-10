@@ -858,6 +858,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .detail-hero .actions span { max-width: 22rem; }
   .rows nav { width: 14rem; padding: var(--space-4) var(--space-3); }
   .rows li:focus { outline: solid; }
+  .rows nav a:focus, .chip:focus, .select:focus .select-field { background: var(--ink-full); color: var(--color-background); }
+  .rows nav a:focus span, .rows nav a:focus .focus-glyph, .chip:focus label,
+  .select:focus .select-field .grow, .select:focus .focus-glyph { color: var(--color-background); }
   .rows main { width: 36rem; flex-grow: 0; padding: var(--space-4) var(--space-5) var(--space-5); }
   .nav-band { height: 112px; }
   .lead { display: none; }
