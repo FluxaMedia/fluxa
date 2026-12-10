@@ -1632,7 +1632,7 @@
       {
         "type": "column",
         "tag": "header",
-        "class": "wide-only fill-space",
+        "class": "wide-only pointer-only fill-space",
         "children": [
           {
             "type": "row",
