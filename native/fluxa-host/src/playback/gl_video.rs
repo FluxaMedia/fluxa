@@ -24,9 +24,22 @@ const OPTIONS: [(&str, &str); 8] = [
 
 const PREVIEW_OPTIONS: [(&str, &str); 2] = [("mute", "yes"), ("loop-file", "inf")];
 
+fn cover([x, y, w, h]: [f32; 4], [width, height]: [f32; 2]) -> [f32; 4] {
+    let (left, top) = (x.max(0.0), y.max(0.0));
+    let w = (x + w).min(width) - left;
+    let h = (y + h).min(height) - top;
+    let wide = w.max(h * 16.0 / 9.0).min(width);
+    let tall = h.max(w * 9.0 / 16.0).min(height);
+    let x = (left + (w - wide) / 2.0).clamp(0.0, width - wide);
+    let y = (top + (h - tall) / 2.0).clamp(0.0, height - tall);
+    [x, y, wide, tall]
+}
+
 fn place(client: &MpvClientHandle, size: [u32; 2], rect: Option<[f32; 4]>) {
     let [width, height] = size.map(|side| side as f32);
-    let [x, y, w, h] = rect.unwrap_or([0.0, 0.0, width, height]);
+    let [x, y, w, h] = rect.map_or([0.0, 0.0, width, height], |rect| {
+        cover(rect, [width, height])
+    });
     for (side, margin) in [
         ("left", x / width),
         ("top", y / height),
@@ -396,5 +409,16 @@ impl VideoBackend for GlVideo {
 
     fn passthrough(&self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cover;
+
+    #[test]
+    fn wide_hero_grows_downwards_instead_of_leaving_side_gaps() {
+        let hero = cover([0.0, 0.0, 1920.0, 950.0], [1920.0, 1080.0]);
+        assert_eq!(hero, [0.0, 0.0, 1920.0, 1080.0]);
     }
 }
