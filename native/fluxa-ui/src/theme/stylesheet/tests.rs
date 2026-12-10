@@ -819,3 +819,8 @@ fn rotate_and_polygon_clip_parse() {
     assert!(Sheet::parse(".a { clip-path: polygon(0% 0%, 1% 1%); }").is_err());
     assert!(Sheet::parse(".a { transform: scale(2); }").is_err());
 }
+
+#[test]
+fn default_skin_stylesheet_parses() {
+    Sheet::parse(include_str!("../../../../../shared/skins/default/style.css")).unwrap();
+}
