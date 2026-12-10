@@ -1,6 +1,7 @@
 use super::*;
 use futures::StreamExt;
 
+const SAVED_METAS_KEY: &str = "nuvio_progress_metas";
 const BLOCKING_PROGRESS_METAS: usize = 12;
 const META_FETCH_CONCURRENCY: usize = 12;
 const SHARED_LIBRARY_READ: std::time::Duration = std::time::Duration::from_millis(1500);
@@ -46,6 +47,7 @@ impl EffectExecutor {
         let items = self
             .raw_continue_watching(profile_id, profile, prefs, source)
             .await?;
+        let items = self.with_card_basics(items);
         Ok(self.annotate_episode_status(profile_id, items).await)
     }
 
@@ -235,6 +237,7 @@ impl EffectExecutor {
             return self
                 .read_nuvio_library(profile_id, effect_profile)
                 .await?
+                .map(|library| self.with_library_basics(library))
                 .ok_or_else(|| "Nuvio account is not connected to the active profile".to_owned());
         }
         if providers::is_provider(source) {
@@ -246,6 +249,7 @@ impl EffectExecutor {
                 .read_provider_library(source, profile_id, &profile)
                 .await?;
             return core_value("normalizeLibraryDocument", snapshot)
+                .map(|library| self.with_library_basics(library))
                 .ok_or_else(|| "Something went wrong. Please try again.".to_owned());
         }
         let stored_library = self
@@ -268,7 +272,51 @@ impl EffectExecutor {
                 object.insert("continueWatching".to_owned(), continue_watching);
             }
         }
-        Ok(library)
+        Ok(self.with_library_basics(library))
+    }
+
+    fn with_library_basics(&self, mut library: Value) -> Value {
+        if let Some(items) = library.get_mut("continueWatching") {
+            *items = self.with_card_basics(items.take());
+        }
+        library
+    }
+
+    fn with_card_basics(&self, mut items: Value) -> Value {
+        let saved = self.saved_metas();
+        let missing = fill_card_basics(&mut items, &saved);
+        if !missing.is_empty() {
+            self.save_metas_later(missing);
+        }
+        items
+    }
+
+    fn saved_metas(&self) -> Value {
+        self.storage
+            .read_json(SAVED_METAS_KEY)
+            .ok()
+            .flatten()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}))
+    }
+
+    fn save_metas_later(&self, wanted: Vec<(String, String)>) {
+        let executor = self.clone();
+        let task = async move {
+            let fetched = executor.fetch_metas(&wanted).await;
+            if fetched.is_empty() {
+                return;
+            }
+            let mut stored = executor.saved_metas();
+            for (id, meta) in fetched {
+                stored[id] = meta;
+            }
+            let _ = executor.storage.write_json(SAVED_METAS_KEY, &stored);
+        };
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(task);
+        #[cfg(not(target_arch = "wasm32"))]
+        super::runtime().spawn(task);
     }
 
     pub(super) fn stored_profile(&self, profile_id: &str) -> Value {
@@ -653,15 +701,9 @@ impl EffectExecutor {
 
 impl EffectExecutor {
     async fn nuvio_progress_metas(&self, library: &Value, progress: &Value) -> Value {
-        let mut cache = self
-            .storage
-            .read_json("nuvio_progress_metas")
-            .ok()
-            .flatten()
-            .filter(Value::is_object)
-            .unwrap_or_else(|| json!({}));
+        let mut cache = self.saved_metas();
         if slim_cache(&mut cache) {
-            let _ = self.storage.write_json("nuvio_progress_metas", &cache);
+            let _ = self.storage.write_json(SAVED_METAS_KEY, &cache);
         }
         let needs = core_value(
             "nuvioProgressMetaNeeds",
@@ -711,31 +753,10 @@ impl EffectExecutor {
             for (id, meta) in fetched {
                 cache[id] = meta;
             }
-            let _ = self.storage.write_json("nuvio_progress_metas", &cache);
+            let _ = self.storage.write_json(SAVED_METAS_KEY, &cache);
         }
         if !deferred.is_empty() {
-            let executor = self.clone();
-            let task = async move {
-                let fetched = executor.fetch_metas(&deferred).await;
-                if fetched.is_empty() {
-                    return;
-                }
-                let mut stored = executor
-                    .storage
-                    .read_json("nuvio_progress_metas")
-                    .ok()
-                    .flatten()
-                    .filter(Value::is_object)
-                    .unwrap_or_else(|| json!({}));
-                for (id, meta) in fetched {
-                    stored[id] = meta;
-                }
-                let _ = executor.storage.write_json("nuvio_progress_metas", &stored);
-            };
-            #[cfg(target_arch = "wasm32")]
-            wasm_bindgen_futures::spawn_local(task);
-            #[cfg(not(target_arch = "wasm32"))]
-            super::runtime().spawn(task);
+            self.save_metas_later(deferred);
         }
         cache
     }
@@ -938,7 +959,17 @@ fn used_metas(metas: Value, sources: [&Value; 2]) -> Value {
     }
 }
 
-const META_FIELDS: [&str; 8] = [
+const CARD_BASICS: [&str; 7] = [
+    "background",
+    "logo",
+    "description",
+    "releaseInfo",
+    "genres",
+    "imdbRating",
+    "runtime",
+];
+const META_FIELDS: [&str; 9] = [
+    "runtime",
     "name",
     "poster",
     "background",
@@ -995,4 +1026,52 @@ fn slim_cache(cache: &mut Value) -> bool {
     changed
 }
 
+fn fill_card_basics(items: &mut Value, saved: &Value) -> Vec<(String, String)> {
+    let mut missing = Vec::new();
+    for item in items.as_array_mut().into_iter().flatten() {
+        let (Some(id), Some(content_type)) = (
+            item.get("id").and_then(Value::as_str).map(str::to_owned),
+            item.get("type").and_then(Value::as_str).map(str::to_owned),
+        ) else {
+            continue;
+        };
+        let blank = |value: Option<&Value>| {
+            value.is_none_or(|value| value.is_null() || value.as_str() == Some(""))
+        };
+        let Some(meta) = saved.get(&id) else {
+            if blank(item.get("description")) {
+                missing.push((id, content_type));
+            }
+            continue;
+        };
+        for field in CARD_BASICS {
+            if blank(item.get(field))
+                && let Some(value) = meta.get(field)
+            {
+                item[field] = value.clone();
+            }
+        }
+    }
+    missing
+}
+
 pub(super) type RecentLibrary = futures::lock::Mutex<Option<(String, web_time::Instant, Value)>>;
+
+#[cfg(test)]
+mod card_basics_tests {
+    use super::*;
+
+    #[test]
+    fn saved_basics_fill_blanks_and_unknown_titles_are_requested() {
+        let mut items = json!([
+            {"id": "tt1", "type": "movie", "logo": "https://example.com/own.png"},
+            {"id": "tt2", "type": "series"},
+        ]);
+        let saved =
+            json!({"tt1": {"description": "Plot", "logo": "https://example.com/other.png"}});
+        let missing = fill_card_basics(&mut items, &saved);
+        assert_eq!(items[0]["description"], "Plot");
+        assert_eq!(items[0]["logo"], "https://example.com/own.png");
+        assert_eq!(missing, [("tt2".to_owned(), "series".to_owned())]);
+    }
+}
