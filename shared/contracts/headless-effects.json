@@ -73,6 +73,10 @@
       "value": "fetchMetaDetailLookup"
     },
     {
+      "variant": "FetchMetaTrailers",
+      "value": "fetchMetaTrailers"
+    },
+    {
       "variant": "FetchPluginManifest",
       "value": "fetchPluginManifest"
     },

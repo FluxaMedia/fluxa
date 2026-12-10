@@ -228,7 +228,7 @@ impl EffectExecutor {
         Ok(meta)
     }
 
-    async fn fetch_meta_detail_remote(&self, payload: &Value) -> Result<Value, String> {
+    async fn meta_plan(&self, payload: &Value) -> Result<(Client, Value), String> {
         let content_type = payload
             .get("contentType")
             .and_then(Value::as_str)
@@ -253,48 +253,44 @@ impl EffectExecutor {
             }),
         )
         .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
-        let requests = plan
-            .get("requests")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
         let client = Client::builder()
             .bundled_roots()
             .user_agent("Fluxa/1.0")
             .native_timeout(Duration::from_secs(20))
             .build()
             .map_err(|error| error.to_string())?;
-        let trailer_requests = plan
+        Ok((client, plan))
+    }
+
+    async fn fetch_meta_detail_remote(&self, payload: &Value) -> Result<Value, String> {
+        let (client, plan) = self.meta_plan(payload).await?;
+        let requests = plan
+            .get("requests")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for request in requests {
+            if let Some(meta) = fetch_primary_meta(&self.storage, &client, &request).await {
+                return Ok(meta);
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    pub(super) async fn fetch_meta_trailers(&self, payload: &Value) -> Result<Value, String> {
+        let (client, plan) = self.meta_plan(payload).await?;
+        let requests = plan
             .get("trailerRequests")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
         let supplements = futures::future::join_all(
-            trailer_requests
+            requests
                 .iter()
                 .map(|request| fetch_supplemental_trailers(&self.storage, &client, request)),
-        );
-        let primary = async {
-            for request in requests {
-                if let Some(meta) = fetch_primary_meta(&self.storage, &client, &request).await {
-                    return meta;
-                }
-            }
-            Value::Null
-        };
-        let (meta, supplements) = futures::join!(primary, supplements);
-        if meta.is_null() {
-            return Ok(Value::Null);
-        }
-        let supplements: Vec<Value> = supplements.into_iter().flatten().collect();
-        if supplements.is_empty() {
-            return Ok(meta);
-        }
-        Ok(core_value(
-            "mergeMetaTrailers",
-            json!({"meta": meta.clone(), "supplements": supplements}),
         )
-        .unwrap_or(meta))
+        .await;
+        Ok(Value::Array(supplements.into_iter().flatten().collect()))
     }
 
     pub(super) async fn fetch_addon_manifest(&self, payload: &Value) -> Result<Value, String> {

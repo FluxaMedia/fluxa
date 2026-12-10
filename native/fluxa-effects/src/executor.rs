@@ -302,6 +302,9 @@ impl EffectExecutor {
                 );
                 Ok(json!({"meta": meta?, "mdblistRatings": ratings}))
             }
+            fluxa_core::runtime::EffectKind::FetchMetaTrailers => {
+                self.fetch_meta_trailers(&payload).await
+            }
             fluxa_core::runtime::EffectKind::FetchMetaDetailLookup => {
                 self.fetch_meta_detail(&payload).await
             }

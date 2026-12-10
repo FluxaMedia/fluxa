@@ -14,7 +14,6 @@ pub(crate) fn complete(
                     let meta = crate::catalog::identity::split_channel_schedule(
                         result.value.get("meta").cloned().unwrap_or(Value::Null),
                     );
-                    engine.state.detail.trailers = normalize_meta_trailers(&meta);
                     engine.state.detail.mdblist_ratings = result
                         .value
                         .get("mdblistRatings")
@@ -29,10 +28,19 @@ pub(crate) fn complete(
                     }
                     engine.state.detail.meta = meta;
                     engine.state.detail.error = Value::Null;
+                    merge_trailers(engine);
                     remap_local_watched(engine);
                 } else {
                     engine.state.detail.error = normalize_error(result.error.clone());
                 }
+            }
+        }
+        "fetchMetaTrailers" => {
+            if generation == engine.state.runtime.get(GenerationKey::Detail)
+                && result.status.is_ok()
+            {
+                engine.state.detail.supplemental_trailers = result.value.clone();
+                merge_trailers(engine);
             }
         }
         "readPlaybackProgress" => {

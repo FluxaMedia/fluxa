@@ -21,6 +21,7 @@ fn as_str_and_from_str_roundtrip_for_every_variant() {
         EffectKind::FetchIntroSegments,
         EffectKind::FetchMetaDetail,
         EffectKind::FetchMetaDetailLookup,
+        EffectKind::FetchMetaTrailers,
         EffectKind::FetchPluginManifest,
         EffectKind::FetchSeasonEpisodes,
         EffectKind::FetchSubtitles,

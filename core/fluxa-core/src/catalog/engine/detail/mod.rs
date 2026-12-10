@@ -1,6 +1,6 @@
 use crate::headless_engine::helpers::{
-    active_profile_id, normalize_error, normalize_meta_trailers, value_array_is_empty,
-    visible_streams,
+    active_profile_id, merge_supplemental_trailers, normalize_error, normalize_meta_trailers,
+    value_array_is_empty, visible_streams,
 };
 use crate::headless_engine::state::GenerationKey;
 use crate::headless_engine::{EffectResultInput, HeadlessEngine};
@@ -18,6 +18,7 @@ pub(crate) struct DetailState {
     is_loading: bool,
     is_loading_streams: bool,
     meta: Value,
+    supplemental_trailers: Value,
     streams: Value,
     visible_streams: Value,
     selected_addon: Value,
@@ -61,6 +62,7 @@ impl Default for DetailState {
             is_loading: false,
             is_loading_streams: false,
             meta: Value::Null,
+            supplemental_trailers: Value::Null,
             streams: serde_json::json!([]),
             visible_streams: serde_json::json!([]),
             selected_addon: Value::Null,
@@ -111,6 +113,14 @@ struct FetchMetaDetailPayload {
     source_addon_transport_url: String,
     source_addon_catalog_type: String,
     profile: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FetchMetaTrailersPayload {
+    content_type: String,
+    id: String,
+    source_addon_transport_url: String,
 }
 
 #[derive(Serialize)]
@@ -189,6 +199,17 @@ pub(crate) fn set_local_watched_video_ids(engine: &mut HeadlessEngine, value: Va
     engine.state.detail.local_watched_video_ids = value;
     engine.state.detail.provider_watched_video_ids = Value::Null;
     engine.state.detail.trakt_seasons = Value::Null;
+}
+
+fn merge_trailers(engine: &mut HeadlessEngine) {
+    let detail = &mut engine.state.detail;
+    if let Some(supplements) = detail.supplemental_trailers.as_array().cloned()
+        && detail.meta.is_object()
+    {
+        let meta = merge_supplemental_trailers(detail.meta.take(), &supplements);
+        detail.meta = meta;
+    }
+    detail.trailers = normalize_meta_trailers(&detail.meta);
 }
 
 fn remap_local_watched(engine: &mut HeadlessEngine) {

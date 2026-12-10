@@ -21,6 +21,7 @@ impl HeadlessEngine {
         // No wildcard arm: adding an EffectKind variant without handling it here is a compile error.
         match kind {
             EffectKind::FetchMetaDetail
+            | EffectKind::FetchMetaTrailers
             | EffectKind::ReadPlaybackProgress
             | EffectKind::ReadDetailLocalState
             | EffectKind::FetchDetailSecondary

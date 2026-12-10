@@ -27,10 +27,10 @@ pub(crate) fn dispatch_load(
             EffectKind::FetchMetaDetail,
             generation,
             FetchMetaDetailPayload {
-                content_type,
+                content_type: content_type.clone(),
                 id: id.clone(),
                 language,
-                source_addon_transport_url: source_addon_transport_url.unwrap_or_default(),
+                source_addon_transport_url: source_addon_transport_url.clone().unwrap_or_default(),
                 source_addon_catalog_type: source_addon_catalog_type.unwrap_or_default(),
                 profile: profile.unwrap_or(Value::Null),
             },
@@ -38,7 +38,16 @@ pub(crate) fn dispatch_load(
         engine.effect(
             EffectKind::ReadPlaybackProgress,
             generation,
-            ReadPlaybackProgressPayload { id },
+            ReadPlaybackProgressPayload { id: id.clone() },
+        ),
+        engine.effect(
+            EffectKind::FetchMetaTrailers,
+            generation,
+            FetchMetaTrailersPayload {
+                content_type,
+                id,
+                source_addon_transport_url: source_addon_transport_url.unwrap_or_default(),
+            },
         ),
     ]
 }
