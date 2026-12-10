@@ -653,7 +653,11 @@ fn play(state: &mut RendererState) {
         .iter()
         .find(|cue| cue.start <= status.position && status.position < cue.end)
         .map(|cue| cue.text.clone());
-    if crate::images::dom_images::enabled() || crate::images::dom_images::plane() {
+    let plane = crate::images::dom_images::plane();
+    if plane {
+        video.render(&gpu.device);
+    }
+    if plane || crate::images::dom_images::enabled() {
         active.texture = status.has_frame.then_some(fluxa_ui::DOM_TRAILER);
     } else if let Some(view) = video.render(&gpu.device) {
         if let Some(old) = active.texture.take() {

@@ -22,6 +22,25 @@ const OPTIONS: [(&str, &str); 8] = [
     ("demuxer-max-bytes", "48MiB"),
 ];
 
+const PREVIEW_OPTIONS: [(&str, &str); 2] = [("mute", "yes"), ("loop-file", "inf")];
+
+fn place(client: &MpvClientHandle, size: [u32; 2], rect: Option<[f32; 4]>) {
+    let [width, height] = size.map(|side| side as f32);
+    let [x, y, w, h] = rect.unwrap_or([0.0, 0.0, width, height]);
+    for (side, margin) in [
+        ("left", x / width),
+        ("top", y / height),
+        ("right", 1.0 - (x + w) / width),
+        ("bottom", 1.0 - (y + h) / height),
+    ] {
+        let property = format!("video-margin-ratio-{side}");
+        let value = margin.clamp(0.0, 1.0).to_string();
+        if let Err(error) = client.command(&["set", &property, &value]) {
+            eprintln!("fluxa: could not place video: {error}");
+        }
+    }
+}
+
 pub fn prepare_config(directory: &Path, system_fonts: &[&str]) {
     let target = directory.join("subfont.ttf");
     if std::fs::create_dir_all(directory).is_ok() && !target.exists() {
@@ -86,11 +105,13 @@ impl Player {
         platform: &[(&str, String)],
         size: [u32; 2],
         url: &str,
+        extra: &[(&str, &str)],
     ) -> Result<Self, String> {
         let options: Vec<(&str, &str)> = OPTIONS
             .iter()
             .copied()
             .chain(platform.iter().map(|(name, value)| (*name, value.as_str())))
+            .chain(extra.iter().copied())
             .collect();
         let (mut client, mut render) = MpvClientHandle::new_embedded(&options)?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -194,6 +215,8 @@ pub struct GlVideo {
     error: Option<String>,
     blocked: Option<String>,
     playing: Arc<AtomicBool>,
+    plane: bool,
+    rect: Option<[f32; 4]>,
 }
 
 impl GlVideo {
@@ -205,6 +228,30 @@ impl GlVideo {
             error: None,
             blocked: None,
             playing: Arc::default(),
+            plane: false,
+            rect: None,
+        }
+    }
+
+    pub fn on_plane(mut self) -> Self {
+        self.plane = true;
+        self
+    }
+
+    fn open(&mut self, device: &wgpu::Device, url: &str, extra: &[(&str, &str)]) {
+        self.close();
+        self.error = None;
+        if let Some(reason) = self.blocked.clone() {
+            return self.fail(reason);
+        }
+        match Player::open(device, &self.options, self.size, url, extra) {
+            Ok(player) => {
+                if self.rect.is_some() {
+                    place(&player.client, self.size, self.rect);
+                }
+                self.player = Some(player);
+            }
+            Err(error) => self.fail(error),
         }
     }
 
@@ -233,19 +280,22 @@ impl GlVideo {
 
 impl VideoBackend for GlVideo {
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
-        self.close();
-        self.error = None;
-        if let Some(reason) = self.blocked.clone() {
-            return self.fail(reason);
-        }
-        match Player::open(device, &self.options, self.size, url) {
-            Ok(player) => self.player = Some(player),
-            Err(error) => self.fail(error),
-        }
+        self.open(device, url, &[]);
     }
 
     fn previews(&self) -> bool {
-        false
+        self.plane
+    }
+
+    fn load_preview(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
+        self.open(device, url, &PREVIEW_OPTIONS);
+    }
+
+    fn place_preview(&mut self, rect: Option<[f32; 4]>) {
+        self.rect = rect;
+        if let Some(player) = self.player.as_ref() {
+            place(&player.client, self.size, rect);
+        }
     }
 
     fn stop(&mut self) {

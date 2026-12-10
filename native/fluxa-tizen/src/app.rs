@@ -78,7 +78,8 @@ fn start(app: App) -> Result<Tv, String> {
     let host = FluxaHost::new(1.0, Some(data.join("artwork-cache")));
     host.set_form_factor("tv");
     host.set_platform("tizen");
-    host.set_video_backend(Box::new(GlVideo::new(
+    fluxa_host::dom_images::set_plane(true);
+    let video = GlVideo::new(
         [width as u32, height as u32],
         vec![
             ("wid", window.to_string()),
@@ -87,7 +88,8 @@ fn start(app: App) -> Result<Tv, String> {
             ("audio-channels", "stereo".into()),
             ("demuxer-hold-subs", "yes".into()),
         ],
-    )));
+    );
+    host.set_video_backend(Box::new(video.on_plane()));
     host.start_session(data)?;
     let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
     host.surface_created(native, width as u32, height as u32);
