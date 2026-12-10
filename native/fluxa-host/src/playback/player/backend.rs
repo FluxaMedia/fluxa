@@ -104,6 +104,10 @@ pub trait VideoBackend: Send {
     }
     fn place_preview(&mut self, _rect: Option<[f32; 4]>) {}
     fn stop(&mut self);
+    fn closing(&self) -> bool {
+        false
+    }
+    fn reap(&mut self) {}
     fn media_session(&mut self, _plan: &Value) {}
     fn command(&mut self, command: VideoCommand);
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView>;

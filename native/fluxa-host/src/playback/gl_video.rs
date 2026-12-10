@@ -212,6 +212,7 @@ pub struct GlVideo {
     options: Vec<(&'static str, String)>,
     size: [u32; 2],
     player: Option<Player>,
+    retired: Option<Player>,
     error: Option<String>,
     blocked: Option<String>,
     playing: Arc<AtomicBool>,
@@ -225,6 +226,7 @@ impl GlVideo {
             options,
             size,
             player: None,
+            retired: None,
             error: None,
             blocked: None,
             playing: Arc::default(),
@@ -240,6 +242,7 @@ impl GlVideo {
 
     fn open(&mut self, device: &wgpu::Device, url: &str, extra: &[(&str, &str)]) {
         self.close();
+        self.reap();
         self.error = None;
         if let Some(reason) = self.blocked.clone() {
             return self.fail(reason);
@@ -272,9 +275,16 @@ impl GlVideo {
 
     fn close(&mut self) {
         self.playing.store(false, Ordering::Relaxed);
-        if let Some(player) = self.player.take() {
-            player.close();
+        let Some(player) = self.player.take() else {
+            return;
+        };
+        if !self.plane {
+            return player.close();
         }
+        if let Err(error) = player.client.command_args(&["set", "pause", "yes"]) {
+            eprintln!("fluxa: could not pause before closing: {error}");
+        }
+        self.retired = Some(player);
     }
 }
 
@@ -301,6 +311,18 @@ impl VideoBackend for GlVideo {
     fn stop(&mut self) {
         self.close();
         self.error = None;
+    }
+
+    fn closing(&self) -> bool {
+        self.retired.is_some()
+    }
+
+    fn reap(&mut self) {
+        if let Some(player) = self.retired.take() {
+            let started = Instant::now();
+            player.close();
+            eprintln!("fluxa: player torn down in {:?}", started.elapsed());
+        }
     }
 
     fn command(&mut self, command: VideoCommand) {

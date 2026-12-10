@@ -31,6 +31,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         return Some((now + Duration::from_millis(8), "no-gpu"));
     }
     let busy = [
+        (video_closing(state), "video-closing"),
         (state.player.is_some(), "player"),
         (state.touch_start.is_some(), "touch"),
         (state.scroll_motion.is_active(), "scroll-motion"),
@@ -404,7 +405,21 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
     });
 }
 
+fn video_closing(state: &RendererState) -> bool {
+    state.video.as_ref().is_some_and(|video| video.closing())
+}
+
+fn reap_video(state: &mut RendererState) {
+    if let Some(gpu) = state.gpu.as_ref() {
+        gpu.flush();
+    }
+    if let Some(video) = state.video.as_mut() {
+        video.reap();
+    }
+}
+
 pub(crate) fn render_frame(state: &mut RendererState) {
+    let retiring = video_closing(state);
     state.last_frame = Instant::now();
     count_cause(state.wake_cause);
     fluxa_effects::flow(|| format!("frame start (woke by {})", state.wake_cause));
@@ -785,6 +800,9 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         state.route.as_str(),
         state.wake_cause
     ));
+    if retiring {
+        reap_video(state);
+    }
 }
 
 fn apply_nav_layout(state: &RendererState) {
