@@ -326,8 +326,9 @@ pub(super) fn animate(
     };
     let now = context.input(|input| input.time());
     let laps = if animation.alternate { 2.0 } else { 1.0 };
+    let mut rest = rest;
+    rest.looping = animation.infinite;
     let cycle = if animation.infinite {
-        context.request_repaint();
         (now as f32 / animation.duration.max(0.001)).rem_euclid(laps)
     } else {
         let frame = context.cumulative_frame_nr();

@@ -269,6 +269,11 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                 )
             });
             let mut style = style;
+            if style.looping && ui.is_rect_visible(rect) {
+                crate::util::capture::mark_dirty();
+                ui.ctx()
+                    .request_repaint_after(crate::theme::motion::HALF_FRAME_RATE);
+            }
             if let Some(tint) = tint {
                 style.fill = tint;
                 style.gradient = None;

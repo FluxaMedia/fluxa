@@ -46,6 +46,7 @@ pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
         hidden: to.hidden,
         bleed: to.bleed,
         ringless: to.ringless,
+        looping: to.looping,
         inset: to.inset,
         fill_space: to.fill_space,
         order: to.order,
