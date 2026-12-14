@@ -1,37 +1,85 @@
 use super::*;
+use std::fs::{File, FileTimes};
+use std::io::{Read, Write};
 
-pub(super) fn read_source_cache(path: &Path) -> Option<Vec<u8>> {
-    let metadata = std::fs::metadata(path).ok()?;
-    let fresh = metadata
-        .modified()
-        .ok()
-        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
-        .is_some_and(|age| age <= MAX_CACHE_AGE);
-    if !fresh || metadata.len() > MAX_RESPONSE_BYTES {
-        let _ = std::fs::remove_file(path);
+#[cfg(unix)]
+static LIMITS: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
+
+#[cfg(unix)]
+pub fn limit_disk_cache(directory: &Path, capacity: u64, reserve: u64) {
+    let _ = LIMITS.set((capacity, reserve));
+    evict_raster_cache(directory);
+}
+
+#[cfg(unix)]
+fn available(directory: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(directory.as_os_str().as_bytes()).ok()?;
+    let mut stats = std::mem::MaybeUninit::uninit();
+    if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-    if let Ok(file) = std::fs::File::open(path) {
-        let _ = file.set_times(std::fs::FileTimes::new().set_modified(SystemTime::now()));
-    }
-    Some(bytes)
+    let stats = unsafe { stats.assume_init() };
+    Some((stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64))
+}
+
+#[cfg(any(unix, test))]
+pub(super) fn budget(total: u64, free: u64, capacity: u64, reserve: u64) -> u64 {
+    capacity.min(total.saturating_sub(reserve.saturating_sub(free)))
+}
+
+pub(super) fn read_source_cache(path: &Path) -> Option<Vec<u8>> {
+    let (mut file, len) = open_cache(path)?;
+    let mut bytes = Vec::with_capacity(len);
+    (&mut file)
+        .take(MAX_RESPONSE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() == len).then(|| {
+        touch(&file);
+        bytes
+    })
 }
 
 pub(super) fn write_source_cache(path: &Path, bytes: &[u8]) {
+    write_cache(path, bytes.len(), |file| file.write_all(bytes));
+}
+
+fn write_cache(path: &Path, len: usize, write: impl FnOnce(&mut File) -> std::io::Result<()>) {
+    if len as u64 > MAX_RESPONSE_BYTES {
+        return;
+    }
     let Some(directory) = path.parent() else {
         return;
     };
     if std::fs::create_dir_all(directory).is_err() {
         return;
     }
-    let temporary = path.with_extension("part");
-    if std::fs::write(&temporary, bytes).is_ok() && std::fs::rename(temporary, path).is_ok() {
+    #[cfg(unix)]
+    if let Some(&(capacity, reserve)) = LIMITS.get()
+        && (len as u64 > capacity
+            || available(directory).unwrap_or(0) < reserve.saturating_add(len as u64))
+    {
+        return;
+    }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_WRITE: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT_WRITE.fetch_add(1, Ordering::Relaxed);
+    let temporary = path.with_extension(format!("{}-{sequence}.part", std::process::id()));
+    let Ok(mut file) = File::create_new(&temporary) else {
+        return;
+    };
+    let written = write(&mut file).is_ok();
+    drop(file);
+    if written && std::fs::rename(&temporary, path).is_ok() {
         evict_raster_cache(directory);
+    } else {
+        let _ = std::fs::remove_file(temporary);
     }
 }
 
 pub(super) const CACHE_MAGIC: &[u8] = b"FXAR4";
+const RASTER_HEADER_LEN: usize = 13;
 
 pub(super) fn cache_path(directory: &Path, key: &str) -> PathBuf {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -39,60 +87,54 @@ pub(super) fn cache_path(directory: &Path, key: &str) -> PathBuf {
     directory.join(format!("{:016x}.raster", hasher.finish()))
 }
 
+fn open_cache(path: &Path) -> Option<(File, usize)> {
+    let file = File::open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    let age = SystemTime::now()
+        .duration_since(metadata.modified().ok()?)
+        .ok()?;
+    (age <= MAX_CACHE_AGE && metadata.len() <= MAX_RESPONSE_BYTES)
+        .then_some((file, metadata.len() as usize))
+}
+
+fn touch(file: &File) {
+    let _ = file.set_times(FileTimes::new().set_modified(SystemTime::now()));
+}
+
 pub(super) fn read_raster_cache(path: &Path) -> Option<RgbaImage> {
-    let metadata = std::fs::metadata(path).ok()?;
-    let fresh = metadata
-        .modified()
-        .ok()
-        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
-        .is_some_and(|age| age <= MAX_CACHE_AGE);
-    if !fresh || metadata.len() < 13 || metadata.len() > MAX_RESPONSE_BYTES {
-        let _ = std::fs::remove_file(path);
+    let (mut file, len) = open_cache(path)?;
+    let mut header = [0; RASTER_HEADER_LEN];
+    file.read_exact(&mut header).ok()?;
+    if !header.starts_with(CACHE_MAGIC) {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-    if !bytes.starts_with(CACHE_MAGIC) {
-        let _ = std::fs::remove_file(path);
-        return None;
-    }
-    let width = u32::from_le_bytes(bytes[5..9].try_into().ok()?);
-    let height = u32::from_le_bytes(bytes[9..13].try_into().ok()?);
+    let width = u32::from_le_bytes(header[5..9].try_into().ok()?);
+    let height = u32::from_le_bytes(header[9..13].try_into().ok()?);
     let expected = (width as usize)
         .checked_mul(height as usize)?
         .checked_mul(4)?;
-    if width == 0 || height == 0 || expected != bytes.len().saturating_sub(13) {
-        let _ = std::fs::remove_file(path);
+    if width == 0 || height == 0 || expected != len.checked_sub(RASTER_HEADER_LEN)? {
         return None;
     }
-    let image = RgbaImage::from_raw(width, height, bytes[13..].to_vec())?;
-    if let Ok(file) = std::fs::File::open(path) {
-        let times = std::fs::FileTimes::new().set_modified(SystemTime::now());
-        let _ = file.set_times(times);
-    }
+    let mut pixels = Vec::with_capacity(expected);
+    (&mut file)
+        .take(expected as u64)
+        .read_to_end(&mut pixels)
+        .ok()?;
+    let image = RgbaImage::from_raw(width, height, pixels)?;
+    touch(&file);
     Some(image)
 }
 
 pub(super) fn write_raster_cache(path: &Path, image: &RgbaImage) {
-    let Some(directory) = path.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(directory).is_err() {
-        return;
-    }
-    let mut bytes = Vec::with_capacity(13 + image.as_raw().len());
-    bytes.extend_from_slice(CACHE_MAGIC);
-    bytes.extend_from_slice(&image.width().to_le_bytes());
-    bytes.extend_from_slice(&image.height().to_le_bytes());
-    bytes.extend_from_slice(image.as_raw());
-    if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-        return;
-    }
-    let temporary = path.with_extension("part");
-    if std::fs::write(&temporary, bytes).is_ok() {
-        if std::fs::rename(temporary, path).is_ok() {
-            evict_raster_cache(directory);
-        }
-    }
+    let mut header = [0; RASTER_HEADER_LEN];
+    header[..5].copy_from_slice(CACHE_MAGIC);
+    header[5..9].copy_from_slice(&image.width().to_le_bytes());
+    header[9..].copy_from_slice(&image.height().to_le_bytes());
+    write_cache(path, header.len() + image.as_raw().len(), |file| {
+        file.write_all(&header)?;
+        file.write_all(image.as_raw())
+    });
 }
 
 /// Keep the persistent raster cache bounded. Modified time is refreshed by
@@ -122,7 +164,17 @@ pub(super) fn evict_raster_cache(directory: &Path) {
         total_bytes = total_bytes.saturating_add(metadata.len());
         files.push((path, metadata.len(), modified));
     }
-    for path in eviction_candidates(files, total_bytes, MAX_CACHE_BYTES) {
+    let limit = MAX_CACHE_BYTES;
+    #[cfg(unix)]
+    let limit = LIMITS.get().map_or(limit, |&(capacity, reserve)| {
+        budget(
+            total_bytes,
+            available(directory).unwrap_or(reserve),
+            capacity,
+            reserve,
+        )
+    });
+    for path in eviction_candidates(files, total_bytes, limit) {
         let _ = std::fs::remove_file(path);
     }
 }

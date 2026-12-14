@@ -206,3 +206,10 @@ fn resized_rgba_is_premultiplied_at_transparent_edges() {
     assert!(pixel[1] <= pixel[3]);
     assert!(pixel[2] <= pixel[3]);
 }
+
+#[test]
+fn cache_budget_keeps_update_space_free() {
+    assert_eq!(budget(300, 200, 64, 128), 64);
+    assert_eq!(budget(140, 20, 64, 128), 32);
+    assert_eq!(budget(20, 0, 64, 128), 0);
+}

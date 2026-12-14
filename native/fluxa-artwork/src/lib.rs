@@ -15,6 +15,8 @@ mod framing;
 use framing::*;
 pub use framing::{column_profile, framing_center};
 mod cache;
+#[cfg(unix)]
+pub use cache::limit_disk_cache;
 use cache::*;
 
 use image::{ImageReader, RgbaImage, imageops::FilterType};

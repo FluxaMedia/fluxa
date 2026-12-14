@@ -2555,6 +2555,7 @@ name = "fluxa-tizen"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "fluxa-artwork",
  "fluxa-host",
  "fluxa-mpv",
  "fluxa-renderer",
