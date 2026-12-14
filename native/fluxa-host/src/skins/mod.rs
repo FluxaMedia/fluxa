@@ -57,7 +57,7 @@ static STAMPS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::de
 static IDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static IDLE_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const IDLE_REFRESH: u32 = 6;
-static FIELDS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+static FIELDS: LazyLock<Mutex<Fields>> = LazyLock::new(Default::default);
 static FAILED: Mutex<Option<String>> = Mutex::new(None);
 static MANAGER: Mutex<Manager> = Mutex::new(Manager {
     data_dir: None,
@@ -67,6 +67,31 @@ static MANAGER: Mutex<Manager> = Mutex::new(Manager {
     busy: false,
     generation: 0,
 });
+
+#[derive(Default)]
+struct Fields {
+    values: Arc<HashMap<String, String>>,
+    key: Option<u64>,
+}
+
+impl Fields {
+    fn edit(&mut self) -> &mut HashMap<String, String> {
+        self.key = None;
+        Arc::make_mut(&mut self.values)
+    }
+
+    fn snapshot(&mut self) -> (Arc<HashMap<String, String>>, u64) {
+        let values = &self.values;
+        let key = *self.key.get_or_insert_with(|| {
+            let mut names: Vec<_> = values.iter().collect();
+            names.sort();
+            let mut hasher = fluxa_ui::FastHasher::default();
+            names.hash(&mut hasher);
+            hasher.finish()
+        });
+        (values.clone(), key)
+    }
+}
 
 struct Manager {
     data_dir: Option<std::path::PathBuf>,

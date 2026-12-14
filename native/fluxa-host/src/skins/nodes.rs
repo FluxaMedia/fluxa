@@ -270,7 +270,7 @@ pub(super) fn field_name(node: u64) -> Option<String> {
 
 pub(crate) fn field_value(name: &str) -> Option<String> {
     let fields = FIELDS.lock().ok()?;
-    fields.as_ref()?.get(name).cloned()
+    fields.values.get(name).cloned()
 }
 
 pub(crate) fn is_field(node: u64) -> bool {
@@ -280,19 +280,12 @@ pub(crate) fn is_field(node: u64) -> bool {
 pub(crate) fn field_text(node: u64) -> Option<String> {
     let name = field_name(node)?;
     let fields = FIELDS.lock().ok()?;
-    Some(
-        fields
-            .as_ref()
-            .and_then(|fields| fields.get(&name).cloned())
-            .unwrap_or_default(),
-    )
+    Some(fields.values.get(&name).cloned().unwrap_or_default())
 }
 
 pub(crate) fn set_field(name: &str, value: String) {
     if let Ok(mut fields) = FIELDS.lock() {
-        fields
-            .get_or_insert_default()
-            .insert(name.to_owned(), value);
+        fields.edit().insert(name.to_owned(), value);
     }
 }
 
@@ -300,7 +293,7 @@ pub(crate) fn take_field(name: &str) -> String {
     FIELDS
         .lock()
         .ok()
-        .and_then(|mut fields| fields.as_mut()?.remove(name))
+        .and_then(|mut fields| fields.edit().remove(name))
         .unwrap_or_default()
 }
 
@@ -313,7 +306,7 @@ pub(crate) fn edit_field(node: u64, edit: impl FnOnce(&mut String)) -> bool {
         return false;
     };
     let value = fields
-        .get_or_insert_default()
+        .edit()
         .entry(name.clone())
         .or_default();
     edit(value);

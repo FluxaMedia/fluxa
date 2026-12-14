@@ -115,7 +115,7 @@ pub(super) fn fingerprint(
     skin: &Skin,
     home: &HomeModel,
     settings: &SettingsModel,
-    fields: &HashMap<String, String>,
+    fields: u64,
     nav: &Value,
     extra: &(u64, u64, u64),
     scripts: u64,
@@ -151,9 +151,7 @@ pub(super) fn fingerprint(
         .hash(&mut hasher);
     hash_json(nav, &mut hasher);
     manager_fingerprint(&mut hasher);
-    let mut names: Vec<_> = fields.iter().collect();
-    names.sort();
-    names.hash(&mut hasher);
+    fields.hash(&mut hasher);
     hasher.finish()
 }
 

@@ -54,7 +54,7 @@ impl Drop for TreeTiming {
 pub(crate) struct Screens<'a> {
     pub home: &'a HomeModel,
     pub settings: &'a SettingsModel,
-    pub library: &'a fluxa_ui::LibraryModel,
+    pub library: &'a fluxa_ui::Memo<fluxa_ui::LibraryModel>,
     pub library_tab: fluxa_ui::LibraryTab,
     pub discover: &'a fluxa_ui::DiscoverModel,
     pub calendar: &'a fluxa_ui::CalendarModel,
@@ -118,10 +118,9 @@ pub(crate) fn tree(
             return resolve_screen(&skin, screen, home, settings, &data, base, windows, stamp);
         }
     }
-    let fields = FIELDS
+    let (fields, fields_key) = FIELDS
         .lock()
-        .ok()
-        .and_then(|fields| fields.clone())
+        .map(|mut fields| fields.snapshot())
         .unwrap_or_default();
     let mut nav = fluxa_ui::nav_data(match route {
         Route::Calendar => "library",
@@ -191,6 +190,10 @@ pub(crate) fn tree(
         )
             .hash(&mut hasher);
         hasher.finish()
+    } else if route == Route::Library {
+        let mut hasher = fluxa_ui::FastHasher::default();
+        (library.revision(), library_tab.core_tab_key()).hash(&mut hasher);
+        hasher.finish()
     } else if route == Route::Settings {
         json_key(&prefs)
     } else {
@@ -238,7 +241,7 @@ pub(crate) fn tree(
         &skin,
         home,
         settings,
-        &fields,
+        fields_key,
         &nav,
         &(hero_key(home), screen_key, json_key(&extra_data)),
         ext::version(),
@@ -320,7 +323,7 @@ pub(crate) fn tree(
                 "sections": sections,
                 "settings": settings.values,
                 "prefs": prefs,
-                "fields": fields,
+                "fields": *fields,
                 "nav": nav,
                 "ext": ext::snapshot(),
                 "app": ext::app(),

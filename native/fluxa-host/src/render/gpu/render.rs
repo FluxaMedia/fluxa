@@ -53,7 +53,7 @@ impl Gpu {
         route: Route,
         origin: Route,
         home: &HomeModel,
-        library: &LibraryModel,
+        library: &fluxa_ui::Memo<LibraryModel>,
         library_tab: LibraryTab,
         discover: &DiscoverModel,
         folder: &fluxa_ui::FolderModel,

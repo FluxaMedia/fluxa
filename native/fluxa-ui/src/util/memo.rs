@@ -1,5 +1,6 @@
 use std::ops::{Deref, DerefMut};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug, Default)]
 pub struct Memo<T> {
@@ -10,6 +11,11 @@ pub struct Memo<T> {
 impl<T> Memo<T> {
     pub fn digest(&self, hash: impl FnOnce(&T) -> u64) -> u64 {
         *self.digest.get_or_init(|| hash(&self.value))
+    }
+
+    pub fn revision(&self) -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.digest(|_| NEXT.fetch_add(1, Ordering::Relaxed))
     }
 }
 
