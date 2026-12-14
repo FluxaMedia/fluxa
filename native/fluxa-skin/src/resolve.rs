@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::Arc;
 
 const MAX_NODES: usize = 12000;
 const DEFAULT_LIST_LIMIT: usize = 200;
@@ -18,11 +19,16 @@ struct CachedItem {
     nodes: Vec<Resolved>,
 }
 
+struct ItemSignature {
+    value: u64,
+    source: Option<Arc<str>>,
+}
+
 #[derive(Default)]
 pub struct ResolveCache {
     pub windows: Windows,
     pub data_stamp: u64,
-    signatures: BTreeMap<String, u64>,
+    signatures: BTreeMap<String, ItemSignature>,
     signature_stamp: u64,
     pub language: String,
     pub translate: Option<fn(&str, &str) -> String>,
@@ -46,7 +52,26 @@ impl ResolveCache {
 
     pub fn clear_items(&mut self) {
         self.items.clear();
+        self.signatures.clear();
         self.warmed = false;
+    }
+
+    pub fn update_data_path(&mut self, previous: u64, next: u64, path: &str) {
+        if self.signature_stamp != previous || self.data_stamp != previous {
+            return;
+        }
+        let contains = |parent: &str, child: &str| {
+            child
+                .strip_prefix(parent)
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with(['.', '[']))
+        };
+        self.signatures.retain(|_, signature| {
+            signature
+                .source
+                .as_deref()
+                .is_some_and(|source| !contains(source, path) && !contains(path, source))
+        });
+        self.signature_stamp = next;
     }
 }
 
@@ -236,6 +261,7 @@ struct List<'l, 'a> {
     items: &'l Cow<'a, [Value]>,
     key: &'l str,
     depth: usize,
+    source_path: Option<Arc<str>>,
 }
 
 struct Resolver<'a> {
@@ -352,6 +378,7 @@ impl<'a> Resolver<'a> {
             items: &items,
             key,
             depth,
+            source_path: self.scope.root_path(&expr).map(Arc::from),
         };
         if self.ahead.is_some()
             && let Some(window) = window
@@ -436,10 +463,16 @@ impl<'a> Resolver<'a> {
     ) -> Result<bool, ResolveError> {
         let item_key = child_key(list.key, index);
         let signature = match self.cache.signatures.get(&item_key) {
-            Some(signature) if self.cache.data_stamp != 0 => *signature,
+            Some(signature) if self.cache.data_stamp != 0 => signature.value,
             _ => {
                 let signature = self.scope.signature(&list.items[index]);
-                self.cache.signatures.insert(item_key.clone(), signature);
+                self.cache.signatures.insert(
+                    item_key.clone(),
+                    ItemSignature {
+                        value: signature,
+                        source: list.source_path.clone(),
+                    },
+                );
                 signature
             }
         };
@@ -447,6 +480,7 @@ impl<'a> Resolver<'a> {
             && hit.signature == signature
             && self.reads_unchanged(&hit.reads, hit.stamp)
         {
+            self.scope.note_reads(&hit.reads);
             out.extend(hit.nodes.iter().cloned());
             return Ok(false);
         }
@@ -799,6 +833,38 @@ mod tests {
         assert_eq!(run(&mut cache, 3)[1].text.as_deref(), Some("2/3"));
         assert_eq!(run(&mut cache, 3)[1].text.as_deref(), Some("2/3"));
         assert_eq!(run(&mut cache, 6)[1].text.as_deref(), Some("2/6"));
+    }
+
+    #[test]
+    fn focus_change_reuses_shelf_nodes_and_updates_items_that_read_the_hero() {
+        let root: Node = serde_json::from_value(json!({
+            "type": "column", "children": [
+                {"each": "home.rows", "window": true, "template": {
+                    "type": "column", "children": [{"type": "text", "text": "{item}"}]
+                }},
+                {"each": "home.focusHero.ratings", "window": true, "template": {
+                    "type": "text", "text": "{home.focusHero.title}: {item}"
+                }}
+            ]
+        }))
+        .unwrap();
+        let mut cache = ResolveCache {
+            data_stamp: 1,
+            ..ResolveCache::default()
+        };
+        let mut data = json!({"home": {"rows": ["Shelf"], "focusHero": {
+            "title": "First", "ratings": [3]
+        }}});
+        let initial = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
+        data["home"]["focusHero"] = json!({"title": "Second", "ratings": [4]});
+        cache.update_data_path(1, 2, "home.focusHero");
+        cache.data_stamp = 2;
+        let resolved = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
+        assert!(Arc::ptr_eq(
+            &initial[0].children[0].children,
+            &resolved[0].children[0].children
+        ));
+        assert_eq!(resolved[0].children[1].text.as_deref(), Some("Second: 4"));
     }
 
     #[test]

@@ -124,6 +124,17 @@ impl<'a> Scope<'a> {
         self.var_sigs.borrow_mut().pop();
     }
 
+    pub(crate) fn root_path(&self, expr: &Expr) -> Option<String> {
+        if !self.vars.is_empty() {
+            return None;
+        }
+        let Expr::Path(path) = expr else { return None };
+        let (Segment::Key(first), rest) = path.split_first()? else {
+            return None;
+        };
+        Some(path_name(first, rest))
+    }
+
     pub fn signature(&self, item: &Value) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -185,6 +196,12 @@ impl<'a> Scope<'a> {
     pub fn note(&self, name: String, hash: u64) {
         if let Some(frame) = self.frames.borrow_mut().last_mut() {
             frame.push((name, hash));
+        }
+    }
+
+    pub(crate) fn note_reads(&self, reads: &Reads) {
+        if let Some(frame) = self.frames.borrow_mut().last_mut() {
+            frame.extend(reads.iter().cloned());
         }
     }
 

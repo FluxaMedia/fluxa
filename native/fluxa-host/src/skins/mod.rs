@@ -50,7 +50,14 @@ static PAGE: Mutex<Option<String>> = Mutex::new(None);
 static TARGETS: Mutex<Vec<(u64, SkinTarget)>> = Mutex::new(Vec::new());
 static RESOLVE: LazyLock<Mutex<HashMap<String, (fluxa_skin::ResolveCache, u64)>>> =
     LazyLock::new(Default::default);
-static DATA: LazyLock<Mutex<HashMap<String, (u64, Arc<Value>)>>> = LazyLock::new(Default::default);
+#[derive(Clone)]
+struct ScreenData {
+    content: u64,
+    base: u64,
+    value: Arc<Value>,
+}
+
+static DATA: LazyLock<Mutex<HashMap<String, ScreenData>>> = LazyLock::new(Default::default);
 static CACHE: LazyLock<Mutex<HashMap<String, (u64, Arc<Vec<Resolved>>)>>> =
     LazyLock::new(Default::default);
 static STAMPS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);

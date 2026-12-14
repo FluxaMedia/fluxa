@@ -114,7 +114,10 @@ pub(crate) fn tree(
             return Some(tree);
         }
         let known = DATA.lock().ok().and_then(|data| data.get(screen).cloned());
-        if let Some((base, data)) = known {
+        if let Some(ScreenData {
+            base, value: data, ..
+        }) = known
+        {
             return resolve_screen(&skin, screen, home, settings, &data, base, windows, stamp);
         }
     }
@@ -236,7 +239,7 @@ pub(crate) fn tree(
         Extra::None => Value::Null,
     };
     ext::start(&skin);
-    let base = fingerprint(
+    let content = fingerprint(
         screen,
         &skin,
         home,
@@ -246,6 +249,13 @@ pub(crate) fn tree(
         &(hero_key(home), screen_key, json_key(&extra_data)),
         ext::version(),
     );
+    let base = if home.hero_pinned() {
+        let mut hasher = fluxa_ui::FastHasher::default();
+        (content, &home.focus_card).hash(&mut hasher);
+        hasher.finish()
+    } else {
+        content
+    };
     let key = tree_key(base, &windows);
     if let Ok(cache) = CACHE.lock()
         && let Some((cached, tree)) = cache.get(screen)
@@ -262,11 +272,29 @@ pub(crate) fn tree(
         .and_then(Value::as_str)
         .unwrap_or("en")
         .to_owned();
-    let cached = DATA.lock().ok().and_then(|data| {
-        data.get(screen)
-            .filter(|(cached, _)| *cached == base)
-            .map(|(_, data)| data.clone())
+    let mut previous_base = None;
+    let cached = DATA.lock().ok().and_then(|mut cache| {
+        let entry = cache.get_mut(screen)?;
+        if entry.content != content {
+            return None;
+        }
+        if entry.base != base {
+            let data = Arc::get_mut(&mut entry.value)?;
+            if data["home"]["pinned"] != true {
+                return None;
+            }
+            data["home"]["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
+            previous_base = Some(entry.base);
+            entry.base = base;
+        }
+        Some(entry.value.clone())
     });
+    if let Some(previous) = previous_base
+        && let Ok(mut caches) = RESOLVE.lock()
+        && let Some((cache, _)) = caches.get_mut(screen)
+    {
+        cache.update_data_path(previous, base, "home.focusHero");
+    }
     let data = match cached {
         Some(data) => data,
         None => {
@@ -367,7 +395,14 @@ pub(crate) fn tree(
             }
             let data = Arc::new(data);
             if let Ok(mut cache) = DATA.lock() {
-                cache.insert(screen.to_owned(), (base, data.clone()));
+                cache.insert(
+                    screen.to_owned(),
+                    ScreenData {
+                        content,
+                        base,
+                        value: data.clone(),
+                    },
+                );
             }
             data
         }
@@ -440,7 +475,10 @@ fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {
 const WARM_PER_FRAME: usize = 6;
 
 fn warm(skin: &Skin, screen: &str) {
-    let Some((base, data)) = DATA.lock().ok().and_then(|data| data.get(screen).cloned()) else {
+    let Some(ScreenData {
+        base, value: data, ..
+    }) = DATA.lock().ok().and_then(|data| data.get(screen).cloned())
+    else {
         return;
     };
     if let Ok(mut caches) = RESOLVE.lock()
