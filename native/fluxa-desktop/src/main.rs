@@ -60,6 +60,10 @@ fn backends() -> &'static [GraphicsBackend] {
 }
 #[cfg(not(target_os = "windows"))]
 fn backends() -> &'static [GraphicsBackend] {
+    #[cfg(target_os = "linux")]
+    if std::env::var("FLUXA_GRAPHICS").as_deref() == Ok("gles") {
+        return &[GraphicsBackend::Gles];
+    }
     BACKENDS
 }
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
