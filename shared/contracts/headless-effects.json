@@ -45,6 +45,10 @@
       "value": "fetchDiscoverPage"
     },
     {
+      "variant": "FetchDetailRatings",
+      "value": "fetchDetailRatings"
+    },
+    {
       "variant": "FetchDetailSecondary",
       "value": "fetchDetailSecondary"
     },

@@ -14,11 +14,6 @@ pub(crate) fn complete(
                     let meta = crate::catalog::identity::split_channel_schedule(
                         result.value.get("meta").cloned().unwrap_or(Value::Null),
                     );
-                    engine.state.detail.mdblist_ratings = result
-                        .value
-                        .get("mdblistRatings")
-                        .cloned()
-                        .unwrap_or(Value::Null);
                     if let Some(kind) = meta.get("type").and_then(Value::as_str)
                         && !kind.is_empty()
                         && engine.state.detail.id
@@ -33,6 +28,13 @@ pub(crate) fn complete(
                 } else {
                     engine.state.detail.error = normalize_error(result.error.clone());
                 }
+            }
+        }
+        "fetchDetailRatings" => {
+            if generation == engine.state.runtime.get(GenerationKey::Detail)
+                && result.status.is_ok()
+            {
+                engine.state.detail.mdblist_ratings = result.value.clone();
             }
         }
         "fetchMetaTrailers" => {

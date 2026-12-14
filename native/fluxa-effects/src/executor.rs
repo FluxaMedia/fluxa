@@ -293,14 +293,15 @@ impl EffectExecutor {
                     .ok_or_else(|| "Something went wrong. Please try again.".to_owned())
             }
             fluxa_core::runtime::EffectKind::FetchMetaDetail => {
+                Ok(json!({"meta": self.fetch_meta_detail(&payload).await?}))
+            }
+            fluxa_core::runtime::EffectKind::FetchDetailRatings => {
                 let profile = payload.get("profile").cloned().unwrap_or(Value::Null);
                 let content_type = payload["contentType"].as_str().unwrap_or_default();
                 let id = payload["id"].as_str().unwrap_or_default();
-                let (meta, ratings) = futures::join!(
-                    self.fetch_meta_detail(&payload),
-                    self.fetch_mdblist_ratings(&profile, content_type, id),
-                );
-                Ok(json!({"meta": meta?, "mdblistRatings": ratings}))
+                Ok(self
+                    .fetch_mdblist_ratings(&profile, content_type, id)
+                    .await)
             }
             fluxa_core::runtime::EffectKind::FetchMetaTrailers => {
                 self.fetch_meta_trailers(&payload).await
@@ -1092,7 +1093,6 @@ mod tests {
             })))
             .expect("detail without configured providers should complete empty");
         assert_eq!(detail["meta"], Value::Null);
-        assert_eq!(detail["mdblistRatings"], Value::Null);
         let _ = std::fs::remove_dir_all(directory);
     }
 }

@@ -9,11 +9,11 @@ fn expire_stale_pending_effects_drops_old_but_not_recent_effects() {
     .unwrap();
     let effects = engine.dispatch(action);
     let visible = engine.resolve_visible_effects(effects);
-    assert_eq!(visible.len(), 3);
+    assert_eq!(visible.len(), 4);
 
     // Still well within the window — nothing genuinely in flight should be dropped.
     engine.expire_stale_pending_effects(Instant::now());
-    assert_eq!(engine.pending_effects.len(), 3);
+    assert_eq!(engine.pending_effects.len(), 4);
 
     // Past the expiry window — abandoned effects (platform never called
     // complete_effect) get swept from all three bookkeeping collections.

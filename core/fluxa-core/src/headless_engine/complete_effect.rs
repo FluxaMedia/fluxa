@@ -24,6 +24,7 @@ impl HeadlessEngine {
             | EffectKind::FetchMetaTrailers
             | EffectKind::ReadPlaybackProgress
             | EffectKind::ReadDetailLocalState
+            | EffectKind::FetchDetailRatings
             | EffectKind::FetchDetailSecondary
             | EffectKind::PrefetchDetailStreams
             | EffectKind::FetchDetailStreams

@@ -117,6 +117,14 @@ struct FetchMetaDetailPayload {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct FetchDetailRatingsPayload {
+    content_type: String,
+    id: String,
+    profile: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct FetchMetaTrailersPayload {
     content_type: String,
     id: String,

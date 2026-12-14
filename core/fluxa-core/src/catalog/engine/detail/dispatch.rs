@@ -32,6 +32,15 @@ pub(crate) fn dispatch_load(
                 language,
                 source_addon_transport_url: source_addon_transport_url.clone().unwrap_or_default(),
                 source_addon_catalog_type: source_addon_catalog_type.unwrap_or_default(),
+                profile: profile.clone().unwrap_or(Value::Null),
+            },
+        ),
+        engine.effect(
+            EffectKind::FetchDetailRatings,
+            generation,
+            FetchDetailRatingsPayload {
+                content_type: content_type.clone(),
+                id: id.clone(),
                 profile: profile.unwrap_or(Value::Null),
             },
         ),

@@ -899,8 +899,9 @@ fn next_command(backlog: &std::collections::VecDeque<Command>) -> usize {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-const URGENT_EFFECTS: [&str; 5] = [
+const URGENT_EFFECTS: [&str; 6] = [
     "fetchMetaDetail",
+    "fetchDetailRatings",
     "fetchDetailSecondary",
     "readPlaybackProgress",
     "readDetailLocalState",

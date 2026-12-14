@@ -17,6 +17,16 @@
       "generation": 1,
       "id": "fx-2",
       "payload": {
+        "contentType": "movie",
+        "id": "tt1",
+        "profile": null
+      },
+      "type": "fetchDetailRatings"
+    },
+    {
+      "generation": 1,
+      "id": "fx-3",
+      "payload": {
         "id": "tt1"
       },
       "type": "readPlaybackProgress"
