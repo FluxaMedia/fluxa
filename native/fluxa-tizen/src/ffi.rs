@@ -63,6 +63,7 @@ library!(Wl2, "libecore_wl2.so.1", {
 
 library!(Ecore, "libecore.so.1", {
     ecore_timer_add: unsafe extern "C" fn(f64, Task, *const c_void) -> *mut c_void,
+    ecore_timer_del: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     ecore_event_handler_add: unsafe extern "C" fn(c_int, Handler, *const c_void) -> *mut c_void,
 });
 

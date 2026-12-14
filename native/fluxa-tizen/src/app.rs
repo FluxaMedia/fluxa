@@ -1,8 +1,9 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null, null_mut};
+use std::time::Instant;
 
 use fluxa_host::gl_video::{self, GlVideo};
 use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface};
@@ -18,9 +19,14 @@ const BACKENDS: &[GraphicsBackend] = &[GraphicsBackend::Gles];
 struct Tv {
     app: App,
     host: FluxaHost,
+    ecore: Ecore,
 }
 
+const SOONEST_TICK: f64 = 0.004;
+const IDLE_TICK: f64 = 0.1;
+
 thread_local! {
+    static TICK: Cell<*mut c_void> = const { Cell::new(null_mut()) };
     static TV: RefCell<Option<Tv>> = const { RefCell::new(None) };
 }
 
@@ -43,6 +49,10 @@ fn start(app: App) -> Result<Tv, String> {
     let wl = Wl2::load()?;
     let ecore = Ecore::load()?;
     unsafe { std::env::set_var("WGPU_GL_DIRECT_PRESENT", "1") };
+    if option_env!("FLUXA_FRAME_STATS").is_some() {
+        unsafe { std::env::set_var("FLUXA_FRAME_STATS", "1") };
+    }
+    unsafe { std::env::set_var("FLUXA_FRAME_SKIP", "1") };
     let (mut width, mut height) = (0, 0);
     let (window, display, surface) = unsafe {
         (wl.ecore_wl2_init)();
@@ -99,9 +109,9 @@ fn start(app: App) -> Result<Tv, String> {
     let key_down = ffi::key_down_event()?;
     unsafe {
         (ecore.ecore_event_handler_add)(key_down, on_key, null());
-        (ecore.ecore_timer_add)(0.004, on_tick, null());
     }
-    Ok(Tv { app, host })
+    schedule(&ecore, SOONEST_TICK);
+    Ok(Tv { app, host, ecore })
 }
 
 fn redirect_stderr(path: &Path) {
@@ -122,7 +132,7 @@ fn redirect_stderr(path: &Path) {
         libc::close(ends[1]);
     }
     let reader = unsafe { std::fs::File::from_raw_fd(ends[0]) };
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         let mut line = Vec::new();
@@ -149,18 +159,39 @@ unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 
         b"XF86Back" => Key::Back,
         _ => return 1,
     };
-    with(|tv| tv.host.key_down(KeyInput::Key(key)));
+    with(|tv| {
+        tv.host.key_down(KeyInput::Key(key));
+        let pending = TICK.replace(null_mut());
+        if !pending.is_null() {
+            unsafe { (tv.ecore.ecore_timer_del)(pending) };
+        }
+        schedule(&tv.ecore, 0.0);
+    });
     1
 }
 
+fn schedule(ecore: &Ecore, delay: f64) {
+    TICK.set(unsafe { (ecore.ecore_timer_add)(delay, on_tick, null()) });
+}
+
 unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
+    TICK.set(null_mut());
     with(|tv| {
-        tv.host.render_due();
+        let due = |at: Instant| at <= Instant::now();
+        if tv.host.next_redraw().is_some_and(due) {
+            tv.host.render();
+        }
         if tv.host.take_exit_request() {
             unsafe { (tv.app.ui_app_exit)() };
         }
+        let delay = tv.host.next_redraw().map_or(IDLE_TICK, |at| {
+            at.saturating_duration_since(Instant::now())
+                .as_secs_f64()
+                .clamp(SOONEST_TICK, IDLE_TICK)
+        });
+        schedule(&tv.ecore, delay);
     });
-    1
+    0
 }
 
 unsafe extern "C" fn on_create(data: *mut c_void) -> bool {
