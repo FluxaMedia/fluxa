@@ -40,8 +40,8 @@ pub use screens::home_category::{HomeCategory, home_category, set_home_category}
 pub use skin::{
     BUILT_NODES, CARD_HITS, CARD_MISSES, PlayingVideo, SkinFrame, SkinTarget, VideoRequest,
     draw_skin, draw_skin_faded, draw_skin_overlay, draw_skin_pinned, draw_skin_transient,
-    grid_windows, pager_swipe, row_strip, set_player_video, set_playing_video, skin_group_rect,
-    take_skips, take_video_request,
+    grid_windows, pager_swipe, reveal_shelf_card, row_strip, set_player_video, set_playing_video,
+    skin_group_rect, take_skips, take_video_request,
 };
 use theme::style::*;
 pub(crate) use theme::stylesheet::vars;

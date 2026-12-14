@@ -641,10 +641,13 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
         input,
         KeyInput::Key(Key::Up) | KeyInput::Gamepad(GamepadButton::DPadUp)
     );
+    if crate::controls::home_focus::key(state, input) {
+        return;
+    }
     if up
         && state.route == Route::Home
-        && previous.is_some_and(|id| id >= NODE_CARD_BASE)
-        && let Some(action) = state.ui.move_up_where(|id| id >= NODE_CARD_BASE)
+        && previous.is_some_and(legacy_home_card)
+        && let Some(action) = state.ui.move_up_where(legacy_home_card)
     {
         remember_actions(state, vec![action]);
         focus_row_start(state, previous);
@@ -675,6 +678,10 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
         focus_current_season(state, previous);
     }
     ensure_focused_visible(state);
+}
+
+fn legacy_home_card(id: u64) -> bool {
+    (NODE_CARD_BASE..fluxa_ui::NODE_SKIN_BASE).contains(&id)
 }
 
 fn detail_content(node: u64) -> bool {
@@ -712,7 +719,7 @@ fn focus_row_start(state: &mut RendererState, previous: Option<u64>) {
     if state.route != Route::Home {
         return;
     }
-    let Some(focused) = state.ui.focused().filter(|id| *id >= NODE_CARD_BASE) else {
+    let Some(focused) = state.ui.focused().filter(|id| legacy_home_card(*id)) else {
         return;
     };
     let card = (focused - NODE_CARD_BASE) as usize;
@@ -720,7 +727,7 @@ fn focus_row_start(state: &mut RendererState, previous: Option<u64>) {
         return;
     };
     let same_row = previous
-        .filter(|id| *id >= NODE_CARD_BASE)
+        .filter(|id| legacy_home_card(*id))
         .and_then(|id| fluxa_ui::home_row_of_card(&state.home, (id - NODE_CARD_BASE) as usize))
         == Some(row);
     if same_row {

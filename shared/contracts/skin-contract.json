@@ -87,11 +87,15 @@
   "actions": {
     "play": [
       "id",
-      "type"
+      "type",
+      "homeRow",
+      "homeColumn"
     ],
     "open_detail": [
       "id",
-      "type"
+      "type",
+      "homeRow",
+      "homeColumn"
     ],
     "open_menu": [
       "id",

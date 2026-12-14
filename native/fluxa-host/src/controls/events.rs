@@ -263,6 +263,9 @@ impl FluxaHost {
 
     pub fn pointer(&self, phase: PointerPhase, x: f32, y: f32) {
         self.with_state(|state| {
+            if phase == PointerPhase::Down {
+                state.home_focus.clear();
+            }
             if crate::screens::ambient::pointer(state, phase) {
                 return;
             }
@@ -447,6 +450,7 @@ impl FluxaHost {
 
     pub fn focus_node(&self, node: u64) {
         self.with_state(|state| {
+            state.home_focus.clear();
             state.keyboard_focus_visible = true;
             rebuild_current_ui(state);
             state.auto_focus = None;

@@ -631,6 +631,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         );
     }
     skins::poll_dev();
+    crate::controls::home_focus::prepare(state);
     skins::begin_frame(
         matches!(
             state.wake_cause,
@@ -791,6 +792,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 }
                 rebuild_ui_from_layout(state, &layout, logical_size);
                 state.rendered_layout = Some((route, layout));
+                crate::controls::home_focus::finish(state);
             }
             Err(error) => host_log(format!("Frame skipped: {error}")),
         }

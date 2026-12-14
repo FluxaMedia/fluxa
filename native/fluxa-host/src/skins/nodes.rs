@@ -260,6 +260,42 @@ pub(crate) fn item_for_node(node: u64) -> Option<String> {
     }
 }
 
+pub(crate) fn home_card_position(node: u64) -> Option<crate::controls::home_focus::Position> {
+    let targets = TARGETS.lock().ok()?;
+    let (_, target) = targets.iter().find(|(id, _)| *id == node)?;
+    home_card_target(target)
+}
+
+pub(crate) fn home_card_node(
+    position: crate::controls::home_focus::Position,
+    item: &str,
+) -> Option<u64> {
+    let targets = TARGETS.lock().ok()?;
+    targets.iter().find_map(|(id, target)| {
+        let SkinTarget::Action(action) = target else {
+            return None;
+        };
+        (action.args.get("id").and_then(Value::as_str) == Some(item)
+            && home_card_target(target) == Some(position))
+        .then_some(*id)
+    })
+}
+
+fn home_card_target(target: &SkinTarget) -> Option<crate::controls::home_focus::Position> {
+    let SkinTarget::Action(action) = target else {
+        return None;
+    };
+    let number = |key| match action.args.get(key)? {
+        Value::String(value) => value.parse().ok(),
+        Value::Number(value) => usize::try_from(value.as_u64()?).ok(),
+        _ => None,
+    };
+    Some(crate::controls::home_focus::Position {
+        row: number("homeRow")?,
+        column: number("homeColumn")?,
+    })
+}
+
 pub(super) fn field_name(node: u64) -> Option<String> {
     let targets = TARGETS.lock().ok()?;
     targets.iter().find_map(|(id, target)| match target {

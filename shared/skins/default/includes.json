@@ -286,7 +286,9 @@
       "name": "open_detail",
       "args": {
         "id": "{card.id}",
-        "type": "{card.itemType}"
+        "type": "{card.itemType}",
+        "homeRow": "{card.homeRow}",
+        "homeColumn": "{card.homeColumn}"
       }
     },
     "children": [
@@ -2142,7 +2144,9 @@
       "name": "play",
       "args": {
         "id": "{card.id}",
-        "type": "{card.itemType}"
+        "type": "{card.itemType}",
+        "homeRow": "{card.homeRow}",
+        "homeColumn": "{card.homeColumn}"
       }
     },
     "children": [

@@ -32,7 +32,7 @@ use self::boxed::*;
 use self::cache::*;
 use self::expand::*;
 use self::flow::*;
-pub use self::flow::{grid_windows, row_strip};
+pub use self::flow::{grid_windows, reveal_shelf_card, row_strip};
 use self::grid::*;
 use self::indicator::*;
 pub use self::media::pager_swipe;

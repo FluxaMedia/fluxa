@@ -111,6 +111,37 @@ pub fn grid_windows() -> fluxa_skin::Windows {
         .unwrap_or_default()
 }
 
+pub fn reveal_shelf_card(row: Option<usize>, column: usize) {
+    let Some(row) = row else { return };
+    let owner = FLOW_KEYS.lock().ok().and_then(|flow| {
+        let key = flow
+            .iter()
+            .find(|(index, _)| *index == row)
+            .or_else(|| flow.first())?;
+        flow_owner(&key.1).map(|(owner, _)| owner.to_owned())
+    });
+    let Some(owner) = owner else { return };
+    let strip = row_strip(row).and_then(|name| name.strip_prefix("fluxa-skin-strip:"));
+    if let Ok(mut windows) = GRID_WINDOWS.lock() {
+        reveal(&mut windows, &owner, row, 2);
+        if let Some(strip) = strip {
+            reveal(&mut windows, strip, column, 4);
+        }
+    }
+}
+
+fn reveal(windows: &mut fluxa_skin::Windows, owner: &str, at: usize, margin: usize) {
+    if windows
+        .get(owner)
+        .is_none_or(|&(start, end)| !(start..end).contains(&at))
+    {
+        windows.insert(
+            owner.to_owned(),
+            (at.saturating_sub(margin), at + margin + 1),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

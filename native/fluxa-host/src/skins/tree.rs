@@ -423,8 +423,15 @@ fn home_value(
     }
     home_data["addonsPage"] = json!(fluxa_ui::addons_page());
     let landscape = settings.poster_landscape();
-    for (row, data) in home.rows.iter().zip(home_data["rows"].as_array_mut()?) {
+    for (row_index, (row, data)) in home
+        .rows
+        .iter()
+        .zip(home_data["rows"].as_array_mut()?)
+        .enumerate()
+    {
         for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
+            card["homeRow"] = json!(row_index + 1);
+            card["homeColumn"] = json!(index);
             if landscape && row.kind != fluxa_ui::HomeRowKind::Collection {
                 card["shape"] = json!("landscape");
             }
@@ -434,7 +441,14 @@ fn home_value(
             decorate(card, &row.cards[index], library);
         }
     }
-    for (source, card) in home.cards.iter().zip(home_data["cards"].as_array_mut()?) {
+    for (index, (source, card)) in home
+        .cards
+        .iter()
+        .zip(home_data["cards"].as_array_mut()?)
+        .enumerate()
+    {
+        card["homeRow"] = json!(0);
+        card["homeColumn"] = json!(index);
         decorate(card, source, library);
     }
     home_data["categories"] = json!(
