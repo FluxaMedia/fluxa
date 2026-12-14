@@ -109,7 +109,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         .focused()
         .and_then(|node| state.ui.node(node))
         .is_some_and(|node| node.kind == UiNodeKind::Input)
-        .then(|| since + Duration::from_millis(265));
+        .then(|| since + fluxa_ui::caret_flip_after(since.elapsed()));
     [
         (artwork, "artwork-pending"),
         (projecting, "projector"),

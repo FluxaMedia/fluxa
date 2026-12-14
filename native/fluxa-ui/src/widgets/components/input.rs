@@ -158,6 +158,19 @@ fn paint_composing(ui: &Ui, output: &crate::gfx::TextEditOutput, range: [usize; 
     );
 }
 
+const CARET_BLINK_MILLIS: u128 = 530;
+
+fn wall_millis(age: std::time::Duration) -> u128 {
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.saturating_sub(age).as_millis())
+}
+
+pub fn caret_flip_after(drawn_ago: std::time::Duration) -> std::time::Duration {
+    let into = wall_millis(drawn_ago) % CARET_BLINK_MILLIS;
+    std::time::Duration::from_millis((CARET_BLINK_MILLIS - into) as u64 + 1)
+}
+
 pub fn set_input_caret(context: &crate::gfx::Context, rect: Option<Rect>) {
     context.data_mut(|data| {
         data.insert_temp(Id::new(CARET_FOCUS), rect);
@@ -238,10 +251,7 @@ fn paint_caret(ui: &Ui, field: Rect, text_rect: Rect, text: &str, font: FontId) 
             ),
         ),
     );
-    let millis = web_time::SystemTime::now()
-        .duration_since(web_time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis());
-    if millis / 530 % 2 == 1 {
+    if wall_millis(std::time::Duration::ZERO) / CARET_BLINK_MILLIS % 2 == 1 {
         return;
     }
     ui.painter().line_segment(
