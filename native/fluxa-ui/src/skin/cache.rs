@@ -76,19 +76,26 @@ pub(super) fn card_busy(
     states: &[(Arc<str>, Rect, u8)],
     registers: &[(u64, Rect)],
 ) -> bool {
+    if !registers.is_empty()
+        && let Some(focused) = crate::input::interact::focused_node(ctx)
+        && registers.iter().any(|(node, _)| *node == focused)
+    {
+        return true;
+    }
+    if states.is_empty() {
+        return false;
+    }
     let pointer = hover_pos(ctx);
-    let focused = registers
-        .iter()
-        .any(|(node, _)| crate::input::interact::is_focused(ctx, *node));
-    focused
-        || states.iter().any(|(key, _, _)| {
-            ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key))))
+    ctx.data(|data| {
+        states.iter().any(|(key, _, _)| {
+            data.get_temp::<(Rect, u8)>(Id::new(("skin-state", key)))
                 .is_some_and(|(rect, flags)| {
                     flags & (crate::theme::stylesheet::FOCUSED | crate::theme::stylesheet::PRESSED)
                         != 0
                         || pointer.is_some_and(|pos| rect.contains(pos))
                 })
         })
+    })
 }
 
 pub(super) fn unbuilt_card(ui: &Ui, node: &Resolved, rect: Rect) -> bool {
@@ -101,6 +108,20 @@ pub(super) fn unbuilt_card(ui: &Ui, node: &Resolved, rect: Rect) -> bool {
             .borrow()
             .get(&key_hash(&node.key))
             .is_none_or(|entry| entry.sig != sig || entry.node != *node)
+    })
+}
+
+pub(super) fn textures_match(
+    touches: &[crate::util::capture::Touch],
+    assets: &mut impl HomeAssets,
+) -> bool {
+    touches.iter().all(|touch| {
+        let url = touch.url.as_deref();
+        let current = match touch.request {
+            Some((size, priority)) => assets.texture_for(url, size, priority),
+            None => assets.cached_texture(url),
+        };
+        current == touch.id
     })
 }
 
@@ -117,12 +138,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         && entry.sig == sig
         && entry.node == *node
         && !card_busy(ui.ctx(), &entry.states, &entry.registers)
-        && entry.touches.iter().all(|touch| {
-            env.assets
-                .borrow_mut()
-                .texture_for(touch.url.as_deref(), touch.size, touch.priority)
-                == Some(touch.id)
-        })
+        && textures_match(&entry.touches, &mut **env.assets.borrow_mut())
     {
         for (key, target) in &entry.claims {
             env.claim_target(key, target.clone());
@@ -149,7 +165,10 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         let Some(clip) = clip else {
             return;
         };
-        if built.dirty || painted.dirty || card_busy(&ctx, &painted.states, &painted.registers) {
+        if built.dirty
+            || painted.dirty
+            || card_busy(&ctx, &painted.states, &painted.registers)
+        {
             return;
         }
         let mut touches = built.touches;
@@ -211,7 +230,6 @@ pub(super) fn replay_card(ui: &mut Ui, rect: Rect, entry: &CardEntry) {
     for (node, at) in &entry.registers {
         activate(ui, at.translate(delta), Some(*node));
     }
-    crate::util::capture::note_touches(&entry.touches);
 }
 
 pub(super) struct StripEntry {
@@ -231,12 +249,13 @@ pub(super) struct StripEntry {
 #[derive(Clone, PartialEq)]
 pub(super) struct StripSig {
     pub(super) card: CardSig,
+    pub(super) off_screen: bool,
     pub(super) shown: u32,
     pub(super) reach: u32,
 }
 
 thread_local! {
-    pub(super) static STRIPS: RefCell<HashMap<usize, std::rc::Rc<StripEntry>, crate::util::fast::Build>> =
+    pub(super) static STRIPS: RefCell<HashMap<(usize, bool), std::rc::Rc<StripEntry>, crate::util::fast::Build>> =
         RefCell::new(HashMap::default());
 }
 
@@ -246,19 +265,14 @@ pub(super) fn cached_strip<A: HomeAssets>(
     sig: &StripSig,
     env: &Env<'_, A>,
 ) -> bool {
-    let slot = Arc::as_ptr(parent) as usize;
+    let slot = (Arc::as_ptr(parent) as usize, sig.off_screen);
     let Some(entry) = STRIPS.with(|strips| strips.borrow().get(&slot).cloned()) else {
         return false;
     };
     if entry.sig != *sig
         || !Arc::ptr_eq(&entry.parent, parent)
         || card_busy(ui.ctx(), &entry.states, &entry.registers)
-        || !entry.touches.iter().all(|touch| {
-            env.assets
-                .borrow_mut()
-                .texture_for(touch.url.as_deref(), touch.size, touch.priority)
-                == Some(touch.id)
-        })
+        || !textures_match(&entry.touches, &mut **env.assets.borrow_mut())
     {
         return false;
     }
@@ -285,7 +299,6 @@ pub(super) fn cached_strip<A: HomeAssets>(
             },
         );
     }
-    crate::util::capture::note_touches(&entry.touches);
     ui.allocate_exact_size(entry.used, Sense::hover());
     CARD_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     true

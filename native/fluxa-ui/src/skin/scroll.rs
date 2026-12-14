@@ -67,6 +67,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
         .data(|data| data.get_temp::<f32>(strip_height(&node.key, reach)))
         .map(|height| StripSig {
             card: card_sig(ui, available),
+            off_screen: false,
             shown: height.to_bits(),
             reach: reach.to_bits(),
         });
@@ -92,20 +93,19 @@ pub(super) fn scroll<'a, A: HomeAssets>(
                 || rect.top() > clip.bottom() + clip.height() * 0.2
                 || rect.top() + height < clip.top() - clip.height() * 0.2
         });
-        let strip_slot = name
-            .filter(|_| !probing && !off_screen && measured.is_some())
-            .map(|name| {
-                let shown = crate::widgets::components::resolve_strip(ui, name);
-                let sig = StripSig {
-                    card: card_sig(
-                        ui,
-                        Vec2::new(ui.max_rect().width(), measured.unwrap_or(0.0)),
-                    ),
-                    shown: shown.to_bits(),
-                    reach: reach.to_bits(),
-                };
-                (name, shown, sig)
-            });
+        let strip_slot = name.filter(|_| !probing && measured.is_some()).map(|name| {
+            let shown = crate::widgets::components::resolve_strip(ui, name);
+            let sig = StripSig {
+                card: card_sig(
+                    ui,
+                    Vec2::new(ui.max_rect().width(), measured.unwrap_or(0.0)),
+                ),
+                off_screen,
+                shown: shown.to_bits(),
+                reach: reach.to_bits(),
+            };
+            (name, shown, sig)
+        });
         if let Some((_, _, sig)) = &strip_slot
             && cached_strip(ui, &node.children, sig, env)
         {
@@ -147,7 +147,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
                 near = Some(near.map_or((at, at), |(first, _)| (first, at)));
             }
             items.push(if child.kind == "far" || far || off_screen {
-                far_card(child, width, measured.filter(|_| off_screen), env).shrink(0.0)
+                far_card(child, width, measured, env).shrink(0.0)
             } else if let Some(height) = measured.filter(|_| !probing && !expanding_card(ui, child))
             {
                 cached_card(ui, child, Vec2::new(width, height), env).shrink(0.0)
@@ -197,7 +197,11 @@ pub(super) fn scroll<'a, A: HomeAssets>(
             let used = ui.min_rect().size();
             if !log.dirty
                 && !card_busy(&ctx, &log.states, &log.registers)
-                && fully_in_view(clip, origin.y, used.y)
+                && (fully_in_view(clip, origin.y, used.y)
+                    || (off_screen
+                        && log.states.is_empty()
+                        && log.touches.is_empty()
+                        && ctx.layer_cursor(layer) == start))
             {
                 let entry = StripEntry {
                     parent: node.children.clone(),
@@ -218,7 +222,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
                         strips.clear();
                     }
                     strips.insert(
-                        Arc::as_ptr(&node.children) as usize,
+                        (Arc::as_ptr(&node.children) as usize, off_screen),
                         std::rc::Rc::new(entry),
                     );
                 });

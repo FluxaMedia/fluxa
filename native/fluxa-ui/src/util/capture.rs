@@ -8,9 +8,8 @@ use crate::screens::home::ArtworkPriority;
 #[derive(Clone)]
 pub(crate) struct Touch {
     pub url: Option<String>,
-    pub size: [u32; 2],
-    pub priority: ArtworkPriority,
-    pub id: crate::gfx::TextureId,
+    pub request: Option<([u32; 2], ArtworkPriority)>,
+    pub id: Option<crate::gfx::TextureId>,
 }
 
 #[derive(Clone)]
@@ -91,15 +90,13 @@ pub fn mark_dirty() {
 
 pub fn note_texture(
     url: Option<&str>,
-    size: [u32; 2],
-    priority: ArtworkPriority,
-    id: crate::gfx::TextureId,
+    request: Option<([u32; 2], ArtworkPriority)>,
+    id: Option<crate::gfx::TextureId>,
 ) {
     with(|log| {
         log.touches.push(Touch {
             url: url.map(str::to_owned),
-            size,
-            priority,
+            request,
             id,
         })
     });
@@ -143,10 +140,6 @@ pub(crate) fn epoch() -> u64 {
 
 pub(crate) fn note_region(region: crate::ScrollRegion) {
     with(|log| log.regions.push(region));
-}
-
-pub(crate) fn note_touches(touches: &[Touch]) {
-    with(|log| log.touches.extend(touches.iter().cloned()));
 }
 
 pub(crate) fn note_widget(rect: Rect, id: crate::gfx::Id, sense: crate::gfx::Sense, clip: Rect) {

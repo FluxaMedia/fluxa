@@ -130,15 +130,6 @@ fn layout_quiet(layout: &HomeLayout) -> bool {
         && layout.welcome.is_none()
 }
 
-fn textures_match<A: HomeAssets>(entry: &Entry, env: &Env<'_, A>) -> bool {
-    entry.touches.iter().all(|touch| {
-        env.assets
-            .borrow_mut()
-            .texture_for(touch.url.as_deref(), touch.size, touch.priority)
-            == Some(touch.id)
-    })
-}
-
 pub(super) struct Session {
     slot: u64,
     sig: FrameSig,
@@ -171,7 +162,9 @@ pub(super) fn begin<A: HomeAssets>(
     let found = ENTRIES
         .with(|entries| entries.borrow().get(&slot).cloned())
         .filter(|entry| {
-            entry.sig == sig && Arc::ptr_eq(&entry.tree, tree) && textures_match(entry, env)
+            entry.sig == sig
+                && Arc::ptr_eq(&entry.tree, tree)
+                && textures_match(&entry.touches, &mut **env.assets.borrow_mut())
         });
     if let Some(entry) = &found
         && active == Mode::On
@@ -244,30 +237,21 @@ fn apply<A: HomeAssets>(ui: &mut Ui, env: &Env<'_, A>, entry: &Entry) {
     *env.targets.borrow_mut() = entry.targets.clone();
     *env.fields.borrow_mut() = entry.fields.clone();
     *env.layout.borrow_mut() = entry.layout.clone();
-    let origin = ui.max_rect().min;
-    replay_shapes(ui, origin, origin, rect_of(entry.sig.clip), &entry.shapes);
+    let ctx = ui.ctx().clone();
+    ctx.layer_add_shapes(ui.layer_id(), entry.shapes.iter().cloned());
     for widget in &entry.widgets {
         ui.replay_widget(widget);
     }
     for focus in &entry.focus {
         crate::input::interact::replay_focus(ui, focus);
     }
-    let ctx = ui.ctx().clone();
     for icon in &entry.cursors {
         ctx.replay_cursor(*icon);
     }
     for region in &entry.regions {
         crate::report_scroll_region(&ctx, *region);
     }
-    crate::util::capture::note_touches(&entry.touches);
     ui.advance_cursor_after_rect(entry.used);
-}
-
-fn rect_of(bits: [u32; 4]) -> Rect {
-    Rect::from_min_max(
-        Pos2::new(f32::from_bits(bits[0]), f32::from_bits(bits[1])),
-        Pos2::new(f32::from_bits(bits[2]), f32::from_bits(bits[3])),
-    )
 }
 
 pub(super) fn skipped_builds() -> (u64, u64, u64) {

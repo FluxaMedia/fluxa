@@ -66,10 +66,8 @@ impl HomeAssets for HostAssets<'_> {
         let texture = self
             .artwork
             .texture_for_priority(url, target_size, fetch_priority(priority));
-        match texture {
-            Some(id) => fluxa_ui::capture::note_texture(url, target_size, priority, id),
-            None if !artwork_expected(url) => {}
-            None => fluxa_ui::capture::mark_dirty(),
+        if texture.is_some() || artwork_expected(url) {
+            fluxa_ui::capture::note_texture(url, Some((target_size, priority)), texture);
         }
         texture
     }
@@ -128,7 +126,11 @@ impl HomeAssets for HostAssets<'_> {
         url.is_some_and(|url| self.artwork.failed(url, target_size))
     }
     fn cached_texture(&self, url: Option<&str>) -> Option<egui::TextureId> {
-        self.artwork.cached_texture(url)
+        let texture = self.artwork.cached_texture(url);
+        if url.is_some() {
+            fluxa_ui::capture::note_texture(url, None, texture);
+        }
+        texture
     }
     fn icon(&self, name: &str) -> Option<egui::TextureId> {
         let name = match (self.mirror, name) {

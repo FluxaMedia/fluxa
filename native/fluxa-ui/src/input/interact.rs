@@ -46,10 +46,13 @@ pub fn begin_focus_frame(context: &crate::gfx::Context, focused: Option<u64>) {
 }
 
 pub(crate) fn is_focused(context: &crate::gfx::Context, node: u64) -> bool {
+    focused_node(context) == Some(node)
+}
+
+pub(crate) fn focused_node(context: &crate::gfx::Context) -> Option<u64> {
     context.data_mut(|data| {
         data.get_temp_mut_or_default::<FocusFrame>(frame_id())
             .focused
-            == Some(node)
     })
 }
 

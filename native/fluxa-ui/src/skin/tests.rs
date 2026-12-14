@@ -1159,3 +1159,37 @@ fn focused_card_ring_hugs_the_artwork_not_the_title() {
         .expect("ringed");
     assert!(art.bottom() < card.bottom(), "{art:?} {card:?}");
 }
+
+#[test]
+fn pending_card_rebuilds_when_either_texture_arrives() {
+    struct Assets {
+        requested: Option<TextureId>,
+        fallback: Option<TextureId>,
+    }
+    impl HomeAssets for Assets {
+        fn texture(&mut self, _: Option<&str>) -> Option<TextureId> {
+            self.requested
+        }
+        fn cached_texture(&self, _: Option<&str>) -> Option<TextureId> {
+            self.fallback
+        }
+    }
+
+    let url = Some("https://example.com/poster.jpg");
+    let request = Some(([120, 180], ArtworkPriority::Visible));
+    crate::capture::begin();
+    crate::capture::note_texture(url, request, None);
+    crate::capture::note_texture(url, None, None);
+    let log = crate::capture::end();
+    let mut assets = Assets {
+        requested: None,
+        fallback: None,
+    };
+    assert!(!log.dirty);
+    assert!(textures_match(&log.touches, &mut assets));
+    assets.fallback = Some(TextureId::Managed(1));
+    assert!(!textures_match(&log.touches, &mut assets));
+    assets.fallback = None;
+    assets.requested = Some(TextureId::Managed(2));
+    assert!(!textures_match(&log.touches, &mut assets));
+}
