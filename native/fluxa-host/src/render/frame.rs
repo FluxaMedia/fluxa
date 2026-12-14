@@ -69,12 +69,17 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         .as_ref()
         .is_some_and(|session| session.has_outstanding_effects())
         .then(|| since + Duration::from_millis(50));
-    let artwork = (artwork_polling
-        && state
-            .gpu
-            .as_ref()
-            .is_some_and(|gpu| gpu.artwork.fetcher.has_pending() || gpu.artwork.converting()))
-    .then(|| since.max(state.last_artwork_poll) + Duration::from_millis(50));
+    let artwork = state.gpu.as_ref().and_then(|gpu| {
+        if !artwork_polling || !(gpu.artwork.fetcher.has_pending() || gpu.artwork.converting()) {
+            return None;
+        }
+        let delay = if gpu.artwork.converting() || gpu.artwork.fetcher.has_foreground_pending() {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(50)
+        };
+        Some(since.max(state.last_artwork_poll) + delay)
+    });
     let animation = state
         .gpu
         .as_ref()
