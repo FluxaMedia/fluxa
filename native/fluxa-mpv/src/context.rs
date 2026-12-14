@@ -1,5 +1,10 @@
 use super::*;
 
+unsafe extern "C" fn notify_render_update(data: *mut c_void) {
+    let state = unsafe { &*data.cast::<MpvFrameState>() };
+    state.render_update.store(true, Ordering::Release);
+}
+
 impl MpvRenderState {
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     pub fn needs_vulkan_context(&self) -> bool {
@@ -88,7 +93,27 @@ impl MpvRenderState {
             ));
         }
         self.render_context = context;
+        if let Some(set_callback) = self.api.mpv_render_context_set_update_callback {
+            // The render context is freed before this Arc is dropped.
+            unsafe {
+                set_callback(
+                    context,
+                    Some(notify_render_update),
+                    Arc::as_ptr(&self.frame_state).cast_mut().cast(),
+                );
+            }
+        }
         Ok(())
+    }
+
+    pub fn opengl_update_pending(&self) -> bool {
+        self.api.mpv_render_context_set_update_callback.is_none()
+            || self.frame_state.render_update.load(Ordering::Acquire)
+    }
+
+    pub fn take_opengl_update(&self) -> bool {
+        self.api.mpv_render_context_set_update_callback.is_none()
+            || self.frame_state.render_update.swap(false, Ordering::AcqRel)
     }
 
     pub(super) fn create_software_context(&mut self) -> Result<(), String> {

@@ -614,7 +614,8 @@ fn play(state: &mut RendererState) {
     if !active.loaded || active.failed {
         return;
     }
-    if video.status().error.is_some() {
+    let status = video.status();
+    if status.error.is_some() {
         video.stop();
         active.loaded = false;
         if active.next + 1 < active.sources.len() {
@@ -629,7 +630,6 @@ fn play(state: &mut RendererState) {
         }
         return;
     }
-    let status = video.status();
     if !active.finished
         && status.duration > 0.0
         && (status.position + 0.6 >= status.duration
@@ -651,9 +651,9 @@ fn play(state: &mut RendererState) {
         .map(|cue| cue.text.clone());
     let plane = crate::images::dom_images::plane();
     if plane {
-        video.render(&gpu.device);
-    }
-    if plane || crate::images::dom_images::enabled() {
+        let drew_frame = video.render(&gpu.device).is_some();
+        active.texture = (status.has_frame || drew_frame).then_some(fluxa_ui::DOM_TRAILER);
+    } else if crate::images::dom_images::enabled() {
         active.texture = status.has_frame.then_some(fluxa_ui::DOM_TRAILER);
     } else if let Some(view) = video.render(&gpu.device) {
         if let Some(old) = active.texture.take() {
@@ -728,12 +728,20 @@ pub(crate) fn next_redraw(state: &RendererState, now: Instant) -> Option<Instant
         .trailers
         .fetching
         .is_some()
-        .then(|| now + Duration::from_millis(100));
+        .then(|| state.last_frame + Duration::from_millis(100));
     let playing = active.filter(|active| !active.failed).map(|active| {
         if active.loaded {
-            now
+            if state
+                .video
+                .as_ref()
+                .is_some_and(|video| video.preview_needs_render())
+            {
+                now
+            } else {
+                state.last_frame + Duration::from_millis(50)
+            }
         } else if active.request.is_some() {
-            now + Duration::from_millis(50)
+            state.last_frame + Duration::from_millis(50)
         } else {
             active.due.max(now)
         }

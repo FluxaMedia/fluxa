@@ -203,6 +203,9 @@ impl Player {
                 _ => {}
             }
         }
+        if !self.render.take_opengl_update() {
+            return Ok(None);
+        }
         let size = [self.texture.width() as i32, self.texture.height() as i32];
         let framebuffer = self.framebuffer.0.get();
         let render = &mut self.render;
@@ -319,6 +322,12 @@ impl VideoBackend for GlVideo {
         if let Some(player) = self.player.as_ref() {
             place(&player.client, self.size, rect);
         }
+    }
+
+    fn preview_needs_render(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|player| player.render.opengl_update_pending())
     }
 
     fn stop(&mut self) {

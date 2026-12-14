@@ -103,6 +103,10 @@ pub trait VideoBackend: Send {
         self.load(instance, device, url);
     }
     fn place_preview(&mut self, _rect: Option<[f32; 4]>) {}
+
+    fn preview_needs_render(&self) -> bool {
+        true
+    }
     fn stop(&mut self);
     fn closing(&self) -> bool {
         false

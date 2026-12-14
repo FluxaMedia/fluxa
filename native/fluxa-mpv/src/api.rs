@@ -17,6 +17,7 @@ pub(super) struct MpvApi {
     pub(super) mpv_render_context_create: MpvRenderContextCreate,
     pub(super) mpv_render_context_render: MpvRenderContextRender,
     pub(super) mpv_render_context_update: MpvRenderContextUpdate,
+    pub(super) mpv_render_context_set_update_callback: Option<MpvRenderContextSetUpdateCallback>,
     pub(super) mpv_render_context_report_swap: MpvRenderContextReportSwap,
     pub(super) mpv_render_context_set_parameter: MpvRenderContextSetParameter,
     pub(super) mpv_render_context_free: MpvRenderContextFree,
@@ -85,6 +86,12 @@ impl MpvApi {
             let mpv_render_context_update = *library
                 .get::<MpvRenderContextUpdate>(b"mpv_render_context_update\0")
                 .map_err(load_error)?;
+            let mpv_render_context_set_update_callback = library
+                .get::<MpvRenderContextSetUpdateCallback>(
+                    b"mpv_render_context_set_update_callback\0",
+                )
+                .ok()
+                .map(|symbol| *symbol);
             let mpv_render_context_report_swap = *library
                 .get::<MpvRenderContextReportSwap>(b"mpv_render_context_report_swap\0")
                 .map_err(load_error)?;
@@ -120,6 +127,7 @@ impl MpvApi {
                 mpv_render_context_create,
                 mpv_render_context_render,
                 mpv_render_context_update,
+                mpv_render_context_set_update_callback,
                 mpv_render_context_report_swap,
                 mpv_render_context_set_parameter,
                 mpv_render_context_free,

@@ -263,6 +263,11 @@ type MpvRenderContextCreate =
 type MpvRenderContextRender =
     unsafe extern "C" fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
 type MpvRenderContextUpdate = unsafe extern "C" fn(*mut MpvRenderContext) -> u64;
+type MpvRenderContextSetUpdateCallback = unsafe extern "C" fn(
+    *mut MpvRenderContext,
+    Option<unsafe extern "C" fn(*mut c_void)>,
+    *mut c_void,
+);
 type MpvRenderContextReportSwap = unsafe extern "C" fn(*mut MpvRenderContext);
 type MpvRenderContextSetParameter =
     unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
@@ -307,6 +312,7 @@ pub struct SeekThumbnail {
 
 pub struct MpvFrameState {
     loaded: AtomicBool,
+    render_update: AtomicBool,
     frames_rendered: AtomicU64,
     first_frame_presented: AtomicBool,
     frame_ready_to_restore_audio: AtomicBool,
@@ -322,6 +328,7 @@ impl MpvFrameState {
     fn new() -> Self {
         Self {
             loaded: AtomicBool::new(false),
+            render_update: AtomicBool::new(false),
             frames_rendered: AtomicU64::new(0),
             first_frame_presented: AtomicBool::new(false),
             frame_ready_to_restore_audio: AtomicBool::new(false),
