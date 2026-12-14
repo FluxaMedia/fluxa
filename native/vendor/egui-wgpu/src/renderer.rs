@@ -1416,13 +1416,13 @@ const GRADIENT_MIN_THICKNESS: f32 = 2.0;
 
 fn has_gradient(mesh: &epaint::Mesh) -> bool {
     mesh.indices.chunks_exact(3).any(|triangle| {
-        let [a, b, c] = [0, 1, 2].map(|corner| mesh.vertices[triangle[corner] as usize]);
+        let [a, b, c] = [0, 1, 2].map(|corner| &mesh.vertices[triangle[corner] as usize]);
         if a.color == b.color && b.color == c.color {
             return false;
         }
         let (ab, ac, bc) = (b.pos - a.pos, c.pos - a.pos, c.pos - b.pos);
         let doubled_area = (ab.x * ac.y - ab.y * ac.x).abs();
-        let longest = ab.length().max(ac.length()).max(bc.length());
-        doubled_area > longest * GRADIENT_MIN_THICKNESS
+        let longest_sq = ab.length_sq().max(ac.length_sq()).max(bc.length_sq());
+        doubled_area * doubled_area > longest_sq * GRADIENT_MIN_THICKNESS * GRADIENT_MIN_THICKNESS
     })
 }
