@@ -22,6 +22,7 @@ report = {
     "cpus": cpus,
     "graphics": os.environ["FLUXA_GRAPHICS"],
     "skip": os.environ["FLUXA_FRAME_SKIP"],
+    "home_row_overscan": float(os.environ.get("FLUXA_HOME_ROW_OVERSCAN", "0.2")),
     "scenarios": {},
     "host_profiles": [],
 }

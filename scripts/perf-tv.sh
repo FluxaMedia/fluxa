@@ -14,6 +14,7 @@ trap 'rm -rf -- "$run"' EXIT
 export TMPDIR="$run" FLUXA_DATA_DIR="$run/data"
 export FLUXA_PREVIEW=home FLUXA_PREVIEW_FORM=tv FLUXA_PREVIEW_SIZE=1920x1080
 export FLUXA_PREVIEW_FIXTURE=1 FLUXA_PREVIEW_FIXTURE_FILE="$run/heavy.json"
+export FLUXA_HOME_ROW_OVERSCAN=${FLUXA_HOME_ROW_OVERSCAN:-0.2}
 node scripts/perf-fixture.mjs "$FLUXA_PREVIEW_FIXTURE_FILE" 10000 32 40
 for n in {0..31}; do
   magick -seed "$n" -size 360x540 plasma:fractal -quality 84 "$run/poster-$n.jpg"

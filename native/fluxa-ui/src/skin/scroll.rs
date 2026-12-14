@@ -46,6 +46,20 @@ fn strip_height(key: &str, reach: f32) -> Id {
     Id::new(("skin-strip-height", key, reach as i32))
 }
 
+fn vertical_overscan() -> f32 {
+    if crate::geometry::metrics::view().form != "tv" {
+        return 0.2;
+    }
+    static OVERSCAN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *OVERSCAN.get_or_init(|| {
+        std::env::var("FLUXA_HOME_ROW_OVERSCAN")
+            .ok()
+            .and_then(|value| value.parse::<f32>().ok())
+            .unwrap_or(0.2)
+            .clamp(0.0, 1.5)
+    })
+}
+
 pub(super) fn scroll<'a, A: HomeAssets>(
     ui: &mut Ui,
     node: &Resolved,
@@ -88,10 +102,11 @@ pub(super) fn scroll<'a, A: HomeAssets>(
         let probing = kit::probing();
         let rect = ui.max_rect();
         let clip = ui.clip_rect();
+        let overscan = clip.height() * vertical_overscan();
         let off_screen = measured.is_some_and(|height| {
             probing
-                || rect.top() > clip.bottom() + clip.height() * 0.2
-                || rect.top() + height < clip.top() - clip.height() * 0.2
+                || rect.top() > clip.bottom() + overscan
+                || rect.top() + height < clip.top() - overscan
         });
         let strip_slot = name.filter(|_| !probing && measured.is_some()).map(|name| {
             let shown = crate::widgets::components::resolve_strip(ui, name);
