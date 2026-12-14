@@ -213,3 +213,16 @@ fn cache_budget_keeps_update_space_free() {
     assert_eq!(budget(140, 20, 64, 128), 32);
     assert_eq!(budget(20, 0, 64, 128), 0);
 }
+
+#[test]
+fn opaque_artwork_is_cached_compressed_and_reads_back() {
+    let directory = std::env::temp_dir().join(format!("fluxa-opaque-{}", std::process::id()));
+    let path = directory.join("poster.raster");
+    let image = RgbaImage::from_pixel(64, 96, image::Rgba([40, 90, 160, 255]));
+    write_raster_cache(&path, &image);
+    assert!(std::fs::metadata(&path).unwrap().len() < image.as_raw().len() as u64 / 4);
+    let read = read_raster_cache(&path).unwrap();
+    assert_eq!(read.dimensions(), (64, 96));
+    assert!(read.get_pixel(10, 10).0[2].abs_diff(160) <= 3);
+    let _ = std::fs::remove_dir_all(directory);
+}

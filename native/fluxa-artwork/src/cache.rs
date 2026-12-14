@@ -79,6 +79,8 @@ fn write_cache(path: &Path, len: usize, write: impl FnOnce(&mut File) -> std::io
 }
 
 pub(super) const CACHE_MAGIC: &[u8] = b"FXAR4";
+const OPAQUE_MAGIC: &[u8] = b"FXAJ1";
+const OPAQUE_QUALITY: u8 = 92;
 const RASTER_HEADER_LEN: usize = 13;
 
 pub(super) fn cache_path(directory: &Path, key: &str) -> PathBuf {
@@ -105,7 +107,8 @@ pub(super) fn read_raster_cache(path: &Path) -> Option<RgbaImage> {
     let (mut file, len) = open_cache(path)?;
     let mut header = [0; RASTER_HEADER_LEN];
     file.read_exact(&mut header).ok()?;
-    if !header.starts_with(CACHE_MAGIC) {
+    let opaque = header.starts_with(OPAQUE_MAGIC);
+    if !opaque && !header.starts_with(CACHE_MAGIC) {
         return None;
     }
     let width = u32::from_le_bytes(header[5..9].try_into().ok()?);
@@ -113,28 +116,87 @@ pub(super) fn read_raster_cache(path: &Path) -> Option<RgbaImage> {
     let expected = (width as usize)
         .checked_mul(height as usize)?
         .checked_mul(4)?;
-    if width == 0 || height == 0 || expected != len.checked_sub(RASTER_HEADER_LEN)? {
+    let stored = len.checked_sub(RASTER_HEADER_LEN)?;
+    if width == 0 || height == 0 || (!opaque && expected != stored) {
         return None;
     }
-    let mut pixels = Vec::with_capacity(expected);
+    let mut bytes = Vec::with_capacity(stored);
     (&mut file)
-        .take(expected as u64)
-        .read_to_end(&mut pixels)
+        .take(stored as u64)
+        .read_to_end(&mut bytes)
         .ok()?;
-    let image = RgbaImage::from_raw(width, height, pixels)?;
+    let image = if opaque {
+        image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
+            .ok()?
+            .into_rgba8()
+    } else {
+        RgbaImage::from_raw(width, height, bytes)?
+    };
+    if image.dimensions() != (width, height) {
+        return None;
+    }
     touch(&file);
     Some(image)
 }
 
+fn jpeg_if_opaque(image: &RgbaImage) -> Option<Vec<u8>> {
+    if image.pixels().any(|pixel| pixel.0[3] != 255) {
+        return None;
+    }
+    let rgb: Vec<u8> = image
+        .pixels()
+        .flat_map(|pixel| [pixel.0[0], pixel.0[1], pixel.0[2]])
+        .collect();
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, OPAQUE_QUALITY)
+        .encode(
+            &rgb,
+            image.width(),
+            image.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+    Some(bytes)
+}
+
 pub(super) fn write_raster_cache(path: &Path, image: &RgbaImage) {
+    let jpeg = jpeg_if_opaque(image);
+    let (magic, payload) = match jpeg.as_deref() {
+        Some(bytes) => (OPAQUE_MAGIC, bytes),
+        None => (CACHE_MAGIC, image.as_raw().as_slice()),
+    };
     let mut header = [0; RASTER_HEADER_LEN];
-    header[..5].copy_from_slice(CACHE_MAGIC);
+    header[..5].copy_from_slice(magic);
     header[5..9].copy_from_slice(&image.width().to_le_bytes());
     header[9..].copy_from_slice(&image.height().to_le_bytes());
-    write_cache(path, header.len() + image.as_raw().len(), |file| {
+    write_cache(path, header.len() + payload.len(), |file| {
         file.write_all(&header)?;
-        file.write_all(image.as_raw())
+        file.write_all(payload)
     });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn store_raster(path: PathBuf, image: &RgbaImage) {
+    type Write = (PathBuf, RgbaImage);
+    static WRITER: std::sync::OnceLock<mpsc::SyncSender<Write>> = std::sync::OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (sender, writes) = mpsc::sync_channel::<Write>(8);
+        let _ = std::thread::Builder::new()
+            .name("fluxa-cache".into())
+            .spawn(move || {
+                lower_thread_priority();
+                for (path, image) in writes {
+                    write_raster_cache(&path, &image);
+                }
+            });
+        sender
+    });
+    let _ = writer.send((path, image.clone()));
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn store_raster(path: PathBuf, image: &RgbaImage) {
+    write_raster_cache(&path, image);
 }
 
 /// Keep the persistent raster cache bounded. Modified time is refreshed by

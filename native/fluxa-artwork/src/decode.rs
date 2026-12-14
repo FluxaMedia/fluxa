@@ -49,8 +49,8 @@ pub(super) async fn prepare_raster(
         let _decode_permit = decode_permit;
         let _prefetch_permit = prefetch_permit;
         let image = decode_target(&bytes, target_size)?;
-        if let Some(path) = cache_path.as_deref() {
-            write_raster_cache(path, &image);
+        if let Some(path) = cache_path {
+            store_raster(path, &image);
         }
         Ok(raster(image))
     })
