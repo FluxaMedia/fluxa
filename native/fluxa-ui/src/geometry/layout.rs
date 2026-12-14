@@ -115,6 +115,7 @@ pub(crate) fn ease_scroll(context: &crate::gfx::Context, id: Id, target: f32) ->
     };
     context.data_mut(|data| data.insert_temp(id, (shown, frame)));
     if shown != target {
+        crate::util::capture::mark_dirty();
         context.request_repaint();
     }
     shown
