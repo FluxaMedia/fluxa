@@ -69,7 +69,7 @@ pub use screens::ambient::{
 };
 pub use screens::calendar::calendar_data;
 pub use theme::motion::{page_transition, reduce_motion, set_reduce_motion};
-pub use widgets::card_registry::{card_raw, register_cards};
+pub use widgets::card_registry::{card_preview, card_raw, register_cards};
 pub use widgets::components::{
     ActionMenuItem, DOM_TRAILER, FocusedField, Glass, ImageFit, ImageHole, InputKind,
     NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole, caret_flip_after, caret_rect,

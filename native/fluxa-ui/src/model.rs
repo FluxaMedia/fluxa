@@ -922,7 +922,7 @@ impl HomeModel {
             .and_then(|id| cards.find(|card| card.id.as_ref() == Some(id)))
             .or_else(|| self.card_at(0))
             .filter(|card| card.id.is_some())?;
-        let raw = card.raw.cloned();
+        let raw = card.preview();
         let mut hero = home_snapshot::core_home_hero(&raw, &self.language);
         hero.title.clone_from(&card.title);
         if !card.synopsis.is_empty() {

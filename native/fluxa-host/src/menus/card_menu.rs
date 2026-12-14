@@ -861,7 +861,7 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
         Entry::Details => NativeAction::Detail {
             id,
             item_type,
-            preview: card.raw.cloned(),
+            preview: card.preview(),
         },
         Entry::Watchlist { .. } => NativeAction::ToggleWatchlist {
             item: card.raw.cloned(),

@@ -92,7 +92,7 @@ pub(crate) fn native_action_for_node(
             return Some(NativeAction::Detail {
                 id: entry.card.id.clone()?,
                 item_type: entry.card.item_type.clone()?,
-                preview: entry.card.raw.cloned(),
+                preview: entry.card.preview(),
             });
         }
         if node == fluxa_ui::NODE_CALENDAR_PREV || node == fluxa_ui::NODE_CALENDAR_NEXT {
@@ -249,7 +249,7 @@ pub(crate) fn native_action_for_node(
             return Some(NativeAction::Detail {
                 id: card.id.as_ref()?.clone(),
                 item_type: card.item_type.as_ref()?.clone(),
-                preview: card.raw.cloned(),
+                preview: card.preview(),
             });
         }
     }
@@ -278,7 +278,7 @@ pub(crate) fn native_action_for_node(
             2 => NativeAction::Detail {
                 id,
                 item_type,
-                preview: card.raw.cloned(),
+                preview: card.preview(),
             },
             3 => {
                 let watched = library
@@ -307,16 +307,16 @@ pub(crate) fn native_action_for_node(
         let card = library
             .cards(library_tab)
             .get((node - NODE_CARD_BASE) as usize)?;
-        (card.id.as_ref()?, card.item_type.as_ref()?, &*card.raw)
+        (card.id.as_ref()?, card.item_type.as_ref()?, card.preview())
     } else if route == Route::Discover && node >= NODE_CARD_BASE {
         let card = discover.results.get((node - NODE_CARD_BASE) as usize)?;
-        (card.id.as_ref()?, card.item_type.as_ref()?, &*card.raw)
+        (card.id.as_ref()?, card.item_type.as_ref()?, card.preview())
     } else if route == Route::Folder {
         if node == fluxa_ui::NODE_FOLDER_BACK {
             return Some(NativeAction::Back);
         }
         let card = folder.card_at(folder_tab, node.checked_sub(NODE_CARD_BASE)? as usize)?;
-        (card.id.as_ref()?, card.item_type.as_ref()?, &*card.raw)
+        (card.id.as_ref()?, card.item_type.as_ref()?, card.preview())
     } else if node == fluxa_ui::NODE_HERO_WATCHLIST {
         return Some(NativeAction::ToggleWatchlist {
             item: hero?.raw.clone(),
@@ -344,7 +344,7 @@ pub(crate) fn native_action_for_node(
         (
             home.item_id.as_ref()?,
             home.item_type.as_ref()?,
-            &Value::Null,
+            Value::Null,
         )
     } else if route == Route::Home && node >= NODE_CARD_BASE {
         let card = home.card_at((node - NODE_CARD_BASE) as usize)?;
@@ -358,7 +358,7 @@ pub(crate) fn native_action_for_node(
                 item: playback_target(&card.raw, Some(card), None, None),
             });
         }
-        (card.id.as_ref()?, card.item_type.as_ref()?, &*card.raw)
+        (card.id.as_ref()?, card.item_type.as_ref()?, card.preview())
     } else {
         return None;
     };
@@ -371,7 +371,7 @@ pub(crate) fn native_action_for_node(
         Some(NativeAction::Detail {
             id: id.clone(),
             item_type: item_type.clone(),
-            preview: preview.clone(),
+            preview,
         })
     }
 }

@@ -19,6 +19,10 @@ pub(crate) fn card(id: &str) -> Option<Arc<HomeCard>> {
     CARDS.read().ok()?.as_ref()?.get(id).cloned()
 }
 
+pub fn card_preview(id: &str) -> Option<serde_json::Value> {
+    card(id).map(|card| card.preview())
+}
+
 pub fn card_raw(id: &str) -> Option<serde_json::Value> {
     card(id).map(|card| card.raw.cloned())
 }

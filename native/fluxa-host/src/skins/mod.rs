@@ -230,7 +230,7 @@ pub(crate) fn native_action(action: &ResolvedAction) -> Option<NativeAction> {
         }
         "open_detail" => {
             let id = text(action, "id")?;
-            let preview = fluxa_ui::card_raw(&id);
+            let preview = fluxa_ui::card_preview(&id);
             json!({"type": "detail", "id": id, "itemType": text(action, "type")?, "preview": preview})
         }
         "navigate" => json!({"type": "navigate", "destination": text(action, "screen")?}),

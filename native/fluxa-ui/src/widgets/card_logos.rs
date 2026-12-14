@@ -36,6 +36,22 @@ pub(crate) fn logo_of(card: &HomeCard) -> Option<String> {
         .cloned()
 }
 
+impl HomeCard {
+    pub fn preview(&self) -> serde_json::Value {
+        let mut preview = self.raw.cloned();
+        if let Some(fields) = preview.as_object_mut()
+            && fields
+                .get("logo")
+                .and_then(serde_json::Value::as_str)
+                .is_none_or(str::is_empty)
+            && let Some(logo) = logo_of(self)
+        {
+            fields.insert("logo".to_owned(), logo.into());
+        }
+        preview
+    }
+}
+
 pub(crate) fn want(card: &HomeCard) {
     if own_logo(card).is_some() {
         return;
