@@ -330,6 +330,52 @@ fn grid_column_width_from_css_fits_as_many_columns_as_the_width_allows() {
 }
 
 #[test]
+fn a_focused_card_that_grows_does_not_stretch_the_grid_rows() {
+    crate::reload_styles_with(
+        ".tiles { column-width: 200px; gap: 10px; } .tile:focus { scale: 1.1; } .art { aspect-ratio: 2 / 3; }",
+    )
+    .unwrap();
+    let cell = |index: usize| {
+        json!({
+            "type": "column",
+            "class": "tile",
+            "props": {"pop": "true"},
+            "action": {"name": "choose", "args": {"key": "k", "value": index.to_string()}},
+            "children": [{"type": "stack", "class": "art"}]
+        })
+    };
+    let tree = Arc::new(skin_from(json!({
+        "type": "grid",
+        "class": "tiles",
+        "children": (0..24).map(cell).collect::<Vec<_>>()
+    })));
+    let viewport = Viewport::new(1280, 800, UiFormFactor::Desktop);
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::render::fonts::definitions());
+    let mut focused = None;
+    let mut tops = Vec::new();
+    for tick in 0..30 {
+        crate::begin_focus_frame(&context, focused);
+        context
+            .run_ui(
+                crate::gfx::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                    time: Some(tick as f64 / 60.0),
+                    ..Default::default()
+                },
+                |ui| {
+                    draw_skin(ui.ctx(), viewport, &tree, &mut NoAssets);
+                },
+            )
+            .drop_without_applying_deltas();
+        let targets = crate::take_focus_targets(&context).0;
+        focused = targets.first().map(|(node, _)| *node);
+        tops.push(targets.last().map(|(_, rect)| rect.min.y.round()));
+    }
+    assert_eq!(tops[9], tops[29], "{tops:?}");
+}
+
+#[test]
 fn strip_takes_its_gap_from_the_class() {
     crate::reload_styles_with(".strip-gap { gap: 24px; }").unwrap();
     let cell = |index: usize| {

@@ -51,19 +51,18 @@ pub(super) fn grid<'a, A: HomeAssets>(
     };
     request_more(ui.ctx(), node, row_hint(&node.children, ui.ctx()), env);
     let top_id = Id::new(("skin-grid-top", &node.key));
-    let row_id = Id::new(("skin-grid-row", &node.key));
     let ctx = ui.ctx().clone();
+    let row_id = Id::new((
+        "skin-grid-row",
+        &node.key,
+        cell.to_bits(),
+        ctx.pixels_per_point().to_bits(),
+        crate::theme::stylesheet::generation(),
+    ));
     let top = ctx.data(|data| data.get_temp::<f32>(top_id));
-    let row = node
-        .children
-        .iter()
-        .filter(|child| child.kind != "far")
-        .find_map(|child| {
-            ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", &child.key))))
-        })
-        .map(|(rect, _)| rect.height())
-        .filter(|height| *height > 1.0)
-        .or_else(|| ctx.data(|data| data.get_temp::<f32>(row_id)));
+    let row = ctx
+        .data(|data| data.get_temp::<f32>(row_id))
+        .or_else(|| resting_height(&ctx, &node.children));
     if let Some(row) = row {
         ctx.data_mut(|data| data.insert_temp(row_id, row));
     }
@@ -199,6 +198,18 @@ impl Far {
         }
         items.extend((head + rows * self.columns..to).map(|_| one()));
     }
+}
+
+fn resting_height(ctx: &crate::gfx::Context, cards: &[Resolved]) -> Option<f32> {
+    const ACTIVE: u8 = crate::theme::stylesheet::FOCUSED | crate::theme::stylesheet::PRESSED;
+    cards
+        .iter()
+        .filter(|child| child.kind != "far")
+        .filter_map(|child| {
+            ctx.data(|data| data.get_temp::<(Rect, u8)>(Id::new(("skin-state", &child.key))))
+        })
+        .find(|(rect, flags)| flags & ACTIVE == 0 && rect.height() > 1.0)
+        .map(|(rect, _)| rect.height())
 }
 
 pub(super) fn row_hint(cards: &[Resolved], ctx: &crate::gfx::Context) -> f32 {
