@@ -219,6 +219,7 @@ pub(super) fn decode_target(bytes: &[u8], target_size: [u32; 2]) -> Result<RgbaI
     reader = reader
         .with_guessed_format()
         .map_err(|error| error.to_string())?;
+    let opaque = reader.format() == Some(image::ImageFormat::Jpeg);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DECODE_SIDE);
     limits.max_image_height = Some(MAX_DECODE_SIDE);
@@ -228,7 +229,11 @@ pub(super) fn decode_target(bytes: &[u8], target_size: [u32; 2]) -> Result<RgbaI
         .decode()
         .map_err(|error| error.to_string())?
         .into_rgba8();
-    Ok(resize_rgba_preserving_alpha(image, target_size))
+    if opaque {
+        Ok(resize_premultiplied(image, target_size))
+    } else {
+        Ok(resize_rgba_preserving_alpha(image, target_size))
+    }
 }
 
 pub(super) fn resize_rgba_preserving_alpha(image: RgbaImage, target_size: [u32; 2]) -> RgbaImage {
