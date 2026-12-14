@@ -249,7 +249,7 @@ pub(crate) fn tree(
         &(hero_key(home), screen_key, json_key(&extra_data)),
         ext::version(),
     );
-    let base = if home.hero_pinned() {
+    let base = if home.hero_pinned() && skin.reads(screen, "home") {
         let mut hasher = fluxa_ui::FastHasher::default();
         (content, &home.focus_card).hash(&mut hasher);
         hasher.finish()

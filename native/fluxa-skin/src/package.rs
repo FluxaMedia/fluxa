@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 const FILE_LIMIT: u64 = 1024 * 1024;
 const SKIN_LIMIT: usize = 32;
@@ -96,7 +97,10 @@ pub struct Skin {
     strings: BTreeMap<String, BTreeMap<String, String>>,
     scripts: Vec<Script>,
     elements: Vec<crate::blocks::Element>,
+    read_roots: ReadRoots,
 }
+
+type ReadRoots = Arc<Mutex<BTreeMap<String, BTreeMap<String, bool>>>>;
 
 impl Skin {
     pub fn scripts(&self) -> &[Script] {
@@ -169,6 +173,7 @@ impl Skin {
 
     pub fn grafted(&self, base: &Skin) -> Skin {
         let mut skin = base.clone();
+        skin.read_roots = ReadRoots::default();
         for element in &self.elements {
             for node in skin.screens.values_mut().chain(skin.includes.values_mut()) {
                 crate::blocks::graft(node, element);
@@ -178,6 +183,7 @@ impl Skin {
     }
 
     pub fn inherit_includes(&mut self, base: &Skin) {
+        self.read_roots = ReadRoots::default();
         for (name, node) in &base.includes {
             self.includes
                 .entry(name.clone())
@@ -204,6 +210,21 @@ impl Skin {
     }
 
     pub fn reads(&self, screen: &str, root: &str) -> bool {
+        let Ok(mut known) = self.read_roots.lock() else {
+            return self.scan(screen, root);
+        };
+        if let Some(&found) = known.get(screen).and_then(|roots| roots.get(root)) {
+            return found;
+        }
+        let found = self.scan(screen, root);
+        known
+            .entry(screen.to_owned())
+            .or_default()
+            .insert(root.to_owned(), found);
+        found
+    }
+
+    fn scan(&self, screen: &str, root: &str) -> bool {
         let Some(node) = self.screens.get(screen) else {
             return false;
         };
@@ -560,6 +581,7 @@ fn load(files: &dyn Files, dir: &Path) -> Result<Skin, Vec<String>> {
             constants,
             strings,
             scripts,
+            read_roots: ReadRoots::default(),
         })
     } else {
         Err(problems)

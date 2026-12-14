@@ -513,3 +513,35 @@ fn bundled_default_skin_loads() {
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
     assert_eq!(skin.manifest.id, "default");
 }
+
+#[test]
+fn moving_focus_keeps_the_tree_of_a_screen_without_home_data() {
+    bundled::load_default();
+    let mut home = HomeModel::default();
+    home.form_factor = fluxa_ui::UiFormFactorJson::Tv;
+    home.follow_focus_hero = true;
+    home.focus_driven = true;
+    home.show_hero_section = true;
+    home.cards = vec![Default::default(), Default::default()].into();
+    assert!(home.hero_pinned());
+    let settings = SettingsModel::default();
+    let library = Default::default();
+    let discover = fluxa_ui::DiscoverModel::default();
+    let calendar = fluxa_ui::CalendarModel::default();
+    let detail = fluxa_ui::DetailModel::default();
+    let window = |home: &HomeModel| {
+        let screens = Screens {
+            home,
+            settings: &settings,
+            library: &library,
+            library_tab: fluxa_ui::LibraryTab::Watchlist,
+            discover: &discover,
+            calendar: &calendar,
+            detail: &detail,
+        };
+        tree(&screens, Route::Home, Extra::Window(false)).unwrap()
+    };
+    let before = window(&home);
+    home.focus_card = Some("second".to_owned());
+    assert!(Arc::ptr_eq(&before, &window(&home)));
+}
