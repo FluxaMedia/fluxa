@@ -341,10 +341,7 @@ pub(crate) fn edit_field(node: u64, edit: impl FnOnce(&mut String)) -> bool {
     let Ok(mut fields) = FIELDS.lock() else {
         return false;
     };
-    let value = fields
-        .edit()
-        .entry(name.clone())
-        .or_default();
+    let value = fields.edit().entry(name.clone()).or_default();
     edit(value);
     if name == "customCss" {
         let css = value.clone();

@@ -161,13 +161,20 @@ impl FrameTimer {
             if *TRACE.get_or_init(|| std::env::var("FLUXA_FRAME_TRACE").as_deref() == Ok("1")) {
                 let focus = state.ui.focused().unwrap_or_default();
                 let card = crate::skins::home_card_position(focus);
-                let phases = self.phases.iter()
+                let phases = self
+                    .phases
+                    .iter()
                     .map(|(name, duration)| format!("{name}={}", duration.as_micros()))
-                    .collect::<Vec<_>>().join(" ");
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 eprintln!(
                     "TV_FRAME {} {} {} {} {} {} {} {phases}",
-                    total.as_micros(), state.route.as_str(), state.detail_modal, focus,
-                    card.map_or(-1, |p| p.row as i64), card.map_or(-1, |p| p.column as i64),
+                    total.as_micros(),
+                    state.route.as_str(),
+                    state.detail_modal,
+                    focus,
+                    card.map_or(-1, |p| p.row as i64),
+                    card.map_or(-1, |p| p.column as i64),
                     state.wake_cause,
                 );
             }
@@ -821,11 +828,14 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             )
         });
     }
-    timer.report(state, &format!(
-        "frame on {} (woke by {})",
-        state.route.as_str(),
-        state.wake_cause
-    ));
+    timer.report(
+        state,
+        &format!(
+            "frame on {} (woke by {})",
+            state.route.as_str(),
+            state.wake_cause
+        ),
+    );
     if retiring {
         reap_video(state);
     }

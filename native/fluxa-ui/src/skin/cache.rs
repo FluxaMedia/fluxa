@@ -165,10 +165,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         let Some(clip) = clip else {
             return;
         };
-        if built.dirty
-            || painted.dirty
-            || card_busy(&ctx, &painted.states, &painted.registers)
-        {
+        if built.dirty || painted.dirty || card_busy(&ctx, &painted.states, &painted.registers) {
             return;
         }
         let mut touches = built.touches;

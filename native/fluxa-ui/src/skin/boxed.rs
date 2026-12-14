@@ -8,7 +8,8 @@ pub fn skin_group_rect(context: &crate::gfx::Context, group: &str) -> Option<Rec
 }
 
 pub(super) fn group_hovered(context: &crate::gfx::Context, group: &str) -> bool {
-    if context.data(|data| data.get_temp::<bool>(Id::new(("skin-group-focus", group)))) == Some(true)
+    if context.data(|data| data.get_temp::<bool>(Id::new(("skin-group-focus", group))))
+        == Some(true)
     {
         return true;
     }
@@ -131,11 +132,10 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         if let Some(group) = &group
             && !kit::probing()
         {
-            ui.ctx()
-                .data_mut(|data| {
-                    data.insert_temp(Id::new(("skin-group", group)), rect);
-                    data.insert_temp(Id::new(("skin-group-focus", group)), focus_within);
-                });
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(Id::new(("skin-group", group)), rect);
+                data.insert_temp(Id::new(("skin-group-focus", group)), focus_within);
+            });
             if group == "navbar" {
                 crate::input::navigation::set_nav_bottom(rect.bottom());
                 crate::input::navigation::set_nav_reserve(
