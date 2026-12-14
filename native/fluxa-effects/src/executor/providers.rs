@@ -10,6 +10,7 @@ mod library;
 mod scrobble;
 mod trakt;
 
+use super::home::home_client as http_client;
 use super::{BundledRoots, EffectExecutor, NativeTimeout, core_value, unix_seconds};
 use crate::storage::{Storage, sanitize_key};
 use reqwest::{Client, Method};
@@ -51,14 +52,6 @@ fn connected_with(profile: &Value, capability: &str) -> Vec<String> {
 
 fn str_field<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-fn http_client() -> Result<Client, String> {
-    Client::builder()
-        .bundled_roots()
-        .native_timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|error| error.to_string())
 }
 
 fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {

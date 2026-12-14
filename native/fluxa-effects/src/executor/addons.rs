@@ -253,13 +253,7 @@ impl EffectExecutor {
             }),
         )
         .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
-        let client = Client::builder()
-            .bundled_roots()
-            .user_agent("Fluxa/1.0")
-            .native_timeout(Duration::from_secs(20))
-            .build()
-            .map_err(|error| error.to_string())?;
-        Ok((client, plan))
+        Ok((super::home::home_client()?, plan))
     }
 
     async fn fetch_meta_detail_remote(&self, payload: &Value) -> Result<Value, String> {

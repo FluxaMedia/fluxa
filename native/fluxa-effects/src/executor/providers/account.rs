@@ -35,11 +35,7 @@ impl EffectExecutor {
         .and_then(|plan| plan.get("url").and_then(Value::as_str).map(str::to_owned)) else {
             return Value::Null;
         };
-        let Ok(client) = Client::builder()
-            .bundled_roots()
-            .native_timeout(Duration::from_secs(8))
-            .build()
-        else {
+        let Ok(client) = http_client() else {
             return Value::Null;
         };
         let Ok(response) = super::super::fetch_json(&client, &format!("{url}?apikey={key}")).await

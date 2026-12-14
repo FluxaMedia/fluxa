@@ -1,4 +1,7 @@
 use super::*;
+use futures::stream::StreamExt;
+
+const LOGO_LOOKUPS: usize = 4;
 
 impl EffectExecutor {
     pub fn fetch_json(&self, url: String) -> std::sync::mpsc::Receiver<Option<Value>> {
@@ -120,38 +123,27 @@ impl EffectExecutor {
         let (sender, receiver) = std::sync::mpsc::channel();
         let executor = self.clone();
         let task = async move {
-            let mut found = Vec::new();
-            for item in items {
-                let (Some(id), Some(content_type)) = (
-                    item.get("id").and_then(Value::as_str),
-                    item.get("type").and_then(Value::as_str),
-                ) else {
-                    continue;
-                };
-                if let Some(tmdb_id) = id.strip_prefix("tmdb:") {
-                    let logo = match Client::builder()
-                        .bundled_roots()
-                        .native_timeout(Duration::from_secs(10))
-                        .build()
-                    {
-                        Ok(client) if !api_key.trim().is_empty() => {
-                            tmdb_logo(&client, content_type, tmdb_id, &api_key, &language).await
-                        }
-                        _ => None,
-                    };
-                    found.push((id.to_owned(), logo.unwrap_or_default()));
-                    continue;
+            let titles = items
+                .iter()
+                .filter_map(|item| {
+                    let id = item.get("id").and_then(Value::as_str)?;
+                    let content_type = item.get("type").and_then(Value::as_str)?;
+                    Some((id.to_owned(), content_type.to_owned()))
+                })
+                .collect::<Vec<_>>();
+            let lookups = titles.into_iter().map(|(id, content_type)| {
+                let (executor, api_key, language) =
+                    (executor.clone(), api_key.clone(), language.clone());
+                async move {
+                    executor
+                        .title_logo(&id, &content_type, &api_key, &language)
+                        .await
                 }
-                let base = id.split(':').next().unwrap_or(id);
-                let payload = json!({"contentType": content_type, "id": base});
-                let logo = executor
-                    .fetch_meta_detail(&payload)
-                    .await
-                    .ok()
-                    .and_then(|meta| meta.get("logo").and_then(Value::as_str).map(str::to_owned))
-                    .filter(|logo| !logo.is_empty());
-                found.push((id.to_owned(), logo.unwrap_or_default()));
-            }
+            });
+            let found = futures::stream::iter(lookups)
+                .buffered(LOGO_LOOKUPS)
+                .collect::<Vec<_>>()
+                .await;
             let _ = sender.send(found);
         };
         #[cfg(target_arch = "wasm32")]
@@ -159,6 +151,31 @@ impl EffectExecutor {
         #[cfg(not(target_arch = "wasm32"))]
         super::runtime().spawn(task);
         receiver
+    }
+
+    async fn title_logo(
+        &self,
+        id: &str,
+        content_type: &str,
+        api_key: &str,
+        language: &str,
+    ) -> (String, String) {
+        let logo = if let Some(tmdb_id) = id.strip_prefix("tmdb:") {
+            match super::home::home_client() {
+                Ok(client) if !api_key.trim().is_empty() => {
+                    tmdb_logo(&client, content_type, tmdb_id, api_key, language).await
+                }
+                _ => None,
+            }
+        } else {
+            let base = id.split(':').next().unwrap_or(id);
+            let payload = json!({"contentType": content_type, "id": base});
+            self.fetch_meta_detail(&payload)
+                .await
+                .ok()
+                .and_then(|meta| meta.get("logo").and_then(Value::as_str).map(str::to_owned))
+        };
+        (id.to_owned(), logo.unwrap_or_default())
     }
 
     pub fn fetch_similar(
