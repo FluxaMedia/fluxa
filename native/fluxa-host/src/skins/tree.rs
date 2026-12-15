@@ -394,15 +394,17 @@ pub(crate) fn tree(
                 }
             }
             let data = Arc::new(data);
-            if let Ok(mut cache) = DATA.lock() {
-                cache.insert(
+            if let Ok(mut cache) = DATA.lock()
+                && let Some(old) = cache.insert(
                     screen.to_owned(),
                     ScreenData {
                         content,
                         base,
                         value: data.clone(),
                     },
-                );
+                )
+            {
+                crate::state::sync::retire(old);
             }
             data
         }
@@ -486,7 +488,7 @@ fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {
     hasher.finish()
 }
 
-const WARM_PER_FRAME: usize = 6;
+const WARM_PER_FRAME: usize = 1;
 
 fn warm(skin: &Skin, screen: &str) {
     let Some(ScreenData {
@@ -544,8 +546,10 @@ fn resolve_screen(
     match resolved {
         Ok(tree) => {
             let tree = Arc::new(tree);
-            if let Ok(mut cache) = CACHE.lock() {
-                cache.insert(screen.to_owned(), (key, tree.clone()));
+            if let Ok(mut cache) = CACHE.lock()
+                && let Some(old) = cache.insert(screen.to_owned(), (key, tree.clone()))
+            {
+                crate::state::sync::retire(old);
             }
             if let Ok(mut stamps) = STAMPS.lock() {
                 stamps.insert(screen.to_owned(), stamp);
