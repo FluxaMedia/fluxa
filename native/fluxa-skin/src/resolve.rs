@@ -18,6 +18,7 @@ pub type Windows = BTreeMap<String, (usize, usize)>;
 struct CachedItem {
     signature: u64,
     stamp: u64,
+    windowed: bool,
     reads: crate::expr::Reads,
     nodes: Vec<Resolved>,
 }
@@ -84,6 +85,16 @@ impl ResolveCache {
                 .is_some_and(|source| !contains(source, path) && !contains(path, source))
         });
         self.signature_stamp = next;
+        for item in self.items.values_mut() {
+            if item.stamp == previous
+                && !item
+                    .reads
+                    .iter()
+                    .any(|(name, _)| contains(name, path) || contains(path, name))
+            {
+                item.stamp = next;
+            }
+        }
     }
 }
 
@@ -666,6 +677,15 @@ impl<'a> Resolver<'a> {
         out: &mut Vec<Resolved>,
     ) -> Result<bool, ResolveError> {
         let item_key = child_key(list.key, index);
+        if self.cache.data_stamp != 0
+            && let Some(hit) = self.cache.items.get(&item_key)
+            && hit.stamp == self.cache.data_stamp
+            && (!hit.windowed || self.reads_unchanged(&hit.reads, hit.stamp))
+        {
+            self.scope.note_reads(&hit.reads);
+            out.extend(hit.nodes.iter().cloned());
+            return Ok(false);
+        }
         let signature = match self.cache.signatures.get(&item_key) {
             Some(signature) if self.cache.data_stamp != 0 => signature.value,
             _ => {
@@ -704,6 +724,7 @@ impl<'a> Resolver<'a> {
             CachedItem {
                 signature,
                 stamp: self.cache.data_stamp,
+                windowed: reads.iter().any(|(name, _)| name.starts_with("@window|")),
                 reads,
                 nodes: out[from..].to_vec(),
             },
@@ -1286,5 +1307,35 @@ mod tests {
         assert!(long[0].children[0].lazy.as_ref().unwrap().flow());
         let shelf = resolve_with(json!({"include": "shelf"}), 3);
         assert_eq!(shelf[0].children[0].kind, "lazy");
+    }
+
+    #[test]
+    fn items_survive_a_focus_stamp_change_without_rehashing() {
+        let root: Node = serde_json::from_value(json!({"type": "scroll", "children": [{
+            "each": "cards", "window": true,
+            "template": {"type": "text", "text": "{item.title}"}
+        }]}))
+        .unwrap();
+        let data = json!({
+            "cards": (0..20).map(|n| json!({"title": format!("card {n}")})).collect::<Vec<_>>(),
+            "home": {"focusHero": {"title": "a"}}
+        });
+        let mut cache = ResolveCache::default();
+        cache.lazy = true;
+        cache.data_stamp = 1;
+        let tree = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
+        let list = tree[0].children[0].lazy.clone().unwrap();
+        let first = list
+            .realize(&BTreeMap::new(), &data, &mut cache, 0..5)
+            .unwrap();
+        cache.update_data_path(1, 2, "home.focusHero");
+        cache.data_stamp = 2;
+        cache.signatures.clear();
+        let again = list
+            .realize(&BTreeMap::new(), &data, &mut cache, 0..5)
+            .unwrap();
+        assert_eq!(first.len(), again.len());
+        assert!(cache.items.values().all(|item| item.stamp == 2));
+        assert!(cache.signatures.is_empty());
     }
 }

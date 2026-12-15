@@ -40,6 +40,35 @@ pub struct Scope<'a> {
     frames: std::cell::RefCell<Vec<Reads>>,
 }
 
+#[derive(Default)]
+struct Fx(u64);
+
+impl std::hash::Hasher for Fx {
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.write_u64(value.into());
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.write_u64(value as u64);
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 fn hash_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
     match value {
@@ -72,7 +101,7 @@ fn hash_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
 
 fn fingerprint(value: Option<&Value>) -> u64 {
     use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = Fx::default();
     match value {
         Some(value) => {
             1u8.hash(&mut hasher);
@@ -144,12 +173,12 @@ impl<'a> Scope<'a> {
 
     pub fn signature(&self, item: &Value) -> u64 {
         use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut hasher = Fx::default();
         let mut sigs = self.var_sigs.borrow_mut();
         for ((name, value), sig) in self.vars.iter().zip(sigs.iter_mut()) {
             name.hash(&mut hasher);
             let sig = *sig.get_or_insert_with(|| {
-                let mut inner = std::collections::hash_map::DefaultHasher::new();
+                let mut inner = Fx::default();
                 hash_value(value, &mut inner);
                 inner.finish()
             });
