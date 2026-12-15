@@ -220,10 +220,7 @@ pub(super) fn scroll<'a, A: HomeAssets>(
             if !log.dirty
                 && !card_busy(&ctx, &log.states, &log.registers)
                 && (fully_in_view(clip, origin.y, used.y)
-                    || (off_screen
-                        && log.states.is_empty()
-                        && log.touches.is_empty()
-                        && ctx.layer_cursor(layer) == start))
+                    || (off_screen && log.states.is_empty() && log.touches.is_empty()))
             {
                 let entry = StripEntry {
                     parent: node.children.clone(),
