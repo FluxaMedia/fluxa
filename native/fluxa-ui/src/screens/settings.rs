@@ -703,6 +703,37 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                                 .collect();
                             (raw, options)
                         };
+                    let bar = slider_range(row.key).map(|range| {
+                        let current = settings.number_value(row.key).unwrap_or(range.min);
+                        let (ratio, stops) = if range.stops.is_empty() {
+                            (
+                                ((current - range.min) / (range.max - range.min)).clamp(0.0, 1.0),
+                                String::new(),
+                            )
+                        } else {
+                            let at = range
+                                .stops
+                                .iter()
+                                .position(|stop| *stop >= current)
+                                .unwrap_or(range.stops.len() - 1);
+                            (
+                                at as f64 / (range.stops.len() - 1) as f64,
+                                range
+                                    .stops
+                                    .iter()
+                                    .map(|stop| stop.to_string())
+                                    .collect::<Vec<_>>()
+                                    .join(","),
+                            )
+                        };
+                        (range, ratio, stops)
+                    });
+                    let (min, max, step, ratio, stops) = bar.as_ref().map_or(
+                        (0.0, 0.0, 0.0, 0.0, String::new()),
+                        |(range, ratio, stops)| {
+                            (range.min, range.max, range.step, *ratio, stops.clone())
+                        },
+                    );
                     serde_json::json!({
                         "key": row.key,
                         "label": settings_row_label(row, language),
@@ -710,6 +741,12 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                         "on": settings.bool_value(row.key),
                         "value": raw,
                         "options": options,
+                        "slider": bar.is_some(),
+                        "min": min,
+                        "max": max,
+                        "step": step,
+                        "ratio": ratio,
+                        "stops": stops,
                     })
                 })
                 .collect();

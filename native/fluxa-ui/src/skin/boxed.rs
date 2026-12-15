@@ -93,6 +93,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         })
         .unwrap_or(0.0);
     let layout = env.layout;
+    let range = SliderRange::of(node);
     let popover = prop(node, "popover").into_owned();
     let modal = node.props.get("modal").is_some_and(truthy);
     let hover_delay: Option<f64> = prop(node, "hover").parse().ok();
@@ -197,6 +198,26 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             let fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
             if drag == "seek" {
                 layout.borrow_mut().seek_to = Some(drag_max * fraction as f64);
+            }
+        }
+        if drag == "setting"
+            && !kit::probing()
+            && (response.clicked() || response.dragged())
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+            if let Some(value) = slider_value(&range, fraction as f64) {
+                let last = Id::new(("skin-slider-last", &key));
+                let previous = ui.ctx().data(|data| data.get_temp::<f64>(last));
+                if previous != Some(value) {
+                    ui.ctx().data_mut(|data| data.insert_temp(last, value));
+                    let number = if range.step.fract() == 0.0 {
+                        serde_json::json!(value as i64)
+                    } else {
+                        serde_json::json!(value)
+                    };
+                    layout.borrow_mut().setting_change = Some((range.key.clone(), number));
+                }
             }
         }
         let selectable = (!drag.is_empty() || !indicator.is_empty()) && !kit::probing();
@@ -439,4 +460,84 @@ pub(super) fn hover_float<'a, A: HomeAssets>(
         });
     let used = area.response.rect;
     ctx.data_mut(|data| data.insert_temp(shown_id, used));
+}
+
+struct SliderRange {
+    key: String,
+    min: f64,
+    max: f64,
+    step: f64,
+    stops: Vec<f64>,
+}
+
+impl SliderRange {
+    fn of(node: &Resolved) -> Self {
+        let number = |name: &str| prop(node, name).parse::<f64>().unwrap_or(0.0);
+        Self {
+            key: prop(node, "setting").into_owned(),
+            min: number("min"),
+            max: number("max"),
+            step: number("step"),
+            stops: prop(node, "stops")
+                .split(',')
+                .filter_map(|stop| stop.trim().parse().ok())
+                .collect(),
+        }
+    }
+}
+
+fn slider_value(range: &SliderRange, fraction: f64) -> Option<f64> {
+    if range.key.is_empty() {
+        return None;
+    }
+    if !range.stops.is_empty() {
+        let last = range.stops.len() - 1;
+        return range
+            .stops
+            .get((fraction * last as f64).round() as usize)
+            .copied();
+    }
+    if range.max <= range.min || range.step <= 0.0 {
+        return None;
+    }
+    let raw = range.min + (range.max - range.min) * fraction;
+    let snapped = range.min + ((raw - range.min) / range.step).round() * range.step;
+    Some(((snapped.clamp(range.min, range.max)) * 1000.0).round() / 1000.0)
+}
+
+#[cfg(test)]
+mod slider_tests {
+    use super::*;
+
+    fn range(min: f64, max: f64, step: f64, stops: &[f64]) -> SliderRange {
+        SliderRange {
+            key: "k".to_owned(),
+            min,
+            max,
+            step,
+            stops: stops.to_vec(),
+        }
+    }
+
+    #[test]
+    fn drag_snaps_to_step() {
+        let r = range(50.0, 200.0, 5.0, &[]);
+        assert_eq!(slider_value(&r, 0.0), Some(50.0));
+        assert_eq!(slider_value(&r, 0.34), Some(100.0));
+        assert_eq!(slider_value(&r, 1.0), Some(200.0));
+    }
+
+    #[test]
+    fn stops_are_evenly_spaced_on_the_bar() {
+        let r = range(1.0, 720.0, 1.0, &[1.0, 12.0, 24.0, 720.0]);
+        assert_eq!(slider_value(&r, 0.0), Some(1.0));
+        assert_eq!(slider_value(&r, 0.4), Some(12.0));
+        assert_eq!(slider_value(&r, 1.0), Some(720.0));
+    }
+
+    #[test]
+    fn fractional_steps_do_not_drift() {
+        let r = range(0.0, 1.0, 0.05, &[]);
+        assert_eq!(slider_value(&r, 0.35), Some(0.35));
+    }
 }

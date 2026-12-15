@@ -1194,7 +1194,7 @@
         "type": "row",
         "tag": "li",
         "class": "pointer-only",
-        "when": "!row.toggle",
+        "when": "!row.toggle && !row.slider",
         "children": [
           {
             "type": "text",
@@ -1209,6 +1209,56 @@
               "options": "row.options",
               "width": "220"
             }
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "tag": "li",
+        "class": "pointer-only",
+        "when": "row.slider",
+        "children": [
+          {
+            "type": "text",
+            "tag": "label",
+            "text": "{row.label}"
+          },
+          {
+            "type": "row",
+            "class": "setting-bar",
+            "children": [
+              {
+                "type": "stack",
+                "class": "setting-slider",
+                "props": {
+                  "drag": "setting",
+                  "min": "{row.min}",
+                  "max": "{row.max}",
+                  "step": "{row.step}",
+                  "stops": "{row.stops}",
+                  "setting": "{row.key}"
+                },
+                "children": [
+                  {
+                    "type": "column",
+                    "class": "slider-track fill-space"
+                  },
+                  {
+                    "type": "column",
+                    "class": "slider-fill fill-space",
+                    "props": {
+                      "span": "{row.ratio}"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "tag": "small",
+                "class": "setting-value",
+                "text": "{row.value}"
+              }
+            ]
           }
         ]
       }

@@ -290,9 +290,9 @@ hero-synopsis-size { font-size: 16; }
 .rail-item:hover { background: var(--ink-raised); }
 .rail-item:focus { color: #ffffff; outline: none; scale: 1.1; }
 .rail-item:focus .rail-label, .rail-item:focus .rail-label-open, .rail-item:focus .rail-icon { color: #ffffff; }
-.rail-label-open { padding: 0 0 0 var(--gap-base); }
+.rail-label-open { padding: 0 0 0 var(--space-3); }
 .rail-label { max-width: 0; opacity: 0; transition: 0.2s; }
-.rail-label:hover { max-width: 160; opacity: 1; padding: 0 0 0 var(--gap-base); }
+.rail-label:hover { max-width: 160; opacity: 1; padding: 0 0 0 var(--space-3); }
 
 .nav-pill, .chip-active { background: var(--ink-strong); border-radius: var(--radius-pill); }
 .nav-pill { stretch: 0.6; squash: 0.1; magnify: 0.18; magnify-span: 0.9; }
@@ -540,6 +540,9 @@ hero-synopsis-size { font-size: 16; }
 
 .stats-panel { align-items: flex-start; border-radius: var(--radius-md); }
 
+.setting-bar { gap: var(--gap-base); align-items: center; }
+.setting-slider { width: 14rem; height: 24px; border-radius: var(--radius-pill); }
+.setting-value { width: 3.5rem; color: var(--ink-subtle); }
 .slider { height: 24px; flex-grow: 1; border-radius: var(--radius-pill); }
 
 .hero, .hero-skeleton { height: 92vh; }

@@ -1612,6 +1612,27 @@
       "since": 1
     },
     {
+      "name": "setting-bar",
+      "element": "row",
+      "meaning": "Slider and its value in a setting row",
+      "stability": "stable",
+      "since": 6
+    },
+    {
+      "name": "setting-slider",
+      "element": "stack",
+      "meaning": "Draggable bar that sets a numeric setting",
+      "stability": "stable",
+      "since": 6
+    },
+    {
+      "name": "setting-value",
+      "element": "text",
+      "meaning": "Current value beside a setting slider",
+      "stability": "stable",
+      "since": 6
+    },
+    {
       "name": "settings-compact",
       "element": "column",
       "meaning": "",
