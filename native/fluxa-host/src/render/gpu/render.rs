@@ -236,62 +236,64 @@ impl Gpu {
                 route as u64
             };
             let context = ui.ctx();
-            draw_page(
-                context,
-                Page {
-                    screens: &screens,
+            if !draw_splash(context, &screens, viewport, route, &mut assets) {
+                draw_page(
+                    context,
+                    Page {
+                        screens: &screens,
+                        viewport,
+                        route,
+                        origin,
+                        folder,
+                        folder_tab,
+                        guide,
+                        welcome: welcome.as_deref_mut(),
+                        profiles: profiles.as_deref_mut(),
+                        player,
+                        focused,
+                        keyboard,
+                        logical_size,
+                    },
+                    &mut assets,
+                    &mut under_modal,
+                    &mut rendered_layout,
+                );
+                timer.mark("d-page");
+                fluxa_ui::page_transition(
+                    fluxa_ui::gfx::Context::from_backend(context),
+                    page,
+                    &[egui::Id::new("fluxa-shared-bottom-bar")],
+                );
+                timer.mark("d-trans");
+                draw_overlays(
+                    context,
+                    Overlays {
+                        screens: &screens,
+                        viewport,
+                        route,
+                        mini,
+                        menu,
+                        ambient,
+                        watch_together: watch_together.as_deref_mut(),
+                        over_player: player.is_some() || profiles.is_some(),
+                        over_welcome: welcome.is_some(),
+                        window_fullscreen,
+                    },
+                    &mut assets,
+                    &mut rendered_layout,
+                );
+                timer.mark("d-over");
+                finish_focus(
+                    context,
                     viewport,
-                    route,
-                    origin,
-                    folder,
-                    folder_tab,
-                    guide,
-                    welcome: welcome.as_deref_mut(),
-                    profiles: profiles.as_deref_mut(),
-                    player,
+                    &mut rendered_layout,
                     focused,
-                    keyboard,
-                    logical_size,
-                },
-                &mut assets,
-                &mut under_modal,
-                &mut rendered_layout,
-            );
-            timer.mark("d-page");
-            fluxa_ui::page_transition(
-                fluxa_ui::gfx::Context::from_backend(context),
-                page,
-                &[egui::Id::new("fluxa-shared-bottom-bar")],
-            );
-            timer.mark("d-trans");
-            draw_overlays(
-                context,
-                Overlays {
-                    screens: &screens,
-                    viewport,
-                    route,
-                    mini,
-                    menu,
-                    ambient,
-                    watch_together: watch_together.as_deref_mut(),
-                    over_player: player.is_some() || profiles.is_some(),
-                    over_welcome: welcome.is_some(),
-                    window_fullscreen,
-                },
-                &mut assets,
-                &mut rendered_layout,
-            );
-            timer.mark("d-over");
-            finish_focus(
-                context,
-                viewport,
-                &mut rendered_layout,
-                focused,
-                player.is_some(),
-                page,
-            );
-            timer.mark("d-focus");
-            draw_notices(context, &screens, viewport, route, player, &mut assets);
+                    player.is_some(),
+                    page,
+                );
+                timer.mark("d-focus");
+                draw_notices(context, &screens, viewport, route, player, &mut assets);
+            }
             timer.mark("d-notice");
         });
         self.under_modal = under_modal;

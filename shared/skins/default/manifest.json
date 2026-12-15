@@ -38,6 +38,7 @@
     "window": "screens/window.json",
     "toast": "screens/toast.json",
     "tip": "screens/tip.json",
+    "splash": "screens/splash.json",
     "watch": "screens/watch.json"
   },
   "includes": [

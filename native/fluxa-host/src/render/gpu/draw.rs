@@ -389,6 +389,31 @@ pub(super) fn finish_focus(
     }
 }
 
+const SPLASH_SECS: f32 = 2.4;
+
+pub(super) fn draw_splash(
+    context: &egui::Context,
+    screens: &Screens<'_>,
+    viewport: Viewport,
+    route: Route,
+    assets: &mut HostAssets<'_>,
+) -> bool {
+    if context.input(|input| input.time) as f32 >= SPLASH_SECS {
+        return false;
+    }
+    let Some(tree) = crate::skins::tree(screens, route, crate::skins::Extra::Splash) else {
+        return false;
+    };
+    fluxa_ui::draw_skin(
+        fluxa_ui::gfx::Context::from_backend(context),
+        viewport,
+        &tree,
+        assets,
+    );
+    context.request_repaint();
+    true
+}
+
 pub(super) fn draw_notices(
     context: &egui::Context,
     screens: &Screens<'_>,

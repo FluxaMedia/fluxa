@@ -86,6 +86,7 @@ pub(crate) fn tree(
         Extra::Menu(_) => "menu",
         Extra::Toast(_) | Extra::PlayerToast(_) => "toast",
         Extra::Tip(_) => "tip",
+        Extra::Splash => "splash",
         Extra::Update(_) => "update",
         Extra::Window(_) => "window",
         Extra::Mini(_) => "mini",
@@ -227,6 +228,7 @@ pub(crate) fn tree(
             "ratio": if player.duration > 0.0 { (player.position / player.duration).clamp(0.0, 1.0) } else { 0.0 },
         }),
         Extra::Watch(model) => fluxa_ui::watch_data(model),
+        Extra::Splash => json!({}),
         Extra::Update(version) => json!({"version": version}),
         Extra::Window(full) => json!({
             "icon": if full { "CornersIn" } else { "CornersOut" },
@@ -340,6 +342,7 @@ pub(crate) fn tree(
                 "menu": if matches!(extra, Extra::Menu(_)) { extra_data.clone() } else { Value::Null },
                 "toast": if matches!(extra, Extra::Toast(_) | Extra::PlayerToast(_)) { extra_data.clone() } else { Value::Null },
                 "tip": if matches!(extra, Extra::Tip(_)) { extra_data.clone() } else { Value::Null },
+                "splash": if matches!(extra, Extra::Splash) { extra_data.clone() } else { Value::Null },
                 "update": if matches!(extra, Extra::Update(_)) { extra_data.clone() } else { Value::Null },
                 "window": if matches!(extra, Extra::Window(_)) { extra_data.clone() } else { Value::Null },
                 "mini": if matches!(extra, Extra::Mini(_)) { extra_data.clone() } else { Value::Null },

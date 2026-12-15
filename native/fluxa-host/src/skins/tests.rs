@@ -354,9 +354,10 @@ fn toast_and_tip_screens_resolve() {
         "update": {"version": "1.2.3"},
         "window": {"icon": "CornersOut"},
         "mini": {"playIcon": "PauseFilled", "ratio": 0.4},
+        "splash": {},
         "const": skin.constants(),
     });
-    for screen in ["toast", "tip", "update", "window", "mini"] {
+    for screen in ["toast", "tip", "update", "window", "mini", "splash"] {
         let tree = skin
             .resolve(screen, &data, &mut Default::default())
             .unwrap()

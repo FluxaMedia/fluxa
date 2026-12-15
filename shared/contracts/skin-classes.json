@@ -842,6 +842,34 @@
       "since": 6
     },
     {
+      "name": "launch-backdrop",
+      "element": "column",
+      "meaning": "Black backdrop of the launch splash",
+      "stability": "internal",
+      "since": 6
+    },
+    {
+      "name": "launch-mark",
+      "element": "column",
+      "meaning": "Wordmark that zooms in on launch",
+      "stability": "internal",
+      "since": 6
+    },
+    {
+      "name": "launch-stage",
+      "element": "column",
+      "meaning": "Centered layer of the launch splash",
+      "stability": "internal",
+      "since": 6
+    },
+    {
+      "name": "launch-sweep",
+      "element": "column",
+      "meaning": "Gradient line that sweeps under the launch wordmark",
+      "stability": "internal",
+      "since": 6
+    },
+    {
       "name": "layer",
       "element": "column row",
       "meaning": "",
