@@ -871,35 +871,35 @@ pub fn focus_hero_data(home: &HomeModel) -> Option<serde_json::Value> {
 }
 
 fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> serde_json::Value {
-        let mut slide = serde_json::to_value(hero).unwrap_or_default();
-        let series = matches!(hero.item_type.as_deref(), Some("series" | "tv" | "show"));
-        let label = {
-            let first = series
-                .then(|| first_episode(&hero.raw))
-                .flatten()
-                .unwrap_or((1, 1, String::new()));
-            play_label(
-                &home.language,
-                resume,
-                series.then_some((first.0, first.1, Some(first.2.as_str()))),
-            )
-        };
-        let ratings: Vec<_> = mdblist_ratings(&hero.raw)
+    let mut slide = serde_json::to_value(hero).unwrap_or_default();
+    let series = matches!(hero.item_type.as_deref(), Some("series" | "tv" | "show"));
+    let label = {
+        let first = series
+            .then(|| first_episode(&hero.raw))
+            .flatten()
+            .unwrap_or((1, 1, String::new()));
+        play_label(
+            &home.language,
+            resume,
+            series.then_some((first.0, first.1, Some(first.2.as_str()))),
+        )
+    };
+    let ratings: Vec<_> = mdblist_ratings(&hero.raw)
             .into_iter()
             .map(|(label, value)| {
                 serde_json::json!({"label": label, "value": value, "logo": crate::rating_logo(&label, &value).unwrap_or("")})
             })
             .collect();
-        if let Some(fields) = slide.as_object_mut() {
-            fields.insert("playLabel".into(), label.into());
-            fields.insert("blocked".into(), home.playback_unavailable.is_some().into());
-            fields.insert(
-                "progress".into(),
-                resume.map_or(0.0, |card| card.progress).into(),
-            );
-            fields.insert("ratings".into(), ratings.into());
-        }
-        slide
+    if let Some(fields) = slide.as_object_mut() {
+        fields.insert("playLabel".into(), label.into());
+        fields.insert("blocked".into(), home.playback_unavailable.is_some().into());
+        fields.insert(
+            "progress".into(),
+            resume.map_or(0.0, |card| card.progress).into(),
+        );
+        fields.insert("ratings".into(), ratings.into());
+    }
+    slide
 }
 
 impl HomeModel {
@@ -931,7 +931,10 @@ impl HomeModel {
         if hero.eyebrow.is_empty() {
             hero.eyebrow.clone_from(&card.subtitle);
         }
-        hero.background_url = card.backdrop_url.clone().or_else(|| card.artwork_url.clone());
+        hero.background_url = card
+            .backdrop_url
+            .clone()
+            .or_else(|| card.artwork_url.clone());
         hero.logo_url.clone_from(&card.logo_url);
         hero.item_id.clone_from(&card.id);
         hero.item_type.clone_from(&card.item_type);

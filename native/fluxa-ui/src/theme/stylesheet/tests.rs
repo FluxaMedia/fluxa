@@ -822,5 +822,8 @@ fn rotate_and_polygon_clip_parse() {
 
 #[test]
 fn default_skin_stylesheet_parses() {
-    Sheet::parse(include_str!("../../../../../shared/skins/default/style.css")).unwrap();
+    Sheet::parse(include_str!(
+        "../../../../../shared/skins/default/style.css"
+    ))
+    .unwrap();
 }

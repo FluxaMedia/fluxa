@@ -208,7 +208,10 @@ impl SettingsModel {
 
     pub fn apply_form_defaults(&mut self, form_factor: crate::UiFormFactorJson) {
         if form_factor != crate::UiFormFactorJson::Tv
-            || self.values.get("followFocusHero").is_some_and(|value| !value.is_null())
+            || self
+                .values
+                .get("followFocusHero")
+                .is_some_and(|value| !value.is_null())
             || !crate::tv_default("followFocusHero")
         {
             return;
