@@ -255,8 +255,22 @@ fn default_home_renders_navbar_hero_and_shelves() {
     );
 }
 
-static LAZY_SKIN: std::sync::Mutex<Option<(fluxa_skin::Skin, Value, fluxa_skin::ResolveCache)>> =
-    std::sync::Mutex::new(None);
+type LazyEnv = (fluxa_skin::Skin, Value, fluxa_skin::ResolveCache);
+
+static LAZY_SKINS: std::sync::Mutex<Option<HashMap<String, LazyEnv>>> = std::sync::Mutex::new(None);
+
+fn install_lazy(tag: &str, skin: fluxa_skin::Skin, data: Value, cache: fluxa_skin::ResolveCache) {
+    LAZY_SKINS
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(tag.to_owned(), (skin, data, cache));
+    crate::set_realizer(|list, range| {
+        let mut slot = LAZY_SKINS.lock().ok()?;
+        let (skin, data, cache) = slot.as_mut()?.get_mut(list.tag())?;
+        skin.realize(list, data, cache, range).ok()
+    });
+}
 
 #[test]
 fn lazy_continue_shelf_realizes_what_the_viewport_shows() {
@@ -278,14 +292,9 @@ fn lazy_continue_shelf_realizes_what_the_viewport_shows() {
 
     let mut cache = fluxa_skin::ResolveCache::default();
     cache.lazy = true;
+    cache.tag = "continue".to_owned();
     let lazy = skin.resolve("home", &data, &mut cache).unwrap().unwrap();
-    *LAZY_SKIN.lock().unwrap() = Some((skin, data, cache));
-    crate::set_realizer(|list, range| {
-        let mut slot = LAZY_SKIN.lock().ok()?;
-        let (skin, data, cache) = slot.as_mut()?;
-        let nodes = skin.realize(list, data, cache, range).ok()?;
-        Some(nodes)
-    });
+    install_lazy("continue", skin, data, cache);
     let (lazy_actions, lazy_targets) = render(&lazy);
     let plays = |actions: &[(u64, fluxa_skin::ResolvedAction)]| {
         actions
@@ -294,8 +303,49 @@ fn lazy_continue_shelf_realizes_what_the_viewport_shows() {
             .count()
     };
     assert_eq!(plays(&eager_actions), 10);
-    assert!((10..30).contains(&plays(&lazy_actions)), "{}", plays(&lazy_actions));
+    assert!(
+        (10..30).contains(&plays(&lazy_actions)),
+        "{}",
+        plays(&lazy_actions)
+    );
     assert!(lazy_targets.len() > eager_targets.len());
+}
+
+#[test]
+fn lazy_grid_realizes_a_screenful_of_cells() {
+    let node = json!({
+        "type": "grid", "props": {"columns": 4},
+        "children": [{
+            "each": "items", "as": "it", "window": true, "limit": 400,
+            "template": {
+                "type": "row", "padding": 8,
+                "action": {"name": "play", "args": {"id": "{it}"}},
+                "children": [{"type": "text", "text": "{it}"}]
+            }
+        }]
+    })
+    .to_string();
+    let manifest = json!({
+        "schemaVersion": 1, "id": "t", "name": "t", "version": "1.0.0",
+        "screens": {"home": "screens/home.json"}, "includes": ["includes.json"], "theme": "style.css"
+    })
+    .to_string();
+    let skin = fluxa_skin::load_embedded(&[
+        ("skin.json", manifest.as_str()),
+        ("includes.json", "{}"),
+        ("screens/home.json", node.as_str()),
+        ("style.css", ""),
+    ])
+    .unwrap();
+    let data = json!({"items": (0..400).collect::<Vec<_>>()});
+    let mut cache = fluxa_skin::ResolveCache::default();
+    cache.lazy = true;
+    cache.tag = "grid".to_owned();
+    let tree = skin.resolve("home", &data, &mut cache).unwrap().unwrap();
+    install_lazy("grid", skin, data, cache);
+    let (actions, _) = render(&tree);
+    let plays = actions.iter().filter(|(_, a)| a.name == "play").count();
+    assert!((16..=64).contains(&plays), "{plays}");
 }
 
 #[test]

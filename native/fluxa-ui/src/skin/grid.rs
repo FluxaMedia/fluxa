@@ -49,9 +49,9 @@ pub(super) fn grid<'a, A: HomeAssets>(
         }
         (None, None) => (inner.floor().max(1.0), crate::vars::px("control-gap")),
     };
-    request_more(ui.ctx(), node, row_hint(&node.children, ui.ctx()), env);
-    let top_id = Id::new(("skin-grid-top", &node.key));
+    let columns = (((inner + gap) / (cell + gap)).floor() as usize).max(1);
     let ctx = ui.ctx().clone();
+    let top_id = Id::new(("skin-grid-top", &node.key));
     let row_id = Id::new((
         "skin-grid-row",
         &node.key,
@@ -60,15 +60,27 @@ pub(super) fn grid<'a, A: HomeAssets>(
         crate::theme::stylesheet::generation(),
     ));
     let top = ctx.data(|data| data.get_temp::<f32>(top_id));
-    let row = ctx
-        .data(|data| data.get_temp::<f32>(row_id))
-        .or_else(|| resting_height(&ctx, &node.children));
+    let clip = ui.clip_rect();
+    let seen = ctx.data(|data| data.get_temp::<f32>(row_id));
+    let node = &lazy::expand_with(node, |_, count| match top.zip(seen) {
+        Some((top, row)) => {
+            let pitch = (row + gap).max(1.0);
+            let screens = (clip.height() / pitch).ceil() as usize + 1;
+            let first = ((clip.top() - top) / pitch).floor().max(0.0) as usize;
+            let last = ((clip.bottom() - top) / pitch).floor().max(0.0) as usize;
+            let chunk = columns * 4;
+            let start = first.saturating_sub(screens * 2) * columns / chunk * chunk;
+            let end = ((last + screens * 2 + 1) * columns).div_ceil(chunk) * chunk;
+            start.min(count)..end.min(count)
+        }
+        None => 0..(columns * 8).min(count),
+    });
+    request_more(ui.ctx(), node, row_hint(&node.children, ui.ctx()), env);
+    let row = seen.or_else(|| resting_height(&ctx, &node.children));
     if let Some(row) = row {
         ctx.data_mut(|data| data.insert_temp(row_id, row));
     }
     let known = top.zip(row);
-    let clip = ui.clip_rect();
-    let columns = (((inner + gap) / (cell + gap)).floor() as usize).max(1);
     if let Some((top, row)) = known {
         let pitch = (row + gap).max(1.0);
         let screens = (clip.height() / pitch).ceil() as usize + 1;

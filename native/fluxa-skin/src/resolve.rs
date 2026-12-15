@@ -708,7 +708,8 @@ impl<'a> Resolver<'a> {
         let mut children = Vec::with_capacity(node.children.len());
         let outer = std::mem::replace(
             &mut self.lazy_ok,
-            node.kind == "scroll" && node.props.get("axis").and_then(Value::as_str) != Some("y"),
+            (node.kind == "scroll" && node.props.get("axis").and_then(Value::as_str) != Some("y"))
+                || node.kind == "grid",
         );
         for (index, child) in node.children.iter().enumerate() {
             if let Err(error) = self.expand(child, &child_key(key, index), depth + 1, &mut children)

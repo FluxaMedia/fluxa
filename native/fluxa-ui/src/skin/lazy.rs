@@ -81,6 +81,15 @@ pub(super) fn expand<A: HomeAssets>(
     reach: f32,
     env: &Env<'_, A>,
 ) -> Resolved {
+    expand_with(node, |child, count| {
+        wanted(node, child, count, gap, offset, reach, env)
+    })
+}
+
+pub(super) fn expand_with(
+    node: &Resolved,
+    pick: impl Fn(&Resolved, usize) -> Range<usize>,
+) -> Resolved {
     let mut node = node.clone();
     let Some(realize) = REALIZER.get() else {
         return node;
@@ -88,6 +97,7 @@ pub(super) fn expand<A: HomeAssets>(
     if !node.children.iter().any(|child| child.lazy.is_some()) {
         return node;
     }
+    let alone = node.children.len() == 1;
     let mut children = Vec::new();
     for child in node.children.iter() {
         let Some(handle) = &child.lazy else {
@@ -95,7 +105,7 @@ pub(super) fn expand<A: HomeAssets>(
             continue;
         };
         let count = handle.count();
-        let range = wanted(&node, child, count, gap, offset, reach, env);
+        let range = if alone { pick(child, count) } else { 0..count };
         let Some(realized) = realize(handle, range.clone()) else {
             continue;
         };
