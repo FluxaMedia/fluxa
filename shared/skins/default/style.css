@@ -281,8 +281,8 @@ hero-synopsis-size { font-size: 16; }
 .navbar-item:focus { background: var(--ink-strong); outline: none; }
 .navbar-item-active { color: #ffffff; border-radius: var(--radius-pill); }
 
-.sidebar { height: 100vh; padding: var(--space-5) var(--space-3); gap: var(--gap-snug); align-items: stretch; background: var(--color-background); }
-.rail-strut { width: 52px; }
+.sidebar { height: 100vh; padding: var(--space-5) var(--space-3); gap: var(--gap-snug); align-items: stretch; background: var(--color-surface); }
+.rail-strut { width: 60px; }
 .rail-strut.wide { width: 208px; }
 .rail-item { gap: var(--gap-base); padding: var(--space-3) var(--space-4); align-items: center; color: var(--ink-subtle); border-radius: var(--radius-pill); }
 .rail-item.active { color: #ffffff; background: var(--ink-raised); }
@@ -359,7 +359,7 @@ hero-synopsis-size { font-size: 16; }
 }
 
 .expanded-scrim, .mini-controls { background: var(--fade-bg); }
-.continue-scrim { background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 60%, rgba(0, 0, 0, 0.85) 100%); }
+.continue-scrim { background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 15%, rgba(0, 0, 0, 0.6) 50%, rgba(0, 0, 0, 0.94) 100%); }
 .scrim-bottom { background: var(--fade-page); }
 .modal-hero-scrim { background: var(--fade-surface); }
 .continue-scrim, .expanded-scrim { border-radius: var(--radius-md); }
@@ -421,6 +421,7 @@ hero-synopsis-size { font-size: 16; }
 .badge-text { font-size: card-subtitle; font-weight: 700; }
 .continue { width: continue-width; height: continue-height; }
 .continue .card-title { font-size: var(--text-lg); font-weight: 700; }
+.continue .card-subtitle { color: var(--ink-text); }
 .continue-img { border-radius: var(--radius-md); background: var(--color-surface); }
 
 .rating-value { font-weight: 700; }
@@ -752,7 +753,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .empty-home { align-items: center; justify-content: center; height: 70vh; gap: var(--gap-loose); }
 .empty-home button { padding: 0 var(--space-7); }
 .empty { align-items: center; justify-content: center; padding: 0 var(--space-5); }
-.feed { gap: var(--gap-loose); padding: 0 gutter var(--space-5); }
+.feed { gap: var(--gap-loose); padding: 0 gutter var(--space-5); overlap: 16vh; }
+.hero-clear { height: 16vh; }
 
 .skeleton h1 { height: 2rem; width: 17.5rem; }
 .skeleton p { height: 1rem; width: 27.5rem; }
