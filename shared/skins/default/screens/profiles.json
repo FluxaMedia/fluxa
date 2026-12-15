@@ -6,112 +6,13 @@
       "class": "screen wide-only fullscreen pick centered",
       "children": [
         {
-          "type": "row",
-          "tag": "header",
-          "children": [
-            {
-              "type": "text",
-              "text": "{profiles.title}",
-              "style": "headline"
-            },
-            {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "Settings"
-                  }
-                }
-              ],
-              "action": {
-                "name": "profiles",
-                "args": {
-                  "op": "gear"
-                }
-              }
-            }
-          ]
+          "include": "picker_header"
         },
         {
-          "type": "column",
-          "tag": "section",
-          "children": [
-            {
-              "type": "grid",
-              "props": {
-                "columns": "{profiles.columns}"
-              },
-              "children": [
-                {
-                  "each": "profiles.items",
-                  "as": "item",
-                  "template": {
-                    "type": "column",
-                    "tag": "li",
-                    "children": [
-                      {
-                        "include": "profile_tile",
-                        "when": "!profiles.manage"
-                      },
-                      {
-                        "include": "profile_tile_manage",
-                        "when": "profiles.manage"
-                      }
-                    ]
-                  }
-                },
-                {
-                  "include": "profile_add",
-                  "when": "profiles.showAdd"
-                }
-              ],
-              "width": "{profiles.gridWidth}"
-            }
-          ]
+          "include": "picker_grid"
         },
         {
-          "type": "row",
-          "tag": "footer",
-          "children": [
-            {
-              "type": "row",
-              "tag": "button",
-              "when": "profiles.canSignIn",
-              "children": [
-                {
-                  "type": "text",
-                  "tag": "span",
-                  "text": "{profiles.signInLabel}"
-                }
-              ],
-              "action": {
-                "name": "profiles",
-                "args": {
-                  "op": "sign_in"
-                }
-              }
-            },
-            {
-              "type": "row",
-              "tag": "button",
-              "when": "!profiles.empty",
-              "children": [
-                {
-                  "type": "text",
-                  "tag": "span",
-                  "text": "{profiles.manageLabel}"
-                }
-              ],
-              "action": {
-                "name": "profiles",
-                "args": {
-                  "op": "manage"
-                }
-              }
-            }
-          ]
+          "include": "picker_footer"
         }
       ],
       "when": "profiles.isSelect"
@@ -121,112 +22,13 @@
       "class": "screen compact-only fullscreen pick pick-compact",
       "children": [
         {
-          "type": "row",
-          "tag": "header",
-          "children": [
-            {
-              "type": "text",
-              "text": "{profiles.title}",
-              "style": "headline"
-            },
-            {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "Settings"
-                  }
-                }
-              ],
-              "action": {
-                "name": "profiles",
-                "args": {
-                  "op": "gear"
-                }
-              }
-            }
-          ]
+          "include": "picker_header"
         },
         {
-          "type": "column",
-          "tag": "section",
-          "children": [
-            {
-              "type": "grid",
-              "props": {
-                "columns": "{profiles.columns}"
-              },
-              "children": [
-                {
-                  "each": "profiles.items",
-                  "as": "item",
-                  "template": {
-                    "type": "column",
-                    "tag": "li",
-                    "children": [
-                      {
-                        "include": "profile_tile",
-                        "when": "!profiles.manage"
-                      },
-                      {
-                        "include": "profile_tile_manage",
-                        "when": "profiles.manage"
-                      }
-                    ]
-                  }
-                },
-                {
-                  "include": "profile_add",
-                  "when": "profiles.showAdd"
-                }
-              ],
-              "width": "{profiles.gridWidth}"
-            }
-          ]
+          "include": "picker_grid"
         },
         {
-          "type": "row",
-          "tag": "footer",
-          "children": [
-            {
-              "type": "row",
-              "tag": "button",
-              "when": "profiles.canSignIn",
-              "children": [
-                {
-                  "type": "text",
-                  "tag": "span",
-                  "text": "{profiles.signInLabel}"
-                }
-              ],
-              "action": {
-                "name": "profiles",
-                "args": {
-                  "op": "sign_in"
-                }
-              }
-            },
-            {
-              "type": "row",
-              "tag": "button",
-              "when": "!profiles.empty",
-              "children": [
-                {
-                  "type": "text",
-                  "tag": "span",
-                  "text": "{profiles.manageLabel}"
-                }
-              ],
-              "action": {
-                "name": "profiles",
-                "args": {
-                  "op": "manage"
-                }
-              }
-            }
-          ]
+          "include": "picker_footer"
         }
       ],
       "when": "profiles.isSelect"
@@ -245,22 +47,11 @@
               "tag": "header",
               "children": [
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "back"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "ArrowLeft"
-                      }
-                    }
-                  ]
+                  "include": "profile_button",
+                  "with": {
+                    "icon": "\"ArrowLeft\"",
+                    "op": "\"back\""
+                  }
                 },
                 {
                   "type": "text",
@@ -578,22 +369,11 @@
               "tag": "header",
               "children": [
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "back"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "ArrowLeft"
-                      }
-                    }
-                  ]
+                  "include": "profile_button",
+                  "with": {
+                    "icon": "\"ArrowLeft\"",
+                    "op": "\"back\""
+                  }
                 },
                 {
                   "type": "text",
@@ -737,22 +517,11 @@
               "tag": "header",
               "children": [
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "back"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "ArrowLeft"
-                      }
-                    }
-                  ]
+                  "include": "profile_button",
+                  "with": {
+                    "icon": "\"ArrowLeft\"",
+                    "op": "\"back\""
+                  }
                 },
                 {
                   "type": "text",

@@ -5373,5 +5373,120 @@
         "class": "select-row chip-row"
       }
     ]
+  },
+  "profile_button": {
+    "type": "row",
+    "class": "icon-btn",
+    "action": {
+      "name": "profiles",
+      "args": {
+        "op": "{op}"
+      }
+    },
+    "children": [
+      {
+        "type": "icon",
+        "props": {
+          "name": "{icon}"
+        }
+      }
+    ]
+  },
+  "picker_header": {
+    "type": "row",
+    "tag": "header",
+    "children": [
+      {
+        "type": "text",
+        "text": "{profiles.title}",
+        "style": "headline"
+      },
+      {
+        "include": "profile_button",
+        "with": {
+          "icon": "\"Settings\"",
+          "op": "\"gear\""
+        }
+      }
+    ]
+  },
+  "picker_grid": {
+    "type": "column",
+    "tag": "section",
+    "children": [
+      {
+        "type": "grid",
+        "props": {
+          "columns": "{profiles.columns}"
+        },
+        "children": [
+          {
+            "each": "profiles.items",
+            "as": "item",
+            "template": {
+              "type": "column",
+              "tag": "li",
+              "children": [
+                {
+                  "include": "profile_tile",
+                  "when": "!profiles.manage"
+                },
+                {
+                  "include": "profile_tile_manage",
+                  "when": "profiles.manage"
+                }
+              ]
+            }
+          },
+          {
+            "include": "profile_add",
+            "when": "profiles.showAdd"
+          }
+        ],
+        "width": "{profiles.gridWidth}"
+      }
+    ]
+  },
+  "picker_footer": {
+    "type": "row",
+    "tag": "footer",
+    "children": [
+      {
+        "type": "row",
+        "tag": "button",
+        "when": "profiles.canSignIn",
+        "children": [
+          {
+            "type": "text",
+            "tag": "span",
+            "text": "{profiles.signInLabel}"
+          }
+        ],
+        "action": {
+          "name": "profiles",
+          "args": {
+            "op": "sign_in"
+          }
+        }
+      },
+      {
+        "type": "row",
+        "tag": "button",
+        "when": "!profiles.empty",
+        "children": [
+          {
+            "type": "text",
+            "tag": "span",
+            "text": "{profiles.manageLabel}"
+          }
+        ],
+        "action": {
+          "name": "profiles",
+          "args": {
+            "op": "manage"
+          }
+        }
+      }
+    ]
   }
 }
