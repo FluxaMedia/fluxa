@@ -796,6 +796,8 @@
             "each": "home.cards",
             "as": "card",
             "limit": 30,
+            "window": true,
+            "initial": 10,
             "template": {
               "include": "continue_card"
             }
