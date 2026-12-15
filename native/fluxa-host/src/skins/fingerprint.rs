@@ -165,7 +165,6 @@ pub(crate) enum Extra<'a> {
     Toast(&'a str),
     PlayerToast(&'a Value),
     Tip(&'a fluxa_ui::HoverTip),
-    Splash,
     Update(&'a str),
     Window(bool),
     Mini(&'a fluxa_ui::PlayerModel),
