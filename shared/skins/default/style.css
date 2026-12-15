@@ -732,11 +732,14 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .danger { color: var(--color-error); }
 
 /* ==== Settings ============================================================ */
-.rows main { max-width: 65rem; padding: var(--space-9) var(--space-8) var(--space-7); flex-grow: 1; }
+.rows main { max-width: 65rem; flex-grow: 1; }
+.settings-body { padding: var(--space-9) var(--space-8) var(--space-7); }
 .rows nav { width: 17.5rem; padding: var(--space-9) var(--space-4); }
 .side-heading, .rows nav h2 { color: var(--ink-dim); }
 .rows nav h2 { padding: var(--space-4) var(--space-4) var(--space-1); }
-.settings-wide { height: 100%; align-items: start; }
+.settings-wide { height: 100vh; align-items: start; }
+.settings-pane, .settings-rail { height: 100vh; }
+.settings-rail { width: 17.5rem; }
 .settings-compact { gap: var(--gap-base); padding: var(--space-7) var(--space-5) var(--space-9); display: none; }
 
 .rows li {

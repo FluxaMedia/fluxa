@@ -117,24 +117,38 @@
       "children": [
         {
           "type": "column",
-          "tag": "nav",
+          "class": "settings-rail",
           "children": [
             {
-              "type": "input",
-              "fill": true,
+              "type": "scroll",
               "props": {
-                "key": "settingsSearch",
-                "placeholder": "{prefs.searchPlaceholder}",
-                "value": "{fields.settingsSearch}",
-                "kind": "search"
-              }
-            },
-            {
-              "each": "prefs.categories",
-              "as": "cat",
-              "template": {
-                "include": "nav_entry"
-              }
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "type": "column",
+                  "tag": "nav",
+                  "children": [
+                    {
+                      "type": "input",
+                      "fill": true,
+                      "props": {
+                        "key": "settingsSearch",
+                        "placeholder": "{prefs.searchPlaceholder}",
+                        "value": "{fields.settingsSearch}",
+                        "kind": "search"
+                      }
+                    },
+                    {
+                      "each": "prefs.categories",
+                      "as": "cat",
+                      "template": {
+                        "include": "nav_entry"
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -143,9 +157,24 @@
           "tag": "main",
           "children": [
             {
-              "include": "settings_content"
+              "type": "scroll",
+              "props": {
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "type": "column",
+                  "children": [
+                    {
+                      "include": "settings_content"
+                    }
+                  ],
+                  "class": "settings-body"
+                }
+              ]
             }
-          ]
+          ],
+          "class": "settings-pane"
         }
       ]
     },
