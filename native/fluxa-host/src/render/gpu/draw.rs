@@ -396,6 +396,7 @@ pub(super) fn draw_notices(
     route: Route,
     player: Option<&PlayerModel>,
     assets: &mut HostAssets<'_>,
+    launch: f32,
 ) {
     let home = screens.home;
     if let Some(tip) = home.hover_tip.as_ref() {
@@ -437,11 +438,10 @@ pub(super) fn draw_notices(
             );
         }
     }
-    let elapsed = context.input(|input| input.time) as f32;
     fluxa_ui::draw_launch(
         fluxa_ui::gfx::Context::from_backend(context),
         viewport,
         assets,
-        elapsed,
+        launch,
     );
 }

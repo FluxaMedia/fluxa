@@ -53,6 +53,22 @@ fn textured(painter: &Painter, texture: TextureId, rect: Rect, uv: Rect, alpha: 
     painter.add(Shape::mesh(mesh));
 }
 
+thread_local! {
+    static STARTED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn launch_elapsed(now: f32, picking: bool) -> f32 {
+    if picking {
+        STARTED.with(|started| started.set(None));
+        return f32::INFINITY;
+    }
+    STARTED.with(|started| {
+        let at = started.get().unwrap_or(now);
+        started.set(Some(at));
+        now - at
+    })
+}
+
 pub fn launch_holds(elapsed: f32) -> bool {
     elapsed < FADE_AT
 }

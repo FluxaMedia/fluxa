@@ -236,7 +236,11 @@ impl Gpu {
                 route as u64
             };
             let context = ui.ctx();
-            if !fluxa_ui::launch_holds(context.input(|input| input.time) as f32) {
+            let launch = fluxa_ui::launch_elapsed(
+                context.input(|input| input.time) as f32,
+                welcome.is_some() || profiles.is_some(),
+            );
+            if !fluxa_ui::launch_holds(launch) {
                 draw_page(
                     context,
                     Page {
@@ -292,9 +296,25 @@ impl Gpu {
                     page,
                 );
                 timer.mark("d-focus");
-                draw_notices(context, &screens, viewport, route, player, &mut assets);
+                draw_notices(
+                    context,
+                    &screens,
+                    viewport,
+                    route,
+                    player,
+                    &mut assets,
+                    launch,
+                );
             } else {
-                draw_notices(context, &screens, viewport, route, player, &mut assets);
+                draw_notices(
+                    context,
+                    &screens,
+                    viewport,
+                    route,
+                    player,
+                    &mut assets,
+                    launch,
+                );
             }
             timer.mark("d-notice");
         });
