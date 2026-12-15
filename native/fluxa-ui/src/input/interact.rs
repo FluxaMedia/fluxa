@@ -165,6 +165,10 @@ impl FocusNode for crate::gfx::Response {
     }
 }
 
+pub(crate) fn offscreen(ui: &crate::gfx::Ui, node: u64, rect: Rect) {
+    register(ui, node, rect, false, false);
+}
+
 pub(crate) fn activate(ui: &crate::gfx::Ui, node: u64, rect: Rect) {
     register(ui, node, rect, true, false);
 }

@@ -2,6 +2,10 @@ use super::*;
 
 pub(super) fn activate(ui: &mut Ui, rect: Rect, target: Option<u64>) {
     if let Some(node) = target.filter(|_| !kit::probing()) {
+        if !rect.intersects(ui.clip_rect()) {
+            crate::input::interact::offscreen(ui, node, rect);
+            return;
+        }
         let response = ui.interact(rect, Id::new(("skin-target", node)), Sense::click());
         response.focus_node(ui, node);
     }
