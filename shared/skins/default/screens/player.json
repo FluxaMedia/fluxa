@@ -188,22 +188,10 @@
           "tag": "section",
           "children": [
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "ArrowLeft",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "close"
-                }
+              "include": "player_button",
+              "with": {
+                "icon": "\"ArrowLeft\"",
+                "op": "\"close\""
               }
             },
             {
@@ -224,24 +212,12 @@
               ]
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "Swap",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.changeSource",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "change_source"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"Swap\"",
+                "op": "\"change_source\""
+              },
+              "when": "player.changeSource"
             },
             {
               "type": "row",
@@ -389,187 +365,79 @@
           "tag": "section",
           "children": [
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "{player.playIcon}",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "toggle"
-                }
+              "include": "player_button",
+              "with": {
+                "icon": "\"{player.playIcon}\"",
+                "op": "\"toggle\""
               }
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "SkipBack",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.hasPrevious",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "previous"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"SkipBack\"",
+                "op": "\"previous\""
+              },
+              "when": "player.hasPrevious"
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "SkipForward",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.hasNext",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "next"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"SkipForward\"",
+                "op": "\"next\""
+              },
+              "when": "player.hasNext"
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "{player.muteIcon}",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.volume",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "mute"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"{player.muteIcon}\"",
+                "op": "\"mute\""
+              },
+              "when": "player.volume"
             },
             {
               "type": "spacer",
               "class": "grow"
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "AudioSubtitles",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.audioSubtitles",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "tracks"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"AudioSubtitles\"",
+                "op": "\"tracks\""
+              },
+              "when": "player.audioSubtitles"
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "Gauge",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.speed",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "speed"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"Gauge\"",
+                "op": "\"speed\""
+              },
+              "when": "player.speed"
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "Queue",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.hasEpisodes",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "episodes"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"Queue\"",
+                "op": "\"episodes\""
+              },
+              "when": "player.hasEpisodes"
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "Settings",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.settings",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "settings"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"Settings\"",
+                "op": "\"settings\""
+              },
+              "when": "player.settings"
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "CornersOut",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "when": "player.fullscreen",
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "fullscreen"
-                }
-              }
+              "include": "player_button",
+              "with": {
+                "icon": "\"CornersOut\"",
+                "op": "\"fullscreen\""
+              },
+              "when": "player.fullscreen"
             }
           ]
         }
@@ -584,22 +452,10 @@
       "type": "column",
       "children": [
         {
-          "type": "row",
-          "class": "icon-btn",
-          "children": [
-            {
-              "type": "icon",
-              "props": {
-                "name": "ArrowLeft",
-                "fill": "true"
-              }
-            }
-          ],
-          "action": {
-            "name": "player",
-            "args": {
-              "op": "close"
-            }
+          "include": "player_button",
+          "with": {
+            "icon": "\"ArrowLeft\"",
+            "op": "\"close\""
           }
         }
       ],
@@ -615,60 +471,24 @@
           "class": "trailer-actions",
           "children": [
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "{player.muteIcon}",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "mute"
-                }
+              "include": "player_button",
+              "with": {
+                "icon": "\"{player.muteIcon}\"",
+                "op": "\"mute\""
               }
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "{player.playIcon}",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "toggle"
-                }
+              "include": "player_button",
+              "with": {
+                "icon": "\"{player.playIcon}\"",
+                "op": "\"toggle\""
               }
             },
             {
-              "type": "row",
-              "class": "icon-btn",
-              "children": [
-                {
-                  "type": "icon",
-                  "props": {
-                    "name": "AudioSubtitles",
-                    "fill": "true"
-                  }
-                }
-              ],
-              "action": {
-                "name": "player",
-                "args": {
-                  "op": "tracks"
-                }
+              "include": "player_button",
+              "with": {
+                "icon": "\"AudioSubtitles\"",
+                "op": "\"tracks\""
               },
               "when": "player.audioSubtitles"
             }
@@ -708,24 +528,12 @@
               "tag": "header",
               "children": [
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "when": "player.panel.hasBack",
-                  "action": {
-                    "name": "player_row",
-                    "args": {
-                      "index": "{player.panel.back}"
-                    }
+                  "include": "panel_button",
+                  "with": {
+                    "icon": "\"ArrowLeft\"",
+                    "index": "player.panel.back"
                   },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "ArrowLeft",
-                        "fill": "true"
-                      }
-                    }
-                  ]
+                  "when": "player.panel.hasBack"
                 },
                 {
                   "type": "text",
@@ -734,23 +542,11 @@
                   "class": "grow"
                 },
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "player",
-                    "args": {
-                      "op": "panel_close"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "Close",
-                        "fill": "true"
-                      }
-                    }
-                  ]
+                  "include": "player_button",
+                  "with": {
+                    "icon": "\"Close\"",
+                    "op": "\"panel_close\""
+                  }
                 }
               ],
               "when": "player.panel.title || player.panel.hasBack"
@@ -812,255 +608,7 @@
                         "each": "column.rows",
                         "as": "row",
                         "template": {
-                          "type": "column",
-                          "children": [
-                            {
-                              "type": "row",
-                              "class": "select-row",
-                              "props": {
-                                "selected": "{row.selected}"
-                              },
-                              "action": {
-                                "name": "player_row",
-                                "args": {
-                                  "index": "{row.index}"
-                                }
-                              },
-                              "when": "row.plain",
-                              "children": [
-                                {
-                                  "type": "image",
-                                  "when": "row.thumb",
-                                  "src": "{row.thumb}",
-                                  "class": "thumb small",
-                                  "props": {
-                                    "fit": "cover"
-                                  }
-                                },
-                                {
-                                  "type": "icon",
-                                  "when": "row.icon",
-                                  "props": {
-                                    "name": "{row.icon}",
-                                    "size": 18,
-                                    "fill": "true"
-                                  }
-                                },
-                                {
-                                  "type": "column",
-                                  "tag": "div",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.label}",
-                                      "props": {
-                                        "lines": 2
-                                      },
-                                      "class": "panel-label"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "text": "{row.detail}",
-                                      "when": "row.detail",
-                                      "props": {
-                                        "lines": 2
-                                      },
-                                      "class": "panel-detail"
-                                    },
-                                    {
-                                      "type": "row",
-                                      "tag": "ul",
-                                      "when": "row.chips",
-                                      "props": {
-                                        "wrap": true
-                                      },
-                                      "children": [
-                                        {
-                                          "each": "row.chips",
-                                          "as": "chip",
-                                          "template": {
-                                            "type": "row",
-                                            "class": "chip",
-                                            "children": [
-                                              {
-                                                "type": "text",
-                                                "text": "{chip}",
-                                                "style": "meta"
-                                              }
-                                            ]
-                                          }
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "text",
-                                  "tag": "small",
-                                  "text": "{row.value}",
-                                  "when": "row.value",
-                                  "props": {
-                                    "lines": 1
-                                  }
-                                },
-                                {
-                                  "type": "text",
-                                  "tag": "small",
-                                  "text": "{row.badge}",
-                                  "when": "row.badge"
-                                },
-                                {
-                                  "type": "icon",
-                                  "when": "row.selected",
-                                  "props": {
-                                    "name": "Check",
-                                    "size": 18,
-                                    "fill": "true"
-                                  }
-                                },
-                                {
-                                  "type": "icon",
-                                  "when": "row.chevron",
-                                  "props": {
-                                    "name": "ChevronRight",
-                                    "size": 16,
-                                    "fill": "true"
-                                  }
-                                }
-                              ]
-                            },
-                            {
-                              "type": "row",
-                              "when": "row.value_kind",
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "text": "{row.label}",
-                                  "props": {
-                                    "lines": 1
-                                  },
-                                  "class": "grow"
-                                },
-                                {
-                                  "type": "row",
-                                  "class": "icon-btn small",
-                                  "action": {
-                                    "name": "player_row",
-                                    "args": {
-                                      "index": "{row.minus}"
-                                    }
-                                  },
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "props": {
-                                        "name": "Minus",
-                                        "size": 14,
-                                        "fill": "true"
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "row",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.value}"
-                                    }
-                                  ],
-                                  "class": "readout"
-                                },
-                                {
-                                  "type": "row",
-                                  "class": "icon-btn small",
-                                  "action": {
-                                    "name": "player_row",
-                                    "args": {
-                                      "index": "{row.plus}"
-                                    }
-                                  },
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "props": {
-                                        "name": "Plus",
-                                        "size": 14,
-                                        "fill": "true"
-                                      }
-                                    }
-                                  ]
-                                }
-                              ],
-                              "class": "select-row"
-                            },
-                            {
-                              "type": "row",
-                              "when": "row.swatches",
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "text": "{row.label}",
-                                  "class": "grow"
-                                },
-                                {
-                                  "each": "row.trail",
-                                  "as": "part",
-                                  "template": {
-                                    "type": "column",
-                                    "class": "swatch",
-                                    "props": {
-                                      "selected": "{part.selected}",
-                                      "tint": "{part.color}"
-                                    },
-                                    "action": {
-                                      "name": "player_row",
-                                      "args": {
-                                        "index": "{part.index}"
-                                      }
-                                    }
-                                  }
-                                }
-                              ],
-                              "class": "select-row"
-                            },
-                            {
-                              "type": "row",
-                              "when": "row.choices",
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "text": "{row.label}",
-                                  "class": "grow"
-                                },
-                                {
-                                  "each": "row.trail",
-                                  "as": "part",
-                                  "template": {
-                                    "type": "row",
-                                    "class": "chip",
-                                    "props": {
-                                      "selected": "{part.selected}"
-                                    },
-                                    "action": {
-                                      "name": "player_row",
-                                      "args": {
-                                        "index": "{part.index}"
-                                      }
-                                    },
-                                    "children": [
-                                      {
-                                        "type": "text",
-                                        "text": "{part.label}",
-                                        "style": "meta"
-                                      }
-                                    ]
-                                  }
-                                }
-                              ],
-                              "class": "select-row chip-row"
-                            }
-                          ]
+                          "include": "panel_row"
                         },
                         "when": "!player.panel.tall"
                       },
@@ -1075,255 +623,7 @@
                             "each": "column.rows",
                             "as": "row",
                             "template": {
-                              "type": "column",
-                              "children": [
-                                {
-                                  "type": "row",
-                                  "class": "select-row",
-                                  "props": {
-                                    "selected": "{row.selected}"
-                                  },
-                                  "action": {
-                                    "name": "player_row",
-                                    "args": {
-                                      "index": "{row.index}"
-                                    }
-                                  },
-                                  "when": "row.plain",
-                                  "children": [
-                                    {
-                                      "type": "image",
-                                      "when": "row.thumb",
-                                      "src": "{row.thumb}",
-                                      "class": "thumb small",
-                                      "props": {
-                                        "fit": "cover"
-                                      }
-                                    },
-                                    {
-                                      "type": "icon",
-                                      "when": "row.icon",
-                                      "props": {
-                                        "name": "{row.icon}",
-                                        "size": 18,
-                                        "fill": "true"
-                                      }
-                                    },
-                                    {
-                                      "type": "column",
-                                      "tag": "div",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "text": "{row.label}",
-                                          "props": {
-                                            "lines": 2
-                                          },
-                                          "class": "panel-label"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "text": "{row.detail}",
-                                          "when": "row.detail",
-                                          "props": {
-                                            "lines": 2
-                                          },
-                                          "class": "panel-detail"
-                                        },
-                                        {
-                                          "type": "row",
-                                          "tag": "ul",
-                                          "when": "row.chips",
-                                          "props": {
-                                            "wrap": true
-                                          },
-                                          "children": [
-                                            {
-                                              "each": "row.chips",
-                                              "as": "chip",
-                                              "template": {
-                                                "type": "row",
-                                                "class": "chip",
-                                                "children": [
-                                                  {
-                                                    "type": "text",
-                                                    "text": "{chip}",
-                                                    "style": "meta"
-                                                  }
-                                                ]
-                                              }
-                                            }
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "text",
-                                      "tag": "small",
-                                      "text": "{row.value}",
-                                      "when": "row.value",
-                                      "props": {
-                                        "lines": 1
-                                      }
-                                    },
-                                    {
-                                      "type": "text",
-                                      "tag": "small",
-                                      "text": "{row.badge}",
-                                      "when": "row.badge"
-                                    },
-                                    {
-                                      "type": "icon",
-                                      "when": "row.selected",
-                                      "props": {
-                                        "name": "Check",
-                                        "size": 18,
-                                        "fill": "true"
-                                      }
-                                    },
-                                    {
-                                      "type": "icon",
-                                      "when": "row.chevron",
-                                      "props": {
-                                        "name": "ChevronRight",
-                                        "size": 16,
-                                        "fill": "true"
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "row",
-                                  "when": "row.value_kind",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.label}",
-                                      "props": {
-                                        "lines": 1
-                                      },
-                                      "class": "grow"
-                                    },
-                                    {
-                                      "type": "row",
-                                      "class": "icon-btn small",
-                                      "action": {
-                                        "name": "player_row",
-                                        "args": {
-                                          "index": "{row.minus}"
-                                        }
-                                      },
-                                      "children": [
-                                        {
-                                          "type": "icon",
-                                          "props": {
-                                            "name": "Minus",
-                                            "size": 14,
-                                            "fill": "true"
-                                          }
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "row",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "text": "{row.value}"
-                                        }
-                                      ],
-                                      "class": "readout"
-                                    },
-                                    {
-                                      "type": "row",
-                                      "class": "icon-btn small",
-                                      "action": {
-                                        "name": "player_row",
-                                        "args": {
-                                          "index": "{row.plus}"
-                                        }
-                                      },
-                                      "children": [
-                                        {
-                                          "type": "icon",
-                                          "props": {
-                                            "name": "Plus",
-                                            "size": 14,
-                                            "fill": "true"
-                                          }
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "class": "select-row"
-                                },
-                                {
-                                  "type": "row",
-                                  "when": "row.swatches",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.label}",
-                                      "class": "grow"
-                                    },
-                                    {
-                                      "each": "row.trail",
-                                      "as": "part",
-                                      "template": {
-                                        "type": "column",
-                                        "class": "swatch",
-                                        "props": {
-                                          "selected": "{part.selected}",
-                                          "tint": "{part.color}"
-                                        },
-                                        "action": {
-                                          "name": "player_row",
-                                          "args": {
-                                            "index": "{part.index}"
-                                          }
-                                        }
-                                      }
-                                    }
-                                  ],
-                                  "class": "select-row"
-                                },
-                                {
-                                  "type": "row",
-                                  "when": "row.choices",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.label}",
-                                      "class": "grow"
-                                    },
-                                    {
-                                      "each": "row.trail",
-                                      "as": "part",
-                                      "template": {
-                                        "type": "row",
-                                        "class": "chip",
-                                        "props": {
-                                          "selected": "{part.selected}"
-                                        },
-                                        "action": {
-                                          "name": "player_row",
-                                          "args": {
-                                            "index": "{part.index}"
-                                          }
-                                        },
-                                        "children": [
-                                          {
-                                            "type": "text",
-                                            "text": "{part.label}",
-                                            "style": "meta"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  ],
-                                  "class": "select-row chip-row"
-                                }
-                              ]
+                              "include": "panel_row"
                             }
                           }
                         ],
@@ -1362,255 +662,7 @@
                             "each": "column.rows",
                             "as": "row",
                             "template": {
-                              "type": "column",
-                              "children": [
-                                {
-                                  "type": "row",
-                                  "class": "select-row",
-                                  "props": {
-                                    "selected": "{row.selected}"
-                                  },
-                                  "action": {
-                                    "name": "player_row",
-                                    "args": {
-                                      "index": "{row.index}"
-                                    }
-                                  },
-                                  "when": "row.plain",
-                                  "children": [
-                                    {
-                                      "type": "image",
-                                      "when": "row.thumb",
-                                      "src": "{row.thumb}",
-                                      "class": "thumb small",
-                                      "props": {
-                                        "fit": "cover"
-                                      }
-                                    },
-                                    {
-                                      "type": "icon",
-                                      "when": "row.icon",
-                                      "props": {
-                                        "name": "{row.icon}",
-                                        "size": 18,
-                                        "fill": "true"
-                                      }
-                                    },
-                                    {
-                                      "type": "column",
-                                      "tag": "div",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "text": "{row.label}",
-                                          "props": {
-                                            "lines": 2
-                                          },
-                                          "class": "panel-label"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "text": "{row.detail}",
-                                          "when": "row.detail",
-                                          "props": {
-                                            "lines": 2
-                                          },
-                                          "class": "panel-detail"
-                                        },
-                                        {
-                                          "type": "row",
-                                          "tag": "ul",
-                                          "when": "row.chips",
-                                          "props": {
-                                            "wrap": true
-                                          },
-                                          "children": [
-                                            {
-                                              "each": "row.chips",
-                                              "as": "chip",
-                                              "template": {
-                                                "type": "row",
-                                                "class": "chip",
-                                                "children": [
-                                                  {
-                                                    "type": "text",
-                                                    "text": "{chip}",
-                                                    "style": "meta"
-                                                  }
-                                                ]
-                                              }
-                                            }
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "text",
-                                      "tag": "small",
-                                      "text": "{row.value}",
-                                      "when": "row.value",
-                                      "props": {
-                                        "lines": 1
-                                      }
-                                    },
-                                    {
-                                      "type": "text",
-                                      "tag": "small",
-                                      "text": "{row.badge}",
-                                      "when": "row.badge"
-                                    },
-                                    {
-                                      "type": "icon",
-                                      "when": "row.selected",
-                                      "props": {
-                                        "name": "Check",
-                                        "size": 18,
-                                        "fill": "true"
-                                      }
-                                    },
-                                    {
-                                      "type": "icon",
-                                      "when": "row.chevron",
-                                      "props": {
-                                        "name": "ChevronRight",
-                                        "size": 16,
-                                        "fill": "true"
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "row",
-                                  "when": "row.value_kind",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.label}",
-                                      "props": {
-                                        "lines": 1
-                                      },
-                                      "class": "grow"
-                                    },
-                                    {
-                                      "type": "row",
-                                      "class": "icon-btn small",
-                                      "action": {
-                                        "name": "player_row",
-                                        "args": {
-                                          "index": "{row.minus}"
-                                        }
-                                      },
-                                      "children": [
-                                        {
-                                          "type": "icon",
-                                          "props": {
-                                            "name": "Minus",
-                                            "size": 14,
-                                            "fill": "true"
-                                          }
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "row",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "text": "{row.value}"
-                                        }
-                                      ],
-                                      "class": "readout"
-                                    },
-                                    {
-                                      "type": "row",
-                                      "class": "icon-btn small",
-                                      "action": {
-                                        "name": "player_row",
-                                        "args": {
-                                          "index": "{row.plus}"
-                                        }
-                                      },
-                                      "children": [
-                                        {
-                                          "type": "icon",
-                                          "props": {
-                                            "name": "Plus",
-                                            "size": 14,
-                                            "fill": "true"
-                                          }
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "class": "select-row"
-                                },
-                                {
-                                  "type": "row",
-                                  "when": "row.swatches",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.label}",
-                                      "class": "grow"
-                                    },
-                                    {
-                                      "each": "row.trail",
-                                      "as": "part",
-                                      "template": {
-                                        "type": "column",
-                                        "class": "swatch",
-                                        "props": {
-                                          "selected": "{part.selected}",
-                                          "tint": "{part.color}"
-                                        },
-                                        "action": {
-                                          "name": "player_row",
-                                          "args": {
-                                            "index": "{part.index}"
-                                          }
-                                        }
-                                      }
-                                    }
-                                  ],
-                                  "class": "select-row"
-                                },
-                                {
-                                  "type": "row",
-                                  "when": "row.choices",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "text": "{row.label}",
-                                      "class": "grow"
-                                    },
-                                    {
-                                      "each": "row.trail",
-                                      "as": "part",
-                                      "template": {
-                                        "type": "row",
-                                        "class": "chip",
-                                        "props": {
-                                          "selected": "{part.selected}"
-                                        },
-                                        "action": {
-                                          "name": "player_row",
-                                          "args": {
-                                            "index": "{part.index}"
-                                          }
-                                        },
-                                        "children": [
-                                          {
-                                            "type": "text",
-                                            "text": "{part.label}",
-                                            "style": "meta"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  ],
-                                  "class": "select-row chip-row"
-                                }
-                              ]
+                              "include": "panel_row"
                             }
                           }
                         ],
@@ -1642,24 +694,12 @@
               "tag": "header",
               "children": [
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "when": "player.panel.sync.back",
-                  "action": {
-                    "name": "player_row",
-                    "args": {
-                      "index": "{player.panel.sync.back.index}"
-                    }
+                  "include": "panel_button",
+                  "with": {
+                    "icon": "\"ArrowLeft\"",
+                    "index": "player.panel.sync.back.index"
                   },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "ArrowLeft",
-                        "fill": "true"
-                      }
-                    }
-                  ]
+                  "when": "player.panel.sync.back"
                 },
                 {
                   "type": "text",
@@ -1686,23 +726,11 @@
                   ]
                 },
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "player",
-                    "args": {
-                      "op": "panel_close"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "Close",
-                        "fill": "true"
-                      }
-                    }
-                  ]
+                  "include": "player_button",
+                  "with": {
+                    "icon": "\"Close\"",
+                    "op": "\"panel_close\""
+                  }
                 }
               ]
             },
@@ -1710,23 +738,11 @@
               "type": "row",
               "children": [
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "player_row",
-                    "args": {
-                      "index": "{player.panel.sync.minus.index}"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "Minus",
-                        "fill": "true"
-                      }
-                    }
-                  ]
+                  "include": "panel_button",
+                  "with": {
+                    "icon": "\"Minus\"",
+                    "index": "player.panel.sync.minus.index"
+                  }
                 },
                 {
                   "type": "row",
@@ -1745,23 +761,11 @@
                   "class": "reading"
                 },
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "player_row",
-                    "args": {
-                      "index": "{player.panel.sync.plus.index}"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "Plus",
-                        "fill": "true"
-                      }
-                    }
-                  ]
+                  "include": "panel_button",
+                  "with": {
+                    "icon": "\"Plus\"",
+                    "index": "player.panel.sync.plus.index"
+                  }
                 }
               ],
               "class": "stepper-row"
@@ -1936,23 +940,11 @@
                   "class": "grow"
                 },
                 {
-                  "type": "row",
-                  "class": "icon-btn",
-                  "action": {
-                    "name": "player",
-                    "args": {
-                      "op": "panel_close"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "Close",
-                        "fill": "true"
-                      }
-                    }
-                  ]
+                  "include": "player_button",
+                  "with": {
+                    "icon": "\"Close\"",
+                    "op": "\"panel_close\""
+                  }
                 }
               ],
               "class": "sheet-top"
