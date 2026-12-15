@@ -9,7 +9,7 @@ use blend::*;
 mod cascade;
 #[cfg(test)]
 use cascade::*;
-pub(crate) use cascade::{base_with, color, resolve, resolve_with};
+pub(crate) use cascade::{base_read, base_with, color, resolve, resolve_with};
 
 use crate::*;
 use serde_json::Value;
@@ -776,10 +776,21 @@ fn memoized<T: Clone>(
     modifiers: &[&str],
     make: impl FnOnce(&Sheet) -> T,
 ) -> T {
+    memoized_read(cell, rule, modifiers, make, T::clone)
+}
+
+fn memoized_read<T: Clone, R>(
+    cell: &'static std::thread::LocalKey<std::cell::RefCell<Memo<T>>>,
+    rule: &str,
+    modifiers: &[&str],
+    make: impl FnOnce(&Sheet) -> T,
+    read: impl FnOnce(&T) -> R,
+) -> R {
     let generation = generation();
     let metrics = crate::geometry::metrics::active_key();
     let scope = scope_signature();
     let key = crate::util::fast::hash((rule, modifiers, scope));
+    let mut read = Some(read);
     let cached = cell.with(|memo| {
         let mut memo = memo.borrow_mut();
         if memo.generation != generation || memo.metrics != metrics {
@@ -800,13 +811,14 @@ fn memoized<T: Clone>(
                             .zip(modifiers)
                             .all(|(known, wanted)| **known == **wanted)
                 })
-                .map(|entry| entry.value.clone())
+                .and_then(|entry| read.take().map(|read| read(&entry.value)))
         })
     });
     if let Some(value) = cached {
         return value;
     }
     let value = make(&sheet());
+    let result = (read.take().expect("read unused on a miss"))(&value);
     cell.with(|memo| {
         memo.borrow_mut()
             .entries
@@ -819,10 +831,10 @@ fn memoized<T: Clone>(
                     .map(|modifier| (*modifier).into())
                     .collect(),
                 scope,
-                value: value.clone(),
+                value,
             });
     });
-    value
+    result
 }
 
 #[cfg(test)]

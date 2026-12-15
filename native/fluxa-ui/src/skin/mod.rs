@@ -258,7 +258,7 @@ fn nav_band_height(tree: &[Resolved], viewport: Viewport) -> f32 {
     let shown = |node: &Resolved| {
         is_navbar(node)
             && !class_parts(node, None).is_some_and(|(rule, modifiers)| {
-                crate::theme::stylesheet::base_with(&rule, &modifiers).hidden
+                crate::theme::stylesheet::base_read(&rule, &modifiers, |style| style.hidden)
             })
     };
     let pinned = tree
@@ -430,7 +430,9 @@ fn build_node<'a, A: HomeAssets>(
                 if let Some(base) = node.width.or_else(|| {
                     class_parts(node, env.positions.get(&node.key).copied()).and_then(
                         |(rule, modifiers)| {
-                            crate::theme::stylesheet::base_with(&rule, &modifiers).width
+                            crate::theme::stylesheet::base_read(&rule, &modifiers, |style| {
+                                style.width
+                            })
                         },
                     )
                 }) {
@@ -452,7 +454,7 @@ fn build_node<'a, A: HomeAssets>(
             let base = node.width.or_else(|| {
                 class_parts(node, env.positions.get(&node.key).copied()).and_then(
                     |(rule, modifiers)| {
-                        crate::theme::stylesheet::base_with(&rule, &modifiers).width
+                        crate::theme::stylesheet::base_read(&rule, &modifiers, |style| style.width)
                     },
                 )
             });
@@ -816,10 +818,12 @@ fn children<'a, A: HomeAssets>(
         .collect();
     if crate::theme::stylesheet::uses_order() {
         shown.sort_by_key(|child| {
-            class_parts(child, env.positions.get(&child.key).copied())
-                .map_or(0, |(rule, modifiers)| {
-                    crate::theme::stylesheet::base_with(&rule, &modifiers).order
-                })
+            class_parts(child, env.positions.get(&child.key).copied()).map_or(
+                0,
+                |(rule, modifiers)| {
+                    crate::theme::stylesheet::base_read(&rule, &modifiers, |style| style.order)
+                },
+            )
         });
     }
     shown

@@ -1,12 +1,20 @@
 use super::*;
 
 pub(crate) fn base_with(rule: &str, modifiers: &[&str]) -> Style {
+    base_read(rule, modifiers, Style::clone)
+}
+
+pub(crate) fn base_read<R>(rule: &str, modifiers: &[&str], read: impl FnOnce(&Style) -> R) -> R {
     thread_local! {
         static BASE: std::cell::RefCell<Memo<Style>> = Default::default();
     }
-    memoized(&BASE, rule, modifiers, |sheet| {
-        base_in(sheet, rule, modifiers)
-    })
+    memoized_read(
+        &BASE,
+        rule,
+        modifiers,
+        |sheet| base_in(sheet, rule, modifiers),
+        read,
+    )
 }
 
 pub(super) fn base_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Style {

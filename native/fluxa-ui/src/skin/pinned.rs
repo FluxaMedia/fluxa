@@ -20,7 +20,7 @@ pub(super) fn card_width_base<A: HomeAssets>(node: &Resolved, env: &Env<'_, A>) 
         .or(node.width_vw.map(|share| share * env.view.get().x))
         .or_else(|| {
             class_parts(node, None).and_then(|(rule, modifiers)| {
-                crate::theme::stylesheet::base_with(&rule, &modifiers).width
+                crate::theme::stylesheet::base_read(&rule, &modifiers, |style| style.width)
             })
         })
 }
