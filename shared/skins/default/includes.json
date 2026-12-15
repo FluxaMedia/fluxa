@@ -738,6 +738,10 @@
                 }
               }
             ]
+          },
+          {
+            "type": "column",
+            "class": "hero-clear"
           }
         ]
       }

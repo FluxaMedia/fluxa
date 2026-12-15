@@ -628,6 +628,19 @@ fn build_node<'a, A: HomeAssets>(
         }),
         None => item,
     };
+    let overlap = sheet_style
+        .as_ref()
+        .map_or(0.0, |style| style.overlap_vh * env.view.get().y);
+    let item = if overlap > 0.0 {
+        item.margin(Insets {
+            left: 0.0,
+            right: 0.0,
+            top: -overlap,
+            bottom: 0.0,
+        })
+    } else {
+        item
+    };
     let item = if bleed == Insets::default() {
         item
     } else {

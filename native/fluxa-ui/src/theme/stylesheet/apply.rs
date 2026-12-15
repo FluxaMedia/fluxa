@@ -160,6 +160,9 @@ pub(super) fn apply(style: &mut Style, patch: &Patch) {
     if let Some(hidden) = patch.hidden {
         style.hidden = hidden;
     }
+    if let Some(overlap) = patch.overlap_vh {
+        style.overlap_vh = overlap;
+    }
     if let Some(bleed) = patch.bleed {
         style.bleed = bleed;
     }

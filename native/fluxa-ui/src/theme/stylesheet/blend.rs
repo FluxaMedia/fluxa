@@ -34,6 +34,7 @@ pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
         column_width: to.column_width,
         columns: to.columns,
         height_vh: to.height_vh,
+        overlap_vh: from.overlap_vh + (to.overlap_vh - from.overlap_vh) * t,
         aspect: to.aspect,
         weight: to.weight,
         stretch: to.stretch,

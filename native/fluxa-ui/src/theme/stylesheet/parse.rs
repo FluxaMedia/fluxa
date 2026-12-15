@@ -335,6 +335,7 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             })
             .filter(|columns| *columns > 0),
         height_vh: view("height", "vh"),
+        overlap_vh: view("overlap", "vh"),
         height: length("height")?,
         weight: value
             .get("weight")
