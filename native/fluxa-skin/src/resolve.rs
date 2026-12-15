@@ -202,6 +202,17 @@ impl LazyList {
         &self.tag
     }
 
+    pub fn flow(&self) -> bool {
+        self.node.flow
+    }
+
+    pub fn initial(&self) -> usize {
+        self.node
+            .initial
+            .unwrap_or(DEFAULT_WINDOW.1)
+            .min(self.count)
+    }
+
     pub fn realize(
         &self,
         includes: &BTreeMap<String, Node>,
@@ -479,7 +490,7 @@ impl<'a> Resolver<'a> {
             depth,
             source_path: self.scope.root_path(&expr).map(Arc::from),
         };
-        if self.cache.lazy && self.lazy_ok && node.window && !node.flow {
+        if self.cache.lazy && node.window && (node.flow || self.lazy_ok) {
             if self.ahead.is_some() {
                 let reached = self.cache.reached.get(key).copied();
                 return match reached {
@@ -1083,7 +1094,14 @@ mod tests {
             ..Default::default()
         };
         let out = resolve(&root, &includes, &data, &mut lazy).unwrap();
-        let strip = &out[5].children[0].children[0];
+        assert_eq!(out[0].kind, "lazy");
+        let rows = out[0]
+            .lazy
+            .as_ref()
+            .unwrap()
+            .realize(&includes, &data, &mut lazy, 5..6)
+            .unwrap();
+        let strip = &rows[0][0].children[0].children[0];
         assert_eq!(strip.kind, "lazy");
         let handle = strip.lazy.as_ref().unwrap();
         assert_eq!(handle.count(), 30);

@@ -349,6 +349,44 @@ fn lazy_grid_realizes_a_screenful_of_cells() {
 }
 
 #[test]
+fn lazy_flow_realizes_the_first_rows_and_stubs_the_rest() {
+    let node = json!({
+        "type": "column",
+        "children": [{
+            "each": "rows", "as": "row", "window": true, "flow": true, "initial": 3, "limit": 50,
+            "template": {
+                "type": "row", "padding": 8, "height": 700,
+                "action": {"name": "play", "args": {"id": "{row}"}},
+                "children": [{"type": "text", "text": "{row}"}]
+            }
+        }]
+    })
+    .to_string();
+    let manifest = json!({
+        "schemaVersion": 1, "id": "t", "name": "t", "version": "1.0.0",
+        "screens": {"home": "screens/home.json"}, "includes": ["includes.json"], "theme": "style.css"
+    })
+    .to_string();
+    let skin = fluxa_skin::load_embedded(&[
+        ("skin.json", manifest.as_str()),
+        ("includes.json", "{}"),
+        ("screens/home.json", node.as_str()),
+        ("style.css", ""),
+    ])
+    .unwrap();
+    let data = json!({"rows": (0..20).collect::<Vec<_>>()});
+    let mut cache = fluxa_skin::ResolveCache::default();
+    cache.lazy = true;
+    cache.tag = "flow".to_owned();
+    let tree = skin.resolve("home", &data, &mut cache).unwrap().unwrap();
+    assert!(tree[0].children[0].lazy.is_some());
+    install_lazy("flow", skin, data, cache);
+    let (actions, _) = render(&tree);
+    let plays = actions.iter().filter(|(_, a)| a.name == "play").count();
+    assert!((3..8).contains(&plays), "{plays}");
+}
+
+#[test]
 fn disabled_button_claims_no_target() {
     let tree: Vec<Resolved> = serde_json::from_value::<fluxa_skin::Node>(json!({
         "type": "row", "children": [], "props": {"disabled": true},

@@ -32,6 +32,17 @@ pub(super) fn strip_name(key: &str) -> &'static str {
 thread_local! {
     static FLOW_NEAR: RefCell<Positions> = RefCell::new(Positions::default());
     static FLOW_HEIGHTS: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+    static FLOW_ORIGINS: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+}
+
+pub(super) fn flow_origin(owner: &str) -> Option<f32> {
+    FLOW_ORIGINS.with(|origins| origins.borrow().get(owner).copied())
+}
+
+pub(super) fn flow_height(ctx: &crate::gfx::Context, key: &str) -> f32 {
+    ctx.data(|data| data.get_temp::<f32>(Id::new(("skin-flow-height", key))))
+        .or_else(flow_estimate)
+        .unwrap_or(240.0)
 }
 
 fn flow_estimate() -> Option<f32> {
@@ -61,6 +72,18 @@ pub(super) fn flow_report(ctx: &crate::gfx::Context, key: &str, rect: Rect, clip
         return;
     }
     if let Some((owner, index)) = flow_owner(key) {
+        if let Some((offset, _)) = kit::scroll_state(ctx, "fluxa-skin")
+            && let Some((each, _)) = key.rsplit_once('.')
+        {
+            let before: f32 = (0..index)
+                .map(|row| flow_height(ctx, &format!("{each}.{row}")))
+                .sum();
+            FLOW_ORIGINS.with(|origins| {
+                origins
+                    .borrow_mut()
+                    .insert(owner.to_owned(), rect.top() + offset - before)
+            });
+        }
         if let Ok(mut keys) = FLOW_KEYS.lock() {
             match keys.iter_mut().find(|(row, _)| *row == index) {
                 Some(entry) => entry.1 = key.to_owned(),

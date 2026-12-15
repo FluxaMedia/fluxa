@@ -36,6 +36,7 @@ use self::flow::*;
 pub use self::flow::{grid_windows, reveal_shelf_card, row_strip};
 use self::grid::*;
 use self::indicator::*;
+use self::lazy::{expand_flow, has_flow};
 pub use self::lazy::set_realizer;
 pub use self::media::pager_swipe;
 use self::media::*;
@@ -783,6 +784,13 @@ fn children<'a, A: HomeAssets>(
     env: &'a Env<'a, A>,
 ) -> Vec<kit::Item<'a>> {
     let (ease, base) = EXPAND.get().unwrap_or((0.0, None));
+    let flowed;
+    let node = if has_flow(node) {
+        flowed = expand_flow(ui, node);
+        &flowed
+    } else {
+        node
+    };
     let mut shown: Vec<&Resolved> = node
         .children
         .iter()
