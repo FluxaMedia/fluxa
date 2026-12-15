@@ -55,6 +55,9 @@ fn start(app: App) -> Result<Tv, String> {
     if option_env!("FLUXA_FRAME_TRACE").is_some() {
         unsafe { std::env::set_var("FLUXA_FRAME_TRACE", "1") };
     }
+    if option_env!("FLUXA_PROFILE").is_some() {
+        crate::prof::start();
+    }
     unsafe { std::env::set_var("FLUXA_FRAME_SKIP", "1") };
     let (mut width, mut height) = (0, 0);
     let (window, display, surface) = unsafe {
@@ -182,7 +185,9 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
     with(|tv| {
         let due = |at: Instant| at <= Instant::now();
         if tv.host.next_redraw().is_some_and(due) {
+            crate::prof::frame(true);
             tv.host.render();
+            crate::prof::frame(false);
         }
         if tv.host.take_exit_request() {
             unsafe { (tv.app.ui_app_exit)() };
