@@ -371,6 +371,7 @@ impl<'a> Resolver<'a> {
         });
         let first = out.len();
         let count = items.len().min(limit);
+        out.reserve(count);
         let list = List {
             node,
             template,
@@ -560,7 +561,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn build(&mut self, node: &Node, key: &str, depth: usize) -> Result<Resolved, ResolveError> {
-        let mut children = Vec::new();
+        let mut children = Vec::with_capacity(node.children.len());
         for (index, child) in node.children.iter().enumerate() {
             self.expand(child, &child_key(key, index), depth + 1, &mut children)?;
         }
