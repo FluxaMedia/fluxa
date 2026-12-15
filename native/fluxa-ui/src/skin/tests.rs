@@ -259,7 +259,10 @@ type LazyEnv = (fluxa_skin::Skin, Value, fluxa_skin::ResolveCache);
 
 static LAZY_SKINS: std::sync::Mutex<Option<HashMap<String, LazyEnv>>> = std::sync::Mutex::new(None);
 
+static LAZY_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 fn install_lazy(tag: &str, skin: fluxa_skin::Skin, data: Value, cache: fluxa_skin::ResolveCache) {
+    LAZY_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     LAZY_SKINS
         .lock()
         .unwrap()
@@ -271,7 +274,7 @@ fn install_lazy(tag: &str, skin: fluxa_skin::Skin, data: Value, cache: fluxa_ski
             let (skin, data, cache) = slot.as_mut()?.get_mut(list.tag())?;
             skin.realize(list, data, cache, range).ok()
         },
-        |_| None,
+        |_| Some(LAZY_GENERATION.load(std::sync::atomic::Ordering::Relaxed)),
     );
 }
 
@@ -1373,3 +1376,152 @@ fn pending_card_rebuilds_when_either_texture_arrives() {
     assets.requested = Some(TextureId::Managed(2));
     assert!(!textures_match(&log.touches, &mut assets));
 }
+
+#[test]
+#[ignore]
+fn bench_scroll_frames() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/skins/default");
+    let skin = load_skin(&dir).unwrap();
+    let shelf = |r: usize| {
+        json!({
+            "id": format!("row{r}"), "title": format!("Row {r}"),
+            "cards": (0..30).map(|c| json!({
+                "id": format!("r{r}-{c}"), "itemType": "series",
+                "title": format!("Sample Title {r} {c}"), "subtitle": "2021", "artworkUrl": null,
+            })).collect::<Vec<_>>()
+        })
+    };
+    let data = json!({
+        "home": {
+            "heroSlides": [],
+            "cards": (0..30).map(card).collect::<Vec<_>>(),
+            "rows": (1..9).map(shelf).collect::<Vec<_>>()
+        },
+        "nav": crate::nav_data("home"),
+    });
+    let mut cache = fluxa_skin::ResolveCache::default();
+    cache.lazy = true;
+    cache.tag = "bench".to_owned();
+    let tree = Arc::new(skin.resolve("home", &data, &mut cache).unwrap().unwrap());
+    install_lazy("bench", skin, data, cache);
+    let mut viewport = Viewport::new(1920, 1080, UiFormFactor::Tv);
+    viewport.scroll_y = std::env::var("BENCH_SCROLL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(700.0);
+    crate::geometry::metrics::enter(viewport);
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::render::fonts::definitions());
+    let mut assets = NoAssets;
+    let mut time = 0.0f64;
+    let mut focused: Option<u64> = None;
+    let mut targets: Vec<(u64, Rect)> = Vec::new();
+    let mut costs = Vec::new();
+    let mut frame_at = |focused: Option<u64>, time: &mut f64| {
+        *time += 1.0 / 60.0;
+        crate::begin_focus_frame(&context, focused);
+        let start = std::time::Instant::now();
+        let output = context.run_ui(
+            crate::gfx::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 1080.0))),
+                time: Some(*time),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            },
+            |ui| {
+                draw_skin(ui.ctx(), viewport, &tree, &mut assets);
+            },
+        );
+        let took = start.elapsed();
+        output.drop_without_applying_deltas();
+        (took, crate::take_focus_targets(&context).0)
+    };
+    for _ in 0..30 {
+        targets = frame_at(focused, &mut time).1;
+    }
+    let first = targets
+        .iter()
+        .filter(|(_, rect)| rect.min.y > 400.0)
+        .min_by(|a, b| {
+            a.1.min
+                .y
+                .total_cmp(&b.1.min.y)
+                .then(a.1.min.x.total_cmp(&b.1.min.x))
+        })
+        .map(|(node, _)| *node);
+    focused = first;
+    for _ in 0..30 {
+        targets = frame_at(focused, &mut time).1;
+    }
+    for step in 0..std::env::var("BENCH_STEPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(40)
+    {
+        let here = targets
+            .iter()
+            .find(|(node, _)| Some(*node) == focused)
+            .map(|(_, r)| *r);
+        if let Some(here) = here {
+            focused = targets
+                .iter()
+                .filter(|(_, r)| (r.min.y - here.min.y).abs() < 4.0 && r.min.x > here.min.x + 1.0)
+                .min_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x))
+                .map(|(node, _)| *node)
+                .or(focused);
+        }
+        for _ in 0..12 {
+            let (took, found) = frame_at(focused, &mut time);
+            targets = found;
+            if step >= 5 {
+                costs.push(took.as_secs_f64() * 1000.0);
+            }
+        }
+    }
+    eprintln!(
+        "diag targets={} focused={:?} built={} hits={} misses={} tree={}",
+        targets.len(),
+        focused,
+        BUILT_NODES.load(std::sync::atomic::Ordering::Relaxed),
+        CARD_HITS.load(std::sync::atomic::Ordering::Relaxed),
+        CARD_MISSES.load(std::sync::atomic::Ordering::Relaxed),
+        tree.len()
+    );
+    eprintln!(
+        "allocs/frame={} bytes/frame={}",
+        ALLOCS.load(std::sync::atomic::Ordering::Relaxed) / (costs.len() as u64 + 1000),
+        BYTES.load(std::sync::atomic::Ordering::Relaxed) / (costs.len() as u64 + 1000)
+    );
+    eprintln!("DBG {:?}", 0);
+    costs.sort_by(|a, b| a.total_cmp(b));
+    let at = |p: f64| costs[((costs.len() - 1) as f64 * p) as usize];
+    eprintln!(
+        "FRAMES n={} p50={:.2}ms p95={:.2}ms max={:.2}ms mean={:.2}ms",
+        costs.len(),
+        at(0.5),
+        at(0.95),
+        costs[costs.len() - 1],
+        costs.iter().sum::<f64>() / costs.len() as f64
+    );
+}
+
+struct Counting;
+static ALLOCS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        ALLOCS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        BYTES.fetch_add(layout.size() as u64, std::sync::atomic::Ordering::Relaxed);
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new: usize) -> *mut u8 {
+        ALLOCS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        BYTES.fetch_add(new as u64, std::sync::atomic::Ordering::Relaxed);
+        unsafe { std::alloc::System.realloc(ptr, layout, new) }
+    }
+}
+#[global_allocator]
+static COUNTING: Counting = Counting;
