@@ -33,6 +33,7 @@ pub struct ResolveCache {
     pub language: String,
     pub lazy: bool,
     pub tag: String,
+    reached: BTreeMap<String, (usize, usize)>,
     pub translate: Option<fn(&str, &str) -> String>,
     items: BTreeMap<String, CachedItem>,
     warmed: bool,
@@ -48,6 +49,7 @@ impl ResolveCache {
             language: String::new(),
             lazy: false,
             tag: String::new(),
+            reached: BTreeMap::new(),
             translate: None,
             items: BTreeMap::new(),
             warmed: false,
@@ -244,6 +246,10 @@ impl LazyList {
             source_path: resolver.scope.root_path(&expr).map(Arc::from),
         };
         let end = range.end.min(self.count).min(items.len());
+        resolver
+            .cache
+            .reached
+            .insert(self.key.clone(), (range.start, end));
         let mut realized = Vec::with_capacity(end.saturating_sub(range.start));
         for index in range.start..end {
             let mut nodes = Vec::new();
@@ -475,7 +481,11 @@ impl<'a> Resolver<'a> {
         };
         if self.cache.lazy && self.lazy_ok && node.window && !node.flow {
             if self.ahead.is_some() {
-                return Ok(());
+                let reached = self.cache.reached.get(key).copied();
+                return match reached {
+                    Some(window) => self.prepare(&list, window, count),
+                    None => Ok(()),
+                };
             }
             return self.lazy(&list, count, out);
         }
@@ -1108,5 +1118,29 @@ mod tests {
         let data = json!({"rows": [1, 2, 3], "total": 6});
         let second = handle.realize(&includes, &data, &mut cache, 0..3).unwrap();
         assert_eq!(second[1][0].text.as_deref(), Some("2/6"));
+    }
+
+    #[test]
+    fn warming_a_lazy_strip_reaches_past_what_was_realized() {
+        let rows: Vec<Value> = (0..60).map(|n| json!(n)).collect();
+        let data = json!({"rows": rows});
+        let root: Node = serde_json::from_value(json!({"type": "scroll", "children": [{
+            "each": "rows", "window": true, "limit": 100,
+            "template": {"type": "text", "text": "{item}"}
+        }]}))
+        .unwrap();
+        let includes = BTreeMap::new();
+        let mut cache = ResolveCache {
+            data_stamp: 1,
+            lazy: true,
+            ..Default::default()
+        };
+        let out = resolve(&root, &includes, &data, &mut cache).unwrap();
+        let handle = out[0].children[0].lazy.clone().unwrap();
+        handle.realize(&includes, &data, &mut cache, 10..20).unwrap();
+        let before = cache.items.len();
+        warm(&root, &includes, &data, &mut cache, 4).unwrap();
+        assert_eq!(cache.items.len(), before + 4);
+        assert!(cache.items.contains_key("0.0.20"));
     }
 }
