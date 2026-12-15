@@ -16,6 +16,7 @@ mod expand;
 mod flow;
 mod grid;
 mod indicator;
+mod lazy;
 mod media;
 mod pinned;
 mod prefetch;
@@ -35,6 +36,7 @@ use self::flow::*;
 pub use self::flow::{grid_windows, reveal_shelf_card, row_strip};
 use self::grid::*;
 use self::indicator::*;
+pub use self::lazy::set_realizer;
 pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{

@@ -81,6 +81,10 @@ pub(super) fn plan_prefetch<A: HomeAssets>(
     logos: &mut Vec<(String, [u32; 2])>,
 ) {
     for node in nodes.iter().filter(|node| !is_float(node)) {
+        if node.lazy.is_some() {
+            plan_prefetch(env, &lazy::head(node), hint, expand, into, logos);
+            continue;
+        }
         let width = card_width(node, env).or(hint);
         let expand = if prop(node, "expand").is_empty() || !prop(node, "expandOff").is_empty() {
             expand

@@ -32,6 +32,7 @@ pub struct ResolveCache {
     signature_stamp: u64,
     pub language: String,
     pub lazy: bool,
+    pub tag: String,
     pub translate: Option<fn(&str, &str) -> String>,
     items: BTreeMap<String, CachedItem>,
     warmed: bool,
@@ -46,6 +47,7 @@ impl ResolveCache {
             signature_stamp: 0,
             language: String::new(),
             lazy: false,
+            tag: String::new(),
             translate: None,
             items: BTreeMap::new(),
             warmed: false,
@@ -177,6 +179,7 @@ pub struct LazyList {
     key: String,
     depth: usize,
     count: usize,
+    tag: String,
 }
 
 impl PartialEq for LazyList {
@@ -193,6 +196,10 @@ impl LazyList {
         self.count
     }
 
+    pub fn tag(&self) -> &str {
+        &self.tag
+    }
+
     pub fn realize(
         &self,
         includes: &BTreeMap<String, Node>,
@@ -206,6 +213,7 @@ impl LazyList {
             scope: Scope::new(data),
             nodes: 0,
             ahead: None,
+            lazy_ok: false,
         };
         for (name, value) in &self.vars {
             resolver.scope.push(name, Cow::Borrowed(value));
@@ -307,6 +315,7 @@ pub fn resolve(
         scope: Scope::new(data),
         nodes: 0,
         ahead: None,
+        lazy_ok: false,
     };
     let mut out = Vec::new();
     resolver.expand(root, "0", 0, &mut out)?;
@@ -329,6 +338,7 @@ pub fn warm(
         scope: Scope::new(data),
         nodes: 0,
         ahead: Some(budget),
+        lazy_ok: false,
     };
     resolver.expand(root, "0", 0, &mut Vec::new())?;
     resolver.cache.warmed = resolver.ahead.is_some_and(|left| left > 0);
@@ -351,6 +361,7 @@ struct Resolver<'a> {
     scope: Scope<'a>,
     nodes: usize,
     ahead: Option<usize>,
+    lazy_ok: bool,
 }
 
 impl<'a> Resolver<'a> {
@@ -462,7 +473,7 @@ impl<'a> Resolver<'a> {
             depth,
             source_path: self.scope.root_path(&expr).map(Arc::from),
         };
-        if self.cache.lazy && node.window && !node.flow {
+        if self.cache.lazy && self.lazy_ok && node.window && !node.flow {
             if self.ahead.is_some() {
                 return Ok(());
             }
@@ -546,6 +557,7 @@ impl<'a> Resolver<'a> {
             key: list.key.to_owned(),
             depth: list.depth,
             count,
+            tag: self.cache.tag.clone(),
         }));
         out.push(shape);
         Ok(())
@@ -645,6 +657,7 @@ impl<'a> Resolver<'a> {
         }
         self.scope.push("index", Cow::Owned(Value::from(index)));
         let ahead = self.ahead.take();
+        let outer = std::mem::replace(&mut self.lazy_ok, false);
         let result = self.expand(
             list.template,
             &child_key(list.key, index),
@@ -652,6 +665,7 @@ impl<'a> Resolver<'a> {
             out,
         );
         self.ahead = ahead;
+        self.lazy_ok = outer;
         self.scope.pop();
         self.scope.pop();
         result
@@ -682,9 +696,18 @@ impl<'a> Resolver<'a> {
 
     fn build(&mut self, node: &Node, key: &str, depth: usize) -> Result<Resolved, ResolveError> {
         let mut children = Vec::with_capacity(node.children.len());
+        let outer = std::mem::replace(
+            &mut self.lazy_ok,
+            node.kind == "scroll" && node.props.get("axis").and_then(Value::as_str) != Some("y"),
+        );
         for (index, child) in node.children.iter().enumerate() {
-            self.expand(child, &child_key(key, index), depth + 1, &mut children)?;
+            if let Err(error) = self.expand(child, &child_key(key, index), depth + 1, &mut children)
+            {
+                self.lazy_ok = outer;
+                return Err(error);
+            }
         }
+        self.lazy_ok = outer;
         let render = |source: &Option<String>, scope: &Scope| {
             source
                 .as_deref()
@@ -1035,10 +1058,10 @@ mod tests {
         let data = json!({"rows": rows, "total": 7});
         let root: Node = serde_json::from_value(json!({
             "each": "rows", "as": "row", "limit": 100, "window": true, "flow": true, "initial": 40,
-            "template": {"type": "column", "children": [{
+            "template": {"type": "column", "children": [{"type": "scroll", "children": [{
                 "each": "row.cards", "window": true, "as": "card", "initial": 30,
                 "template": {"type": "text", "text": "{card}/{total}/{index}"}
-            }]}
+            }]}]}
         }))
         .unwrap();
         let includes = BTreeMap::new();
@@ -1049,22 +1072,28 @@ mod tests {
             ..Default::default()
         };
         let out = resolve(&root, &includes, &data, &mut lazy).unwrap();
-        let strip = &out[5].children[0];
+        let strip = &out[5].children[0].children[0];
         assert_eq!(strip.kind, "lazy");
         let handle = strip.lazy.as_ref().unwrap();
         assert_eq!(handle.count(), 30);
         let nodes = handle.realize(&includes, &data, &mut lazy, 4..9).unwrap();
-        let want: Vec<_> = expected[5].children.iter().skip(4).take(5).cloned().collect();
+        let want: Vec<_> = expected[5].children[0]
+            .children
+            .iter()
+            .skip(4)
+            .take(5)
+            .cloned()
+            .collect();
         let got: Vec<_> = nodes.into_iter().flatten().collect();
         assert_eq!(got, want);
     }
 
     #[test]
     fn realized_items_follow_root_data_changes() {
-        let root: Node = serde_json::from_value(json!({
+        let root: Node = serde_json::from_value(json!({"type": "scroll", "children": [{
             "each": "rows", "window": true, "limit": 100,
             "template": {"type": "text", "text": "{item}/{total}"}
-        }))
+        }]}))
         .unwrap();
         let includes = BTreeMap::new();
         let mut cache = ResolveCache {
@@ -1073,7 +1102,7 @@ mod tests {
         };
         let data = json!({"rows": [1, 2, 3], "total": 3});
         let out = resolve(&root, &includes, &data, &mut cache).unwrap();
-        let handle = out[0].lazy.clone().unwrap();
+        let handle = out[0].children[0].lazy.clone().unwrap();
         let first = handle.realize(&includes, &data, &mut cache, 0..3).unwrap();
         assert_eq!(first[1][0].text.as_deref(), Some("2/3"));
         let data = json!({"rows": [1, 2, 3], "total": 6});

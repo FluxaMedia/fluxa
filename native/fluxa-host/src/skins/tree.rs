@@ -505,6 +505,18 @@ fn warm(skin: &Skin, screen: &str) {
     }
 }
 
+fn realize(
+    list: &fluxa_skin::LazyList,
+    range: std::ops::Range<usize>,
+) -> Option<Vec<Vec<Resolved>>> {
+    let screen = list.tag();
+    let skin = skin_for(screen)?;
+    let ScreenData { value, .. } = DATA.lock().ok()?.get(screen)?.clone();
+    let mut caches = RESOLVE.lock().ok()?;
+    let (cache, _) = caches.get_mut(screen)?;
+    skin.realize(list, &value, cache, range).ok()
+}
+
 fn resolve_screen(
     skin: &Skin,
     screen: &str,
@@ -527,6 +539,8 @@ fn resolve_screen(
         std::mem::discriminant(&home.form_factor).hash(&mut hasher);
         hasher.finish()
     };
+    static REALIZER: std::sync::Once = std::sync::Once::new();
+    REALIZER.call_once(|| fluxa_ui::set_realizer(realize));
     let key = tree_key(base, &windows);
     let resolved = {
         let mut caches = RESOLVE.lock().ok()?;
@@ -538,6 +552,8 @@ fn resolve_screen(
             cache.1 = items_base;
         }
         cache.0.windows = windows;
+        cache.0.lazy = true;
+        cache.0.tag = screen.to_owned();
         cache.0.data_stamp = base;
         cache.0.language = language;
         cache.0.translate = Some(fluxa_ui::localized);

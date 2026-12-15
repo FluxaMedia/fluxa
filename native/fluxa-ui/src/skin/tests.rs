@@ -255,6 +255,49 @@ fn default_home_renders_navbar_hero_and_shelves() {
     );
 }
 
+static LAZY_SKIN: std::sync::Mutex<Option<(fluxa_skin::Skin, Value, fluxa_skin::ResolveCache)>> =
+    std::sync::Mutex::new(None);
+
+#[test]
+fn lazy_continue_shelf_realizes_what_the_viewport_shows() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/skins/default");
+    let skin = load_skin(&dir).unwrap();
+    let data = json!({
+        "home": {
+            "heroSlides": [],
+            "cards": (0..30).map(card).collect::<Vec<_>>(),
+            "rows": []
+        },
+        "nav": crate::nav_data("home"),
+    });
+    let eager = skin
+        .resolve("home", &data, &mut Default::default())
+        .unwrap()
+        .unwrap();
+    let (eager_actions, eager_targets) = render(&eager);
+
+    let mut cache = fluxa_skin::ResolveCache::default();
+    cache.lazy = true;
+    let lazy = skin.resolve("home", &data, &mut cache).unwrap().unwrap();
+    *LAZY_SKIN.lock().unwrap() = Some((skin, data, cache));
+    crate::set_realizer(|list, range| {
+        let mut slot = LAZY_SKIN.lock().ok()?;
+        let (skin, data, cache) = slot.as_mut()?;
+        let nodes = skin.realize(list, data, cache, range).ok()?;
+        Some(nodes)
+    });
+    let (lazy_actions, lazy_targets) = render(&lazy);
+    let plays = |actions: &[(u64, fluxa_skin::ResolvedAction)]| {
+        actions
+            .iter()
+            .filter(|(_, action)| action.name == "play")
+            .count()
+    };
+    assert_eq!(plays(&eager_actions), 10);
+    assert!((10..30).contains(&plays(&lazy_actions)), "{}", plays(&lazy_actions));
+    assert!(lazy_targets.len() > eager_targets.len());
+}
+
 #[test]
 fn disabled_button_claims_no_target() {
     let tree: Vec<Resolved> = serde_json::from_value::<fluxa_skin::Node>(json!({

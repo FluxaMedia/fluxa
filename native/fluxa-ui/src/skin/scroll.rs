@@ -70,10 +70,13 @@ pub(super) fn scroll<'a, A: HomeAssets>(
     }
     let name = Some(strip_name(&node.key));
     let gap = gap_of(node, env).unwrap_or(0.0);
-    let node = node.clone();
+    let reach = ui.ctx().content_rect().width();
+    let offset = name.map_or(0.0, |name| {
+        crate::input::scroll_region::strip_offset(ui.ctx(), name)
+    });
+    let node = lazy::expand(node, gap, offset, reach, env);
     let share = node.grow.is_some() || node.fill;
     let within = prop(&node, "within") == "true";
-    let reach = ui.ctx().content_rect().width();
     let size_id = Id::new(("skin-strip-size", &node.key));
     let available = ui.available_rect_before_wrap().size();
     let sig = ui
