@@ -285,7 +285,7 @@ hero-synopsis-size { font-size: 16; }
 .sidebar { height: 100vh; padding: var(--space-5) var(--space-2); gap: var(--gap-snug); align-items: stretch; background: var(--color-surface); }
 .rail-strut { width: 60px; }
 .rail-strut.wide { width: 216px; }
-.rail-item { gap: 0; padding: var(--space-4) 0; justify-content: center; align-items: center; color: var(--ink-subtle); border-radius: var(--radius-pill); }
+.rail-item { gap: 0; padding: var(--space-4) 0 var(--space-4) var(--space-4); align-items: center; color: var(--ink-subtle); border-radius: var(--radius-pill); }
 .rail-item.active { color: #ffffff; background: var(--ink-raised); }
 .rail-item:hover { background: var(--ink-raised); }
 .rail-item:focus { color: #ffffff; outline: none; scale: 1.1; }
