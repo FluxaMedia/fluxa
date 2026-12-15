@@ -170,7 +170,7 @@
               "class": "rail-icon",
               "props": {
                 "name": "{item.icon}",
-                "size": 22,
+                "size": 28,
                 "fill": "{item.active}"
               }
             },
@@ -214,7 +214,7 @@
               "class": "rail-icon",
               "props": {
                 "name": "{item.icon}",
-                "size": 22,
+                "size": 28,
                 "fill": "{item.active}"
               }
             },
@@ -252,7 +252,7 @@
             "with": {
               "image": "home.profileAvatarUrl",
               "name": "home.profileName",
-              "size": "22",
+              "size": "28",
               "badge": "nav.update.icon",
               "ring": "nav.update.ring"
             }
