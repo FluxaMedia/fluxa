@@ -105,58 +105,6 @@
       "class": "feed",
       "children": [
         {
-          "type": "row",
-          "tag": "ul",
-          "when": "len(home.categories) > 1",
-          "children": [
-            {
-              "each": "home.categories",
-              "as": "c",
-              "template": {
-                "type": "row",
-                "children": [
-                  {
-                    "type": "row",
-                    "class": "chip-active",
-                    "action": {
-                      "name": "node",
-                      "args": {
-                        "id": "{c.node}"
-                      }
-                    },
-                    "children": [
-                      {
-                        "type": "text",
-                        "tag": "label",
-                        "i18n": "{c.label}"
-                      }
-                    ],
-                    "when": "c.active"
-                  },
-                  {
-                    "type": "row",
-                    "class": "chip",
-                    "action": {
-                      "name": "node",
-                      "args": {
-                        "id": "{c.node}"
-                      }
-                    },
-                    "children": [
-                      {
-                        "type": "text",
-                        "tag": "label",
-                        "i18n": "{c.label}"
-                      }
-                    ],
-                    "when": "!c.active"
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
           "include": "skeleton_shelf",
           "when": "len(home.cards) == 0 && home.isLoading"
         },
