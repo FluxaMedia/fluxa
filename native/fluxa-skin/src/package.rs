@@ -209,6 +209,16 @@ impl Skin {
         Some(resolve(root, &self.includes, data, cache))
     }
 
+    pub fn realize(
+        &self,
+        list: &crate::resolve::LazyList,
+        data: &Value,
+        cache: &mut ResolveCache,
+        range: std::ops::Range<usize>,
+    ) -> Result<Vec<Vec<Resolved>>, ResolveError> {
+        list.realize(&self.includes, data, cache, range)
+    }
+
     pub fn reads(&self, screen: &str, root: &str) -> bool {
         let Ok(mut known) = self.read_roots.lock() else {
             return self.scan(screen, root);

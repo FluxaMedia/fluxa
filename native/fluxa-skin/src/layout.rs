@@ -57,7 +57,7 @@ pub struct Node {
     pub window: bool,
     pub initial: Option<usize>,
     pub flow: bool,
-    pub template: Option<Box<Node>>,
+    pub template: Option<std::sync::Arc<Node>>,
     pub text: Option<String>,
     pub src: Option<String>,
     pub style: Option<String>,

@@ -119,6 +119,13 @@ impl<'a> Scope<'a> {
         self.var_sigs.borrow_mut().push(None);
     }
 
+    pub(crate) fn owned_vars(&self) -> Vec<(String, Value)> {
+        self.vars
+            .iter()
+            .map(|(name, value)| (name.clone(), value.as_ref().clone()))
+            .collect()
+    }
+
     pub fn pop(&mut self) {
         self.vars.pop();
         self.var_sigs.borrow_mut().pop();

@@ -14,4 +14,4 @@ pub use layout::{Action, Align, FormFactor, Justify, Node, Pad, Size, validate_n
 pub use package::{
     Manifest, NavEntry, Script, Skin, install, load_embedded, load_skin, load_skins, load_zip,
 };
-pub use resolve::{ResolveCache, ResolveError, Resolved, ResolvedAction, Windows, resolve};
+pub use resolve::{LazyList, ResolveCache, ResolveError, Resolved, ResolvedAction, Windows, resolve};

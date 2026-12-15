@@ -336,7 +336,7 @@ pub(crate) fn graft(root: &mut Node, element: &Element) -> bool {
     for child in &mut root.children {
         found |= graft(child, element);
     }
-    if let Some(template) = root.template.as_mut() {
+    if let Some(template) = root.template.as_mut().map(std::sync::Arc::make_mut) {
         found |= graft(template, element);
     }
     found

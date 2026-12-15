@@ -31,6 +31,7 @@ pub struct ResolveCache {
     signatures: BTreeMap<String, ItemSignature>,
     signature_stamp: u64,
     pub language: String,
+    pub lazy: bool,
     pub translate: Option<fn(&str, &str) -> String>,
     items: BTreeMap<String, CachedItem>,
     warmed: bool,
@@ -44,6 +45,7 @@ impl ResolveCache {
             signatures: BTreeMap::new(),
             signature_stamp: 0,
             language: String::new(),
+            lazy: false,
             translate: None,
             items: BTreeMap::new(),
             warmed: false,
@@ -97,6 +99,7 @@ pub struct Resolved {
     pub align: Option<Align>,
     pub justify: Option<Justify>,
     pub children: std::sync::Arc<Vec<Resolved>>,
+    pub lazy: Option<Arc<LazyList>>,
 }
 
 impl PartialEq for Resolved {
@@ -120,6 +123,7 @@ impl PartialEq for Resolved {
             && self.justify == other.justify
             && self.action == other.action
             && self.props == other.props
+            && self.lazy == other.lazy
             && (std::sync::Arc::ptr_eq(&self.children, &other.children)
                 || self.children == other.children)
     }
@@ -161,7 +165,84 @@ impl Resolved {
             align: None,
             justify: None,
             children: Default::default(),
+            lazy: None,
         }
+    }
+}
+
+#[derive(Debug)]
+pub struct LazyList {
+    node: Node,
+    vars: Vec<(String, Value)>,
+    key: String,
+    depth: usize,
+    count: usize,
+}
+
+impl PartialEq for LazyList {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.count == other.count
+            && self.node.each == other.node.each
+            && self.vars == other.vars
+    }
+}
+
+impl LazyList {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn realize(
+        &self,
+        includes: &BTreeMap<String, Node>,
+        data: &Value,
+        cache: &mut ResolveCache,
+        range: std::ops::Range<usize>,
+    ) -> Result<Vec<Vec<Resolved>>, ResolveError> {
+        let mut resolver = Resolver {
+            includes,
+            cache,
+            scope: Scope::new(data),
+            nodes: 0,
+            ahead: None,
+        };
+        for (name, value) in &self.vars {
+            resolver.scope.push(name, Cow::Borrowed(value));
+        }
+        let source = self.node.each.as_deref().unwrap_or_default();
+        let expr = Expr::parse_shared(source)
+            .map_err(|error| ResolveError(format!("{}: {error}", self.key)))?;
+        let items: Cow<'_, [Value]> = match expr.borrow(&resolver.scope) {
+            Some(Value::Array(items)) => Cow::Borrowed(items.as_slice()),
+            Some(_) => return Ok(Vec::new()),
+            None => match expr.eval(&resolver.scope) {
+                Value::Array(items) => Cow::Owned(items),
+                _ => return Ok(Vec::new()),
+            },
+        };
+        let template = self
+            .node
+            .template
+            .as_deref()
+            .ok_or_else(|| ResolveError(format!("{}: each needs a template", self.key)))?;
+        let list = List {
+            node: &self.node,
+            template,
+            alias: self.node.item.as_deref().unwrap_or("item"),
+            items: &items,
+            key: &self.key,
+            depth: self.depth,
+            source_path: resolver.scope.root_path(&expr).map(Arc::from),
+        };
+        let end = range.end.min(self.count).min(items.len());
+        let mut realized = Vec::with_capacity(end.saturating_sub(range.start));
+        for index in range.start..end {
+            let mut nodes = Vec::new();
+            resolver.windowed_item(&list, index, &mut nodes)?;
+            realized.push(nodes);
+        }
+        Ok(realized)
     }
 }
 
@@ -381,6 +462,12 @@ impl<'a> Resolver<'a> {
             depth,
             source_path: self.scope.root_path(&expr).map(Arc::from),
         };
+        if self.cache.lazy && node.window && !node.flow {
+            if self.ahead.is_some() {
+                return Ok(());
+            }
+            return self.lazy(&list, count, out);
+        }
         if self.ahead.is_some()
             && let Some(window) = window
         {
@@ -428,6 +515,39 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn lazy(
+        &mut self,
+        list: &List<'_, 'a>,
+        count: usize,
+        out: &mut Vec<Resolved>,
+    ) -> Result<(), ResolveError> {
+        let mut shape = Resolved::far(list.key.to_owned());
+        if count > 0 {
+            let mut first = Vec::new();
+            self.windowed_item(list, 0, &mut first)?;
+            if let Some(head) = first.first() {
+                shape.class = head.class.clone();
+                shape.style = head.style.clone();
+                shape.width = head.width;
+                shape.height = head.height;
+                shape.width_vw = head.width_vw;
+                shape.height_vh = head.height_vh;
+                shape.grow = head.grow;
+                shape.fill = head.fill;
+            }
+        }
+        shape.kind = "lazy".to_owned();
+        shape.lazy = Some(Arc::new(LazyList {
+            node: list.node.clone(),
+            vars: self.scope.owned_vars(),
+            key: list.key.to_owned(),
+            depth: list.depth,
+            count,
+        }));
+        out.push(shape);
         Ok(())
     }
 
@@ -614,6 +734,7 @@ impl<'a> Resolver<'a> {
             align: node.align,
             justify: node.justify,
             children: children.into(),
+            lazy: None,
         })
     }
 
@@ -904,5 +1025,59 @@ mod tests {
         assert_eq!(strip[1].kind, "text");
         assert_eq!(strip[4].kind, "text");
         assert_eq!(strip[5].run(), 24);
+    }
+
+    #[test]
+    fn realized_items_match_the_eager_window() {
+        let rows: Vec<Value> = (0..40)
+            .map(|row| json!({"cards": (0..30).map(|card| json!(format!("{row}-{card}"))).collect::<Vec<_>>()}))
+            .collect();
+        let data = json!({"rows": rows, "total": 7});
+        let root: Node = serde_json::from_value(json!({
+            "each": "rows", "as": "row", "limit": 100, "window": true, "flow": true, "initial": 40,
+            "template": {"type": "column", "children": [{
+                "each": "row.cards", "window": true, "as": "card", "initial": 30,
+                "template": {"type": "text", "text": "{card}/{total}/{index}"}
+            }]}
+        }))
+        .unwrap();
+        let includes = BTreeMap::new();
+        let mut eager = ResolveCache::default();
+        let expected = resolve(&root, &includes, &data, &mut eager).unwrap();
+        let mut lazy = ResolveCache {
+            lazy: true,
+            ..Default::default()
+        };
+        let out = resolve(&root, &includes, &data, &mut lazy).unwrap();
+        let strip = &out[5].children[0];
+        assert_eq!(strip.kind, "lazy");
+        let handle = strip.lazy.as_ref().unwrap();
+        assert_eq!(handle.count(), 30);
+        let nodes = handle.realize(&includes, &data, &mut lazy, 4..9).unwrap();
+        let want: Vec<_> = expected[5].children.iter().skip(4).take(5).cloned().collect();
+        let got: Vec<_> = nodes.into_iter().flatten().collect();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn realized_items_follow_root_data_changes() {
+        let root: Node = serde_json::from_value(json!({
+            "each": "rows", "window": true, "limit": 100,
+            "template": {"type": "text", "text": "{item}/{total}"}
+        }))
+        .unwrap();
+        let includes = BTreeMap::new();
+        let mut cache = ResolveCache {
+            lazy: true,
+            ..Default::default()
+        };
+        let data = json!({"rows": [1, 2, 3], "total": 3});
+        let out = resolve(&root, &includes, &data, &mut cache).unwrap();
+        let handle = out[0].lazy.clone().unwrap();
+        let first = handle.realize(&includes, &data, &mut cache, 0..3).unwrap();
+        assert_eq!(first[1][0].text.as_deref(), Some("2/3"));
+        let data = json!({"rows": [1, 2, 3], "total": 6});
+        let second = handle.realize(&includes, &data, &mut cache, 0..3).unwrap();
+        assert_eq!(second[1][0].text.as_deref(), Some("2/6"));
     }
 }
