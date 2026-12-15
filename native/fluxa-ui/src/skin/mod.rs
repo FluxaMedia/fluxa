@@ -36,8 +36,8 @@ use self::flow::*;
 pub use self::flow::{grid_windows, reveal_shelf_card, row_strip};
 use self::grid::*;
 use self::indicator::*;
-use self::lazy::{expand_flow, has_flow};
 pub use self::lazy::set_realizer;
+use self::lazy::{expand_flow, has_flow};
 pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
@@ -89,7 +89,11 @@ struct Env<'a, A: HomeAssets> {
     positions: &'a Positions,
     inner: &'a RefCell<Vec<Option<f32>>>,
     styles: &'a RefCell<
-        HashMap<u64, Option<crate::theme::stylesheet::Style>, crate::util::fast::Build>,
+        HashMap<
+            u64,
+            Option<std::rc::Rc<crate::theme::stylesheet::Style>>,
+            crate::util::fast::Build,
+        >,
     >,
 }
 
@@ -531,6 +535,7 @@ fn build_node<'a, A: HomeAssets>(
     let scoped = !node.children.is_empty() && node.class.is_some();
     if scoped {
         env.ancestors.borrow_mut().push(std::rc::Rc::new(Ancestor {
+            serial: next_serial(),
             classes: node
                 .class
                 .as_deref()
@@ -540,14 +545,17 @@ fn build_node<'a, A: HomeAssets>(
                 .collect(),
             key: node.key.clone(),
             state_id: Id::new(("skin-state", &node.key)),
-            inherited: sheet_style.unwrap_or_else(crate::theme::stylesheet::Style::blank),
+            inherited: sheet_style
+                .as_deref()
+                .cloned()
+                .unwrap_or_else(crate::theme::stylesheet::Style::blank),
         }));
     }
     let outer = expanding.map(|state| EXPAND.replace(Some(state)));
     let outer_pop = pop.then(|| POP.replace(Some(scale_now)));
     let item = match node.kind.as_str() {
         "row"
-            if sheet_style.and_then(|style| style.direction)
+            if sheet_style.as_ref().and_then(|style| style.direction)
                 == Some(crate::theme::stylesheet::Direction::Column) =>
         {
             layout_items::column(children(ui, node, env))
@@ -596,7 +604,7 @@ fn build_node<'a, A: HomeAssets>(
         boxed(item, node, env),
         node,
         env.view.get(),
-        sheet_style.as_ref(),
+        sheet_style.as_deref(),
         parent_inner,
         bleed,
         sheet_style
@@ -849,22 +857,36 @@ fn is_hidden<'a, A: HomeAssets>(node: &Resolved, env: &'a Env<'a, A>) -> bool {
 fn sheet_style<'a, A: HomeAssets>(
     node: &Resolved,
     env: &'a Env<'a, A>,
-) -> Option<crate::theme::stylesheet::Style> {
+) -> Option<std::rc::Rc<crate::theme::stylesheet::Style>> {
     let timer = crate::util::stats::start();
     crate::util::stats::count(&crate::util::stats::STYLE_CALLS);
     let depth = env.ancestors.borrow().len();
     let memo = crate::util::fast::hash((&node.key, &node.class, &node.kind, depth));
     if let Some(found) = env.styles.borrow().get(&memo) {
-        return *found;
+        return found.clone();
     }
     let style =
         class_parts(node, env.positions.get(&node.key).copied()).map(|(rule, modifiers)| {
+            let shared = {
+                let ancestors = env.ancestors.borrow();
+                crate::util::fast::hash((
+                    ancestors.last().map(|parent| &parent.key),
+                    ancestors.len(),
+                    rule,
+                    modifiers,
+                ))
+            };
+            if let Some(Some(found)) = env.styles.borrow().get(&shared) {
+                return found.clone();
+            }
             let chain = plain_frames(&env.ancestors.borrow());
-            crate::theme::stylesheet::within(&chain, || {
+            let style = std::rc::Rc::new(crate::theme::stylesheet::within(&chain, || {
                 crate::theme::stylesheet::base_with(rule, modifiers)
-            })
+            }));
+            env.styles.borrow_mut().insert(shared, Some(style.clone()));
+            style
         });
-    env.styles.borrow_mut().insert(memo, style);
+    env.styles.borrow_mut().insert(memo, style.clone());
     timer.add(&crate::util::stats::STYLE_NS);
     style
 }

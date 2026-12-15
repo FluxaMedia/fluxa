@@ -29,14 +29,14 @@ pub(super) fn text_rule(
         if chain.is_empty() {
             return None;
         }
-        let ancestors = ancestor_states(ui.ctx(), chain);
+        let ancestors = shared_ancestor_states(ui.ctx(), chain);
         return Some(crate::theme::stylesheet::within(&ancestors, || {
             crate::theme::stylesheet::base_with("", &[])
         }));
     };
     let follow = prop(node, "follow").into_owned();
     let hovered = !follow.is_empty() && group_hovered(ui.ctx(), &follow);
-    let ancestors = ancestor_states(ui.ctx(), chain);
+    let ancestors = shared_ancestor_states(ui.ctx(), chain);
     Some(crate::theme::stylesheet::within(&ancestors, || {
         crate::theme::stylesheet::resolve_with(
             ui.ctx(),

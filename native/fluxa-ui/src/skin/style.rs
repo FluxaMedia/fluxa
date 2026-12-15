@@ -1,6 +1,7 @@
 use super::*;
 
 pub(super) struct Ancestor {
+    pub(super) serial: u64,
     pub(super) classes: Vec<std::sync::Arc<str>>,
     pub(super) key: String,
     pub(super) state_id: Id,
@@ -163,6 +164,43 @@ pub(super) fn plain_frames(
             })
         })
         .collect()
+}
+
+pub(super) fn next_serial() -> u64 {
+    thread_local! {
+        static NEXT: Cell<u64> = const { Cell::new(1) };
+    }
+    NEXT.with(|next| {
+        let serial = next.get();
+        next.set(serial + 1);
+        serial
+    })
+}
+
+pub(super) fn shared_ancestor_states(
+    context: &crate::gfx::Context,
+    chain: &[std::rc::Rc<Ancestor>],
+) -> std::rc::Rc<Vec<crate::theme::stylesheet::Frame>> {
+    type Frames = std::rc::Rc<Vec<crate::theme::stylesheet::Frame>>;
+    thread_local! {
+        static STATES: RefCell<(u64, HashMap<u64, Frames, crate::util::fast::Build>)> =
+            RefCell::new((0, HashMap::default()));
+    }
+    let frame = context.cumulative_frame_nr();
+    let key = chain.last().map_or(0, |last| last.serial);
+    STATES.with(|states| {
+        let mut states = states.borrow_mut();
+        if states.0 != frame {
+            states.0 = frame;
+            states.1.clear();
+        }
+        if let Some(found) = states.1.get(&key) {
+            return found.clone();
+        }
+        let found = std::rc::Rc::new(ancestor_states(context, chain));
+        states.1.insert(key, found.clone());
+        found
+    })
 }
 
 pub(super) fn ancestor_states(
