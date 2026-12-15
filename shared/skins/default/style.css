@@ -121,6 +121,7 @@
   --ink-full: color-mix(in srgb, var(--color-text-primary) 100%, transparent);
   --fade-bg: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 40%, color-mix(in srgb, var(--color-background) 90%, transparent) 100%);
   --fade-page: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 20%, color-mix(in srgb, var(--color-background) 22%, transparent) 42%, color-mix(in srgb, var(--color-background) 50%, transparent) 60%, color-mix(in srgb, var(--color-background) 75%, transparent) 75%, color-mix(in srgb, var(--color-background) 92%, transparent) 88%, var(--color-background) 100%);
+  --fade-hero: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 58%, color-mix(in srgb, var(--color-background) 18%, transparent) 68%, color-mix(in srgb, var(--color-background) 45%, transparent) 78%, color-mix(in srgb, var(--color-background) 78%, transparent) 89%, var(--color-background) 100%);
   --fade-surface: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 38%, color-mix(in srgb, var(--color-background) 55%, transparent) 72%, var(--color-surface) 100%);
   --shade-faint: 90;
   --shade-veil: 150;
@@ -361,6 +362,7 @@ hero-synopsis-size { font-size: 16; }
 .expanded-scrim, .mini-controls { background: var(--fade-bg); }
 .continue-scrim { background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 15%, rgba(0, 0, 0, 0.6) 50%, rgba(0, 0, 0, 0.94) 100%); }
 .scrim-bottom { background: var(--fade-page); }
+.hero .scrim-bottom { background: var(--fade-hero); }
 .modal-hero-scrim { background: var(--fade-surface); }
 .continue-scrim, .expanded-scrim { border-radius: var(--radius-md); }
 
@@ -539,7 +541,7 @@ hero-synopsis-size { font-size: 16; }
 
 .slider { height: 24px; flex-grow: 1; border-radius: var(--radius-pill); }
 
-.hero, .hero-skeleton { height: 75vh; }
+.hero, .hero-skeleton { height: 92vh; }
 .detail-hero, .sheet-list { height: 60vh; }
 .pinned-hero, .hero-space { height: 50vh; }
 .pinned-hero.under-nav, .hero-space.under-nav { height: 29vh; }
@@ -622,6 +624,9 @@ hero-synopsis-size { font-size: 16; }
 
 @media (platform: tv), (platform: mobile) {
   .hero, .hero-skeleton { height: 60vh; }
+  .feed { overlap: 0vh; }
+  .hero-clear { height: 0; }
+  .hero .scrim-bottom { background: var(--fade-page); }
 }
 
 @media (platform: tv) {
@@ -758,8 +763,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .empty-home { align-items: center; justify-content: center; height: 70vh; gap: var(--gap-loose); }
 .empty-home button { padding: 0 var(--space-7); }
 .empty { align-items: center; justify-content: center; padding: 0 var(--space-5); }
-.feed { gap: var(--gap-loose); padding: 0 gutter var(--space-5); overlap: 16vh; }
-.hero-clear { height: 16vh; }
+.feed { gap: var(--gap-loose); padding: 0 gutter var(--space-5); overlap: 33vh; }
+.hero-clear { height: 33vh; }
 
 .skeleton h1 { height: 2rem; width: 17.5rem; }
 .skeleton p { height: 1rem; width: 27.5rem; }
