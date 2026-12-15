@@ -119,6 +119,9 @@ impl TextShape {
         } = self;
 
         *pos = transform * *pos;
+        if transform.scaling == 1.0 {
+            return;
+        }
         underline.width *= transform.scaling;
 
         let Galley {
