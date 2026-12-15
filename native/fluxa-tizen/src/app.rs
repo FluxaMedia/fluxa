@@ -52,6 +52,9 @@ fn start(app: App) -> Result<Tv, String> {
     if option_env!("FLUXA_FRAME_STATS").is_some() {
         unsafe { std::env::set_var("FLUXA_FRAME_STATS", "1") };
     }
+    if option_env!("FLUXA_FRAME_TRACE").is_some() {
+        unsafe { std::env::set_var("FLUXA_FRAME_TRACE", "1") };
+    }
     unsafe { std::env::set_var("FLUXA_FRAME_SKIP", "1") };
     let (mut width, mut height) = (0, 0);
     let (window, display, surface) = unsafe {
