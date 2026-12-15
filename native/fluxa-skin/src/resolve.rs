@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 const MAX_NODES: usize = 12000;
 const DEFAULT_LIST_LIMIT: usize = 200;
+const AUTO_LAZY_MIN: usize = 12;
 const DEFAULT_WINDOW: (usize, usize) = (0, 80);
 
 pub type Windows = BTreeMap<String, (usize, usize)>;
@@ -472,7 +473,7 @@ impl<'a> Resolver<'a> {
         let alias = node.item.as_deref().unwrap_or("item");
         let limit = node.limit.unwrap_or(DEFAULT_LIST_LIMIT);
         let owner = key.rsplit_once('.').map_or(key, |(owner, _)| owner);
-        let window = node.window.then(|| {
+        let window = node.window.unwrap_or(node.flow).then(|| {
             let window = self.window_of(owner, node.initial);
             self.scope
                 .note(window_read(owner, node.initial), window_hash(window));
@@ -490,7 +491,13 @@ impl<'a> Resolver<'a> {
             depth,
             source_path: self.scope.root_path(&expr).map(Arc::from),
         };
-        if self.cache.lazy && node.window && (node.flow || self.lazy_ok) {
+        let lazy = self.cache.lazy
+            && match node.window {
+                Some(false) => false,
+                Some(true) => node.flow || self.lazy_ok,
+                None => node.flow || (self.lazy_ok && count > AUTO_LAZY_MIN),
+            };
+        if lazy {
             if self.ahead.is_some() {
                 let reached = self.cache.reached.get(key).copied();
                 return match reached {
@@ -1161,5 +1168,34 @@ mod tests {
         warm(&root, &includes, &data, &mut cache, 4).unwrap();
         assert_eq!(cache.items.len(), before + 4);
         assert!(cache.items.contains_key("0.0.20"));
+    }
+
+    #[test]
+    fn long_strips_go_lazy_without_any_flag() {
+        let root: Node = serde_json::from_value(json!({"type": "scroll", "children": [{
+            "each": "rows", "template": {"type": "text", "text": "{item}"}
+        }]}))
+        .unwrap();
+        let run = |count: usize| {
+            let rows: Vec<Value> = (0..count).map(|n| json!(n)).collect();
+            let mut cache = ResolveCache::default();
+            cache.lazy = true;
+            resolve(&root, &BTreeMap::new(), &json!({"rows": rows}), &mut cache).unwrap()
+        };
+        assert_eq!(run(6)[0].children.len(), 6);
+        assert_eq!(run(40)[0].children[0].kind, "lazy");
+    }
+
+    #[test]
+    fn window_false_keeps_a_long_strip_eager() {
+        let root: Node = serde_json::from_value(json!({"type": "scroll", "children": [{
+            "each": "rows", "window": false, "template": {"type": "text", "text": "{item}"}
+        }]}))
+        .unwrap();
+        let rows: Vec<Value> = (0..40).map(|n| json!(n)).collect();
+        let mut cache = ResolveCache::default();
+        cache.lazy = true;
+        let out = resolve(&root, &BTreeMap::new(), &json!({"rows": rows}), &mut cache).unwrap();
+        assert_eq!(out[0].children.len(), 40);
     }
 }

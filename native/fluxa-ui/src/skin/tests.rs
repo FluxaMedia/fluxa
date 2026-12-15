@@ -273,7 +273,7 @@ fn install_lazy(tag: &str, skin: fluxa_skin::Skin, data: Value, cache: fluxa_ski
 }
 
 #[test]
-fn lazy_continue_shelf_realizes_what_the_viewport_shows() {
+fn lazy_continue_shelf_realizes_less_than_the_eager_one() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/skins/default");
     let skin = load_skin(&dir).unwrap();
     let data = json!({
@@ -302,13 +302,13 @@ fn lazy_continue_shelf_realizes_what_the_viewport_shows() {
             .filter(|(_, action)| action.name == "play")
             .count()
     };
-    assert_eq!(plays(&eager_actions), 10);
+    assert_eq!(plays(&eager_actions), 30);
     assert!(
         (10..30).contains(&plays(&lazy_actions)),
         "{}",
         plays(&lazy_actions)
     );
-    assert!(lazy_targets.len() > eager_targets.len());
+    assert!(lazy_targets.len() < eager_targets.len());
 }
 
 #[test]

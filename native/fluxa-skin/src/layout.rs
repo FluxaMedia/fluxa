@@ -54,7 +54,7 @@ pub struct Node {
     #[serde(rename = "as")]
     pub item: Option<String>,
     pub limit: Option<usize>,
-    pub window: bool,
+    pub window: Option<bool>,
     pub initial: Option<usize>,
     pub flow: bool,
     pub template: Option<std::sync::Arc<Node>>,

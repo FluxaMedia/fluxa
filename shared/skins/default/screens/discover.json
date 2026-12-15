@@ -102,7 +102,6 @@
         {
           "each": "discover.results",
           "limit": 100000,
-          "window": true,
           "as": "card",
           "template": {
             "include": "card"
