@@ -118,6 +118,10 @@ fn ray(painter: &Painter, from: Pos2, angle: f32, length: f32, width: f32, color
     painter.add(Shape::mesh(mesh));
 }
 
+pub fn launch_holds(elapsed: f32) -> bool {
+    elapsed < ZOOM_AT
+}
+
 pub fn draw_launch(
     context: &crate::gfx::Context,
     viewport: Viewport,

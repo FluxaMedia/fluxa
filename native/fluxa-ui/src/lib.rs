@@ -74,8 +74,8 @@ pub use widgets::components::{
     ActionMenuItem, DOM_TRAILER, FocusedField, Glass, ImageFit, ImageHole, InputKind,
     LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole,
     caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, draw_launch,
-    focused_field, input_kind, is_text_node, keyboard_inset, set_input_caret, set_keyboard_inset,
-    set_liquid_glass, set_pending_field, text_grip_hit,
+    focused_field, input_kind, is_text_node, keyboard_inset, launch_holds, set_input_caret,
+    set_keyboard_inset, set_liquid_glass, set_pending_field, text_grip_hit,
 };
 pub use widgets::poster_overlay::{
     Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, TopNumbers,

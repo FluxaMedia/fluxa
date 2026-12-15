@@ -52,7 +52,7 @@ pub use focus::*;
 pub use glass::*;
 pub use input::*;
 pub use input_touch::{dismiss_text_toolbar, text_grip_hit};
-pub use launch::{LAUNCH_SECONDS, draw_launch};
+pub use launch::{LAUNCH_SECONDS, draw_launch, launch_holds};
 pub use media::*;
 pub use menu::*;
 pub use mini_player::*;
