@@ -4,3 +4,7 @@ mod app;
 mod ffi;
 #[cfg(target_os = "linux")]
 mod prof;
+
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;

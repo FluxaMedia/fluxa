@@ -2561,6 +2561,7 @@ dependencies = [
  "fluxa-renderer",
  "libc",
  "libloading 0.9.0",
+ "mimalloc",
  "raw-window-handle",
  "wgpu",
 ]
