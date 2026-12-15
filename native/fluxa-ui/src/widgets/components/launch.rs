@@ -84,7 +84,7 @@ pub fn draw_launch(
         .width
         .min(viewport.height)
         .min(viewport.width * 0.42)
-        * 0.5;
+        * 0.25;
     let text_height = side * 0.74;
     let text_width = text_height * aspect.x;
     let unit_x = text_width / TEXT_SPAN;
