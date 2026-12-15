@@ -5,16 +5,47 @@ use std::ops::Range;
 type Realized = Vec<Vec<Resolved>>;
 type Realize = dyn Fn(&LazyList, Range<usize>) -> Option<Realized> + Send + Sync;
 
+type Generation = dyn Fn(&LazyList) -> Option<u64> + Send + Sync;
+type Signature = Vec<(u64, usize, usize)>;
+
 static REALIZER: std::sync::OnceLock<Box<Realize>> = std::sync::OnceLock::new();
+static GENERATION: std::sync::OnceLock<Box<Generation>> = std::sync::OnceLock::new();
 
 thread_local! {
     static MEMOS: RefCell<HashMap<String, Arc<Vec<Resolved>>>> = RefCell::new(HashMap::new());
+    static FRESH: RefCell<HashMap<String, (String, Signature, Arc<Vec<Resolved>>)>> =
+        RefCell::new(HashMap::new());
 }
 
 pub fn set_realizer(
     realize: impl Fn(&LazyList, Range<usize>) -> Option<Realized> + Send + Sync + 'static,
+    generation: impl Fn(&LazyList) -> Option<u64> + Send + Sync + 'static,
 ) {
     let _ = REALIZER.set(Box::new(realize));
+    let _ = GENERATION.set(Box::new(generation));
+}
+
+fn generation(handle: &LazyList) -> Option<u64> {
+    GENERATION.get().and_then(|generation| generation(handle))
+}
+
+fn fresh(node: &Resolved, tag: &str, signature: &Signature) -> Option<Arc<Vec<Resolved>>> {
+    FRESH.with(|fresh| {
+        fresh
+            .borrow()
+            .get(&node.key)
+            .filter(|(known, sig, _)| known == tag && sig == signature)
+            .map(|(_, _, children)| children.clone())
+    })
+}
+
+fn remember(node: &Resolved, tag: &str, signature: Signature, children: &Arc<Vec<Resolved>>) {
+    FRESH.with(|fresh| {
+        fresh.borrow_mut().insert(
+            node.key.clone(),
+            (tag.to_owned(), signature, children.clone()),
+        )
+    });
 }
 
 fn run_key(key: &str, index: usize) -> String {
@@ -113,14 +144,40 @@ pub(super) fn expand_flow(ui: &Ui, node: &Resolved) -> Resolved {
     let Some(realize) = REALIZER.get() else {
         return node;
     };
-    let mut children = Vec::new();
+    let mut plan = Vec::new();
+    let mut signature = Signature::new();
+    let mut tag = String::new();
     for child in node.children.iter() {
         let Some(handle) = child.lazy.as_ref().filter(|handle| handle.flow()) else {
+            plan.push((child, None));
+            continue;
+        };
+        let range = flow_range(ui, child, handle.count());
+        if tag != handle.tag() {
+            tag = handle.tag().to_owned();
+        }
+        if let Some(generation) = generation(handle) {
+            signature.push((generation, range.start, range.end));
+        }
+        plan.push((child, Some(range)));
+    }
+    let lazies = node
+        .children
+        .iter()
+        .filter(|child| child.lazy.as_ref().is_some_and(|handle| handle.flow()))
+        .count();
+    let cacheable = signature.len() == lazies;
+    if cacheable && let Some(known) = fresh(&node, &tag, &signature) {
+        node.children = known;
+        return node;
+    }
+    let mut children = Vec::new();
+    for (child, range) in plan {
+        let (Some(handle), Some(range)) = (child.lazy.as_ref().filter(|h| h.flow()), range) else {
             children.push(child.clone());
             continue;
         };
         let count = handle.count();
-        let range = flow_range(ui, child, count);
         let Some(mut realized) = realize(handle, range.clone()) else {
             continue;
         };
@@ -138,19 +195,25 @@ pub(super) fn expand_flow(ui: &Ui, node: &Resolved) -> Resolved {
             children.push(far);
         }
     }
-    let key = node.key.clone();
-    node.children = MEMOS.with(|memos| {
+    node.children = memoized(&node.key, children);
+    if cacheable {
+        remember(&node, &tag, signature, &node.children.clone());
+    }
+    node
+}
+
+fn memoized(key: &str, children: Vec<Resolved>) -> Arc<Vec<Resolved>> {
+    MEMOS.with(|memos| {
         let mut memos = memos.borrow_mut();
-        match memos.get(&key) {
+        match memos.get(key) {
             Some(known) if known.as_slice() == children.as_slice() => known.clone(),
             _ => {
                 let fresh = Arc::new(children);
-                memos.insert(key, fresh.clone());
+                memos.insert(key.to_owned(), fresh.clone());
                 fresh
             }
         }
-    });
-    node
+    })
 }
 
 pub(super) fn head(node: &Resolved) -> Vec<Resolved> {
@@ -191,14 +254,38 @@ pub(super) fn expand_with(
         return node;
     }
     let alone = node.children.len() == 1;
-    let mut children = Vec::new();
+    let mut plan = Vec::new();
+    let mut signature = Signature::new();
+    let mut tag = String::new();
+    let mut lazies = 0;
     for child in node.children.iter() {
         let Some(handle) = &child.lazy else {
+            plan.push((child, None));
+            continue;
+        };
+        lazies += 1;
+        let count = handle.count();
+        let range = if alone { pick(child, count) } else { 0..count };
+        if tag != handle.tag() {
+            tag = handle.tag().to_owned();
+        }
+        if let Some(generation) = generation(handle) {
+            signature.push((generation, range.start, range.end));
+        }
+        plan.push((child, Some(range)));
+    }
+    let cacheable = signature.len() == lazies;
+    if cacheable && let Some(known) = fresh(&node, &tag, &signature) {
+        node.children = known;
+        return node;
+    }
+    let mut children = Vec::new();
+    for (child, range) in plan {
+        let (Some(handle), Some(range)) = (&child.lazy, range) else {
             children.push(child.clone());
             continue;
         };
         let count = handle.count();
-        let range = if alone { pick(child, count) } else { 0..count };
         let Some(realized) = realize(handle, range.clone()) else {
             continue;
         };
@@ -210,17 +297,9 @@ pub(super) fn expand_with(
             children.push(stub(child, range.end, count - range.end));
         }
     }
-    let key = node.key.clone();
-    node.children = MEMOS.with(|memos| {
-        let mut memos = memos.borrow_mut();
-        match memos.get(&key) {
-            Some(known) if known.as_slice() == children.as_slice() => known.clone(),
-            _ => {
-                let fresh = Arc::new(children);
-                memos.insert(key, fresh.clone());
-                fresh
-            }
-        }
-    });
+    node.children = memoized(&node.key, children);
+    if cacheable {
+        remember(&node, &tag, signature, &node.children.clone());
+    }
     node
 }

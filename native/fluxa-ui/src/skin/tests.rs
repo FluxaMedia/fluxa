@@ -265,11 +265,14 @@ fn install_lazy(tag: &str, skin: fluxa_skin::Skin, data: Value, cache: fluxa_ski
         .unwrap()
         .get_or_insert_with(HashMap::new)
         .insert(tag.to_owned(), (skin, data, cache));
-    crate::set_realizer(|list, range| {
-        let mut slot = LAZY_SKINS.lock().ok()?;
-        let (skin, data, cache) = slot.as_mut()?.get_mut(list.tag())?;
-        skin.realize(list, data, cache, range).ok()
-    });
+    crate::set_realizer(
+        |list, range| {
+            let mut slot = LAZY_SKINS.lock().ok()?;
+            let (skin, data, cache) = slot.as_mut()?.get_mut(list.tag())?;
+            skin.realize(list, data, cache, range).ok()
+        },
+        |_| None,
+    );
 }
 
 #[test]

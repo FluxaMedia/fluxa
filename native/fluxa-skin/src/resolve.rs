@@ -18,7 +18,7 @@ pub type Windows = BTreeMap<String, (usize, usize)>;
 struct CachedItem {
     signature: u64,
     stamp: u64,
-    windowed: bool,
+    windows: crate::expr::Reads,
     reads: crate::expr::Reads,
     nodes: Vec<Resolved>,
 }
@@ -680,7 +680,7 @@ impl<'a> Resolver<'a> {
         if self.cache.data_stamp != 0
             && let Some(hit) = self.cache.items.get(&item_key)
             && hit.stamp == self.cache.data_stamp
-            && (!hit.windowed || self.reads_unchanged(&hit.reads, hit.stamp))
+            && self.windows_unchanged(&hit.windows)
         {
             self.scope.note_reads(&hit.reads);
             out.extend(hit.nodes.iter().cloned());
@@ -724,7 +724,11 @@ impl<'a> Resolver<'a> {
             CachedItem {
                 signature,
                 stamp: self.cache.data_stamp,
-                windowed: reads.iter().any(|(name, _)| name.starts_with("@window|")),
+                windows: reads
+                    .iter()
+                    .filter(|(name, _)| name.starts_with("@window|"))
+                    .cloned()
+                    .collect(),
                 reads,
                 nodes: out[from..].to_vec(),
             },
@@ -784,7 +788,7 @@ impl<'a> Resolver<'a> {
             .unwrap_or((0, initial.unwrap_or(DEFAULT_WINDOW.1)))
     }
 
-    fn reads_unchanged(&self, reads: &crate::expr::Reads, stamp: u64) -> bool {
+    fn windows_unchanged(&self, reads: &crate::expr::Reads) -> bool {
         reads
             .iter()
             .all(|(name, hash)| match name.strip_prefix("@window|") {
@@ -796,6 +800,10 @@ impl<'a> Resolver<'a> {
                 }
                 None => true,
             })
+    }
+
+    fn reads_unchanged(&self, reads: &crate::expr::Reads, stamp: u64) -> bool {
+        self.windows_unchanged(reads)
             && (stamp != 0 && stamp == self.cache.data_stamp || self.scope.reads_unchanged(reads))
     }
 

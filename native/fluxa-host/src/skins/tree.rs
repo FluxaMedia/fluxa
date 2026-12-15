@@ -505,6 +505,10 @@ fn warm(skin: &Skin, screen: &str) {
     }
 }
 
+fn generation(list: &fluxa_skin::LazyList) -> Option<u64> {
+    CACHE.lock().ok()?.get(list.tag()).map(|(key, _)| *key)
+}
+
 fn realize(
     list: &fluxa_skin::LazyList,
     range: std::ops::Range<usize>,
@@ -540,7 +544,7 @@ fn resolve_screen(
         hasher.finish()
     };
     static REALIZER: std::sync::Once = std::sync::Once::new();
-    REALIZER.call_once(|| fluxa_ui::set_realizer(realize));
+    REALIZER.call_once(|| fluxa_ui::set_realizer(realize, generation));
     let key = tree_key(base, &windows);
     let resolved = {
         let mut caches = RESOLVE.lock().ok()?;
