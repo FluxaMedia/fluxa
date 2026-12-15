@@ -167,8 +167,6 @@
         {
           "each": "home.rows",
           "as": "row",
-          "initial": 6,
-          "flow": true,
           "template": {
             "include": "shelf"
           }

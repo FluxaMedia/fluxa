@@ -9,6 +9,8 @@ use std::sync::Arc;
 const MAX_NODES: usize = 12000;
 const DEFAULT_LIST_LIMIT: usize = 200;
 const AUTO_LAZY_MIN: usize = 12;
+const AUTO_FLOW_MIN: usize = 8;
+const FLOW_INITIAL: usize = 6;
 const DEFAULT_WINDOW: (usize, usize) = (0, 80);
 
 pub type Windows = BTreeMap<String, (usize, usize)>;
@@ -35,6 +37,7 @@ pub struct ResolveCache {
     pub lazy: bool,
     pub tag: String,
     reached: BTreeMap<String, (usize, usize)>,
+    shelf: BTreeMap<usize, bool>,
     pub translate: Option<fn(&str, &str) -> String>,
     items: BTreeMap<String, CachedItem>,
     warmed: bool,
@@ -51,6 +54,7 @@ impl ResolveCache {
             lazy: false,
             tag: String::new(),
             reached: BTreeMap::new(),
+            shelf: BTreeMap::new(),
             translate: None,
             items: BTreeMap::new(),
             warmed: false,
@@ -59,6 +63,7 @@ impl ResolveCache {
 
     pub fn clear_items(&mut self) {
         self.items.clear();
+        self.shelf.clear();
         self.signatures.clear();
         self.warmed = false;
     }
@@ -183,6 +188,7 @@ pub struct LazyList {
     depth: usize,
     count: usize,
     tag: String,
+    flow: bool,
 }
 
 impl PartialEq for LazyList {
@@ -204,14 +210,11 @@ impl LazyList {
     }
 
     pub fn flow(&self) -> bool {
-        self.node.flow
+        self.flow
     }
 
     pub fn initial(&self) -> usize {
-        self.node
-            .initial
-            .unwrap_or(DEFAULT_WINDOW.1)
-            .min(self.count)
+        self.node.initial.unwrap_or(FLOW_INITIAL).min(self.count)
     }
 
     pub fn realize(
@@ -228,6 +231,7 @@ impl LazyList {
             nodes: 0,
             ahead: None,
             lazy_ok: false,
+            vertical_ok: false,
         };
         for (name, value) in &self.vars {
             resolver.scope.push(name, Cow::Borrowed(value));
@@ -256,6 +260,7 @@ impl LazyList {
             key: &self.key,
             depth: self.depth,
             source_path: resolver.scope.root_path(&expr).map(Arc::from),
+            flow: self.flow,
         };
         let end = range.end.min(self.count).min(items.len());
         resolver
@@ -296,6 +301,34 @@ impl std::fmt::Display for ResolveError {
     }
 }
 
+fn has_strip<'n>(
+    node: &'n Node,
+    includes: &'n BTreeMap<String, Node>,
+    seen: &mut Vec<&'n str>,
+    depth: usize,
+) -> bool {
+    if depth > 24 {
+        return false;
+    }
+    if node.kind == "scroll" && node.props.get("axis").and_then(Value::as_str) != Some("y") {
+        return true;
+    }
+    if let Some(name) = node.include.as_deref().filter(|name| !name.contains('{'))
+        && !seen.contains(&name)
+    {
+        seen.push(name);
+        if let Some(target) = includes.get(name)
+            && has_strip(target, includes, seen, depth + 1)
+        {
+            return true;
+        }
+    }
+    node.children
+        .iter()
+        .chain(node.template.as_deref())
+        .any(|child| has_strip(child, includes, seen, depth + 1))
+}
+
 fn window_read(owner: &str, initial: Option<usize>) -> String {
     match initial {
         Some(initial) => format!("@window|{initial}|{owner}"),
@@ -334,6 +367,7 @@ pub fn resolve(
         nodes: 0,
         ahead: None,
         lazy_ok: false,
+        vertical_ok: false,
     };
     let mut out = Vec::new();
     resolver.expand(root, "0", 0, &mut out)?;
@@ -357,6 +391,7 @@ pub fn warm(
         nodes: 0,
         ahead: Some(budget),
         lazy_ok: false,
+        vertical_ok: false,
     };
     resolver.expand(root, "0", 0, &mut Vec::new())?;
     resolver.cache.warmed = resolver.ahead.is_some_and(|left| left > 0);
@@ -371,6 +406,7 @@ struct List<'l, 'a> {
     key: &'l str,
     depth: usize,
     source_path: Option<Arc<str>>,
+    flow: bool,
 }
 
 struct Resolver<'a> {
@@ -380,6 +416,7 @@ struct Resolver<'a> {
     nodes: usize,
     ahead: Option<usize>,
     lazy_ok: bool,
+    vertical_ok: bool,
 }
 
 impl<'a> Resolver<'a> {
@@ -482,6 +519,16 @@ impl<'a> Resolver<'a> {
         let first = out.len();
         let count = items.len().min(limit);
         out.reserve(count);
+        let auto = self.cache.lazy && node.window != Some(false);
+        let flow = node.flow
+            || auto
+                && self.vertical_ok
+                && (node.window == Some(true)
+                    || count > AUTO_FLOW_MIN
+                    || self.shelf_like(template));
+        let strip =
+            auto && !flow && self.lazy_ok && (node.window == Some(true) || count > AUTO_LAZY_MIN);
+        let lazy = auto && (flow || strip);
         let list = List {
             node,
             template,
@@ -490,13 +537,8 @@ impl<'a> Resolver<'a> {
             key,
             depth,
             source_path: self.scope.root_path(&expr).map(Arc::from),
+            flow,
         };
-        let lazy = self.cache.lazy
-            && match node.window {
-                Some(false) => false,
-                Some(true) => node.flow || self.lazy_ok,
-                None => node.flow || (self.lazy_ok && count > AUTO_LAZY_MIN),
-            };
         if lazy {
             if self.ahead.is_some() {
                 let reached = self.cache.reached.get(key).copied();
@@ -515,13 +557,13 @@ impl<'a> Resolver<'a> {
         let mut index = 0;
         while index < count {
             if let Some((start, end)) = window {
-                if !node.flow && index < start {
+                if !flow && index < start {
                     let stop = start.min(count);
                     out.push(Resolved::far_run(child_key(key, index), stop - index));
                     index = stop;
                     continue;
                 }
-                if !node.flow && index >= end {
+                if !flow && index >= end {
                     out.push(Resolved::far_run(child_key(key, index), count - index));
                     break;
                 }
@@ -586,6 +628,7 @@ impl<'a> Resolver<'a> {
             depth: list.depth,
             count,
             tag: self.cache.tag.clone(),
+            flow: list.flow,
         }));
         out.push(shape);
         Ok(())
@@ -650,7 +693,7 @@ impl<'a> Resolver<'a> {
         let result = self.item(list, index, out);
         let reads = self.scope.end_reads();
         result?;
-        if list.node.flow {
+        if list.flow {
             for node in &mut out[from..] {
                 std::sync::Arc::make_mut(&mut node.props)
                     .insert("windowed".to_owned(), Value::String(item_key.clone()));
@@ -685,7 +728,10 @@ impl<'a> Resolver<'a> {
         }
         self.scope.push("index", Cow::Owned(Value::from(index)));
         let ahead = self.ahead.take();
-        let outer = std::mem::replace(&mut self.lazy_ok, false);
+        let outer = (
+            std::mem::replace(&mut self.lazy_ok, false),
+            std::mem::replace(&mut self.vertical_ok, false),
+        );
         let result = self.expand(
             list.template,
             &child_key(list.key, index),
@@ -693,10 +739,20 @@ impl<'a> Resolver<'a> {
             out,
         );
         self.ahead = ahead;
-        self.lazy_ok = outer;
+        (self.lazy_ok, self.vertical_ok) = outer;
         self.scope.pop();
         self.scope.pop();
         result
+    }
+
+    fn shelf_like(&mut self, template: &Node) -> bool {
+        let id = template as *const Node as usize;
+        if let Some(&known) = self.cache.shelf.get(&id) {
+            return known;
+        }
+        let found = has_strip(template, self.includes, &mut Vec::new(), 0);
+        self.cache.shelf.insert(id, found);
+        found
     }
 
     fn window_of(&self, owner: &str, initial: Option<usize>) -> (usize, usize) {
@@ -724,19 +780,25 @@ impl<'a> Resolver<'a> {
 
     fn build(&mut self, node: &Node, key: &str, depth: usize) -> Result<Resolved, ResolveError> {
         let mut children = Vec::with_capacity(node.children.len());
-        let outer = std::mem::replace(
-            &mut self.lazy_ok,
-            (node.kind == "scroll" && node.props.get("axis").and_then(Value::as_str) != Some("y"))
-                || node.kind == "grid",
+        let axis_y = node.props.get("axis").and_then(Value::as_str) == Some("y");
+        let outer = (
+            std::mem::replace(
+                &mut self.lazy_ok,
+                node.kind == "scroll" && !axis_y || node.kind == "grid",
+            ),
+            std::mem::replace(
+                &mut self.vertical_ok,
+                matches!(node.kind.as_str(), "column" | "page") || node.kind == "scroll" && axis_y,
+            ),
         );
         for (index, child) in node.children.iter().enumerate() {
             if let Err(error) = self.expand(child, &child_key(key, index), depth + 1, &mut children)
             {
-                self.lazy_ok = outer;
+                (self.lazy_ok, self.vertical_ok) = outer;
                 return Err(error);
             }
         }
-        self.lazy_ok = outer;
+        (self.lazy_ok, self.vertical_ok) = outer;
         let render = |source: &Option<String>, scope: &Scope| {
             source
                 .as_deref()
@@ -1163,7 +1225,9 @@ mod tests {
         };
         let out = resolve(&root, &includes, &data, &mut cache).unwrap();
         let handle = out[0].children[0].lazy.clone().unwrap();
-        handle.realize(&includes, &data, &mut cache, 10..20).unwrap();
+        handle
+            .realize(&includes, &data, &mut cache, 10..20)
+            .unwrap();
         let before = cache.items.len();
         warm(&root, &includes, &data, &mut cache, 4).unwrap();
         assert_eq!(cache.items.len(), before + 4);
@@ -1197,5 +1261,30 @@ mod tests {
         cache.lazy = true;
         let out = resolve(&root, &BTreeMap::new(), &json!({"rows": rows}), &mut cache).unwrap();
         assert_eq!(out[0].children.len(), 40);
+    }
+
+    #[test]
+    fn vertical_lists_pick_flow_by_length_or_by_holding_strips() {
+        let strip_include: BTreeMap<String, Node> = serde_json::from_value(json!({
+            "shelf": {"type": "column", "children": [{"type": "scroll", "children": []}]}
+        }))
+        .unwrap();
+        let resolve_with = |template: Value, count: usize| {
+            let root: Node = serde_json::from_value(json!({"type": "column", "children": [{
+                "each": "rows", "template": template
+            }]}))
+            .unwrap();
+            let rows: Vec<Value> = (0..count).map(|n| json!(n)).collect();
+            let mut cache = ResolveCache::default();
+            cache.lazy = true;
+            resolve(&root, &strip_include, &json!({"rows": rows}), &mut cache).unwrap()
+        };
+        let plain = json!({"type": "text", "text": "{item}"});
+        assert_eq!(resolve_with(plain.clone(), 5)[0].children.len(), 5);
+        let long = resolve_with(plain, 30);
+        assert_eq!(long[0].children[0].kind, "lazy");
+        assert!(long[0].children[0].lazy.as_ref().unwrap().flow());
+        let shelf = resolve_with(json!({"include": "shelf"}), 3);
+        assert_eq!(shelf[0].children[0].kind, "lazy");
     }
 }

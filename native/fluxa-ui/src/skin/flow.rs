@@ -5,15 +5,23 @@ pub(super) static GRID_WINDOWS: Mutex<fluxa_skin::Windows> = Mutex::new(fluxa_sk
 pub(super) static STRIP_NAMES: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
 pub(super) static FLOW_KEYS: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
 
-pub fn row_strip(index: usize) -> Option<&'static str> {
+fn shelf_row(index: usize) -> Option<(String, &'static str)> {
     let flow = FLOW_KEYS.lock().ok()?;
-    let prefix = format!("{}.", flow.iter().find(|(row, _)| *row == index)?.1);
     let names = STRIP_NAMES.lock().ok()?;
-    names
-        .as_ref()?
-        .iter()
-        .find(|(key, _)| key.starts_with(&prefix))
-        .map(|(_, name)| *name)
+    let names = names.as_ref()?;
+    flow.iter()
+        .filter(|(row, _)| *row == index)
+        .find_map(|(_, key)| {
+            let prefix = format!("{key}.");
+            names
+                .iter()
+                .find(|(strip, _)| strip.starts_with(&prefix))
+                .map(|(_, name)| (key.clone(), *name))
+        })
+}
+
+pub fn row_strip(index: usize) -> Option<&'static str> {
+    shelf_row(index).map(|(_, name)| name)
 }
 
 pub(super) fn strip_name(key: &str) -> &'static str {
@@ -32,6 +40,7 @@ pub(super) fn strip_name(key: &str) -> &'static str {
 thread_local! {
     static FLOW_NEAR: RefCell<Positions> = RefCell::new(Positions::default());
     static FLOW_HEIGHTS: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+    static FLOW_SUMS: RefCell<HashMap<String, (f32, usize)>> = RefCell::new(HashMap::new());
     static FLOW_ORIGINS: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
 }
 
@@ -41,14 +50,16 @@ pub(super) fn flow_origin(owner: &str) -> Option<f32> {
 
 pub(super) fn flow_height(ctx: &crate::gfx::Context, key: &str) -> f32 {
     ctx.data(|data| data.get_temp::<f32>(Id::new(("skin-flow-height", key))))
-        .or_else(flow_estimate)
+        .or_else(|| flow_estimate(key))
         .unwrap_or(240.0)
 }
 
-fn flow_estimate() -> Option<f32> {
-    FLOW_HEIGHTS.with(|heights| {
-        let heights = heights.borrow();
-        (!heights.is_empty()).then(|| heights.values().sum::<f32>() / heights.len() as f32)
+fn flow_estimate(key: &str) -> Option<f32> {
+    let (each, _) = key.rsplit_once('.')?;
+    FLOW_SUMS.with(|sums| {
+        let sums = sums.borrow();
+        let (sum, count) = *sums.get(each)?;
+        (count > 0).then(|| sum / count as f32)
     })
 }
 
@@ -64,7 +75,18 @@ pub(super) fn flow_report(ctx: &crate::gfx::Context, key: &str, rect: Rect, clip
         ctx.data_mut(|data| {
             data.insert_temp(id, rect.height());
         });
-        FLOW_HEIGHTS.with(|heights| heights.borrow_mut().insert(key.to_owned(), rect.height()));
+        let before =
+            FLOW_HEIGHTS.with(|heights| heights.borrow_mut().insert(key.to_owned(), rect.height()));
+        if let Some((each, _)) = key.rsplit_once('.') {
+            FLOW_SUMS.with(|sums| {
+                let mut sums = sums.borrow_mut();
+                let entry = sums.entry(each.to_owned()).or_insert((0.0, 0));
+                entry.0 += rect.height() - before.unwrap_or(0.0);
+                if before.is_none() {
+                    entry.1 += 1;
+                }
+            });
+        }
     }
     let near =
         rect.bottom() > clip.top() - clip.height() && rect.top() < clip.bottom() + clip.height();
@@ -85,7 +107,9 @@ pub(super) fn flow_report(ctx: &crate::gfx::Context, key: &str, rect: Rect, clip
             });
         }
         if let Ok(mut keys) = FLOW_KEYS.lock() {
-            match keys.iter_mut().find(|(row, _)| *row == index) {
+            match keys.iter_mut().find(|(row, known)| {
+                *row == index && flow_owner(known).map(|(o, _)| o) == Some(owner)
+            }) {
                 Some(entry) => entry.1 = key.to_owned(),
                 None => keys.push((index, key.to_owned())),
             }
@@ -118,7 +142,7 @@ pub(super) fn flow_far<'a>(ui: &Ui, node: &Resolved) -> kit::Item<'a> {
     let ctx = ui.ctx().clone();
     let height = ctx
         .data(|data| data.get_temp::<f32>(Id::new(("skin-flow-height", prop(node, "windowed")))))
-        .or_else(flow_estimate)
+        .or_else(|| flow_estimate(&prop(node, "windowed")))
         .unwrap_or(240.0);
     let key = prop(node, "windowed").into_owned();
     kit::shared(Vec2::new(0.0, height), move |ui, rect| {
@@ -136,15 +160,14 @@ pub fn grid_windows() -> fluxa_skin::Windows {
 
 pub fn reveal_shelf_card(row: Option<usize>, column: usize) {
     let Some(row) = row else { return };
-    let owner = FLOW_KEYS.lock().ok().and_then(|flow| {
-        let key = flow
-            .iter()
-            .find(|(index, _)| *index == row)
-            .or_else(|| flow.first())?;
-        flow_owner(&key.1).map(|(owner, _)| owner.to_owned())
-    });
-    let Some(owner) = owner else { return };
-    let strip = row_strip(row).and_then(|name| name.strip_prefix("fluxa-skin-strip:"));
+    let Some((key, name)) = shelf_row(row) else {
+        return;
+    };
+    let Some((owner, _)) = flow_owner(&key) else {
+        return;
+    };
+    let owner = owner.to_owned();
+    let strip = name.strip_prefix("fluxa-skin-strip:");
     if let Ok(mut windows) = GRID_WINDOWS.lock() {
         reveal(&mut windows, &owner, row, 2);
         if let Some(strip) = strip {
@@ -183,11 +206,11 @@ mod tests {
         };
         report("home.rows.0", 800.0);
         report("home.rows.1", 300.0);
-        let first = flow_estimate();
+        let first = flow_estimate("home.rows.0");
         report("home.rows.0", 800.0);
-        assert_eq!(first, flow_estimate());
+        assert_eq!(first, flow_estimate("home.rows.0"));
         report("home.rows.1", 300.0);
-        assert_eq!(first, flow_estimate());
+        assert_eq!(first, flow_estimate("home.rows.0"));
         assert_eq!(first, Some(550.0));
     }
 }
