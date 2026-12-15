@@ -257,11 +257,13 @@ impl Gpu {
                 &mut under_modal,
                 &mut rendered_layout,
             );
+            timer.mark("d-page");
             fluxa_ui::page_transition(
                 fluxa_ui::gfx::Context::from_backend(context),
                 page,
                 &[egui::Id::new("fluxa-shared-bottom-bar")],
             );
+            timer.mark("d-trans");
             draw_overlays(
                 context,
                 Overlays {
@@ -279,6 +281,7 @@ impl Gpu {
                 &mut assets,
                 &mut rendered_layout,
             );
+            timer.mark("d-over");
             finish_focus(
                 context,
                 viewport,
@@ -287,7 +290,9 @@ impl Gpu {
                 player.is_some(),
                 page,
             );
+            timer.mark("d-focus");
             draw_notices(context, &screens, viewport, route, player, &mut assets);
+            timer.mark("d-notice");
         });
         self.under_modal = under_modal;
         self.present_frame(
