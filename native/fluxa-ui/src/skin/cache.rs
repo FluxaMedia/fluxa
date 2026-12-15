@@ -132,7 +132,9 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
     env: &'a Env<'a, A>,
 ) -> kit::Item<'a> {
     let slot = key_hash(&node.key);
-    let sig = card_sig(ui, size);
+    let opacity = ui.opacity();
+    let mut sig = card_sig(ui, size);
+    sig.opacity = 1f32.to_bits();
     let found = CARDS.with(|cards| cards.borrow().get(&slot).cloned());
     if let Some(entry) = found
         && entry.sig == sig
@@ -144,7 +146,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
             env.claim_target(key, target.clone());
         }
         CARD_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        return kit::shared(size, move |ui, rect| replay_card(ui, rect, &entry));
+        return kit::shared(size, move |ui, rect| replay_card(ui, rect, &entry, opacity));
     }
     CARD_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     crate::util::capture::begin();
@@ -158,10 +160,16 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
         let visible = ui.clip_rect();
         let clip = unclipped(visible, ctx.content_rect(), rect);
         ui.set_clip_rect(clip.unwrap_or(visible));
+        ui.set_opacity(1.0);
         crate::util::capture::begin();
         kit::lay_in(ui, rect, item);
         let painted = crate::util::capture::end();
+        ui.set_opacity(opacity);
         ui.set_clip_rect(visible);
+        let recorded = clip.map(|_| ctx.layer_shapes_since(layer, start));
+        if opacity < 1.0 {
+            ctx.layer_fade_since(layer, start, opacity);
+        }
         let Some(clip) = clip else {
             return;
         };
@@ -175,7 +183,7 @@ pub(super) fn cached_card<'a, A: HomeAssets>(
             sig,
             origin: rect.min,
             clip,
-            shapes: ctx.layer_shapes_since(layer, start),
+            shapes: recorded.unwrap_or_default(),
             registers: painted.registers,
             states: painted.states,
             claims: built.claims,
@@ -197,6 +205,7 @@ pub(super) fn replay_shapes(
     origin: Pos2,
     clip: Rect,
     shapes: &[crate::gfx::ClippedShape],
+    fade: f32,
 ) -> Vec2 {
     let delta = at - origin;
     let transform = crate::gfx::TSTransform::from_translation(delta);
@@ -205,6 +214,9 @@ pub(super) fn replay_shapes(
         let outer = shape.clip_rect == clip;
         let mut shape = shape.clone();
         shape.transform(transform);
+        if fade < 1.0 {
+            crate::gfx::fade_shape(&mut shape.shape, fade);
+        }
         if outer {
             shape.clip_rect = current;
         } else {
@@ -216,9 +228,9 @@ pub(super) fn replay_shapes(
     delta
 }
 
-pub(super) fn replay_card(ui: &mut Ui, rect: Rect, entry: &CardEntry) {
+pub(super) fn replay_card(ui: &mut Ui, rect: Rect, entry: &CardEntry, fade: f32) {
     let ctx = ui.ctx().clone();
-    let delta = replay_shapes(ui, rect.min, entry.origin, entry.clip, &entry.shapes);
+    let delta = replay_shapes(ui, rect.min, entry.origin, entry.clip, &entry.shapes, fade);
     for (key, state, flags) in &entry.states {
         let state = state.translate(delta);
         ctx.data_mut(|data| data.insert_temp(Id::new(("skin-state", key)), (state, *flags)));
@@ -278,7 +290,7 @@ pub(super) fn cached_strip<A: HomeAssets>(
     for (key, target) in &entry.claims {
         env.claim_target(key, target.clone());
     }
-    let delta = replay_shapes(ui, rect.min, entry.origin, entry.clip, &entry.shapes);
+    let delta = replay_shapes(ui, rect.min, entry.origin, entry.clip, &entry.shapes, 1.0);
     for (key, state, flags) in &entry.states {
         let state = state.translate(delta);
         ctx.data_mut(|data| data.insert_temp(Id::new(("skin-state", key)), (state, *flags)));

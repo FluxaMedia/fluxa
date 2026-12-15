@@ -378,6 +378,17 @@ impl Context {
             .map_or(rect, |transform| transform.mul_rect(rect))
     }
 
+    pub fn layer_fade_since(&self, layer: LayerId, from: ShapeIdx, factor: f32) {
+        self.0.graphics_mut(|graphics| {
+            let list = graphics.entry(layer);
+            let faded: Vec<_> = list.all_entries().skip(from.0).cloned().collect();
+            for (offset, mut clipped) in faded.into_iter().enumerate() {
+                fade_shape(&mut clipped.shape, factor);
+                list.set(ShapeIdx(from.0 + offset), clipped.clip_rect, clipped.shape);
+            }
+        });
+    }
+
     pub fn layer_cursor(&self, layer: LayerId) -> ShapeIdx {
         self.0
             .graphics_mut(|graphics| graphics.entry(layer).next_idx())
@@ -487,5 +498,27 @@ impl Context {
 
     pub fn run_pass(&self, input: RawInput, mut run: impl FnMut(&Context)) -> RunOutput {
         RunOutput(self.0.run_pass(input, |ctx| run(Context::wrap(ctx))))
+    }
+}
+
+pub fn fade_shape(shape: &mut egui::epaint::Shape, factor: f32) {
+    use egui::epaint::{Color32, Shape};
+    match shape {
+        Shape::Text(text) => {
+            text.opacity_factor *= factor;
+            if text.underline.color != Color32::PLACEHOLDER {
+                text.underline.color = text.underline.color.gamma_multiply(factor);
+            }
+        }
+        Shape::Vec(shapes) => {
+            for shape in shapes {
+                fade_shape(shape, factor);
+            }
+        }
+        _ => egui::epaint::shape_transform::adjust_colors(shape, move |color| {
+            if *color != Color32::PLACEHOLDER {
+                *color = color.gamma_multiply(factor);
+            }
+        }),
     }
 }

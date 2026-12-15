@@ -10,7 +10,7 @@ mod widgets;
 pub use containers::{
     Area, CentralPanel, Frame, Popup, ScrollArea, ScrollBarVisibility, ScrollOutput, ScrollSource,
 };
-pub use context::{Context, Data, Fonts, InputState, Pointer, RunOutput};
+pub use context::{Context, Data, Fonts, InputState, Pointer, RunOutput, fade_shape};
 pub use egui::emath::TSTransform;
 pub use egui::epaint::ClippedShape;
 pub use egui::layers::ShapeIdx;
