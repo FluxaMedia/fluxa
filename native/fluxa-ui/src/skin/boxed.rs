@@ -284,7 +284,9 @@ pub(super) fn boxed<'a, A: HomeAssets>(
             }
             let radius = style.radius.of(rect.height());
             if let Some(node) = target {
-                let solid = style.fill.a() > 0 || style.gradient.is_some();
+                let resting = crate::theme::stylesheet::base_with(class, &modifiers);
+                let solid = resting.fill.a() > 0 || resting.gradient.is_some();
+                let filled = style.fill.a() > 0 || style.gradient.is_some();
                 let ringed = solid && !style.ringless;
                 if has_focus {
                     crate::widgets::components::hug(
@@ -297,8 +299,8 @@ pub(super) fn boxed<'a, A: HomeAssets>(
                     );
                 }
                 let art = (has_focus && !solid && !style.ringless).then_some(node);
-                let grown = (has_focus && (style.ringless || !solid)).then(|| {
-                    if solid || style.scale > 1.0 {
+                let grown = (has_focus && (style.ringless || !filled)).then(|| {
+                    if filled || style.scale > 1.0 {
                         style.scale
                     } else {
                         PLAIN_FOCUS_SCALE
