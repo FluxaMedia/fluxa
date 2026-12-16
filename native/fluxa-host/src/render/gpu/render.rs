@@ -317,7 +317,10 @@ impl Gpu {
                     launch,
                 );
             } else {
-                if warmed_at.is_none_or(|at| at.elapsed() >= LAUNCH_WARM_EVERY) {
+                if !fluxa_ui::launch_waiting(launch) {
+                } else if warmed_at.is_none() {
+                    warmed_at = Some(web_time::Instant::now());
+                } else if warmed_at.is_some_and(|at| at.elapsed() >= LAUNCH_WARM_EVERY) {
                     draw_page(
                         context,
                         Page {

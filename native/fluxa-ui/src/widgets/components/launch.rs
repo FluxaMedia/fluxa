@@ -39,6 +39,10 @@ pub fn launch_elapsed(now: f32, picking: bool, ready: bool) -> f32 {
     })
 }
 
+pub fn launch_waiting(elapsed: f32) -> bool {
+    elapsed == FADE_AT.next_down()
+}
+
 pub fn launch_holds(elapsed: f32) -> bool {
     elapsed < FADE_AT
 }

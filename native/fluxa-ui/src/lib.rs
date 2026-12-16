@@ -53,8 +53,8 @@ pub use widgets::components::{
     DetailModalOutcome, detail_modal_is_open, push_detail_modal_outcome, set_detail_modal_open,
     set_screen_covered, set_ui_settled, take_detail_modal_outcome,
 };
-pub use widgets::sidebar::{set_immersive, 
-    set_nav_focus, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search,
+pub use widgets::sidebar::{
+    set_immersive, set_nav_focus, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search,
 };
 pub fn metric(name: &str) -> f32 {
     vars::px(name)
@@ -76,8 +76,8 @@ pub use widgets::components::{
     LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole,
     caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, draw_launch,
     focused_field, input_kind, is_text_node, keyboard_inset, launch_elapsed, launch_holds,
-    request_field_focus, set_input_caret, set_keyboard_inset, set_liquid_glass, set_pending_field,
-    text_grip_hit,
+    launch_waiting, request_field_focus, set_input_caret, set_keyboard_inset, set_liquid_glass,
+    set_pending_field, text_grip_hit,
 };
 pub use widgets::poster_overlay::{
     Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, TopNumbers,
