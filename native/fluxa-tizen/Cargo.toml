@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 libloading = "0.9"
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "0.1", default-features = false, features = ["local_dynamic_tls"] }
 fluxa-artwork = { path = "../fluxa-artwork" }
 fluxa-mpv = { path = "../fluxa-mpv" }
 fluxa-host = { path = "../fluxa-host", features = ["gl-video"] }
