@@ -76,6 +76,7 @@
       "urls",
       "delay",
       "subtitles",
+      "underFeed",
       "source",
       "radius"
     ],

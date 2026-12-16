@@ -121,7 +121,7 @@
   --ink-full: color-mix(in srgb, var(--color-text-primary) 100%, transparent);
   --fade-bg: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 40%, color-mix(in srgb, var(--color-background) 90%, transparent) 100%);
   --fade-page: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 20%, color-mix(in srgb, var(--color-background) 22%, transparent) 42%, color-mix(in srgb, var(--color-background) 50%, transparent) 60%, color-mix(in srgb, var(--color-background) 75%, transparent) 75%, color-mix(in srgb, var(--color-background) 92%, transparent) 88%, var(--color-background) 100%);
-  --fade-hero: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 58%, color-mix(in srgb, var(--color-background) 18%, transparent) 68%, color-mix(in srgb, var(--color-background) 45%, transparent) 78%, color-mix(in srgb, var(--color-background) 78%, transparent) 89%, var(--color-background) 100%);
+  --fade-hero: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 38%, color-mix(in srgb, var(--color-background) 22%, transparent) 52%, color-mix(in srgb, var(--color-background) 50%, transparent) 64%, color-mix(in srgb, var(--color-background) 75%, transparent) 76%, color-mix(in srgb, var(--color-background) 92%, transparent) 88%, var(--color-background) 100%);
   --fade-surface: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 38%, color-mix(in srgb, var(--color-background) 55%, transparent) 72%, var(--color-surface) 100%);
   --shade-faint: 90;
   --shade-veil: 150;
@@ -545,7 +545,7 @@ hero-synopsis-size { font-size: 16; }
 .setting-value { width: 3.5rem; color: var(--ink-subtle); }
 .slider { height: 24px; flex-grow: 1; border-radius: var(--radius-pill); }
 
-.hero, .hero-skeleton { height: 92vh; }
+.hero, .hero-skeleton { height: 105vh; }
 .detail-hero, .sheet-list { height: 60vh; }
 .pinned-hero, .hero-space { height: 50vh; }
 .pinned-hero.under-nav, .hero-space.under-nav { height: 29vh; }

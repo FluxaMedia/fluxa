@@ -56,6 +56,7 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
         .filter_map(|url| url.as_str().map(str::to_owned))
         .collect();
     let subtitles = node.props.get("subtitles").is_some_and(truthy);
+    let under_feed = node.props.get("underFeed").is_some_and(truthy);
     if prop(node, "source") == "player" {
         let radius = node
             .props
@@ -114,7 +115,12 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
                 255,
             );
             if subtitles && let Some(text) = &playing.subtitle {
-                crate::render::paint::paint_trailer_subtitle(&context, rect, text);
+                let covered = under_feed
+                    .then(|| context.data(|data| data.get_temp::<f32>(Id::new(FEED_OVERLAP))))
+                    .flatten()
+                    .unwrap_or(0.0);
+                let visible = rect.with_max_y(rect.bottom() - covered);
+                crate::render::paint::paint_trailer_subtitle(&context, visible, text);
             }
         }
     })

@@ -10,6 +10,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+pub(super) const FEED_OVERLAP: &str = "skin-feed-overlap";
+
 mod boxed;
 mod cache;
 mod expand;
@@ -631,6 +633,10 @@ fn build_node<'a, A: HomeAssets>(
     let overlap = sheet_style
         .as_ref()
         .map_or(0.0, |style| style.overlap_vh * env.view.get().y);
+    if overlap > 0.0 {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(Id::new(FEED_OVERLAP), overlap));
+    }
     let item = if overlap > 0.0 {
         item.margin(Insets {
             left: 0.0,
