@@ -459,10 +459,6 @@ pub const LOGOS: &[(&str, &str)] = &[
     ("tmdb", include_str!("../assets/logos/tmdb.svg")),
     ("trakt", include_str!("../assets/logos/trakt.svg")),
     ("wordmark", include_str!("../assets/logos/wordmark.svg")),
-    ("launch-a", include_str!("../assets/logos/launch-a.svg")),
-    ("launch-b", include_str!("../assets/logos/launch-b.svg")),
-    ("launch-c", include_str!("../assets/logos/launch-c.svg")),
-    ("launch-type", include_str!("../assets/logos/launch-type.svg")),
 ];
 
 pub fn source(name: &str) -> Option<&'static str> {

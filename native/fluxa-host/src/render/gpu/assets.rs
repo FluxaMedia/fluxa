@@ -13,6 +13,8 @@ pub(crate) struct HostAssets<'a> {
     pub(super) custom_background: Option<&'a str>,
     pub(super) playback_unavailable: Option<&'a str>,
     pub(super) mirror: bool,
+    pub(super) launch: &'a mut super::launch::LaunchClip,
+    pub(super) context: egui::Context,
 }
 
 impl HomeAssets for HostAssets<'_> {
@@ -24,6 +26,13 @@ impl HomeAssets for HostAssets<'_> {
     }
     fn playback_unavailable(&self) -> Option<&str> {
         self.playback_unavailable
+    }
+    fn launch_frame(&mut self, elapsed: f32) -> Option<egui::TextureId> {
+        fluxa_ui::capture::mark_dirty();
+        self.launch.frame(&self.context, elapsed)
+    }
+    fn release_launch(&mut self) {
+        self.launch.release();
     }
     fn brand_mark(&self) -> Option<egui::TextureId> {
         self.brand_mark
@@ -170,7 +179,7 @@ impl SvgIconRegistry {
         }
         let mut textures = HashMap::new();
         for (name, svg) in LOGOS {
-            let side = if *name == "wordmark" || name.starts_with("launch-") {
+            let side = if *name == "wordmark" {
                 WORDMARK_SIZE
             } else {
                 LOGO_SIZE

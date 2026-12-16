@@ -318,6 +318,7 @@ impl Gpu {
             under_modal: None,
             modifiers: egui::Modifiers::default(),
             icons,
+            launch_clip: Default::default(),
             theme_background: None,
             theme_epoch: u64::MAX,
             theme_assets_key: 0,

@@ -2487,6 +2487,7 @@ dependencies = [
  "fluxa_core",
  "glow",
  "image",
+ "image-webp",
  "jiff 1.0.3",
  "mdns-sd",
  "pollster",

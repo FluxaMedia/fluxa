@@ -100,6 +100,10 @@ pub trait HomeAssets {
     fn active_profile_name(&self) -> Option<&str> {
         None
     }
+    fn launch_frame(&mut self, _elapsed: f32) -> Option<TextureId> {
+        None
+    }
+    fn release_launch(&mut self) {}
     fn brand_mark(&self) -> Option<TextureId> {
         None
     }

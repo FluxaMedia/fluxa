@@ -1,4 +1,5 @@
 mod assets;
+mod launch;
 use crate::skins::Screens;
 use assets::*;
 pub(crate) use assets::{BRAND_MARK_BYTES, HostAssets, SvgIconRegistry};
@@ -35,6 +36,7 @@ pub(crate) struct Gpu {
     under_modal: Option<UnderModal>,
     modifiers: egui::Modifiers,
     icons: SvgIconRegistry,
+    launch_clip: launch::LaunchClip,
     theme_background: Option<(egui::TextureHandle, [u32; 2])>,
     theme_epoch: u64,
     theme_assets_key: u64,

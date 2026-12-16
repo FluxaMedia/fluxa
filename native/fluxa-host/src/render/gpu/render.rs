@@ -213,6 +213,8 @@ impl Gpu {
                 custom_background,
                 playback_unavailable: home.playback_unavailable.as_deref(),
                 mirror: self.mirror,
+                launch: &mut self.launch_clip,
+                context: self.egui_context.clone(),
             };
             let viewport = Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
                 .with_platform(home.platform)
