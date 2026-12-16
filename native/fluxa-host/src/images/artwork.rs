@@ -33,6 +33,14 @@ fn decoded_budget(total_kb: Option<u64>) -> usize {
         .clamp(MIN_DECODED_BYTES, MAX_DECODED_BYTES)
 }
 
+fn low_memory_decoded_budget(total_kb: Option<u64>) -> usize {
+    total_kb
+        .map_or(MIN_DECODED_BYTES, |kb| {
+            (kb * 1024 / LOW_MEMORY_TEXTURE_SHARE) as usize
+        })
+        .clamp(MIN_DECODED_BYTES, MAX_DECODED_BYTES)
+}
+
 fn texture_cap(total_kb: Option<u64>) -> usize {
     total_kb
         .map_or(MIN_ARTWORK_TEXTURES, |kb| {
@@ -228,7 +236,7 @@ impl ArtworkLoader {
             decoded: DecodedCache::with_config(
                 clru::CLruCacheConfig::new(
                     std::num::NonZeroUsize::new(if low_memory {
-                        MIN_DECODED_BYTES
+                        low_memory_decoded_budget(total_memory_kb())
                     } else {
                         decoded_budget(total_memory_kb())
                     })
