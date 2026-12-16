@@ -20,8 +20,8 @@ const MAX_ARTWORK_TEXTURES: usize = 1024;
 const MIN_DECODED_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 384 * 1024 * 1024;
 const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
-const LOW_MEMORY_TEXTURE_SHARE: u64 = 16;
-const LOW_MEMORY_DECODED_SHARE: u64 = 12;
+const LOW_MEMORY_TEXTURE_SHARE: u64 = 10;
+const LOW_MEMORY_DECODED_SHARE: u64 = 7;
 const LOW_MEMORY_TOTAL_KB: u64 = 3 * 1024 * 1024;
 
 fn color_image(size: [usize; 2], raw: Vec<u8>) -> egui::ColorImage {

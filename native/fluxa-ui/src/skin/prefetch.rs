@@ -16,6 +16,7 @@ pub(super) const PREFETCH_REISSUE: std::time::Duration = std::time::Duration::fr
 pub(super) const PREFETCH_PLANS: usize = 6;
 
 const PREFETCH_BYTES: usize = 64 * 1024 * 1024;
+const LOW_MEMORY_PREFETCH_BYTES: usize = 128 * 1024 * 1024;
 
 thread_local! {
     static PREFETCH: RefCell<Vec<PrefetchPlan>> = const { RefCell::new(Vec::new()) };
@@ -60,9 +61,14 @@ pub(super) fn prefetch<A: HomeAssets>(env: &Env<'_, A>, tree: &Arc<Vec<Resolved>
         plans[at].issued = Some(std::time::Instant::now());
         let mut assets = env.assets.borrow_mut();
         let mut bytes = 0;
+        let budget = if fluxa_artwork::low_memory() {
+            LOW_MEMORY_PREFETCH_BYTES
+        } else {
+            PREFETCH_BYTES
+        };
         for (url, target) in &plans[at].requests {
             bytes += target[0] as usize * target[1] as usize * 4;
-            if bytes > PREFETCH_BYTES {
+            if bytes > budget {
                 break;
             }
             assets.prefetch_for(Some(url), *target, ArtworkPriority::Prefetch);
