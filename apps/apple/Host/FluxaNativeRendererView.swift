@@ -130,7 +130,7 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
 
     private func applyAppIcon(_ id: String) {
         #if os(iOS)
-        let name = id == "ember" ? nil : "AppIcon-\(id)"
+        let name = id == "classic" ? nil : "AppIcon-\(id)"
         guard UIApplication.shared.supportsAlternateIcons,
               UIApplication.shared.alternateIconName != name else { return }
         UIApplication.shared.setAlternateIconName(name)

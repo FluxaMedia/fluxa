@@ -31,8 +31,9 @@ pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
         "App icon",
         APP_ICON_KEY,
         &[
-            "ember", "sunset", "ocean", "dusk", "lagoon", "ruby", "citrus", "peach", "lime",
-            "aurora", "neon", "flare", "ice", "rose", "silver", "gold", "jade", "blaze", "orange",
+            "classic", "ember", "sunset", "ocean", "dusk", "lagoon", "ruby", "citrus", "peach",
+            "lime", "aurora", "neon", "flare", "ice", "rose", "silver", "gold", "jade", "blaze",
+            "orange",
         ],
     ),
     row("Navigation layout", "navLayout", &["sidebar", "topbar"]),

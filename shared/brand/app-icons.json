@@ -1,6 +1,7 @@
 {
-  "default": "ember",
+  "default": "classic",
   "icons": [
+    { "id": "classic", "from": "#FFFFFF", "to": "#FFFFFF" },
     { "id": "ember", "from": "#FF7A2F", "to": "#FF2E63" },
     { "id": "sunset", "from": "#FFB23F", "to": "#FF4D1F" },
     { "id": "ocean", "from": "#4FA8FF", "to": "#6A4DFF" },

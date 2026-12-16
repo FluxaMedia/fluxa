@@ -42,13 +42,13 @@ pub fn app_icon_svg(icon: &AppIcon) -> String {
     MARK_SVG
         .trim()
         .replacen(
-            "stop-color=\"#FF7A2F\"",
-            &format!("stop-color=\"{}\"", icon.from),
+            "offset=\"0\" stop-color=\"#FFFFFF\"",
+            &format!("offset=\"0\" stop-color=\"{}\"", icon.from),
             1,
         )
         .replacen(
-            "stop-color=\"#FF2E63\"",
-            &format!("stop-color=\"{}\"", icon.to),
+            "offset=\"1\" stop-color=\"#FFFFFF\"",
+            &format!("offset=\"1\" stop-color=\"{}\"", icon.to),
             1,
         )
 }
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn unknown_icon_falls_back_to_default() {
-        assert_eq!(resolve_app_icon(Some("missing")).id, "ember");
+        assert_eq!(resolve_app_icon(Some("missing")).id, "classic");
         assert_eq!(resolve_app_icon(Some("ocean")).id, "ocean");
     }
 

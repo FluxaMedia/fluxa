@@ -91,7 +91,7 @@ make_icns() {
     local out="$1" set="$stage/Fluxa.iconset" size
     mkdir -p "$set"
     for size in 16 32 64 128 256 512 1024; do
-        rsvg-convert -w "$size" -h "$size" "$root/shared/brand/fluxa-mark.svg" -o "$set/raw_$size.png"
+        rsvg-convert -w "$size" -h "$size" "$root/shared/brand/fluxa-tile.svg" -o "$set/raw_$size.png"
     done
     for size in 16 32 128 256 512; do
         cp "$set/raw_$size.png" "$set/icon_${size}x${size}.png"

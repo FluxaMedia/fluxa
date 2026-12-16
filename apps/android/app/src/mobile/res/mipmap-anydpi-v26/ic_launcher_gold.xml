@@ -5,6 +5,6 @@
         <inset android:drawable="@drawable/fluxa_logo_gold" android:inset="18dp" />
     </foreground>
     <monochrome>
-        <inset android:drawable="@drawable/fluxa_logo_gold" android:inset="18dp" />
+        <inset android:drawable="@drawable/fluxa_logo_mono" android:inset="18dp" />
     </monochrome>
 </adaptive-icon>

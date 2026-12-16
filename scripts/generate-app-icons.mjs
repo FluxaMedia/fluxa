@@ -11,9 +11,14 @@ const android = join(root, "apps/android/app/src");
 const xcassets = join(root, "apps/apple/Assets.xcassets");
 
 const markSvg = (icon) =>
-  template.replace('stop-color="#FF7A2F"', `stop-color="${icon.from}"`).replace('stop-color="#FF2E63"', `stop-color="${icon.to}"`);
+  template
+    .replace('offset="0" stop-color="#FFFFFF"', `offset="0" stop-color="${icon.from}"`)
+    .replace('offset="1" stop-color="#FFFFFF"', `offset="1" stop-color="${icon.to}"`);
 
-const tileSvg = (icon, size, background, scale = 0.7) => {
+const [outline, body, eyes] = [...template.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
+const backdrop = "#151515";
+
+const tileSvg = (icon, size, background, scale = 1) => {
   const inner = markSvg(icon).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
   const s = (size * scale) / 256;
   const offset = (size - size * scale) / 2;
@@ -35,29 +40,33 @@ const png = (svg, path, { gray = false } = {}) => {
 
 const argb = (hex) => `#FF${hex.slice(1).toUpperCase()}`;
 
-const vector = (icon) => `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+const drawable = (paths) => `<vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="256"
     android:viewportHeight="256">
-    <group android:translateX="-6">
-        <clip-path android:pathData="M86,46 C70,37 52,48 52,66 V190 C52,208 70,219 86,210 L204,146 C220,137 220,119 204,110 Z" />
-        <path android:pathData="M0,0 H104 L78,256 H0 Z M118,0 H148 L122,256 H92 Z M162,0 H256 V256 H136 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="linear"
-                    android:startX="52"
-                    android:startY="60"
-                    android:endX="216"
-                    android:endY="200"
-                    android:startColor="${argb(icon.from)}"
-                    android:endColor="${argb(icon.to)}" />
-            </aapt:attr>
-        </path>
-    </group>
+${paths}
 </vector>
 `;
+
+const vector = (icon) => drawable(`    <path android:pathData="${outline}">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="40"
+                android:startY="40"
+                android:endX="216"
+                android:endY="216"
+                android:startColor="${argb(icon.from)}"
+                android:endColor="${argb(icon.to)}" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FF272727" android:pathData="${body}" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="${eyes}" />`);
+
+const monochrome = () => drawable(`    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="${outline} ${body}" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="${eyes}" />`);
 
 const adaptive = (id) => `<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
@@ -66,7 +75,7 @@ const adaptive = (id) => `<?xml version="1.0" encoding="utf-8"?>
         <inset android:drawable="@drawable/fluxa_logo_${id}" android:inset="18dp" />
     </foreground>
     <monochrome>
-        <inset android:drawable="@drawable/fluxa_logo_${id}" android:inset="18dp" />
+        <inset android:drawable="@drawable/fluxa_logo_mono" android:inset="18dp" />
     </monochrome>
 </adaptive-icon>
 `;
@@ -89,6 +98,10 @@ const alias = (icon) => {
 };
 
 const writeAndroid = () => {
+  write(join(android, "main/res/drawable/fluxa_logo_mono.xml"), monochrome());
+  const main = icons.find((icon) => icon.id === defaultId);
+  write(join(android, "mobile/res/mipmap-anydpi-v26/ic_launcher.xml"), adaptive(main.id));
+  write(join(android, "mobile/res/mipmap-anydpi-v26/ic_launcher_round.xml"), adaptive(main.id));
   for (const icon of icons) {
     write(join(android, `main/res/drawable/fluxa_logo_${icon.id}.xml`), vector(icon));
     if (icon.id !== defaultId) {
@@ -107,7 +120,7 @@ const writeAndroid = () => {
 
 const appIconSet = (dir, icon) => {
   const images = [
-    { file: "light.png", svg: tileSvg(icon, 1024, "#131313") },
+    { file: "light.png", svg: tileSvg(icon, 1024, backdrop) },
     { file: "dark.png", svg: tileSvg(icon, 1024, null), appearance: "dark" },
     { file: "tinted.png", svg: tileSvg(icon, 1024, null), appearance: "tinted", gray: true },
   ];
@@ -134,10 +147,10 @@ const layer = (dir, name, svg) => {
 };
 
 const imageStack = (dir, icon, width, height) => {
-  const scale = Math.min(width, height) * 0.7 / 256;
+  const scale = Math.min(width, height) * 0.9 / 256;
   const inner = markSvg(icon).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
   const mark = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g transform="translate(${(width - 256 * scale) / 2} ${(height - 256 * scale) / 2}) scale(${scale})">${inner}</g></svg>`;
-  layer(dir, "Back", `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#131313"/></svg>`);
+  layer(dir, "Back", `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${backdrop}"/></svg>`);
   layer(dir, "Front", mark);
   write(join(dir, "Contents.json"), JSON.stringify({
     info: { author: "xcode", version: 1 },
@@ -164,9 +177,9 @@ const writeApple = () => {
   imageStack(join(brandDir, "App Icon.imagestack"), main, 400, 240);
   imageStack(join(brandDir, "App Icon - App Store.imagestack"), main, 1280, 768);
   const shelf = (w, h) => {
-    const s = h * 0.6 / 256;
+    const s = h * 0.75 / 256;
     const inner = markSvg(main).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#131313"/><g transform="translate(${(w - 256 * s) / 2} ${(h - 256 * s) / 2}) scale(${s})">${inner}</g></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${backdrop}"/><g transform="translate(${(w - 256 * s) / 2} ${(h - 256 * s) / 2}) scale(${s})">${inner}</g></svg>`;
   };
   imageSet(join(brandDir, "Top Shelf Image.imageset"), "shelf", shelf(1920, 720), "tv");
   imageSet(join(brandDir, "Top Shelf Image Wide.imageset"), "shelf-wide", shelf(2320, 720), "tv");
@@ -192,7 +205,28 @@ const writeTv = () => {
     ["native/fluxa-webos/package/icon.png", 80],
     ["native/fluxa-webos/package/largeIcon.png", 130],
   ];
-  for (const [path, size] of targets) png(tileSvg(main, size, "#131313"), join(root, path));
+  for (const [path, size] of targets) png(tileSvg(main, size, backdrop), join(root, path));
+};
+
+const writeDesktop = () => {
+  const main = icons.find((icon) => icon.id === defaultId);
+  const tile = tileSvg(main, 1024, null).replace(/(<svg[^>]*>)/, `$1<rect width="1024" height="1024" rx="224" fill="${backdrop}"/>`);
+  write(join(brand, "fluxa-tile.svg"), tile + "\n");
+  const icon = join(root, "packaging/icons/fluxa.png");
+  png(tile.replace('width="1024" height="1024">', 'width="512" height="512" viewBox="0 0 1024 1024">'), icon);
+  execFileSync("magick", [icon, "-define", "icon:auto-resize=256,128,64,48,32,24,16", join(root, "packaging/icons/fluxa.ico")]);
+  const res = (path) => join(android, path);
+  const square = tile.replace(/ rx="224"/, "").replace('width="1024" height="1024">', 'width="512" height="512" viewBox="0 0 1024 1024">');
+  png(square, res("mobile/res/drawable/mobilelogo.png"));
+  png(square, res("mobile/res/mipmap-nodpi/ic_launcher.png"));
+  const wordmark = readFileSync(join(root, "native/fluxa-renderer/assets/logos/wordmark.svg"), "utf8");
+  const [, width, height] = wordmark.match(/viewBox="0 0 (\d+) (\d+)"/).map(Number);
+  const s = 960 / width;
+  const art = wordmark.trim().replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+  png(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="${backdrop}"/><g transform="translate(160 ${(720 - height * s) / 2}) scale(${s})">${art}</g></svg>`, res("main/res/drawable-nodpi/tv_banner.png"));
+  write(join(root, ".github/assets/wordmark.svg"), wordmark);
+  write(join(root, ".github/assets/wordmark-light.svg"), wordmark.replace('fill="#fafafa"', 'fill="#151515"'));
+  png(markSvg(main).replace('width="256" height="256"', 'width="512" height="512"'), join(root, "native/fluxa-host/assets/fluxa.png"));
 };
 
 if (!existsSync(join(android, "mobile/AndroidManifest.xml"))) throw new Error("run from the repository");
@@ -200,3 +234,4 @@ writeAndroid();
 writeApple();
 writeWeb();
 writeTv();
+writeDesktop();
