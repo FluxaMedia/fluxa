@@ -551,7 +551,7 @@ hero-synopsis-size { font-size: 16; }
 
 .hero, .hero-skeleton { height: 105vh; }
 .detail-hero, .sheet-list { height: 60vh; }
-.pinned-hero, .hero-space { height: 50vh; }
+.pinned-hero, .hero-space { height: 44vh; }
 .pinned-hero.under-nav, .hero-space.under-nav { height: 29vh; }
 .pinned-hero { width: 100vw; background: var(--color-background); }
 .hero-tail { height: 40vh; }
@@ -654,7 +654,8 @@ hero-synopsis-size { font-size: 16; }
   .poster:focus { scale: 1.12; transition: 0.12s; }
   .desktop-only { display: none; }
   .tv-only { display: flex; }
-  .hero .synopsis { width: 24rem; }
+  .hero .synopsis, .pinned-hero .synopsis { width: 24rem; }
+  .pinned-hero .title-logo { width: 260px; height: 84px; }
   .poster-grid { column-width: poster-width; gap: s16; }
   .rail-strut.wide { width: 284px; }
   .search { width: 22rem; }

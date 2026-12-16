@@ -65,7 +65,7 @@ const BASE: &[(&str, V)] = &[
     ("screen-hero-portrait-max", V::Num(560.0)),
     ("screen-hero-tv-height-ratio", V::Num(0.7)),
     ("screen-hero-trim-ratio", V::Num(0.93)),
-    ("screen-hero-pinned-height-ratio", V::Num(0.5)),
+    ("screen-hero-pinned-height-ratio", V::Num(0.44)),
     ("screen-hero-pinned-heading", V::Px(44.0)),
     ("screen-hero-compact-logo-max-width", V::Px(220.0)),
     ("screen-hero-desktop-fade", V::Px(176.0)),
