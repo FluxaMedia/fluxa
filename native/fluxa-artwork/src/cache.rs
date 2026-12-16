@@ -103,6 +103,16 @@ fn touch(file: &File) {
     let _ = file.set_times(FileTimes::new().set_modified(SystemTime::now()));
 }
 
+fn decode_opaque(bytes: &[u8]) -> Option<RgbaImage> {
+    #[cfg(target_os = "linux")]
+    if let Some(image) = crate::turbojpeg::decode(bytes, None) {
+        return Some(image);
+    }
+    image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
+        .ok()
+        .map(image::DynamicImage::into_rgba8)
+}
+
 pub(super) fn read_raster_cache(path: &Path) -> Option<RgbaImage> {
     let (mut file, len) = open_cache(path)?;
     let mut header = [0; RASTER_HEADER_LEN];
@@ -126,9 +136,7 @@ pub(super) fn read_raster_cache(path: &Path) -> Option<RgbaImage> {
         .read_to_end(&mut bytes)
         .ok()?;
     let image = if opaque {
-        image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
-            .ok()?
-            .into_rgba8()
+        decode_opaque(&bytes)?
     } else {
         RgbaImage::from_raw(width, height, bytes)?
     };

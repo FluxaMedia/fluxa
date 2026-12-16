@@ -7,6 +7,8 @@
 mod fetcher;
 pub use fetcher::ArtworkFetcher;
 mod decode;
+#[cfg(target_os = "linux")]
+mod turbojpeg;
 use decode::*;
 pub use decode::{PlatformDecoder, set_platform_decoder};
 #[cfg(test)]

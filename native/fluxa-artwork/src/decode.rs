@@ -216,6 +216,10 @@ pub(super) fn decode_target(bytes: &[u8], target_size: [u32; 2]) -> Result<RgbaI
     {
         return Ok(resize_premultiplied(image, target_size));
     }
+    #[cfg(target_os = "linux")]
+    if let Some(image) = crate::turbojpeg::decode(bytes, Some(target_size)) {
+        return Ok(resize_premultiplied(image, target_size));
+    }
     let mut reader = ImageReader::new(Cursor::new(bytes));
     reader = reader
         .with_guessed_format()
