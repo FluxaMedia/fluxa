@@ -192,6 +192,9 @@ pub(crate) fn run(state: &mut RendererState, chord: &str, repeat: bool) -> bool 
     let Some(action) = plan["action"].as_str() else {
         return false;
     };
+    if crate::screens::unified_search::is_open(state) && action != "open_search" {
+        return false;
+    }
     if let Some(player) = state.player.as_mut()
         && player.locked
     {
@@ -249,6 +252,7 @@ fn perform(state: &mut RendererState, action: &str) {
         "nav_calendar" => open(state, NODE_CALENDAR),
         "nav_settings" => open(state, NODE_PROFILE),
         "focus_search" => focus_search(state),
+        "open_search" => crate::screens::unified_search::open(state),
         "go_back" => key_down(state, KeyInput::Key(Key::Back)),
         "toggle_window_fullscreen" | "player_fullscreen" => state.fullscreen_toggle = true,
         _ => player_action(state, action),

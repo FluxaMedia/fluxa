@@ -267,7 +267,9 @@ fn strip_at(state: &RendererState, at: [f32; 2]) -> bool {
 
 fn pan_enabled(state: &RendererState, at: [f32; 2]) -> bool {
     match input_layer(state) {
-        InputLayer::Screen => !state.nav_dragging && state.card_menu.is_none(),
+        InputLayer::Screen => {
+            !state.nav_dragging && state.card_menu.is_none() && state.search.is_none()
+        }
         InputLayer::Player => screen_scroll_max(state) > 0.0 || strip_at(state, at),
         _ => false,
     }
@@ -581,7 +583,9 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     {
         return;
     }
-    if crate::menus::card_menu::key(state, input) || crate::screens::detail_modal::key(state, input)
+    if crate::screens::unified_search::key(state, input)
+        || crate::menus::card_menu::key(state, input)
+        || crate::screens::detail_modal::key(state, input)
     {
         return;
     }

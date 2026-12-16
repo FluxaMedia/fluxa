@@ -210,6 +210,8 @@
       "index"
     ],
     "menu_dismiss": [],
+    "search_dismiss": [],
+    "search_pick": ["index"],
     "setting_menu": [
       "key"
     ],

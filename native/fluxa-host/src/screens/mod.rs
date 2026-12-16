@@ -10,5 +10,6 @@ pub(crate) mod hero_catalogs;
 pub(crate) mod launcher;
 pub(crate) mod profiles;
 pub(crate) mod recent_searches;
+pub(crate) mod unified_search;
 pub(crate) mod watch_together;
 pub(crate) mod welcome;

@@ -1,0 +1,99 @@
+{
+  "type": "stack",
+  "children": [
+    {
+      "type": "column",
+      "class": "menu-scrim fill-space",
+      "props": {
+        "modal": true
+      },
+      "action": {
+        "name": "search_dismiss"
+      }
+    },
+    {
+      "type": "column",
+      "class": "fullscreen centered search-anchor",
+      "children": [
+        {
+          "type": "column",
+          "class": "popover menu-panel search-panel",
+          "padding": "{const.menuPadding}",
+          "children": [
+            {
+              "type": "input",
+              "fill": true,
+              "props": {
+                "key": "unifiedSearch",
+                "placeholder": "{search.placeholder}",
+                "value": "{fields.unifiedSearch}",
+                "kind": "search"
+              }
+            },
+            {
+              "type": "text",
+              "class": "setting-hint",
+              "when": "search.empty",
+              "text": "{search.emptyText}"
+            },
+            {
+              "each": "search.items",
+              "as": "item",
+              "template": {
+                "type": "column",
+                "children": [
+                  {
+                    "type": "text",
+                    "class": "hero-meta",
+                    "when": "item.header",
+                    "text": "{item.header}"
+                  },
+                  {
+                    "type": "row",
+                    "class": "select-row",
+                    "props": {
+                      "selected": "{item.selected}"
+                    },
+                    "action": {
+                      "name": "search_pick",
+                      "args": {
+                        "index": "{item.index}"
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "{item.icon}",
+                          "size": 18
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "grow",
+                        "text": "{item.title}",
+                        "props": {
+                          "lines": 1
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "setting-hint",
+                        "when": "item.detail",
+                        "text": "{item.detail}",
+                        "props": {
+                          "lines": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "class": "fullscreen"
+}

@@ -39,7 +39,8 @@
     "trailer": "screens/trailer.json",
     "toast": "screens/toast.json",
     "tip": "screens/tip.json",
-    "watch": "screens/watch.json"
+    "watch": "screens/watch.json",
+    "search": "screens/search.json"
   },
   "includes": [
     "includes.json"

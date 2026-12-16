@@ -147,6 +147,10 @@ impl FluxaHost {
                 source: egui::MouseWheelSource::Unknown,
                 modifiers: state.modifiers,
             });
+            if crate::screens::unified_search::is_open(state) {
+                crate::screens::unified_search::wheel(state, delta_y);
+                return;
+            }
             if input_layer(state) == InputLayer::DetailModal {
                 return;
             }
@@ -313,7 +317,8 @@ impl FluxaHost {
                 crate::controls::shortcuts::record(state, chord);
                 return true;
             }
-            crate::controls::shortcuts::run(state, chord, repeat)
+            crate::screens::unified_search::chord(state, chord)
+                || crate::controls::shortcuts::run(state, chord, repeat)
         })
         .unwrap_or(false)
     }
@@ -326,6 +331,7 @@ impl FluxaHost {
     pub fn can_go_back(&self) -> bool {
         self.peek(|state| {
             state.player_full()
+                || crate::screens::unified_search::is_open(state)
                 || state.profiles.is_some()
                 || state.welcome.is_some()
                 || state.route != Route::Home
@@ -337,6 +343,10 @@ impl FluxaHost {
     pub fn back(&self) -> bool {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
+                return true;
+            }
+            if crate::screens::unified_search::is_open(state) {
+                crate::screens::unified_search::dismiss(state);
                 return true;
             }
             if state

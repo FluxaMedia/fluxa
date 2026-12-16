@@ -451,6 +451,10 @@ hero-synopsis-size { font-size: 16; }
 .preview-art, .select-row { border-radius: var(--radius-md); }
 .menu-scrim { background: rgba(0, 0, 0, 0.35); }
 
+.search-anchor { justify-content: flex-start; padding: var(--space-9) var(--space-4) 0; }
+.search-panel { width: 100%; max-width: 36rem; gap: var(--gap-snug); }
+.search-panel .select-row:selected { background: var(--ink-faint); }
+
 .modal-scrim { background: rgba(0, 0, 0, 0.72); }
 
 .menu-sheet { width: 100vw; }

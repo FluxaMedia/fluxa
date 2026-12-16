@@ -76,7 +76,8 @@ pub use widgets::components::{
     LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole,
     caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, draw_launch,
     focused_field, input_kind, is_text_node, keyboard_inset, launch_elapsed, launch_holds,
-    set_input_caret, set_keyboard_inset, set_liquid_glass, set_pending_field, text_grip_hit,
+    request_field_focus, set_input_caret, set_keyboard_inset, set_liquid_glass, set_pending_field,
+    text_grip_hit,
 };
 pub use widgets::poster_overlay::{
     Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, TopNumbers,
@@ -109,14 +110,15 @@ pub use screens::settings::{
     BadgeCustomRow, BadgePackRow, CollectionEdit, CollectionListRow, DetailSectionRow, FieldKind,
     FolderEdit, FormatterPresetRow, FormatterRow, POSTER_FIELDS, PlayerBadgeChoice,
     REPORT_BODY_LIMIT, REPORT_TITLE_LIMIT, SETTINGS_SECTIONS, SettingsModel, SettingsRow,
-    SettingsSection, ShortcutRow, SpeedState, SpeedView, UpdateState, UpdateView, account_source,
-    account_source_state, addon_action, addon_action_node, addon_configure_url, addon_enabled,
-    addon_title, addon_tracking_consent, addon_transport_url, addons_page, badge_input,
-    badge_input_label, category_pages, collection_input, collection_input_label,
-    collection_view_modes, dialog_data, kit_section, option_label, plugin_config_fields,
-    plugin_config_input, poster_field, server_index, server_input, settings_data,
-    settings_link_url, settings_model_from_core_snapshot, settings_page_for_node,
-    settings_row_by_index, settings_row_label, setup_accepts, setup_export, subtitle_style_rows,
+    SettingsSearchEntry, SettingsSection, ShortcutRow, SpeedState, SpeedView, UpdateState,
+    UpdateView, account_source, account_source_state, addon_action, addon_action_node,
+    addon_configure_url, addon_enabled, addon_title, addon_tracking_consent, addon_transport_url,
+    addons_page, badge_input, badge_input_label, category_pages, collection_input,
+    collection_input_label, collection_view_modes, dialog_data, kit_section, option_label,
+    plugin_config_fields, plugin_config_input, poster_field, server_index, server_input,
+    settings_data, settings_link_url, settings_model_from_core_snapshot, settings_page_for_node,
+    settings_row_by_index, settings_row_label, settings_search_entries, setup_accepts,
+    setup_export, subtitle_style_rows,
 };
 pub use screens::watch_together::{
     WatchChatView, WatchMemberView, WatchTicket, WatchTogetherModel, WatchTogetherRequest,

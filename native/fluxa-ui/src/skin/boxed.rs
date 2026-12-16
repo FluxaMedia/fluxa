@@ -118,6 +118,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         .collect();
     let class = class;
     let key = node.key.clone();
+    let layer = env.first_slot;
     item.painted_shared(move |ui, rect| {
         if kit::probing() {
             return;
@@ -155,7 +156,7 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         };
         let interactive =
             !drag.is_empty() || !indicator.is_empty() || !popover.is_empty() || target.is_some();
-        let response = ui.interact(rect, Id::new(("skin-box", &key)), sense);
+        let response = ui.interact(rect, Id::new(("skin-box", &key, layer)), sense);
         if modal {
             crate::input::interact::barrier(ui);
         }
