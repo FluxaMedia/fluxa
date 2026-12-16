@@ -656,7 +656,6 @@ hero-synopsis-size { font-size: 16; }
   .tv-only { display: flex; }
   .hero .synopsis { width: 24rem; }
   .poster-grid { column-width: poster-width; gap: s16; }
-  .rail-strut { width: 88px; }
   .rail-strut.wide { width: 284px; }
   .search { width: 22rem; }
   .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
