@@ -87,6 +87,7 @@ pub const MAX_IN_FLIGHT: usize = 32;
 // newly visible artwork gets a chance to start.
 const MAX_PREFETCH_IN_FLIGHT: usize = 16;
 const MAX_PREFETCH_DECODE_IN_FLIGHT: usize = 3;
+const MAX_CACHE_READS_IN_FLIGHT: usize = 2;
 // Animated WebP/GIF composition is substantially more CPU- and memory-heavy
 // than a poster raster decode. Keep a burst of newly-visible animations from
 // occupying every decode worker while the user is scrolling.

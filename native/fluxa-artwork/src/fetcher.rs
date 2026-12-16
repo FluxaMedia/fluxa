@@ -8,6 +8,7 @@ pub struct ArtworkFetcher {
     pub(super) hero_decode_slots: Arc<Semaphore>,
     pub(super) animation_decode_slots: Arc<Semaphore>,
     pub(super) prefetch_decode_slots: Arc<Semaphore>,
+    pub(super) read_slots: Arc<Semaphore>,
     pub(super) sender: Sender<(
         String,
         [u32; 2],
@@ -64,7 +65,7 @@ impl ArtworkFetcher {
         #[cfg(not(target_arch = "wasm32"))]
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(worker_threads.max(1))
-            .max_blocking_threads(decode_concurrency + 1)
+            .max_blocking_threads(decode_concurrency + 1 + MAX_CACHE_READS_IN_FLIGHT)
             .enable_all()
             .thread_name("fluxa-artwork")
             .on_thread_start(lower_thread_priority)
@@ -78,6 +79,7 @@ impl ArtworkFetcher {
             hero_decode_slots: Arc::new(Semaphore::new(1)),
             animation_decode_slots: Arc::new(Semaphore::new(MAX_ANIMATION_DECODE_IN_FLIGHT)),
             prefetch_decode_slots: Arc::new(Semaphore::new(MAX_PREFETCH_DECODE_IN_FLIGHT)),
+            read_slots: Arc::new(Semaphore::new(MAX_CACHE_READS_IN_FLIGHT)),
             sender,
             receiver,
             pending: HashSet::new(),
@@ -142,6 +144,9 @@ impl ArtworkFetcher {
         self.failed.remove(&key);
 
         if self.pending.contains(&key) {
+            if priority != Priority::Prefetch {
+                self.in_flight_prefetch.remove(&key);
+            }
             if let Some(queued) = self.queued.iter_mut().find(|queued| queued.key == key) {
                 if priority_rank(priority) > priority_rank(queued.priority) {
                     queued.priority = priority;
@@ -188,6 +193,7 @@ impl ArtworkFetcher {
         });
         let animation_decode_slots = Arc::clone(&self.animation_decode_slots);
         let prefetch_decode_slots = Arc::clone(&self.prefetch_decode_slots);
+        let read_slots = Arc::clone(&self.read_slots);
         let key_for_task = request.key;
         let source_url = request.source_url;
         let target_size = request.target_size;
@@ -216,6 +222,7 @@ impl ArtworkFetcher {
                     &source_url,
                     target_size,
                     priority,
+                    read_slots,
                     decode_slots,
                     animation_decode_slots,
                     prefetch_decode_slots,

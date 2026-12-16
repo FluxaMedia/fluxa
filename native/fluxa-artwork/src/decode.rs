@@ -6,6 +6,7 @@ pub(super) async fn prepare_raster(
     source_url: &str,
     target_size: [u32; 2],
     priority: Priority,
+    read_slots: Arc<Semaphore>,
     decode_slots: Arc<Semaphore>,
     animation_decode_slots: Arc<Semaphore>,
     prefetch_decode_slots: Arc<Semaphore>,
@@ -17,7 +18,7 @@ pub(super) async fn prepare_raster(
     };
     if let Some(path) = cache_path.clone() {
         let (decode_permit, prefetch_permit, _) = acquire_decode_permits(
-            Arc::clone(&decode_slots),
+            read_slots,
             animation_decode_slots,
             Arc::clone(&prefetch_decode_slots),
             priority,
