@@ -41,7 +41,7 @@ cargo build --release --target armv7-linux-androideabi
 cargo build --release --target x86_64-linux-android
 ```
 
-The Android project (`apps/android`) picks up the resulting `.so` files from `target/<abi>/release/libfluxa_core.so`.
+The Android app gets the core through `native/fluxa-android-renderer`, which links it into its own `.so`.
 
 ## Panic policy
 
