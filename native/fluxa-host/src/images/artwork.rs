@@ -393,8 +393,11 @@ impl ArtworkLoader {
                     .insert(key.clone(), transparent_ratio);
                 self.tones.insert(key.clone(), tones);
                 self.focus.insert(key.clone(), focus);
-                let _ = self.decoded.put_with_weight(key.clone(), image.clone());
-                if self.prefetch_keys.remove(&key) {
+                let prefetched = self.prefetch_keys.remove(&key);
+                if prefetched || !fluxa_artwork::low_memory() {
+                    let _ = self.decoded.put_with_weight(key.clone(), image.clone());
+                }
+                if prefetched {
                     continue;
                 }
             }
@@ -787,8 +790,12 @@ impl ArtworkLoader {
             self.prefetch_keys.insert(key);
         } else {
             self.prefetch_keys.remove(&key);
-            if let Some(image) = self.decoded.get(&key).cloned()
-                && let Some(context) = self.context.clone()
+            if let Some(context) = self.context.clone()
+                && let Some(image) = if fluxa_artwork::low_memory() {
+                    self.decoded.pop(&key)
+                } else {
+                    self.decoded.get(&key).cloned()
+                }
             {
                 return Some(self.upload(&context, url, key, image));
             }
