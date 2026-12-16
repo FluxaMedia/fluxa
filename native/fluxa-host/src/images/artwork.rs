@@ -345,8 +345,7 @@ impl ArtworkLoader {
             let Ok(converted) = self.converted_rx.try_recv() else {
                 break;
             };
-            let key =
-                fluxa_artwork::request_key(&converted.source_url, converted.target_size);
+            let key = fluxa_artwork::request_key(&converted.source_url, converted.target_size);
             if converted.animation_requested || !self.prefetch_keys.contains(&key) {
                 uploading += converted.image.pixels.len() * 4;
             }
