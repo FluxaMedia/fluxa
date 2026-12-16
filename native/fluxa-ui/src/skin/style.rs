@@ -454,6 +454,7 @@ pub(super) fn gradient_fill(
         }
         color.gamma_multiply(opacity)
     };
+    let feather = if radius > 0.5 { 0.5 } else { 0.0 };
     let mut mesh = crate::gfx::epaint::Mesh::default();
     let vertex = |pos: Pos2, color: Color32| crate::gfx::epaint::Vertex {
         pos,
@@ -462,7 +463,7 @@ pub(super) fn gradient_fill(
     };
     let edge: Vec<Pos2> = outline
         .iter()
-        .map(|(point, normal)| *point - *normal * 0.5)
+        .map(|(point, normal)| *point - *normal * feather)
         .collect();
     let along = |point: Pos2| (point - rect.center()).dot(direction) / length.max(0.001) + 0.5;
     let stops = &gradient.stops[..gradient.len.max(1)];
@@ -490,7 +491,7 @@ pub(super) fn gradient_fill(
     }
     for (point, normal) in &outline {
         mesh.vertices
-            .push(vertex(*point + *normal * 0.5, Color32::TRANSPARENT));
+            .push(vertex(*point + *normal * feather, Color32::TRANSPARENT));
     }
     for index in 0..count {
         let next = (index + 1) % count;
