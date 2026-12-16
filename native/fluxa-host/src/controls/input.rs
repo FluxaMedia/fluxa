@@ -981,7 +981,6 @@ pub(crate) fn sync_skin_search(state: &mut RendererState) {
     }
     if let Some(query) = crate::skins::field_value("discoverSearch")
         && state.route == Route::Discover
-        && state.search.is_none()
         && query != state.discover.query
     {
         set_text_value(state, fluxa_ui::NODE_DISCOVER_SEARCH, &query);

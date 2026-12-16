@@ -2,7 +2,6 @@ use fluxa_renderer::ui::{GamepadButton, Key};
 use serde_json::{Value, json};
 use web_time::Instant;
 
-use crate::controls::input::{request_discover_search, schedule_discover_search};
 use crate::{
     KeyInput, NativeAction, RendererState, Route, ScrollKey, UiAction, core_value,
     logical_viewport, rebuild_current_ui, remember_actions, reset_ui,
@@ -10,14 +9,12 @@ use crate::{
 
 const FIELD: &str = "unifiedSearch";
 const PER_GROUP: usize = 5;
-const CONTENT_LIMIT: usize = 8;
 const WHEEL_STEP: f32 = 40.0;
 
 #[derive(Default)]
 pub(crate) struct UnifiedSearch {
     query: String,
-    previous: String,
-    seen: Option<(u64, usize, usize)>,
+    channels: usize,
     hits: Vec<Hit>,
     selected: usize,
     start: usize,
@@ -67,10 +64,7 @@ pub(crate) fn open(state: &mut RendererState) {
     if state.search.is_none() {
         state.card_menu = None;
         crate::skins::take_field(FIELD);
-        state.search = Some(UnifiedSearch {
-            previous: state.discover.query.clone(),
-            ..UnifiedSearch::default()
-        });
+        state.search = Some(UnifiedSearch::default());
         refresh(state);
     }
     state.keyboard_focus_visible = false;
@@ -83,20 +77,11 @@ pub(crate) fn open(state: &mut RendererState) {
 }
 
 pub(crate) fn dismiss(state: &mut RendererState) {
-    let Some(search) = state.search.take() else {
+    if state.search.take().is_none() {
         return;
-    };
-    restore_discover(state, &search.previous);
+    }
     crate::skins::take_field(FIELD);
     reset_ui(state);
-}
-
-fn restore_discover(state: &mut RendererState, previous: &str) {
-    if state.discover.query != previous {
-        state.discover.query = previous.to_owned();
-        state.search_due = None;
-        request_discover_search(state);
-    }
 }
 
 pub(crate) fn tick(state: &mut RendererState) {
@@ -111,42 +96,22 @@ pub(crate) fn tick(state: &mut RendererState) {
         .unwrap_or_default()
         .trim()
         .to_owned();
-    let seen = (
-        state.discover.generation,
-        state.discover.results.len(),
-        state.guide.channels.len(),
-    );
+    let channels = state.guide.channels.len();
     let Some(search) = state.search.as_mut() else {
         return;
     };
     let typed = search.query != query;
-    if !typed && search.seen == Some(seen) {
+    if !typed && search.channels == channels {
         return;
     }
     if typed {
-        search.query = query.clone();
+        search.query = query;
         search.selected = 0;
         search.start = 0;
     }
-    search.seen = Some(seen);
-    let previous = search.previous.clone();
+    search.channels = channels;
     refresh(state);
-    if typed {
-        if query.chars().count() >= 2 && !opens_directly(state) {
-            state.discover.query = query;
-            schedule_discover_search(state);
-        } else {
-            restore_discover(state, &previous);
-        }
-    }
     state.redraw_at = Some(Instant::now());
-}
-
-fn opens_directly(state: &RendererState) -> bool {
-    state
-        .search
-        .as_ref()
-        .is_some_and(|search| search.hits.iter().any(|hit| hit.group == "open"))
 }
 
 fn refresh(state: &mut RendererState) {
@@ -192,7 +157,6 @@ fn refresh(state: &mut RendererState) {
             .filter_map(|key| candidates.get(key.as_u64()? as usize).cloned()),
     );
     if !direct_only && query.chars().count() >= 2 {
-        hits.extend(content(state, &query));
         hits.push(Hit::new(
             "discover",
             fluxa_ui::localized("search.in_discover", &language).replace("%s", &query),
@@ -305,25 +269,6 @@ fn channels(state: &RendererState) -> Vec<Hit> {
                 Target::Channel(channel.raw.clone()),
             )
         })
-        .collect()
-}
-
-fn content(state: &RendererState, query: &str) -> Vec<Hit> {
-    let answered = state
-        .core_snapshot
-        .as_ref()
-        .and_then(|snapshot| snapshot.pointer("/search/query"))
-        .and_then(Value::as_str)
-        .is_some_and(|answered| answered.trim() == query);
-    if !answered {
-        return Vec::new();
-    }
-    state
-        .discover
-        .results
-        .iter()
-        .filter_map(|card| detail_hit("content", card))
-        .take(CONTENT_LIMIT)
         .collect()
 }
 
@@ -461,19 +406,12 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
     else {
         return;
     };
-    let Some(search) = state.search.take() else {
-        return;
-    };
+    state.search = None;
     crate::skins::take_field(FIELD);
-    match &target {
-        Target::Action(action) => match action.as_ref() {
-            NativeAction::Search { query } => {
-                state.search_due = None;
-                crate::skins::set_field("discoverSearch", query.clone());
-            }
-            _ => restore_discover(state, &search.previous),
-        },
-        _ => restore_discover(state, &search.previous),
+    if let Target::Action(action) = &target
+        && let NativeAction::Search { query } = action.as_ref()
+    {
+        crate::skins::set_field("discoverSearch", query.clone());
     }
     reset_ui(state);
     match target {
