@@ -508,6 +508,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::images::prefetch::tick(state);
     crate::screens::detail_sections::sync_settings(state);
     crate::playback::trailer::tick(state);
+    fluxa_ui::set_immersive(state.trailers.expanded_shown());
     crate::render::layout::sync_expanded(state);
     state.scroll_sync_models();
     crate::images::poster_data::tick(state);
@@ -778,9 +779,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 }
                 crate::playback::player::want_filmstrip(state, layout.filmstrip.take());
                 crate::playback::player::hover_seek(state, layout.seek_hover);
-                if layout.activated == Some(fluxa_ui::NODE_WINDOW_FULLSCREEN) {
+                if let Some(crate::skins::Local::Window(op)) =
+                    layout.activated.and_then(crate::skins::local_for_node)
+                {
                     layout.activated = None;
-                    state.fullscreen_toggle = true;
+                    crate::playback::trailer::window_op(state, &op);
                 }
                 apply_pointer_results(state, route, &layout);
                 if matches!(route, Route::Discover | Route::Folder) {

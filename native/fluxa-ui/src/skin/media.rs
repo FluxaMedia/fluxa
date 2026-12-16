@@ -35,6 +35,80 @@ pub fn set_playing_video(context: &crate::gfx::Context, playing: Option<PlayingV
     });
 }
 
+pub fn video_playing(context: &crate::gfx::Context) -> bool {
+    context
+        .data(|data| data.get_temp::<PlayingVideo>(Id::new("skin-video-playing")))
+        .is_some_and(|playing| !playing.finished)
+}
+
+pub fn set_expanded_trailer(context: &crate::gfx::Context, state: Option<Value>) {
+    context.data_mut(|data| match state {
+        Some(state) => data.insert_temp(Id::new("skin-video-expanded"), state),
+        None => data.remove::<Value>(Id::new("skin-video-expanded")),
+    });
+}
+
+pub fn expanded_trailer(context: &crate::gfx::Context) -> Option<Value> {
+    context.data(|data| data.get_temp::<Value>(Id::new("skin-video-expanded")))
+}
+
+fn expanded_video<'a>() -> kit::Item<'a> {
+    kit::item(Vec2::ZERO, move |ui, rect| {
+        if kit::probing() {
+            return;
+        }
+        let context = ui.ctx().clone();
+        let Some(state) = expanded_trailer(&context) else {
+            return;
+        };
+        let Some(playing) =
+            context.data(|data| data.get_temp::<PlayingVideo>(Id::new("skin-video-playing")))
+        else {
+            return;
+        };
+        let progress = state["progress"].as_f64().unwrap_or(1.0) as f32;
+        let origin = context
+            .data(|data| data.get_temp::<Rect>(Id::new("skin-video-origin")))
+            .map_or(rect, |part| {
+                let at = |x: f32, y: f32| rect.min + Vec2::new(x * rect.width(), y * rect.height());
+                Rect::from_min_max(at(part.min.x, part.min.y), at(part.max.x, part.max.y))
+            });
+        let scale = (rect.width() / 16.0).min(rect.height() / 9.0);
+        let full = Rect::from_center_size(rect.center(), Vec2::new(16.0, 9.0) * scale);
+        let target = Rect::from_min_max(
+            origin.min + (full.min - origin.min) * progress,
+            origin.max + (full.max - origin.max) * progress,
+        );
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(
+            rect,
+            0.0,
+            Color32::from_black_alpha((255.0 * progress) as u8),
+        );
+        if playing.texture == crate::DOM_TRAILER {
+            crate::widgets::components::dom_video(&painter, target);
+        } else {
+            painter.image(
+                playing.texture,
+                target,
+                crate::render::paint::cover_uv([1920, 1080], target),
+                Color32::WHITE,
+            );
+        }
+        if let Some(text) = &playing.subtitle {
+            let covered = if state["controls"] == true {
+                120.0
+            } else {
+                0.0
+            };
+            let visible = target.with_max_y(target.bottom().min(rect.bottom() - covered));
+            crate::render::paint::paint_trailer_subtitle(&context, visible, text);
+        }
+    })
+    .grow(1.0)
+    .align_self(FlexAlign::Stretch)
+}
+
 pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
     let item = prop(node, "item").into_owned();
     let delay = node
@@ -57,6 +131,9 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
         .collect();
     let subtitles = node.props.get("subtitles").is_some_and(truthy);
     let under_feed = node.props.get("underFeed").is_some_and(truthy);
+    if prop(node, "source") == "expanded" {
+        return expanded_video();
+    }
     if prop(node, "source") == "player" {
         let radius = node
             .props
@@ -106,6 +183,22 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
             .data(|data| data.get_temp::<PlayingVideo>(Id::new("skin-video-playing")))
             .filter(|playing| playing.item == item);
         if let Some(playing) = playing {
+            let expanded = expanded_trailer(&context).is_some();
+            if !expanded {
+                let screen = context.content_rect();
+                let part = |point: Pos2| {
+                    Pos2::new(
+                        (point.x - screen.left()) / screen.width(),
+                        (point.y - screen.top()) / screen.height(),
+                    )
+                };
+                context.data_mut(|data| {
+                    data.insert_temp(
+                        Id::new("skin-video-origin"),
+                        Rect::from_min_max(part(rect.min), part(rect.max)),
+                    );
+                });
+            }
             crate::render::paint::paint_trailer(
                 &context,
                 ui.painter(),
@@ -114,7 +207,10 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
                 Some(&item),
                 255,
             );
-            if subtitles && let Some(text) = &playing.subtitle {
+            if subtitles
+                && !expanded
+                && let Some(text) = &playing.subtitle
+            {
                 let covered = under_feed
                     .then(|| context.data(|data| data.get_temp::<f32>(Id::new(FEED_OVERLAP))))
                     .flatten()

@@ -1,5 +1,5 @@
 use crate::*;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 const OFF: u8 = 0;
 const HOVER: u8 = 1;
@@ -8,6 +8,7 @@ const COLLAPSED: u8 = 3;
 
 static LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MODE: AtomicU8 = AtomicU8::new(OFF);
+static IMMERSIVE: AtomicBool = AtomicBool::new(false);
 static TV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FOCUSED: AtomicU64 = AtomicU64::new(0);
 static QUERY: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
@@ -76,10 +77,14 @@ pub(crate) fn tv() -> bool {
     TV.load(Ordering::Relaxed)
 }
 
+pub fn set_immersive(on: bool) {
+    IMMERSIVE.store(on, Ordering::Relaxed);
+}
+
 pub(crate) fn side_inset(width: f32, form_factor: UiFormFactor) -> f32 {
     TV.store(form_factor == UiFormFactor::Tv, Ordering::Relaxed);
     let mode = MODE.load(Ordering::Relaxed);
-    if mode == OFF || form_factor == UiFormFactor::Mobile {
+    if mode == OFF || form_factor == UiFormFactor::Mobile || IMMERSIVE.load(Ordering::Relaxed) {
         return 0.0;
     }
     let (rail, expanded) = widths(form_factor);
@@ -91,6 +96,7 @@ pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
     LIVE.load(Ordering::Relaxed).hash(hasher);
     MODE.load(Ordering::Relaxed).hash(hasher);
+    IMMERSIVE.load(Ordering::Relaxed).hash(hasher);
     FOCUSED.load(Ordering::Relaxed).hash(hasher);
     if let Ok(query) = QUERY.read() {
         query.hash(hasher);

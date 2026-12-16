@@ -40,8 +40,9 @@ pub use screens::home_category::{HomeCategory, home_category, set_home_category}
 pub use skin::{
     BUILT_NODES, CARD_HITS, CARD_MISSES, PlayingVideo, SkinFrame, SkinTarget, VideoRequest,
     draw_skin, draw_skin_faded, draw_skin_overlay, draw_skin_pinned, draw_skin_transient,
-    grid_windows, pager_swipe, reveal_shelf_card, row_strip, set_player_video, set_playing_video,
-    set_realizer, skin_group_rect, take_skips, take_video_request,
+    expanded_trailer, grid_windows, pager_swipe, reveal_shelf_card, row_strip,
+    set_expanded_trailer, set_player_video, set_playing_video, set_realizer, skin_group_rect,
+    take_skips, take_video_request, video_playing,
 };
 use theme::style::*;
 pub(crate) use theme::stylesheet::vars;
@@ -52,7 +53,7 @@ pub use widgets::components::{
     DetailModalOutcome, detail_modal_is_open, push_detail_modal_outcome, set_detail_modal_open,
     set_screen_covered, set_ui_settled, take_detail_modal_outcome,
 };
-pub use widgets::sidebar::{
+pub use widgets::sidebar::{set_immersive, 
     set_nav_focus, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search,
 };
 pub fn metric(name: &str) -> f32 {

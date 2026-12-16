@@ -940,6 +940,11 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .layer.bottom-right { place: bottom right; }
 .panel-layer, .skip-layer { padding-bottom: var(--space-9); }
 .window-strip { width: 100%; }
+.trailer-progress, .trailer-progress .progress-bar { height: var(--step-4); }
+.trailer-progress { width: 100%; }
+.trailer-controls { background: var(--fade-bg); }
+.trailer-buttons { width: 100%; align-items: center; }
+.trailer-gap { flex-grow: 1; }
 .episode footer, .mini-tile footer, .sheet-layer { justify-content: flex-end; }
 .continue .layer { gap: var(--gap-tight); }
 .entry, .panel-list { gap: var(--gap-tight); padding: var(--space-4); }

@@ -294,6 +294,9 @@ impl FluxaHost {
             } else {
                 input
             };
+            if crate::playback::trailer::key(state, input) {
+                return;
+            }
             key_down(state, input)
         });
     }

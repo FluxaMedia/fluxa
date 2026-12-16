@@ -36,6 +36,7 @@
     "detail_modal": "screens/detail_modal.json",
     "update": "screens/update.json",
     "window": "screens/window.json",
+    "trailer": "screens/trailer.json",
     "toast": "screens/toast.json",
     "tip": "screens/tip.json",
     "watch": "screens/watch.json"

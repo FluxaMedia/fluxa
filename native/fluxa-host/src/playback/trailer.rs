@@ -6,10 +6,33 @@ use serde_json::{Map, Value, json};
 use web_time::Instant;
 
 use crate::playback::player::VideoCommand;
-use crate::{RendererState, Route, core_value, profile_language};
+use crate::{Key, KeyInput, RendererState, Route, core_value, profile_language};
+
+const GROW: f64 = 0.32;
+const CONTROLS_LINGER: f32 = 3.0;
+const SKIP: f64 = 10.0;
+
+#[derive(Clone, Copy)]
+struct Expanded {
+    since: Instant,
+    closing: bool,
+    restore: bool,
+}
+
+impl Expanded {
+    fn linear(&self, now: Instant) -> f64 {
+        (now.duration_since(self.since).as_secs_f64() / GROW).min(1.0)
+    }
+
+    fn progress(&self, now: Instant) -> f64 {
+        let eased = 1.0 - (1.0 - self.linear(now)).powi(3);
+        if self.closing { 1.0 - eased } else { eased }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Trailers {
+    expanded: Option<Expanded>,
     fetched: Map<String, Value>,
     fetched_ids: Vec<Value>,
     fetching: Option<Receiver<Vec<(String, Value)>>>,
@@ -43,6 +66,8 @@ struct Active {
     failed: bool,
     finished: bool,
     last_position: f64,
+    duration: f64,
+    paused: bool,
     subtitle: Option<Receiver<Option<String>>>,
     cues: Vec<Cue>,
     cue: Option<String>,
@@ -50,6 +75,14 @@ struct Active {
 }
 
 impl Trailers {
+    pub(crate) fn expanded(&self) -> bool {
+        self.expanded.is_some_and(|expanded| !expanded.closing)
+    }
+
+    pub(crate) fn expanded_shown(&self) -> bool {
+        self.expanded.is_some()
+    }
+
     pub(crate) fn playing(&self) -> bool {
         self.active.as_ref().is_some_and(|active| {
             !active.ambient && active.loaded && !active.failed && !active.finished
@@ -242,6 +275,115 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
         }
         _ => None,
     }
+}
+
+pub(crate) fn window_op(state: &mut RendererState, op: &str) {
+    match op {
+        "fullscreen" => state.fullscreen_toggle = true,
+        "trailer" => expand(state),
+        "trailer_close" => collapse(state),
+        "trailer_toggle" => command(state, VideoCommand::TogglePause),
+        "trailer_back" => command(state, VideoCommand::Seek(-SKIP)),
+        "trailer_forward" => command(state, VideoCommand::Seek(SKIP)),
+        _ => {}
+    }
+}
+
+pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
+    if !state.trailers.expanded() {
+        return false;
+    }
+    let op = match input {
+        KeyInput::Key(Key::Back | Key::Escape) => "trailer_close",
+        KeyInput::Key(Key::Enter) => "trailer_toggle",
+        KeyInput::Key(Key::Left) => "trailer_back",
+        KeyInput::Key(Key::Right) => "trailer_forward",
+        _ => return true,
+    };
+    window_op(state, op);
+    true
+}
+
+fn command(state: &mut RendererState, command: VideoCommand) {
+    if state.trailers.expanded()
+        && let Some(video) = state.video.as_mut()
+    {
+        video.command(command);
+    }
+}
+
+fn mute(state: &mut RendererState, on: bool) {
+    if let Some(video) = state.video.as_mut() {
+        let value = if on { "yes" } else { "no" };
+        video.command(VideoCommand::Mpv(
+            ["set", "mute", value].map(str::to_owned).to_vec(),
+        ));
+    }
+}
+
+fn expand(state: &mut RendererState) {
+    let ready = state.trailers.active.as_ref().is_some_and(|active| {
+        !active.ambient && !active.failed && !active.finished && active.texture.is_some()
+    });
+    if !ready || state.trailers.expanded.is_some() {
+        return;
+    }
+    let restore = !state.window_fullscreen;
+    state.fullscreen_toggle |= restore;
+    state.trailers.expanded = Some(Expanded {
+        since: Instant::now(),
+        closing: false,
+        restore,
+    });
+    mute(state, false);
+}
+
+pub(crate) fn collapse(state: &mut RendererState) {
+    let Some(expanded) = state.trailers.expanded.filter(|expanded| !expanded.closing) else {
+        return;
+    };
+    state.fullscreen_toggle |= expanded.restore && state.window_fullscreen;
+    state.trailers.expanded = Some(Expanded {
+        since: Instant::now(),
+        closing: true,
+        restore: false,
+    });
+    mute(state, true);
+    if state
+        .trailers
+        .active
+        .as_ref()
+        .is_some_and(|active| active.paused)
+        && let Some(video) = state.video.as_mut()
+    {
+        video.command(VideoCommand::TogglePause);
+    }
+}
+
+fn settle_expanded(state: &mut RendererState) {
+    let lost = state.player.is_some()
+        || state
+            .trailers
+            .active
+            .as_ref()
+            .is_none_or(|active| active.failed);
+    if lost {
+        collapse(state);
+    }
+    let now = Instant::now();
+    if lost
+        || state
+            .trailers
+            .expanded
+            .is_some_and(|expanded| expanded.closing && expanded.linear(now) >= 1.0)
+    {
+        state.trailers.expanded = None;
+    }
+}
+
+fn clock(seconds: f64) -> String {
+    let seconds = seconds.max(0.0) as u64;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 fn focus_hero(state: &RendererState) -> Option<fluxa_ui::HomeHero> {
@@ -454,7 +596,14 @@ pub(crate) fn tick(state: &mut RendererState) {
     queue_focus_hero(state);
     queue_ambient(state);
     fetch(state);
-    let wanted = wanted(state);
+    settle_expanded(state);
+    let wanted = if state.trailers.expanded.is_some() {
+        play(state);
+        publish(state);
+        return;
+    } else {
+        wanted(state)
+    };
     let current = state
         .trailers
         .active
@@ -480,6 +629,8 @@ pub(crate) fn tick(state: &mut RendererState) {
                 failed: false,
                 finished: false,
                 last_position: 0.0,
+                duration: 0.0,
+                paused: false,
                 subtitle: None,
                 cues: Vec::new(),
                 cue: None,
@@ -630,7 +781,10 @@ fn play(state: &mut RendererState) {
         }
         return;
     }
+    active.duration = status.duration;
+    active.paused = status.paused;
     if !active.finished
+        && trailers.expanded.is_none()
         && status.duration > 0.0
         && (status.position + 0.6 >= status.duration
             || status.position + 1.0 < active.last_position)
@@ -674,6 +828,26 @@ fn publish(state: &mut RendererState) {
         .as_ref()
         .filter(|active| !active.failed && !active.ambient);
     if let Some(gpu) = state.gpu.as_ref() {
+        let now = Instant::now();
+        let still = gpu
+            .egui_context
+            .input(|input| input.pointer.time_since_last_movement());
+        fluxa_ui::set_expanded_trailer(
+            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            state.trailers.expanded.zip(active).map(|(expanded, active)| {
+                json!({
+                    "progress": expanded.progress(now),
+                    "controls": !expanded.closing && (active.paused || still < CONTROLS_LINGER),
+                    "playIcon": if active.paused { "PlayFilled" } else { "PauseFilled" },
+                    "ratio": if active.duration > 0.0 {
+                        (active.last_position / active.duration).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    "time": format!("{} / {}", clock(active.last_position), clock(active.duration)),
+                })
+            }),
+        );
         fluxa_ui::set_playing_video(
             fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
             active.and_then(|active| {
@@ -729,6 +903,13 @@ pub(crate) fn next_redraw(state: &RendererState, now: Instant) -> Option<Instant
         .fetching
         .is_some()
         .then(|| state.last_frame + Duration::from_millis(100));
+    if state
+        .trailers
+        .expanded
+        .is_some_and(|expanded| expanded.linear(now) < 1.0 || expanded.closing)
+    {
+        return Some(now);
+    }
     let playing = active.filter(|active| !active.failed).map(|active| {
         if active.loaded {
             if state

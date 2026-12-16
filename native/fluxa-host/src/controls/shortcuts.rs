@@ -177,7 +177,7 @@ pub(crate) fn run(state: &mut RendererState, chord: &str, repeat: bool) -> bool 
     if state.card_menu.is_some() {
         return false;
     }
-    let playing = state.player_full();
+    let playing = state.player_full() || state.trailers.expanded();
     let Some(plan) = core_value(
         "shortcutResolve",
         json!({
@@ -231,6 +231,17 @@ fn open(state: &mut RendererState, node: u64) {
 }
 
 fn perform(state: &mut RendererState, action: &str) {
+    if state.trailers.expanded() {
+        let op = match action {
+            "player_play_pause" => "trailer_toggle",
+            "player_seek_back" | "player_seek_big_back" => "trailer_back",
+            "player_seek_forward" | "player_seek_big_forward" => "trailer_forward",
+            "player_fullscreen" | "toggle_window_fullscreen" | "go_back" => "trailer_close",
+            _ => return,
+        };
+        crate::playback::trailer::window_op(state, op);
+        return;
+    }
     match action {
         "nav_home" => open(state, NODE_HOME),
         "nav_library" => open(state, NODE_LIBRARY),

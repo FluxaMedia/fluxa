@@ -1,0 +1,137 @@
+{
+  "type": "stack",
+  "class": "fullscreen",
+  "children": [
+    {
+      "type": "column",
+      "class": "fullscreen fill-space",
+      "props": {
+        "modal": true
+      },
+      "action": {
+        "name": "window",
+        "args": {
+          "op": "trailer_toggle"
+        }
+      },
+      "children": [
+        {
+          "type": "video",
+          "props": {
+            "source": "expanded"
+          }
+        }
+      ]
+    },
+    {
+      "type": "column",
+      "class": "fullscreen layer bottom trailer-controls",
+      "when": "trailer.controls",
+      "children": [
+        {
+          "type": "column",
+          "class": "progress-track trailer-progress",
+          "children": [
+            {
+              "type": "column",
+              "class": "progress-bar",
+              "props": {
+                "span": "{trailer.ratio}"
+              }
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "class": "trailer-buttons",
+          "children": [
+            {
+              "type": "text",
+              "text": "{trailer.time}"
+            },
+            {
+              "type": "row",
+              "class": "trailer-gap"
+            },
+            {
+              "type": "row",
+              "class": "icon-btn",
+              "action": {
+                "name": "window",
+                "args": {
+                  "op": "trailer_back"
+                }
+              },
+              "children": [
+                {
+                  "type": "icon",
+                  "props": {
+                    "name": "Rewind10"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "icon-btn",
+              "action": {
+                "name": "window",
+                "args": {
+                  "op": "trailer_toggle"
+                }
+              },
+              "children": [
+                {
+                  "type": "icon",
+                  "props": {
+                    "name": "{trailer.playIcon}"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "icon-btn",
+              "action": {
+                "name": "window",
+                "args": {
+                  "op": "trailer_forward"
+                }
+              },
+              "children": [
+                {
+                  "type": "icon",
+                  "props": {
+                    "name": "Forward10"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "trailer-gap"
+            },
+            {
+              "type": "row",
+              "class": "icon-btn",
+              "action": {
+                "name": "window",
+                "args": {
+                  "op": "trailer_close"
+                }
+              },
+              "children": [
+                {
+                  "type": "icon",
+                  "props": {
+                    "name": "CornersIn"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

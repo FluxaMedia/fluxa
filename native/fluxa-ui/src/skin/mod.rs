@@ -44,6 +44,7 @@ pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
     PlayingVideo, VideoRequest, set_player_video, set_playing_video, take_video_request,
+    video_playing, expanded_trailer, set_expanded_trailer,
 };
 use self::pinned::*;
 use self::prefetch::*;

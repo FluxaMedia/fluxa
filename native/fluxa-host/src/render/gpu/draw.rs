@@ -320,11 +320,14 @@ pub(super) fn draw_overlays(
         merge(layout, skin);
     }
     if !over_player && !over_welcome {
-        let skinned = crate::skins::tree(
-            screens,
-            route,
-            crate::skins::Extra::Window(window_fullscreen),
-        );
+        let expanded = fluxa_ui::expanded_trailer(&backend);
+        let extra = match &expanded {
+            Some(trailer) => crate::skins::Extra::Trailer(trailer),
+            None => {
+                crate::skins::Extra::Window(window_fullscreen, fluxa_ui::video_playing(&backend))
+            }
+        };
+        let skinned = crate::skins::tree(screens, route, extra);
         if let Some(tree) = skinned {
             let frame = fluxa_ui::draw_skin_pinned(
                 fluxa_ui::gfx::Context::from_backend(context),

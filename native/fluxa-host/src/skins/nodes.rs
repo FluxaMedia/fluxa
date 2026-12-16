@@ -196,8 +196,8 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
             _ => None,
         };
     }
-    if matches!(local, Local::Window(_)) {
-        return Some(NODE_WINDOW_FULLSCREEN);
+    if let Local::Window(op) = &local {
+        return (op == "fullscreen").then_some(NODE_WINDOW_FULLSCREEN);
     }
     if let Local::PlayerRow(index) = &local {
         return Some(NODE_PLAYER_PANEL_ROW_BASE + *index as u64);
