@@ -53,8 +53,10 @@ pub(crate) fn close(state: &mut RendererState) {
         "player closed at {:.1}s of {:.1}s",
         player.status.position, player.status.duration
     ));
-    remember_summary(state, &player);
-    remember_source(state, &player);
+    if player.trailer.is_none() {
+        remember_summary(state, &player);
+        remember_source(state, &player);
+    }
     if let Some(session) = state.session.as_ref() {
         let snapshot = session.snapshot();
         if player.overlay.scrobbling() {
@@ -65,7 +67,7 @@ pub(crate) fn close(state: &mut RendererState) {
             .as_mut()
             .map(|video| video.tracks())
             .unwrap_or_default();
-        if !player.local {
+        if !player.local && player.trailer.is_none() {
             overlay::finish(&player, session, &snapshot, &tracks);
         }
         if let Some(link) = player.torrent_link.clone() {
