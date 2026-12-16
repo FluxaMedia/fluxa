@@ -34,6 +34,8 @@ pub(crate) struct Gpu {
     presenter: Option<Presenter>,
     presented: Drawn,
     under_modal: Option<UnderModal>,
+    launch_warmed: bool,
+    launch_drawn_at: Option<web_time::Instant>,
     modifiers: egui::Modifiers,
     icons: SvgIconRegistry,
     launch_clip: launch::LaunchClip,

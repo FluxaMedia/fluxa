@@ -316,6 +316,8 @@ impl Gpu {
             presenter: None,
             presented: None,
             under_modal: None,
+            launch_warmed: false,
+            launch_drawn_at: None,
             modifiers: egui::Modifiers::default(),
             icons,
             launch_clip: Default::default(),

@@ -3,6 +3,7 @@ use crate::gfx::{Color32, Id, LayerId, Order, Pos2, Rect, Vec2};
 
 const FADE_AT: f32 = 2.8;
 pub const LAUNCH_SECONDS: f32 = FADE_AT + 0.3;
+const MAX_HOLD: f32 = 7.0;
 
 const CANVAS: Vec2 = Vec2::new(1280.0, 720.0);
 const CLIP_ORIGIN: Vec2 = Vec2::new(332.0, 202.0);
@@ -11,17 +12,30 @@ const BACKDROP: Color32 = Color32::from_rgb(6, 6, 6);
 
 thread_local! {
     static STARTED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+    static RELEASED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 
-pub fn launch_elapsed(now: f32, picking: bool) -> f32 {
+pub fn launch_elapsed(now: f32, picking: bool, ready: bool) -> f32 {
     if picking {
         STARTED.with(|started| started.set(None));
+        RELEASED.with(|released| released.set(None));
         return f32::INFINITY;
     }
     STARTED.with(|started| {
         let at = started.get().unwrap_or(now);
         started.set(Some(at));
-        now - at
+        let age = now - at;
+        if age < FADE_AT {
+            return age;
+        }
+        RELEASED.with(|released| match released.get() {
+            Some(since) => FADE_AT + (now - since),
+            None if ready || age >= MAX_HOLD => {
+                released.set(Some(now));
+                FADE_AT
+            }
+            None => FADE_AT.next_down(),
+        })
     })
 }
 

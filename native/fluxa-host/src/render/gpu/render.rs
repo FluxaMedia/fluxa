@@ -1,5 +1,7 @@
 use super::*;
 
+const LAUNCH_WARM_EVERY: web_time::Duration = web_time::Duration::from_millis(300);
+
 pub(super) struct UnderModal {
     pub(super) route: Route,
     pub(super) size: [u32; 2],
@@ -193,6 +195,10 @@ impl Gpu {
             ArtworkFetchPriority::Visible,
         );
         let mut under_modal = self.under_modal.take();
+        let artwork_ready = self.launch_warmed
+            && !self.artwork.fetcher.has_foreground_pending()
+            && !self.artwork.converting();
+        let (mut warmed, mut warmed_at) = (self.launch_warmed, self.launch_drawn_at);
         let output = self.egui_context.run_ui(raw_input, |ui| {
             let mut assets = HostAssets {
                 background: self
@@ -242,6 +248,7 @@ impl Gpu {
             let launch = fluxa_ui::launch_elapsed(
                 context.input(|input| input.time) as f32,
                 welcome.is_some() || profiles.is_some(),
+                artwork_ready,
             );
             if !fluxa_ui::launch_holds(launch) {
                 draw_page(
@@ -310,6 +317,31 @@ impl Gpu {
                     launch,
                 );
             } else {
+                if warmed_at.is_none_or(|at| at.elapsed() >= LAUNCH_WARM_EVERY) {
+                    draw_page(
+                        context,
+                        Page {
+                            screens: &screens,
+                            viewport,
+                            route,
+                            origin,
+                            folder,
+                            folder_tab,
+                            guide,
+                            welcome: None,
+                            profiles: None,
+                            player,
+                            focused,
+                            keyboard,
+                            logical_size,
+                        },
+                        &mut assets,
+                        &mut under_modal,
+                        &mut HomeLayout::default(),
+                    );
+                    warmed_at = Some(web_time::Instant::now());
+                    warmed |= !home.cards.is_empty() && !home.is_loading;
+                }
                 draw_notices(
                     context,
                     &screens,
@@ -323,6 +355,8 @@ impl Gpu {
             timer.mark("d-notice");
         });
         self.under_modal = under_modal;
+        self.launch_warmed = warmed;
+        self.launch_drawn_at = warmed_at;
         self.present_frame(
             output,
             Presentation {
