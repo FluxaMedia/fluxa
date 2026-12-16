@@ -4,7 +4,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, TryRecvError},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ash::vk::Handle as _;
 use fluxa_host::{
@@ -362,9 +362,61 @@ struct MpvPlayer {
     thread: Option<std::thread::JoinHandle<()>>,
     first_frame: bool,
     chapters: Chapters,
+    bars: Option<Letterbox>,
     /// Set when frames come from the D3D11 path and must be fenced into DX12.
     #[cfg(target_os = "windows")]
     host: Option<crate::mpv_d3d11::Host>,
+}
+
+const LETTERBOX_SETTLE: Duration = Duration::from_secs(1);
+const LETTERBOX_OPENING: Duration = Duration::from_millis(300);
+const LETTERBOX_PATIENCE: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+struct Letterbox {
+    applied: i64,
+    pending: Option<(i64, Instant)>,
+    measured: bool,
+    first_frame: Option<Instant>,
+}
+
+impl Letterbox {
+    fn observe(&mut self, height: i64, top: i64, visible: i64, now: Instant) -> Option<i64> {
+        let bottom = height - top - visible;
+        if visible * 10 < height * 6 || (top - bottom).abs() > 8 {
+            self.pending = None;
+            return None;
+        }
+        let bar = top.min(bottom).max(0);
+        let since = match self.pending {
+            Some((waiting, since)) if waiting == bar => since,
+            _ => {
+                self.pending = Some((bar, now));
+                now
+            }
+        };
+        if bar >= self.applied {
+            let hold = if self.measured {
+                LETTERBOX_SETTLE
+            } else {
+                LETTERBOX_OPENING
+            };
+            if now.duration_since(since) < hold {
+                return None;
+            }
+            self.measured = true;
+        }
+        if bar == self.applied {
+            return None;
+        }
+        self.applied = bar;
+        Some(bar)
+    }
+
+    fn reveals(&mut self, now: Instant) -> bool {
+        let first = *self.first_frame.get_or_insert(now);
+        self.measured || now.duration_since(first) >= LETTERBOX_PATIENCE
+    }
 }
 
 #[derive(Default)]
@@ -455,6 +507,7 @@ impl MpvPlayer {
             thread: Some(thread),
             first_frame: false,
             chapters: Chapters::default(),
+            bars: preview.then(Letterbox::default),
             #[cfg(target_os = "windows")]
             host: None,
         })
@@ -476,6 +529,11 @@ impl MpvPlayer {
                 ("mute".to_owned(), "yes".to_owned()),
                 ("loop-file".to_owned(), "inf".to_owned()),
                 ("panscan".to_owned(), "1.0".to_owned()),
+                ("hwdec".to_owned(), "auto-copy-safe".to_owned()),
+                (
+                    "vf".to_owned(),
+                    "@bars:lavfi=[cropdetect=limit=24:round=2:reset=24]".to_owned(),
+                ),
             ])?;
         }
         if !preview {
@@ -528,6 +586,7 @@ impl MpvPlayer {
             thread: Some(thread),
             first_frame: false,
             chapters: Chapters::default(),
+            bars: preview.then(Letterbox::default),
             host: Some(host),
         })
     }
@@ -538,8 +597,32 @@ impl MpvPlayer {
                 fluxa_mpv::PlayerEvent::EndFile {
                     error: Some(error), ..
                 } => return Err(error),
-                fluxa_mpv::PlayerEvent::FileLoaded => self.chapters.load(&self.client),
+                fluxa_mpv::PlayerEvent::FileLoaded => {
+                    self.chapters.load(&self.client);
+                    if let Some(bars) = self.bars.as_mut() {
+                        *bars = Letterbox::default();
+                        let _ = self.client.command(&["set", "video-zoom", "0"]);
+                    }
+                }
                 _ => {}
+            }
+        }
+        if let Some(bars) = self.bars.as_mut() {
+            let number = |name: &str| {
+                self.client
+                    .get_string_property(name)
+                    .and_then(|value| value.parse::<i64>().ok())
+            };
+            let detected = number("video-params/h")
+                .zip(number("vf-metadata/bars/lavfi.cropdetect.y"))
+                .zip(number("vf-metadata/bars/lavfi.cropdetect.h"));
+            if let Some(((height, top), visible)) = detected
+                && let Some(bar) = bars.observe(height, top, visible, Instant::now())
+            {
+                let zoom = (height as f64 / (height - 2 * bar) as f64).log2();
+                let _ = self
+                    .client
+                    .command(&["set", "video-zoom", &zoom.to_string()]);
             }
         }
         let mut latest = self.frames.latest.lock().unwrap_or_else(|e| e.into_inner());
@@ -555,6 +638,11 @@ impl MpvPlayer {
         }
         #[cfg(not(target_os = "windows"))]
         let _ = (device, serial);
+        let view = view.filter(|_| {
+            self.bars
+                .as_mut()
+                .is_none_or(|bars| bars.reveals(Instant::now()))
+        });
         self.first_frame |= view.is_some();
         Ok(view)
     }
@@ -840,4 +928,47 @@ fn open_shared_device(
     .map_err(|error| format!("open Vulkan device: {error}"))?;
     unsafe { adapter.create_device_from_hal(hal_device, descriptor) }
         .map_err(|error| format!("create wgpu device: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bars_are_cut_after_holding_and_restored_at_once() {
+        let mut bars = Letterbox::default();
+        let start = Instant::now();
+        assert_eq!(bars.observe(1080, 140, 800, start), None);
+        assert_eq!(
+            bars.observe(1080, 140, 800, start + LETTERBOX_SETTLE),
+            Some(140)
+        );
+        assert_eq!(
+            bars.observe(1080, 0, 1080, start + LETTERBOX_SETTLE),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn picture_waits_for_the_measurement() {
+        let mut bars = Letterbox::default();
+        let start = Instant::now();
+        assert!(!bars.reveals(start));
+        bars.observe(1080, 140, 800, start);
+        assert_eq!(
+            bars.observe(1080, 140, 800, start + LETTERBOX_OPENING),
+            Some(140)
+        );
+        assert!(bars.reveals(start + LETTERBOX_OPENING));
+    }
+
+    #[test]
+    fn dark_or_lopsided_frames_are_not_bars() {
+        let mut bars = Letterbox::default();
+        let start = Instant::now();
+        for at in [start, start + LETTERBOX_SETTLE] {
+            assert_eq!(bars.observe(1080, 500, 80, at), None);
+            assert_eq!(bars.observe(1080, 200, 870, at), None);
+        }
+    }
 }

@@ -670,7 +670,7 @@ impl MpvClientHandle {
         };
         (result >= 0).then_some(value != 0)
     }
-    pub(super) fn get_string_property(&self, name: &str) -> Option<String> {
+    pub fn get_string_property(&self, name: &str) -> Option<String> {
         let c_name = CString::new(name).ok()?;
         let mut value: *mut c_char = ptr::null_mut();
         let result = unsafe {
