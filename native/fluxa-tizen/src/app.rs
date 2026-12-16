@@ -92,7 +92,7 @@ fn start(app: App) -> Result<Tv, String> {
         &["/usr/share/fonts/SamsungOneUI-400.ttf"],
     );
     let cache = data.join("artwork-cache");
-    fluxa_artwork::limit_disk_cache(&cache, 64 << 20, 128 << 20);
+    fluxa_artwork::limit_disk_cache(&cache, 256 << 20, 128 << 20);
     let host = FluxaHost::new(1.0, Some(cache));
     host.set_form_factor("tv");
     host.set_platform("tizen");
