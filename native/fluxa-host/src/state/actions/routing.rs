@@ -208,6 +208,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             None => unhandled.push(action),
         }
     }
+    unhandled.append(&mut state.pending_native_actions);
     state.pending_native_actions = unhandled;
     for (id, item_type, preview) in detail_loads {
         crate::screens::detail_modal::begin_load(state, &id, &item_type, &preview);
