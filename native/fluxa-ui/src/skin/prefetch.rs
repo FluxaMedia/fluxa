@@ -67,7 +67,7 @@ pub(super) fn prefetch<A: HomeAssets>(env: &Env<'_, A>, tree: &Arc<Vec<Resolved>
             PREFETCH_BYTES
         };
         for (url, target) in &plans[at].requests {
-            bytes += target[0] as usize * target[1] as usize * 4;
+            bytes += fluxa_artwork::resident_estimate(*target);
             if bytes > budget {
                 break;
             }

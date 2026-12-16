@@ -1,5 +1,13 @@
 use super::*;
 
+fn cook(image: &RgbaImage) -> Cooked {
+    Cooked {
+        packed: crate::etc2::pack(image),
+        tones: edge_tones(image),
+        focus: column_profile(image).into(),
+    }
+}
+
 pub(super) async fn prepare_raster(
     client: &reqwest::Client,
     cache_path: Option<PathBuf>,
@@ -13,8 +21,11 @@ pub(super) async fn prepare_raster(
 ) -> Result<PreparedImage, String> {
     let raster = |image| PreparedImage {
         image,
-        animation: None,
-        warm_only: false,
+        ..Default::default()
+    };
+    let packed = |cooked| PreparedImage {
+        cooked: Some(cooked),
+        ..Default::default()
     };
     if let Some(path) = cache_path.clone() {
         let (decode_permit, prefetch_permit, _) = acquire_decode_permits(
@@ -28,13 +39,24 @@ pub(super) async fn prepare_raster(
         let cached = blocking(move || {
             let _decode_permit = decode_permit;
             let _prefetch_permit = prefetch_permit;
-            read_raster_cache(&path)
+            if crate::etc2::enabled()
+                && let Some(cooked) = read_packed_cache(&path)
+            {
+                return Some(packed(cooked));
+            }
+            let image = read_raster_cache(&path)?;
+            if !crate::etc2::eligible(&image) {
+                return Some(raster(image));
+            }
+            let cooked = cook(&image);
+            write_packed_cache(&path, &cooked);
+            Some(packed(cooked))
         })
         .await
         .ok()
         .flatten();
-        if let Some(image) = cached {
-            return Ok(raster(image));
+        if let Some(prepared) = cached {
+            return Ok(prepared);
         }
     }
     let bytes = fetch_bytes(client, &fetch_url(source_url, target_size)).await?;
@@ -50,6 +72,13 @@ pub(super) async fn prepare_raster(
         let _decode_permit = decode_permit;
         let _prefetch_permit = prefetch_permit;
         let image = decode_target(&bytes, target_size)?;
+        if crate::etc2::eligible(&image) {
+            let cooked = cook(&image);
+            if let Some(path) = cache_path {
+                write_packed_cache(&path, &cooked);
+            }
+            return Ok(packed(cooked));
+        }
         if let Some(path) = cache_path {
             store_raster(path, &image);
         }
@@ -76,7 +105,8 @@ pub(super) async fn prepare_animation(
             animation: (priority != Priority::Prefetch)
                 .then(|| stream::MediaSource::Video(source_url.to_owned())),
             warm_only: priority == Priority::Prefetch,
-        });
+..Default::default()
+});
     }
     let cache_path = cache_path
         .filter(|_| !source_url.starts_with("file://"))
@@ -104,7 +134,8 @@ pub(super) async fn prepare_animation(
             image: RgbaImage::new(1, 1),
             animation: None,
             warm_only: true,
-        });
+..Default::default()
+});
     }
     let (decode_permit, prefetch_permit, animation_permit) = acquire_decode_permits(
         decode_slots,
@@ -123,12 +154,14 @@ pub(super) async fn prepare_animation(
                 image: stream.poster().clone(),
                 animation: Some(stream::MediaSource::Bytes(bytes)),
                 warm_only: false,
-            }),
+..Default::default()
+}),
             _ => Ok(PreparedImage {
                 image: decode_target(&bytes, target_size)?,
                 animation: None,
                 warm_only: false,
-            }),
+..Default::default()
+}),
         }
     })
     .await

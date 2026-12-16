@@ -3,6 +3,8 @@ use crate::*;
 pub(crate) const MAX_ARTWORK_SIDE: u32 = 1536;
 const MIPMAPPED_ARTWORK_SIDE: usize = 256;
 
+use super::texture::{ArtworkTexture, Pixels, Uploader};
+
 fn artwork_options(image: &egui::ColorImage, animated: bool) -> egui::TextureOptions {
     if animated || image.size[0].max(image.size[1]) > MIPMAPPED_ARTWORK_SIDE {
         return egui::TextureOptions::LINEAR;
@@ -68,15 +70,15 @@ fn total_memory_kb() -> Option<u64> {
 
 struct ImageWeight;
 
-impl clru::WeightScale<String, Arc<egui::ColorImage>> for ImageWeight {
-    fn weight(&self, _key: &String, image: &Arc<egui::ColorImage>) -> usize {
-        image.pixels.len() * 4
+impl clru::WeightScale<String, Pixels> for ImageWeight {
+    fn weight(&self, _key: &String, image: &Pixels) -> usize {
+        image.bytes()
     }
 }
 
 type DecodedCache = clru::CLruCache<
     String,
-    Arc<egui::ColorImage>,
+    Pixels,
     std::collections::hash_map::RandomState,
     ImageWeight,
 >;
@@ -88,7 +90,7 @@ struct ConvertedArtwork {
     animation_source: Option<fluxa_artwork::stream::MediaSource>,
     width: u32,
     height: u32,
-    image: egui::ColorImage,
+    image: Pixels,
     transparent_ratio: f32,
     tones: [[u8; 3]; 2],
     focus: std::sync::Arc<[f32]>,
@@ -99,7 +101,8 @@ pub(crate) struct ArtworkLoader {
     converted_rx: std::sync::mpsc::Receiver<ConvertedArtwork>,
     converting: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) fetcher: ArtworkFetcher,
-    textures: HashMap<String, egui::TextureHandle>,
+    textures: HashMap<String, ArtworkTexture>,
+    pub(crate) uploader: Option<Uploader>,
     emoji: HashMap<String, Option<egui::TextureHandle>>,
     emoji_pending: Vec<String>,
     animations: HashMap<String, ArtworkAnimation>,
@@ -222,6 +225,7 @@ impl ArtworkLoader {
         Self {
             fetcher: ArtworkFetcher::new(cache_dir, workers),
             textures: HashMap::new(),
+            uploader: None,
             emoji: HashMap::new(),
             emoji_pending: Vec::new(),
             animations: HashMap::new(),
@@ -310,7 +314,11 @@ impl ArtworkLoader {
             .saturating_sub(self.converting.load(std::sync::atomic::Ordering::Relaxed));
         for mut prepared in self.fetcher.poll(room) {
             let animation_source = prepared.animation_source.take();
-            let (width, height) = (prepared.image.width(), prepared.image.height());
+            let packed = prepared.packed.take();
+            let (width, height) = packed.as_ref().map_or_else(
+                || (prepared.image.width(), prepared.image.height()),
+                |packed| (packed.width, packed.height),
+            );
             let raw =
                 std::mem::replace(&mut prepared.image, image::RgbaImage::new(0, 0)).into_raw();
             let sender = self.converted_tx.clone();
@@ -318,7 +326,13 @@ impl ArtworkLoader {
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let job = move || {
                 fluxa_artwork::lower_thread_priority();
-                let image = color_image([width as usize, height as usize], raw);
+                let image = match packed {
+                    Some(packed) => Pixels::Packed(packed),
+                    None => Pixels::Color(Arc::new(color_image(
+                        [width as usize, height as usize],
+                        raw,
+                    ))),
+                };
                 let _ = sender.send(ConvertedArtwork {
                     source_url: prepared.source_url,
                     target_size: prepared.target_size,
@@ -347,7 +361,7 @@ impl ArtworkLoader {
             };
             let key = fluxa_artwork::request_key(&converted.source_url, converted.target_size);
             if converted.animation_requested || !self.prefetch_keys.contains(&key) {
-                uploading += converted.image.pixels.len() * 4;
+                uploading += converted.image.bytes();
             }
             ready.push(converted);
         }
@@ -387,7 +401,7 @@ impl ArtworkLoader {
             let transparent_ratio = converted.transparent_ratio;
             let tones = converted.tones;
             let focus = converted.focus;
-            let image = Arc::new(converted.image);
+            let image = converted.image;
             if !animated {
                 self.transparent_pixel_ratio
                     .insert(key.clone(), transparent_ratio);
@@ -401,12 +415,9 @@ impl ArtworkLoader {
                     continue;
                 }
             }
-            let options = artwork_options(&image, animated);
-            let texture = context.load_texture(
-                format!("fluxa-native-artwork-{key}"),
-                egui::ImageData::Color(image),
-                options,
-            );
+            let Some(texture) = self.create_texture(context, &key, image, animated) else {
+                continue;
+            };
             if !animated {
                 self.latest_keys.insert(url, key.clone());
             } else {
@@ -504,7 +515,7 @@ impl ArtworkLoader {
                         stream.next_frame_at
                     };
                     stream.next_frame_at = base + frame.duration;
-                    if let Some(texture) = self.textures.get_mut(key) {
+                    if let Some(ArtworkTexture::Managed(texture)) = self.textures.get_mut(key) {
                         let (width, height) = (frame.image.width(), frame.image.height());
                         animation.size = [width, height];
                         let image =
@@ -533,8 +544,7 @@ impl ArtworkLoader {
     pub(crate) fn resident_bytes(&self) -> (usize, usize) {
         let mut totals = (0, 0);
         for (key, texture) in &self.textures {
-            let [width, height] = texture.size();
-            let bytes = width * height * 4;
+            let bytes = texture.bytes();
             if self.animations.contains_key(key) {
                 totals.1 += bytes;
             } else {
@@ -726,21 +736,39 @@ impl ArtworkLoader {
         context: &egui::Context,
         url: String,
         key: String,
-        image: Arc<egui::ColorImage>,
-    ) -> egui::TextureId {
-        let options = artwork_options(&image, false);
-        let texture = context.load_texture(
-            format!("fluxa-native-artwork-{key}"),
-            egui::ImageData::Color(image),
-            options,
-        );
+        image: Pixels,
+    ) -> Option<egui::TextureId> {
+        let texture = self.create_texture(context, &key, image, false)?;
         let id = texture.id();
         self.latest_keys.insert(url, key.clone());
         self.texture_last_used
             .insert(key.clone(), self.access_counter);
         self.texture_frame.insert(key.clone(), self.frame);
         self.textures.insert(key, texture);
-        id
+        Some(id)
+    }
+
+    fn create_texture(
+        &self,
+        context: &egui::Context,
+        key: &str,
+        image: Pixels,
+        animated: bool,
+    ) -> Option<ArtworkTexture> {
+        match image {
+            Pixels::Color(image) => {
+                let options = artwork_options(&image, animated);
+                Some(ArtworkTexture::Managed(context.load_texture(
+                    format!("fluxa-native-artwork-{key}"),
+                    egui::ImageData::Color(image),
+                    options,
+                )))
+            }
+            Pixels::Packed(packed) => self
+                .uploader
+                .as_ref()
+                .map(|uploader| ArtworkTexture::Packed(uploader.upload(&packed))),
+        }
     }
 
     pub(crate) fn texture(&mut self, url: Option<&str>) -> Option<egui::TextureId> {
@@ -797,7 +825,7 @@ impl ArtworkLoader {
                     self.decoded.get(&key).cloned()
                 }
             {
-                return Some(self.upload(&context, url, key, image));
+                return self.upload(&context, url, key, image);
             }
         }
         let _ = self.fetcher.request(Some(&url), target_size, priority);
@@ -843,7 +871,7 @@ impl ArtworkLoader {
         self.latest_keys
             .get(&url)
             .and_then(|key| self.textures.get(key))
-            .map(egui::TextureHandle::id)
+            .map(ArtworkTexture::id)
     }
 }
 

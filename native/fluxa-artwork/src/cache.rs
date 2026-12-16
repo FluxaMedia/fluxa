@@ -80,6 +80,7 @@ fn write_cache(path: &Path, len: usize, write: impl FnOnce(&mut File) -> std::io
 
 pub(super) const CACHE_MAGIC: &[u8] = b"FXAR4";
 const OPAQUE_MAGIC: &[u8] = b"FXAJ1";
+const PACKED_MAGIC: &[u8] = b"FXAE1";
 const OPAQUE_QUALITY: u8 = 92;
 const RASTER_HEADER_LEN: usize = 13;
 
@@ -111,6 +112,60 @@ fn decode_opaque(bytes: &[u8]) -> Option<RgbaImage> {
     image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
         .ok()
         .map(image::DynamicImage::into_rgba8)
+}
+
+pub(super) fn read_packed_cache(path: &Path) -> Option<Cooked> {
+    let (mut file, len) = open_cache(path)?;
+    let mut header = [0; RASTER_HEADER_LEN + 10];
+    file.read_exact(&mut header).ok()?;
+    if !header.starts_with(PACKED_MAGIC) {
+        return None;
+    }
+    let word = |at: usize| Some(u32::from_le_bytes(header[at..at + 4].try_into().ok()?));
+    let (width, height, columns) = (word(5)?, word(9)?, word(19)? as usize);
+    let size = crate::etc2::packed_len(width, height);
+    if columns > 4096 || len != header.len() + columns * 4 + size {
+        return None;
+    }
+    let mut focus = vec![0; columns * 4];
+    file.read_exact(&mut focus).ok()?;
+    let mut blocks = vec![0; size];
+    file.read_exact(&mut blocks).ok()?;
+    touch(&file);
+    Some(Cooked {
+        packed: Packed {
+            width,
+            height,
+            blocks: blocks.into(),
+        },
+        tones: [
+            [header[13], header[14], header[15]],
+            [header[16], header[17], header[18]],
+        ],
+        focus: focus
+            .chunks_exact(4)
+            .map(|value| f32::from_le_bytes([value[0], value[1], value[2], value[3]]))
+            .collect(),
+    })
+}
+
+pub(super) fn write_packed_cache(path: &Path, cooked: &Cooked) {
+    let Cooked {
+        packed,
+        tones,
+        focus,
+    } = cooked;
+    let mut header = Vec::with_capacity(RASTER_HEADER_LEN + 10 + focus.len() * 4);
+    header.extend_from_slice(PACKED_MAGIC);
+    header.extend_from_slice(&packed.width.to_le_bytes());
+    header.extend_from_slice(&packed.height.to_le_bytes());
+    header.extend_from_slice(tones.as_flattened());
+    header.extend_from_slice(&(focus.len() as u32).to_le_bytes());
+    header.extend(focus.iter().flat_map(|value| value.to_le_bytes()));
+    write_cache(path, header.len() + packed.blocks.len(), |file| {
+        file.write_all(&header)?;
+        file.write_all(&packed.blocks)
+    });
 }
 
 pub(super) fn read_raster_cache(path: &Path) -> Option<RgbaImage> {

@@ -160,9 +160,23 @@ impl Gpu {
         } else {
             wgpu::Limits::default().or_worse_values_from(&adapter.limits())
         };
+        let required_features = if fluxa_artwork::low_memory() {
+            adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_ETC2
+        } else {
+            wgpu::Features::empty()
+        };
+        fluxa_artwork::set_etc2(!required_features.is_empty());
+        host_log(format!(
+            "ETC2 artwork: {}",
+            if required_features.is_empty() {
+                "off"
+            } else {
+                "on"
+            }
+        ));
         let device_descriptor = wgpu::DeviceDescriptor {
             label: Some("fluxa-host-device"),
-            required_features: wgpu::Features::empty(),
+            required_features,
             required_limits,
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
@@ -302,6 +316,13 @@ impl Gpu {
             "Shared SVG icons uploaded: {}",
             icons.textures.len()
         ));
+        let egui_renderer = SharedBackend::new(egui_renderer);
+        let mut artwork = ArtworkLoader::new(artwork_cache_dir);
+        artwork.uploader = Some(crate::images::texture::Uploader {
+            device: device.clone(),
+            queue: queue.clone(),
+            renderer: egui_renderer.clone(),
+        });
         Ok(Self {
             instance: instance,
             _surface: native_surface.clone(),
@@ -312,7 +333,7 @@ impl Gpu {
             config,
             clear_color: clear,
             egui_context,
-            egui_renderer: SharedBackend::new(egui_renderer),
+            egui_renderer,
             presenter: None,
             presented: None,
             under_modal: None,
@@ -328,7 +349,7 @@ impl Gpu {
             brand_icon: fluxa_core::app_icon::default_app_icon(),
             app_icons: Vec::new(),
             ambient_glow,
-            artwork: ArtworkLoader::new(artwork_cache_dir),
+            artwork,
             started_at: Instant::now(),
             density,
             keyboard: 0.0,

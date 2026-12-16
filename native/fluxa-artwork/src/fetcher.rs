@@ -230,6 +230,10 @@ impl ArtworkFetcher {
                 .await
             };
             let result = result.map(|mut prepared| {
+                if let Some(cooked) = &prepared.cooked {
+                    let (tones, focus) = (cooked.tones, cooked.focus.clone());
+                    return (prepared, 0.0, tones, focus);
+                }
                 if prepared.animation.is_none() && !prepared.warm_only {
                     trim_transparent_margins(&mut prepared.image);
                 }
@@ -268,6 +272,7 @@ impl ArtworkFetcher {
                         source_url,
                         target_size,
                         image: image.image,
+                        packed: image.cooked.map(|cooked| cooked.packed),
                         animation_source: image.animation,
                         transparent_ratio,
                         tones,

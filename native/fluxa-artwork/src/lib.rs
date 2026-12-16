@@ -13,6 +13,8 @@ use decode::*;
 pub use decode::{PlatformDecoder, set_platform_decoder};
 #[cfg(test)]
 use fetcher::*;
+mod etc2;
+pub use etc2::{Packed, resident_estimate, set_etc2};
 mod framing;
 use framing::*;
 pub use framing::{column_profile, framing_center};
@@ -116,6 +118,7 @@ pub struct PreparedArtwork {
     pub source_url: String,
     pub target_size: [u32; 2],
     pub image: RgbaImage,
+    pub packed: Option<Packed>,
     pub animation_source: Option<stream::MediaSource>,
     pub animation_requested: bool,
     pub transparent_ratio: f32,
@@ -124,8 +127,16 @@ pub struct PreparedArtwork {
 }
 
 #[derive(Clone, Debug)]
+struct Cooked {
+    packed: Packed,
+    tones: [[u8; 3]; 2],
+    focus: std::sync::Arc<[f32]>,
+}
+
+#[derive(Clone, Debug, Default)]
 struct PreparedImage {
     image: RgbaImage,
+    cooked: Option<Cooked>,
     animation: Option<stream::MediaSource>,
     warm_only: bool,
 }
