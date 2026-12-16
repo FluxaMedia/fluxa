@@ -85,7 +85,7 @@ pub fn low_memory() -> bool {
 pub const MAX_IN_FLIGHT: usize = 32;
 // Keep background warming from occupying every network/decode slot before
 // newly visible artwork gets a chance to start.
-const MAX_PREFETCH_IN_FLIGHT: usize = 16;
+const MAX_PREFETCH_IN_FLIGHT: usize = 4;
 const MAX_PREFETCH_DECODE_IN_FLIGHT: usize = 3;
 const MAX_CACHE_READS_IN_FLIGHT: usize = 2;
 // Animated WebP/GIF composition is substantially more CPU- and memory-heavy

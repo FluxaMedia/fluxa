@@ -277,6 +277,9 @@ pub(super) fn resize_premultiplied_with_filter(
     if width == source_width && height == source_height {
         return image;
     }
+    if scale <= 0.5 {
+        return image::imageops::thumbnail(&image, width, height);
+    }
     image::imageops::resize(&image, width, height, filter)
 }
 
