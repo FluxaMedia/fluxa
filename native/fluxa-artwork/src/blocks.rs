@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use image::RgbaImage;
 
@@ -15,35 +15,60 @@ const MODIFIERS: [[i32; 2]; 8] = [
     [47, 183],
 ];
 
-static ENABLED: AtomicBool = AtomicBool::new(false);
+static SELECTED: AtomicU8 = AtomicU8::new(0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockFormat {
+    Etc2,
+    Bc1,
+}
+
+impl BlockFormat {
+    pub(super) fn cache_magic(self) -> &'static [u8] {
+        match self {
+            Self::Etc2 => b"FXAE1",
+            Self::Bc1 => b"FXAB1",
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Packed {
+    pub format: BlockFormat,
     pub width: u32,
     pub height: u32,
     pub blocks: Arc<[u8]>,
 }
 
-pub fn set_etc2(enabled: bool) {
-    ENABLED.store(enabled, Ordering::Relaxed);
+pub fn set_block_format(format: Option<BlockFormat>) {
+    let code = match format {
+        None => 0,
+        Some(BlockFormat::Etc2) => 1,
+        Some(BlockFormat::Bc1) => 2,
+    };
+    SELECTED.store(code, Ordering::Relaxed);
 }
 
 pub fn resident_estimate([width, height]: [u32; 2]) -> usize {
     let pixels = width as usize * height as usize;
-    if enabled() && width.max(height) <= MAX_SIDE {
+    if selected().is_some() && width.max(height) <= MAX_SIDE {
         pixels / 2
     } else {
         pixels * 4
     }
 }
 
-pub(super) fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+pub(super) fn selected() -> Option<BlockFormat> {
+    match SELECTED.load(Ordering::Relaxed) {
+        1 => Some(BlockFormat::Etc2),
+        2 => Some(BlockFormat::Bc1),
+        _ => None,
+    }
 }
 
 pub(super) fn eligible(image: &RgbaImage) -> bool {
     let (width, height) = image.dimensions();
-    enabled()
+    selected().is_some()
         && width.min(height) >= 4
         && width.max(height) <= MAX_SIDE
         && image.pixels().all(|pixel| pixel[3] == 255)
@@ -53,7 +78,7 @@ pub(super) fn packed_len(width: u32, height: u32) -> usize {
     width as usize * height as usize / 2
 }
 
-pub(super) fn pack(image: &RgbaImage) -> Packed {
+pub(super) fn pack(image: &RgbaImage, format: BlockFormat) -> Packed {
     let (width, height) = (image.width() & !3, image.height() & !3);
     let (left, top) = ((image.width() - width) / 2, (image.height() - height) / 2);
     let mut blocks = Vec::with_capacity(packed_len(width, height));
@@ -65,10 +90,14 @@ pub(super) fn pack(image: &RgbaImage) -> Packed {
                 let pixel = image.get_pixel(left + block_x + x, top + block_y + y);
                 *texel = [pixel[0] as i32, pixel[1] as i32, pixel[2] as i32];
             }
-            blocks.extend_from_slice(&encode_block(&texels).to_be_bytes());
+            blocks.extend_from_slice(&match format {
+                BlockFormat::Etc2 => etc2_block(&texels).to_be_bytes(),
+                BlockFormat::Bc1 => bc1_block(&texels).to_le_bytes(),
+            });
         }
     }
     Packed {
+        format,
         width,
         height,
         blocks: blocks.into(),
@@ -132,7 +161,7 @@ fn fit(texels: &[[i32; 3]; 16], flip: bool, second: bool, base: [i32; 3]) -> Hal
     best
 }
 
-fn encode_block(texels: &[[i32; 3]; 16]) -> u64 {
+fn etc2_block(texels: &[[i32; 3]; 16]) -> u64 {
     let mut best = (i32::MAX, 0);
     for flip in [false, true] {
         let first = average(texels, flip, false);
@@ -170,4 +199,70 @@ fn encode_block(texels: &[[i32; 3]; 16]) -> u64 {
         }
     }
     best.1
+}
+
+fn to_565(color: [i32; 3]) -> u64 {
+    let [r, g, b] = color;
+    (((r * 31 + 127) / 255) << 11 | ((g * 63 + 127) / 255) << 5 | ((b * 31 + 127) / 255)) as u64
+}
+
+fn from_565(color: u64) -> [i32; 3] {
+    let color = color as i32;
+    let (r, g, b) = (color >> 11, (color >> 5) & 63, color & 31);
+    [r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2]
+}
+
+fn bc1_endpoints(texels: &[[i32; 3]; 16]) -> [[i32; 3]; 2] {
+    let mut low = [255; 3];
+    let mut high = [0; 3];
+    let mut mean = [0; 3];
+    for texel in texels {
+        for c in 0..3 {
+            low[c] = low[c].min(texel[c]);
+            high[c] = high[c].max(texel[c]);
+            mean[c] += texel[c];
+        }
+    }
+    let mean = mean.map(|sum: i32| sum / 16);
+    let widest = (0..3).max_by_key(|&c| high[c] - low[c]).unwrap_or(1);
+    for c in 0..3 {
+        let inset = (high[c] - low[c]) / 16;
+        low[c] += inset;
+        high[c] -= inset;
+    }
+    for c in (0..3).filter(|&c| c != widest) {
+        let covariance: i32 = texels
+            .iter()
+            .map(|texel| (texel[c] - mean[c]) * (texel[widest] - mean[widest]))
+            .sum();
+        if covariance < 0 {
+            std::mem::swap(&mut low[c], &mut high[c]);
+        }
+    }
+    [high, low]
+}
+
+fn bc1_block(texels: &[[i32; 3]; 16]) -> u64 {
+    let [first, second] = bc1_endpoints(texels).map(to_565);
+    let (first, second) = (first.max(second), first.min(second));
+    if first == second {
+        return first | second << 16;
+    }
+    let (a, b) = (from_565(first), from_565(second));
+    let palette: [[i32; 3]; 4] = [
+        a,
+        b,
+        std::array::from_fn(|c| (2 * a[c] + b[c]) / 3),
+        std::array::from_fn(|c| (a[c] + 2 * b[c]) / 3),
+    ];
+    let mut block = first | second << 16;
+    for (index, texel) in texels.iter().enumerate() {
+        let distance = |color: &[i32; 3]| -> i32 {
+            (0..3).map(|c| (texel[c] - color[c]).pow(2)).sum()
+        };
+        let nearest = (0..4).min_by_key(|&i| distance(&palette[i])).unwrap_or(0);
+        let position = index % 4 * 4 + index / 4;
+        block |= (nearest as u64) << (32 + position * 2);
+    }
+    block
 }

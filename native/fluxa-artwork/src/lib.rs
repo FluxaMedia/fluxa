@@ -13,8 +13,8 @@ use decode::*;
 pub use decode::{PlatformDecoder, set_platform_decoder};
 #[cfg(test)]
 use fetcher::*;
-mod etc2;
-pub use etc2::{Packed, resident_estimate, set_etc2};
+mod blocks;
+pub use blocks::{BlockFormat, Packed, resident_estimate, set_block_format};
 mod framing;
 use framing::*;
 pub use framing::{column_profile, framing_center};
@@ -73,14 +73,24 @@ pub const MAX_ARTWORK_HEIGHT: u32 = 1080;
 const LOW_MEMORY_ARTWORK_WIDTH: u32 = 1280;
 const LOW_MEMORY_ARTWORK_HEIGHT: u32 = 720;
 
-static LOW_MEMORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const LOW_MEMORY_TOTAL_KB: u64 = 3 * 1024 * 1024;
 
-pub fn set_low_memory(low: bool) {
-    LOW_MEMORY.store(low, std::sync::atomic::Ordering::Relaxed);
+pub fn total_memory_kb() -> Option<u64> {
+    static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *TOTAL.get_or_init(|| {
+        std::fs::read_to_string("/proc/meminfo")
+            .ok()?
+            .lines()
+            .find_map(|line| line.strip_prefix("MemTotal:"))?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
+    })
 }
 
 pub fn low_memory() -> bool {
-    LOW_MEMORY.load(std::sync::atomic::Ordering::Relaxed)
+    total_memory_kb().is_some_and(|total| total < LOW_MEMORY_TOTAL_KB)
 }
 // A home feed can contain several shelves. Keep enough requests in flight to
 // prepare the initial document before the user scrolls, while still bounding

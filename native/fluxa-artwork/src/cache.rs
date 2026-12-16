@@ -80,7 +80,6 @@ fn write_cache(path: &Path, len: usize, write: impl FnOnce(&mut File) -> std::io
 
 pub(super) const CACHE_MAGIC: &[u8] = b"FXAR4";
 const OPAQUE_MAGIC: &[u8] = b"FXAJ1";
-const PACKED_MAGIC: &[u8] = b"FXAE1";
 const OPAQUE_QUALITY: u8 = 92;
 const RASTER_HEADER_LEN: usize = 13;
 
@@ -114,16 +113,16 @@ fn decode_opaque(bytes: &[u8]) -> Option<RgbaImage> {
         .map(image::DynamicImage::into_rgba8)
 }
 
-pub(super) fn read_packed_cache(path: &Path) -> Option<Cooked> {
+pub(super) fn read_packed_cache(path: &Path, format: BlockFormat) -> Option<Cooked> {
     let (mut file, len) = open_cache(path)?;
     let mut header = [0; RASTER_HEADER_LEN + 10];
     file.read_exact(&mut header).ok()?;
-    if !header.starts_with(PACKED_MAGIC) {
+    if !header.starts_with(format.cache_magic()) {
         return None;
     }
     let word = |at: usize| Some(u32::from_le_bytes(header[at..at + 4].try_into().ok()?));
     let (width, height, columns) = (word(5)?, word(9)?, word(19)? as usize);
-    let size = crate::etc2::packed_len(width, height);
+    let size = crate::blocks::packed_len(width, height);
     if columns > 4096 || len != header.len() + columns * 4 + size {
         return None;
     }
@@ -134,6 +133,7 @@ pub(super) fn read_packed_cache(path: &Path) -> Option<Cooked> {
     touch(&file);
     Some(Cooked {
         packed: Packed {
+            format,
             width,
             height,
             blocks: blocks.into(),
@@ -156,7 +156,7 @@ pub(super) fn write_packed_cache(path: &Path, cooked: &Cooked) {
         focus,
     } = cooked;
     let mut header = Vec::with_capacity(RASTER_HEADER_LEN + 10 + focus.len() * 4);
-    header.extend_from_slice(PACKED_MAGIC);
+    header.extend_from_slice(packed.format.cache_magic());
     header.extend_from_slice(&packed.width.to_le_bytes());
     header.extend_from_slice(&packed.height.to_le_bytes());
     header.extend_from_slice(tones.as_flattened());

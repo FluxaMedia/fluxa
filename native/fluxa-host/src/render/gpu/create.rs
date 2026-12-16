@@ -1,4 +1,7 @@
 use super::*;
+use fluxa_artwork::BlockFormat;
+
+const SMALL_SHARED_MEMORY_KB: u64 = 8 * 1024 * 1024;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) const BACKEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -160,20 +163,9 @@ impl Gpu {
         } else {
             wgpu::Limits::default().or_worse_values_from(&adapter.limits())
         };
-        let required_features = if fluxa_artwork::low_memory() {
-            adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_ETC2
-        } else {
-            wgpu::Features::empty()
-        };
-        fluxa_artwork::set_etc2(!required_features.is_empty());
-        host_log(format!(
-            "ETC2 artwork: {}",
-            if required_features.is_empty() {
-                "off"
-            } else {
-                "on"
-            }
-        ));
+        let (block_format, required_features) = block_textures(&adapter);
+        fluxa_artwork::set_block_format(block_format);
+        host_log(format!("Block-compressed artwork: {block_format:?}"));
         let device_descriptor = wgpu::DeviceDescriptor {
             label: Some("fluxa-host-device"),
             required_features,
@@ -364,4 +356,20 @@ impl Gpu {
             sdr_format: format,
         })
     }
+}
+
+fn block_textures(adapter: &wgpu::Adapter) -> (Option<BlockFormat>, wgpu::Features) {
+    let small_shared = adapter.get_info().device_type == wgpu::DeviceType::IntegratedGpu
+        && fluxa_artwork::total_memory_kb().is_some_and(|total| total <= SMALL_SHARED_MEMORY_KB);
+    if fluxa_artwork::low_memory() || small_shared {
+        for (format, feature) in [
+            (BlockFormat::Etc2, wgpu::Features::TEXTURE_COMPRESSION_ETC2),
+            (BlockFormat::Bc1, wgpu::Features::TEXTURE_COMPRESSION_BC),
+        ] {
+            if adapter.features().contains(feature) {
+                return (Some(format), feature);
+            }
+        }
+    }
+    (None, wgpu::Features::empty())
 }

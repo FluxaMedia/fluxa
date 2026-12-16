@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fluxa_artwork::Packed;
+use fluxa_artwork::{BlockFormat, Packed};
 
 use crate::render::presenter::SharedBackend;
 
@@ -34,12 +34,15 @@ impl Uploader {
             depth_or_array_layers: 1,
         };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fluxa-etc2-artwork"),
+            label: Some("fluxa-block-artwork"),
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Etc2Rgb8Unorm,
+            format: match packed.format {
+                BlockFormat::Etc2 => wgpu::TextureFormat::Etc2Rgb8Unorm,
+                BlockFormat::Bc1 => wgpu::TextureFormat::Bc1RgbaUnorm,
+            },
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });

@@ -1,8 +1,12 @@
 use super::*;
 
-fn cook(image: &RgbaImage) -> Cooked {
+fn block_format_for(image: &RgbaImage) -> Option<BlockFormat> {
+    crate::blocks::selected().filter(|_| crate::blocks::eligible(image))
+}
+
+fn cook(image: &RgbaImage, format: BlockFormat) -> Cooked {
     Cooked {
-        packed: crate::etc2::pack(image),
+        packed: crate::blocks::pack(image, format),
         tones: edge_tones(image),
         focus: column_profile(image).into(),
     }
@@ -39,16 +43,16 @@ pub(super) async fn prepare_raster(
         let cached = blocking(move || {
             let _decode_permit = decode_permit;
             let _prefetch_permit = prefetch_permit;
-            if crate::etc2::enabled()
-                && let Some(cooked) = read_packed_cache(&path)
+            if let Some(format) = crate::blocks::selected()
+                && let Some(cooked) = read_packed_cache(&path, format)
             {
                 return Some(packed(cooked));
             }
             let image = read_raster_cache(&path)?;
-            if !crate::etc2::eligible(&image) {
+            let Some(format) = block_format_for(&image) else {
                 return Some(raster(image));
-            }
-            let cooked = cook(&image);
+            };
+            let cooked = cook(&image, format);
             write_packed_cache(&path, &cooked);
             Some(packed(cooked))
         })
@@ -72,8 +76,8 @@ pub(super) async fn prepare_raster(
         let _decode_permit = decode_permit;
         let _prefetch_permit = prefetch_permit;
         let image = decode_target(&bytes, target_size)?;
-        if crate::etc2::eligible(&image) {
-            let cooked = cook(&image);
+        if let Some(format) = block_format_for(&image) {
+            let cooked = cook(&image, format);
             if let Some(path) = cache_path {
                 write_packed_cache(&path, &cooked);
             }

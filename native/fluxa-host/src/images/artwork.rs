@@ -4,6 +4,7 @@ pub(crate) const MAX_ARTWORK_SIDE: u32 = 1536;
 const MIPMAPPED_ARTWORK_SIDE: usize = 256;
 
 use super::texture::{ArtworkTexture, Pixels, Uploader};
+use fluxa_artwork::total_memory_kb;
 
 fn artwork_options(image: &egui::ColorImage, animated: bool) -> egui::TextureOptions {
     if animated || image.size[0].max(image.size[1]) > MIPMAPPED_ARTWORK_SIDE {
@@ -24,7 +25,6 @@ const MAX_DECODED_BYTES: usize = 384 * 1024 * 1024;
 const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
 const LOW_MEMORY_TEXTURE_SHARE: u64 = 10;
 const LOW_MEMORY_DECODED_SHARE: u64 = 7;
-const LOW_MEMORY_TOTAL_KB: u64 = 3 * 1024 * 1024;
 
 fn color_image(size: [usize; 2], raw: Vec<u8>) -> egui::ColorImage {
     let pixels =
@@ -52,20 +52,6 @@ fn texture_cap(total_kb: Option<u64>) -> usize {
             (kb / (1024 * 1024) * 64) as usize
         })
         .clamp(MIN_ARTWORK_TEXTURES, MAX_ARTWORK_TEXTURES)
-}
-
-fn total_memory_kb() -> Option<u64> {
-    static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    *TOTAL.get_or_init(|| {
-        std::fs::read_to_string("/proc/meminfo")
-            .ok()?
-            .lines()
-            .find_map(|line| line.strip_prefix("MemTotal:"))?
-            .split_whitespace()
-            .next()?
-            .parse()
-            .ok()
-    })
 }
 
 struct ImageWeight;
@@ -216,8 +202,7 @@ impl AnimationStream {
 
 impl ArtworkLoader {
     pub(crate) fn new(cache_dir: Option<PathBuf>) -> Self {
-        let low_memory = total_memory_kb().is_some_and(|total| total < LOW_MEMORY_TOTAL_KB);
-        fluxa_artwork::set_low_memory(low_memory);
+        let low_memory = fluxa_artwork::low_memory();
         let workers = std::thread::available_parallelism()
             .map_or(2, |cores| cores.get() / 2)
             .clamp(2, 4);
