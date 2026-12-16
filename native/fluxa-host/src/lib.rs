@@ -454,6 +454,10 @@ pub use fluxa_effects::{
     complete_challenge, next_challenge_request, set_challenge_solver_available,
 };
 
+pub use system::launch_sound::LAUNCH_SOUND;
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+pub use system::launch_sound::take_launch_sound;
+
 pub fn take_haptic() -> u8 {
     fluxa_ui::take_haptic()
 }

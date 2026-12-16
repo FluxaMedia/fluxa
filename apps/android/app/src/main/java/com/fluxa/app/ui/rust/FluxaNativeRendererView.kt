@@ -3,6 +3,7 @@ package com.fluxa.app.ui.rust
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Build
@@ -23,6 +24,7 @@ import android.view.inputmethod.InputConnection
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
+import com.fluxa.app.R
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -130,6 +132,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         }
         val haptic = NativeRenderer.takeHapticNative()
         if (haptic != 0) post { performHaptic(haptic) }
+        if (NativeRenderer.takeLaunchSoundNative()) post { playLaunchSound() }
         val videoRequests = NativeRenderer.pollVideoNative()
         if (videoRequests != "[]") {
             post { onVideoRequest?.invoke(videoRequests) }
@@ -271,6 +274,13 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         NativeRenderer.setSafeBottomInsetNative(handle, safeBottomInsetPx / density)
         NativeRenderer.setSafeTopInsetNative(handle, safeTopInsetPx / density)
+    }
+
+    private fun playLaunchSound() {
+        MediaPlayer.create(context, R.raw.launch)?.apply {
+            setOnCompletionListener { it.release() }
+            start()
+        }
     }
 
     private fun performHaptic(kind: Int) {
@@ -884,6 +894,7 @@ private object NativeRenderer {
     @JvmStatic external fun setSafeBottomInsetNative(handle: Long, insetDp: Float)
 
     @JvmStatic external fun takeHapticNative(): Int
+    @JvmStatic external fun takeLaunchSoundNative(): Boolean
     @JvmStatic external fun setReduceMotionNative(reduced: Boolean)
     @JvmStatic external fun setFontScaleNative(handle: Long, scale: Float)
     @JvmStatic external fun setKeyboardInsetNative(handle: Long, insetDp: Float)

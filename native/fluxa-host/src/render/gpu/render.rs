@@ -250,6 +250,7 @@ impl Gpu {
                 welcome.is_some() || profiles.is_some(),
                 artwork_ready,
             );
+            crate::system::launch_sound::follow(launch);
             if !fluxa_ui::launch_holds(launch) {
                 draw_page(
                     context,

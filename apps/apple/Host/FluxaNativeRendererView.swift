@@ -1,3 +1,4 @@
+import AVFoundation
 import FluxaRendererFFI
 import GameController
 import QuartzCore
@@ -21,6 +22,7 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     private var accessFocused: UInt64?
     private var accessSignature = ""
     private var accessTicks = 0
+    private var launchSound: AVAudioPlayer?
 
     override init(frame: CGRect) {
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -111,6 +113,9 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         video.tick()
         video.pip.update(state: fluxa_renderer_pip_state(renderer))
         fluxa_renderer_render(renderer)
+        if fluxa_renderer_take_launch_sound() {
+            playLaunchSound()
+        }
         accessTicks += 1
         if accessTicks % 15 == 0, UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning {
             refreshAccessibility()
@@ -126,6 +131,12 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
             UIApplication.shared.open(url)
             #endif
         }
+    }
+
+    private func playLaunchSound() {
+        guard let url = Bundle.main.url(forResource: "launch", withExtension: "m4a") else { return }
+        launchSound = try? AVAudioPlayer(contentsOf: url)
+        launchSound?.play()
     }
 
     private func applyAppIcon(_ id: String) {

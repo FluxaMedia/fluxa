@@ -96,6 +96,11 @@ fn video_bridge() -> &'static Arc<Mutex<VideoBridge>> {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn fluxa_renderer_take_launch_sound() -> bool {
+    fluxa_host::take_launch_sound()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn fluxa_renderer_poll_video() -> *mut c_char {
     let requests = video_bridge()
         .lock()

@@ -43,6 +43,11 @@ const main = async () => {
         for (const handler of actionHandlers) handler(action);
       }
     }
+    const sound = app.take_launch_sound();
+    if (sound) {
+      const url = URL.createObjectURL(new Blob([sound], { type: "audio/mp4" }));
+      new Audio(url).play().catch(() => {});
+    }
     const iconSvg = app.take_app_icon_svg();
     if (iconSvg) {
       document.querySelector("link[rel=icon]").href = `data:image/svg+xml,${encodeURIComponent(iconSvg)}`;

@@ -140,6 +140,10 @@ impl FluxaWeb {
             .filter(|actions| actions != "[]")
     }
 
+    pub fn take_launch_sound(&self) -> Option<Vec<u8>> {
+        fluxa_host::take_launch_sound().then(|| fluxa_host::LAUNCH_SOUND.to_vec())
+    }
+
     pub fn take_dom_images(&self) -> Option<String> {
         self.host.take_dom_images_json()
     }
