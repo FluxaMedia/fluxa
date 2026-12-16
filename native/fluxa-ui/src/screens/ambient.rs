@@ -125,7 +125,8 @@ pub fn draw_ambient(
     view: &AmbientView,
     assets: &mut impl HomeAssets,
 ) {
-    let screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    let mut screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    screen.min.x -= viewport.side_inset;
     let layer = crate::gfx::LayerId::new(
         crate::gfx::Order::Debug,
         crate::gfx::Id::new("fluxa-ambient"),

@@ -508,7 +508,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::images::prefetch::tick(state);
     crate::screens::detail_sections::sync_settings(state);
     crate::playback::trailer::tick(state);
-    fluxa_ui::set_immersive(state.trailers.expanded_shown());
+    fluxa_ui::set_immersive(state.player_full() || state.trailers.expanded_shown());
     crate::render::layout::sync_expanded(state);
     state.scroll_sync_models();
     crate::images::poster_data::tick(state);

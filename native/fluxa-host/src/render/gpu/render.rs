@@ -291,7 +291,7 @@ impl Gpu {
                     context,
                     viewport,
                     &mut rendered_layout,
-                    focused,
+                    focused.filter(|_| ambient.is_none()),
                     player.is_some(),
                     page,
                 );
