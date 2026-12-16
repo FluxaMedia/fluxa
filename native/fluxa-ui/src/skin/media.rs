@@ -307,7 +307,8 @@ pub(super) fn image<'a, A: HomeAssets>(
     };
     let contain = prop(node, "fit") == "contain";
     let autoplay = prop(node, "autoplay") != "false";
-    let start = prop(node, "position") == "start";
+    let corner = prop(node, "position") == "corner";
+    let start = corner || prop(node, "position") == "start";
     let reveal = prop(node, "reveal").parse::<f32>().ok();
     let motion = prop(node, "motion").into_owned();
     let keys = ancestor_keys(env);
@@ -394,7 +395,8 @@ pub(super) fn image<'a, A: HomeAssets>(
             (true, Some(size)) => {
                 let mut dest = kit::fit_inside(rect, size);
                 if start {
-                    dest = dest.translate(Vec2::new(rect.left() - dest.left(), 0.0));
+                    let sink = if corner { rect.bottom() - dest.bottom() } else { 0.0 };
+                    dest = dest.translate(Vec2::new(rect.left() - dest.left(), sink));
                 }
                 (dest, crate::render::paint::full_uv())
             }

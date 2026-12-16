@@ -366,7 +366,7 @@
           {
             "type": "column",
             "tag": "section",
-            "class": "fill-space layer bottom-left",
+            "class": "fill-space layer bottom-left expanded-layer",
             "props": {
               "expandedOnly": true
             },
@@ -375,21 +375,11 @@
                 "type": "image",
                 "props": {
                   "fit": "contain",
-                  "position": "start",
+                  "position": "corner",
                   "logoOf": "{card.id}",
-                  "share": 0.62
+                  "share": 0.36
                 },
                 "class": "expanded-mark"
-              },
-              {
-                "type": "text",
-                "when": "card.meta",
-                "class": "expanded-meta",
-                "text": "{card.meta}",
-                "props": {
-                  "lines": 1,
-                  "inset": 14
-                }
               }
             ]
           }
@@ -401,7 +391,8 @@
         "class": "card-title",
         "text": "{card.title}",
         "props": {
-          "lines": 1
+          "lines": 1,
+          "posterOnly": "{!home.pinned}"
         }
       },
       {
@@ -410,7 +401,28 @@
         "class": "card-subtitle",
         "text": "{card.subtitle}",
         "props": {
-          "lines": 1
+          "lines": 1,
+          "posterOnly": "{!home.pinned}"
+        }
+      },
+      {
+        "type": "text",
+        "when": "card.meta && !home.pinned",
+        "class": "card-meta",
+        "text": "{card.meta}",
+        "props": {
+          "lines": 1,
+          "expandedOnly": true
+        }
+      },
+      {
+        "type": "text",
+        "when": "card.synopsis && !home.pinned",
+        "class": "card-synopsis",
+        "text": "{card.synopsis}",
+        "props": {
+          "lines": 2,
+          "expandedOnly": true
         }
       },
       {

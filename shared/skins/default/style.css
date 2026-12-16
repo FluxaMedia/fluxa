@@ -221,7 +221,7 @@ well,
 .select-row:hover,
 .avatar-choice:hover { background: var(--ink-faint); }
 segmented.indicator, dim { background: var(--ink-dim); }
-segmented.label, .expanded-meta { color: var(--ink-body); }
+segmented.label { color: var(--ink-body); }
 segmented.label:hover, segmented.label:selected { color: var(--ink-full); }
 stepper.button { background: var(--ink-soft); color: var(--ink-full); }
 strong { background: var(--ink-strong); }
@@ -418,6 +418,8 @@ hero-synopsis-size { font-size: 16; }
 .poster-art.square { aspect-ratio: 1; }
 .card-title { font-size: card-title; font-weight: 500; }
 .card-subtitle { font-size: card-subtitle; color: var(--ink-subtle); }
+.card-meta { font-size: card-subtitle; color: var(--ink-body); }
+.card-synopsis { font-size: card-subtitle; color: var(--color-text-primary); }
 
 .card-badge { background: rgba(0, 0, 0, 0.55); border-radius: var(--radius-sm); }
 
@@ -589,7 +591,8 @@ hero-synopsis-size { font-size: 16; }
 .toast, .stats-panel, .popover { background: var(--color-surface); border: 1px solid var(--ink-faint); }
 
 .hero .synopsis, .detail-hero .synopsis { width: 35rem; }
-.expanded-mark, .day-cell { height: 5.5rem; }
+.expanded-mark { height: 3.5rem; }
+.day-cell { height: 5.5rem; }
 
 .day-number { width: 24px; height: 24px; justify-content: center; }
 
@@ -940,6 +943,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .layer.right { place: right; }
 .layer.bottom { place: bottom; }
 .layer.bottom-left { place: bottom left; }
+.layer.expanded-layer { padding: var(--space-3); }
 .layer.bottom-center { place: bottom center; }
 .layer.bottom-right { place: bottom right; }
 .panel-layer, .skip-layer { padding-bottom: var(--space-9); }

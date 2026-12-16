@@ -562,13 +562,6 @@
       "since": 6
     },
     {
-      "name": "expanded-meta",
-      "element": "text",
-      "meaning": "Meta line of an expanded card",
-      "stability": "internal",
-      "since": 1
-    },
-    {
       "name": "expanded-scrim",
       "element": "column",
       "meaning": "Gradient over an expanded card backdrop",
