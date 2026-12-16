@@ -28,12 +28,23 @@
           "when": "guide.empty && !guide.failed"
         },
         {
-          "include": "empty_state",
-          "with": {
-            "icon": "\"Live\"",
-            "title": "\"guide.failed\"",
-            "hint": "\"\""
-          },
+          "type": "column",
+          "tag": "section",
+          "class": "empty",
+          "children": [
+            {
+              "type": "icon",
+              "props": {
+                "logo": "mascot-error",
+                "size": 140
+              }
+            },
+            {
+              "type": "text",
+              "class": "empty-title",
+              "i18n": "guide.failed"
+            }
+          ],
           "when": "guide.empty && guide.failed"
         }
       ],

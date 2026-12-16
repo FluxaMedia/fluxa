@@ -422,7 +422,7 @@ pub const ICONS: &[(&str, &str)] = &[
 ];
 
 pub const LOGO_SIZE: u32 = 96;
-pub const WORDMARK_SIZE: u32 = 512;
+pub const WORDMARK_SIZE: u32 = 768;
 
 pub const LOGOS: &[(&str, &str)] = &[
     ("anilist", include_str!("../assets/logos/anilist.svg")),
@@ -431,6 +431,10 @@ pub const LOGOS: &[(&str, &str)] = &[
     ("imdb", include_str!("../assets/logos/imdb.svg")),
     ("letterboxd", include_str!("../assets/logos/letterboxd.svg")),
     ("mal", include_str!("../assets/logos/mal.svg")),
+    (
+        "mascot-error",
+        include_str!("../assets/logos/mascot-error.svg"),
+    ),
     ("report", include_str!("../assets/logos/report.svg")),
     ("mdblist", include_str!("../assets/logos/mdblist.svg")),
     ("metacritic", include_str!("../assets/logos/metacritic.svg")),

@@ -9,9 +9,10 @@
       "type": "page",
       "children": [
         {
-          "type": "text",
-          "tag": "small",
-          "text": "{detail.error}",
+          "include": "error_state",
+          "with": {
+            "message": "detail.error"
+          },
           "when": "detail.error"
         },
         {

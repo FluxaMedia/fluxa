@@ -26,6 +26,7 @@
             {
               "type": "column",
               "class": "player-loading-mark",
+              "when": "!player.error",
               "children": [
                 {
                   "include": "title_logo",
@@ -63,6 +64,14 @@
                   }
                 }
               ]
+            },
+            {
+              "type": "icon",
+              "props": {
+                "logo": "mascot-error",
+                "size": 140
+              },
+              "when": "player.error"
             },
             {
               "type": "text",

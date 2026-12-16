@@ -3492,6 +3492,25 @@
     ],
     "class": "section"
   },
+  "error_state": {
+    "type": "column",
+    "tag": "section",
+    "class": "empty",
+    "children": [
+      {
+        "type": "icon",
+        "props": {
+          "logo": "mascot-error",
+          "size": 140
+        }
+      },
+      {
+        "type": "text",
+        "class": "empty-title",
+        "text": "{message}"
+      }
+    ]
+  },
   "empty_state": {
     "type": "column",
     "tag": "section",

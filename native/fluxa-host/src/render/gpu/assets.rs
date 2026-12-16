@@ -179,7 +179,7 @@ impl SvgIconRegistry {
         }
         let mut textures = HashMap::new();
         for (name, svg) in LOGOS {
-            let side = if *name == "wordmark" {
+            let side = if matches!(*name, "wordmark" | "mascot-error") {
                 WORDMARK_SIZE
             } else {
                 LOGO_SIZE

@@ -73,9 +73,10 @@
           "class": "day-grid"
         },
         {
-          "type": "text",
-          "tag": "small",
-          "text": "{folder.error}",
+          "include": "error_state",
+          "with": {
+            "message": "folder.error"
+          },
           "when": "folder.error"
         },
         {
