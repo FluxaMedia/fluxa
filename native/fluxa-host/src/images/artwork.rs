@@ -12,7 +12,9 @@ fn artwork_options(image: &egui::ColorImage, animated: bool) -> egui::TextureOpt
 // Android uses the same initial-document prefetch contract as desktop. This
 // is still bounded, but avoids evicting visible cards while the remaining
 // shelves finish decoding.
-const MAX_CONVERTING: usize = 3;
+const MAX_CONVERTING: usize = 8;
+const UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+const LOW_MEMORY_UPLOAD_BYTES: usize = 3 * 1024 * 1024 / 2;
 const MIN_ARTWORK_TEXTURES: usize = 128;
 const MAX_ARTWORK_TEXTURES: usize = 1024;
 const MIN_DECODED_BYTES: usize = 16 * 1024 * 1024;
@@ -299,7 +301,11 @@ impl ArtworkLoader {
     }
 
     pub(crate) fn ingest(&mut self, context: &egui::Context) -> bool {
-        let uploads = if fluxa_artwork::low_memory() { 1 } else { 2 };
+        let budget = if fluxa_artwork::low_memory() {
+            LOW_MEMORY_UPLOAD_BYTES
+        } else {
+            UPLOAD_BYTES
+        };
         let room = MAX_CONVERTING
             .saturating_sub(self.converting.load(std::sync::atomic::Ordering::Relaxed));
         for mut prepared in self.fetcher.poll(room) {
@@ -333,11 +339,19 @@ impl ArtworkLoader {
             #[cfg(target_arch = "wasm32")]
             job();
         }
-        let ready = self
-            .converted_rx
-            .try_iter()
-            .take(uploads)
-            .collect::<Vec<_>>();
+        let mut ready = Vec::new();
+        let mut uploading = 0;
+        while uploading < budget {
+            let Ok(converted) = self.converted_rx.try_recv() else {
+                break;
+            };
+            let key =
+                fluxa_artwork::request_key(&converted.source_url, converted.target_size);
+            if converted.animation_requested || !self.prefetch_keys.contains(&key) {
+                uploading += converted.image.pixels.len() * 4;
+            }
+            ready.push(converted);
+        }
         let arrived = !ready.is_empty();
         for converted in ready {
             self.converting
