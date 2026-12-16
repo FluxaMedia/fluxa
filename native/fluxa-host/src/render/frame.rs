@@ -527,6 +527,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     }
     crate::menus::card_menu::tick(state);
     crate::screens::detail_modal::tick(state);
+    crate::screens::unified_search::tick(state);
     apply_nav_layout(state);
     rebuild_current_ui(state);
     timer.mark("rebuild");
@@ -597,6 +598,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::system::presence::update(presence);
     timer.mark("prepare");
     let menu = crate::menus::card_menu::view(state);
+    let search = crate::screens::unified_search::view(state);
     let ambient_view = crate::screens::ambient::view(state);
     let caret = state
         .ui
@@ -648,7 +650,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         );
         fluxa_ui::set_screen_covered(
             fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
-            input_layer(state) != InputLayer::Screen,
+            input_layer(state) != InputLayer::Screen || state.search.is_some(),
         );
     }
     skins::poll_dev();
@@ -734,6 +736,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 modifiers,
                 pre_present.as_ref(),
                 menu.as_ref(),
+                search.as_ref(),
                 ambient_view.as_ref(),
                 watch_view.as_mut().filter(|_| !watch_modal_hidden),
                 &mut timer,

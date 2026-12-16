@@ -1,5 +1,7 @@
 use super::*;
 
+const SEARCH_RESERVED: u64 = 384;
+
 pub(super) struct Page<'a> {
     pub(super) screens: &'a Screens<'a>,
     pub(super) viewport: Viewport,
@@ -22,6 +24,7 @@ pub(super) struct Overlays<'a> {
     pub(super) route: Route,
     pub(super) mini: Option<&'a PlayerModel>,
     pub(super) menu: Option<&'a crate::menus::card_menu::MenuView>,
+    pub(super) search: Option<&'a serde_json::Value>,
     pub(super) ambient: Option<&'a fluxa_ui::AmbientView>,
     pub(super) watch_together: Option<&'a mut fluxa_ui::WatchTogetherModel>,
     pub(super) over_player: bool,
@@ -219,6 +222,7 @@ pub(super) fn draw_overlays(
         route,
         mini,
         menu,
+        search,
         ambient,
         watch_together,
         over_player,
@@ -261,6 +265,19 @@ pub(super) fn draw_overlays(
         assets,
         "menu",
         fluxa_ui::MENU_RESERVED,
+    ) {
+        let skin = crate::skins::remember_more(frame);
+        merge(layout, skin);
+    }
+    let skinned = search
+        .and_then(|data| crate::skins::tree(screens, route, crate::skins::Extra::Search(data)));
+    if let Some(frame) = fluxa_ui::draw_skin_transient(
+        &fluxa_ui::gfx::Context::from_backend(context),
+        viewport,
+        skinned.as_ref(),
+        assets,
+        "search",
+        SEARCH_RESERVED,
     ) {
         let skin = crate::skins::remember_more(frame);
         merge(layout, skin);

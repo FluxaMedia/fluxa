@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use crate::playback::player::{self, VideoCommand};
 use crate::{
-    KeyInput, NativeAction, RendererState, Route, ScrollKey, UiAction, UiNodeKind, core_value,
-    key_down, rebuild_current_ui, remember_actions,
+    KeyInput, NativeAction, RendererState, Route, UiAction, UiNodeKind, core_value, key_down,
+    rebuild_current_ui, remember_actions,
 };
 
 const PAD_PREFIX_WINDOW: std::time::Duration = std::time::Duration::from_millis(2000);
@@ -192,6 +192,9 @@ pub(crate) fn run(state: &mut RendererState, chord: &str, repeat: bool) -> bool 
     let Some(action) = plan["action"].as_str() else {
         return false;
     };
+    if crate::screens::unified_search::is_open(state) && action != "open_search" {
+        return false;
+    }
     if let Some(player) = state.player.as_mut()
         && player.locked
     {
@@ -238,24 +241,10 @@ fn perform(state: &mut RendererState, action: &str) {
         "nav_calendar" => open(state, NODE_CALENDAR),
         "nav_settings" => open(state, NODE_PROFILE),
         "focus_search" => focus_search(state),
-        "open_search" => open_search(state),
+        "open_search" => crate::screens::unified_search::open(state),
         "go_back" => key_down(state, KeyInput::Key(Key::Back)),
         "toggle_window_fullscreen" | "player_fullscreen" => state.fullscreen_toggle = true,
         _ => player_action(state, action),
-    }
-}
-
-fn open_search(state: &mut RendererState) {
-    if state.route != Route::Discover {
-        open(state, NODE_DISCOVER);
-    }
-    state.scroll.reset(ScrollKey::Screen(Route::Discover));
-    state.keyboard_focus_visible = false;
-    if let Some(gpu) = state.gpu.as_ref() {
-        fluxa_ui::request_field_focus(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
-            "discoverSearch",
-        );
     }
 }
 

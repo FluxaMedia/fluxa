@@ -70,6 +70,10 @@ fn is_imdb_id(text: &str) -> bool {
     })
 }
 
+pub(super) fn id_targets(id: &str) -> Vec<Value> {
+    vec![detail(id, "movie"), detail(id, "series")]
+}
+
 fn detail(id: &str, item_type: &str) -> Value {
     json!({"type": "detail", "id": id, "itemType": item_type})
 }

@@ -282,6 +282,48 @@ fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
     }
 }
 
+pub struct SettingsSearchEntry {
+    pub section: usize,
+    pub row: bool,
+    pub title: String,
+    pub detail: String,
+    pub terms: Vec<String>,
+}
+
+pub fn settings_search_entries(
+    settings: &SettingsModel,
+    viewport: Viewport,
+) -> Vec<SettingsSearchEntry> {
+    let language = settings.language();
+    let mut entries = Vec::new();
+    for (index, section) in SETTINGS_SECTIONS.iter().enumerate() {
+        if section_applies(section.title, viewport) {
+            let name = section_label(section.title, language);
+            entries.push(SettingsSearchEntry {
+                section: index,
+                row: false,
+                title: name.clone(),
+                detail: section_description(section.title, language),
+                terms: vec![section.title.to_owned(), section.description.to_owned()],
+            });
+            entries.extend(
+                section
+                    .rows
+                    .iter()
+                    .filter(|row| row_applies(row.key, viewport) && row_enabled(row.key, settings))
+                    .map(|row| SettingsSearchEntry {
+                        section: index,
+                        row: true,
+                        title: settings_row_label(row, language),
+                        detail: name.clone(),
+                        terms: vec![row.label.to_owned(), section.title.to_owned()],
+                    }),
+            );
+        }
+    }
+    entries
+}
+
 pub(crate) fn visible_groups(
     settings: &SettingsModel,
     viewport: Viewport,

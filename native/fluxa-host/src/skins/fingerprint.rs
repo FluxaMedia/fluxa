@@ -162,6 +162,7 @@ pub(crate) enum Extra<'a> {
     Guide(&'a fluxa_ui::GuideModel),
     Welcome(&'a fluxa_ui::WelcomeModel),
     Menu(&'a crate::menus::card_menu::MenuView),
+    Search(&'a Value),
     Toast(&'a str),
     PlayerToast(&'a Value),
     Tip(&'a fluxa_ui::HoverTip),

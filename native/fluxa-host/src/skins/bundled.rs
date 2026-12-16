@@ -66,6 +66,10 @@ pub(super) const DEFAULT_FILES: &[(&str, &str)] = &[
         include_str!("../../../../shared/skins/default/screens/toast.json"),
     ),
     (
+        "screens/search.json",
+        include_str!("../../../../shared/skins/default/screens/search.json"),
+    ),
+    (
         "screens/detail_modal.json",
         include_str!("../../../../shared/skins/default/screens/detail_modal.json"),
     ),

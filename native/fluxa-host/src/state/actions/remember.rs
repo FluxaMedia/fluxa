@@ -148,6 +148,14 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                             );
                         }
                     }
+                    Local::SearchPick(index) => {
+                        crate::screens::unified_search::pick(state, index);
+                        continue;
+                    }
+                    Local::SearchDismiss => {
+                        crate::screens::unified_search::dismiss(state);
+                        continue;
+                    }
                     Local::MenuPick(index) => crate::menus::card_menu::pick(state, index),
                     Local::MenuDismiss => crate::menus::card_menu::dismiss(state),
                     Local::SettingMenu(key) => {

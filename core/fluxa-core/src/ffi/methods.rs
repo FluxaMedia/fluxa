@@ -208,6 +208,7 @@ static METHODS: &[(&str, Router)] = &[
     ("trickplayPlan", route_player_policy),
     ("trickplayServerManifest", route_player_policy),
     ("trickplayServerSource", route_player_policy),
+    ("unifiedSearch", route_search_plan),
     ("videoConfigPlan", route_player_policy),
     ("welcomeRequired", route_profile_contract),
 ];
