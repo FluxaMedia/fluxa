@@ -96,6 +96,7 @@ fn start(app: App) -> Result<Tv, String> {
     let host = FluxaHost::new(1.0, Some(cache));
     host.set_form_factor("tv");
     host.set_platform("tizen");
+    host.update_libraries_as("tizen-armv7");
     fluxa_host::dom_images::set_plane(true);
     let video = GlVideo::new(
         [width as u32, height as u32],

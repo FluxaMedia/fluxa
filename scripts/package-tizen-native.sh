@@ -9,11 +9,12 @@ dotnet="${DOTNET_ROOT:-$HOME/.dotnet}/dotnet"
 src="$root/native/fluxa-tizen/package"
 app="$root/dist-web/tizen-native-app"
 out="$root/dist-web/fluxa-$version-tizen-armv7.tpk"
+update="${out%.tpk}.tar.gz"
 
 "$root/scripts/build-tizen-native.sh"
 target="$(cargo metadata --manifest-path "$root/native/Cargo.toml" --no-deps --format-version 1 | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")"
 
-rm -rf "$app" "$out"
+rm -rf "$app" "$out" "$update"
 libmpv="${TIZEN_LIBMPV:-$HOME/projects-i-made/mpv-fork-tizen/tizen-build/out/libmpv.so}"
 mkdir -p "$app/native" "$app/shared/res"
 install -m 755 "$libmpv" "$app/native/libmpv.so"
@@ -22,9 +23,10 @@ if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
     SENTRY_ORG=fluxamedia SENTRY_PROJECT=rust npx --yes @sentry/cli@2 debug-files upload "$app/native/libfluxa.so"
 fi
 "$sdk/bin/arm-linux-strip" "$app/native/libfluxa.so"
+tar -C "$app/native" -czf "$update" libfluxa.so libmpv.so
 cp "$src/FluxaTv.csproj" "$src/Program.cs" "$app/"
 cp "$src/icon.png" "$app/shared/res/"
 sed "s/__VERSION__/$version/" "$src/tizen-manifest.xml" > "$app/tizen-manifest.xml"
-DOTNET_CLI_TELEMETRY_OPTOUT=1 "$dotnet" build "$app/FluxaTv.csproj" -c Release -nologo -v:q
+DOTNET_CLI_TELEMETRY_OPTOUT=1 "$dotnet" build "$app/FluxaTv.csproj" -c Release -p:Version="$version" -nologo -v:q
 cp "$(find "$app/bin/Release" -name '*.tpk' | head -1)" "$out"
-ls -l "$out"
+ls -l "$out" "$update"

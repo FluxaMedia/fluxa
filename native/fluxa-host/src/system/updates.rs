@@ -49,6 +49,13 @@ pub(crate) struct State {
         target_os = "android"
     ))]
     reported: Option<String>,
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "android"
+    ))]
+    pub(crate) swap: Option<&'static str>,
     pub(crate) exit_requested: bool,
     pub(crate) install_apk: Option<String>,
 }
@@ -60,7 +67,10 @@ pub(crate) struct State {
     target_os = "android"
 ))]
 pub(crate) fn start(state: &mut RendererState, data_dir: &std::path::Path) {
-    state.updates.updater = Some(fluxa_updater::Updater::new(data_dir));
+    state.updates.updater = Some(match state.updates.swap {
+        Some(platform) => fluxa_updater::Updater::library_swap(data_dir, platform),
+        None => fluxa_updater::Updater::new(data_dir),
+    });
 }
 
 #[cfg(not(any(

@@ -718,6 +718,11 @@ impl FluxaHost {
         });
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn update_libraries_as(&self, platform: &'static str) {
+        self.with_state(|state| state.updates.swap = Some(platform));
+    }
+
     pub fn set_platform(&self, platform: &str) {
         let Some(platform) = fluxa_ui::UiPlatform::parse(platform) else {
             return;

@@ -1,5 +1,6 @@
 mod install;
 mod rollback;
+mod swap;
 
 pub use install::{Applied, SYSTEM_WIDE_INSTALL};
 
@@ -59,6 +60,7 @@ pub struct Updater {
     started: Instant,
     confirmed: Arc<AtomicBool>,
     source: Source,
+    swap: Option<&'static str>,
     status: Arc<Mutex<Status>>,
     release: Arc<Mutex<Option<update::Release>>>,
     cancelled: Arc<AtomicBool>,
@@ -69,9 +71,19 @@ impl Updater {
         Self::with_source(data_dir, Source::default())
     }
 
+    pub fn library_swap(data_dir: &Path, platform: &'static str) -> Self {
+        Self::build(data_dir, Source::default(), Some(platform))
+    }
+
     fn with_source(data_dir: &Path, source: Source) -> Self {
+        Self::build(data_dir, source, None)
+    }
+
+    fn build(data_dir: &Path, source: Source, swap: Option<&'static str>) -> Self {
         let dir = data_dir.join("updates");
-        rollback::on_start(data_dir);
+        if swap.is_none() {
+            rollback::on_start(data_dir);
+        }
         let status = match staged_version(&dir) {
             Some(version) => Status::Ready { version },
             None => {
@@ -85,6 +97,7 @@ impl Updater {
             confirmed: Arc::default(),
             dir,
             source,
+            swap,
             status: Arc::new(Mutex::new(status)),
             release: Arc::default(),
             cancelled: Arc::default(),
@@ -114,10 +127,10 @@ impl Updater {
         let source = self.source.clone();
         let status = self.status.clone();
         let found = self.release.clone();
-        let variant = variant.to_owned();
+        let platform = self.swap.map_or_else(|| platform(variant), str::to_owned);
         let skipped = rollback::skipped(&self.data_dir);
         std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(|| find(&source, &variant, skipped.as_deref()))
+            let result = std::panic::catch_unwind(|| find(&source, &platform, skipped.as_deref()))
                 .unwrap_or_else(|_| Err("update check crashed".to_owned()));
             let outcome = match result {
                 Ok(Some(release)) => {
@@ -154,8 +167,15 @@ impl Updater {
         let dir = self.dir.clone();
         let status = self.status.clone();
         let cancelled = self.cancelled.clone();
+        let swap = self.swap.is_some();
         std::thread::spawn(move || {
-            let outcome = match stage(&dir, &release, &status, &cancelled) {
+            let writable = if swap {
+                Ok(())
+            } else {
+                install::check_writable()
+            };
+            let staged = writable.and_then(|()| stage(&dir, &release, &status, &cancelled));
+            let outcome = match staged {
                 Ok(ready) => ready,
                 Err(_) if cancelled.load(Ordering::Relaxed) => Status::Available {
                     version: release.version.clone(),
@@ -181,7 +201,10 @@ impl Updater {
     pub fn confirm_healthy(&self) {
         if self.started.elapsed() >= HEALTHY_AFTER && !self.confirmed.swap(true, Ordering::Relaxed)
         {
-            rollback::confirm(&self.data_dir);
+            match self.swap {
+                Some(_) => swap::confirm(&self.data_dir),
+                None => rollback::confirm(&self.data_dir),
+            }
         }
     }
 
@@ -189,6 +212,11 @@ impl Updater {
         let Status::Ready { version } = self.status() else {
             return Err("no update is ready".to_owned());
         };
+        if self.swap.is_some() {
+            swap::apply(&self.data_dir, &self.dir.join("staged"), &version)?;
+            let _ = fs::remove_dir_all(&self.dir);
+            return Ok(Applied::Restart);
+        }
         rollback::before_apply(&self.data_dir, &version);
         let applied = match install::apply(&self.dir.join("staged")) {
             Ok(applied) => applied,
@@ -268,7 +296,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 
 fn find(
     source: &Source,
-    variant: &str,
+    platform: &str,
     skipped: Option<&str>,
 ) -> Result<Option<update::Release>, String> {
     let client = client()?;
@@ -280,7 +308,7 @@ fn find(
         &signature,
         &source.public_key,
         CURRENT_VERSION,
-        &platform(variant),
+        platform,
     )
     .map_err(|error| error.to_string())?;
     Ok(release.filter(|release| skipped != Some(release.version.as_str())))
@@ -293,7 +321,6 @@ fn stage(
     cancelled: &AtomicBool,
 ) -> Result<Status, String> {
     let client = client()?;
-    install::check_writable()?;
     clear_stale(dir);
     let downloads = dir.join("download");
     fs::create_dir_all(&downloads).map_err(|error| error.to_string())?;
