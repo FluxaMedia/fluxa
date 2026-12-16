@@ -221,7 +221,7 @@ pub(super) fn head(node: &Resolved) -> Vec<Resolved> {
         return Vec::new();
     };
     let rows = if handle.flow() {
-        handle.initial()
+        handle.count()
     } else {
         HEAD.min(handle.count())
     };

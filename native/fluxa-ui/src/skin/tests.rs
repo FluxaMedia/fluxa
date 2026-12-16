@@ -393,6 +393,50 @@ fn lazy_flow_realizes_the_first_rows_and_stubs_the_rest() {
 }
 
 #[test]
+fn artwork_in_rows_below_the_first_screen_is_prefetched() {
+    let node = json!({
+        "type": "column",
+        "children": [{
+            "each": "rows", "as": "row", "window": true, "flow": true, "initial": 3, "limit": 50,
+            "template": {
+                "type": "column", "height": 700,
+                "children": [{"type": "image", "src": "https://example.test/{row}.jpg", "height": 300}]
+            }
+        }]
+    })
+    .to_string();
+    let manifest = json!({
+        "schemaVersion": 1, "id": "t", "name": "t", "version": "1.0.0",
+        "screens": {"home": "screens/home.json"}, "includes": ["includes.json"], "theme": "style.css"
+    })
+    .to_string();
+    let skin = fluxa_skin::load_embedded(&[
+        ("skin.json", manifest.as_str()),
+        ("includes.json", "{}"),
+        ("screens/home.json", node.as_str()),
+        ("style.css", ""),
+    ])
+    .unwrap();
+    let data = json!({"rows": (0..12).collect::<Vec<_>>()});
+    let mut cache = fluxa_skin::ResolveCache::default();
+    cache.lazy = true;
+    cache.tag = "below".to_owned();
+    let tree = Arc::new(skin.resolve("home", &data, &mut cache).unwrap().unwrap());
+    install_lazy("below", skin, data, cache);
+    let context = crate::gfx::Context::default();
+    context.set_fonts(crate::render::fonts::definitions());
+    let mut assets = Sizes::default();
+    context
+        .run_ui(Default::default(), |ui| {
+            let viewport = Viewport::new(1280, 720, UiFormFactor::Tv);
+            draw_skin(ui.ctx(), viewport, &tree, &mut assets);
+        })
+        .drop_without_applying_deltas();
+    let planned = assets.0.iter().filter(|(prefetch, _)| *prefetch).count();
+    assert!(planned >= 12, "{planned}");
+}
+
+#[test]
 fn disabled_button_claims_no_target() {
     let tree: Vec<Resolved> = serde_json::from_value::<fluxa_skin::Node>(json!({
         "type": "row", "children": [], "props": {"disabled": true},

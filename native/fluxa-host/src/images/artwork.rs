@@ -19,6 +19,7 @@ const MIN_DECODED_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 384 * 1024 * 1024;
 const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
 const LOW_MEMORY_TEXTURE_SHARE: u64 = 16;
+const LOW_MEMORY_DECODED_SHARE: u64 = 12;
 const LOW_MEMORY_TOTAL_KB: u64 = 3 * 1024 * 1024;
 
 fn color_image(size: [usize; 2], raw: Vec<u8>) -> egui::ColorImage {
@@ -36,7 +37,7 @@ fn decoded_budget(total_kb: Option<u64>) -> usize {
 fn low_memory_decoded_budget(total_kb: Option<u64>) -> usize {
     total_kb
         .map_or(MIN_DECODED_BYTES, |kb| {
-            (kb * 1024 / LOW_MEMORY_TEXTURE_SHARE) as usize
+            (kb * 1024 / LOW_MEMORY_DECODED_SHARE) as usize
         })
         .clamp(MIN_DECODED_BYTES, MAX_DECODED_BYTES)
 }
