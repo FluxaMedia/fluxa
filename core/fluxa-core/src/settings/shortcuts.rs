@@ -39,6 +39,11 @@ const ACTIONS: &[Action] = &[
         defaults: &["ctrl+f", "/"],
     },
     Action {
+        id: "open_search",
+        player: false,
+        defaults: &["ctrl+k", "meta+k"],
+    },
+    Action {
         id: "go_back",
         player: false,
         defaults: &["alt+left"],
@@ -540,6 +545,20 @@ mod tests {
         assert_eq!(resolve("1"), Value::Null);
         assert_eq!(resolve("ctrl+f"), json!("focus_search"));
         assert_eq!(resolve("f11"), json!("toggle_window_fullscreen"));
+    }
+
+    #[test]
+    fn search_chord_works_from_a_text_field_but_not_the_player() {
+        let resolve = |chord: &str, player: bool| {
+            call(
+                resolve_json,
+                json!({ "chord": chord, "player": player, "typing": true }),
+            )["action"]
+                .clone()
+        };
+        assert_eq!(resolve("ctrl+k", false), json!("open_search"));
+        assert_eq!(resolve("meta+k", false), json!("open_search"));
+        assert_eq!(resolve("ctrl+k", true), Value::Null);
     }
 
     #[test]

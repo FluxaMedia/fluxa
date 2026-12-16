@@ -324,6 +324,28 @@ fn input_fill(ui: &Ui) -> Color32 {
     input_look(ui, false).fill
 }
 
+const REQUESTED_FIELD: &str = "fluxa-requested-field";
+
+pub fn request_field_focus(context: &crate::gfx::Context, field: &str) {
+    context.data_mut(|data| data.insert_temp(Id::new(REQUESTED_FIELD), field.to_owned()));
+    context.request_repaint();
+}
+
+pub(crate) fn take_field_focus(ui: &Ui, field: &str, response: &Response, len: usize) {
+    let id = Id::new(REQUESTED_FIELD);
+    if ui
+        .ctx()
+        .data(|data| data.get_temp::<String>(id))
+        .is_none_or(|wanted| wanted != field)
+    {
+        return;
+    }
+    ui.ctx().data_mut(|data| data.remove::<String>(id));
+    response.request_focus();
+    crate::gfx::set_cursor(ui.ctx(), response.id, len);
+    ui.ctx().request_repaint();
+}
+
 pub(crate) fn search_field(
     ui: &mut Ui,
     query: &mut String,
