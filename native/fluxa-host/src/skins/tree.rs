@@ -326,7 +326,7 @@ pub(crate) fn tree(
             .collect();
             fluxa_ui::set_top_numbers(settings.top_numbers());
             let home_data = if skin.reads(screen, "home") {
-                home_value(home, settings, library)?
+                home_value(home, settings, library, screen == "home")?
             } else {
                 Value::Null
             };
@@ -423,6 +423,7 @@ fn home_value(
     home: &HomeModel,
     settings: &SettingsModel,
     library: &fluxa_ui::LibraryModel,
+    expandable: bool,
 ) -> Option<Value> {
     let mut home_data = serde_json::to_value(home).ok()?;
     home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
@@ -471,12 +472,13 @@ fn home_value(
             .collect::<Vec<_>>()
     );
     home_data["lift"] = json!(if home.poster_lift { "true" } else { "" });
-    home_data["hoverDelay"] = if home.poster_hover_preview && !home.expanded_posters {
+    let expand = home.expanded_posters && expandable;
+    home_data["hoverDelay"] = if home.poster_hover_preview && !expand {
         json!(home.hover_preview_delay.to_string())
     } else {
         json!("")
     };
-    home_data["expandDelay"] = if home.expanded_posters {
+    home_data["expandDelay"] = if expand {
         json!(home.expanded_posters_delay.to_string())
     } else {
         json!("")
