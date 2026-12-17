@@ -33,9 +33,29 @@ pub enum Op {
 
 pub type Reads = Vec<(String, u64)>;
 
+pub type Origin = std::sync::Arc<[Segment]>;
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Held {
+    Value(Value),
+    Path { path: Origin, sig: u64 },
+}
+
+pub(crate) fn extend_origin(origin: &Origin, tail: &[Segment]) -> Origin {
+    origin.iter().chain(tail).cloned().collect()
+}
+
+pub(crate) fn resolve_origin<'v>(data: &'v Value, path: &[Segment]) -> Option<&'v Value> {
+    let (Segment::Key(first), rest) = path.split_first()? else {
+        return None;
+    };
+    walk(data.get(first)?, rest)
+}
+
 pub struct Scope<'a> {
     data: &'a Value,
     vars: Vec<(String, Cow<'a, Value>)>,
+    origins: Vec<Option<Origin>>,
     var_sigs: std::cell::RefCell<Vec<Option<u64>>>,
     frames: std::cell::RefCell<Vec<Reads>>,
 }
@@ -138,25 +158,49 @@ impl<'a> Scope<'a> {
         Self {
             data,
             vars: Vec::new(),
+            origins: Vec::new(),
             var_sigs: Default::default(),
             frames: Default::default(),
         }
     }
 
     pub fn push(&mut self, name: &str, value: Cow<'a, Value>) {
+        self.push_from(name, value, None);
+    }
+
+    pub(crate) fn push_from(&mut self, name: &str, value: Cow<'a, Value>, origin: Option<Origin>) {
         self.vars.push((name.to_owned(), value));
+        self.origins.push(origin);
         self.var_sigs.borrow_mut().push(None);
     }
 
-    pub(crate) fn owned_vars(&self) -> Vec<(String, Value)> {
+    pub(crate) fn owned_vars(&self) -> Vec<(String, Held)> {
+        use std::hash::Hasher;
+        let mut sigs = self.var_sigs.borrow_mut();
         self.vars
             .iter()
-            .map(|(name, value)| (name.clone(), value.as_ref().clone()))
+            .zip(&self.origins)
+            .zip(sigs.iter_mut())
+            .map(|(((name, value), origin), sig)| {
+                let held = match origin {
+                    Some(path) => Held::Path {
+                        path: path.clone(),
+                        sig: *sig.get_or_insert_with(|| {
+                            let mut inner = Fx::default();
+                            hash_value(value, &mut inner);
+                            inner.finish()
+                        }),
+                    },
+                    None => Held::Value(value.as_ref().clone()),
+                };
+                (name.clone(), held)
+            })
             .collect()
     }
 
     pub fn pop(&mut self) {
         self.vars.pop();
+        self.origins.pop();
         self.var_sigs.borrow_mut().pop();
     }
 
@@ -291,21 +335,30 @@ impl Expr {
     }
 
     pub fn borrow<'a>(&self, scope: &Scope<'a>) -> Option<&'a Value> {
+        self.borrow_from(scope).map(|(value, _)| value)
+    }
+
+    pub(crate) fn borrow_from<'a>(&self, scope: &Scope<'a>) -> Option<(&'a Value, Option<Origin>)> {
         let Expr::Path(segments) = self else {
             return None;
         };
         let (Segment::Key(first), rest) = segments.split_first()? else {
             return None;
         };
-        if let Some((_, value)) = scope.vars.iter().rev().find(|(name, _)| name == first) {
-            return match value {
-                Cow::Borrowed(root) => walk(root, rest),
+        if let Some(at) = scope.vars.iter().rposition(|(name, _)| name == first) {
+            return match &scope.vars[at].1 {
+                Cow::Borrowed(root) => {
+                    let origin = scope.origins[at]
+                        .as_ref()
+                        .map(|origin| extend_origin(origin, rest));
+                    walk(root, rest).map(|value| (value, origin))
+                }
                 Cow::Owned(_) => None,
             };
         }
         let found = scope.data.get(first).and_then(|root| walk(root, rest));
         scope.record(first, rest, found);
-        found
+        found.map(|value| (value, Some(segments.iter().cloned().collect())))
     }
 
     pub fn eval(&self, scope: &Scope) -> Value {
