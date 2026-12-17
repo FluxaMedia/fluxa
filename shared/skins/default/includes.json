@@ -2533,7 +2533,7 @@
     "children": [
       {
         "type": "row",
-        "class": "rows",
+        "class": "rows settings-back",
         "when": "prefs.inPage",
         "children": [
           {
