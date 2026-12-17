@@ -10,7 +10,7 @@ use objc2::{class, msg_send, msg_send_id};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use crate::mpv_common::{Chapters, SeekPreview, enable_thumbnails};
+use crate::mpv_common::MpvSession;
 
 #[link(name = "AVFoundation", kind = "framework")]
 unsafe extern "C" {}
@@ -108,14 +108,12 @@ pub struct AppleBackend {
     error: Option<String>,
     url: Option<String>,
     shaders: String,
-    seek_preview: SeekPreview,
     plan: ThumbnailPlan,
 }
 
 struct Player {
-    client: fluxa_mpv::MpvClientHandle,
+    session: MpvSession,
     _render: fluxa_mpv::MpvRenderState,
-    chapters: Chapters,
 }
 
 impl AppleBackend {
@@ -126,7 +124,6 @@ impl AppleBackend {
             error: None,
             url: None,
             shaders: String::new(),
-            seek_preview: SeekPreview::default(),
             plan: ThumbnailPlan::default(),
         }
     }
@@ -135,17 +132,11 @@ impl AppleBackend {
         self.stop();
         let plan = self.plan.clone();
         let result = fluxa_mpv::MpvClientHandle::new_with_apple_layer(self.layer, &self.shaders)
-            .and_then(|(mut client, render)| {
-                enable_thumbnails(&client, url, &plan);
-                client.hold_start(plan.hold && plan.enabled);
-                if plan.enabled && plan.url.as_deref().is_some_and(|source| source != url) {
-                    let _ = client.reload_thumbnails();
-                }
-                client.load(url, start_at)?;
+            .and_then(|(client, render)| {
+                let session = MpvSession::open(client, url, start_at, false, &plan)?;
                 Ok(Player {
-                    client,
+                    session,
                     _render: render,
-                    chapters: Chapters::default(),
                 })
             });
         match result {
@@ -167,7 +158,7 @@ impl AppleBackend {
         let position = self
             .player
             .as_ref()
-            .and_then(|player| player.client.fast_position_status().time_pos)
+            .and_then(|player| player.session.client().fast_position_status().time_pos)
             .and_then(|value| value.parse::<f64>().ok())
             .filter(|value| value.is_finite() && *value > 0.0)
             .map(|value| value as u64);
@@ -178,14 +169,8 @@ impl AppleBackend {
         let Some(player) = self.player.as_mut() else {
             return;
         };
-        for event in player.client.poll_events() {
-            match event {
-                fluxa_mpv::PlayerEvent::EndFile {
-                    error: Some(error), ..
-                } => self.error = Some(error),
-                fluxa_mpv::PlayerEvent::FileLoaded => player.chapters.load(&player.client),
-                _ => {}
-            }
+        if let Err(error) = player.session.events() {
+            self.error = Some(error);
         }
     }
 }
@@ -196,12 +181,11 @@ impl VideoBackend for AppleBackend {
     }
 
     fn stop(&mut self) {
-        if let Some(player) = self.player.take() {
-            let _ = player.client.command(&["stop"]);
+        if let Some(mut player) = self.player.take() {
+            player.session.stop();
         }
         self.error = None;
         self.url = None;
-        self.seek_preview.clear();
     }
 
     fn command(&mut self, command: VideoCommand) {
@@ -215,7 +199,7 @@ impl VideoBackend for AppleBackend {
         let Some(player) = self.player.as_mut() else {
             return;
         };
-        let result = crate::mpv_common::command(&player.client, command);
+        let result = player.session.command(command);
         if let Err(error) = result {
             eprintln!("[fluxa-desktop] mpv command failed: {error}");
         }
@@ -229,7 +213,7 @@ impl VideoBackend for AppleBackend {
     fn tracks(&mut self) -> Vec<fluxa_host::VideoTrack> {
         self.player
             .as_ref()
-            .map(|player| crate::mpv_common::list_tracks(&player.client))
+            .map(|player| player.session.tracks())
             .unwrap_or_default()
     }
 
@@ -243,51 +227,53 @@ impl VideoBackend for AppleBackend {
             };
         };
         let has_frame = player
-            .client
+            .session
+            .client()
             .cached_static_status()
             .vo_configured
             .as_deref()
             == Some("yes");
-        crate::mpv_common::status(
-            &mut player.client,
-            has_frame,
-            &player.chapters,
-            self.error.clone(),
-        )
+        player.session.status(has_frame, self.error.clone())
+    }
+
+    fn stats(&mut self) -> Option<fluxa_host::PlaybackStats> {
+        Some(self.player.as_ref()?.session.stats())
+    }
+
+    fn analyze_audio(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<std::sync::mpsc::Receiver<Option<fluxa_host::SpeechEnergy>>> {
+        Some(crate::mpv_common::analyze_audio(url, start, length))
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {
-        if self.plan == *plan {
-            return;
-        }
         self.plan = plan.clone();
-        let (Some(player), Some(url)) = (self.player.as_ref(), self.url.as_deref()) else {
-            return;
-        };
-        enable_thumbnails(&player.client, url, plan);
-        let _ = player.client.reload_thumbnails();
+        if let Some(player) = self.player.as_mut() {
+            player.session.set_thumbnails(plan);
+        }
     }
 
     fn thumbnail_progress(&mut self) -> Option<ThumbnailProgress> {
-        let (done, count) = self.player.as_ref()?.client.thumbnail_progress()?;
-        Some(ThumbnailProgress { done, count })
+        self.player.as_ref()?.session.thumbnail_progress()
     }
 
     fn release_start(&mut self) {
         if let Some(player) = self.player.as_mut() {
-            player.client.release_start();
+            player.session.release_start();
         }
     }
 
     fn request_thumbnail(&mut self, time: f64) {
-        if let Some(player) = self.player.as_ref() {
-            self.seek_preview.request(&player.client, time);
+        if let Some(player) = self.player.as_mut() {
+            player.session.request_thumbnail(time);
         }
     }
 
     fn take_thumbnail(&mut self) -> Option<Thumbnail> {
-        let player = self.player.as_ref()?;
-        self.seek_preview.take(&player.client)
+        self.player.as_mut()?.session.take_thumbnail()
     }
 
     fn passthrough(&self) -> bool {
