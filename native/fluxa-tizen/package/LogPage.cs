@@ -7,7 +7,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 /// Fluxa's log on the local network, read only: http://TV:8098/ (this run),
-/// /previous and /older (the two runs before), /storage (what Fluxa keeps on the TV). Links are cut to their host,
+/// /previous and /older (the two runs before), /storage (what Fluxa keeps on the
+/// TV), /threads (where every thread is, for a frozen app). Links are cut to their host,
 /// because stream links can hold an account key.
 internal static class LogPage
 {
@@ -65,7 +66,8 @@ internal static class LogPage
                 var path = words.Length > 1 ? words[1] : "/";
                 var name = path.StartsWith("/previous") ? "fluxa.previous.log"
                     : path.StartsWith("/older") ? "fluxa.older.log" : "fluxa.log";
-                var body = Encoding.UTF8.GetBytes(path.StartsWith("/storage") ? Storage() : Read(name));
+                var body = Encoding.UTF8.GetBytes(path.StartsWith("/storage") ? Storage()
+                    : path.StartsWith("/threads") ? Threads() : Read(name));
                 var head = Encoding.ASCII.GetBytes(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
                     "Cache-Control: no-store\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n");
@@ -137,6 +139,74 @@ internal static class LogPage
     private static string Size(long bytes)
     {
         return (bytes / 1048576.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " MB";
+    }
+
+    // Code addresses found on each thread's stack, as library+offset, newest
+    // call first. Some are leftovers of finished calls.
+    private static string Threads()
+    {
+        var text = new StringBuilder();
+        var code = new System.Collections.Generic.List<(long Start, long End, long Offset, string Name)>();
+        foreach (var line in File.ReadAllLines("/proc/self/maps"))
+        {
+            var parts = line.Split(new[] { ' ' }, 6, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 6 || parts[1].IndexOf('x') < 0)
+                continue;
+            var range = parts[0].Split('-');
+            code.Add((Convert.ToInt64(range[0], 16), Convert.ToInt64(range[1], 16),
+                Convert.ToInt64(parts[2], 16), Path.GetFileName(parts[5].Trim())));
+        }
+        string Place(long address)
+        {
+            foreach (var map in code)
+                if (address >= map.Start && address < map.End)
+                    return map.Name + "+0x" + (address - map.Start + map.Offset).ToString("x");
+            return null;
+        }
+        string Part(string directory, string name)
+        {
+            try { return File.ReadAllText(Path.Combine(directory, name)).Trim(); }
+            catch (Exception error) { return "(" + error.GetType().Name + ")"; }
+        }
+        foreach (var directory in Directory.GetDirectories("/proc/self/task"))
+        {
+            var call = Part(directory, "syscall");
+            text.Append("\n" + Path.GetFileName(directory) + " " + Part(directory, "comm") + " | " +
+                Part(directory, "wchan") + " | " + call + "\n");
+            var words = call.Split(' ');
+            if (words.Length < 3)
+                continue;
+            try
+            {
+                var stack = Convert.ToInt64(words[words.Length - 2], 16);
+                text.Append("  at " + Place(Convert.ToInt64(words[words.Length - 1], 16)) + "\n");
+                using (var memory = new FileStream("/proc/self/mem", FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1))
+                {
+                    var block = new byte[1024];
+                    var found = 0;
+                    for (var page = 0; page < 16 && found < 60; page++)
+                    {
+                        memory.Seek(stack + page * block.Length, SeekOrigin.Begin);
+                        var read = memory.Read(block, 0, block.Length);
+                        for (var at = 0; at + 4 <= read && found < 60; at += 4)
+                        {
+                            var place = Place(BitConverter.ToUInt32(block, at));
+                            if (place == null)
+                                continue;
+                            text.Append("  " + place + "\n");
+                            found++;
+                        }
+                        if (read < block.Length)
+                            break;
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                text.Append("  " + error.Message + "\n");
+            }
+        }
+        return text.ToString();
     }
 
     private static string Read(string name)
