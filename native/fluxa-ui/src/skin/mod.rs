@@ -257,6 +257,10 @@ fn is_sidebar(node: &Resolved) -> bool {
     prop(node, "group") == "sidebar"
 }
 
+fn overlays(node: &Resolved) -> bool {
+    prop(node, "overlay") == "true"
+}
+
 fn nav_band_height(tree: &[Resolved], viewport: Viewport) -> f32 {
     let shown = |node: &Resolved| {
         is_navbar(node)
@@ -264,11 +268,12 @@ fn nav_band_height(tree: &[Resolved], viewport: Viewport) -> f32 {
                 crate::theme::stylesheet::base_read(&rule, &modifiers, |style| style.hidden)
             })
     };
-    let pinned = tree
+    let mut pinned = tree
         .iter()
         .flat_map(|node| std::iter::once(node).chain(node.children.iter()))
         .filter(|node| node.kind == "fixed");
-    if !viewport.is_tv() || !pinned.flat_map(|node| node.children.iter()).any(shown) {
+    let bar = pinned.find(|node| node.children.iter().any(shown));
+    if !viewport.is_tv() || bar.is_none_or(overlays) {
         return 0.0;
     }
     crate::theme::stylesheet::base("nav-band")

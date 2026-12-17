@@ -118,11 +118,15 @@ pub(super) fn fixed<'a, A: HomeAssets>(
     }
     let safe = env.safe;
     let full = env.view.get();
-    let inset = Insets::all(FIXED_INSET);
+    let top_inset = if super::overlays(node) { 0.0 } else { FIXED_INSET };
+    let inset = Insets {
+        top: top_inset,
+        ..Insets::all(FIXED_INSET)
+    };
     env.view.set(
         full - Vec2::new(
             safe.left + safe.right + FIXED_INSET * 2.0,
-            safe.top + safe.bottom + FIXED_INSET * 2.0,
+            safe.top + safe.bottom + top_inset + FIXED_INSET,
         ),
     );
     let gutter = crate::widgets::sidebar::gutter(ui.ctx());

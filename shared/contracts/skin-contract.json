@@ -41,7 +41,8 @@
       "anchor",
       "snap",
       "margin",
-      "corner"
+      "corner",
+      "overlay"
     ],
     "input": [
       "key",
@@ -78,6 +79,7 @@
       "delay",
       "subtitles",
       "underFeed",
+      "focus",
       "source",
       "radius"
     ],

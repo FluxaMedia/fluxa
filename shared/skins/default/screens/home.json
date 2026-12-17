@@ -141,6 +141,9 @@
     },
     {
       "type": "fixed",
+      "props": {
+        "overlay": "{home.pinned}"
+      },
       "children": [
         {
           "include": "navbar",

@@ -885,7 +885,11 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .chip:focus, .select:focus .select-field { background: var(--ink-full); color: var(--color-background); }
   .chip:focus label,
   .select:focus .select-field .grow, .select:focus .focus-glyph { color: var(--color-background); }
-  .nav-band { height: 112px; }
+  .nav-band { height: 88px; }
+  .navbar { padding: 2px; }
+  .navbar a { padding: var(--space-1) var(--space-3); }
+  .navbar .me { padding: 0 var(--space-2); }
+  .pinned-hero.under-nav, .hero-space.under-nav { height: 46vh; }
   .month-view { display: none; }
   .settings-compact { padding: var(--space-4) var(--space-9) var(--space-9); }
   .rows li:focus { background: var(--ink-full); color: var(--color-background); }
