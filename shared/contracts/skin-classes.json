@@ -1633,6 +1633,13 @@
       "since": 2
     },
     {
+      "name": "no-tv",
+      "element": "any",
+      "meaning": "",
+      "stability": "internal",
+      "since": 2
+    },
+    {
       "name": "settings-back",
       "element": "row",
       "meaning": "",

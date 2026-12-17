@@ -230,7 +230,7 @@
             },
             {
               "type": "row",
-              "class": "icon-btn",
+              "class": "icon-btn no-tv",
               "children": [
                 {
                   "type": "icon",
@@ -376,7 +376,7 @@
             {
               "include": "player_button",
               "with": {
-                "icon": "\"{player.playIcon}\"",
+                "icon": "player.playIcon",
                 "op": "\"toggle\""
               }
             },
@@ -399,14 +399,14 @@
             {
               "include": "player_button",
               "with": {
-                "icon": "\"{player.muteIcon}\"",
+                "icon": "player.muteIcon",
                 "op": "\"mute\""
               },
               "when": "player.volume"
             },
             {
               "type": "spacer",
-              "class": "grow"
+              "class": "grow no-tv"
             },
             {
               "include": "player_button",
@@ -482,14 +482,14 @@
             {
               "include": "player_button",
               "with": {
-                "icon": "\"{player.muteIcon}\"",
+                "icon": "player.muteIcon",
                 "op": "\"mute\""
               }
             },
             {
               "include": "player_button",
               "with": {
-                "icon": "\"{player.playIcon}\"",
+                "icon": "player.playIcon",
                 "op": "\"toggle\""
               }
             },
