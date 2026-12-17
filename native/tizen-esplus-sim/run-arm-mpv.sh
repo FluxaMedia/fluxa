@@ -11,7 +11,7 @@ mkdir -p "$tmp"
 
 if [[ $# -lt 1 ]]; then
     echo "usage: $0 <media-file> [mpv options...]" >&2
-    echo "env: ABI=t9|t5 MPV_FORK=... MPV_BIN=... DUMP=... ESPLUS_FAKE_VERBOSE=1" >&2
+    echo "env: ABI=t9|t10|t5 MPV_FORK=... MPV_BIN=... DUMP=... ESPLUS_FAKE_VERBOSE=1" >&2
     exit 2
 fi
 media="$1"

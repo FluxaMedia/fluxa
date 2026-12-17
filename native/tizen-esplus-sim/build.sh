@@ -37,9 +37,11 @@ if [[ -f "$here/xwin.c" ]]; then
 fi
 
 build host "$hostcc" t9
+build host "$hostcc" t10
 build host "$hostcc" t5
 if [[ -x "$armcc" ]]; then
     build arm "$armcc" t9
+    build arm "$armcc" t10
     build arm "$armcc" t5
 else
     echo "arm cross compiler not found at $armcc; skipping arm builds" >&2
