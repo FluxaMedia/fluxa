@@ -75,7 +75,7 @@ pub(crate) fn pan_shown<R>(
     };
     let headroom = card_headroom();
     let bleed = Rect::from_min_max(
-        Pos2::new(column.min.x - left, column.min.y - headroom),
+        Pos2::new(column.min.x - left, column.min.y),
         Pos2::new(column.max.x + right, f32::INFINITY),
     );
     let body_height = std::cell::Cell::new(0.0_f32);
@@ -102,7 +102,7 @@ pub(crate) fn pan_shown<R>(
         },
     );
     ui.allocate_rect(
-        crate::geometry::flex::with_height(column, body_height.get()),
+        crate::geometry::flex::with_height(column, body_height.get() + headroom * 2.0),
         crate::gfx::Sense::hover(),
     );
     output.inner_rect = Rect::from_min_max(
@@ -177,9 +177,8 @@ pub fn resolve_strip(ui: &Ui, name: &'static str) -> f32 {
 }
 
 fn card_headroom() -> f32 {
-    let grow = (crate::vars::px("focused-scale") - 1.0).max(0.0)
+    (crate::vars::px("focused-scale") - 1.0).max(0.0)
         * crate::vars::px("poster-height-ratio")
         * crate::geometry::metrics::theme().poster_width
-        * 0.5;
-    crate::vars::px("card-lift") + grow
+        * 0.5
 }
