@@ -176,7 +176,7 @@ pub fn resolve_strip(ui: &Ui, name: &'static str) -> f32 {
     crate::geometry::layout::resolve_scroll(ui.ctx(), crate::ScrollId::Strip(name), target, true)
 }
 
-fn card_headroom() -> f32 {
+pub(crate) fn card_headroom() -> f32 {
     (crate::vars::px("focused-scale") - 1.0).max(0.0)
         * crate::vars::px("poster-height-ratio")
         * crate::geometry::metrics::theme().poster_width
