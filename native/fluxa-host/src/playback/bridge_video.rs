@@ -233,6 +233,7 @@ impl VideoBackend for BridgeVideo {
                     "type": "selectTracks",
                     "audio": selection.audio,
                     "subtitle": selection.subtitle,
+                    "secondarySubtitle": selection.secondary_subtitle,
                     "subtitlesOff": selection.subtitles_off,
                 })
             }
