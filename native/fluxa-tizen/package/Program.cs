@@ -14,7 +14,9 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        var library = LoadUpdate(app_get_data_path());
+        var data = app_get_data_path();
+        LogPage.Start(data);
+        var library = LoadUpdate(data);
         if (library == IntPtr.Zero)
         {
             var directory = Path.GetDirectoryName(typeof(Program).Assembly.Location);

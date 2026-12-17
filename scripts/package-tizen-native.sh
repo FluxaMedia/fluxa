@@ -24,7 +24,7 @@ if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
 fi
 "$sdk/bin/arm-linux-strip" "$app/native/libfluxa.so"
 tar -C "$app/native" -czf "$update" libfluxa.so libmpv.so
-cp "$src/FluxaTv.csproj" "$src/Program.cs" "$app/"
+cp "$src/FluxaTv.csproj" "$src"/*.cs "$app/"
 cp "$src/icon.png" "$app/shared/res/"
 sed "s/__VERSION__/$version/" "$src/tizen-manifest.xml" > "$app/tizen-manifest.xml"
 DOTNET_CLI_TELEMETRY_OPTOUT=1 "$dotnet" build "$app/FluxaTv.csproj" -c Release -p:Version="$version" -nologo -v:q
