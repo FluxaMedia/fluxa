@@ -112,10 +112,31 @@ struct Player {
     framebuffer: glow::NativeFramebuffer,
     device: wgpu::Device,
     first_frame: bool,
+    started_at: Option<f64>,
+    advanced: bool,
     cache_logged: Instant,
 }
 
 impl Player {
+    fn presented(&mut self, on_plane: bool) -> bool {
+        if !self.first_frame {
+            return false;
+        }
+        if !on_plane || self.advanced {
+            return true;
+        }
+        let at = self
+            .session
+            .client()
+            .fast_position_status()
+            .time_pos
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let from = *self.started_at.get_or_insert(at);
+        self.advanced = at > from + 0.1;
+        self.advanced
+    }
+
     fn open(
         device: &wgpu::Device,
         platform: &[(&str, String)],
@@ -172,6 +193,8 @@ impl Player {
             framebuffer,
             device: device.clone(),
             first_frame: false,
+            started_at: None,
+            advanced: false,
             cache_logged: Instant::now(),
         })
     }
@@ -226,6 +249,7 @@ pub struct GlVideo {
     plane: bool,
     plan: ThumbnailPlan,
     rect: Option<[f32; 4]>,
+    start: Option<String>,
 }
 
 impl GlVideo {
@@ -241,6 +265,7 @@ impl GlVideo {
             plane: false,
             plan: ThumbnailPlan::default(),
             rect: None,
+            start: None,
         }
     }
 
@@ -311,7 +336,21 @@ impl GlVideo {
 
 impl VideoBackend for GlVideo {
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
-        self.open(device, url, &[], false);
+        let start = self.start.take();
+        let extra: Vec<(&str, &str)> = start
+            .as_deref()
+            .map(|at| ("start", at))
+            .into_iter()
+            .collect();
+        self.open(device, url, &extra, false);
+    }
+
+    fn start_at(&mut self, seconds: f64) -> bool {
+        if !self.plane {
+            return false;
+        }
+        self.start = Some(format!("{seconds:.3}"));
+        true
     }
 
     fn previews(&self) -> bool {
@@ -373,6 +412,7 @@ impl VideoBackend for GlVideo {
     }
 
     fn status(&mut self) -> VideoStatus {
+        let on_plane = self.plane;
         let status = match self.player.as_mut() {
             Some(player) => {
                 if player.first_frame && player.cache_logged.elapsed().as_secs() >= 3 {
@@ -386,7 +426,7 @@ impl VideoBackend for GlVideo {
                         cache.audio_bitrate
                     );
                 }
-                let has_frame = player.first_frame;
+                let has_frame = player.presented(on_plane);
                 player.session.status(has_frame, self.error.clone())
             }
             None => VideoStatus {
