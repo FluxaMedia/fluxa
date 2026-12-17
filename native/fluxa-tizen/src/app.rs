@@ -72,12 +72,19 @@ fn start(app: App) -> Result<Tv, String> {
         if window.is_null() {
             return Err("no window".into());
         }
-        (wl.ecore_wl2_window_alpha_set)(window, 1);
+        // Retail Tizen 9 shows the TV's home screen through a translucent
+        // window. Opaque + video_has: alpha-0 pixels still show the video plane.
+        let video_has = ffi::window_video_has();
+        (wl.ecore_wl2_window_alpha_set)(window, u8::from(video_has.is_none()));
         (wl.ecore_wl2_window_show)(window);
+        let surface = (wl.ecore_wl2_window_surface_get)(window);
+        if let Some(video_has) = video_has {
+            video_has(window, 1);
+        }
         (
             window as usize,
             (wl.ecore_wl2_display_get)(connection) as usize,
-            (wl.ecore_wl2_window_surface_get)(window) as usize,
+            surface as usize,
         )
     };
 
@@ -106,6 +113,9 @@ fn start(app: App) -> Result<Tv, String> {
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
             ("audio-channels", "stereo".into()),
             ("demuxer-hold-subs", "yes".into()),
+            // mpv's picture lies over the TV's video plane: an opaque
+            // background hides the video and darkens the subtitles' edges.
+            ("background-color", "#00000000".into()),
         ],
     );
     host.set_video_backend(Box::new(video.on_plane()));

@@ -853,7 +853,8 @@ impl crate::Instance for Instance {
                 (display, WindowKind::Wayland)
             }
             (Some(Rdh::Wayland(wayland_display_handle)), Some(egl))
-                if client_ext_str.contains("EGL_EXT_platform_wayland") =>
+                if client_ext_str.contains("EGL_EXT_platform_wayland")
+                    || client_ext_str.contains("EGL_KHR_platform_wayland") =>
             {
                 log::debug!("Using Wayland platform");
                 let display_attributes = [khronos_egl::ATTRIB_NONE];
@@ -865,6 +866,21 @@ impl crate::Instance for Instance {
                     )
                 }
                 .map_err(instance_err("failed to get Wayland display"))?;
+                (display, WindowKind::Wayland)
+            }
+            // Tizen 9 (Samsung S95C): EGL 1.5 without a platform_wayland
+            // client extension. Its eglGetDisplay takes the wl_display itself
+            // (what Tizen 6's EGL 1.4 does through the first arm); the default
+            // display would be its fbdev winsys, which no Wayland surface fits.
+            (Some(Rdh::Wayland(wayland_display_handle)), Some(_)) => {
+                std::eprintln!(
+                    "wgpu-egl: Wayland through eglGetDisplay(wl_display), EGL 1.5 without \
+                     platform_wayland; client extensions: {client_ext_str}"
+                );
+                let display = unsafe { egl.get_display(wayland_display_handle.display.as_ptr()) }
+                    .ok_or_else(|| {
+                        crate::InstanceError::new("Failed to get Wayland display".into())
+                    })?;
                 (display, WindowKind::Wayland)
             }
             (Some(Rdh::Xlib(xlib_display_handle)), Some(egl))
