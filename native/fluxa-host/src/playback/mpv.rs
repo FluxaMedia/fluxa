@@ -2,8 +2,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 use web_time::Instant;
 
+use std::sync::mpsc::{Receiver, channel};
+
 use crate::{
-    PlaybackStats, Thumbnail, ThumbnailPlan, TrackSelection, VideoCommand, VideoStatus, VideoTrack,
+    PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, TrackSelection,
+    VideoCommand, VideoStatus, VideoTrack,
 };
 
 const THUMBNAIL_WIDTH: &str = "320";
@@ -293,5 +296,139 @@ pub fn stats(client: &fluxa_mpv::MpvClientHandle) -> PlaybackStats {
             .query_property("current-tracks/video/decoder")
             .filter(|name| !name.is_empty()),
         audio: node("audio-status").map(serde_json::Value::Object),
+    }
+}
+
+pub fn analyze_audio(url: &str, start: f64, length: f64) -> Receiver<Option<SpeechEnergy>> {
+    let analysis = fluxa_mpv::analyze_speech(url, start, length);
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        let energy = analysis.recv().ok().flatten().map(|energy| SpeechEnergy {
+            start: energy.start,
+            frame_seconds: energy.frame_seconds,
+            energies: energy.energies,
+        });
+        let _ = sender.send(energy);
+    });
+    receiver
+}
+
+pub struct MpvSession {
+    client: fluxa_mpv::MpvClientHandle,
+    url: String,
+    preview: bool,
+    plan: ThumbnailPlan,
+    chapters: Chapters,
+    seek_preview: SeekPreview,
+}
+
+impl MpvSession {
+    pub fn open(
+        mut client: fluxa_mpv::MpvClientHandle,
+        url: &str,
+        start_at: Option<u64>,
+        preview: bool,
+        plan: &ThumbnailPlan,
+    ) -> Result<Self, String> {
+        if !preview {
+            enable_thumbnails(&client, url, plan);
+            client.hold_start(plan.hold && plan.enabled);
+            if plan.enabled && plan.url.as_deref().is_some_and(|source| source != url) {
+                let _ = client.reload_thumbnails();
+            }
+        }
+        client.load(url, start_at)?;
+        Ok(Self {
+            client,
+            url: url.to_owned(),
+            preview,
+            plan: plan.clone(),
+            chapters: Chapters::default(),
+            seek_preview: SeekPreview::default(),
+        })
+    }
+
+    pub fn client(&self) -> &fluxa_mpv::MpvClientHandle {
+        &self.client
+    }
+
+    pub fn client_mut(&mut self) -> &mut fluxa_mpv::MpvClientHandle {
+        &mut self.client
+    }
+
+    pub fn events(&mut self) -> Result<(), String> {
+        for event in self.client.poll_events() {
+            match event {
+                fluxa_mpv::PlayerEvent::EndFile {
+                    error: Some(error), ..
+                } => {
+                    for line in self.client.recent_log_lines() {
+                        eprintln!("mpv: {line}");
+                    }
+                    return Err(error);
+                }
+                fluxa_mpv::PlayerEvent::FileLoaded => self.chapters.load(&self.client),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub fn command(&self, request: VideoCommand) -> Result<(), String> {
+        command(&self.client, request)
+    }
+
+    pub fn tracks(&self) -> Vec<VideoTrack> {
+        list_tracks(&self.client)
+    }
+
+    pub fn status(&mut self, has_frame: bool, error: Option<String>) -> VideoStatus {
+        status(&mut self.client, has_frame, &self.chapters, error)
+    }
+
+    pub fn stats(&self) -> PlaybackStats {
+        stats(&self.client)
+    }
+
+    pub fn set_thumbnails(&mut self, plan: &ThumbnailPlan) {
+        if self.plan == *plan {
+            return;
+        }
+        self.plan = plan.clone();
+        if self.preview {
+            return;
+        }
+        enable_thumbnails(&self.client, &self.url, plan);
+        let _ = self.client.reload_thumbnails();
+    }
+
+    pub fn thumbnail_progress(&self) -> Option<ThumbnailProgress> {
+        if self.preview {
+            return None;
+        }
+        let (done, count) = self.client.thumbnail_progress()?;
+        Some(ThumbnailProgress { done, count })
+    }
+
+    pub fn request_thumbnail(&mut self, time: f64) {
+        if !self.preview {
+            self.seek_preview.request(&self.client, time);
+        }
+    }
+
+    pub fn take_thumbnail(&mut self) -> Option<Thumbnail> {
+        if self.preview {
+            return None;
+        }
+        self.seek_preview.take(&self.client)
+    }
+
+    pub fn release_start(&mut self) {
+        self.client.release_start();
+    }
+
+    pub fn stop(&mut self) {
+        let _ = self.client.command(&["stop"]);
+        self.seek_preview.clear();
     }
 }
