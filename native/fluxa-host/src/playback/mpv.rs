@@ -87,10 +87,14 @@ pub fn select_tracks(
     client.command(&["set", "secondary-sid", secondary])
 }
 
-pub fn enable_thumbnails(client: &fluxa_mpv::MpvClientHandle, url: &str, plan: &ThumbnailPlan) {
+pub fn enable_thumbnails(
+    client: &fluxa_mpv::MpvClientHandle,
+    url: &str,
+    plan: &ThumbnailPlan,
+) -> bool {
     if !plan.enabled {
         let _ = client.set_option("thumbnails", "no");
-        return;
+        return false;
     }
     let source = plan
         .url
@@ -99,7 +103,7 @@ pub fn enable_thumbnails(client: &fluxa_mpv::MpvClientHandle, url: &str, plan: &
         .unwrap_or_else(|| thumbnail_url(url));
     if source != url {
         if client.set_option("thumbnail-url", &source).is_err() {
-            return;
+            return false;
         }
         let headers = plan
             .headers
@@ -130,8 +134,12 @@ pub fn enable_thumbnails(client: &fluxa_mpv::MpvClientHandle, url: &str, plan: &
             let _ = client.set_option(name, &value);
         }
     }
-    if let Err(error) = client.set_option("thumbnails", "yes") {
-        eprintln!("[fluxa] seek thumbnails unavailable: {error}");
+    match client.set_option("thumbnails", "yes") {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("[fluxa] seek thumbnails unavailable: {error}");
+            false
+        }
     }
 }
 
@@ -331,9 +339,9 @@ impl MpvSession {
         plan: &ThumbnailPlan,
     ) -> Result<Self, String> {
         if !preview {
-            enable_thumbnails(&client, url, plan);
-            client.hold_start(plan.hold && plan.enabled);
-            if plan.enabled && plan.url.as_deref().is_some_and(|source| source != url) {
+            let active = enable_thumbnails(&client, url, plan);
+            client.hold_start(plan.hold && active);
+            if active && plan.url.as_deref().is_some_and(|source| source != url) {
                 let _ = client.reload_thumbnails();
             }
         }

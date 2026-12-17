@@ -2,14 +2,18 @@ use std::ffi::{CStr, c_char, c_void};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 
-use fluxa_mpv::{MpvClientHandle, MpvRenderState, PlayerEvent};
+use fluxa_mpv::{MpvClientHandle, MpvRenderState};
 use glow::HasContext;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
-use crate::playback::mpv::{self, Chapters};
-use crate::{PlaybackStats, VideoBackend, VideoCommand, VideoStatus, VideoTrack};
+use crate::playback::mpv::{self, MpvSession};
+use crate::{
+    PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend,
+    VideoCommand, VideoStatus, VideoTrack,
+};
 
 const OPTIONS: [(&str, &str); 8] = [
     ("hwdec", "no"),
@@ -103,12 +107,11 @@ fn with_gl<R>(device: &wgpu::Device, f: impl FnOnce(&glow::Context) -> R) -> Res
 
 struct Player {
     render: MpvRenderState,
-    client: MpvClientHandle,
+    session: MpvSession,
     texture: wgpu::Texture,
     framebuffer: glow::NativeFramebuffer,
     device: wgpu::Device,
     first_frame: bool,
-    chapters: Chapters,
     cache_logged: Instant,
 }
 
@@ -119,6 +122,8 @@ impl Player {
         size: [u32; 2],
         url: &str,
         extra: &[(&str, &str)],
+        preview: bool,
+        plan: &ThumbnailPlan,
     ) -> Result<Self, String> {
         let options: Vec<(&str, &str)> = OPTIONS
             .iter()
@@ -126,7 +131,7 @@ impl Player {
             .chain(platform.iter().map(|(name, value)| (*name, value.as_str())))
             .chain(extra.iter().copied())
             .collect();
-        let (mut client, mut render) = MpvClientHandle::new_embedded(&options)?;
+        let (client, mut render) = MpvClientHandle::new_embedded(&options)?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mpv overlay"),
             size: wgpu::Extent3d {
@@ -159,50 +164,36 @@ impl Player {
             Ok::<_, String>(framebuffer)
         })??;
         client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
-        client.load(url, None)?;
+        let session = MpvSession::open(client, url, None, preview, plan)?;
         Ok(Self {
             render,
-            client,
+            session,
             texture,
             framebuffer,
             device: device.clone(),
             first_frame: false,
             cache_logged: Instant::now(),
-            chapters: Chapters::default(),
         })
     }
 
     fn close(self) {
         let Self {
             render,
-            client,
+            mut session,
             framebuffer,
             device,
             ..
         } = self;
-        let _ = client.command(&["stop"]);
+        session.stop();
         let _ = with_gl(&device, |gl| unsafe {
             drop(render);
             gl.delete_framebuffer(framebuffer);
         });
-        drop(client);
+        drop(session);
     }
 
     fn draw(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
-        for event in self.client.poll_events() {
-            match event {
-                PlayerEvent::EndFile {
-                    error: Some(error), ..
-                } => {
-                    for line in self.client.recent_log_lines() {
-                        eprintln!("mpv: {line}");
-                    }
-                    return Err(error);
-                }
-                PlayerEvent::FileLoaded => self.chapters.load(&self.client),
-                _ => {}
-            }
-        }
+        self.session.events()?;
         if !self.render.take_opengl_update() {
             return Ok(None);
         }
@@ -233,6 +224,7 @@ pub struct GlVideo {
     blocked: Option<String>,
     playing: Arc<AtomicBool>,
     plane: bool,
+    plan: ThumbnailPlan,
     rect: Option<[f32; 4]>,
 }
 
@@ -247,6 +239,7 @@ impl GlVideo {
             blocked: None,
             playing: Arc::default(),
             plane: false,
+            plan: ThumbnailPlan::default(),
             rect: None,
         }
     }
@@ -256,17 +249,25 @@ impl GlVideo {
         self
     }
 
-    fn open(&mut self, device: &wgpu::Device, url: &str, extra: &[(&str, &str)]) {
+    fn open(&mut self, device: &wgpu::Device, url: &str, extra: &[(&str, &str)], preview: bool) {
         self.close();
         self.reap();
         self.error = None;
         if let Some(reason) = self.blocked.clone() {
             return self.fail(reason);
         }
-        match Player::open(device, &self.options, self.size, url, extra) {
+        match Player::open(
+            device,
+            &self.options,
+            self.size,
+            url,
+            extra,
+            preview,
+            &self.plan,
+        ) {
             Ok(player) => {
                 if self.rect.is_some() {
-                    place(&player.client, self.size, self.rect);
+                    place(player.session.client(), self.size, self.rect);
                 }
                 self.player = Some(player);
             }
@@ -297,7 +298,11 @@ impl GlVideo {
         if !self.plane {
             return player.close();
         }
-        if let Err(error) = player.client.command_args(&["set", "pause", "yes"]) {
+        if let Err(error) = player
+            .session
+            .client()
+            .command_args(&["set", "pause", "yes"])
+        {
             eprintln!("fluxa: could not pause before closing: {error}");
         }
         self.retired = Some(player);
@@ -306,7 +311,7 @@ impl GlVideo {
 
 impl VideoBackend for GlVideo {
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
-        self.open(device, url, &[]);
+        self.open(device, url, &[], false);
     }
 
     fn previews(&self) -> bool {
@@ -314,13 +319,13 @@ impl VideoBackend for GlVideo {
     }
 
     fn load_preview(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
-        self.open(device, url, &PREVIEW_OPTIONS);
+        self.open(device, url, &PREVIEW_OPTIONS, true);
     }
 
     fn place_preview(&mut self, rect: Option<[f32; 4]>) {
         self.rect = rect;
         if let Some(player) = self.player.as_ref() {
-            place(&player.client, self.size, rect);
+            place(player.session.client(), self.size, rect);
         }
     }
 
@@ -351,7 +356,7 @@ impl VideoBackend for GlVideo {
         let Some(player) = self.player.as_mut() else {
             return;
         };
-        let result = mpv::command(&player.client, command);
+        let result = player.session.command(command);
         if let Err(error) = result {
             eprintln!("fluxa: mpv command failed: {error}");
         }
@@ -372,7 +377,7 @@ impl VideoBackend for GlVideo {
             Some(player) => {
                 if player.first_frame && player.cache_logged.elapsed().as_secs() >= 3 {
                     player.cache_logged = Instant::now();
-                    let cache = player.client.status();
+                    let cache = player.session.client().status();
                     eprintln!(
                         "cache: ahead {:?}s, speed {:?} B/s, video {:?} b/s, audio {:?} b/s",
                         cache.demuxer_cache_duration,
@@ -381,12 +386,8 @@ impl VideoBackend for GlVideo {
                         cache.audio_bitrate
                     );
                 }
-                mpv::status(
-                    &mut player.client,
-                    player.first_frame,
-                    &player.chapters,
-                    self.error.clone(),
-                )
+                let has_frame = player.first_frame;
+                player.session.status(has_frame, self.error.clone())
             }
             None => VideoStatus {
                 error: self.error.clone(),
@@ -402,18 +403,48 @@ impl VideoBackend for GlVideo {
     fn tracks(&mut self) -> Vec<VideoTrack> {
         self.player
             .as_ref()
-            .map(|player| mpv::list_tracks(&player.client))
+            .map(|player| player.session.tracks())
             .unwrap_or_default()
     }
 
     fn stats(&mut self) -> Option<PlaybackStats> {
-        Some(mpv::stats(&self.player.as_ref()?.client))
+        Some(self.player.as_ref()?.session.stats())
+    }
+
+    fn analyze_audio(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<SpeechEnergy>>> {
+        Some(mpv::analyze_audio(url, start, length))
+    }
+
+    fn thumbnails(&mut self, plan: &ThumbnailPlan) {
+        self.plan = plan.clone();
+        if let Some(player) = self.player.as_mut() {
+            player.session.set_thumbnails(plan);
+        }
+    }
+
+    fn thumbnail_progress(&mut self) -> Option<ThumbnailProgress> {
+        self.player.as_ref()?.session.thumbnail_progress()
     }
 
     fn release_start(&mut self) {
         if let Some(player) = self.player.as_mut() {
-            player.client.release_start();
+            player.session.release_start();
         }
+    }
+
+    fn request_thumbnail(&mut self, time: f64) {
+        if let Some(player) = self.player.as_mut() {
+            player.session.request_thumbnail(time);
+        }
+    }
+
+    fn take_thumbnail(&mut self) -> Option<Thumbnail> {
+        self.player.as_mut()?.session.take_thumbnail()
     }
 
     fn passthrough(&self) -> bool {
