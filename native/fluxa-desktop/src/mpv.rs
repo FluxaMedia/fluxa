@@ -12,7 +12,7 @@ use fluxa_host::{
     VideoCommand, VideoStatus,
 };
 
-use crate::mpv_common::{Chapters, SeekPreview, enable_thumbnails};
+use crate::mpv_common::MpvSession;
 
 const FRAME_SIZE: [u32; 2] = [1920, 1080];
 
@@ -24,7 +24,6 @@ pub struct MpvBackend {
     player: Option<MpvPlayer>,
     error: Option<String>,
     url: Option<String>,
-    seek_preview: SeekPreview,
     plan: ThumbnailPlan,
     shaders: String,
     motion: String,
@@ -39,7 +38,6 @@ impl MpvBackend {
             player: None,
             error: None,
             url: None,
-            seek_preview: SeekPreview::default(),
             plan: ThumbnailPlan::default(),
             shaders: String::new(),
             motion: String::new(),
@@ -96,13 +94,12 @@ impl VideoBackend for MpvBackend {
     fn stop(&mut self) {
         #[cfg(target_os = "linux")]
         crate::mpris::clear();
-        if let Some(player) = self.player.take() {
-            let _ = player.client.command(&["stop"]);
+        if let Some(mut player) = self.player.take() {
+            player.session.stop();
         }
         self.pending = None;
         self.error = None;
         self.url = None;
-        self.seek_preview.clear();
     }
 
     fn command(&mut self, command: VideoCommand) {
@@ -123,7 +120,7 @@ impl VideoBackend for MpvBackend {
         let Some(player) = self.player.as_mut() else {
             return;
         };
-        let result = crate::mpv_common::command(&player.client, command);
+        let result = player.session.command(command);
         if let Err(error) = result {
             eprintln!("[fluxa-desktop] mpv command failed: {error}");
         }
@@ -176,21 +173,7 @@ impl VideoBackend for MpvBackend {
         start: f64,
         length: f64,
     ) -> Option<std::sync::mpsc::Receiver<Option<fluxa_host::SpeechEnergy>>> {
-        let analysis = fluxa_mpv::analyze_speech(url, start, length);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let energy = analysis
-                .recv()
-                .ok()
-                .flatten()
-                .map(|energy| fluxa_host::SpeechEnergy {
-                    start: energy.start,
-                    frame_seconds: energy.frame_seconds,
-                    energies: energy.energies,
-                });
-            let _ = sender.send(energy);
-        });
-        Some(receiver)
+        Some(crate::mpv_common::analyze_audio(url, start, length))
     }
 
     fn extract_subtitle(
@@ -232,7 +215,7 @@ impl VideoBackend for MpvBackend {
     fn tracks(&mut self) -> Vec<fluxa_host::VideoTrack> {
         self.player
             .as_ref()
-            .map(|player| crate::mpv_common::list_tracks(&player.client))
+            .map(|player| player.session.tracks())
             .unwrap_or_default()
     }
 
@@ -244,54 +227,39 @@ impl VideoBackend for MpvBackend {
                 ..VideoStatus::default()
             };
         };
-        crate::mpv_common::status(
-            &mut player.client,
-            player.first_frame,
-            &player.chapters,
-            self.error.clone(),
-        )
+        let has_frame = player.first_frame;
+        player.session.status(has_frame, self.error.clone())
     }
 
     fn stats(&mut self) -> Option<PlaybackStats> {
-        Some(crate::mpv_common::stats(&self.player.as_ref()?.client))
+        Some(self.player.as_ref()?.session.stats())
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {
-        if self.plan == *plan {
-            return;
-        }
         self.plan = plan.clone();
-        let (Some(player), Some(url)) = (
-            self.player.as_ref().filter(|_| !self.preview),
-            self.url.as_deref(),
-        ) else {
-            return;
-        };
-        enable_thumbnails(&player.client, url, plan);
-        let _ = player.client.reload_thumbnails();
+        if let Some(player) = self.player.as_mut() {
+            player.session.set_thumbnails(plan);
+        }
     }
 
     fn thumbnail_progress(&mut self) -> Option<ThumbnailProgress> {
-        let player = self.player.as_ref().filter(|_| !self.preview)?;
-        let (done, count) = player.client.thumbnail_progress()?;
-        Some(ThumbnailProgress { done, count })
+        self.player.as_ref()?.session.thumbnail_progress()
     }
 
     fn release_start(&mut self) {
         if let Some(player) = self.player.as_mut() {
-            player.client.release_start();
+            player.session.release_start();
         }
     }
 
     fn request_thumbnail(&mut self, time: f64) {
-        if let Some(player) = self.player.as_ref().filter(|_| !self.preview) {
-            self.seek_preview.request(&player.client, time);
+        if let Some(player) = self.player.as_mut() {
+            player.session.request_thumbnail(time);
         }
     }
 
     fn take_thumbnail(&mut self) -> Option<Thumbnail> {
-        let player = self.player.as_ref().filter(|_| !self.preview)?;
-        self.seek_preview.take(&player.client)
+        self.player.as_mut()?.session.take_thumbnail()
     }
 }
 
@@ -301,7 +269,11 @@ fn apply_motion(player: &MpvPlayer, profile: &str) {
     } else {
         profile
     };
-    if let Err(error) = player.client.command_args(&["apply-profile", profile]) {
+    if let Err(error) = player
+        .session
+        .client()
+        .command_args(&["apply-profile", profile])
+    {
         eprintln!("[fluxa-desktop] mpv motion profile failed: {error}");
     }
 }
@@ -337,7 +309,7 @@ fn apply_shaders(player: &MpvPlayer, profile: &str) {
     };
     for command in commands {
         let args = command.iter().map(String::as_str).collect::<Vec<_>>();
-        if let Err(error) = player.client.command_args(&args) {
+        if let Err(error) = player.session.client().command_args(&args) {
             eprintln!("[fluxa-desktop] mpv shader command failed: {error}");
         }
     }
@@ -357,11 +329,10 @@ fn hdr_target_options() -> Vec<(String, String)> {
 }
 
 struct MpvPlayer {
-    client: fluxa_mpv::MpvClientHandle,
+    session: MpvSession,
     frames: Arc<FrameSlot>,
     thread: Option<std::thread::JoinHandle<()>>,
     first_frame: bool,
-    chapters: Chapters,
     bars: Option<Letterbox>,
     /// Set when frames come from the D3D11 path and must be fenced into DX12.
     #[cfg(target_os = "windows")]
@@ -492,7 +463,7 @@ impl MpvPlayer {
             .map(|_| Target::new(device, hdr))
             .collect::<Result<Vec<_>, _>>()?;
         let sync = VulkanSync::new(device)?;
-        Self::begin(&mut client, url, preview, plan, hdr)?;
+        let session = Self::begin(client, url, preview, plan, hdr)?;
         let frames = Arc::new(FrameSlot::default());
         let thread = {
             let frames = frames.clone();
@@ -502,11 +473,10 @@ impl MpvPlayer {
                 .map_err(|error| format!("spawn mpv render thread: {error}"))?
         };
         Ok(Self {
-            client,
+            session,
             frames,
             thread: Some(thread),
             first_frame: false,
-            chapters: Chapters::default(),
             bars: preview.then(Letterbox::default),
             #[cfg(target_os = "windows")]
             host: None,
@@ -515,12 +485,12 @@ impl MpvPlayer {
 
     /// Options and the first `loadfile`, shared by every render path.
     fn begin(
-        client: &mut fluxa_mpv::MpvClientHandle,
+        mut client: fluxa_mpv::MpvClientHandle,
         url: &str,
         preview: bool,
         plan: &ThumbnailPlan,
         hdr: bool,
-    ) -> Result<(), String> {
+    ) -> Result<MpvSession, String> {
         if hdr {
             client.apply_options(&hdr_target_options())?;
         }
@@ -536,14 +506,7 @@ impl MpvPlayer {
                 ),
             ])?;
         }
-        if !preview {
-            enable_thumbnails(client, url, plan);
-            client.hold_start(plan.hold && plan.enabled);
-            if plan.enabled && plan.url.as_deref().is_some_and(|source| source != url) {
-                let _ = client.reload_thumbnails();
-            }
-        }
-        client.load(url, None)
+        MpvSession::open(client, url, None, preview, plan)
     }
 
     /// DX12 host: mpv draws on its own D3D11 device and `hwdec=d3d11va` stays
@@ -571,7 +534,7 @@ impl MpvPlayer {
             }
             return Err(error);
         }
-        Self::begin(&mut client, url, preview, plan, hdr)?;
+        let session = Self::begin(client, url, preview, plan, hdr)?;
         let frames = Arc::new(FrameSlot::default());
         let thread = {
             let frames = frames.clone();
@@ -581,35 +544,26 @@ impl MpvPlayer {
                 .map_err(|error| format!("spawn mpv render thread: {error}"))?
         };
         Ok(Self {
-            client,
+            session,
             frames,
             thread: Some(thread),
             first_frame: false,
-            chapters: Chapters::default(),
             bars: preview.then(Letterbox::default),
             host: Some(host),
         })
     }
 
     fn render(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
-        for event in self.client.poll_events() {
-            match event {
-                fluxa_mpv::PlayerEvent::EndFile {
-                    error: Some(error), ..
-                } => return Err(error),
-                fluxa_mpv::PlayerEvent::FileLoaded => {
-                    self.chapters.load(&self.client);
-                    if let Some(bars) = self.bars.as_mut() {
-                        *bars = Letterbox::default();
-                        let _ = self.client.command(&["set", "video-zoom", "0"]);
-                    }
-                }
-                _ => {}
-            }
+        if self.session.events()?
+            && let Some(bars) = self.bars.as_mut()
+        {
+            *bars = Letterbox::default();
+            let _ = self.session.client().command(&["set", "video-zoom", "0"]);
         }
         if let Some(bars) = self.bars.as_mut() {
             let number = |name: &str| {
-                self.client
+                self.session
+                    .client()
                     .get_string_property(name)
                     .and_then(|value| value.parse::<i64>().ok())
             };
@@ -621,7 +575,8 @@ impl MpvPlayer {
             {
                 let zoom = (height as f64 / (height - 2 * bar) as f64).log2();
                 let _ = self
-                    .client
+                    .session
+                    .client()
                     .command(&["set", "video-zoom", &zoom.to_string()]);
             }
         }

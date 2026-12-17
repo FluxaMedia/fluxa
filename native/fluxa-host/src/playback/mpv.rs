@@ -356,7 +356,8 @@ impl MpvSession {
         &mut self.client
     }
 
-    pub fn events(&mut self) -> Result<(), String> {
+    pub fn events(&mut self) -> Result<bool, String> {
+        let mut loaded = false;
         for event in self.client.poll_events() {
             match event {
                 fluxa_mpv::PlayerEvent::EndFile {
@@ -367,11 +368,14 @@ impl MpvSession {
                     }
                     return Err(error);
                 }
-                fluxa_mpv::PlayerEvent::FileLoaded => self.chapters.load(&self.client),
+                fluxa_mpv::PlayerEvent::FileLoaded => {
+                    self.chapters.load(&self.client);
+                    loaded = true;
+                }
                 _ => {}
             }
         }
-        Ok(())
+        Ok(loaded)
     }
 
     pub fn command(&self, request: VideoCommand) -> Result<(), String> {
