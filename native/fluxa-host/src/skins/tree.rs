@@ -330,7 +330,6 @@ pub(crate) fn tree(
             } else {
                 Value::Null
             };
-            let mut screen_data = Some(screen_data());
             let mut data = json!({
                 "home": Value::Null,
                 "library": Value::Null,
@@ -374,16 +373,17 @@ pub(crate) fn tree(
                 Route::Detail if !matches!(extra, Extra::Modal) => Some("detail"),
                 _ => None,
             };
-            if let (Some(slot), Some(value)) = (slot, screen_data.take()) {
-                data[slot] = value;
+            let slot = slot.filter(|slot| skin.reads(screen, slot));
+            if let Some(slot) = slot {
+                data[slot] = screen_data();
             }
-            match route {
-                Route::Library => decorate_list(
+            match slot {
+                Some("library") => decorate_list(
                     &mut data["library"]["cards"],
                     library.cards(library_tab),
                     library,
                 ),
-                Route::Discover => {
+                Some("discover") => {
                     decorate_list(&mut data["discover"]["results"], &discover.results, library)
                 }
                 _ => {}

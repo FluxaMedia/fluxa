@@ -1,4 +1,6 @@
-use crate::expr::{Expr, Scope, Template, truthy};
+use crate::expr::{
+    Expr, Held, Origin, Scope, Segment, Template, extend_origin, resolve_origin, truthy,
+};
 use crate::layout::{Align, Justify, MAX_DEPTH, Node, Pad, Size};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -194,7 +196,7 @@ impl Resolved {
 #[derive(Debug)]
 pub struct LazyList {
     node: Node,
-    vars: Vec<(String, Value)>,
+    vars: Vec<(String, Held)>,
     key: String,
     depth: usize,
     count: usize,
@@ -244,20 +246,31 @@ impl LazyList {
             lazy_ok: false,
             vertical_ok: false,
         };
-        for (name, value) in &self.vars {
-            resolver.scope.push(name, Cow::Borrowed(value));
+        for (name, held) in &self.vars {
+            match held {
+                Held::Value(value) => resolver.scope.push(name, Cow::Borrowed(value)),
+                Held::Path { path, .. } => match resolve_origin(data, path) {
+                    Some(value) => {
+                        resolver
+                            .scope
+                            .push_from(name, Cow::Borrowed(value), Some(path.clone()))
+                    }
+                    None => resolver.scope.push(name, Cow::Owned(Value::Null)),
+                },
+            }
         }
         let source = self.node.each.as_deref().unwrap_or_default();
         let expr = Expr::parse_shared(source)
             .map_err(|error| ResolveError(format!("{}: {error}", self.key)))?;
-        let items: Cow<'_, [Value]> = match expr.borrow(&resolver.scope) {
-            Some(Value::Array(items)) => Cow::Borrowed(items.as_slice()),
-            Some(_) => return Ok(Vec::new()),
-            None => match expr.eval(&resolver.scope) {
-                Value::Array(items) => Cow::Owned(items),
-                _ => return Ok(Vec::new()),
-            },
-        };
+        let (items, origin): (Cow<'_, [Value]>, Option<Origin>) =
+            match expr.borrow_from(&resolver.scope) {
+                Some((Value::Array(items), origin)) => (Cow::Borrowed(items.as_slice()), origin),
+                Some(_) => return Ok(Vec::new()),
+                None => match expr.eval(&resolver.scope) {
+                    Value::Array(items) => (Cow::Owned(items), None),
+                    _ => return Ok(Vec::new()),
+                },
+            };
         let template = self
             .node
             .template
@@ -271,6 +284,7 @@ impl LazyList {
             key: &self.key,
             depth: self.depth,
             source_path: resolver.scope.root_path(&expr).map(Arc::from),
+            origin,
             flow: self.flow,
         };
         let end = range.end.min(self.count).min(items.len());
@@ -417,6 +431,7 @@ struct List<'l, 'a> {
     key: &'l str,
     depth: usize,
     source_path: Option<Arc<str>>,
+    origin: Option<Origin>,
     flow: bool,
 }
 
@@ -462,8 +477,10 @@ impl<'a> Resolver<'a> {
             for (param, source) in &node.with {
                 let expr = Expr::parse_shared(source)
                     .map_err(|error| ResolveError(format!("{key}: {error}")))?;
-                match expr.borrow(&self.scope) {
-                    Some(value) => self.scope.push(param, Cow::Borrowed(value)),
+                match expr.borrow_from(&self.scope) {
+                    Some((value, origin)) => {
+                        self.scope.push_from(param, Cow::Borrowed(value), origin)
+                    }
                     None => {
                         let value = expr.eval(&self.scope);
                         self.scope.push(param, Cow::Owned(value));
@@ -510,14 +527,15 @@ impl<'a> Resolver<'a> {
             .ok_or_else(|| ResolveError(format!("{key}: each needs a template")))?;
         let expr =
             Expr::parse_shared(source).map_err(|error| ResolveError(format!("{key}: {error}")))?;
-        let items: Cow<'a, [Value]> = match expr.borrow(&self.scope) {
-            Some(Value::Array(items)) => Cow::Borrowed(items.as_slice()),
-            Some(_) => return Ok(()),
-            None => match expr.eval(&self.scope) {
-                Value::Array(items) => Cow::Owned(items),
-                _ => return Ok(()),
-            },
-        };
+        let (items, origin): (Cow<'a, [Value]>, Option<Origin>) =
+            match expr.borrow_from(&self.scope) {
+                Some((Value::Array(items), origin)) => (Cow::Borrowed(items.as_slice()), origin),
+                Some(_) => return Ok(()),
+                None => match expr.eval(&self.scope) {
+                    Value::Array(items) => (Cow::Owned(items), None),
+                    _ => return Ok(()),
+                },
+            };
         let alias = node.item.as_deref().unwrap_or("item");
         let limit = node.limit.unwrap_or(DEFAULT_LIST_LIMIT);
         let owner = key.rsplit_once('.').map_or(key, |(owner, _)| owner);
@@ -548,6 +566,7 @@ impl<'a> Resolver<'a> {
             key,
             depth,
             source_path: self.scope.root_path(&expr).map(Arc::from),
+            origin,
             flow,
         };
         if lazy {
@@ -745,7 +764,12 @@ impl<'a> Resolver<'a> {
         match list.items {
             Cow::Borrowed(items) => {
                 let items: &'a [Value] = items;
-                self.scope.push(list.alias, Cow::Borrowed(&items[index]));
+                let origin = list
+                    .origin
+                    .as_ref()
+                    .map(|origin| extend_origin(origin, &[Segment::Index(index)]));
+                self.scope
+                    .push_from(list.alias, Cow::Borrowed(&items[index]), origin);
             }
             Cow::Owned(items) => self
                 .scope
