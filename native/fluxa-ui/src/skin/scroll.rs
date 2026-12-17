@@ -248,7 +248,12 @@ pub(super) fn scroll<'a, A: HomeAssets>(
             }
         }
         if !probing && !off_screen {
-            let height = ui.min_rect().height();
+            let reserved = if name.is_some() {
+                crate::widgets::components::card_headroom() * 2.0
+            } else {
+                0.0
+            };
+            let height = ui.min_rect().height() - reserved;
             ui.ctx()
                 .data_mut(|data| data.insert_temp(height_id, height));
         }
