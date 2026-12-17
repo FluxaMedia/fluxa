@@ -97,7 +97,7 @@ pub fn home_model_with_hero(
 }
 
 pub fn home_model_with_rows(
-    snapshot: &serde_json::Value,
+    snapshot: &impl crate::Root,
     categories: &[std::sync::Arc<serde_json::Value>],
     form_factor: UiFormFactorJson,
     billboard_override: Option<&serde_json::Value>,
@@ -254,36 +254,41 @@ pub fn home_model_with_rows(
         }
     }
     model.hero_slides = hero_slides.into();
-    if let Some(items) = [
-        home.get("continueWatching"),
-        home.get("currentWatchlist"),
-        home.get("externalContinueWatching"),
+    if let Some((key, items)) = [
+        "continueWatching",
+        "currentWatchlist",
+        "externalContinueWatching",
     ]
     .into_iter()
-    .flatten()
-    .find_map(serde_json::Value::as_array)
+    .find_map(|key| Some((key, home.get(key)?.as_array()?)))
     {
-        model.cards = items
-            .iter()
-            .map(|item| core_home_card_for_kind(item, HomeRowKind::Continue))
-            .collect();
+        model.cards = shared_cards(
+            snapshot.shared("home"),
+            key,
+            items,
+            0,
+            HomeRowKind::Continue,
+        );
     }
     {
         // `continueWatching` is rendered from its dedicated list above. Some
         // Core snapshots also include that same list as a category; keeping
         // both produces a duplicate shelf immediately before the catalogs.
         if model.cards.is_empty()
-            && let Some(category) = categories.iter().map(|row| &**row).find(|category| {
+            && let Some(category) = categories.iter().find(|category| {
                 value_string(category, "id").as_deref() == Some("continue_watching")
                     || category.get("type").and_then(serde_json::Value::as_str)
                         == Some("continue_watching")
             })
             && let Some(items) = category.get("items").and_then(serde_json::Value::as_array)
         {
-            model.cards = items
-                .iter()
-                .map(|item| core_home_card_for_kind(item, HomeRowKind::Continue))
-                .collect();
+            model.cards = shared_cards(
+                Some(std::sync::Arc::clone(category)),
+                "items",
+                items,
+                0,
+                HomeRowKind::Continue,
+            );
         }
         let language = model.language.clone();
         let show_catalog_type = snapshot
@@ -402,7 +407,7 @@ fn apply_row_layout(model: &mut HomeModel) {
     model.rows.sort_by_key(position);
 }
 
-fn finish_continue_cards(model: &mut HomeModel, snapshot: &serde_json::Value) {
+fn finish_continue_cards(model: &mut HomeModel, snapshot: &impl crate::Root) {
     let language = model.language.clone();
     let show_percent = snapshot
         .pointer("/settings/values/continueProgressLabel")
@@ -562,14 +567,14 @@ pub(crate) fn normalize_home_row_title(title: &str) -> String {
     }
 }
 
-pub(crate) fn hover_preview_enabled(snapshot: &serde_json::Value) -> bool {
+pub(crate) fn hover_preview_enabled(snapshot: &impl crate::Root) -> bool {
     snapshot
         .pointer("/settings/values/posterHoverPreview")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(true)
 }
 
-pub(crate) fn hover_preview_delay(snapshot: &serde_json::Value) -> f64 {
+pub(crate) fn hover_preview_delay(snapshot: &impl crate::Root) -> f64 {
     snapshot
         .pointer("/settings/values/posterHoverPreviewDelay")
         .and_then(|value| {

@@ -7,7 +7,7 @@ static NULL: Value = Value::Null;
 
 #[derive(Debug, Default)]
 pub struct HomeSlice {
-    rest: Value,
+    rest: Arc<Value>,
     rows: Vec<Arc<Value>>,
     whole: OnceLock<Value>,
 }
@@ -15,7 +15,7 @@ pub struct HomeSlice {
 impl HomeSlice {
     pub fn new(rest: Value, rows: Vec<Arc<Value>>) -> Self {
         Self {
-            rest,
+            rest: Arc::new(rest),
             rows,
             whole: OnceLock::new(),
         }
@@ -25,13 +25,17 @@ impl HomeSlice {
         &self.rest
     }
 
+    pub fn rest_arc(&self) -> Arc<Value> {
+        Arc::clone(&self.rest)
+    }
+
     pub fn rows(&self) -> &[Arc<Value>] {
         &self.rows
     }
 
     pub fn value(&self) -> &Value {
         self.whole.get_or_init(|| {
-            let mut whole = self.rest.clone();
+            let mut whole = (*self.rest).clone();
             if let Some(object) = whole.as_object_mut() {
                 object.insert(
                     "categories".to_owned(),
@@ -123,6 +127,13 @@ impl Snapshot {
 
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.slices.get(name).map(Slice::value)
+    }
+
+    pub fn slice_arc(&self, name: &str) -> Option<Arc<Value>> {
+        match self.slices.get(name)? {
+            Slice::Plain(value) => Some(Arc::clone(value)),
+            Slice::Home(_) => None,
+        }
     }
 
     pub fn pointer(&self, path: &str) -> Option<&Value> {

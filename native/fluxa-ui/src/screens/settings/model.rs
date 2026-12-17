@@ -294,7 +294,7 @@ impl SettingsModel {
     }
 }
 
-pub fn settings_model_from_core_snapshot(snapshot: &serde_json::Value) -> SettingsModel {
+pub fn settings_model_from_core_snapshot(snapshot: &impl crate::Root) -> SettingsModel {
     let settings = snapshot.get("settings").unwrap_or(&serde_json::Value::Null);
     let addon_state = snapshot.get("addons").unwrap_or(&serde_json::Value::Null);
     SettingsModel {

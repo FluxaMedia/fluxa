@@ -28,7 +28,7 @@ impl CalendarModel {
     }
 }
 
-pub fn calendar_model_from_core_snapshot(snapshot: &serde_json::Value) -> CalendarModel {
+pub fn calendar_model_from_core_snapshot(snapshot: &impl crate::Root) -> CalendarModel {
     let calendar = snapshot.get("calendar").unwrap_or(&serde_json::Value::Null);
     let year = calendar
         .get("year")

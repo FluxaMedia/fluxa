@@ -470,14 +470,20 @@ pub enum CardRaw {
     Owned(std::sync::Arc<serde_json::Value>),
     Item {
         row: std::sync::Arc<serde_json::Value>,
+        key: &'static str,
         index: usize,
     },
 }
 
 impl CardRaw {
     pub fn item(row: &std::sync::Arc<serde_json::Value>, index: usize) -> Self {
+        Self::at(row, "items", index)
+    }
+
+    pub fn at(holder: &std::sync::Arc<serde_json::Value>, key: &'static str, index: usize) -> Self {
         Self::Item {
-            row: std::sync::Arc::clone(row),
+            row: std::sync::Arc::clone(holder),
+            key,
             index,
         }
     }
@@ -517,8 +523,8 @@ impl std::ops::Deref for CardRaw {
         match self {
             Self::Empty => &NULL,
             Self::Owned(value) => value,
-            Self::Item { row, index } => row
-                .get("items")
+            Self::Item { row, key, index } => row
+                .get(*key)
                 .and_then(|items| items.get(*index))
                 .unwrap_or(&NULL),
         }

@@ -8,6 +8,37 @@ pub(crate) fn core_home_card_for_kind(item: &serde_json::Value, kind: HomeRowKin
     core_home_card_with_raw(item, kind, CardRaw::from(item.clone()))
 }
 
+pub(crate) fn shared_cards(
+    holder: Option<std::sync::Arc<serde_json::Value>>,
+    key: &'static str,
+    items: &[serde_json::Value],
+    from: usize,
+    kind: HomeRowKind,
+) -> Vec<HomeCard> {
+    let source = holder
+        .as_ref()
+        .and_then(|holder| holder.get(key))
+        .and_then(serde_json::Value::as_array);
+    items
+        .iter()
+        .enumerate()
+        .skip(from)
+        .map(|(index, item)| {
+            let shared = holder.as_ref().filter(|_| {
+                source
+                    .and_then(|source| source.get(index))
+                    .is_some_and(|candidate| std::ptr::eq(candidate, item))
+            });
+            match shared {
+                Some(holder) => {
+                    core_home_card_with_raw(item, kind, CardRaw::at(holder, key, index))
+                }
+                None => core_home_card_for_kind(item, kind),
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn core_home_card_with_raw(
     item: &serde_json::Value,
     kind: HomeRowKind,

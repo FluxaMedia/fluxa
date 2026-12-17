@@ -149,7 +149,7 @@ impl LibraryModel {
 /// Projects the Core library state into the same card model used by Home.
 /// The renderer owns the tab/layout decision; Core only owns the data and
 /// loading/error state.
-pub fn library_model_from_core_snapshot(snapshot: &serde_json::Value) -> LibraryModel {
+pub fn library_model_from_core_snapshot(snapshot: &impl crate::Root) -> LibraryModel {
     let library = snapshot.get("library").unwrap_or(&serde_json::Value::Null);
     let language = snapshot_language(snapshot);
     let cards = |tab: LibraryTab| {
