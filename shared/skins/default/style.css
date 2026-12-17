@@ -768,7 +768,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .keycap { height: 2rem; padding: 0 var(--space-4); background: var(--ink-raised); border-radius: var(--radius-sm); }
 .back { gap: var(--gap-snug); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-4); }
 
-@media (size: compact), (max-height: 479px), (platform: tv) {
+@media (size: compact), (max-height: 479px) {
   .settings-compact { display: flex; }
   .settings-wide { display: none; }
 }
@@ -891,10 +891,12 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .navbar .me { padding: 0 var(--space-2); }
   .pinned-hero.under-nav, .hero-space.under-nav { height: 46vh; }
   .month-view { display: none; }
-  .settings-compact { padding: var(--space-4) var(--space-9) var(--space-9); }
   .rows li:focus { background: var(--ink-full); color: var(--color-background); }
   .rows li:focus label, .rows li:focus small, .rows li:focus .focus-glyph { color: var(--color-background); }
   .lead { display: none; }
+  .settings-rail { width: 15rem; }
+  .rows nav { width: 15rem; padding: var(--space-9) var(--space-3) var(--space-5); gap: var(--gap-tight); }
+  .settings-body { padding: var(--space-9) var(--space-8) var(--space-7); }
 }
 .sources-body footer { padding: var(--space-8) 0 var(--space-5); justify-content: flex-end; }
 .sources-body aside { padding: var(--space-4); align-items: flex-start; }
