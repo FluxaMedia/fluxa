@@ -100,7 +100,25 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
         return None;
     }
     let (initial_index, saved_url) = match player.chosen {
-        Some(index) => (json!(index), Value::Null),
+        Some(index) => {
+            let text = |key: &str| {
+                streams
+                    .get(index)
+                    .and_then(|stream| stream.get(key))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .replace('\n', " ")
+            };
+            crate::host_log(format!(
+                "source pressed: {} of {}: {} | {} | {}",
+                index + 1,
+                streams.len(),
+                text("addonName"),
+                text("name"),
+                text("title")
+            ));
+            (json!(index), Value::Null)
+        }
         None => (
             meta.get("lastStreamIndex").cloned().unwrap_or(json!(0)),
             meta.get("lastStreamUrl").cloned().unwrap_or(Value::Null),
