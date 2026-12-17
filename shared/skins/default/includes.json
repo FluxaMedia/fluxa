@@ -5135,8 +5135,7 @@
       {
         "type": "icon",
         "props": {
-          "name": "{icon}",
-          "fill": "true"
+          "name": "{icon}"
         }
       }
     ]

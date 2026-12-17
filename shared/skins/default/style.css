@@ -667,6 +667,7 @@ hero-synopsis-size { font-size: 16; }
 
 @media (platform: mobile) {
   panel { padding: s12; }
+  .desktop-only { display: none; }
 }
 
 @media (size: expanded) {

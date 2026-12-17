@@ -446,6 +446,7 @@
                 "icon": "\"CornersOut\"",
                 "op": "\"fullscreen\""
               },
+              "class": "desktop-only",
               "when": "player.fullscreen"
             }
           ]
