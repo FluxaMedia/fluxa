@@ -591,6 +591,31 @@ impl EffectExecutor {
     }
 }
 
+/// An episode numbered by another service (`kitsu:6165:3` in a `tt` show) goes out
+/// as the add-on gave it. The show's own id with the listed season and episode is
+/// for add-ons that only take that kind.
+fn foreign_episode_ids(
+    id: &str,
+    detail_id: Option<&str>,
+    detail: Option<&Value>,
+) -> Option<Vec<String>> {
+    let detail_id = detail_id.filter(|base| !base.is_empty() && !id.starts_with(base))?;
+    let video = detail?
+        .get("videos")?
+        .as_array()?
+        .iter()
+        .find(|video| video.get("id").and_then(Value::as_str) == Some(id))?;
+    let season = video.get("season").and_then(Value::as_i64)?;
+    let episode = video
+        .get("episode")
+        .or_else(|| video.get("number"))
+        .and_then(Value::as_i64)?;
+    Some(vec![
+        id.to_owned(),
+        format!("{detail_id}:{season}:{episode}"),
+    ])
+}
+
 pub(super) fn stream_request_ids(
     content_type: &str,
     id: &str,
@@ -599,6 +624,9 @@ pub(super) fn stream_request_ids(
     let detail_id = detail
         .and_then(|value| value.get("id"))
         .and_then(Value::as_str);
+    if let Some(ids) = foreign_episode_ids(id, detail_id, detail) {
+        return Ok(ids);
+    }
     let current_series_lookup_id = detail_id.and_then(|detail_id| {
         (content_type == "series" || content_type == "tv" || content_type == "show")
             .then(|| detail_id.to_owned())
@@ -726,4 +754,20 @@ fn debrid_account(prefs: &Value) -> Option<(String, String)> {
     let (provider, key) = (text("debridProvider"), text("debridApiKey"));
     (!key.is_empty() && fluxa_core::debrid::PROVIDERS.contains(&provider))
         .then(|| (provider.to_owned(), key.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_episode_numbered_by_another_service_is_requested_as_listed() {
+        let show = json!({"id": "tt1655610", "videos": [
+            {"id": "kitsu:6165:3", "season": 2, "episode": 3},
+            {"id": "tt1655610:1:1", "season": 1, "episode": 1},
+        ]});
+        let ids = |id: &str| stream_request_ids("series", id, Some(&show)).unwrap();
+        assert_eq!(ids("kitsu:6165:3"), ["kitsu:6165:3", "tt1655610:2:3"]);
+        assert_eq!(ids("tt1655610:1:1"), ["tt1655610:1:1"]);
+    }
 }

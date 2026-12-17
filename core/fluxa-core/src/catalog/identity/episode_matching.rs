@@ -109,7 +109,17 @@ fn dash_episode_matches(text: &str, episode: i32) -> Option<bool> {
     found.then_some(false)
 }
 
+/// `kitsu:45951:4` names one part of a show, not season 45951, and file names may
+/// count its episodes differently, so they cannot rule a source out.
+fn is_anime_part_id(video_id: &str) -> bool {
+    let mut parts = video_id.split(':');
+    matches!(parts.next(), Some("kitsu" | "mal" | "anilist" | "anidb")) && parts.count() == 2
+}
+
 pub(crate) fn stream_matches_episode(video_id: &str, fields: &[String]) -> bool {
+    if is_anime_part_id(video_id) {
+        return true;
+    }
     let Some((_, season, episode)) = parse_episode_locator(video_id) else {
         return true;
     };

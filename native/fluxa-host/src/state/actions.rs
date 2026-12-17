@@ -401,4 +401,35 @@ mod tests {
             &Snapshot::from_value(json!({"trailer": {}}))
         ));
     }
+
+    #[test]
+    fn episodes_numbered_by_another_service_keep_their_id() {
+        let show = json!({"id": "tt1655610", "type": "series", "videos": [
+            {"id": "kitsu:6165:2", "season": 2, "episode": 2},
+            {"id": "kitsu:6165:3", "season": 2, "episode": 3},
+        ]});
+        let video = |item: &Value| item["lastVideoId"].as_str().map(ToOwned::to_owned);
+        let picked = playback_target(&show, None, Some("kitsu:6165:3"), None);
+        assert_eq!(video(&picked).as_deref(), Some("kitsu:6165:3"));
+
+        let card = json!({"id": "tt1655610", "type": "series"});
+        let picked = playback_target(&card, None, Some("kitsu:6165:3"), None);
+        assert_eq!(video(&picked).as_deref(), Some("kitsu:6165:3"));
+
+        let mut resumed = show.clone();
+        resumed["lastVideoId"] = "kitsu:6165:2".into();
+        assert_eq!(
+            video(&playback_item(&resumed, None, None)).as_deref(),
+            Some("kitsu:6165:2")
+        );
+    }
+
+    #[test]
+    fn progress_from_another_title_is_still_dropped() {
+        let item = json!({"id": "tt1655610", "type": "series", "timeOffset": 90,
+            "lastVideoId": "tt9522300:1:4", "videos": [{"id": "tt1655610:1:1"}]});
+        let item = playback_item(&item, None, None);
+        assert!(item.get("lastVideoId").is_none());
+        assert!(item.get("timeOffset").is_none());
+    }
 }

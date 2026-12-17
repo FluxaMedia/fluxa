@@ -67,6 +67,7 @@ pub(crate) fn playback_item(
     first_video: Option<String>,
 ) -> Value {
     let mut item = item.clone();
+    let picked = first_video.clone();
     let Some(fields) = item.as_object_mut() else {
         return item;
     };
@@ -88,7 +89,8 @@ pub(crate) fn playback_item(
         .get("lastVideoId")
         .and_then(Value::as_str)
         .is_some_and(|video| {
-            !crate::playback::player::video_belongs_to(video, &Value::Object(fields.clone()))
+            picked.as_deref() != Some(video)
+                && !crate::playback::player::video_belongs_to(video, &Value::Object(fields.clone()))
         });
     if foreign {
         let episode = fields

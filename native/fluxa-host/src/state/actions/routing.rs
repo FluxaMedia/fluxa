@@ -168,9 +168,12 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
         }
         if let NativeAction::StartPlayback { item } = &action {
             host_log(format!(
-                "start playback id={} type={}",
+                "start playback id={} type={} video={}",
                 item.get("id").and_then(Value::as_str).unwrap_or("?"),
-                item.get("type").and_then(Value::as_str).unwrap_or("?")
+                item.get("type").and_then(Value::as_str).unwrap_or("?"),
+                item.get("lastVideoId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("-")
             ));
             crate::playback::player::keep_shuffle_for(&mut state.shuffle, item);
             let mut player = crate::playback::player::PlayerSession::new(item.clone())
