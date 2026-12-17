@@ -367,6 +367,7 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
         kind: fluxa_ui::SkipKind::Intro,
     }];
     model.title = "Beyond the Lighthouse".to_owned();
+    model.background = Some("https://image.tmdb.org/t/p/w1280/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg".to_owned());
     model.season_episode = Some((1, 3));
     model.episode_title = Some("Low Pressure".to_owned());
     model.synopsis = Some("The crew follows a faint signal across the ridge, and every answer they find raises a harder question about who sent it and why they were meant to listen.".to_owned());
