@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 /// Fluxa's log on the local network, read only: http://TV:8098/ (this run),
-/// /previous and /older (the two runs before). Links are cut to their host,
+/// /previous and /older (the two runs before), /storage (what Fluxa keeps on the TV). Links are cut to their host,
 /// because stream links can hold an account key.
 internal static class LogPage
 {
@@ -65,7 +65,7 @@ internal static class LogPage
                 var path = words.Length > 1 ? words[1] : "/";
                 var name = path.StartsWith("/previous") ? "fluxa.previous.log"
                     : path.StartsWith("/older") ? "fluxa.older.log" : "fluxa.log";
-                var body = Encoding.UTF8.GetBytes(Read(name));
+                var body = Encoding.UTF8.GetBytes(path.StartsWith("/storage") ? Storage() : Read(name));
                 var head = Encoding.ASCII.GetBytes(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
                     "Cache-Control: no-store\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n");
@@ -77,6 +77,66 @@ internal static class LogPage
         {
             // the reader went away
         }
+    }
+
+    private static string Storage()
+    {
+        var text = new StringBuilder();
+        var app = Path.GetDirectoryName(Path.GetFullPath(data).TrimEnd('/'));
+        try
+        {
+            var disk = new DriveInfo(data);
+            text.Append("free " + Size(disk.AvailableFreeSpace) + " of " + Size(disk.TotalSize) + "\n");
+        }
+        catch (Exception error)
+        {
+            text.Append("free space unknown: " + error.Message + "\n");
+        }
+        foreach (var folder in new[] { app, data })
+        {
+            text.Append("\n" + folder + "\n");
+            try
+            {
+                foreach (var entry in new DirectoryInfo(folder).GetFileSystemInfos())
+                {
+                    long files = 0;
+                    var bytes = Measure(entry, true, ref files);
+                    text.Append(Size(bytes).PadLeft(12) + "  " + files.ToString().PadLeft(6) + " files  " + entry.Name + "\n");
+                }
+            }
+            catch (Exception error)
+            {
+                text.Append(error.Message + "\n");
+            }
+        }
+        return text.ToString();
+    }
+
+    private static long Measure(FileSystemInfo entry, bool top, ref long files)
+    {
+        try
+        {
+            if (entry is FileInfo file)
+            {
+                files++;
+                return file.Length;
+            }
+            if (!top && (entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                return 0;
+            long bytes = 0;
+            foreach (var child in ((DirectoryInfo)entry).GetFileSystemInfos())
+                bytes += Measure(child, false, ref files);
+            return bytes;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    private static string Size(long bytes)
+    {
+        return (bytes / 1048576.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " MB";
     }
 
     private static string Read(string name)
