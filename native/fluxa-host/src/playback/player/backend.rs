@@ -137,6 +137,9 @@ pub trait VideoBackend: Send {
         None
     }
     fn thumbnails(&mut self, _plan: &ThumbnailPlan) {}
+    fn start_at(&mut self, _seconds: f64) -> bool {
+        false
+    }
     fn thumbnail_progress(&mut self) -> Option<ThumbnailProgress> {
         None
     }
