@@ -73,10 +73,12 @@ pub(crate) fn pan_shown<R>(
     } else {
         0.0
     };
+    let headroom = card_headroom();
     let bleed = Rect::from_min_max(
-        Pos2::new(column.min.x - left, column.min.y),
+        Pos2::new(column.min.x - left, column.min.y - headroom),
         Pos2::new(column.max.x + right, f32::INFINITY),
     );
+    let body_height = std::cell::Cell::new(0.0_f32);
     let mut row = ui.new_child(UiBuilder::new().max_rect(bleed).layout(*ui.layout()));
     let mut output = pan_row(
         &mut row,
@@ -87,21 +89,31 @@ pub(crate) fn pan_shown<R>(
         },
         |ui| {
             let body = Rect::from_min_max(
-                Pos2::new(ui.max_rect().min.x + left, ui.max_rect().min.y),
+                Pos2::new(ui.max_rect().min.x + left, ui.max_rect().min.y + headroom),
                 ui.max_rect().max,
             );
-            let inner = ui.scope_builder(UiBuilder::new().max_rect(body), add).inner;
+            let scope = ui.scope_builder(UiBuilder::new().max_rect(body), add);
+            body_height.set(scope.response.rect.height());
+            let inner = scope.inner;
             ui.expand_to_include_rect(crate::geometry::flex::trailing_point(ui.min_rect(), right));
+            let floor = Pos2::new(ui.min_rect().min.x, ui.min_rect().bottom() + headroom);
+            ui.expand_to_include_rect(Rect::from_min_size(floor, crate::gfx::Vec2::ZERO));
             inner
         },
     );
     ui.allocate_rect(
-        crate::geometry::flex::with_height(column, output.inner_rect.height()),
+        crate::geometry::flex::with_height(column, body_height.get()),
         crate::gfx::Sense::hover(),
     );
     output.inner_rect = Rect::from_min_max(
-        Pos2::new(output.inner_rect.min.x + left, output.inner_rect.min.y),
-        Pos2::new(output.inner_rect.max.x - right, output.inner_rect.max.y),
+        Pos2::new(
+            output.inner_rect.min.x + left,
+            output.inner_rect.min.y + headroom,
+        ),
+        Pos2::new(
+            output.inner_rect.max.x - right,
+            output.inner_rect.min.y + headroom + body_height.get(),
+        ),
     );
     crate::report_scroll_region(
         ui.ctx(),
@@ -162,4 +174,12 @@ pub fn pan_strip_shown<R>(
 pub fn resolve_strip(ui: &Ui, name: &'static str) -> f32 {
     let target = crate::input::scroll_region::strip_offset(ui.ctx(), name);
     crate::geometry::layout::resolve_scroll(ui.ctx(), crate::ScrollId::Strip(name), target, true)
+}
+
+fn card_headroom() -> f32 {
+    let grow = (crate::vars::px("focused-scale") - 1.0).max(0.0)
+        * crate::vars::px("poster-height-ratio")
+        * crate::geometry::metrics::theme().poster_width
+        * 0.5;
+    crate::vars::px("card-lift") + grow
 }
