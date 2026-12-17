@@ -363,6 +363,7 @@ hero-synopsis-size { font-size: 16; }
 .expanded-scrim, .mini-controls { background: var(--fade-bg); }
 .continue-scrim { background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 15%, rgba(0, 0, 0, 0.6) 50%, rgba(0, 0, 0, 0.94) 100%); }
 .scrim-bottom { background: var(--fade-page); }
+.scrim-top { background: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 85%, transparent) 0%, color-mix(in srgb, var(--color-background) 45%, transparent) 14%, color-mix(in srgb, var(--color-background) 0%, transparent) 30%); }
 .hero .scrim-bottom { background: var(--fade-hero); }
 .modal-hero-scrim { background: var(--fade-surface); }
 .continue-scrim, .expanded-scrim { border-radius: var(--radius-md); }

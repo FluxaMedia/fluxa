@@ -1640,6 +1640,13 @@
       "since": 2
     },
     {
+      "name": "scrim-top",
+      "element": "column",
+      "meaning": "",
+      "stability": "internal",
+      "since": 2
+    },
+    {
       "name": "settings-back",
       "element": "row",
       "meaning": "",
