@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 36] = [
+pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 37] = [
     row(
         "Playback destination",
         "preferredPlayer",
@@ -62,6 +62,11 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 36] = [
         &["0", "300", "400", "600", "1000", "1500", "4000"],
     ),
     row("Hi10P engine", "hi10pEngine", &["fast", "quality", "off"]),
+    row(
+        "Subtitle engine",
+        "subtitleEngine",
+        &["exact", "performance", "ultra"],
+    ),
     row("Auto skip intro", "autoSkipIntro", &[]),
     row("Anime skip integration", "useAnimeSkip", &[]),
     row("Chapter skip", "useChapterSkip", &[]),
@@ -116,7 +121,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 36] = [
 pub(in super::super) const PLAYBACK_GROUPS: [(usize, &str); 6] = [
     (8, "settings.group.playback"),
     (5, "settings.group.stream_reuse"),
-    (6, "settings.group.sources_video"),
+    (7, "settings.group.sources_video"),
     (9, "settings.group.skip_controls"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),

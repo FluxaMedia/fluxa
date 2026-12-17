@@ -457,6 +457,13 @@
       "category": "playback"
     },
     {
+      "key": "subtitleEngine",
+      "type": "string",
+      "default": "performance",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "gifAutoplayEnabled",
       "type": "boolean",
       "default": false,

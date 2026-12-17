@@ -335,24 +335,38 @@ impl GlVideo {
     }
 }
 
-/// How mpv treats 10-bit H.264, which the TV's decoder refuses; read by its
-/// decoders when a video opens.
+/// Environment read by mpv and libass when a video opens.
+fn set_env(name: &str, value: &str) {
+    if std::env::var(name).as_deref() != Ok(value) {
+        unsafe { std::env::set_var(name, value) };
+    }
+}
+
+/// How mpv treats 10-bit H.264, which the TV's decoder refuses.
 fn set_hi10p(settings: &Value) {
-    const NAME: &str = "MPV_ESPLUS_HI10P";
     let mode = match settings.get("hi10pEngine").and_then(Value::as_str) {
         Some("off") => "off",
         Some("quality") => "quality",
         _ => "fast",
     };
-    if std::env::var(NAME).as_deref() != Ok(mode) {
-        unsafe { std::env::set_var(NAME, mode) };
-    }
+    set_env("MPV_ESPLUS_HI10P", mode);
+}
+
+/// libass's drawing mode: exact, or with lighter edges for busy scenes.
+fn set_subtitle_engine(settings: &Value) {
+    let mode = match settings.get("subtitleEngine").and_then(Value::as_str) {
+        Some("exact") => "0",
+        Some("ultra") => "2",
+        _ => "1",
+    };
+    set_env("LIBASS_EXPERIMENTAL_EDGES", mode);
 }
 
 impl VideoBackend for GlVideo {
     fn configure(&mut self, settings: &Value) {
         if self.plane {
             set_hi10p(settings);
+            set_subtitle_engine(settings);
         }
     }
 
