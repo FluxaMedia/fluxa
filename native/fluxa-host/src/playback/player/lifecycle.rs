@@ -138,6 +138,8 @@ pub(crate) fn restore_interrupted(state: &mut RendererState) {
     }
 }
 
+/// Metadata add-ons may number episodes under another service's id (a `tt` show
+/// with `kitsu:` episodes), so the show's own episode list counts as well.
 pub(crate) fn video_belongs_to(video: &str, meta: &Value) -> bool {
     let id = meta.get("id").and_then(Value::as_str).unwrap_or_default();
     id.is_empty()
@@ -145,6 +147,14 @@ pub(crate) fn video_belongs_to(video: &str, meta: &Value) -> bool {
         || video
             .strip_prefix(id)
             .is_some_and(|rest| rest.starts_with(':'))
+        || meta
+            .get("videos")
+            .and_then(Value::as_array)
+            .is_some_and(|videos| {
+                videos
+                    .iter()
+                    .any(|entry| entry.get("id").and_then(Value::as_str) == Some(video))
+            })
 }
 
 pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, snapshot: &Snapshot) {
