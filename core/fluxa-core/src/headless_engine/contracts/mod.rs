@@ -542,6 +542,7 @@ pub(crate) enum AppAction {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum SourceSelectionMode {
     Manual,
+    Picked,
     First,
     Regex,
 }
@@ -550,6 +551,7 @@ impl SourceSelectionMode {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Manual => "manual",
+            Self::Picked => "picked",
             Self::First => "first",
             Self::Regex => "regex",
         }

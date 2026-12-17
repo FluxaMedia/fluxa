@@ -116,7 +116,7 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
         "initialStreamIndex": initial_index,
         "savedUrl": saved_url,
         "savedTitle": meta.get("lastStreamTitle").cloned().unwrap_or(Value::Null),
-        "sourceSelectionMode": mode,
+        "sourceSelectionMode": if player.chosen.is_some() { "picked" } else { mode },
         "regexPattern": profile.get("streamSourceRegexPattern"),
         "preferredBingeGroup": preferred_group,
         "title": meta.get("name").or_else(|| meta.get("title")),

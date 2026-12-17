@@ -2,13 +2,15 @@ use serde_json::{Value, json};
 
 pub(crate) const VIDEO_FILE_EXTENSIONS: [&str; 7] =
     [".mkv", ".mp4", ".avi", ".webm", ".m4v", ".mov", ".ts"];
-// Any value the platform sends that isn't "regex"/"first" behaves as "manual" —
+// Any value the platform sends that isn't "regex"/"first"/"picked" behaves as "manual" —
 // this mirrors the pre-existing catch-all match arm, just moved to the one
 // place the raw string gets parsed instead of being re-compared everywhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum SourceSelectionMode {
     Regex,
     First,
+    /// The viewer pressed this source: nothing else may be chosen instead.
+    Picked,
     #[default]
     Manual,
 }
@@ -17,6 +19,7 @@ impl From<&str> for SourceSelectionMode {
         match value {
             "regex" => SourceSelectionMode::Regex,
             "first" => SourceSelectionMode::First,
+            "picked" => SourceSelectionMode::Picked,
             _ => SourceSelectionMode::Manual,
         }
     }

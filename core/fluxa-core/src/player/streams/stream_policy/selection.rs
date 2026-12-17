@@ -148,6 +148,12 @@ fn select_stream_index_inner(
         return -1;
     }
 
+    if source_selection_mode == SourceSelectionMode::Picked
+        && usize::try_from(initial_stream_index).is_ok_and(|index| index < streams.len())
+    {
+        return initial_stream_index;
+    }
+
     if let Some(group) = preferred_binge_group.filter(|value| !value.trim().is_empty())
         && let Some(index) = index_of_first_playable(streams, current_video_id, |stream| {
             stream.binge_group.as_deref() == Some(group)
@@ -193,7 +199,7 @@ fn select_stream_index_inner(
                 return index as i32;
             }
         }
-        SourceSelectionMode::Manual => {}
+        SourceSelectionMode::Manual | SourceSelectionMode::Picked => {}
     }
 
     manual_stream_index(
@@ -229,4 +235,31 @@ pub(crate) fn select_stream_index_values(
         regex_pattern,
         preferred_binge_group,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn select(video_id: &str, mode: &str, group: Option<&str>, title: Option<&str>) -> i32 {
+        let streams = [
+            json!({"title": "Show S03E04 Dual Audio", "playableUrl": "https://a/1"}),
+            json!({"title": "Show (Japanese)", "playableUrl": "https://a/2", "bingeGroup": "jp"}),
+        ];
+        select_stream_index_values(&streams, video_id, 0, None, title, mode.into(), None, group)
+    }
+
+    #[test]
+    fn a_pressed_source_is_never_replaced() {
+        for id in ["kitsu:45951:4", "tt7263328:1:1", "tt7263328:3:4"] {
+            assert_eq!(select(id, "picked", Some("jp"), Some("Show (Japanese)")), 0);
+        }
+    }
+
+    #[test]
+    fn an_anime_id_is_not_read_as_a_season() {
+        assert_eq!(select("kitsu:45951:4", "first", None, None), 0);
+        assert_eq!(select("tt7263328:1:1", "first", None, None), 1);
+    }
 }

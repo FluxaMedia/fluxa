@@ -68,6 +68,9 @@ pub(crate) struct PlayerSession {
     pub(super) opened_ms: u128,
     pub(super) feed_version: u64,
     pub(super) stream_parts: std::collections::BTreeMap<usize, Vec<Value>>,
+    /// Add-ons in the order they answered, so a slow one lands below the list
+    /// and never moves another source under the button being pressed.
+    pub(super) stream_order: Vec<usize>,
     pub(super) streams_requested: bool,
     pub(super) streams_done: bool,
     pub(super) chosen: Option<usize>,
@@ -199,6 +202,7 @@ impl PlayerSession {
                 .map_or(0, |elapsed| elapsed.as_millis()),
             feed_version: 0,
             stream_parts: std::collections::BTreeMap::new(),
+            stream_order: Vec::new(),
             streams_requested: false,
             streams_done: false,
             chosen: None,
@@ -465,7 +469,12 @@ impl PlayerSession {
     }
 
     pub(super) fn listed_streams(&self) -> Vec<Value> {
-        self.stream_parts.values().flatten().cloned().collect()
+        self.stream_order
+            .iter()
+            .filter_map(|part| self.stream_parts.get(part))
+            .flatten()
+            .cloned()
+            .collect()
     }
 
     pub(super) fn poll_streams(&mut self, session: &fluxa_effects::SessionHandle) {
@@ -478,6 +487,11 @@ impl PlayerSession {
         };
         self.feed_version = feed.version;
         self.stream_parts = feed.parts;
+        for (part, streams) in &self.stream_parts {
+            if !streams.is_empty() && !self.stream_order.contains(part) {
+                self.stream_order.push(*part);
+            }
+        }
         self.streams_done = feed.done;
         let listed = self.listed_streams();
         self.pending_addons = self.pending_for(&listed);
