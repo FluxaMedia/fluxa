@@ -19,7 +19,15 @@ build() {
     fi
     mkdir -p "$dir"
     "$cc" "${flags[@]}" -o "$dir/libesplusplayer.so" "$here/esplusplayer_fake.c"
-    echo "built $dir/libesplusplayer.so"
+    local probe_flags=(-O2 -Wall -Wextra)
+    if [[ "$abi" == t5 ]]; then
+        probe_flags+=(-DESPLUS_LEGACY)
+    fi
+    if [[ "$arch" == arm ]]; then
+        probe_flags+=(-march=armv7-a -mfpu=neon -mfloat-abi=softfp)
+    fi
+    "$cc" "${probe_flags[@]}" -o "$dir/esplus-probe" "$here/probe.c" -ldl
+    echo "built $dir/libesplusplayer.so $dir/esplus-probe"
 }
 
 mkdir -p "$out/host"
