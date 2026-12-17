@@ -146,6 +146,7 @@ pub fn draw_ambient(
             screen,
             Some("ambient"),
             (255.0 * fade) as u8,
+            0.5,
         );
         let shade = |alpha: u8| Color32::from_black_alpha(alpha).gamma_multiply(fade);
         crate::paint_vertical_gradient(&painter, screen, shade(70), shade(225));

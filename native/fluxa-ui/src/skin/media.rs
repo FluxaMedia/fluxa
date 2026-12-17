@@ -130,6 +130,11 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
         .filter_map(|url| url.as_str().map(str::to_owned))
         .collect();
     let subtitles = node.props.get("subtitles").is_some_and(truthy);
+    let focus_y = node
+        .props
+        .get("focus")
+        .and_then(|value| value.as_f64())
+        .map_or(0.5, |value| value.clamp(0.0, 1.0) as f32);
     let under_feed = node.props.get("underFeed").is_some_and(truthy);
     if prop(node, "source") == "expanded" {
         return expanded_video();
@@ -206,6 +211,7 @@ pub(super) fn video<'a>(node: &Resolved) -> kit::Item<'a> {
                 rect,
                 Some(&item),
                 255,
+                focus_y,
             );
             if subtitles
                 && !expanded

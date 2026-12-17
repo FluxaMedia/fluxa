@@ -175,6 +175,7 @@ pub(crate) fn paint_trailer(
     rect: Rect,
     key: Option<&str>,
     alpha: u8,
+    focus_y: f32,
 ) {
     let fade = crate::theme::motion::appear(
         context,
@@ -189,7 +190,7 @@ pub(crate) fn paint_trailer(
     painter.with_clip_rect(rect).image(
         texture,
         rect,
-        cover_uv([1920, 1080], rect),
+        cover_uv_focus([1920, 1080], rect, [0.5, focus_y]),
         Color32::from_white_alpha((f32::from(alpha) * fade) as u8),
     );
 }

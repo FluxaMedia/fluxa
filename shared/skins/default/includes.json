@@ -457,6 +457,7 @@
           "item": "{home.focusHero.itemId}",
           "urls": "{home.focusHero.trailers}",
           "delay": "{settings.autoplayTrailerDelaySecs}",
+          "focus": 0.2,
           "subtitles": true
         }
       },
