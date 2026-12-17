@@ -113,7 +113,7 @@ impl DownloadGroup {
     }
 }
 
-pub fn downloads_from_snapshot(snapshot: &Value) -> Vec<DownloadGroup> {
+pub fn downloads_from_snapshot(snapshot: &impl crate::Root) -> Vec<DownloadGroup> {
     let Some(items) = snapshot.pointer("/offline/items").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -207,8 +207,8 @@ fn storage_info(value: &Value) -> Option<StorageInfo> {
     })
 }
 
-pub fn downloads_summary_from_snapshot(snapshot: &Value) -> DownloadsSummary {
-    let offline = &snapshot["offline"];
+pub fn downloads_summary_from_snapshot(snapshot: &impl crate::Root) -> DownloadsSummary {
+    let offline = snapshot.get("offline").unwrap_or(&Value::Null);
     DownloadsSummary {
         speed_bps: offline["totalSpeedBps"].as_f64().unwrap_or(0.0),
         history: offline["history"]

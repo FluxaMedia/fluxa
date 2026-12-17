@@ -38,7 +38,7 @@ pub struct DiscoverSection {
     pub len: usize,
 }
 
-pub fn discover_model_from_core_snapshot(snapshot: &serde_json::Value) -> DiscoverModel {
+pub fn discover_model_from_core_snapshot(snapshot: &impl crate::Root) -> DiscoverModel {
     let mut model = discover_catalog_model(snapshot);
     let search = snapshot.get("search").unwrap_or(&serde_json::Value::Null);
     let query = value_string(search, "query").unwrap_or_default();
@@ -123,7 +123,7 @@ fn search_next_page(search: &serde_json::Value) -> Option<serde_json::Value> {
     }))
 }
 
-pub(crate) fn discover_catalog_model(snapshot: &serde_json::Value) -> DiscoverModel {
+pub(crate) fn discover_catalog_model(snapshot: &impl crate::Root) -> DiscoverModel {
     let discover = snapshot.get("discover").unwrap_or(&serde_json::Value::Null);
     let filters = discover.get("filters").unwrap_or(&serde_json::Value::Null);
     let paging = discover.get("paging").unwrap_or(&serde_json::Value::Null);
@@ -275,7 +275,7 @@ pub(crate) fn discover_catalog_model(snapshot: &serde_json::Value) -> DiscoverMo
 /// result array. A page response only appends to the current generation, so
 /// convert just the new tail and update the paging flags in place.
 pub fn refresh_discover_model_from_core_snapshot(
-    snapshot: &serde_json::Value,
+    snapshot: &impl crate::Root,
     model: &mut DiscoverModel,
 ) -> bool {
     let discover = snapshot.get("discover").unwrap_or(&serde_json::Value::Null);

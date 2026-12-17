@@ -259,7 +259,25 @@ pub fn localized_or(key: &str, fallback: &str, language: &str) -> String {
         .unwrap_or_else(|| fallback.to_owned())
 }
 
-fn snapshot_language(snapshot: &serde_json::Value) -> String {
+pub trait Root {
+    fn get(&self, name: &str) -> Option<&serde_json::Value>;
+    fn pointer(&self, path: &str) -> Option<&serde_json::Value>;
+    fn shared(&self, _name: &str) -> Option<std::sync::Arc<serde_json::Value>> {
+        None
+    }
+}
+
+impl Root for serde_json::Value {
+    fn get(&self, name: &str) -> Option<&serde_json::Value> {
+        serde_json::Value::get(self, name)
+    }
+
+    fn pointer(&self, path: &str) -> Option<&serde_json::Value> {
+        serde_json::Value::pointer(self, path)
+    }
+}
+
+fn snapshot_language(snapshot: &impl Root) -> String {
     snapshot
         .pointer("/settings/values/language")
         .and_then(serde_json::Value::as_str)

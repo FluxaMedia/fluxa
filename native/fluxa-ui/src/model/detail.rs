@@ -649,7 +649,7 @@ pub(crate) fn detail_facts(
     facts
 }
 
-pub fn detail_model_from_core_snapshot(snapshot: &serde_json::Value) -> DetailModel {
+pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailModel {
     let detail = snapshot.get("detail").unwrap_or(&serde_json::Value::Null);
     let meta = detail.get("meta").unwrap_or(&serde_json::Value::Null);
     let id = value_string(detail, "id").unwrap_or_default();

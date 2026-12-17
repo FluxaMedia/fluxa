@@ -100,7 +100,7 @@ impl FolderModel {
     }
 }
 
-pub fn folder_model_from_core_snapshot(snapshot: &serde_json::Value) -> FolderModel {
+pub fn folder_model_from_core_snapshot(snapshot: &impl crate::Root) -> FolderModel {
     let language = snapshot_language(snapshot);
     let Some(folder_id) = snapshot
         .pointer("/navigation/params/folderId")

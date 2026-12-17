@@ -197,37 +197,34 @@ fn plan_hero(request: &Value, rows: &[Arc<Value>]) -> Option<Value> {
     core_value("homeHeroPlan", request)
 }
 
-#[derive(Default)]
-struct RootCache {
-    snapshot: Snapshot,
-    slices: serde_json::Map<String, Value>,
+use fluxa_ui::Root as _;
+
+struct Rooted<'a> {
+    snapshot: &'a Snapshot,
+    home: Option<Arc<Value>>,
 }
 
-impl RootCache {
-    fn take_except(&mut self, snapshot: &Snapshot, excluded: &[&str]) -> Value {
-        let mut slices = std::mem::take(&mut self.slices);
-        let root: serde_json::Map<String, Value> = snapshot
-            .names()
-            .filter(|name| !excluded.contains(name))
-            .filter_map(|name| {
-                let value = if self.snapshot.slice_shared(snapshot, name) {
-                    slices.remove(name).or_else(|| snapshot.get(name).cloned())
-                } else {
-                    snapshot.get(name).cloned()
-                };
-                Some((name.to_owned(), value?))
-            })
-            .collect();
-        self.snapshot = snapshot.clone();
-        Value::Object(root)
+impl fluxa_ui::Root for Rooted<'_> {
+    fn get(&self, name: &str) -> Option<&Value> {
+        match name {
+            "home" => self.home.as_deref(),
+            _ => self.snapshot.get(name),
+        }
     }
 
-    fn put_back(&mut self, root: Value, excluded: &[&str]) {
-        if let Value::Object(mut slices) = root {
-            for name in excluded {
-                slices.remove(*name);
+    fn pointer(&self, path: &str) -> Option<&Value> {
+        match path.strip_prefix("/home") {
+            Some(tail) if tail.is_empty() || tail.starts_with('/') => {
+                self.home.as_deref()?.pointer(tail)
             }
-            self.slices = slices;
+            _ => self.snapshot.pointer(path),
+        }
+    }
+
+    fn shared(&self, name: &str) -> Option<Arc<Value>> {
+        match name {
+            "home" => self.home.clone(),
+            _ => self.snapshot.slice_arc(name),
         }
     }
 }
@@ -236,7 +233,7 @@ impl RootCache {
 struct DiscoverCache(Option<DiscoverModel>);
 
 impl DiscoverCache {
-    fn project(&mut self, snapshot: &Value) -> DiscoverModel {
+    fn project(&mut self, snapshot: &impl fluxa_ui::Root) -> DiscoverModel {
         let refreshed = self
             .0
             .as_mut()
@@ -265,10 +262,10 @@ fn project_home(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let mut root = snapshot.view(&["settings", "profile", "billboard"]);
-    if let (Some(home), Some(object)) = (snapshot.home(), root.as_object_mut()) {
-        object.insert("home".to_owned(), home.rest().clone());
-    }
+    let root = Rooted {
+        snapshot,
+        home: snapshot.home().map(|home| home.rest_arc()),
+    };
     let home = home_model_with_rows(
         &root,
         snapshot.home_rows(),
@@ -288,22 +285,23 @@ fn project_light(
     request: Request,
     discover_cache: &mut DiscoverCache,
     provider_cache: &mut ProviderCache,
-    root_cache: &mut RootCache,
 ) -> Projection {
     let route = request
         .snapshot
         .pointer("/navigation/route")
         .and_then(Value::as_str)
         .map_or(Route::Home, Route::parse);
-    let mut root = root_cache.take_except(&request.snapshot, &["home"]);
-    if let (Some(home), Some(object)) = (request.snapshot.home(), root.as_object_mut()) {
-        let home = if route == Route::Folder {
-            home.value()
+    let home = request.snapshot.home().map(|home| {
+        if route == Route::Folder {
+            Arc::new(home.value().clone())
         } else {
-            home.rest()
-        };
-        object.insert("home".to_owned(), home.clone());
-    }
+            home.rest_arc()
+        }
+    });
+    let root = Rooted {
+        snapshot: &request.snapshot,
+        home,
+    };
     let snapshot = &root;
     let mut library = library_model_from_core_snapshot(snapshot);
     library.query = request.library_query.clone();
@@ -359,7 +357,6 @@ fn project_light(
         stream_providers: provider_cache.has_stream_providers(&request.snapshot),
         live_tv: provider_cache.has_guide(&request.snapshot),
     };
-    root_cache.put_back(root, &["home"]);
     projection
 }
 
@@ -397,13 +394,11 @@ impl Projector {
             .spawn(move || {
                 let mut discover_cache = DiscoverCache::default();
                 let mut provider_cache = ProviderCache::default();
-                let mut root_cache = RootCache::default();
                 while let Some(request) = newest(&light_rx) {
                     let part = Part::Light(Box::new(project_light(
                         request,
                         &mut discover_cache,
                         &mut provider_cache,
-                        &mut root_cache,
                     )));
                     if light_tx.send(part).is_err() {
                         break;
@@ -485,7 +480,6 @@ pub(crate) struct Projector {
     home_memo: HomeMemo,
     discover_cache: DiscoverCache,
     provider_cache: ProviderCache,
-    root_cache: RootCache,
     ready: Option<Projected>,
 }
 
@@ -497,19 +491,13 @@ impl Projector {
             home_memo: HomeMemo::default(),
             discover_cache: DiscoverCache::default(),
             provider_cache: ProviderCache::default(),
-            root_cache: RootCache::default(),
             ready: None,
         }
     }
 
     pub fn submit(&mut self, request: Request) {
         let home = project_home(&request, &mut self.hero_cache, &mut self.home_memo);
-        let light = project_light(
-            request,
-            &mut self.discover_cache,
-            &mut self.provider_cache,
-            &mut self.root_cache,
-        );
+        let light = project_light(request, &mut self.discover_cache, &mut self.provider_cache);
         let mut next = self.ready.take().unwrap_or_default();
         next.light = Some(light);
         if home.is_some() {
@@ -531,7 +519,7 @@ impl Projector {
     }
 }
 
-pub(crate) fn detail_model(snapshot: &Value) -> fluxa_ui::DetailModel {
+pub(crate) fn detail_model(snapshot: &impl fluxa_ui::Root) -> fluxa_ui::DetailModel {
     let mut detail = detail_model_from_core_snapshot(snapshot);
     let values = snapshot.pointer("/settings/values").unwrap_or(&Value::Null);
     detail.sections = Some(
@@ -633,17 +621,13 @@ mod tests {
 
     #[test]
     fn a_changed_slice_is_reprojected_while_the_cache_is_warm() {
-        let (mut discover, mut providers, mut roots) = (
-            DiscoverCache::default(),
-            ProviderCache::default(),
-            RootCache::default(),
-        );
+        let (mut discover, mut providers) = (DiscoverCache::default(), ProviderCache::default());
         let first = request(&[("home", 4), ("detail", 1)]);
         let mut second = first.clone();
         second.snapshot.set("detail", json!({"id": "tt2"}));
-        let light = project_light(first, &mut discover, &mut providers, &mut roots);
+        let light = project_light(first, &mut discover, &mut providers);
         assert_eq!(light.detail.id, "tt1");
-        let light = project_light(second, &mut discover, &mut providers, &mut roots);
+        let light = project_light(second, &mut discover, &mut providers);
         assert_eq!(light.detail.id, "tt2");
     }
 
@@ -653,7 +637,6 @@ mod tests {
             request(&[("home", 4), ("detail", 2)]),
             &mut DiscoverCache::default(),
             &mut ProviderCache::default(),
-            &mut RootCache::default(),
         );
         assert_eq!(light.detail.id, "tt1");
     }
@@ -784,25 +767,13 @@ mod tests {
             req.clone(),
             &mut DiscoverCache::default(),
             &mut ProviderCache::default(),
-            &mut RootCache::default(),
         );
         println!("light projection live: {:.1} MB", live_mb() - before);
         drop(light);
-        let (mut discover, mut providers, mut roots) = (
-            DiscoverCache::default(),
-            ProviderCache::default(),
-            RootCache::default(),
-        );
+        let (mut discover, mut providers) = (DiscoverCache::default(), ProviderCache::default());
         time(
             "project_light",
-            Box::new(|| {
-                drop(project_light(
-                    req.clone(),
-                    &mut discover,
-                    &mut providers,
-                    &mut roots,
-                ))
-            }),
+            Box::new(|| drop(project_light(req.clone(), &mut discover, &mut providers))),
         );
         time(
             "project_home cold",
