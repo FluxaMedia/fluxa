@@ -175,14 +175,6 @@
     },
     {
       "type": "column",
-      "class": "overlay-fade scrim-side fullscreen fill-space",
-      "when": "player.mounted",
-      "props": {
-        "selected": "player.visible"
-      }
-    },
-    {
-      "type": "column",
       "class": "overlay-fade scrim-bottom fullscreen fill-space",
       "when": "player.mounted",
       "props": {
