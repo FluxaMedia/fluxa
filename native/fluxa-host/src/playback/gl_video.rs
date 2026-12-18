@@ -116,9 +116,55 @@ struct Player {
     started_at: Option<f64>,
     advanced: bool,
     cache_logged: Instant,
+    /// Every 10 s: mpv's dropped frames and GPU time, for the log.
+    perf_logged: Instant,
+    drops: [i64; 3],
 }
 
 impl Player {
+    /// mpv's last 10 s: frames dropped at drawing, in the decoder and drawn
+    /// late, and the GPU time of its passes for each new video frame.
+    fn perf_line(&mut self) -> String {
+        let client = self.session.client();
+        let count = |name: &str| {
+            client
+                .get_string_property(name)
+                .and_then(|value| value.trim().parse::<i64>().ok())
+                .unwrap_or(0)
+        };
+        let now = [
+            count("frame-drop-count"),
+            count("decoder-frame-drop-count"),
+            count("vo-delayed-frame-count"),
+        ];
+        let [drawing, decoder, late] = [0, 1, 2].map(|at| now[at] - self.drops[at]);
+        self.drops = now;
+        let mut line =
+            format!("mpv 10s: dropped {drawing} at drawing, {decoder} in the decoder, {late} late");
+        let passes = client
+            .get_string_property("vo-passes")
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        match passes.as_ref().and_then(|p| p.get("fresh")).and_then(Value::as_array) {
+            Some(fresh) if !fresh.is_empty() => {
+                let sum = |key: &str| {
+                    fresh
+                        .iter()
+                        .filter_map(|pass| pass.get(key).and_then(Value::as_f64))
+                        .sum::<f64>()
+                        / 1e6
+                };
+                line.push_str(&format!(
+                    " | GPU per new frame: avg {:.1} ms, peak {:.1} ms ({} passes)",
+                    sum("avg"),
+                    sum("peak"),
+                    fresh.len()
+                ));
+            }
+            _ => line.push_str(" | GPU per new frame: no timings"),
+        }
+        line
+    }
+
     fn presented(&mut self, on_plane: bool) -> bool {
         if !self.first_frame {
             return false;
@@ -197,6 +243,8 @@ impl Player {
             started_at: None,
             advanced: false,
             cache_logged: Instant::now(),
+            perf_logged: Instant::now(),
+            drops: [0; 3],
         })
     }
 
@@ -491,6 +539,10 @@ impl VideoBackend for GlVideo {
                         cache.video_bitrate,
                         cache.audio_bitrate
                     );
+                }
+                if player.first_frame && player.perf_logged.elapsed().as_secs() >= 10 {
+                    player.perf_logged = Instant::now();
+                    eprintln!("{}", player.perf_line());
                 }
                 let has_frame = player.presented(on_plane);
                 player.session.status(has_frame, self.error.clone())

@@ -3,6 +3,8 @@ mod app;
 #[cfg(target_os = "linux")]
 mod ffi;
 #[cfg(target_os = "linux")]
+mod gpu;
+#[cfg(target_os = "linux")]
 mod ime;
 #[cfg(target_os = "linux")]
 mod prof;

@@ -92,6 +92,7 @@ fn start(app: App) -> Result<Tv, String> {
         .map(PathBuf::from)
         .ok_or("no data directory")?;
     redirect_stderr(&data.join("fluxa.log"));
+    crate::gpu::start();
     fluxa_host::set_logger(|message| eprintln!("{message}"));
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
     gl_video::prepare_config(
