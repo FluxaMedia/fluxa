@@ -94,6 +94,9 @@ pub(crate) struct CardMenu {
     target: Target,
     selected: Option<usize>,
     anchor: Pos2,
+    /// The row that opened the menu: focus goes back to it when the menu
+    /// closes, instead of to the top of the page.
+    back: Option<u64>,
 }
 
 pub(crate) struct MenuView {
@@ -203,6 +206,7 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
         target: Target::Card { card, entries },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
     true
 }
@@ -337,6 +341,7 @@ fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool)
         target: Target::Mark { title, entries },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
     true
 }
@@ -366,6 +371,7 @@ fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: boo
         },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
     true
 }
@@ -384,6 +390,7 @@ pub(crate) fn play_on_tv(state: &mut RendererState, then: Then, anchor: Pos2, ke
         target: Target::CastDevices { then, count: 0 },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
 }
 
@@ -457,6 +464,7 @@ fn open_target(state: &mut RendererState, target: Target, current: usize) {
         target,
         selected: state.keyboard_focus_visible.then_some(current),
         anchor: Pos2::ZERO,
+        back: state.ui.focused(),
     });
 }
 
@@ -489,6 +497,7 @@ pub(crate) fn open_choice(state: &mut RendererState, request: fluxa_ui::ChoiceRe
         target: Target::Choice(request),
         selected: state.keyboard_focus_visible.then(|| current.unwrap_or(0)),
         anchor: Pos2::ZERO,
+        back: state.ui.focused(),
     });
 }
 
@@ -497,6 +506,7 @@ pub(crate) fn open_quit_downloads(state: &mut RendererState) {
         target: Target::QuitDownloads,
         selected: state.keyboard_focus_visible.then_some(0),
         anchor: Pos2::ZERO,
+        back: None,
     });
 }
 
@@ -704,6 +714,7 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
     let Some(menu) = state.card_menu.take() else {
         return;
     };
+    refocus(state, menu.back);
     let (card, entries) = match menu.target {
         Target::Card { card, entries } => (card, entries),
         Target::Mark { entries, .. } => {
@@ -929,7 +940,7 @@ pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
         },
         KeyInput::Key(Key::Back | Key::Escape)
         | KeyInput::Gamepad(GamepadButton::East | GamepadButton::Select | GamepadButton::West) => {
-            state.card_menu = None;
+            dismiss(state);
         }
         _ => {}
     }
@@ -954,7 +965,20 @@ fn focus_item(state: &mut RendererState, index: usize) {
 }
 
 pub(crate) fn dismiss(state: &mut RendererState) {
-    state.card_menu = None;
+    if let Some(menu) = state.card_menu.take() {
+        refocus(state, menu.back);
+    }
+}
+
+/// Focus the row that opened a closed menu, if it is still on the page.
+fn refocus(state: &mut RendererState, back: Option<u64>) {
+    let Some(node) = back else {
+        return;
+    };
+    rebuild_current_ui(state);
+    if state.ui.node(node).is_some() {
+        state.ui.set_focus(Some(node));
+    }
 }
 
 pub(crate) fn outside(state: &mut RendererState, position: Pos2) -> bool {

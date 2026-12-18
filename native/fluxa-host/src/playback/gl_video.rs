@@ -369,9 +369,9 @@ fn set_subtitle_engine(settings: &Value) {
 /// render (read by mpv when a video opens), and mpv's render-ahead options.
 fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     let get = |key: &str| settings.get(key).and_then(Value::as_str);
-    let nuvio = get("subtitleRenderer") == Some("nuvio");
+    let nuvio = get("subtitleRenderer") != Some("standard");
     set_env("MPV_NV_ENGINE", if nuvio { "1" } else { "0" });
-    let split = get("subtitleSplit") == Some("on");
+    let split = get("subtitleSplit") != Some("off");
     set_env("MPV_NV_ASS_SPLIT", if split { "1" } else { "0" });
     let threads = match get("subtitleThreads") {
         Some("off") => "0",

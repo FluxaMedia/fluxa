@@ -466,14 +466,14 @@
     {
       "key": "subtitleRenderer",
       "type": "string",
-      "default": "standard",
+      "default": "nuvio",
       "scope": "profile",
       "category": "playback"
     },
     {
       "key": "subtitleSplit",
       "type": "string",
-      "default": "off",
+      "default": "on",
       "scope": "profile",
       "category": "playback"
     },
