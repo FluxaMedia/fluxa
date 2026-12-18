@@ -629,8 +629,8 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
                 "detail": source.detail,
                 "addon": if show_addon { source.addon.clone() } else { String::new() },
                 "badges": badges,
-                "badgesTop": source.badges_top,
-                "badgesBottom": !source.badges_top,
+                "badgesTop": source.badges_top && !badges.is_empty(),
+                "badgesBottom": !source.badges_top && !badges.is_empty(),
             })
         })
         .collect();

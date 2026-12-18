@@ -879,10 +879,15 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .sources-body header { height: 16rem; }
 .sources-list { flex-grow: 1; }
 .sources-screen, .sources-split { display: none; background: var(--color-background); bleed: safe; inset: safe; }
-.sources-pane { width: 18rem; height: 100%; }
+.sources-pane { width: 50vw; height: 100%; }
 .sources-split .sources-pane header { height: 100%; }
-.sources-split .sources-pane .scrim-bottom { display: none; }
-.sources-split .sources-list { width: calc(100vw - 18rem - 96px); height: 100%; padding: var(--space-4) 0 0; }
+.sources-split .sources-pane .scrim-bottom, .sources-split .sources-backdrop { display: none; }
+.sources-row { align-items: stretch; bleed: top left right bottom; gap: 0; padding: 0; }
+.sources-bg { bleed: safe; }
+.sources-half { width: 50vw; height: 100%; }
+.sources-solid { width: 50vw; height: 100%; background: var(--color-background); }
+.sources-scrim { background: linear-gradient(to right, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.7) 45%, rgba(0, 0, 0, 0.55) 100%); }
+.sources-split .sources-list { width: 50vw; height: 100%; padding: var(--space-4) 0; }
 
 @media (size: compact), (max-height: 479px), (platform: mobile) {
   .sources-modal { display: none; }
@@ -891,7 +896,13 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 
 @media (platform: tv) {
   .sources-modal, .sources-screen { display: none; }
+  .sources-card { background: var(--color-surface-raised); padding: var(--space-3) var(--space-4); gap: var(--gap-tight); }
+  .sources-card:focus { outline: none; background: var(--ink-strong); }
   .sources-split { display: flex; }
+  .sources-split .sources-pane footer { height: 100%; align-items: center; justify-content: center; padding: 0 88px var(--space-9); gap: var(--gap-base); }
+  .sources-split .sources-pane footer section { direction: row; justify-content: center; align-items: center; padding: 0; width: 100%; }
+  .sources-split .source-logo { height: 5rem; width: 16rem; }
+  .sources-split .sources-pane .overview { display: none; }
   .pointer-only { display: none; }
   .menu-only { display: flex; }
   .detail-nav { display: none; }
@@ -961,6 +972,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .inset, .sources-body .filters, .sources-body .waiting { padding: 0 var(--space-4); }
 .overview { padding: 0 var(--space-5); }
 .results { gap: var(--gap-base); padding: 0 var(--space-4) var(--space-5); }
+.sources-split .filters, .sources-split .results { padding: 0 var(--space-5); }
 .source-row div { gap: var(--gap-snug); flex-grow: 1; }
 .source-row .card-badge, .select-row .chip { padding: var(--space-1) var(--space-2); }
 
