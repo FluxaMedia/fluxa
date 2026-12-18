@@ -133,11 +133,17 @@ pub(crate) fn tree(
         _ => screen,
     });
 
-    let behavior = settings
-        .values
-        .get("navSidebarMode")
-        .and_then(Value::as_str)
-        .unwrap_or("hover");
+    let overlay = nav["sidebarOverlay"] == true;
+    nav["sidebarStyle"] = json!(if overlay { "transparent-sidebar" } else { "" });
+    let behavior = if overlay {
+        "collapsed"
+    } else {
+        settings
+            .values
+            .get("navSidebarMode")
+            .and_then(Value::as_str)
+            .unwrap_or("hover")
+    };
     let current = page.as_deref().and_then(|page| page.strip_prefix("page."));
     nav["pages"] = json!(
         ACTIVE

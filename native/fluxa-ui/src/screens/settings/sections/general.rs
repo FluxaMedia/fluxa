@@ -18,7 +18,7 @@ pub(in super::super) const ABOUT_SETTINGS: [SettingsRow; 2] = [
 pub(in super::super) const ABOUT_GROUPS: [(usize, &str); 1] =
     [(2, "settings.group.updates_privacy")];
 
-pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
+pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 13] = [
     row(
         "Theme",
         "themeId",
@@ -47,6 +47,7 @@ pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
         "navSidebarMode",
         &["hover", "expanded", "collapsed"],
     ),
+    row("Transparent sidebar", "transparentSidebar", &[]),
     row("Home categories", "homeCategoryBar", &[]),
     row(
         "Interface density",
@@ -59,7 +60,7 @@ pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
 
 pub(in super::super) const APPEARANCE_GROUPS: [(usize, &str); 2] = [
     (4, "settings.group.color_and_motion"),
-    (8, "settings.group.navigation"),
+    (9, "settings.group.navigation"),
 ];
 
 pub(in super::super) const TMDB_SETTINGS: [SettingsRow; 16] = [

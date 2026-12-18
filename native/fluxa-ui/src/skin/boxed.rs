@@ -123,7 +123,8 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         if kit::probing() {
             return;
         }
-        if focus_within && crate::widgets::sidebar::tv() {
+        if focus_within && crate::widgets::sidebar::tv() && !crate::widgets::sidebar::overlays_content()
+        {
             let alpha = (crate::vars::px("navigation-rail-scrim") * 255.0) as u8;
             ui.painter().rect_filled(
                 ui.ctx().content_rect(),

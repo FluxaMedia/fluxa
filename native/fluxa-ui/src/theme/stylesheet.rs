@@ -136,6 +136,11 @@ pub(crate) enum Justify {
 }
 
 impl Style {
+    pub(crate) fn perceptual_gradient(&self) -> bool {
+        let _own = scoped::Own::enter(self.vars);
+        scoped::lookup("gradient-curve").as_deref() == Some("perceptual")
+    }
+
     pub(crate) fn blank() -> Self {
         Self {
             fill: Color32::TRANSPARENT,

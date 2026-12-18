@@ -101,6 +101,7 @@ fn row_forms(key: &str) -> Forms {
         | "playerShowSettings"
         | "playerShowVolume"
         | "playerShowFullscreen" => DESKTOP,
+        "transparentSidebar" => TV,
         "navLayout"
         | "navSidebarMode"
         | "homeCategoryBar"
@@ -265,7 +266,7 @@ fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
     match key {
         "reuseLastStreamTtlHours" => settings.bool_value("reuseLastStream"),
         "posterHoverPreviewDelay" => settings.bool_value("posterHoverPreview"),
-        "homeCategoryBar" => {
+        "transparentSidebar" | "homeCategoryBar" => {
             settings
                 .value("navLayout")
                 .and_then(serde_json::Value::as_str)

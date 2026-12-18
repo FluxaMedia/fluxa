@@ -65,7 +65,7 @@
     {
       "type": "column",
       "tag": "section",
-      "class": "feed",
+      "class": "feed home-feed {home.heroClass}",
       "when": "len(home.rows) == 0",
       "children": [
         {
@@ -102,7 +102,7 @@
     {
       "type": "column",
       "tag": "section",
-      "class": "feed",
+      "class": "feed home-feed {home.heroClass}",
       "children": [
         {
           "include": "skeleton_shelf",

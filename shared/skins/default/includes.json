@@ -142,7 +142,7 @@
   },
   "sidebar": {
     "type": "column",
-    "class": "sidebar",
+    "class": "sidebar {nav.sidebarStyle}",
     "props": {
       "group": "sidebar"
     },
@@ -249,10 +249,10 @@
         "children": [
           {
             "include": "avatar",
+            "class": "rail-avatar",
             "with": {
               "image": "home.profileAvatarUrl",
               "name": "home.profileName",
-              "size": "28",
               "badge": "nav.update.icon",
               "ring": "nav.update.ring"
             }
@@ -438,13 +438,13 @@
       "lift": "{home.lift}"
     }
   },
-  "pinned_hero": {
+  "hero_media": {
     "type": "stack",
-    "class": "pinned-hero {home.heroClass}",
+    "class": "hero-media",
     "children": [
       {
         "type": "image",
-        "src": "{home.focusHero.backgroundUrl}",
+        "src": "{background}",
         "props": {
           "fit": "cover",
           "focus": 0.2
@@ -454,11 +454,27 @@
         "type": "video",
         "when": "settings.autoplayTrailer",
         "props": {
-          "item": "{home.focusHero.itemId}",
-          "urls": "{home.focusHero.trailers}",
+          "item": "{item}",
+          "urls": "{trailers}",
           "delay": "{settings.autoplayTrailerDelaySecs}",
-          "focus": 0.2,
-          "subtitles": true
+          "focus": "{trailerFocus}",
+          "subtitles": true,
+          "underFeed": "{underFeed}"
+        }
+      }
+    ]
+  },
+  "pinned_hero": {
+    "type": "stack",
+    "class": "pinned-hero {home.heroClass}",
+    "children": [
+      {
+        "include": "hero_media",
+        "with": {
+          "background": "home.focusHero.backgroundUrl",
+          "item": "home.focusHero.itemId",
+          "trailers": "home.focusHero.trailers",
+          "trailerFocus": "0.2"
         }
       },
       {
@@ -536,10 +552,18 @@
           },
           {
             "type": "text",
-            "class": "synopsis",
+            "class": "synopsis no-tv",
             "text": "{home.focusHero.description}",
             "props": {
               "lines": 2
+            }
+          },
+          {
+            "type": "text",
+            "class": "synopsis tv-only",
+            "text": "{home.focusHero.description}",
+            "props": {
+              "lines": 3
             }
           }
         ]
@@ -551,22 +575,13 @@
     "class": "hero",
     "children": [
       {
-        "type": "image",
-        "src": "{slide.backgroundUrl}",
-        "props": {
-          "fit": "cover",
-          "focus": 0.2
-        }
-      },
-      {
-        "type": "video",
-        "when": "settings.autoplayTrailer",
-        "props": {
-          "item": "{slide.itemId}",
-          "urls": "{slide.trailers}",
-          "delay": "{settings.autoplayTrailerDelaySecs}",
-          "subtitles": true,
-          "underFeed": true
+        "include": "hero_media",
+        "with": {
+          "background": "slide.backgroundUrl",
+          "item": "slide.itemId",
+          "trailers": "slide.trailers",
+          "trailerFocus": "0.5",
+          "underFeed": "true"
         }
       },
       {
@@ -2135,6 +2150,7 @@
         "children": [
           {
             "type": "icon",
+            "class": "avatar-placeholder",
             "props": {
               "name": "Profile",
               "size": 28
@@ -2179,7 +2195,7 @@
         "src": "{logo}",
         "class": "title-logo logo-start",
         "props": {
-          "fit": "contain",
+          "fit": "intrinsic",
           "position": "start",
           "reveal": "{reveal}"
         }
@@ -2190,13 +2206,14 @@
         "src": "{logo}",
         "class": "title-logo logo-center",
         "props": {
-          "fit": "contain",
+          "fit": "intrinsic",
           "reveal": "{reveal}"
         }
       },
       {
         "type": "text",
         "when": "!logo",
+        "class": "title-fallback",
         "text": "{title}",
         "style": "headline"
       }

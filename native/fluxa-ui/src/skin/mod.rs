@@ -1047,10 +1047,11 @@ fn frame<'a>(
             crate::theme::stylesheet::math::Env::at(view, None),
         ));
     }
-    if let Some(width) = width {
+    let intrinsic_image = node.kind == "image" && prop(node, "fit") == "intrinsic";
+    if let Some(width) = width.filter(|_| !intrinsic_image) {
         item = item.width(width);
     }
-    if let Some(height) = height {
+    if let Some(height) = height.filter(|_| !intrinsic_image) {
         item = item.height(height);
     }
     if let Some(max) = style

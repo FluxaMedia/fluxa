@@ -311,7 +311,8 @@ pub(super) fn image<'a, A: HomeAssets>(
     } else {
         Vec2::new(width, node.height.unwrap_or(width * 1.5))
     };
-    let contain = prop(node, "fit") == "contain";
+    let fit = prop(node, "fit");
+    let contain = matches!(fit.as_ref(), "contain" | "intrinsic");
     let autoplay = prop(node, "autoplay") != "false";
     let corner = prop(node, "position") == "corner";
     let start = corner || prop(node, "position") == "start";
@@ -330,6 +331,30 @@ pub(super) fn image<'a, A: HomeAssets>(
     let rank = prop(node, "rank").parse::<usize>().ok();
     let styled = class_parts(node, env.positions.get(&node.key).copied())
         .map(|(rule, modifiers)| crate::theme::stylesheet::base_with(&rule, &modifiers));
+    let (size, intrinsic_target) = if fit == "intrinsic" {
+        let limit = Vec2::new(
+            node.width
+                .or_else(|| styled.as_ref().and_then(|style| style.width))
+                .unwrap_or(size.x),
+            node.height
+                .or_else(|| styled.as_ref().and_then(|style| style.height))
+                .unwrap_or(size.y),
+        );
+        let target = crate::artwork_target_size(limit, env.ppp);
+        let mut assets = assets.borrow_mut();
+        let size = assets
+            .texture_size(source.as_deref())
+            .or_else(|| {
+                assets.texture_for(source.as_deref(), target, ArtworkPriority::Visible);
+                assets.texture_size(source.as_deref())
+            })
+            .map_or(Vec2::ZERO, |pixels| {
+                kit::fit_inside(Rect::from_min_max(Pos2::ZERO, limit.to_pos2()), pixels).size()
+            });
+        (size, Some(target))
+    } else {
+        (size, None)
+    };
     let pop = POP.get();
     let measured = Id::new(("skin-art-resting", &node.key));
     kit::shared(size, move |ui, rect| {
@@ -371,7 +396,8 @@ pub(super) fn image<'a, A: HomeAssets>(
             ui.painter().rect_filled(rect, radius, fill);
         }
         let ppp = ui.ctx().pixels_per_point();
-        let target = crate::artwork_target_size(final_size.unwrap_or(resting), ppp);
+        let target = intrinsic_target
+            .unwrap_or_else(|| crate::artwork_target_size(final_size.unwrap_or(resting), ppp));
         let mut source = source;
         let texture = match assets
             .texture_for(source.as_deref(), target, ArtworkPriority::Visible)

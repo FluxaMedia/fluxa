@@ -864,6 +864,8 @@ fn apply_nav_layout(state: &RendererState) {
     } else {
         "topbar".to_owned()
     };
-    fluxa_ui::set_nav_sidebar(&layout, &setting("navSidebarMode", "hover"));
+    let transparent = state.home.form_factor == UiFormFactorJson::Tv
+        && state.settings.bool_value("transparentSidebar");
+    fluxa_ui::set_nav_sidebar(&layout, &setting("navSidebarMode", "hover"), transparent);
     fluxa_ui::set_nav_search(&state.discover.query);
 }

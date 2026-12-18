@@ -97,8 +97,6 @@ pub struct Viewport {
     pub side_inset: f32,
 }
 
-const RAIL_GAP: f32 = 16.0;
-
 impl Viewport {
     pub fn new(width: u32, height: u32, form_factor: UiFormFactor) -> Self {
         let inset = crate::widgets::sidebar::side_inset(width as f32, form_factor);
@@ -148,7 +146,7 @@ impl Viewport {
     pub(crate) fn safe_area(&self) -> crate::geometry::flex::Insets {
         crate::geometry::flex::Insets {
             left: if self.side_inset > 0.0 {
-                self.safe_left.min(RAIL_GAP)
+                self.safe_left.min(crate::vars::px("navigation-rail-content-gap"))
             } else {
                 self.safe_left
             },

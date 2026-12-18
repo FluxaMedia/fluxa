@@ -8,6 +8,7 @@ const COLLAPSED: u8 = 3;
 
 static LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MODE: AtomicU8 = AtomicU8::new(OFF);
+static OVERLAY: AtomicBool = AtomicBool::new(false);
 static IMMERSIVE: AtomicBool = AtomicBool::new(false);
 static TV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FOCUSED: AtomicU64 = AtomicU64::new(0);
@@ -30,7 +31,7 @@ pub fn take_nav_search() -> Option<String> {
     TYPED.lock().ok()?.take()
 }
 
-pub fn set_nav_sidebar(layout: &str, behavior: &str) {
+pub fn set_nav_sidebar(layout: &str, behavior: &str, transparent: bool) {
     crate::input::navigation::set_top_labels(behavior);
     let mode = if layout != "sidebar" {
         OFF
@@ -42,6 +43,11 @@ pub fn set_nav_sidebar(layout: &str, behavior: &str) {
         }
     };
     MODE.store(mode, Ordering::Relaxed);
+    OVERLAY.store(mode != OFF && transparent, Ordering::Relaxed);
+}
+
+pub(crate) fn overlays_content() -> bool {
+    OVERLAY.load(Ordering::Relaxed)
 }
 
 pub(crate) fn rail_enabled() -> bool {
@@ -84,7 +90,11 @@ pub fn set_immersive(on: bool) {
 pub(crate) fn side_inset(width: f32, form_factor: UiFormFactor) -> f32 {
     TV.store(form_factor == UiFormFactor::Tv, Ordering::Relaxed);
     let mode = MODE.load(Ordering::Relaxed);
-    if mode == OFF || form_factor == UiFormFactor::Mobile || IMMERSIVE.load(Ordering::Relaxed) {
+    if mode == OFF
+        || form_factor == UiFormFactor::Mobile
+        || IMMERSIVE.load(Ordering::Relaxed)
+        || overlays_content()
+    {
         return 0.0;
     }
     let (rail, expanded) = widths(form_factor);
@@ -96,6 +106,7 @@ pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
     LIVE.load(Ordering::Relaxed).hash(hasher);
     MODE.load(Ordering::Relaxed).hash(hasher);
+    overlays_content().hash(hasher);
     IMMERSIVE.load(Ordering::Relaxed).hash(hasher);
     FOCUSED.load(Ordering::Relaxed).hash(hasher);
     if let Ok(query) = QUERY.read() {

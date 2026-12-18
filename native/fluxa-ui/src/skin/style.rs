@@ -263,7 +263,7 @@ pub(super) fn paint_box(
         }));
     }
     match style.gradient {
-        Some(gradient) => gradient_fill(painter, rect, radius, gradient, style.opacity),
+        Some(gradient) => gradient_fill(painter, rect, radius, gradient, style),
         None => {
             painter.rect_filled(rect, radius, style.fill.gamma_multiply(style.opacity));
         }
@@ -396,13 +396,128 @@ fn clip_band(polygon: &[Pos2], along: &impl Fn(Pos2) -> f32, low: f32, high: f32
     clip(points, &|t| high - t)
 }
 
-pub(super) fn gradient_fill(
+#[derive(Clone)]
+struct DitheredGradient {
+    gradient: crate::theme::stylesheet::Gradient,
+    perceptual: bool,
+    width: usize,
+    texture: crate::gfx::TextureHandle,
+}
+
+fn paint_dithered_gradient(
+    painter: &crate::gfx::Painter,
+    rect: Rect,
+    gradient: crate::theme::stylesheet::Gradient,
+    opacity: f32,
+    perceptual: bool,
+) {
+    const NOISE_ROWS: usize = 32;
+    let context = painter.ctx();
+    let pixel_size = rect.size() * context.pixels_per_point();
+    let vertical = gradient.angle == 180.0;
+    let (length, cross) = if vertical {
+        (pixel_size.y, pixel_size.x)
+    } else {
+        (pixel_size.x, pixel_size.y)
+    };
+    let width = (length.ceil() as usize).clamp(1, 2048);
+    let key = Id::new("skin-dithered-gradients");
+    let mut cache = context
+        .data(|data| data.get_temp::<Vec<DitheredGradient>>(key))
+        .unwrap_or_default();
+    let texture = if let Some(entry) = cache.iter().find(|entry| {
+        entry.width == width && entry.gradient == gradient && entry.perceptual == perceptual
+    }) {
+        entry.texture.id()
+    } else {
+        let stops = &gradient.stops[..gradient.len];
+        let mut pixels = vec![Color32::TRANSPARENT; width * NOISE_ROWS];
+        for x in 0..width {
+            let position = (x as f32 + 0.5) / width as f32;
+            let upper = stops.partition_point(|(at, _)| *at <= position);
+            let (start, from) = stops[upper.saturating_sub(1)];
+            let (end, to) = stops[upper.min(stops.len() - 1)];
+            let fraction = if start == end {
+                0.0
+            } else {
+                (position - start) / (end - start)
+            };
+            let fraction = if perceptual {
+                let reverse = from.a() < to.a();
+                let t = if reverse { 1.0 - fraction } else { fraction }.clamp(0.0, 1.0);
+                // Ease the brightness ramp before converting it to linear-light coverage.
+                let coverage = (t * t * (3.0 - 2.0 * t)).powf(2.2);
+                if reverse { 1.0 - coverage } else { coverage }
+            } else {
+                fraction
+            };
+            let from = from.to_array();
+            let to = to.to_array();
+            let color = std::array::from_fn::<_, 4, _>(|index| {
+                from[index] as f32 + (to[index] as f32 - from[index] as f32) * fraction
+            });
+            // Dither alpha before blending to break up near-black bands over bright artwork.
+            for y in 0..NOISE_ROWS {
+                let seed = (x as f32 * 0.067_110_56 + y as f32 * 0.005_837_15).fract();
+                let threshold = (52.982_918 * seed).fract();
+                let [r, g, b, a] = color.map(|value| (value + threshold).floor() as u8);
+                pixels[y * width + x] = Color32::from_rgba_premultiplied(r, g, b, a);
+            }
+        }
+        let texture =
+            context.load_repeating_texture("skin-dithered-gradient", [width, NOISE_ROWS], pixels);
+        let id = texture.id();
+        if cache.len() >= 4 {
+            cache.remove(0);
+        }
+        cache.push(DitheredGradient {
+            gradient,
+            perceptual,
+            width,
+            texture,
+        });
+        context.data_mut(|data| data.insert_temp(key, cache));
+        id
+    };
+    let repeat = cross / NOISE_ROWS as f32;
+    let tint = Color32::WHITE.gamma_multiply(opacity);
+    if vertical {
+        let mut mesh = crate::gfx::Mesh::with_texture(texture);
+        for (pos, uv) in [
+            (rect.left_top(), Pos2::ZERO),
+            (rect.right_top(), Pos2::new(0.0, repeat)),
+            (rect.right_bottom(), Pos2::new(1.0, repeat)),
+            (rect.left_bottom(), Pos2::new(1.0, 0.0)),
+        ] {
+            mesh.vertices.push(crate::gfx::epaint::Vertex {
+                pos,
+                uv,
+                color: tint,
+            });
+        }
+        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+        painter.add(crate::gfx::Shape::mesh(mesh));
+    } else {
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, repeat));
+        painter.image(texture, rect, uv, tint);
+    }
+}
+
+fn gradient_fill(
     painter: &crate::gfx::Painter,
     rect: Rect,
     radius: f32,
     gradient: crate::theme::stylesheet::Gradient,
-    opacity: f32,
+    style: &crate::theme::stylesheet::Style,
 ) {
+    let opacity = style.opacity;
+    if radius <= 0.5 && gradient.len > 1 {
+        let perceptual = gradient.len == 2 && style.perceptual_gradient();
+        if gradient.angle == 90.0 || (perceptual && gradient.angle == 180.0) {
+            paint_dithered_gradient(painter, rect, gradient, opacity, perceptual);
+            return;
+        }
+    }
     let radius = radius
         .min(rect.width() / 2.0)
         .min(rect.height() / 2.0)

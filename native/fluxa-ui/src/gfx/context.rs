@@ -474,6 +474,22 @@ impl Context {
             .map(|meta| meta.size)
     }
 
+    pub(crate) fn load_repeating_texture(
+        &self,
+        name: &str,
+        size: [usize; 2],
+        pixels: Vec<super::Color32>,
+    ) -> super::TextureHandle {
+        self.0.load_texture(
+            name,
+            egui::ColorImage::new(size, pixels),
+            egui::TextureOptions {
+                wrap_mode: egui::TextureWrapMode::Repeat,
+                ..egui::TextureOptions::NEAREST
+            },
+        )
+    }
+
     pub fn keep_focus_on_click(&self, keep: bool) {
         self.0.options_mut(|options| {
             options.input_options.surrender_focus_on = if keep {

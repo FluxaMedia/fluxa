@@ -129,15 +129,30 @@ pub(super) fn fixed<'a, A: HomeAssets>(
             safe.top + safe.bottom + top_inset + FIXED_INSET,
         ),
     );
+    let overlay = crate::widgets::sidebar::overlays_content();
     let gutter = crate::widgets::sidebar::gutter(ui.ctx());
-    if gutter > 0.0 && node.children.iter().any(super::is_sidebar) {
+    if (overlay || gutter > 0.0)
+        && let Some(sidebar) = node.children.iter().find(|child| super::is_sidebar(child))
+    {
         env.view.set(full);
         let rail = layout_items::column(children(ui, node, env)).align(FlexAlign::Start);
+        let dim = overlay
+            && !crate::widgets::sidebar::holds_focus(
+                sidebar
+                    .children
+                    .iter()
+                    .filter_map(|child| env.claimed_node(&child.key)),
+            );
         return kit::item(Vec2::ZERO, move |ui, _| {
             let body = ui.clip_rect();
             let screen = ui.ctx().content_rect();
             ui.set_clip_rect(screen);
+            let opacity = ui.opacity();
+            if dim {
+                ui.multiply_opacity(crate::vars::px("navigation-sidebar-idle-opacity"));
+            }
             kit::lay_in(ui, screen, rail);
+            ui.set_opacity(opacity);
             ui.set_clip_rect(body);
         });
     }

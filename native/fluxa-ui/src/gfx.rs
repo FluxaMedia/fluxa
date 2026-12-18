@@ -25,8 +25,8 @@ pub use egui::{
     Align, Align2, Color32, CornerRadius, CursorIcon, Event, FontData, FontDefinitions, FontFamily,
     FontId, Galley, Id, Key, LayerId, Layout, Margin, Mesh, Modifiers, Order, PaintCallback,
     PointerButton, PopupCloseBehavior, Pos2, RawInput, Rect, Sense, Shadow, Shape, Stroke,
-    StrokeKind, SurrenderFocusOn, TextBuffer, TextFormat, TextureId, TouchDeviceId, TouchId,
-    TouchPhase, UiBuilder, Vec2, emath, epaint, layers, scroll_area, text, vec2,
+    StrokeKind, SurrenderFocusOn, TextBuffer, TextFormat, TextureHandle, TextureId, TouchDeviceId,
+    TouchId, TouchPhase, UiBuilder, Vec2, emath, epaint, layers, scroll_area, text, vec2,
 };
 
 macro_rules! transparent {
