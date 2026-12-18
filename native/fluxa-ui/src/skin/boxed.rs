@@ -264,6 +264,18 @@ pub(super) fn boxed<'a, A: HomeAssets>(
         let has_focus = response.has_focus()
             || target.is_some_and(|node| crate::input::interact::is_focused(ui.ctx(), node));
         if !kit::probing() {
+            let followed = ui.data(|data| {
+                data.get_temp::<bool>(Id::new(super::scroll::FOLLOWS_FOCUS)).unwrap_or(false)
+            });
+            if followed {
+                let was = ui
+                    .data(|data| data.get_temp::<bool>(Id::new(("skin-had-focus", &key))))
+                    .unwrap_or(false);
+                if has_focus && !was {
+                    ui.scroll_to_rect(rect, None);
+                }
+                ui.data_mut(|data| data.insert_temp(Id::new(("skin-had-focus", &key)), has_focus));
+            }
             let flags = u8::from(has_focus) * crate::theme::stylesheet::FOCUSED
                 | u8::from(response.is_pointer_button_down_on())
                     * crate::theme::stylesheet::PRESSED
