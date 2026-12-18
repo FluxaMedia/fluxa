@@ -39,6 +39,8 @@ impl log::Log for LogBridge {
         let text = record.args().to_string();
         if text.starts_with("[plugin]") || record.target().starts_with("fluxa_mpv") {
             write_log(format!("[fluxa-native] {text}"));
+        } else if record.level() <= log::Level::Warn && record.target().starts_with("wgpu") {
+            write_log(format!("[wgpu] {}: {text}", record.target()));
         }
     }
 
