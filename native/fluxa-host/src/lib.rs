@@ -291,6 +291,7 @@ struct RendererState {
     video: Option<Box<dyn VideoBackend>>,
     fullscreen_toggle: bool,
     quit_requested: bool,
+    gpu_failure: Option<String>,
     minimize_requested: bool,
     quit_when_idle: bool,
     storage_polled: Option<Instant>,
@@ -583,6 +584,7 @@ impl FluxaHost {
             video: None,
             fullscreen_toggle: false,
             quit_requested: false,
+            gpu_failure: None,
             minimize_requested: false,
             quit_when_idle: false,
             storage_polled: None,
@@ -928,6 +930,10 @@ impl FluxaHost {
             Some(screens::launcher::feed(&snapshot).to_string())
         })
         .flatten()
+    }
+
+    pub fn take_gpu_failure(&self) -> Option<String> {
+        self.peek(|state| state.gpu_failure.take()).flatten()
     }
 
     pub fn take_exit_request(&self) -> bool {

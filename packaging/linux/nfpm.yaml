@@ -24,6 +24,12 @@ overrides:
     depends:
       - libc6
       - libvulkan1
+      - mesa-vulkan-drivers
+      - libegl1
+      - libgles2
   rpm:
     depends:
       - vulkan-loader
+      - mesa-vulkan-drivers
+      - mesa-libEGL
+      - mesa-libGLES
