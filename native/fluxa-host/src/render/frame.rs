@@ -559,6 +559,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         crate::render::preview::decorate_player(&mut model);
         model
     });
+    timer.mark("pmodel");
     let library_tab = state.library_tab;
     if state.home.form_factor == UiFormFactorJson::Tv {
         state.keyboard_focus_visible = true;
@@ -593,9 +594,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             ArtworkFetchPriority::Hero,
         );
     }
+    timer.mark("scroll");
     let presence = current_presence(state);
     crate::state::script_bridge::sync(state);
     crate::state::script_bridge::apply(state);
+    timer.mark("bridge");
     crate::system::presence::update(presence);
     timer.mark("prepare");
     let menu = crate::menus::card_menu::view(state);

@@ -123,7 +123,8 @@ struct Player {
 
 impl Player {
     /// mpv's last 10 s: frames dropped at drawing, in the decoder and drawn
-    /// late, and the GPU time of its passes for each new video frame.
+    /// late. (Reading vo-passes here stalled drawing for 240 ms, and it had
+    /// no timings on the TV.)
     fn perf_line(&mut self) -> String {
         let client = self.session.client();
         let count = |name: &str| {
@@ -139,30 +140,7 @@ impl Player {
         ];
         let [drawing, decoder, late] = [0, 1, 2].map(|at| now[at] - self.drops[at]);
         self.drops = now;
-        let mut line =
-            format!("mpv 10s: dropped {drawing} at drawing, {decoder} in the decoder, {late} late");
-        let passes = client
-            .get_string_property("vo-passes")
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-        match passes.as_ref().and_then(|p| p.get("fresh")).and_then(Value::as_array) {
-            Some(fresh) if !fresh.is_empty() => {
-                let sum = |key: &str| {
-                    fresh
-                        .iter()
-                        .filter_map(|pass| pass.get(key).and_then(Value::as_f64))
-                        .sum::<f64>()
-                        / 1e6
-                };
-                line.push_str(&format!(
-                    " | GPU per new frame: avg {:.1} ms, peak {:.1} ms ({} passes)",
-                    sum("avg"),
-                    sum("peak"),
-                    fresh.len()
-                ));
-            }
-            _ => line.push_str(" | GPU per new frame: no timings"),
-        }
-        line
+        format!("mpv 10s: dropped {drawing} at drawing, {decoder} in the decoder, {late} late")
     }
 
     fn presented(&mut self, on_plane: bool) -> bool {
