@@ -183,5 +183,56 @@ fn add_system_fallbacks(fonts: &mut FontDefinitions) {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "linux")]
+fn add_system_fallbacks(fonts: &mut FontDefinitions) {
+    const FILES: &[&str] = &[
+        "SamsungOneUI-400.ttf",
+        "SamsungOneFallback-300.ttf",
+        "SamsungOneUIJP-400.ttf",
+        "SamsungOneUIKorean-400.ttf",
+        "TizenTV_SCN-400.ttf",
+        "TizenTV_TCN-400.ttf",
+        "SamsungOneUIThai-450.ttf",
+        "SamsungOneUIDevanagari-450.ttf",
+        "SamsungOneUIBangla-450.ttf",
+        "SamsungOneUITamil-400.ttf",
+        "SamsungOneUITelugu-450.ttf",
+        "SamsungOneUIKannada-400.ttf",
+        "SamsungOneUIMalayalam-400.ttf",
+        "SamsungOneUIGujarati-400.ttf",
+        "SamsungOneUIGurmukhi-400.ttf",
+        "SamsungOneUIGeorgian-400.ttf",
+        "SamsungOneUIArmenian-400.ttf",
+        "SamsungOneUIKhmer-450.ttf",
+        "SamsungOneUILao-450.ttf",
+        "SamsungOneUIMyanmar-450.ttf",
+        "SamsungOneUISinhala-400.ttf",
+        "SamsungOneUIEthiopic-400.ttf",
+    ];
+    static MAPPED: std::sync::OnceLock<Vec<(String, &'static [u8])>> = std::sync::OnceLock::new();
+    let mapped = MAPPED.get_or_init(|| {
+        let mut found = Vec::new();
+        for file in FILES {
+            let Ok(handle) = std::fs::File::open(format!("/usr/share/fonts/{file}")) else {
+                continue;
+            };
+            let Ok(map) = (unsafe { memmap2::Mmap::map(&handle) }) else {
+                continue;
+            };
+            let bytes: &'static [u8] = Box::leak(Box::new(map));
+            found.push((format!("system-{file}"), bytes));
+        }
+        found
+    });
+    for (name, bytes) in mapped {
+        fonts
+            .font_data
+            .insert(name.clone(), FontData::from_static(bytes).into());
+    }
+    for family in fonts.families.values_mut() {
+        family.extend(mapped.iter().map(|(name, _)| name.clone()));
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
 fn add_system_fallbacks(_fonts: &mut FontDefinitions) {}
