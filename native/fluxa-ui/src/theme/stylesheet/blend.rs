@@ -42,6 +42,7 @@ pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
         magnify: to.magnify,
         reach: to.reach,
         justify: to.justify,
+        text_center: to.text_center,
         place: to.place,
         grow: to.grow,
         hidden: to.hidden,

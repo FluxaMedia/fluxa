@@ -148,6 +148,9 @@ pub(super) fn apply(style: &mut Style, patch: &Patch) {
     if let Some(align) = patch.align {
         style.align = Some(align);
     }
+    if let Some(center) = patch.text_center {
+        style.text_center = center;
+    }
     if let Some(justify) = patch.justify {
         style.justify = Some(justify);
     }
