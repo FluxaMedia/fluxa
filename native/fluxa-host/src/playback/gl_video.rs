@@ -251,6 +251,8 @@ pub struct GlVideo {
     plan: ThumbnailPlan,
     rect: Option<[f32; 4]>,
     start: Option<String>,
+    /// mpv's subtitle options from the settings, for the next video.
+    subtitles: Vec<(&'static str, String)>,
 }
 
 impl GlVideo {
@@ -265,6 +267,7 @@ impl GlVideo {
             playing: Arc::default(),
             plane: false,
             plan: ThumbnailPlan::default(),
+            subtitles: Vec::new(),
             rect: None,
             start: None,
         }
@@ -362,20 +365,48 @@ fn set_subtitle_engine(settings: &Value) {
     set_env("LIBASS_EXPERIMENTAL_EDGES", mode);
 }
 
+/// Test switches for the subtitle renderer: Nuvio's engine and its split
+/// render (read by mpv when a video opens), and mpv's render-ahead options.
+fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
+    let get = |key: &str| settings.get(key).and_then(Value::as_str);
+    let nuvio = get("subtitleRenderer") == Some("nuvio");
+    set_env("MPV_NV_ENGINE", if nuvio { "1" } else { "0" });
+    let split = get("subtitleSplit") == Some("on");
+    set_env("MPV_NV_ASS_SPLIT", if split { "1" } else { "0" });
+    let threads = match get("subtitleThreads") {
+        Some("off") => "0",
+        Some(n @ ("1" | "2" | "3")) => n,
+        _ => "-1",
+    };
+    let late = match get("subtitleLateFrames") {
+        Some(s @ ("0" | "0.1" | "0.25" | "0.5")) => s,
+        _ => "-1",
+    };
+    let adaptive = get("subtitleAdaptiveScale") == Some("on");
+    vec![
+        ("sub-ass-render-threads", threads.to_owned()),
+        ("sub-ass-late-frames", late.to_owned()),
+        ("sub-ass-adaptive-scale", if adaptive { "yes" } else { "no" }.to_owned()),
+    ]
+}
+
 impl VideoBackend for GlVideo {
     fn configure(&mut self, settings: &Value) {
         if self.plane {
             set_hi10p(settings);
             set_subtitle_engine(settings);
+            self.subtitles = subtitle_renderer(settings);
         }
     }
 
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         let start = self.start.take();
+        let subtitles = self.subtitles.clone();
         let extra: Vec<(&str, &str)> = start
             .as_deref()
             .map(|at| ("start", at))
             .into_iter()
+            .chain(subtitles.iter().map(|(k, v)| (*k, v.as_str())))
             .collect();
         self.open(device, url, &extra, false);
     }

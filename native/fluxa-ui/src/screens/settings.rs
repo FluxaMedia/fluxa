@@ -128,7 +128,13 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
             !viewport.is_compact()
         }
         // Tizen has no platform name of its own here: it runs as a Linux TV.
-        "hi10pEngine" | "subtitleEngine" => {
+        "hi10pEngine"
+        | "subtitleEngine"
+        | "subtitleRenderer"
+        | "subtitleSplit"
+        | "subtitleThreads"
+        | "subtitleLateFrames"
+        | "subtitleAdaptiveScale" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "automaticUpdates" => matches!(
@@ -498,6 +504,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             _ => format!("{value}h"),
         },
         "holdSpeed" => format!("{value}x"),
+        "subtitleLateFrames" if value != "auto" => format!("{value}s"),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
         "playerBufferCacheMb" => format!("{value} MB"),
         _ => localized_or(&format!("settings.option.{value}"), value, language),

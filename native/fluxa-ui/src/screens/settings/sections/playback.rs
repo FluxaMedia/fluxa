@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 37] = [
+pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 42] = [
     row(
         "Playback destination",
         "preferredPlayer",
@@ -67,6 +67,27 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 37] = [
         "subtitleEngine",
         &["exact", "performance", "ultra"],
     ),
+    row(
+        "Subtitle renderer",
+        "subtitleRenderer",
+        &["standard", "nuvio"],
+    ),
+    row("Subtitle split render", "subtitleSplit", &["off", "on"]),
+    row(
+        "Subtitle threads",
+        "subtitleThreads",
+        &["auto", "1", "2", "3", "off"],
+    ),
+    row(
+        "Late subtitle frames",
+        "subtitleLateFrames",
+        &["auto", "0", "0.1", "0.25", "0.5"],
+    ),
+    row(
+        "Subtitle adaptive scale",
+        "subtitleAdaptiveScale",
+        &["off", "on"],
+    ),
     row("Auto skip intro", "autoSkipIntro", &[]),
     row("Anime skip integration", "useAnimeSkip", &[]),
     row("Chapter skip", "useChapterSkip", &[]),
@@ -121,7 +142,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 37] = [
 pub(in super::super) const PLAYBACK_GROUPS: [(usize, &str); 6] = [
     (8, "settings.group.playback"),
     (5, "settings.group.stream_reuse"),
-    (7, "settings.group.sources_video"),
+    (12, "settings.group.sources_video"),
     (9, "settings.group.skip_controls"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),

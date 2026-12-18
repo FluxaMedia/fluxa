@@ -464,6 +464,41 @@
       "category": "playback"
     },
     {
+      "key": "subtitleRenderer",
+      "type": "string",
+      "default": "standard",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "subtitleSplit",
+      "type": "string",
+      "default": "off",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "subtitleThreads",
+      "type": "string",
+      "default": "auto",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "subtitleLateFrames",
+      "type": "string",
+      "default": "auto",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "subtitleAdaptiveScale",
+      "type": "string",
+      "default": "off",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "gifAutoplayEnabled",
       "type": "boolean",
       "default": false,
