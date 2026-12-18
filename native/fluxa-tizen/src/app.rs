@@ -16,9 +16,9 @@ use crate::ffi::{self, App, Ecore, KeyEvent, Lifecycle, Wl2};
 
 const BACKENDS: &[GraphicsBackend] = &[GraphicsBackend::Gles];
 
-struct Tv {
+pub(crate) struct Tv {
     app: App,
-    host: FluxaHost,
+    pub(crate) host: FluxaHost,
     ecore: Ecore,
 }
 
@@ -30,7 +30,7 @@ thread_local! {
     static TV: RefCell<Option<Tv>> = const { RefCell::new(None) };
 }
 
-fn with<R>(f: impl FnOnce(&Tv) -> R) -> Option<R> {
+pub(crate) fn with<R>(f: impl FnOnce(&Tv) -> R) -> Option<R> {
     TV.with(|tv| tv.borrow().as_ref().map(f))
 }
 
@@ -113,9 +113,12 @@ fn start(app: App) -> Result<Tv, String> {
     let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
     host.surface_created(native, width as u32, height as u32);
 
-    let key_down = ffi::key_down_event()?;
+    let key_down = ffi::key_event(b"ECORE_EVENT_KEY_DOWN")?;
+    let key_up = ffi::key_event(b"ECORE_EVENT_KEY_UP")?;
     unsafe {
         (ecore.ecore_event_handler_add)(key_down, on_key, null());
+        (ecore.ecore_event_handler_add)(key_up, on_key_up, null());
+        crate::ime::init((wl.ecore_wl2_window_id_get)(window as *mut c_void));
     }
     schedule(&ecore, SOONEST_TICK);
     Ok(Tv { app, host, ecore })
@@ -155,8 +158,35 @@ fn redirect_stderr(path: &Path) {
     });
 }
 
+unsafe extern "C" fn on_key_up(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 {
+    if crate::ime::active() && unsafe { crate::ime::filter(event, false) } {
+        return 0;
+    }
+    1
+}
+
 unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 {
     let name = unsafe { CStr::from_ptr((*event.cast::<KeyEvent>()).keyname) };
+    if crate::ime::active() {
+        if unsafe { crate::ime::filter(event, true) } {
+            with(wake);
+            return 0;
+        }
+        if name.to_bytes() == b"BackSpace" {
+            with(|tv| {
+                tv.host.backspace();
+                wake(tv);
+            });
+            return 0;
+        }
+        if let Some(text) = unsafe { crate::ime::typed(event) } {
+            with(|tv| {
+                tv.host.type_text(&text);
+                wake(tv);
+            });
+            return 0;
+        }
+    }
     let key = match name.to_bytes() {
         b"Up" => Key::Up,
         b"Down" => Key::Down,
@@ -168,13 +198,17 @@ unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 
     };
     with(|tv| {
         tv.host.key_down(KeyInput::Key(key));
-        let pending = TICK.replace(null_mut());
-        if !pending.is_null() {
-            unsafe { (tv.ecore.ecore_timer_del)(pending) };
-        }
-        schedule(&tv.ecore, 0.0);
+        wake(tv);
     });
     1
+}
+
+pub(crate) fn wake(tv: &Tv) {
+    let pending = TICK.replace(null_mut());
+    if !pending.is_null() {
+        unsafe { (tv.ecore.ecore_timer_del)(pending) };
+    }
+    schedule(&tv.ecore, 0.0);
 }
 
 fn schedule(ecore: &Ecore, delay: f64) {
@@ -190,6 +224,7 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
             tv.host.render();
             crate::prof::frame(false);
         }
+        crate::ime::sync(&tv.host);
         if tv.host.take_exit_request() {
             unsafe { (tv.app.ui_app_exit)() };
         }

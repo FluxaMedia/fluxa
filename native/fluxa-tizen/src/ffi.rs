@@ -59,6 +59,26 @@ library!(Wl2, "libecore_wl2.so.1", {
     ecore_wl2_window_show: unsafe extern "C" fn(*mut c_void),
     ecore_wl2_window_alpha_set: unsafe extern "C" fn(*mut c_void, u8),
     ecore_wl2_window_surface_get: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    ecore_wl2_window_id_get: unsafe extern "C" fn(*mut c_void) -> c_int,
+});
+
+pub type ImfCallback = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
+pub type PanelCallback = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
+
+library!(Imf, "libecore_imf.so.1", {
+    ecore_imf_init: unsafe extern "C" fn() -> c_int,
+    ecore_imf_context_default_id_get: unsafe extern "C" fn() -> *const c_char,
+    ecore_imf_context_add: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    ecore_imf_context_client_window_set: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    ecore_imf_context_event_callback_add: unsafe extern "C" fn(*mut c_void, c_int, ImfCallback, *const c_void),
+    ecore_imf_context_input_panel_event_callback_add: unsafe extern "C" fn(*mut c_void, c_int, PanelCallback, *const c_void),
+    ecore_imf_context_input_panel_layout_set: unsafe extern "C" fn(*mut c_void, c_int),
+    ecore_imf_context_focus_in: unsafe extern "C" fn(*mut c_void),
+    ecore_imf_context_focus_out: unsafe extern "C" fn(*mut c_void),
+    ecore_imf_context_input_panel_show: unsafe extern "C" fn(*mut c_void),
+    ecore_imf_context_input_panel_hide: unsafe extern "C" fn(*mut c_void),
+    ecore_imf_context_filter_event: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> u8,
+    ecore_imf_context_preedit_string_get: unsafe extern "C" fn(*mut c_void, *mut *mut c_char, *mut c_int),
 });
 
 library!(Ecore, "libecore.so.1", {
@@ -67,11 +87,11 @@ library!(Ecore, "libecore.so.1", {
     ecore_event_handler_add: unsafe extern "C" fn(c_int, Handler, *const c_void) -> *mut c_void,
 });
 
-pub fn key_down_event() -> Result<c_int, String> {
+pub fn key_event(name: &[u8]) -> Result<c_int, String> {
     let library = unsafe { Library::new("libecore_input.so.1") }.map_err(|e| e.to_string())?;
     let kind = unsafe {
         **library
-            .get::<*const c_uint>(b"ECORE_EVENT_KEY_DOWN")
+            .get::<*const c_uint>(name)
             .map_err(|e| e.to_string())?
     };
     std::mem::forget(library);

@@ -10,9 +10,14 @@ static IN_FRAME: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicU32 = AtomicU32::new(0);
 
 fn now_ms() -> u32 {
-    let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut at = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut at) };
-    (at.tv_sec as u32).wrapping_mul(1000).wrapping_add((at.tv_nsec / 1_000_000) as u32)
+    (at.tv_sec as u32)
+        .wrapping_mul(1000)
+        .wrapping_add((at.tv_nsec / 1_000_000) as u32)
 }
 
 pub fn frame(active: bool) {
@@ -94,7 +99,10 @@ pub fn start() {
                 continue;
             }
             if dumped == 0 {
-                eprintln!("PROFBASE found={found} base={base:x} start={:x}", start as usize);
+                eprintln!(
+                    "PROFBASE found={found} base={base:x} start={:x}",
+                    start as usize
+                );
                 if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
                     for line in maps.lines().filter(|line| line.contains("r-xp")) {
                         eprintln!("PROFMAP {line}");
