@@ -127,6 +127,8 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         "navLayout" | "navMode" | "navSidebarMode" | "homeCategoryBar" | "interfaceDensity" => {
             !viewport.is_compact()
         }
+        // Tizen has no platform name of its own here: it runs as a Linux TV.
+        "hi10pEngine" => viewport.is_tv() && viewport.platform == UiPlatform::Linux,
         "automaticUpdates" => matches!(
             viewport.platform,
             UiPlatform::Android | UiPlatform::Windows | UiPlatform::Macos | UiPlatform::Linux

@@ -113,6 +113,22 @@ fn start(app: App) -> Result<Tv, String> {
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
             ("audio-channels", "stereo".into()),
             ("demuxer-hold-subs", "yes".into()),
+            // Hi10P, decoded and drawn by mpv: one decoder thread per core, no
+            // direct rendering (it hung on the first picture), late pictures
+            // dropped in the decoder, the cheapest drawing. Nothing here
+            // touches a video the TV decodes.
+            ("vd-lavc-threads", "4".into()),
+            ("vd-lavc-dr", "no".into()),
+            ("framedrop", "decoder+vo".into()),
+            ("scale", "bilinear".into()),
+            ("dscale", "bilinear".into()),
+            ("cscale", "bilinear".into()),
+            ("dither-depth", "no".into()),
+            ("fbo-format", "rgba8".into()),
+            ("correct-downscaling", "no".into()),
+            ("linear-downscaling", "no".into()),
+            ("sigmoid-upscaling", "no".into()),
+            ("hdr-compute-peak", "no".into()),
             // mpv's picture lies over the TV's video plane: an opaque
             // background hides the video and darkens the subtitles' edges.
             ("background-color", "#00000000".into()),

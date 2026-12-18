@@ -3023,6 +3023,8 @@
   "settings.row.dolbyVisionMode.description": "Auto picks per device. Try Convert or HDR10 only if DV stutters or shows wrong colors",
   "settings.row.dolbyVisionTonemap.description": "Tone map DV on the GPU for the display. SDR forces SDR output",
   "settings.row.displayPeakNits.description": "Set this if your TV reports no brightness or HDR looks too dark or bright",
+  "settings.hi10p_engine": "Hi10P engine",
+  "settings.row.hi10pEngine.description": "Plays 10-bit H.264 (Hi10P) anime, which the TV itself refuses. Fast keeps busy scenes smooth, Best quality looks a little cleaner. Applies when the next video opens",
   "settings.row.audioProcessingMode.description": "Dynamic range and loudness",
   "settings.row.secondaryAudioLanguage.description": "Fallback audio language",
   "settings.row.secondarySubtitleLanguage.description": "Fallback subtitle language",

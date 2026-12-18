@@ -6,6 +6,7 @@ use std::sync::mpsc::Receiver;
 
 use fluxa_mpv::{MpvClientHandle, MpvRenderState};
 use glow::HasContext;
+use serde_json::Value;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
@@ -334,7 +335,27 @@ impl GlVideo {
     }
 }
 
+/// How mpv treats 10-bit H.264, which the TV's decoder refuses; read by its
+/// decoders when a video opens.
+fn set_hi10p(settings: &Value) {
+    const NAME: &str = "MPV_ESPLUS_HI10P";
+    let mode = match settings.get("hi10pEngine").and_then(Value::as_str) {
+        Some("off") => "off",
+        Some("quality") => "quality",
+        _ => "fast",
+    };
+    if std::env::var(NAME).as_deref() != Ok(mode) {
+        unsafe { std::env::set_var(NAME, mode) };
+    }
+}
+
 impl VideoBackend for GlVideo {
+    fn configure(&mut self, settings: &Value) {
+        if self.plane {
+            set_hi10p(settings);
+        }
+    }
+
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         let start = self.start.take();
         let extra: Vec<(&str, &str)> = start
