@@ -10,6 +10,8 @@ const WAKE_GAP: Duration = Duration::from_secs(5);
 const PROBE_RETRY: Duration = Duration::from_secs(3);
 const FALLBACK_PROBE: &str = "1.1.1.1:443";
 const MISSES_TO_LOSE: u32 = 3;
+const SOURCE_SILENT: Duration = Duration::from_secs(25);
+const MAX_RECOVERIES: u64 = 2;
 
 pub(super) struct Recovery {
     last_tick: Instant,
@@ -18,6 +20,7 @@ pub(super) struct Recovery {
     net_lost: bool,
     misses: u32,
     woke: bool,
+    gave_up: bool,
     last_good: f64,
     probe: Option<mpsc::Receiver<bool>>,
     probe_at: Instant,
@@ -37,6 +40,7 @@ impl Recovery {
             net_lost: false,
             misses: 0,
             woke: false,
+            gave_up: false,
             last_good: 0.0,
             probe: None,
             probe_at: Instant::now(),
@@ -72,6 +76,9 @@ pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f6
         player.recovery.net_lost = false;
         player.recovery.misses = 0;
         player.recovery.woke = false;
+        if std::mem::take(&mut player.recovery.gave_up) {
+            player.error = None;
+        }
         return None;
     }
     player.recovery.woke |= slept;
@@ -81,9 +88,18 @@ pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f6
             Ok(true) => {
                 player.recovery.probe = None;
                 player.recovery.misses = 0;
+                let silent = player.status.has_frame
+                    && player.status.stalled
+                    && now.duration_since(since) >= SOURCE_SILENT;
+                if silent && recoveries(player) >= MAX_RECOVERIES {
+                    player.error =
+                        Some(fluxa_ui::localized("player.error_server", &player.language));
+                    player.recovery.gave_up = true;
+                }
                 let recover = player.recovery.net_lost
                     || player.recovery.woke
-                    || player.status.error.is_some();
+                    || player.status.error.is_some()
+                    || (silent && recoveries(player) < MAX_RECOVERIES);
                 if recover {
                     Some(resume_point(player))
                 } else {
@@ -109,6 +125,14 @@ pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f6
     let target = probe_target(player, snapshot).unwrap_or_else(|| FALLBACK_PROBE.to_owned());
     player.recovery.probe = Some(spawn_probe(target));
     None
+}
+
+fn recoveries(player: &PlayerSession) -> u64 {
+    player
+        .meta
+        .get("recoveries")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
 }
 
 fn resume_point(player: &PlayerSession) -> f64 {
@@ -208,6 +232,7 @@ pub(super) fn restart(state: &mut RendererState, at: f64, snapshot: &Snapshot) {
             stream.cloned().unwrap_or(Value::Null),
         );
         fields.insert("recovering".to_owned(), Value::Bool(true));
+        fields.insert("recoveries".to_owned(), json!(recoveries(player) + 1));
         fields.insert("startPaused".to_owned(), Value::Bool(woke));
         fields.insert(
             "lastStreamTitle".to_owned(),
