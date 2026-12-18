@@ -127,6 +127,13 @@ pub fn definitions() -> FontDefinitions {
         fonts.families.insert(FontFamily::Name(name.into()), family);
     }
     add_system_fallbacks(&mut fonts);
+    fonts.font_data.insert(
+        "noto-math".to_owned(),
+        FontData::from_static(include_bytes!("../../fonts/noto_sans_math_regular.ttf")).into(),
+    );
+    for family in fonts.families.values_mut() {
+        family.push("noto-math".to_owned());
+    }
     fonts
 }
 
