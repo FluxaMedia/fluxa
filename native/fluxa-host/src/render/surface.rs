@@ -47,6 +47,7 @@ impl FluxaHost {
                 Ok(gpu) => state.gpu = Some(gpu),
                 Err(error) => {
                     host_log(format!("GPU surface init failed: {error}"));
+                    state.gpu_failure = Some(error.clone());
                     #[cfg(not(target_arch = "wasm32"))]
                     fluxa_crash::capture(
                         "GPU init failed on every backend",

@@ -665,6 +665,11 @@ impl ApplicationHandler<AccessEvent> for App {
         let (Some(host), Some(window)) = (self.host.as_ref(), self.window.as_ref()) else {
             return;
         };
+        if let Some(error) = host.take_gpu_failure() {
+            report_gpu_failure(&error);
+            event_loop.exit();
+            return;
+        }
         if host.take_exit_request() {
             event_loop.exit();
             return;
@@ -1144,6 +1149,27 @@ fn pick_folder() -> Option<std::path::PathBuf> {
     let path = String::from_utf8(output.stdout).ok()?;
     let path = path.trim();
     (!path.is_empty()).then(|| path.into())
+}
+
+fn report_gpu_failure(error: &str) {
+    let hint = if cfg!(target_os = "linux") {
+        "Fluxa could not start the graphics stack.\n\nInstall a Vulkan driver (for example vulkan-radeon, vulkan-intel or nvidia-utils) and Mesa (mesa), then start Fluxa again."
+    } else {
+        "Fluxa could not start the graphics stack.\n\nUpdate your graphics drivers and start Fluxa again."
+    };
+    eprintln!("[fluxa-desktop] {hint}\n{error}");
+    #[cfg(target_os = "linux")]
+    {
+        let text = format!("{hint}\n\n{error}");
+        let _ = std::process::Command::new("zenity")
+            .args(["--error", "--title=Fluxa", "--no-markup", "--text", &text])
+            .status()
+            .or_else(|_| {
+                std::process::Command::new("kdialog")
+                    .args(["--error", &text, "--title", "Fluxa"])
+                    .status()
+            });
+    }
 }
 
 fn pick_image() -> Option<std::path::PathBuf> {
