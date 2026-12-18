@@ -112,7 +112,6 @@ fn start(app: App) -> Result<Tv, String> {
             ("ao", "esplus".into()),
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
             ("audio-channels", "stereo".into()),
-            ("demuxer-hold-subs", "yes".into()),
             // Hi10P, decoded and drawn by mpv: one decoder thread per core, no
             // direct rendering (it hung on the first picture), late pictures
             // dropped in the decoder, the cheapest drawing. Nothing here
