@@ -3029,6 +3029,8 @@
   "settings.row.hi10pUpload.description": "Test switch. How each decoded Hi10P picture is handed to the GPU: a direct copy, or through a buffer so the app does not wait for the copy. Applies when the next video opens",
   "settings.hi10p_direct_rendering": "Hi10P direct rendering",
   "settings.row.hi10pDirect.description": "Test switch. Decodes Hi10P straight into memory the GPU copies from, saving one copy of every picture. It froze on the first picture in another app, so it is off unless you turn it on. Applies when the next video opens",
+  "settings.gpu_load_test": "GPU load test",
+  "settings.row.gpuLoadTest.description": "Test switch. Adds extra passes over every video picture mpv draws, each like a deblocking filter, to find how much GPU time is left while a video plays. Leave it Off for watching. Applies when the next video opens",
   "settings.option.copy": "Direct copy",
   "settings.option.buffer": "Buffered",
   "settings.subtitle_engine": "Subtitle engine",

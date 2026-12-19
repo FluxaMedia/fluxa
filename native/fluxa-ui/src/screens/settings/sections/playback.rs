@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 44] = [
+pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 45] = [
     row(
         "Playback destination",
         "preferredPlayer",
@@ -64,6 +64,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 44] = [
     row("Hi10P engine", "hi10pEngine", &["fast", "quality", "off"]),
     row("Hi10P upload", "hi10pUpload", &["copy", "buffer"]),
     row("Hi10P direct rendering", "hi10pDirect", &["off", "on"]),
+    row("GPU load test", "gpuLoadTest", &["0", "1", "2", "4", "8", "16"]),
     row(
         "Subtitle engine",
         "subtitleEngine",
@@ -144,7 +145,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 44] = [
 pub(in super::super) const PLAYBACK_GROUPS: [(usize, &str); 6] = [
     (8, "settings.group.playback"),
     (5, "settings.group.stream_reuse"),
-    (14, "settings.group.sources_video"),
+    (15, "settings.group.sources_video"),
     (9, "settings.group.skip_controls"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),

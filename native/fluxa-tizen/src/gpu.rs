@@ -109,3 +109,29 @@ fn run() {
         (last_cpu, last_own) = (now_cpu, now_own);
     }
 }
+
+/// For the GPU load test setting: mpv user shaders that add 1 to 16 passes
+/// over the full picture, each reading 16 neighbouring pixels the way a
+/// deblocking filter does, to find how much GPU time is left while a video
+/// plays. Written next to the log; mpv loads one with glsl-shaders.
+pub fn write_load_shaders(data: &std::path::Path) {
+    let dir = data.join("gpu-load");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let pass = |n: usize| {
+        format!(
+            "//!HOOK MAIN\n//!BIND HOOKED\n//!DESC GPU load test pass {n}\n\
+             vec4 hook() {{\n    vec4 here = HOOKED_tex(HOOKED_pos);\n    vec4 sum = vec4(0.0);\n\
+             \x20   for (int i = 0; i < 8; i++) {{\n\
+             \x20       sum += HOOKED_texOff(vec2(float(i - 4), 0.0));\n\
+             \x20       sum += HOOKED_texOff(vec2(0.0, float(i - 4)));\n    }}\n\
+             \x20   return mix(here, sum / 16.0, 1.0 / 4096.0);\n}}\n\n"
+        )
+    };
+    for count in [1, 2, 4, 8, 16] {
+        let text: String = (1..=count).map(pass).collect();
+        let _ = std::fs::write(dir.join(format!("load-{count}.glsl")), text);
+    }
+    unsafe { std::env::set_var("FLUXA_GPU_LOAD_DIR", &dir) };
+}

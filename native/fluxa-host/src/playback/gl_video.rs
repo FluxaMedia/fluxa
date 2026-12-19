@@ -534,10 +534,19 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     let get = |key: &str| settings.get(key).and_then(Value::as_str);
     let buffered = get("hi10pUpload") == Some("buffer");
     let direct = get("hi10pDirect") == Some("on");
-    vec![
+    let mut options = vec![
         ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
         ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
-    ]
+    ];
+    // GPU load test: extra deblocking-like passes over every picture mpv
+    // draws (shaders written at start by the Tizen app), to find the GPU
+    // time left over while a video plays.
+    let passes = get("gpuLoadTest").filter(|n| ["1", "2", "4", "8", "16"].contains(n));
+    if let (Some(passes), Ok(dir)) = (passes, std::env::var("FLUXA_GPU_LOAD_DIR")) {
+        eprintln!("GPU load test: +{passes} passes on every picture");
+        options.push(("glsl-shaders", format!("{dir}/load-{passes}.glsl")));
+    }
+    options
 }
 
 impl VideoBackend for GlVideo {

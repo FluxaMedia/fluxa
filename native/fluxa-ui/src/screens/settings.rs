@@ -131,6 +131,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         "hi10pEngine"
         | "hi10pUpload"
         | "hi10pDirect"
+        | "gpuLoadTest"
         | "subtitleEngine"
         | "subtitleRenderer"
         | "subtitleSplit"
@@ -507,6 +508,8 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         },
         "holdSpeed" => format!("{value}x"),
         "subtitleLateFrames" if value != "auto" => format!("{value}s"),
+        "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
+        "gpuLoadTest" => format!("+{value} passes"),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
         "playerBufferCacheMb" => format!("{value} MB"),
         _ => localized_or(&format!("settings.option.{value}"), value, language),
