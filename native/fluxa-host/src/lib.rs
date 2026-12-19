@@ -838,6 +838,17 @@ impl FluxaHost {
         });
     }
 
+    /// For test commands: sets an mpv property on the playing video, such as
+    /// `sid` to pick a subtitle track.
+    pub fn mpv_set(&self, name: &str, value: &str) {
+        self.with_state(|state| {
+            crate::playback::player::command(
+                state,
+                VideoCommand::Mpv(vec!["set".to_owned(), name.to_owned(), value.to_owned()]),
+            )
+        });
+    }
+
     /// For test commands: when "Who's watching?" is open, pick the profile
     /// that was active last (never one with a PIN), as pressing it would.
     /// Returns the profile id it picked.

@@ -499,6 +499,20 @@
       "category": "playback"
     },
     {
+      "key": "hi10pUpload",
+      "type": "string",
+      "default": "copy",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "hi10pDirect",
+      "type": "string",
+      "default": "off",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "gifAutoplayEnabled",
       "type": "boolean",
       "default": false,

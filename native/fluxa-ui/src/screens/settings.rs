@@ -129,6 +129,8 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         }
         // Tizen has no platform name of its own here: it runs as a Linux TV.
         "hi10pEngine"
+        | "hi10pUpload"
+        | "hi10pDirect"
         | "subtitleEngine"
         | "subtitleRenderer"
         | "subtitleSplit"

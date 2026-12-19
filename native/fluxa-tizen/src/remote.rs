@@ -6,6 +6,7 @@
 //! - `/cmd/media?name=<command>&value=<number>` a player media command
 //! - `/cmd/action?json=<NativeAction JSON>` any host action
 //! - `/cmd/profile` picks the last profile on "Who's watching?" (not a PIN one)
+//! - `/cmd/mpv?name=<property>&value=<value>` sets an mpv property (sid=1)
 //! - `/cmd/exit` closes the app
 //!
 //! The launcher's thread queues them; the UI thread runs them at its next
@@ -37,7 +38,7 @@ fn host_of(url: &str) -> &str {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
     let (kind, value) = (text(kind), text(value));
-    let known = ["play", "profile", "key", "media", "action", "exit"].contains(&kind.as_str());
+    let known = ["play", "profile", "mpv", "key", "media", "action", "exit"].contains(&kind.as_str());
     if !known || (kind == "play" && !value.contains("://")) {
         return -1;
     }
@@ -71,6 +72,11 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
                 Some(_) => eprintln!("network command: picked the last profile on Who's watching"),
                 None => eprintln!("network command: profile (no picker open, or a PIN profile)"),
             },
+            "mpv" => {
+                let (name, setting) = value.split_once(' ').unwrap_or((&value, ""));
+                eprintln!("network command: mpv set {name} {setting}");
+                tv.host.mpv_set(name, setting);
+            }
             "key" => {
                 eprintln!("network command: key {value}");
                 let key = match value.as_str() {

@@ -119,6 +119,99 @@ struct Player {
     /// Every 10 s: mpv's dropped frames and GPU time, for the log.
     perf_logged: Instant,
     drops: [i64; 3],
+    /// GPU and CPU time of each new mpv frame, for the 10 s log line.
+    timer: GpuTimer,
+}
+
+/// GPU time of mpv's drawing, with GL_EXT_disjoint_timer_query: each new
+/// frame starts a query, and results are read only once the GPU has them, a
+/// few frames later, so drawing never waits for a result.
+#[derive(Default)]
+struct GpuTimer {
+    pending: std::collections::VecDeque<glow::NativeQuery>,
+    free: Vec<glow::NativeQuery>,
+    unsupported: bool,
+    gpu_ns: Vec<u64>,
+    cpu_ns: Vec<u64>,
+}
+
+const TIME_ELAPSED_EXT: u32 = 0x88BF;
+const GPU_DISJOINT_EXT: u32 = 0x8FBB;
+
+impl GpuTimer {
+    fn begin(&mut self, gl: &glow::Context) -> bool {
+        if self.unsupported {
+            return false;
+        }
+        let query = match self.free.pop() {
+            Some(query) => query,
+            None => match unsafe { gl.create_query() } {
+                Ok(query) => query,
+                Err(_) => {
+                    self.unsupported = true;
+                    return false;
+                }
+            },
+        };
+        unsafe {
+            while gl.get_error() != glow::NO_ERROR {}
+            gl.begin_query(TIME_ELAPSED_EXT, query);
+            if gl.get_error() != glow::NO_ERROR {
+                self.unsupported = true;
+                gl.delete_query(query);
+                return false;
+            }
+        }
+        self.pending.push_back(query);
+        true
+    }
+
+    fn end(&mut self, gl: &glow::Context) {
+        unsafe { gl.end_query(TIME_ELAPSED_EXT) };
+    }
+
+    /// Reads the results the GPU has finished, oldest first, without waiting.
+    fn collect(&mut self, gl: &glow::Context) {
+        let disjoint = unsafe { gl.get_parameter_i32(GPU_DISJOINT_EXT) } != 0;
+        while let Some(&query) = self.pending.front() {
+            let ready =
+                unsafe { gl.get_query_parameter_u32(query, glow::QUERY_RESULT_AVAILABLE) } != 0;
+            if !ready {
+                break;
+            }
+            let ns = unsafe { gl.get_query_parameter_u32(query, glow::QUERY_RESULT) };
+            self.pending.pop_front();
+            self.free.push(query);
+            if !disjoint {
+                self.gpu_ns.push(u64::from(ns));
+            }
+        }
+    }
+
+    fn line(&mut self) -> String {
+        fn summary(values: &mut Vec<u64>) -> String {
+            if values.is_empty() {
+                return "none".into();
+            }
+            values.sort_unstable();
+            let ms = |ns: u64| ns as f64 / 1e6;
+            let line = format!(
+                "avg {:.1} ms, p90 {:.1}, max {:.1} ({} frames)",
+                ms(values.iter().sum::<u64>() / values.len() as u64),
+                ms(values[values.len() * 9 / 10]),
+                ms(values[values.len() - 1]),
+                values.len()
+            );
+            values.clear();
+            line
+        }
+        let gpu = if self.unsupported {
+            "no timer".to_owned()
+        } else {
+            summary(&mut self.gpu_ns)
+        };
+        format!("GPU {gpu} | CPU {}", summary(&mut self.cpu_ns))
+    }
 }
 
 impl Player {
@@ -140,7 +233,11 @@ impl Player {
         ];
         let [drawing, decoder, late] = [0, 1, 2].map(|at| now[at] - self.drops[at]);
         self.drops = now;
-        format!("mpv 10s: dropped {drawing} at drawing, {decoder} in the decoder, {late} late")
+        format!(
+            "mpv 10s: dropped {drawing} at drawing, {decoder} in the decoder, {late} late | \
+             drawing a new frame: {}",
+            self.timer.line()
+        )
     }
 
     fn presented(&mut self, on_plane: bool) -> bool {
@@ -223,6 +320,7 @@ impl Player {
             cache_logged: Instant::now(),
             perf_logged: Instant::now(),
             drops: [0; 3],
+            timer: GpuTimer::default(),
         })
     }
 
@@ -232,12 +330,16 @@ impl Player {
             mut session,
             framebuffer,
             device,
+            timer,
             ..
         } = self;
         session.stop();
         let _ = with_gl(&device, |gl| unsafe {
             drop(render);
             gl.delete_framebuffer(framebuffer);
+            for query in timer.pending.into_iter().chain(timer.free) {
+                gl.delete_query(query);
+            }
         });
         drop(session);
     }
@@ -250,9 +352,17 @@ impl Player {
         let size = [self.texture.width() as i32, self.texture.height() as i32];
         let framebuffer = self.framebuffer.0.get();
         let render = &mut self.render;
-        let drawn = with_gl(device, |_| {
+        let timer = &mut self.timer;
+        let drawn = with_gl(device, |gl| {
+            timer.collect(gl);
+            let timing = timer.begin(gl);
+            let began = Instant::now();
             let drawn = render.render_opengl_frame(framebuffer, size[0], size[1]);
+            if timing {
+                timer.end(gl);
+            }
             if matches!(drawn, Ok(true)) {
+                timer.cpu_ns.push(began.elapsed().as_nanos() as u64);
                 render.report_swap();
             }
             drawn
@@ -416,12 +526,27 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// Test switches for how a picture mpv decodes (Hi10P) reaches the GPU:
+/// through a pixel buffer (opengl-pbo) instead of a direct copy, and decoded
+/// straight into memory the renderer uploads from (vd-lavc-dr; it hung on the
+/// first picture in nuvioNL, so off unless asked).
+fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
+    let get = |key: &str| settings.get(key).and_then(Value::as_str);
+    let buffered = get("hi10pUpload") == Some("buffer");
+    let direct = get("hi10pDirect") == Some("on");
+    vec![
+        ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
+        ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
+    ]
+}
+
 impl VideoBackend for GlVideo {
     fn configure(&mut self, settings: &Value) {
         if self.plane {
             set_hi10p(settings);
             set_subtitle_engine(settings);
             self.subtitles = subtitle_renderer(settings);
+            self.subtitles.extend(video_upload(settings));
         }
     }
 

@@ -62,6 +62,8 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 42] = [
         &["0", "300", "400", "600", "1000", "1500", "4000"],
     ),
     row("Hi10P engine", "hi10pEngine", &["fast", "quality", "off"]),
+    row("Hi10P upload", "hi10pUpload", &["copy", "buffer"]),
+    row("Hi10P direct rendering", "hi10pDirect", &["off", "on"]),
     row(
         "Subtitle engine",
         "subtitleEngine",
