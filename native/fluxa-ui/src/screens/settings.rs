@@ -137,7 +137,8 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "subtitleSplit"
         | "subtitleThreads"
         | "subtitleLateFrames"
-        | "subtitleAdaptiveScale" => {
+        | "subtitleAdaptiveScale"
+        | "subtitleSwitchLookback" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "automaticUpdates" => matches!(
@@ -510,6 +511,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "subtitleLateFrames" if value != "auto" => format!("{value}s"),
         "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
         "gpuLoadTest" => format!("+{value} passes"),
+        "subtitleSwitchLookback" => format!("{value}s"),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
         "playerBufferCacheMb" => format!("{value} MB"),
         _ => localized_or(&format!("settings.option.{value}"), value, language),

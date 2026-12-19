@@ -519,6 +519,14 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
         _ => "-1",
     };
     let adaptive = get("subtitleAdaptiveScale") == Some("on");
+    // How far back mpv reads a subtitle track you pick during playback. mpv
+    // drops what it read ahead and downloads again from there, so 10 s
+    // stalled video for about a second.
+    let lookback = match get("subtitleSwitchLookback") {
+        Some(s @ ("0" | "1" | "3" | "5" | "10")) => s,
+        _ => "3",
+    };
+    set_env("MPV_SUB_SWITCH_LOOKBACK", lookback);
     vec![
         ("sub-ass-render-threads", threads.to_owned()),
         ("sub-ass-late-frames", late.to_owned()),
