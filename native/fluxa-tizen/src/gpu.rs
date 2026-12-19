@@ -103,11 +103,38 @@ fn run() {
                 ));
             }
         }
+        line.push_str(&clock_settings());
         eprintln!("{line}");
         loads.clear();
         since = Instant::now();
         (last_cpu, last_own) = (now_cpu, now_own);
     }
+}
+
+/// The GPU and CPU clock settings Samsung's own services change around video
+/// playback (fastvideo turns the GPU's clock scaling off, screend writes its
+/// limit), since the GPU load above is relative to the current clock.
+fn clock_settings() -> String {
+    let read = |path: &str| {
+        std::fs::read_to_string(path)
+            .map(|text| {
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if text.is_empty() { "-".to_owned() } else { text }
+            })
+            .unwrap_or_else(|_| "?".to_owned())
+    };
+    let gpu = "/sys/devices/platform/soc/sdp_gpu";
+    let cpu = "/sys/devices/system/cpu/cpu0/cpufreq";
+    format!(
+        " | gpu clock: scaling {}, limit {}..{}, throttle {}, status {} | cpu clock {} max {}",
+        read(&format!("{gpu}/dvfs_on")),
+        read(&format!("{gpu}/min_freq_limit")),
+        read(&format!("{gpu}/max_freq_limit")),
+        read(&format!("{gpu}/thermal_throttle_on")),
+        read(&format!("{gpu}/gpu_status")),
+        read(&format!("{cpu}/cpuinfo_cur_freq")),
+        read(&format!("{cpu}/scaling_max_freq")),
+    )
 }
 
 /// For the GPU load test setting: mpv user shaders that add 1 to 16 passes
