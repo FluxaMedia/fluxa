@@ -73,7 +73,8 @@ internal static class LogPage
                 var name = path.StartsWith("/previous") ? "fluxa.previous.log"
                     : path.StartsWith("/older") ? "fluxa.older.log" : "fluxa.log";
                 var body = Encoding.UTF8.GetBytes(path.StartsWith("/storage") ? Storage()
-                    : path.StartsWith("/threads") ? Threads() : Read(name));
+                    : path.StartsWith("/threads") ? Threads()
+                    : path.StartsWith("/top") ? Top() : Read(name));
                 var head = Encoding.ASCII.GetBytes(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
                     "Cache-Control: no-store\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n");
@@ -202,6 +203,51 @@ internal static class LogPage
     private static string Size(long bytes)
     {
         return (bytes / 1048576.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " MB";
+    }
+
+    // Every process the app can see, by CPU over one second (100% is one
+    // core), for "what else is busy on the TV".
+    private static string Top()
+    {
+        System.Collections.Generic.Dictionary<string, (long Ticks, string Name)> Sample()
+        {
+            var seen = new System.Collections.Generic.Dictionary<string, (long, string)>();
+            foreach (var directory in Directory.GetDirectories("/proc"))
+            {
+                var pid = Path.GetFileName(directory);
+                if (pid.Length == 0 || !char.IsDigit(pid[0]))
+                    continue;
+                try
+                {
+                    var stat = File.ReadAllText(Path.Combine(directory, "stat"));
+                    var open = stat.IndexOf('(');
+                    var close = stat.LastIndexOf(')');
+                    var fields = stat.Substring(close + 2).Split(' ');
+                    seen[pid] = (long.Parse(fields[11]) + long.Parse(fields[12]),
+                        stat.Substring(open + 1, close - open - 1));
+                }
+                catch (Exception)
+                {
+                    // gone, or not ours to read
+                }
+            }
+            return seen;
+        }
+        var before = Sample();
+        Thread.Sleep(1000);
+        var after = Sample();
+        var rows = new System.Collections.Generic.List<(long Ticks, string Line)>();
+        foreach (var entry in after)
+        {
+            before.TryGetValue(entry.Key, out var old);
+            var ticks = entry.Value.Ticks - (old.Name == null ? entry.Value.Ticks : old.Ticks);
+            rows.Add((ticks, entry.Key + " " + entry.Value.Name));
+        }
+        rows.Sort((a, b) => b.Ticks.CompareTo(a.Ticks));
+        var text = new StringBuilder("CPU over 1 s, 100% = one core; " + after.Count + " processes readable\n");
+        for (var n = 0; n < rows.Count && n < 25; n++)
+            text.Append(rows[n].Ticks + "%\t" + rows[n].Line + "\n");
+        return text.ToString();
     }
 
     // Code addresses found on each thread's stack, as library+offset, newest
