@@ -5,6 +5,7 @@
 //! - `/cmd/key?k=up|down|left|right|enter|back` presses a remote key
 //! - `/cmd/media?name=<command>&value=<number>` a player media command
 //! - `/cmd/action?json=<NativeAction JSON>` any host action
+//! - `/cmd/profile` picks the last profile on "Who's watching?" (not a PIN one)
 //! - `/cmd/exit` closes the app
 //!
 //! The launcher's thread queues them; the UI thread runs them at its next
@@ -36,7 +37,7 @@ fn host_of(url: &str) -> &str {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
     let (kind, value) = (text(kind), text(value));
-    let known = ["play", "key", "media", "action", "exit"].contains(&kind.as_str());
+    let known = ["play", "profile", "key", "media", "action", "exit"].contains(&kind.as_str());
     if !known || (kind == "play" && !value.contains("://")) {
         return -1;
     }
@@ -60,15 +61,16 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
         match kind.as_str() {
             "play" => {
                 eprintln!("network command: play (host {})", host_of(&value));
-                if tv.host.pick_last_profile().is_some() {
-                    eprintln!("network command: picked the last profile on Who's watching");
-                }
                 let action =
                     serde_json::json!({"type": "openFile", "uri": value, "title": "Network test"});
                 if let Err(error) = tv.host.push_action_json(&action.to_string()) {
                     eprintln!("network command rejected: {error}");
                 }
             }
+            "profile" => match tv.host.pick_last_profile() {
+                Some(_) => eprintln!("network command: picked the last profile on Who's watching"),
+                None => eprintln!("network command: profile (no picker open, or a PIN profile)"),
+            },
             "key" => {
                 eprintln!("network command: key {value}");
                 let key = match value.as_str() {

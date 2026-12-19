@@ -130,8 +130,9 @@ internal static class LogPage
                 value = Param(query, "name") + " " + (number.Length > 0 ? number : "0");
                 break;
             case "/cmd/action": kind = "action"; value = Param(query, "json"); break;
+            case "/cmd/profile": kind = "profile"; value = ""; break;
             case "/cmd/exit": kind = "exit"; value = ""; break;
-            default: return "commands: /cmd/play /cmd/key /cmd/media /cmd/action /cmd/exit";
+            default: return "commands: /cmd/play /cmd/profile /cmd/key /cmd/media /cmd/action /cmd/exit";
         }
         try
         {
