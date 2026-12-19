@@ -138,7 +138,8 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "subtitleThreads"
         | "subtitleLateFrames"
         | "subtitleAdaptiveScale"
-        | "subtitleSwitchLookback" => {
+        | "subtitleSwitchLookback"
+        | "hi10pThreads" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "automaticUpdates" => matches!(

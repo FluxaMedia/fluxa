@@ -520,6 +520,13 @@
       "category": "playback"
     },
     {
+      "key": "hi10pThreads",
+      "type": "string",
+      "default": "4",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "subtitleSwitchLookback",
       "type": "string",
       "default": "0",

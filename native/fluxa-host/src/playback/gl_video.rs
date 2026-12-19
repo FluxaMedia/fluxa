@@ -547,6 +547,11 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
         ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
     ];
+    // Decoder threads for videos mpv decodes (Hi10P); the TV app sets 4.
+    if let Some(threads) = get("hi10pThreads").filter(|n| ["2", "3", "5", "6"].contains(n)) {
+        eprintln!("decoder threads: {threads}");
+        options.push(("vd-lavc-threads", threads.to_owned()));
+    }
     // GPU load test: extra deblocking-like passes over every picture mpv
     // draws (shaders written at start by the Tizen app), to find the GPU
     // time left over while a video plays.
