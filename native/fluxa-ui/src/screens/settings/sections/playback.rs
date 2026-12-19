@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 42] = [
+pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 44] = [
     row(
         "Playback destination",
         "preferredPlayer",
