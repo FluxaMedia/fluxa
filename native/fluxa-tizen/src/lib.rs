@@ -8,6 +8,8 @@ mod gpu;
 mod ime;
 #[cfg(target_os = "linux")]
 mod prof;
+#[cfg(target_os = "linux")]
+mod remote;
 
 #[cfg(target_os = "linux")]
 #[global_allocator]

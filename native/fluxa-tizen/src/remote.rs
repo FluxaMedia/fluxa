@@ -1,0 +1,100 @@
+//! Test commands from the log page on port 8098 (LogPage.cs), so a computer
+//! can open a stream and drive the app while it reads the log:
+//!
+//! - `/cmd/play?url=<url>` plays a stream URL (as "open file")
+//! - `/cmd/key?k=up|down|left|right|enter|back` presses a remote key
+//! - `/cmd/media?name=<command>&value=<number>` a player media command
+//! - `/cmd/action?json=<NativeAction JSON>` any host action
+//! - `/cmd/exit` closes the app
+//!
+//! The launcher's thread queues them; the UI thread runs them at its next
+//! tick. The log names each command, never a URL's path or query, because
+//! stream links can hold an account key.
+
+use crate::app::Tv;
+use fluxa_host::{Key, KeyInput};
+use std::ffi::{CStr, c_char, c_int};
+use std::sync::Mutex;
+
+static QUEUE: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn text(value: *const c_char) -> String {
+    if value.is_null() {
+        return String::new();
+    }
+    unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned()
+}
+
+fn host_of(url: &str) -> &str {
+    url.split("://")
+        .nth(1)
+        .and_then(|rest| rest.split(['/', '?']).next())
+        .unwrap_or("?")
+}
+
+/// Called by LogPage.cs on its own thread: 0 queued, -1 refused.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
+    let (kind, value) = (text(kind), text(value));
+    let known = ["play", "key", "media", "action", "exit"].contains(&kind.as_str());
+    if !known || (kind == "play" && !value.contains("://")) {
+        return -1;
+    }
+    match QUEUE.lock() {
+        Ok(mut queue) => {
+            queue.push((kind, value));
+            0
+        }
+        Err(_) => -1,
+    }
+}
+
+/// Runs the queued commands; true when there were any.
+pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
+    let commands = QUEUE
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default();
+    let any = !commands.is_empty();
+    for (kind, value) in commands {
+        match kind.as_str() {
+            "play" => {
+                eprintln!("network command: play (host {})", host_of(&value));
+                let action =
+                    serde_json::json!({"type": "openFile", "uri": value, "title": "Network test"});
+                if let Err(error) = tv.host.push_action_json(&action.to_string()) {
+                    eprintln!("network command rejected: {error}");
+                }
+            }
+            "key" => {
+                eprintln!("network command: key {value}");
+                let key = match value.as_str() {
+                    "up" => Key::Up,
+                    "down" => Key::Down,
+                    "left" => Key::Left,
+                    "right" => Key::Right,
+                    "enter" => Key::Enter,
+                    _ => Key::Back,
+                };
+                tv.host.key_down(KeyInput::Key(key));
+            }
+            "media" => {
+                let (name, number) = value.split_once(' ').unwrap_or((&value, "0"));
+                eprintln!("network command: media {name} {number}");
+                tv.host
+                    .media_command(name, number.parse::<f64>().unwrap_or_default());
+            }
+            "action" => {
+                eprintln!("network command: action");
+                if let Err(error) = tv.host.push_action_json(&value) {
+                    eprintln!("network command rejected: {error}");
+                }
+            }
+            _ => {
+                eprintln!("network command: exit");
+                exit();
+            }
+        }
+    }
+    any
+}

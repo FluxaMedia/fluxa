@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -64,6 +65,11 @@ internal static class LogPage
                 var read = stream.Read(buffer, 0, buffer.Length);
                 var words = Encoding.ASCII.GetString(buffer, 0, read).Split(' ');
                 var path = words.Length > 1 ? words[1] : "/";
+                if (path.StartsWith("/cmd/"))
+                {
+                    Reply(stream, Command(path));
+                    return;
+                }
                 var name = path.StartsWith("/previous") ? "fluxa.previous.log"
                     : path.StartsWith("/older") ? "fluxa.older.log" : "fluxa.log";
                 var body = Encoding.UTF8.GetBytes(path.StartsWith("/storage") ? Storage()
@@ -78,6 +84,62 @@ internal static class LogPage
         catch (Exception)
         {
             // the reader went away
+        }
+    }
+
+    [DllImport("fluxa")]
+    private static extern int fluxa_command(string kind, string value);
+
+    private static void Reply(NetworkStream stream, string text)
+    {
+        var body = Encoding.UTF8.GetBytes(text + "\n");
+        var head = Encoding.ASCII.GetBytes(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+            "Cache-Control: no-store\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n");
+        stream.Write(head, 0, head.Length);
+        stream.Write(body, 0, body.Length);
+    }
+
+    private static string Param(string query, string key)
+    {
+        foreach (var pair in query.Split('&'))
+        {
+            var at = pair.IndexOf('=');
+            var name = at < 0 ? pair : pair.Substring(0, at);
+            if (name == key)
+                return Uri.UnescapeDataString((at < 0 ? "" : pair.Substring(at + 1)).Replace('+', ' '));
+        }
+        return "";
+    }
+
+    /// Test commands for driving the app from a computer (remote.rs runs them):
+    /// /cmd/play?url=, /cmd/key?k=, /cmd/media?name=&value=, /cmd/action?json=, /cmd/exit.
+    private static string Command(string target)
+    {
+        var at = target.IndexOf('?');
+        var path = at < 0 ? target : target.Substring(0, at);
+        var query = at < 0 ? "" : target.Substring(at + 1);
+        string kind, value;
+        switch (path)
+        {
+            case "/cmd/play": kind = "play"; value = Param(query, "url"); break;
+            case "/cmd/key": kind = "key"; value = Param(query, "k").ToLowerInvariant(); break;
+            case "/cmd/media":
+                kind = "media";
+                var number = Param(query, "value");
+                value = Param(query, "name") + " " + (number.Length > 0 ? number : "0");
+                break;
+            case "/cmd/action": kind = "action"; value = Param(query, "json"); break;
+            case "/cmd/exit": kind = "exit"; value = ""; break;
+            default: return "commands: /cmd/play /cmd/key /cmd/media /cmd/action /cmd/exit";
+        }
+        try
+        {
+            return fluxa_command(kind, value) == 0 ? kind + " queued" : kind + " refused";
+        }
+        catch (Exception error)
+        {
+            return "not ready: " + error.Message;
         }
     }
 
