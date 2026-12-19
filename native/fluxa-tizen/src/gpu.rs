@@ -103,11 +103,33 @@ fn run() {
                 ));
             }
         }
+        line.push_str(&memory());
         eprintln!("{line}");
         loads.clear();
         since = Instant::now();
         (last_cpu, last_own) = (now_cpu, now_own);
     }
+}
+
+/// The TV's available memory and Fluxa's own resident and virtual size.
+fn memory() -> String {
+    let field = |text: &str, name: &str| {
+        text.lines()
+            .find(|line| line.starts_with(name))
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|kb| kb.parse::<u64>().ok())
+            .map(|kb| kb / 1024)
+    };
+    let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let show = |value: Option<u64>| value.map_or("?".to_owned(), |mb| format!("{mb} MB"));
+    format!(
+        " | memory: TV available {} of {}, Fluxa resident {}, virtual {}",
+        show(field(&meminfo, "MemAvailable:")),
+        show(field(&meminfo, "MemTotal:")),
+        show(field(&status, "VmRSS:")),
+        show(field(&status, "VmSize:")),
+    )
 }
 
 /// For the GPU load test setting: mpv user shaders that add 1 to 16 passes
