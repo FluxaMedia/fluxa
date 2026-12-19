@@ -478,11 +478,16 @@ pub(crate) fn sync(mut next: Value) {
             .cloned()
             .unwrap_or_default()
     };
-    if previous["library"].is_object() {
-        let known = watched(&previous);
+    // The position changes every second; only diff the watched list when the
+    // library itself changed, and with a set: a long watched list made this
+    // an n² scan of 16-18 ms on the draw thread once a second.
+    if previous["library"].is_object() && previous["library"] != next["library"] {
+        let previous_ids = watched(&previous);
+        let known: std::collections::HashSet<&str> =
+            previous_ids.iter().filter_map(Value::as_str).collect();
         let fresh: Vec<Value> = watched(&next)
             .into_iter()
-            .filter(|id| !known.contains(id))
+            .filter(|id| id.as_str().is_none_or(|id| !known.contains(id)))
             .collect();
         if !fresh.is_empty() {
             events.push(("playback.watched", json!({"ids": fresh})));
