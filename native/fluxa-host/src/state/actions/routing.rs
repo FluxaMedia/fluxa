@@ -235,6 +235,15 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     }
     for (uri, title) in files {
         let command = crate::playback::player::open_file(state, &uri, &title);
+        // Until the core resolves this link, its snapshot still holds the
+        // previous one, which the new player would load instead.
+        let stale = state
+            .session
+            .as_ref()
+            .and_then(|session| session.snapshot().get("player").cloned());
+        if let Some(player) = state.player.as_mut() {
+            player.stale = stale;
+        }
         if let Some(session) = state.session.as_ref()
             && let Err(error) = session.dispatch(command)
         {
