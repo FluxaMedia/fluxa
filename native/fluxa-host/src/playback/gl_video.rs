@@ -521,10 +521,11 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     let adaptive = get("subtitleAdaptiveScale") == Some("on");
     // How far back mpv reads a subtitle track you pick during playback. mpv
     // drops what it read ahead and downloads again from there, so 10 s
-    // stalled video for about a second.
+    // stalled video for about half a second; 0 s did not stall and still
+    // showed the new track at once (tested on the TV).
     let lookback = match get("subtitleSwitchLookback") {
         Some(s @ ("0" | "1" | "3" | "5" | "10")) => s,
-        _ => "3",
+        _ => "0",
     };
     set_env("MPV_SUB_SWITCH_LOOKBACK", lookback);
     vec![

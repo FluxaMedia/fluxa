@@ -522,7 +522,7 @@
     {
       "key": "subtitleSwitchLookback",
       "type": "string",
-      "default": "3",
+      "default": "0",
       "scope": "profile",
       "category": "playback"
     },
