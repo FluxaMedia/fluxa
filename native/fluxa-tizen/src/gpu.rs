@@ -133,5 +133,17 @@ pub fn write_load_shaders(data: &std::path::Path) {
         let text: String = (1..=count).map(pass).collect();
         let _ = std::fs::write(dir.join(format!("load-{count}.glsl")), text);
     }
+    // Plain full-picture copies (one read per pixel), to weigh what one
+    // copy of the picture costs, such as the one into Fluxa's own texture.
+    let copy = |n: usize| {
+        format!(
+            "//!HOOK MAIN\n//!BIND HOOKED\n//!DESC GPU load test copy {n}\n\
+             vec4 hook() {{\n    return HOOKED_tex(HOOKED_pos) * (1.0 - 1.0 / 8192.0);\n}}\n\n"
+        )
+    };
+    for count in [1, 2, 4] {
+        let text: String = (1..=count).map(copy).collect();
+        let _ = std::fs::write(dir.join(format!("load-c{count}.glsl")), text);
+    }
     unsafe { std::env::set_var("FLUXA_GPU_LOAD_DIR", &dir) };
 }

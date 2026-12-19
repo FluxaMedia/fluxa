@@ -550,7 +550,8 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     // GPU load test: extra deblocking-like passes over every picture mpv
     // draws (shaders written at start by the Tizen app), to find the GPU
     // time left over while a video plays.
-    let passes = get("gpuLoadTest").filter(|n| ["1", "2", "4", "8", "16"].contains(n));
+    let passes = get("gpuLoadTest")
+        .filter(|n| ["1", "2", "4", "8", "16", "c1", "c2", "c4"].contains(n));
     if let (Some(passes), Ok(dir)) = (passes, std::env::var("FLUXA_GPU_LOAD_DIR")) {
         eprintln!("GPU load test: +{passes} passes on every picture");
         options.push(("glsl-shaders", format!("{dir}/load-{passes}.glsl")));

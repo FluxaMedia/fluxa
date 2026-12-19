@@ -510,7 +510,10 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "holdSpeed" => format!("{value}x"),
         "subtitleLateFrames" if value != "auto" => format!("{value}s"),
         "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
-        "gpuLoadTest" => format!("+{value} passes"),
+        "gpuLoadTest" => match value.strip_prefix('c') {
+            Some(copies) => format!("+{copies} copies"),
+            None => format!("+{value} passes"),
+        },
         "subtitleSwitchLookback" => format!("{value}s"),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
         "playerBufferCacheMb" => format!("{value} MB"),
