@@ -838,6 +838,28 @@ impl FluxaHost {
         });
     }
 
+    /// For test commands: when "Who's watching?" is open, pick the profile
+    /// that was active last (never one with a PIN), as pressing it would.
+    /// Returns the profile id it picked.
+    pub fn pick_last_profile(&self) -> Option<String> {
+        self.with_state(|state| {
+            state.profiles.as_ref()?;
+            let storage = state.session.as_ref()?.storage().clone();
+            let id = screens::profiles::read(&storage, "active_profile_id")?
+                .as_str()?
+                .to_owned();
+            let profile = screens::profiles::visible_profiles(&storage)
+                .into_iter()
+                .find(|profile| profile.get("id").and_then(Value::as_str) == Some(id.as_str()))?;
+            if screens::profiles::is_locked(&profile) {
+                return None;
+            }
+            screens::profiles::activate(state, &storage, &id);
+            Some(id)
+        })
+        .flatten()
+    }
+
     pub fn push_action_json(&self, json: &str) -> Result<(), String> {
         let action: NativeAction = serde_json::from_str(json).map_err(|error| error.to_string())?;
         self.with_state(|state| state.pending_native_actions.push(action));

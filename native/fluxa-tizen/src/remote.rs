@@ -60,6 +60,9 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
         match kind.as_str() {
             "play" => {
                 eprintln!("network command: play (host {})", host_of(&value));
+                if tv.host.pick_last_profile().is_some() {
+                    eprintln!("network command: picked the last profile on Who's watching");
+                }
                 let action =
                     serde_json::json!({"type": "openFile", "uri": value, "title": "Network test"});
                 if let Err(error) = tv.host.push_action_json(&action.to_string()) {
