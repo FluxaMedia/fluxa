@@ -653,13 +653,16 @@ impl VideoBackend for GlVideo {
             Some(player) => {
                 if player.first_frame && player.cache_logged.elapsed().as_secs() >= 3 {
                     player.cache_logged = Instant::now();
-                    let cache = player.session.client().status();
+                    // The observed position and two reads, not the full status
+                    // (about 35 reads that each wait on mpv's core thread).
+                    let client = player.session.client();
+                    let cache = client.fast_position_status();
                     eprintln!(
                         "cache: ahead {:?}s, speed {:?} B/s, video {:?} b/s, audio {:?} b/s",
                         cache.demuxer_cache_duration,
                         cache.cache_speed,
-                        cache.video_bitrate,
-                        cache.audio_bitrate
+                        client.get_string_property("video-bitrate"),
+                        client.get_string_property("audio-bitrate")
                     );
                 }
                 if player.first_frame && player.perf_logged.elapsed().as_secs() >= 10 {

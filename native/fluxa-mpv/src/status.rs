@@ -397,9 +397,9 @@ impl MpvClientHandle {
             display_fps: self.get_string_property("display-fps"),
             mistimed_frame_count: self.get_string_property("mistimed-frame-count"),
             vo_delayed_frame_count: self.get_string_property("vo-delayed-frame-count"),
-            paused_for_cache: self.get_string_property("paused-for-cache"),
-            cache_buffering_state: self.get_string_property("cache-buffering-state"),
-            seeking: self.get_string_property("seeking"),
+            paused_for_cache: self.observed("paused-for-cache"),
+            cache_buffering_state: self.observed("cache-buffering-state"),
+            seeking: self.observed("seeking"),
             file_format: self.get_string_property("file-format"),
             frames_rendered: self.frame_state.frames_rendered.load(Ordering::Relaxed),
             first_frame_presented: self
@@ -416,12 +416,21 @@ impl MpvClientHandle {
         }
     }
 
+    /// The value mpv last reported through observation, which never waits on
+    /// mpv's core thread; asks mpv directly only until the first report.
+    fn observed(&self, name: &str) -> Option<String> {
+        match self.static_properties.get(name) {
+            Some(value) => value.clone(),
+            None => self.get_string_property(name),
+        }
+    }
+
     pub fn fast_position_status(&self) -> PlayerPositionStatus {
         PlayerPositionStatus {
-            time_pos: self.get_string_property("time-pos"),
-            percent_pos: self.get_string_property("percent-pos"),
-            cache_speed: self.get_string_property("cache-speed"),
-            demuxer_cache_duration: self.get_string_property("demuxer-cache-duration"),
+            time_pos: self.observed("time-pos"),
+            percent_pos: self.observed("percent-pos"),
+            cache_speed: self.observed("cache-speed"),
+            demuxer_cache_duration: self.observed("demuxer-cache-duration"),
             frame_drop_count: None,
             decoder_frame_drop_count: None,
             avsync: None,
@@ -429,9 +438,9 @@ impl MpvClientHandle {
             audio_bitrate: None,
             mistimed_frame_count: None,
             vo_delayed_frame_count: None,
-            paused_for_cache: self.get_string_property("paused-for-cache"),
-            cache_buffering_state: self.get_string_property("cache-buffering-state"),
-            seeking: self.get_string_property("seeking"),
+            paused_for_cache: self.observed("paused-for-cache"),
+            cache_buffering_state: self.observed("cache-buffering-state"),
+            seeking: self.observed("seeking"),
             frames_rendered: self.frame_state.frames_rendered.load(Ordering::Relaxed),
         }
     }
@@ -673,6 +682,7 @@ impl MpvClientHandle {
     pub fn get_string_property(&self, name: &str) -> Option<String> {
         let c_name = CString::new(name).ok()?;
         let mut value: *mut c_char = ptr::null_mut();
+        let began = std::time::Instant::now();
         let result = unsafe {
             (self.api.mpv_get_property)(
                 self.handle,
@@ -681,6 +691,10 @@ impl MpvClientHandle {
                 (&mut value as *mut *mut c_char).cast(),
             )
         };
+        let took = began.elapsed().as_millis();
+        if took >= 40 {
+            log::warn!("mpv: reading {name} waited {took} ms");
+        }
         if result < 0 || value.is_null() {
             return None;
         }

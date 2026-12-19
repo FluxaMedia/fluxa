@@ -85,6 +85,15 @@ const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "container-fps",
     "display-fps",
     "file-format",
+    // Read every frame for the position and buffering: observed so the UI
+    // thread never waits on mpv (a seek kept it waiting ~0.4 s).
+    "time-pos",
+    "percent-pos",
+    "cache-speed",
+    "demuxer-cache-duration",
+    "paused-for-cache",
+    "cache-buffering-state",
+    "seeking",
 ];
 
 #[repr(C)]
