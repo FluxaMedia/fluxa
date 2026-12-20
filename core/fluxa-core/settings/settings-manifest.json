@@ -576,6 +576,13 @@
       "category": "playback"
     },
     {
+      "key": "tvAudio",
+      "type": "string",
+      "default": "surround",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "videoRedraw",
       "type": "string",
       "default": "pictures",

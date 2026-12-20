@@ -147,7 +147,8 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "hi10pBoost"
         | "decoderBuild"
         | "hi10pTextures"
-        | "hi10pCatchup" => {
+        | "hi10pCatchup"
+        | "tvAudio" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "automaticUpdates" => matches!(
@@ -527,6 +528,8 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             text[..1].make_ascii_uppercase();
             text
         }
+        "tvAudio" if value == "stereo" => "Stereo".to_owned(),
+        "tvAudio" => "Surround (lossless)".to_owned(),
         "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
         "gpuLoadTest" => match value.strip_prefix('c') {
             Some(copies) => format!("+{copies} copies"),

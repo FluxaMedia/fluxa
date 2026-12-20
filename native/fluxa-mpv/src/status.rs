@@ -153,6 +153,23 @@ impl MpvClientHandle {
                         self.log_ring.push_back((msg.log_level, text.to_string()));
                         // A sink that refuses bitstream kills audio without ending
                         // the file, so the end-of-file fallback below never sees it.
+                        // Tizen surround PCM: mpv stepped its channel/bit ladder down;
+                        // the same item again at the same point (at most 3 times).
+                        if text.contains("the TV refused this audio") && self.audio_refusals < 3 {
+                            self.audio_refusals += 1;
+                            if let Some(url) = self.current_url.clone() {
+                                let position = self
+                                    .get_string_property("time-pos")
+                                    .and_then(|value| value.parse::<f64>().ok())
+                                    .filter(|value| value.is_finite() && *value >= 0.0)
+                                    .map(|value| value.round() as u64);
+                                log::warn!("mpv: the TV refused the audio format; reopening with less");
+                                self.skip_end_error = true;
+                                if let Err(error) = self.load(&url, position) {
+                                    log::warn!("mpv audio reopen failed: {error}");
+                                }
+                            }
+                        }
                         let ao_line = format!("{prefix}: {text}");
                         if msg.log_level <= 30 && self.is_audio_passthrough_failure(&[], &ao_line) {
                             match self.retry_audio_as_pcm() {
@@ -169,6 +186,10 @@ impl MpvClientHandle {
                 MPV_EVENT_FILE_LOADED => events.push(PlayerEvent::FileLoaded),
                 MPV_EVENT_END_FILE if !event.data.is_null() => {
                     let end_file = unsafe { &*(event.data as *const MpvEventEndFile) };
+                    if std::mem::take(&mut self.skip_end_error) {
+                        log::info!("mpv: the refused-audio file ended; the reopen goes on");
+                        continue;
+                    }
                     if end_file.reason == MPV_END_FILE_REASON_ERROR {
                         let details = self.error_log_details();
                         let base_message = self.api.error_string(end_file.error);

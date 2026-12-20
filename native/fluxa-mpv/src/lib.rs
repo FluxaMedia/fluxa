@@ -361,6 +361,11 @@ pub struct MpvClientHandle {
     handle: *mut MpvHandle,
     frame_state: Arc<MpvFrameState>,
     log_ring: std::collections::VecDeque<(c_int, String)>,
+    // Times the TV refused this item's audio format (Tizen surround PCM);
+    // each refusal reopens at the same point with fewer channels or bits.
+    audio_refusals: u8,
+    // The reopen replaces a file that may still end with an error: skip it.
+    skip_end_error: bool,
     pending_unpause: bool,
     hold_unpause: bool,
     pending_seek_seconds: Option<f64>,

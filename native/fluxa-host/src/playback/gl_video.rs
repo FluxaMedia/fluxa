@@ -621,6 +621,10 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
     set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("integer") { "0" } else { "1" });
     set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
+    // TV audio: Surround (lossless PCM, up to 7.1, the track's own rate; mpv
+    // steps down when the TV refuses a format) or Stereo 16-bit 48 kHz.
+    let surround = get("tvAudio") != Some("stereo");
+    set_env("MPV_ESPLUS_AUDIO", if surround { "surround" } else { "stereo" });
     if let Ok(dir) = std::env::var("FLUXA_DATA_DIR") {
         let marker = std::path::Path::new(&dir).join("libmpv-variant");
         let _ = match get("decoderBuild") {
@@ -631,6 +635,7 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     let mut options = vec![
         ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
         ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
+        ("audio-channels", if surround { "auto" } else { "stereo" }.to_owned()),
     ];
     // Decoder threads for videos mpv decodes (Hi10P); the TV app sets 4.
     if let Some(threads) = get("hi10pThreads").filter(|n| ["2", "3", "5", "6"].contains(n)) {

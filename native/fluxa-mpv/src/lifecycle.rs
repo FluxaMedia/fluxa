@@ -28,6 +28,8 @@ impl MpvClientHandle {
             handle,
             frame_state: frame_state.clone(),
             log_ring: std::collections::VecDeque::new(),
+            audio_refusals: 0,
+            skip_end_error: false,
             pending_unpause: false,
             hold_unpause: false,
             pending_seek_seconds: None,
@@ -295,6 +297,7 @@ impl MpvClientHandle {
         // item gets a fresh opportunity to use the route's bitstream path.
         if is_new_item {
             self.audio_policy.lock().unwrap().fallback_attempted = false;
+            self.audio_refusals = 0;
         }
         self.static_properties.clear();
         *self.track_list_cache.lock().unwrap() = None;
