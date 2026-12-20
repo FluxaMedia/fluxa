@@ -64,6 +64,7 @@ impl RenderThread {
         render: MpvRenderState,
         proc_address: GlProcAddress,
     ) -> Result<Self, (String, Option<MpvRenderState>)> {
+        eprintln!("video drawing thread: starting");
         let found = unsafe { device.as_hal::<Gles>() }.and_then(|hal| {
             let context = hal.context();
             Some(Egl {
@@ -134,7 +135,7 @@ impl RenderThread {
             Ok(handle) => handle,
             Err(error) => return Err((error, None)),
         };
-        match result.recv() {
+        match result.recv_timeout(Duration::from_secs(3)) {
             Ok(Ok(())) => {
                 eprintln!("video drawing thread: started");
                 Ok(Self {
@@ -152,7 +153,11 @@ impl RenderThread {
                 let _ = handle.join();
                 Err((error, Some(render)))
             }
-            Err(_) => {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                stop.store(true, Ordering::Release);
+                Err(("the drawing thread did not start within 3 s".into(), None))
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 let _ = handle.join();
                 Err(("the drawing thread ended before starting".into(), None))
             }
@@ -234,10 +239,14 @@ fn run(
 ) {
     let instance = unsafe { &*found.instance };
     let display = found.display;
+    let step = |name: &str| eprintln!("video drawing thread: {name}");
+    step("running");
     let made = (|| -> Result<(egl::Context, Option<egl::Surface>), String> {
+        step("bind");
         instance
             .bind_api(egl::OPENGL_ES_API)
             .map_err(|e| format!("bind GLES: {e}"))?;
+        step("config");
         let id = instance
             .query_context(display, found.share, egl::CONFIG_ID)
             .map_err(|e| format!("query config: {e}"))?;
@@ -248,6 +257,7 @@ fn run(
         // Share groups need matching robust access; wgpu tries EGL 1.5 robust
         // access, then the EXT one, then none, so try them in that order.
         const ROBUST_ACCESS_EXT: egl::Int = 0x30BF;
+        step("context");
         let mut failure = None;
         let mut context = None;
         for robust in [
@@ -271,6 +281,7 @@ fn run(
         let context = context.ok_or_else(|| {
             format!("create shared context: {}", failure.map_or(String::new(), |e| e.to_string()))
         })?;
+        step("current");
         if instance
             .make_current(display, None, None, Some(context))
             .is_ok()
@@ -292,6 +303,7 @@ fn run(
             return;
         }
     };
+    step("gl");
     let gl = unsafe {
         glow::Context::from_loader_function(|name| wgpu::hal::gles::gl_address(name))
     };
@@ -316,6 +328,7 @@ fn run(
         }
     }
     unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, None) };
+    step("mpv render context");
     if let Err(error) = render.create_opengl_context(proc_address) {
         let _ = started.send(Err((error, render)));
         return;
