@@ -48,7 +48,7 @@ pub(crate) struct Gpu {
     under_modal: Option<UnderModal>,
     launch_warmed: bool,
     launch_drawn_at: Option<web_time::Instant>,
-    modifiers: egui::Modifiers,
+    modifiers: fluxa_input::Modifiers,
     icons: SvgIconRegistry,
     launch_clip: launch::LaunchClip,
     theme_background: Option<(egui::TextureHandle, [u32; 2])>,

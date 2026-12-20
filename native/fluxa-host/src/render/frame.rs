@@ -666,14 +666,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 | "skin-watch"
                 | "scroll-motion"
                 | "bench"
-        ) && state.egui_events.iter().all(|event| {
-            matches!(
-                event,
-                egui::Event::PointerMoved(_)
-                    | egui::Event::PointerGone
-                    | egui::Event::MouseWheel { .. }
-            )
-        }) && state.session_revision == revision_before,
+        ) && state.input_events.iter().all(fluxa_input::Event::is_pointer) && state.session_revision == revision_before,
     );
     let render_result = {
         let RendererState {
@@ -691,7 +684,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             profiles,
             watch_view,
             picker_background,
-            egui_events,
+            input_events,
             field_text,
             modifiers,
             pre_present,
@@ -700,7 +693,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             font_scale,
             ..
         } = state;
-        let events = std::mem::take(egui_events);
+        let events = std::mem::take(input_events);
         let modifiers = *modifiers;
         gpu.as_mut().map(|gpu| {
             gpu.density = scale;

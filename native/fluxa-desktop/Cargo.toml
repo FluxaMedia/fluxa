@@ -19,6 +19,7 @@ fluxa-host = { path = "../fluxa-host" }
 fluxa-theme = { path = "../fluxa-theme" }
 fluxa-mpv = { path = "../fluxa-mpv" }
 fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
+fluxa-input = { path = "../fluxa-input" }
 gilrs = "0.11.2"
 log = "0.4"
 serde_json = "1.0"

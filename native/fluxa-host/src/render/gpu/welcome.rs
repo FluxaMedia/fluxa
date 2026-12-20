@@ -76,11 +76,11 @@ impl Gpu {
         viewport: Viewport,
         focused: Option<u64>,
         mut raw_input: egui::RawInput,
+        events: Vec<fluxa_input::Event>,
         custom_background: Option<&str>,
         home: &HomeModel,
         pre_present: Option<&PrePresent>,
     ) -> Result<FrameOutput, String> {
-        let events = raw_input.events.clone();
         self.flush();
         self.presented = None;
         let source = crate::skins::tree(screens, route, extra)
@@ -100,11 +100,11 @@ impl Gpu {
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
         for event in &events {
             match event {
-                egui::Event::PointerMoved(at) => mounted.pointer = Some(*at),
-                egui::Event::PointerGone => mounted.pointer = None,
-                egui::Event::PointerButton {
+                fluxa_input::Event::PointerMoved(at) => mounted.pointer = Some(*at),
+                fluxa_input::Event::PointerGone => mounted.pointer = None,
+                fluxa_input::Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Primary,
+                    button: fluxa_input::PointerButton::Primary,
                     pressed,
                     ..
                 } => {
@@ -190,9 +190,9 @@ impl Gpu {
         layout.scroll_max = Some((content - viewport.height).max(0.0));
         for event in &events {
             match event {
-                egui::Event::PointerButton {
+                fluxa_input::Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Primary,
+                    button: fluxa_input::PointerButton::Primary,
                     pressed: false,
                     ..
                 } => {
@@ -248,13 +248,11 @@ impl Gpu {
             let mut text = original.clone();
             for event in events {
                 match event {
-                    egui::Event::Text(value)
-                    | egui::Event::Paste(value)
-                    | egui::Event::Ime(egui::ImeEvent::Commit(value)) => {
+                    fluxa_input::Event::Text(value) | fluxa_input::Event::Paste(value) => {
                         text.extend(value.chars().filter(|c| !c.is_control()));
                     }
-                    egui::Event::Key {
-                        key: egui::Key::Backspace,
+                    fluxa_input::Event::Key {
+                        key: fluxa_input::Key::Backspace,
                         pressed: true,
                         ..
                     } => {

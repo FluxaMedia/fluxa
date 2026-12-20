@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 fluxa-artwork = { path = "../fluxa-artwork" }
 fluxa-host = { path = "../fluxa-host" }
 fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
+fluxa-input = { path = "../fluxa-input" }
 raw-window-handle = "0.6"
 serde_json = "1.0"
 wasm-bindgen = "0.2"

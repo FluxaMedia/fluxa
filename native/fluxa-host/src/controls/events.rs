@@ -59,7 +59,7 @@ impl FluxaHost {
             if !over_skip && let Some(player) = state.player.as_mut() {
                 player.touch();
             }
-            state.egui_events.push(egui::Event::PointerMoved(position));
+            state.input_events.push(fluxa_input::Event::PointerMoved(position));
         });
     }
 
@@ -122,12 +122,12 @@ impl FluxaHost {
                 remember_actions(state, actions);
                 return;
             }
-            state.egui_events.push(egui::Event::PointerButton {
+            state.input_events.push(fluxa_input::Event::PointerButton {
                 pos: position,
                 button: match button {
-                    MouseButton::Primary => egui::PointerButton::Primary,
-                    MouseButton::Secondary => egui::PointerButton::Secondary,
-                    MouseButton::Middle => egui::PointerButton::Middle,
+                    MouseButton::Primary => fluxa_input::PointerButton::Primary,
+                    MouseButton::Secondary => fluxa_input::PointerButton::Secondary,
+                    MouseButton::Middle => fluxa_input::PointerButton::Middle,
                 },
                 pressed,
                 modifiers: state.modifiers,
@@ -138,7 +138,7 @@ impl FluxaHost {
     pub fn mouse_left(&self) {
         self.with_state(|state| {
             state.mouse_position = None;
-            state.egui_events.push(egui::Event::PointerGone);
+            state.input_events.push(fluxa_input::Event::PointerGone);
         });
     }
 
@@ -153,18 +153,14 @@ impl FluxaHost {
             } else {
                 (delta_x, delta_y)
             };
-            state.egui_events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
+            state.input_events.push(fluxa_input::Event::Wheel {
                 delta: Vec2::ZERO,
-                phase: egui::TouchPhase::Start,
-                source: egui::MouseWheelSource::Unknown,
+                phase: fluxa_input::TouchPhase::Start,
                 modifiers: state.modifiers,
             });
-            state.egui_events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
+            state.input_events.push(fluxa_input::Event::Wheel {
                 delta: Vec2::new(-delta_x, -delta_y),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
+                phase: fluxa_input::TouchPhase::Move,
                 modifiers: state.modifiers,
             });
             if crate::screens::unified_search::is_open(state) {
@@ -195,18 +191,17 @@ impl FluxaHost {
         });
     }
 
-    pub fn set_modifiers(&self, modifiers: egui::Modifiers) {
+    pub fn set_modifiers(&self, modifiers: fluxa_input::Modifiers) {
         self.with_state(|state| state.modifiers = modifiers);
     }
 
-    pub fn egui_key(&self, key: egui::Key, pressed: bool) {
+    pub fn input_key(&self, key: fluxa_input::Key, pressed: bool) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
                 return;
             }
-            state.egui_events.push(egui::Event::Key {
+            state.input_events.push(fluxa_input::Event::Key {
                 key,
-                physical_key: None,
                 pressed,
                 repeat: false,
                 modifiers: state.modifiers,
@@ -214,19 +209,19 @@ impl FluxaHost {
         });
     }
 
-    pub fn egui_text(&self, text: &str) {
-        self.with_state(|state| state.egui_events.push(egui::Event::Text(text.to_owned())));
+    pub fn input_text(&self, text: &str) {
+        self.with_state(|state| state.input_events.push(fluxa_input::Event::Text(text.to_owned())));
     }
 
-    pub fn egui_paste(&self, text: &str) {
-        self.with_state(|state| state.egui_events.push(egui::Event::Paste(text.to_owned())));
+    pub fn input_paste(&self, text: &str) {
+        self.with_state(|state| state.input_events.push(fluxa_input::Event::Paste(text.to_owned())));
     }
 
     pub fn take_copied(&self) -> Option<String> {
         self.peek(|state| state.copied.take()).flatten()
     }
 
-    pub fn egui_event(&self, event: egui::Event) {
+    pub fn input_event(&self, event: fluxa_input::Event) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
                 return;
@@ -238,27 +233,11 @@ impl FluxaHost {
                 return;
             }
             let event = if state.mirrored() {
-                match event {
-                    egui::Event::PointerMoved(pos) => {
-                        egui::Event::PointerMoved(state.mirror_position(pos))
-                    }
-                    egui::Event::PointerButton {
-                        pos,
-                        button,
-                        pressed,
-                        modifiers,
-                    } => egui::Event::PointerButton {
-                        pos: state.mirror_position(pos),
-                        button,
-                        pressed,
-                        modifiers,
-                    },
-                    other => other,
-                }
+                event.mirrored(|pos| state.mirror_position(pos))
             } else {
                 event
             };
-            state.egui_events.push(event)
+            state.input_events.push(event)
         });
     }
 

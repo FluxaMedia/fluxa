@@ -348,18 +348,18 @@ impl App {
                     .as_mut()
                     .and_then(|clipboard| clipboard.get_text().ok())
                 {
-                    host.egui_paste(&text);
+                    host.input_paste(&text);
                 }
             }
-            "c" => host.egui_event(egui::Event::Copy),
-            "x" => host.egui_event(egui::Event::Cut),
+            "c" => host.input_event(fluxa_input::Event::Copy),
+            "x" => host.input_event(fluxa_input::Event::Cut),
             _ => return false,
         }
         true
     }
 
     fn key(&mut self, host: &FluxaHost, key: &WinitKey, text: Option<&str>, pressed: bool) {
-        let egui_key = egui_key(key);
+        let input_key = input_key(key);
         let navigating = host.egui_navigates()
             && matches!(
                 key,
@@ -377,21 +377,21 @@ impl App {
             if pressed && self.edit_chord(host, key) {
                 return;
             }
-            if let Some(egui_key) = egui_key {
-                host.egui_key(egui_key, pressed);
+            if let Some(input_key) = input_key {
+                host.input_key(input_key, pressed);
             }
             if pressed
                 && let Some(text) = text.filter(|text| !text.chars().any(char::is_control))
                 && !self.modifiers.control_key()
                 && !self.modifiers.super_key()
             {
-                host.egui_text(text);
+                host.input_text(text);
             }
             return;
         }
         if !pressed {
-            if let Some(egui_key) = egui_key {
-                host.egui_key(egui_key, false);
+            if let Some(input_key) = input_key {
+                host.input_key(input_key, false);
             }
             return;
         }
@@ -773,7 +773,7 @@ impl ApplicationHandler<AccessEvent> for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
-                host.set_modifiers(egui::Modifiers {
+                host.set_modifiers(fluxa_input::Modifiers {
                     alt: self.modifiers.alt_key(),
                     ctrl: self.modifiers.control_key(),
                     shift: self.modifiers.shift_key(),
@@ -828,7 +828,7 @@ impl ApplicationHandler<AccessEvent> for App {
             },
             WindowEvent::Ime(Ime::Commit(text)) => {
                 if host.wants_keyboard() {
-                    host.egui_text(&text);
+                    host.input_text(&text);
                 } else {
                     host.text_input(&text);
                 }
@@ -967,24 +967,24 @@ fn media_command(key: &WinitKey) -> Option<&'static str> {
     })
 }
 
-fn egui_key(key: &WinitKey) -> Option<egui::Key> {
+fn input_key(key: &WinitKey) -> Option<fluxa_input::Key> {
     match key {
         WinitKey::Named(named) => match named {
-            NamedKey::ArrowUp => Some(egui::Key::ArrowUp),
-            NamedKey::ArrowDown => Some(egui::Key::ArrowDown),
-            NamedKey::ArrowLeft => Some(egui::Key::ArrowLeft),
-            NamedKey::ArrowRight => Some(egui::Key::ArrowRight),
-            NamedKey::Enter => Some(egui::Key::Enter),
-            NamedKey::Escape => Some(egui::Key::Escape),
-            NamedKey::Tab => Some(egui::Key::Tab),
-            NamedKey::Backspace => Some(egui::Key::Backspace),
-            NamedKey::Delete => Some(egui::Key::Delete),
-            NamedKey::Home => Some(egui::Key::Home),
-            NamedKey::End => Some(egui::Key::End),
-            NamedKey::Space => Some(egui::Key::Space),
+            NamedKey::ArrowUp => Some(fluxa_input::Key::ArrowUp),
+            NamedKey::ArrowDown => Some(fluxa_input::Key::ArrowDown),
+            NamedKey::ArrowLeft => Some(fluxa_input::Key::ArrowLeft),
+            NamedKey::ArrowRight => Some(fluxa_input::Key::ArrowRight),
+            NamedKey::Enter => Some(fluxa_input::Key::Enter),
+            NamedKey::Escape => Some(fluxa_input::Key::Escape),
+            NamedKey::Tab => Some(fluxa_input::Key::Tab),
+            NamedKey::Backspace => Some(fluxa_input::Key::Backspace),
+            NamedKey::Delete => Some(fluxa_input::Key::Delete),
+            NamedKey::Home => Some(fluxa_input::Key::Home),
+            NamedKey::End => Some(fluxa_input::Key::End),
+            NamedKey::Space => Some(fluxa_input::Key::Space),
             _ => None,
         },
-        WinitKey::Character(text) => egui::Key::from_name(text),
+        WinitKey::Character(text) => fluxa_input::Key::from_name(text),
         _ => None,
     }
 }

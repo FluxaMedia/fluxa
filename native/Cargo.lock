@@ -2399,6 +2399,7 @@ dependencies = [
  "egui",
  "fluxa-effects",
  "fluxa-host",
+ "fluxa-input",
  "fluxa-mpv",
  "fluxa-renderer",
  "fluxa-theme",
@@ -2482,6 +2483,7 @@ dependencies = [
  "fluxa-crash",
  "fluxa-effects",
  "fluxa-geom",
+ "fluxa-input",
  "fluxa-mpv",
  "fluxa-renderer",
  "fluxa-scene",
@@ -2507,6 +2509,13 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-time",
  "wgpu",
+]
+
+[[package]]
+name = "fluxa-input"
+version = "0.1.0"
+dependencies = [
+ "fluxa-geom",
 ]
 
 [[package]]
@@ -2643,6 +2652,7 @@ version = "0.1.0"
 dependencies = [
  "fluxa-artwork",
  "fluxa-host",
+ "fluxa-input",
  "fluxa-renderer",
  "raw-window-handle",
  "serde_json",

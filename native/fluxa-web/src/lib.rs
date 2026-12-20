@@ -11,7 +11,7 @@ use std::{
 
 use fluxa_host::{
     BridgeVideo, FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase,
-    VideoBridge, VideoStatus, egui,
+    VideoBridge, VideoStatus,
 };
 use fluxa_renderer::platform::GraphicsBackend;
 use raw_window_handle::{
@@ -34,8 +34,8 @@ fn log(message: &str) {
     web_sys::console::log_1(&JsValue::from_str(message));
 }
 
-fn modifiers(event: &WheelEvent) -> egui::Modifiers {
-    egui::Modifiers {
+fn modifiers(event: &WheelEvent) -> fluxa_input::Modifiers {
+    fluxa_input::Modifiers {
         alt: event.alt_key(),
         ctrl: event.ctrl_key(),
         shift: event.shift_key(),
@@ -367,7 +367,7 @@ impl FluxaWeb {
                 }
                 return;
             }
-            host.set_modifiers(egui::Modifiers {
+            host.set_modifiers(fluxa_input::Modifiers {
                 alt: event.alt_key(),
                 ctrl: event.ctrl_key(),
                 shift: event.shift_key(),
@@ -375,13 +375,13 @@ impl FluxaWeb {
                 command: event.ctrl_key() || event.meta_key(),
             });
             if host.wants_keyboard() {
-                if let Some(key) = egui::Key::from_name(&event.key()) {
+                if let Some(key) = fluxa_input::Key::from_name(&event.key()) {
                     event.prevent_default();
-                    host.egui_key(key, true);
+                    host.input_key(key, true);
                 }
                 if event.key().chars().count() == 1 && !event.ctrl_key() && !event.meta_key() {
                     event.prevent_default();
-                    host.egui_text(&event.key());
+                    host.input_text(&event.key());
                 }
                 return;
             }
@@ -397,8 +397,8 @@ impl FluxaWeb {
             let Ok(event) = event.dyn_into::<KeyboardEvent>() else {
                 return;
             };
-            if let Some(key) = egui::Key::from_name(&event.key()) {
-                host.egui_key(key, false);
+            if let Some(key) = fluxa_input::Key::from_name(&event.key()) {
+                host.input_key(key, false);
             }
         })?;
         Ok(())
