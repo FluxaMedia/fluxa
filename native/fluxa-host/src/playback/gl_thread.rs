@@ -210,6 +210,11 @@ impl RenderThread {
         Some(self.views[slot].clone())
     }
 
+    /// Whether a finished picture is waiting to be shown.
+    pub(super) fn has_ready(&self) -> bool {
+        self.slots.lock().is_ok_and(|slots| slots.ready.is_some())
+    }
+
     /// CPU time of each picture drawn since the last call.
     pub(super) fn drain_cpu(&self, into: &mut Vec<u64>) {
         if let Ok(mut cpu) = self.cpu_ns.lock() {

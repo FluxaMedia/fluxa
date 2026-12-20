@@ -32,7 +32,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
     }
     let busy = [
         (video_closing(state), "video-closing"),
-        (state.player.is_some(), "player"),
+        (player_frame_due(state), "player"),
         (state.touch_start.is_some(), "touch"),
         (state.scroll_motion.is_active(), "scroll-motion"),
         (state.pack_job.is_some(), "pack-job"),
@@ -126,6 +126,13 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         (notice, "notice"),
         (settling, "settling"),
         (state.redraw_at, "egui"),
+        (
+            state
+                .player
+                .is_some()
+                .then(|| now + Duration::from_millis(4)),
+            "player-poll",
+        ),
     ]
     .into_iter()
     .filter_map(|(at, name)| Some((at?, name)))
@@ -429,6 +436,23 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
             percentile(&stats.works, 0.95),
         ));
     });
+}
+
+/// Whether the player needs a frame now: always, unless the "Video redraw"
+/// test setting is on new pictures only, the controls and stats are hidden
+/// and no new picture is waiting (then it checks again every 4 ms).
+fn player_frame_due(state: &RendererState) -> bool {
+    let Some(player) = state.player.as_ref() else {
+        return false;
+    };
+    if player.controls_visible() || player.stats_visible {
+        return true;
+    }
+    state
+        .video
+        .as_ref()
+        .and_then(|video| video.picture_ready())
+        .unwrap_or(true)
 }
 
 fn video_closing(state: &RendererState) -> bool {

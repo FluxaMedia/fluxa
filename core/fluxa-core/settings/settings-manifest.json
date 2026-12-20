@@ -541,6 +541,13 @@
       "category": "playback"
     },
     {
+      "key": "videoRedraw",
+      "type": "string",
+      "default": "refresh",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "subtitleSwitchLookback",
       "type": "string",
       "default": "0",

@@ -117,6 +117,11 @@ pub trait VideoBackend: Send {
     /// The renderer's queue, before render (the TV's video drawing thread
     /// clears its textures with it).
     fn set_queue(&mut self, _queue: &wgpu::Queue) {}
+    /// With the "Video redraw" test setting on new pictures only: whether a
+    /// new video picture is waiting. None redraws on every screen refresh.
+    fn picture_ready(&self) -> Option<bool> {
+        None
+    }
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView>;
     fn status(&mut self) -> VideoStatus;
     fn tracks(&mut self) -> Vec<VideoTrack> {

@@ -442,6 +442,8 @@ pub struct GlVideo {
     /// The "Video drawing thread" setting, for the next video.
     threaded: bool,
     queue: Option<wgpu::Queue>,
+    /// The "Video redraw" setting: redraw only when a new picture is ready.
+    redraw_on_pictures: bool,
 }
 
 impl GlVideo {
@@ -459,6 +461,7 @@ impl GlVideo {
             subtitles: Vec::new(),
             threaded: false,
             queue: None,
+            redraw_on_pictures: false,
             rect: None,
             start: None,
         }
@@ -634,6 +637,8 @@ impl VideoBackend for GlVideo {
             self.subtitles = subtitle_renderer(settings);
             self.subtitles.extend(video_upload(settings));
             self.threaded = settings.get("videoDrawThread").and_then(Value::as_str) == Some("on");
+            self.redraw_on_pictures =
+                settings.get("videoRedraw").and_then(Value::as_str) == Some("pictures");
         }
     }
 
@@ -708,6 +713,21 @@ impl VideoBackend for GlVideo {
         if let Err(error) = result {
             eprintln!("fluxa: mpv command failed: {error}");
         }
+    }
+
+    fn picture_ready(&self) -> Option<bool> {
+        if !self.redraw_on_pictures {
+            return None;
+        }
+        let player = self.player.as_ref()?;
+        if !player.first_frame {
+            return None;
+        }
+        Some(match (player.thread.as_ref(), player.render.as_ref()) {
+            (Some(thread), _) => thread.has_ready(),
+            (None, Some(render)) => render.opengl_update_pending(),
+            (None, None) => true,
+        })
     }
 
     fn set_queue(&mut self, queue: &wgpu::Queue) {
