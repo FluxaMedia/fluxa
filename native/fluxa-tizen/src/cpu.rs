@@ -317,11 +317,37 @@ fn probe_tbm() {
         eprintln!("zero-copy probe: libtbm lacks the surface functions");
         return;
     };
+    // Which formats the buffer manager offers; some backends need it set up first.
+    type QueryFormats = unsafe extern "C" fn(*mut *mut u32, *mut u32) -> c_int;
+    type BufmgrInit = unsafe extern "C" fn(c_int) -> *mut c_void;
+    if let Ok(init) = unsafe { library.get::<BufmgrInit>(b"tbm_bufmgr_init\0") } {
+        let bufmgr = unsafe { init(-1) };
+        eprintln!("zero-copy probe: tbm_bufmgr_init: {}", if bufmgr.is_null() { "failed" } else { "ok" });
+    }
+    if let Ok(query) = unsafe { library.get::<QueryFormats>(b"tbm_surface_query_formats\0") } {
+        let (mut list, mut count) = (std::ptr::null_mut::<u32>(), 0u32);
+        let rc = unsafe { query(&mut list, &mut count) };
+        let names: Vec<String> = (0..count as usize)
+            .map(|n| {
+                let code = unsafe { *list.add(n) };
+                String::from_utf8_lossy(&code.to_le_bytes()).into_owned()
+            })
+            .collect();
+        eprintln!("zero-copy probe: tbm formats ({rc}): {}", names.join(" "));
+    }
     // TBM_BO_DEFAULT 0, TBM_BO_SCANOUT 1, TBM_BO_NONCACHABLE 2, TBM_BO_WC 4.
-    for (flags, label) in [(0, "default"), (2, "non-cachable"), (4, "write-combine")] {
-        let surface = unsafe { create(W, H, fourcc(b"GR88"), flags) };
+    for (code, flags, label) in [
+        (b"GR88", 0, "default"),
+        (b"GR88", 2, "non-cachable"),
+        (b"R8  ", 0, "default"),
+        (b"AR24", 0, "default"),
+        (b"AR24", 2, "non-cachable"),
+        (b"NV12", 0, "default"),
+    ] {
+        let format = String::from_utf8_lossy(code).trim().to_owned();
+        let surface = unsafe { create(W, H, fourcc(code), flags) };
         if surface.is_null() {
-            eprintln!("zero-copy probe: tbm {label} GR88 1920x1080: not created");
+            eprintln!("zero-copy probe: tbm {label} {format} 1920x1080: not created");
             continue;
         }
         let mut info: TbmInfo = unsafe { std::mem::zeroed() };
@@ -331,7 +357,7 @@ fn probe_tbm() {
             let size = (info.planes[0].stride as usize * H as usize).min(info.planes[0].size as usize);
             let (w, r) = speed(info.planes[0].ptr, size.min(bytes));
             eprintln!(
-                "zero-copy probe: tbm {label} GR88 1920x1080 (stride {}): write {w:.0} MB/s, read {r:.0} MB/s",
+                "zero-copy probe: tbm {label} {format} 1920x1080 (stride {}): write {w:.0} MB/s, read {r:.0} MB/s",
                 info.planes[0].stride
             );
             unsafe { unmap(surface) };
