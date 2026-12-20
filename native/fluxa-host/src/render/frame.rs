@@ -494,9 +494,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::menus::stream_badges::poll(state);
     crate::screens::collections::poll(state);
     crate::playback::player::pump(state);
+    timer.mark("p-pump");
     crate::screens::watch_together::tick(state);
     crate::system::downloads::tick(state);
     crate::menus::stream_menu::tick(state);
+    timer.mark("p-ticks");
     crate::playback::player::upload_frame(state);
     timer.mark("player");
     if state.gpu.is_none() {
