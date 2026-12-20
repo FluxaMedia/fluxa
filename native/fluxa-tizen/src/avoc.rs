@@ -63,6 +63,11 @@ const GET3: &[(&str, &[u8])] = &[
 ];
 
 pub fn start() {
+    // Off unless asked for: probing libavoc forks children while the GPU and
+    // audio are starting, and it froze or crashed the app on the TV.
+    if std::env::var_os("FLUXA_AVOC").is_none() {
+        return;
+    }
     let _ = std::thread::Builder::new()
         .name("fluxa-avoc".into())
         .spawn(run);
