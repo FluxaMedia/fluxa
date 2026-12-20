@@ -38,7 +38,7 @@ pub fn start() {
 fn run() {
     let library = ["libavoc.so", "libavoc.so.0", "libavoc.so.1"]
         .iter()
-        .find_map(|name| unsafe { libloading::Library::new(name) }.ok());
+        .find_map(|name| unsafe { libloading::Library::new(*name) }.ok());
     let Some(library) = library else {
         eprintln!("avoc: libavoc.so is not loadable");
         return;
@@ -52,11 +52,11 @@ fn run() {
     }
     let get3: Vec<(&str, Option<Get3>)> = GET3
         .iter()
-        .map(|(label, symbol)| (*label, unsafe { library.get::<Get3>(symbol) }.ok().map(|f| *f)))
+        .map(|(label, symbol)| (*label, unsafe { library.get::<Get3>(*symbol) }.ok().map(|f| *f)))
         .collect();
     let get1: Vec<(&str, Option<Get1>)> = GET1
         .iter()
-        .map(|(label, symbol)| (*label, unsafe { library.get::<Get1>(symbol) }.ok().map(|f| *f)))
+        .map(|(label, symbol)| (*label, unsafe { library.get::<Get1>(*symbol) }.ok().map(|f| *f)))
         .collect();
     let delay = unsafe { library.get::<Delay>(b"avoc_get_delay\0") }.ok().map(|f| *f);
     let mut last = String::new();
