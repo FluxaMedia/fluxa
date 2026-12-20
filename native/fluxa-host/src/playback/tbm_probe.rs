@@ -38,6 +38,8 @@ struct Info {
     size: u32,
     num_planes: u32,
     planes: [Plane; 4],
+    // Room in case the TV's libtbm fills a bigger struct than the public header.
+    spare: [u8; 1024],
 }
 
 type Init = unsafe extern "C" fn(c_int) -> *mut c_void;

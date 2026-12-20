@@ -255,6 +255,8 @@ struct TbmInfo {
     size: u32,
     num_planes: u32,
     planes: [TbmPlane; 4],
+    // Room in case the TV's libtbm fills a bigger struct than the public header.
+    spare: [u8; 1024],
 }
 
 type TbmCreate = unsafe extern "C" fn(c_int, c_int, u32, c_int) -> *mut c_void;
