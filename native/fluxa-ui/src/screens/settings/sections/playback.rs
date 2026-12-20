@@ -169,7 +169,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 57] = [
 pub(in super::super) const PLAYBACK_GROUPS: [(usize, &str); 6] = [
     (8, "settings.group.playback"),
     (5, "settings.group.stream_reuse"),
-    (26, "settings.group.sources_video"),
+    (27, "settings.group.sources_video"),
     (9, "settings.group.skip_controls"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),
