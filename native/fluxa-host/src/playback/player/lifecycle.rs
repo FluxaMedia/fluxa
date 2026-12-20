@@ -81,9 +81,11 @@ pub(crate) fn close(state: &mut RendererState) {
         video.stop();
     }
     if let Some(gpu) = state.gpu.as_mut() {
-        if let Some(texture) = player.texture {
-            gpu.egui_renderer.lock().free_texture(&texture);
+        let mut renderer = gpu.egui_renderer.lock();
+        for texture in player.texture.iter().chain(&player.retired_textures) {
+            renderer.free_texture(texture);
         }
+        drop(renderer);
         gpu.set_hdr_wanted(false);
     }
     crate::reset_ui(state);

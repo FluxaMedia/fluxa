@@ -13,6 +13,8 @@ pub(crate) struct PlayerSession {
     pub(super) failed_url: Option<String>,
     pub(crate) cast_target: Option<crate::playback::cast::Device>,
     pub(crate) texture: Option<egui::TextureId>,
+    /// Earlier pictures, freed once no queued frame can name them.
+    pub(crate) retired_textures: Vec<egui::TextureId>,
     pub(crate) had_frame: bool,
     pub(super) last_activity: Instant,
     overlay_seen: std::cell::Cell<Instant>,
@@ -152,6 +154,7 @@ impl PlayerSession {
             failed_url: None,
             cast_target: None,
             texture: None,
+            retired_textures: Vec::new(),
             had_frame: false,
             last_activity: Instant::now(),
             overlay_seen: std::cell::Cell::new(Instant::now()),

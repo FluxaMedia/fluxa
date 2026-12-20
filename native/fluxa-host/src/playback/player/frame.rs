@@ -12,16 +12,29 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
     video.set_queue(gpu.queue());
     if let Some(view) = video.render(&gpu.device) {
         gpu.set_hdr_video(Some(view.clone()));
+        let mut renderer = gpu.egui_renderer.lock();
         if let Some(old) = player.texture.take() {
-            gpu.egui_renderer.lock().free_texture(&old);
+            // The frames already handed to the presenter thread (one waiting
+            // in its queue, one it may not have drawn yet) still name the old
+            // pictures. Freeing them now made those frames draw no video, and
+            // the transparent player showed the TV's video plane for a frame
+            // (black, or noise at the start of a file, when the UI is slowest).
+            player.retired_textures.push(old);
+            if player.retired_textures.len() > RETIRED_TEXTURES {
+                renderer.free_texture(&player.retired_textures.remove(0));
+            }
         }
-        player.texture = Some(gpu.egui_renderer.lock().register_native_texture(
+        player.texture = Some(renderer.register_native_texture(
             &gpu.device,
             &view,
             wgpu::FilterMode::Linear,
         ));
     }
 }
+
+/// Earlier pictures kept registered: the presenter's queue holds one frame
+/// and it may still be about to draw another (see render/presenter.rs).
+const RETIRED_TEXTURES: usize = 2;
 
 pub(super) fn refresh_stats(
     player: &mut PlayerSession,

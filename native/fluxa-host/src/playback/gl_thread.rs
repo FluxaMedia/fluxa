@@ -20,7 +20,7 @@ use khronos_egl as egl;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
-const SLOTS: usize = 4;
+const SLOTS: usize = 6;
 
 /// A GL fence that crosses from the drawing thread to the UI thread. Sync
 /// objects belong to the share group, so either context may wait on or
@@ -32,8 +32,10 @@ unsafe impl Send for Fence {}
 struct Slots {
     /// The newest finished picture and the fence its drawing ends with.
     ready: Option<(usize, Fence)>,
-    /// The slots the UI showed in its last two frames; never drawn into.
-    shown: [Option<usize>; 2],
+    /// The slots the UI showed in its last four frames; never drawn into (the
+    /// presenter thread can still be drawing a frame that names one of them,
+    /// and redrawing it then mixed two pictures).
+    shown: [Option<usize>; 4],
 }
 
 pub(super) struct RenderThread {
@@ -200,7 +202,7 @@ impl RenderThread {
         let (slot, fence) = {
             let mut slots = self.slots.lock().ok()?;
             let (slot, fence) = slots.ready.take()?;
-            slots.shown = [Some(slot), slots.shown[0]];
+            slots.shown = [Some(slot), slots.shown[0], slots.shown[1], slots.shown[2]];
             (slot, fence)
         };
         let _ = super::gl_video::with_gl(device, |gl| unsafe {
