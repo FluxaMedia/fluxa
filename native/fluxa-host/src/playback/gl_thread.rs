@@ -361,7 +361,12 @@ fn run(
             let ready = slots.ready.as_ref().map(|(slot, _)| *slot);
             (0..SLOTS).find(|slot| Some(*slot) != ready && !slots.shown.contains(&Some(*slot)))
         };
-        let Some(slot) = slot else { continue };
+        let Some(slot) = slot else {
+            // No free target: still let mpv hand out decoder buffers, retry soon.
+            render.service_opengl_requests();
+            std::thread::park_timeout(Duration::from_millis(4));
+            continue;
+        };
         let began = Instant::now();
         let framebuffer = framebuffers[slot].0.get();
         match render.render_opengl_frame(framebuffer, size[0] as i32, size[1] as i32) {

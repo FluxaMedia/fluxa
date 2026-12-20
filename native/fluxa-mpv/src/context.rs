@@ -144,6 +144,17 @@ impl MpvRenderState {
             || self.frame_state.render_update.swap(false, Ordering::AcqRel)
     }
 
+    /// Runs mpv's pending render-thread requests (direct rendering buffers among
+    /// them) without drawing, and keeps the update for the next pass. For when
+    /// no target is free: dropping the update instead left the decoder waiting
+    /// for a buffer until some other update came (a 35 s freeze on the TV).
+    pub fn service_opengl_requests(&self) {
+        if !self.render_context.is_null() {
+            unsafe { (self.api.mpv_render_context_update)(self.render_context) };
+        }
+        self.frame_state.render_update.store(true, Ordering::Release);
+    }
+
     pub(super) fn create_software_context(&mut self) -> Result<(), String> {
         let api_type = CString::new("sw").unwrap();
         let mut params = [
