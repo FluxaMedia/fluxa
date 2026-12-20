@@ -327,6 +327,9 @@ pub struct MpvFrameState {
     frame_ready_to_restore_audio: AtomicBool,
     waiting_for_seek_restart: AtomicBool,
     pending_seek_active: AtomicBool,
+    /// A thread to wake when mpv has a new frame to draw (the video drawing
+    /// thread on the TV), besides setting render_update.
+    waker: Mutex<Option<std::thread::Thread>>,
     #[cfg(target_os = "windows")]
     muted_until_first_frame: AtomicBool,
     #[cfg(target_os = "windows")]
@@ -343,6 +346,7 @@ impl MpvFrameState {
             frame_ready_to_restore_audio: AtomicBool::new(false),
             waiting_for_seek_restart: AtomicBool::new(false),
             pending_seek_active: AtomicBool::new(false),
+            waker: Mutex::new(None),
             #[cfg(target_os = "windows")]
             muted_until_first_frame: AtomicBool::new(false),
             #[cfg(target_os = "windows")]

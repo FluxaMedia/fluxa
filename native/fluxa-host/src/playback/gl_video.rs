@@ -84,7 +84,7 @@ unsafe extern "C" fn proc_address(_: *mut c_void, name: *const c_char) -> *mut c
         })
 }
 
-fn with_gl<R>(device: &wgpu::Device, f: impl FnOnce(&glow::Context) -> R) -> Result<R, String> {
+pub(super) fn with_gl<R>(device: &wgpu::Device, f: impl FnOnce(&glow::Context) -> R) -> Result<R, String> {
     let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not a GLES device")?;
     let gl = hal.context().lock();
     let vertex_array = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
@@ -107,7 +107,9 @@ fn with_gl<R>(device: &wgpu::Device, f: impl FnOnce(&glow::Context) -> R) -> Res
 }
 
 struct Player {
-    render: MpvRenderState,
+    /// None while mpv draws on its own thread (thread).
+    render: Option<MpvRenderState>,
+    thread: Option<super::gl_thread::RenderThread>,
     session: MpvSession,
     texture: wgpu::Texture,
     framebuffer: glow::NativeFramebuffer,
@@ -267,6 +269,7 @@ impl Player {
         extra: &[(&str, &str)],
         preview: bool,
         plan: &ThumbnailPlan,
+        threaded: bool,
     ) -> Result<Self, String> {
         let options: Vec<(&str, &str)> = OPTIONS
             .iter()
@@ -275,6 +278,18 @@ impl Player {
             .chain(extra.iter().copied())
             .collect();
         let (client, mut render) = MpvClientHandle::new_embedded(&options)?;
+        let (mut render, thread) = if threaded {
+            match super::gl_thread::RenderThread::start(device, size, render, proc_address) {
+                Ok(thread) => (None, Some(thread)),
+                Err((error, Some(render))) => {
+                    eprintln!("video drawing thread: not used ({error})");
+                    (Some(render), None)
+                }
+                Err((error, None)) => return Err(format!("video drawing thread: {error}")),
+            }
+        } else {
+            (Some(render), None)
+        };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mpv overlay"),
             size: wgpu::Extent3d {
@@ -303,13 +318,16 @@ impl Player {
                 Some(name),
                 0,
             );
-            render.create_opengl_context(proc_address)?;
+            if let Some(render) = render.as_mut() {
+                render.create_opengl_context(proc_address)?;
+            }
             Ok::<_, String>(framebuffer)
         })??;
         client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
         let session = MpvSession::open(client, url, None, preview, plan)?;
         Ok(Self {
             render,
+            thread,
             session,
             texture,
             framebuffer,
@@ -327,6 +345,7 @@ impl Player {
     fn close(self) {
         let Self {
             render,
+            thread,
             mut session,
             framebuffer,
             device,
@@ -334,6 +353,9 @@ impl Player {
             ..
         } = self;
         session.stop();
+        if let Some(thread) = thread {
+            thread.stop();
+        }
         let _ = with_gl(&device, |gl| unsafe {
             drop(render);
             gl.delete_framebuffer(framebuffer);
@@ -346,12 +368,22 @@ impl Player {
 
     fn draw(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
         self.session.events()?;
-        if !self.render.take_opengl_update() {
+        if let Some(thread) = self.thread.as_ref() {
+            thread.drain_cpu(&mut self.timer.cpu_ns);
+            let view = thread.take(device);
+            if view.is_some() {
+                self.first_frame = true;
+            }
+            return Ok(view);
+        }
+        let Some(render) = self.render.as_mut() else {
+            return Ok(None);
+        };
+        if !render.take_opengl_update() {
             return Ok(None);
         }
         let size = [self.texture.width() as i32, self.texture.height() as i32];
         let framebuffer = self.framebuffer.0.get();
-        let render = &mut self.render;
         let timer = &mut self.timer;
         let drawn = with_gl(device, |gl| {
             timer.collect(gl);
@@ -389,6 +421,9 @@ pub struct GlVideo {
     start: Option<String>,
     /// mpv's subtitle options from the settings, for the next video.
     subtitles: Vec<(&'static str, String)>,
+    /// The "Video drawing thread" setting, for the next video.
+    threaded: bool,
+    queue: Option<wgpu::Queue>,
 }
 
 impl GlVideo {
@@ -404,6 +439,8 @@ impl GlVideo {
             plane: false,
             plan: ThumbnailPlan::default(),
             subtitles: Vec::new(),
+            threaded: false,
+            queue: None,
             rect: None,
             start: None,
         }
@@ -429,6 +466,7 @@ impl GlVideo {
             extra,
             preview,
             &self.plan,
+            self.threaded && !preview,
         ) {
             Ok(player) => {
                 if self.rect.is_some() {
@@ -552,6 +590,12 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         eprintln!("decoder threads: {threads}");
         options.push(("vd-lavc-threads", threads.to_owned()));
     }
+    // Seconds of decoded pictures mpv keeps ready (2 by default; a 1080p
+    // 10-bit picture is about 6 MB, so 2 s of 24 fps is about 290 MB).
+    if let Some(secs) = get("hi10pQueue").filter(|s| ["1", "0.5"].contains(s)) {
+        eprintln!("decoded frame queue: {secs} s");
+        options.push(("vd-queue-max-secs", secs.to_owned()));
+    }
     // GPU load test: extra deblocking-like passes over every picture mpv
     // draws (shaders written at start by the Tizen app), to find the GPU
     // time left over while a video plays.
@@ -571,6 +615,7 @@ impl VideoBackend for GlVideo {
             set_subtitle_engine(settings);
             self.subtitles = subtitle_renderer(settings);
             self.subtitles.extend(video_upload(settings));
+            self.threaded = settings.get("videoDrawThread").and_then(Value::as_str) == Some("on");
         }
     }
 
@@ -612,7 +657,12 @@ impl VideoBackend for GlVideo {
     fn preview_needs_render(&self) -> bool {
         self.player
             .as_ref()
-            .is_some_and(|player| player.render.opengl_update_pending())
+            .is_some_and(|player| {
+                player
+                    .render
+                    .as_ref()
+                    .is_some_and(MpvRenderState::opengl_update_pending)
+            })
     }
 
     fn stop(&mut self) {
@@ -639,6 +689,15 @@ impl VideoBackend for GlVideo {
         let result = player.session.command(command);
         if let Err(error) = result {
             eprintln!("fluxa: mpv command failed: {error}");
+        }
+    }
+
+    fn set_queue(&mut self, queue: &wgpu::Queue) {
+        let queue = self.queue.get_or_insert_with(|| queue.clone());
+        if let Some(player) = self.player.as_mut()
+            && let Some(thread) = player.thread.as_mut()
+        {
+            thread.clear(&player.device, queue);
         }
     }
 

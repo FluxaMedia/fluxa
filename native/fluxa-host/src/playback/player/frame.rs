@@ -9,6 +9,7 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
     else {
         return;
     };
+    video.set_queue(gpu.queue());
     if let Some(view) = video.render(&gpu.device) {
         gpu.set_hdr_video(Some(view.clone()));
         if let Some(old) = player.texture.take() {

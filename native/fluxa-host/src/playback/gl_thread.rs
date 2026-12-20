@@ -1,0 +1,359 @@
+//! mpv drawing on its own thread (the "Video drawing thread" test setting).
+//!
+//! Normally Fluxa's UI thread draws each new mpv picture itself (about 10 ms
+//! for Hi10P on the TV) inside its own frame, and mpv's video thread waits
+//! for that. A busy UI frame then makes mpv late (frames dropped at drawing)
+//! and a new picture makes the UI frame slow. Here mpv draws on a thread with
+//! its own GL context in the UI context's share group, into one of four
+//! textures, and ends each picture with a fence; the UI thread only waits for
+//! that fence on the GPU and shows the texture.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use fluxa_mpv::{GlProcAddress, MpvRenderState};
+use glow::HasContext;
+use khronos_egl as egl;
+use web_time::Instant;
+use wgpu::hal::api::Gles;
+
+const SLOTS: usize = 4;
+
+/// A GL fence that crosses from the drawing thread to the UI thread. Sync
+/// objects belong to the share group, so either context may wait on or
+/// delete it.
+struct Fence(glow::NativeFence);
+unsafe impl Send for Fence {}
+
+#[derive(Default)]
+struct Slots {
+    /// The newest finished picture and the fence its drawing ends with.
+    ready: Option<(usize, Fence)>,
+    /// The slots the UI showed in its last two frames; never drawn into.
+    shown: [Option<usize>; 2],
+}
+
+pub(super) struct RenderThread {
+    slots: Arc<Mutex<Slots>>,
+    stop: Arc<AtomicBool>,
+    cpu_ns: Arc<Mutex<Vec<u64>>>,
+    handle: Option<JoinHandle<()>>,
+    waker: std::thread::Thread,
+    views: Vec<wgpu::TextureView>,
+    /// Whether each texture was cleared once through wgpu (see clear).
+    cleared: bool,
+    _textures: Vec<wgpu::Texture>,
+}
+
+struct Egl {
+    instance: *const egl::DynamicInstance<egl::EGL1_4>,
+    display: egl::Display,
+    share: egl::Context,
+}
+unsafe impl Send for Egl {}
+
+impl RenderThread {
+    /// Starts the thread and creates mpv's render context on it. On failure
+    /// the render state comes back, for drawing on the UI thread instead.
+    pub(super) fn start(
+        device: &wgpu::Device,
+        size: [u32; 2],
+        render: MpvRenderState,
+        proc_address: GlProcAddress,
+    ) -> Result<Self, (String, Option<MpvRenderState>)> {
+        let found = unsafe { device.as_hal::<Gles>() }.and_then(|hal| {
+            let context = hal.context();
+            Some(Egl {
+                instance: context.egl_instance()? as *const _,
+                display: *context.raw_display()?,
+                share: unsafe { egl::Context::from_ptr(context.raw_context()) },
+            })
+        });
+        let Some(found) = found else {
+            return Err(("the GL context is not an owned EGL context".into(), Some(render)));
+        };
+        let textures: Vec<wgpu::Texture> = (0..SLOTS)
+            .map(|_| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("mpv picture"),
+                    size: wgpu::Extent3d {
+                        width: size[0],
+                        height: size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+            })
+            .collect();
+        let views: Vec<wgpu::TextureView> = textures
+            .iter()
+            .map(|texture| texture.create_view(&Default::default()))
+            .collect();
+        let mut names = Vec::new();
+        for texture in &textures {
+            match unsafe { texture.as_hal::<Gles>() }.map(|hal| hal.inner.clone()) {
+                Some(wgpu::hal::gles::TextureInner::Texture { raw, .. }) => names.push(raw),
+                _ => return Err(("an mpv picture is not a GL texture".into(), Some(render))),
+            }
+        }
+        let slots = Arc::new(Mutex::new(Slots::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let cpu_ns = Arc::new(Mutex::new(Vec::new()));
+        let (started, result) = mpsc::channel();
+        let keep = device.clone();
+        let thread_slots = slots.clone();
+        let thread_stop = stop.clone();
+        let thread_cpu = cpu_ns.clone();
+        let handle = std::thread::Builder::new()
+            .name("mpv-draw".into())
+            .spawn(move || {
+                let _device = keep;
+                run(
+                    found,
+                    render,
+                    proc_address,
+                    names,
+                    size,
+                    thread_slots,
+                    thread_stop,
+                    thread_cpu,
+                    started,
+                );
+            })
+            .map_err(|error| error.to_string());
+        let handle = match handle {
+            Ok(handle) => handle,
+            Err(error) => return Err((error, None)),
+        };
+        match result.recv() {
+            Ok(Ok(())) => {
+                eprintln!("video drawing thread: started");
+                Ok(Self {
+                    slots,
+                    stop,
+                    cpu_ns,
+                    waker: handle.thread().clone(),
+                    handle: Some(handle),
+                    views,
+                    cleared: false,
+                    _textures: textures,
+                })
+            }
+            Ok(Err((error, render))) => {
+                let _ = handle.join();
+                Err((error, Some(render)))
+            }
+            Err(_) => {
+                let _ = handle.join();
+                Err(("the drawing thread ended before starting".into(), None))
+            }
+        }
+    }
+
+    /// Clears each texture once through wgpu, so it never clears one itself
+    /// (after mpv drew into it) the first time it is shown.
+    pub(super) fn clear(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.cleared {
+            return;
+        }
+        self.cleared = true;
+        let mut encoder = device.create_command_encoder(&Default::default());
+        for view in &self.views {
+            drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("mpv picture clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            }));
+        }
+        queue.submit([encoder.finish()]);
+    }
+
+    /// The newest picture, once its drawing is done on the GPU (the UI
+    /// context waits for the fence before it draws with it).
+    pub(super) fn take(&self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
+        let (slot, fence) = {
+            let mut slots = self.slots.lock().ok()?;
+            let (slot, fence) = slots.ready.take()?;
+            slots.shown = [Some(slot), slots.shown[0]];
+            (slot, fence)
+        };
+        let _ = super::gl_video::with_gl(device, |gl| unsafe {
+            gl.wait_sync(fence.0, 0, glow::TIMEOUT_IGNORED);
+            gl.delete_sync(fence.0);
+        });
+        Some(self.views[slot].clone())
+    }
+
+    /// CPU time of each picture drawn since the last call.
+    pub(super) fn drain_cpu(&self, into: &mut Vec<u64>) {
+        if let Ok(mut cpu) = self.cpu_ns.lock() {
+            into.append(&mut cpu);
+        }
+    }
+
+    /// Stops the thread; mpv's render context is freed on it.
+    pub(super) fn stop(mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.waker.unpark();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+type Started = mpsc::Sender<Result<(), (String, MpvRenderState)>>;
+
+#[allow(clippy::too_many_arguments)]
+fn run(
+    found: Egl,
+    mut render: MpvRenderState,
+    proc_address: GlProcAddress,
+    names: Vec<glow::NativeTexture>,
+    size: [u32; 2],
+    slots: Arc<Mutex<Slots>>,
+    stop: Arc<AtomicBool>,
+    cpu_ns: Arc<Mutex<Vec<u64>>>,
+    started: Started,
+) {
+    let instance = unsafe { &*found.instance };
+    let display = found.display;
+    let made = (|| -> Result<(egl::Context, Option<egl::Surface>), String> {
+        instance
+            .bind_api(egl::OPENGL_ES_API)
+            .map_err(|e| format!("bind GLES: {e}"))?;
+        let id = instance
+            .query_context(display, found.share, egl::CONFIG_ID)
+            .map_err(|e| format!("query config: {e}"))?;
+        let config = instance
+            .choose_first_config(display, &[egl::CONFIG_ID, id, egl::NONE])
+            .map_err(|e| format!("choose config: {e}"))?
+            .ok_or("no matching EGL config")?;
+        let context = instance
+            .create_context(
+                display,
+                config,
+                Some(found.share),
+                &[egl::CONTEXT_CLIENT_VERSION, 3, egl::NONE],
+            )
+            .map_err(|e| format!("create shared context: {e}"))?;
+        if instance
+            .make_current(display, None, None, Some(context))
+            .is_ok()
+        {
+            return Ok((context, None));
+        }
+        let surface = instance
+            .create_pbuffer_surface(display, config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE])
+            .map_err(|e| format!("pbuffer: {e}"))?;
+        instance
+            .make_current(display, Some(surface), Some(surface), Some(context))
+            .map_err(|e| format!("make current: {e}"))?;
+        Ok((context, Some(surface)))
+    })();
+    let (context, surface) = match made {
+        Ok(made) => made,
+        Err(error) => {
+            let _ = started.send(Err((error, render)));
+            return;
+        }
+    };
+    let gl = unsafe {
+        glow::Context::from_loader_function(|name| wgpu::hal::gles::gl_address(name))
+    };
+    let mut framebuffers = Vec::new();
+    for name in &names {
+        match unsafe { gl.create_framebuffer() } {
+            Ok(framebuffer) => unsafe {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+                gl.framebuffer_texture_2d(
+                    glow::FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(*name),
+                    0,
+                );
+                framebuffers.push(framebuffer);
+            },
+            Err(error) => {
+                let _ = started.send(Err((format!("framebuffer: {error}"), render)));
+                return;
+            }
+        }
+    }
+    unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, None) };
+    if let Err(error) = render.create_opengl_context(proc_address) {
+        let _ = started.send(Err((error, render)));
+        return;
+    }
+    render.wake_on_update(Some(std::thread::current()));
+    let _ = started.send(Ok(()));
+    while !stop.load(Ordering::Acquire) {
+        if !render.take_opengl_update() {
+            std::thread::park_timeout(Duration::from_millis(20));
+            continue;
+        }
+        let slot = {
+            let Ok(slots) = slots.lock() else { break };
+            let ready = slots.ready.as_ref().map(|(slot, _)| *slot);
+            (0..SLOTS).find(|slot| Some(*slot) != ready && !slots.shown.contains(&Some(*slot)))
+        };
+        let Some(slot) = slot else { continue };
+        let began = Instant::now();
+        let framebuffer = framebuffers[slot].0.get();
+        match render.render_opengl_frame(framebuffer, size[0] as i32, size[1] as i32) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                eprintln!("video drawing thread: {error}");
+                continue;
+            }
+        }
+        let fence = unsafe { gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) };
+        unsafe { gl.flush() };
+        if let Ok(mut cpu) = cpu_ns.lock() {
+            cpu.push(began.elapsed().as_nanos() as u64);
+        }
+        render.report_swap();
+        let Ok(fence) = fence else { continue };
+        let old = slots
+            .lock()
+            .ok()
+            .and_then(|mut slots| slots.ready.replace((slot, Fence(fence))));
+        if let Some((_, Fence(old))) = old {
+            unsafe { gl.delete_sync(old) };
+        }
+    }
+    render.wake_on_update(None);
+    drop(render);
+    if let Ok(mut slots) = slots.lock()
+        && let Some((_, Fence(fence))) = slots.ready.take()
+    {
+        unsafe { gl.delete_sync(fence) };
+    }
+    for framebuffer in framebuffers {
+        unsafe { gl.delete_framebuffer(framebuffer) };
+    }
+    let _ = instance.make_current(display, None, None, None);
+    let _ = instance.destroy_context(display, context);
+    if let Some(surface) = surface {
+        let _ = instance.destroy_surface(display, surface);
+    }
+    eprintln!("video drawing thread: stopped");
+}

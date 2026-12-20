@@ -527,6 +527,20 @@
       "category": "playback"
     },
     {
+      "key": "videoDrawThread",
+      "type": "string",
+      "default": "off",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "hi10pQueue",
+      "type": "string",
+      "default": "2",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "subtitleSwitchLookback",
       "type": "string",
       "default": "0",

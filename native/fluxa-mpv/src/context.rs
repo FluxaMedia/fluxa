@@ -3,6 +3,11 @@ use super::*;
 unsafe extern "C" fn notify_render_update(data: *mut c_void) {
     let state = unsafe { &*data.cast::<MpvFrameState>() };
     state.render_update.store(true, Ordering::Release);
+    if let Ok(waker) = state.waker.lock()
+        && let Some(thread) = waker.as_ref()
+    {
+        thread.unpark();
+    }
 }
 
 impl MpvRenderState {
@@ -109,6 +114,13 @@ impl MpvRenderState {
     pub fn opengl_update_pending(&self) -> bool {
         self.api.mpv_render_context_set_update_callback.is_none()
             || self.frame_state.render_update.load(Ordering::Acquire)
+    }
+
+    /// Wakes this thread (with unpark) whenever mpv has a new frame to draw.
+    pub fn wake_on_update(&self, thread: Option<std::thread::Thread>) {
+        if let Ok(mut waker) = self.frame_state.waker.lock() {
+            *waker = thread;
+        }
     }
 
     pub fn take_opengl_update(&self) -> bool {

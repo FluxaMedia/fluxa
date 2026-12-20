@@ -114,6 +114,9 @@ pub trait VideoBackend: Send {
     fn reap(&mut self) {}
     fn media_session(&mut self, _plan: &Value) {}
     fn command(&mut self, command: VideoCommand);
+    /// The renderer's queue, before render (the TV's video drawing thread
+    /// clears its textures with it).
+    fn set_queue(&mut self, _queue: &wgpu::Queue) {}
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView>;
     fn status(&mut self) -> VideoStatus;
     fn tracks(&mut self) -> Vec<VideoTrack> {
