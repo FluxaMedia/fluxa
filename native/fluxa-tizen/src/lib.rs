@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod app;
+mod avoc;
 #[cfg(target_os = "linux")]
 mod cpu;
 #[cfg(target_os = "linux")]

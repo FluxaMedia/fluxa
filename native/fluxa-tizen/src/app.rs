@@ -95,6 +95,7 @@ fn start(app: App) -> Result<Tv, String> {
     redirect_stderr(&data.join("fluxa.log"));
     crate::gpu::start();
     crate::cpu::start();
+    crate::avoc::start();
     unsafe { std::env::set_var("FLUXA_DATA_DIR", &data) };
     crate::gpu::write_load_shaders(&data);
     fluxa_host::set_logger(|message| eprintln!("{message}"));
