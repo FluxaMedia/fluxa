@@ -245,14 +245,32 @@ fn run(
             .choose_first_config(display, &[egl::CONFIG_ID, id, egl::NONE])
             .map_err(|e| format!("choose config: {e}"))?
             .ok_or("no matching EGL config")?;
-        let context = instance
-            .create_context(
-                display,
-                config,
-                Some(found.share),
-                &[egl::CONTEXT_CLIENT_VERSION, 3, egl::NONE],
-            )
-            .map_err(|e| format!("create shared context: {e}"))?;
+        // Share groups need matching robust access; wgpu tries EGL 1.5 robust
+        // access, then the EXT one, then none, so try them in that order.
+        const ROBUST_ACCESS_EXT: egl::Int = 0x30BF;
+        let mut failure = None;
+        let mut context = None;
+        for robust in [
+            Some(egl::CONTEXT_OPENGL_ROBUST_ACCESS),
+            Some(ROBUST_ACCESS_EXT),
+            None,
+        ] {
+            let mut attributes = vec![egl::CONTEXT_MAJOR_VERSION, 3];
+            if let Some(robust) = robust {
+                attributes.extend([robust, egl::TRUE as egl::Int]);
+            }
+            attributes.push(egl::NONE);
+            match instance.create_context(display, config, Some(found.share), &attributes) {
+                Ok(made) => {
+                    context = Some(made);
+                    break;
+                }
+                Err(error) => failure = Some(error),
+            }
+        }
+        let context = context.ok_or_else(|| {
+            format!("create shared context: {}", failure.map_or(String::new(), |e| e.to_string()))
+        })?;
         if instance
             .make_current(display, None, None, Some(context))
             .is_ok()
