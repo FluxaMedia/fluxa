@@ -619,7 +619,8 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     // by fluxa-tizen every 2 s), mpv uploading 16-bit planes as byte pairs, and
     // which libmpv build loads after the next restart.
     set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
-    set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("bytes") { "1" } else { "0" });
+    set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("integer") { "0" } else { "1" });
+    set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
     if let Ok(dir) = std::env::var("FLUXA_DATA_DIR") {
         let marker = std::path::Path::new(&dir).join("libmpv-variant");
         let _ = match get("decoderBuild") {

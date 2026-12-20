@@ -564,7 +564,14 @@
     {
       "key": "hi10pTextures",
       "type": "string",
-      "default": "integer",
+      "default": "bytes",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "hi10pCatchup",
+      "type": "string",
+      "default": "off",
       "scope": "profile",
       "category": "playback"
     },

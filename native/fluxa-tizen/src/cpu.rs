@@ -9,7 +9,7 @@
 //!   which decides whether the decoder could write straight into buffers the
 //!   GPU reads (zero-copy).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{c_int, c_void};
 use std::time::{Duration, Instant};
 
@@ -166,8 +166,10 @@ fn boost_loop() {
     let mut current = 0;
     // Scheduling of one boosted thread 5 s after boosting, to see what Tizen did.
     let mut recheck: Option<(Instant, c_int)> = None;
+    let mut usage = ThreadUsage::default();
     loop {
         std::thread::sleep(Duration::from_secs(2));
+        usage.tick();
         let wanted = level(&std::env::var("FLUXA_CPU_BOOST").unwrap_or_default());
         let list = threads();
         let live: BTreeSet<c_int> = list.iter().map(|(tid, _)| *tid).collect();
@@ -365,5 +367,54 @@ fn probe_tbm() {
             eprintln!("zero-copy probe: tbm {label}: map failed {rc}");
         }
         unsafe { destroy(surface) };
+    }
+}
+
+/// CPU time of each thread every 10 s, grouped by name (FFmpeg's decoder
+/// threads av:* together), to see where Fluxa's CPU goes during playback.
+#[derive(Default)]
+struct ThreadUsage {
+    last: HashMap<c_int, (String, u64)>,
+    since: Option<Instant>,
+}
+
+impl ThreadUsage {
+    fn tick(&mut self) {
+        let since = *self.since.get_or_insert_with(Instant::now);
+        if since.elapsed() < Duration::from_secs(10) && !self.last.is_empty() {
+            return;
+        }
+        let mut now: HashMap<c_int, (String, u64)> = HashMap::new();
+        for (tid, name) in threads() {
+            let Some(stat) = read(&format!("/proc/self/task/{tid}/stat")) else {
+                continue;
+            };
+            let Some(close) = stat.rfind(')') else {
+                continue;
+            };
+            let fields: Vec<&str> = stat[close + 1..].split_whitespace().collect();
+            // After the name: utime is field 14, stime 15.
+            let ticks = fields.get(11).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0)
+                + fields.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            now.insert(tid, (name, ticks));
+        }
+        if !self.last.is_empty() {
+            let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
+            let span = since.elapsed().as_secs_f64();
+            let mut groups: BTreeMap<String, f64> = BTreeMap::new();
+            for (tid, (name, ticks)) in &now {
+                let before = self.last.get(tid).map(|(_, t)| *t).unwrap_or(0);
+                let group = if name.starts_with("av:") { "av:* (decoder)".to_owned() } else { name.clone() };
+                *groups.entry(group).or_default() += ticks.saturating_sub(before) as f64 / hz / span * 100.0;
+            }
+            let mut list: Vec<(String, f64)> = groups.into_iter().filter(|(_, pct)| *pct >= 1.0).collect();
+            list.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let text: Vec<String> = list.iter().take(12).map(|(name, pct)| format!("{name} {pct:.0}%")).collect();
+            if !text.is_empty() {
+                eprintln!("threads 10s: {}", text.join(", "));
+            }
+        }
+        self.last = now;
+        self.since = Some(Instant::now());
     }
 }
