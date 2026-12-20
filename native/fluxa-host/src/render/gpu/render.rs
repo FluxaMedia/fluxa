@@ -187,6 +187,32 @@ impl Gpu {
             calendar,
             detail,
         };
+        if (welcome.is_some() && mounted_welcome_enabled())
+            || (welcome.is_none() && route == Route::Home && mounted_home_enabled())
+        {
+            let mut viewport =
+                Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
+                    .with_platform(home.platform)
+                    .with_safe_bottom(safe_bottom)
+                    .with_scroll_y(scroll_y);
+            viewport.height = (viewport.height - self.keyboard).max(0.0);
+            let extra = match welcome.as_deref() {
+                Some(model) => crate::skins::Extra::Welcome(model),
+                None => crate::skins::Extra::None,
+            };
+            return self.render_mounted(
+                extra,
+                &screens,
+                route,
+                viewport,
+                focused,
+                raw_input,
+                custom_background,
+                home,
+                pre_present,
+            );
+        }
+        self.mounted_welcome = None;
         let keyboard = self.keyboard;
         let window_fullscreen = self.window_fullscreen;
         let _ = self.artwork.texture_for_priority(

@@ -1549,6 +1549,53 @@ fn bench_scroll_frames() {
     );
 }
 
+#[test]
+fn tv_discover_renders_split_in_app_keyboard() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/skins/default");
+    let skin = load_skin(&dir).unwrap();
+    let data = json!({
+        "discover": {
+            "query": "",
+            "loading": false,
+            "contentType": "movie",
+            "typeOptions": [{"value": "movie", "label": "Movies"}],
+            "catalog": "top",
+            "catalogOptions": [{"value": "top", "label": "Top"}],
+            "hasExtra": false,
+            "extra": "",
+            "extraOptions": [],
+            "results": [card(0)],
+            "nextPage": null
+        },
+        "nav": crate::nav_data("discover"),
+    });
+    let tree = skin
+        .resolve("discover", &data, &mut Default::default())
+        .unwrap()
+        .unwrap();
+    let (actions, targets) = render_in(&tree, Viewport::new(960, 540, UiFormFactor::Tv));
+    let tv_keys: Vec<_> = actions
+        .iter()
+        .filter(|(_, action)| action.name == "tv_key")
+        .collect();
+    assert_eq!(tv_keys.len(), 39, "expected 3 action keys + 36 char keys");
+    let key_rect = targets
+        .iter()
+        .find(|(id, _)| *id == tv_keys[0].0)
+        .unwrap()
+        .1;
+    let card_id = actions
+        .iter()
+        .find(|(_, action)| action.name == "open_detail")
+        .unwrap()
+        .0;
+    let card_rect = targets.iter().find(|(id, _)| *id == card_id).unwrap().1;
+    assert!(
+        key_rect.max.x < card_rect.min.x,
+        "keyboard ({key_rect:?}) should sit left of results ({card_rect:?})"
+    );
+}
+
 struct Counting;
 static ALLOCS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

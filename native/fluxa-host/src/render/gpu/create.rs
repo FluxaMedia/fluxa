@@ -216,7 +216,11 @@ impl Gpu {
                 wgpu::PresentMode::Fifo
             },
             alpha_mode: surface_alpha_mode(&capabilities.alpha_modes),
-            view_formats: vec![],
+            view_formats: if format.is_srgb() {
+                vec![format.remove_srgb_suffix()]
+            } else {
+                vec![]
+            },
             desired_maximum_frame_latency: 3,
         };
         surface.configure(&device, &config);
@@ -328,6 +332,7 @@ impl Gpu {
             egui_renderer,
             presenter: None,
             presented: None,
+            mounted_welcome: None,
             under_modal: None,
             launch_warmed: false,
             launch_drawn_at: None,

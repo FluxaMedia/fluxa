@@ -427,7 +427,11 @@ pub(super) fn image<'a, A: HomeAssets>(
             (true, Some(size)) => {
                 let mut dest = kit::fit_inside(rect, size);
                 if start {
-                    let sink = if corner { rect.bottom() - dest.bottom() } else { 0.0 };
+                    let sink = if corner {
+                        rect.bottom() - dest.bottom()
+                    } else {
+                        0.0
+                    };
                     dest = dest.translate(Vec2::new(rect.left() - dest.left(), sink));
                 }
                 (dest, crate::render::paint::full_uv())
@@ -724,25 +728,31 @@ pub(super) fn qr<'a>(node: &Resolved) -> kit::Item<'a> {
         .and_then(|value| value.as_f64())
         .map_or(240.0, |size| size as f32);
     kit::item(Vec2::splat(side), move |ui, rect| {
-        let painter = ui.painter();
-        painter.rect_filled(rect, 16.0, Color32::WHITE);
-        if count == 0 || modules.len() < count * count {
-            return;
-        }
-        let inner = rect.shrink(side * 0.06);
-        let cell = inner.width() / count as f32;
-        for (index, dark) in modules.iter().enumerate().take(count * count) {
-            if !*dark {
-                continue;
-            }
-            let min = inner.min + Vec2::new((index % count) as f32, (index / count) as f32) * cell;
-            painter.rect_filled(
-                Rect::from_min_max(min, min + Vec2::splat(cell.ceil())),
-                0.0,
-                Color32::BLACK,
-            );
-        }
+        ui.painter().add(qr_shape(rect, &modules, count));
     })
+}
+
+pub(super) fn qr_shape(rect: Rect, modules: &[bool], count: usize) -> egui::Shape {
+    let mut shapes = vec![egui::Shape::rect_filled(rect, 16.0, Color32::WHITE)];
+    if let Some(total) = count
+        .checked_mul(count)
+        .filter(|total| *total != 0 && *total <= modules.len())
+    {
+        let inner = rect.shrink(rect.width() * 0.06);
+        let cell = inner.width() / count as f32;
+        for (index, dark) in modules.iter().enumerate().take(total) {
+            if *dark {
+                let min =
+                    inner.min + Vec2::new((index % count) as f32, (index / count) as f32) * cell;
+                shapes.push(egui::Shape::rect_filled(
+                    Rect::from_min_size(min, Vec2::splat(cell.ceil())),
+                    0.0,
+                    Color32::BLACK,
+                ));
+            }
+        }
+    }
+    egui::Shape::Vec(shapes)
 }
 
 pub fn set_player_video(context: &crate::gfx::Context, texture: Option<crate::gfx::TextureId>) {

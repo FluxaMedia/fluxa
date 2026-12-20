@@ -20,6 +20,8 @@ mod grid;
 mod indicator;
 mod lazy;
 mod media;
+mod mounted;
+pub use mounted::{MountedSkin, PaintInput, SharedShaper};
 mod pinned;
 mod prefetch;
 mod replay;
@@ -43,8 +45,8 @@ use self::lazy::{expand_flow, has_flow};
 pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
-    PlayingVideo, VideoRequest, set_player_video, set_playing_video, take_video_request,
-    video_playing, expanded_trailer, set_expanded_trailer,
+    PlayingVideo, VideoRequest, expanded_trailer, set_expanded_trailer, set_player_video,
+    set_playing_video, take_video_request, video_playing,
 };
 use self::pinned::*;
 use self::prefetch::*;
@@ -1229,6 +1231,9 @@ fn input<'a, A: HomeAssets>(ui: &mut Ui, node: &Resolved, env: &'a Env<'a, A>) -
             return;
         };
         response.clone().focus_node(ui, node);
+        if matches!(field.as_str(), "welcomeEmail" | "welcomePassword") {
+            crate::widgets::components::bind_mounted_field(ui, &response, node);
+        }
         crate::widgets::components::take_field_focus(ui, &field, &response, text.chars().count());
         let field = ui.min_rect();
         crate::widgets::components::hug(ui.ctx(), node, Some((field, field.height() * 0.5)));

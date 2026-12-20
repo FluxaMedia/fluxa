@@ -17,6 +17,8 @@ fluxa_aggmeta = { path = "../../core/fluxa-core/fluxa-aggmeta" }
 fluxa-effects = { path = "../fluxa-effects", default-features = false }
 fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
 fluxa-ui = { path = "../fluxa-ui" }
+fluxa-scene = { path = "../fluxa-scene" }
+fluxa-text = { path = "../fluxa-text" }
 fluxa-theme = { path = "../fluxa-theme" }
 fluxa-skin = { path = "../fluxa-skin" }
 qrcode = { version = "0.14", default-features = false }

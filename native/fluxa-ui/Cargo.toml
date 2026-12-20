@@ -8,6 +8,8 @@ description = "Shared responsive Fluxa UI model, layout and egui drawing primiti
 [dependencies]
 egui = "0.37"
 fluxa-artwork = { path = "../fluxa-artwork" }
+fluxa-scene = { path = "../fluxa-scene" }
+fluxa-text = { path = "../fluxa-text" }
 fluxa-theme = { path = "../fluxa-theme" }
 fluxa-skin = { path = "../fluxa-skin" }
 serde = { version = "1.0", features = ["derive"] }

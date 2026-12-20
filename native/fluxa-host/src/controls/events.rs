@@ -102,6 +102,26 @@ impl FluxaHost {
             {
                 return;
             }
+            if state.welcome.is_some()
+                && crate::render::gpu::mounted_welcome_enabled()
+                && matches!(button, MouseButton::Primary)
+            {
+                let position = [position.x, position.y];
+                let event = if pressed {
+                    UiEvent::PointerDown {
+                        position,
+                        button: PointerButton::Primary,
+                    }
+                } else {
+                    UiEvent::PointerUp {
+                        position,
+                        button: PointerButton::Primary,
+                    }
+                };
+                let actions = state.ui.dispatch(event);
+                remember_actions(state, actions);
+                return;
+            }
             state.egui_events.push(egui::Event::PointerButton {
                 pos: position,
                 button: match button {
@@ -243,7 +263,8 @@ impl FluxaHost {
     }
 
     pub fn egui_navigates(&self) -> bool {
-        self.peek(|state| state.welcome.is_some()).unwrap_or(false)
+        self.peek(|state| state.welcome.is_some() && !crate::render::gpu::mounted_welcome_enabled())
+            .unwrap_or(false)
     }
 
     pub fn wants_keyboard(&self) -> bool {

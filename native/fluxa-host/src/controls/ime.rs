@@ -20,6 +20,7 @@ struct Target {
     selection: [usize; 2],
     composing: Option<[usize; 2]>,
     egui: bool,
+    mounted: Option<u64>,
 }
 
 fn label(id: u64, kind: InputKind, hint: &str) -> &'static str {
@@ -38,6 +39,13 @@ fn label(id: u64, kind: InputKind, hint: &str) -> &'static str {
 
 fn target(state: &RendererState) -> Option<Target> {
     if let Some(field) = &state.access.field {
+        let mounted = field.mounted_node.filter(|id| {
+            state.welcome.is_some()
+                && state
+                    .ui
+                    .node(*id)
+                    .is_some_and(|node| node.kind == UiNodeKind::Input)
+        });
         return Some(Target {
             id: field.id,
             kind: field.kind,
@@ -47,6 +55,7 @@ fn target(state: &RendererState) -> Option<Target> {
             selection: field.selection,
             composing: field.composing,
             egui: true,
+            mounted,
         });
     }
     let id = state.ui.focused()?;
@@ -70,6 +79,7 @@ fn target(state: &RendererState) -> Option<Target> {
         selection: [end, end],
         composing: None,
         egui: false,
+        mounted: None,
     })
 }
 
@@ -141,6 +151,9 @@ fn edit(state: &mut RendererState, op: ImeOp) -> bool {
     let next = state.ime.state.clone();
     if next == before {
         return true;
+    }
+    if let Some(node) = target.mounted {
+        crate::state::actions::edit_text(state, node, |value| value.clone_from(&next.text));
     }
     if target.egui {
         state.field_text = Some(PendingField {
@@ -269,6 +282,7 @@ mod tests {
         host.surface_changed(1280, 800);
         host.with_state(|state| {
             state.access.field = Some(fluxa_ui::FocusedField {
+                mounted_node: None,
                 id: fluxa_ui::NODE_LIBRARY_SEARCH,
                 kind: InputKind::Search,
                 size: 16.0,
