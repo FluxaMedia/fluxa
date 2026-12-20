@@ -99,7 +99,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 51] = [
     row("Video drawing thread", "videoDrawThread", &["on", "off"]),
     row("Hi10P frame queue", "hi10pQueue", &["1", "2", "0.5"]),
     row("Video redraw", "videoRedraw", &["pictures", "refresh"]),
-    row("Seek lead", "restartLead", &["12", "6", "24", "0"]),
+    row("Seek lead", "restartLead", &["0", "6", "12", "24"]),
     row(
         "Subtitle switch look-back",
         "subtitleSwitchLookback",

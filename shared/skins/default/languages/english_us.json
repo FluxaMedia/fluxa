@@ -3040,7 +3040,7 @@
   "settings.video_redraw": "Video redraw",
   "settings.row.videoRedraw.description": "New pictures only (the default) redraws when the video has a new picture or the controls are on screen, leaving more of the processor to the video. Every refresh redraws the screen 60 times a second while a video plays. Applies when the next video opens",
   "settings.seek_lead": "Seek lead",
-  "settings.row.restartLead.description": "Decoded pictures kept ready before playback starts after a seek or at the start, for videos the TV cannot decode itself, such as Hi10P. 12 (half a second) is the default; more avoids dropped frames in busy scenes but starts a moment later. Applies when the next video opens",
+  "settings.row.restartLead.description": "Decoded pictures kept ready before playback starts after a seek or at the start, for videos the TV cannot decode itself, such as Hi10P. Off by default; more can avoid dropped frames in busy scenes but starts a moment later. Applies when the next video opens",
   "settings.option.refresh": "Every refresh",
   "settings.option.pictures": "New pictures only",
   "settings.subtitle_switch_lookback": "Subtitle switch look-back",

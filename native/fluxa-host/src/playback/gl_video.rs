@@ -605,11 +605,11 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     // mpv says whether direct rendering is used only in its verbose log.
     set_env("FLUXA_MPV_LOG", if direct { "v" } else { "info" });
     // Decoded frames mpv queues before playback starts after a seek or at
-    // the start (12, half a second, by default), so the CPU decoder has a
-    // lead in a busy stretch.
+    // the start. Off by default: on the TV it cut few drops and made every
+    // seek start about 0.3 s later.
     let lead = match get("restartLead") {
         Some(n @ ("0" | "6" | "12" | "24")) => n,
-        _ => "12",
+        _ => "0",
     };
     set_env("MPV_RESTART_LEAD", lead);
     let mut options = vec![

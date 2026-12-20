@@ -543,7 +543,7 @@
     {
       "key": "restartLead",
       "type": "string",
-      "default": "12",
+      "default": "0",
       "scope": "profile",
       "category": "playback"
     },
