@@ -601,10 +601,11 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
 fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     let get = |key: &str| settings.get(key).and_then(Value::as_str);
     let buffered = get("hi10pUpload") == Some("buffer");
-    let direct = matches!(get("hi10pDirect"), Some("on" | "cached"));
+    let direct = matches!(get("hi10pDirect"), Some("on" | "cached" | "zerocopy"));
     // Cached: the decoder's buffers are mapped CPU-cached and flushed before
     // each upload, instead of uncached (slow for the decoder to read back).
     set_env("MPV_GL_MAP_CACHED", if get("hi10pDirect") == Some("cached") { "1" } else { "0" });
+    set_env("MPV_TBM_DR", if get("hi10pDirect") == Some("zerocopy") { "1" } else { "0" });
     // mpv says whether direct rendering is used only in its verbose log.
     set_env("FLUXA_MPV_LOG", if direct { "v" } else { "info" });
     // Decoded frames mpv queues before playback starts after a seek or at

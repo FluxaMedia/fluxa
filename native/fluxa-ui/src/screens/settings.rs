@@ -528,6 +528,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             text[..1].make_ascii_uppercase();
             text
         }
+        "hi10pDirect" if value == "zerocopy" => "Zero-copy".to_owned(),
         "tvAudio" if value == "stereo" => "Stereo".to_owned(),
         "tvAudio" => "Surround (lossless)".to_owned(),
         "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
