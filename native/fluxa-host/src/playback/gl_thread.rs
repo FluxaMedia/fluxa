@@ -343,7 +343,7 @@ fn run(
     }
     unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, None) };
     step("mpv render context");
-    if let Err(error) = render.create_opengl_context(proc_address) {
+    if let Err(error) = render.create_opengl_context_with(proc_address, true) {
         let _ = started.send(Err((error, render)));
         return;
     }

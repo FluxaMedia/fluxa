@@ -68,11 +68,23 @@ impl MpvRenderState {
     }
 
     pub fn create_opengl_context(&mut self, get_proc_address: GlProcAddress) -> Result<(), String> {
+        self.create_opengl_context_with(get_proc_address, false)
+    }
+
+    /// With advanced control, mpv may ask the drawing thread for work (such as
+    /// buffers the decoder writes straight into: direct rendering) and wait
+    /// for it, so only a thread that answers every update at once may use it.
+    pub fn create_opengl_context_with(
+        &mut self,
+        get_proc_address: GlProcAddress,
+        advanced: bool,
+    ) -> Result<(), String> {
         let api_type = CString::new("opengl").unwrap();
         let mut init = MpvOpenGlInitParams {
             get_proc_address,
             get_proc_address_ctx: ptr::null_mut(),
         };
+        let mut advanced_control: c_int = c_int::from(advanced);
         let mut params = [
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_API_TYPE,
@@ -81,6 +93,10 @@ impl MpvRenderState {
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
                 data: (&mut init as *mut MpvOpenGlInitParams).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_ADVANCED_CONTROL,
+                data: (&mut advanced_control as *mut c_int).cast(),
             },
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_INVALID,

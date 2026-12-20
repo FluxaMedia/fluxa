@@ -72,6 +72,7 @@ fn start(app: App) -> Result<Tv, String> {
         if window.is_null() {
             return Err("no window".into());
         }
+        ffi::WINDOW.store(window as usize, std::sync::atomic::Ordering::Relaxed);
         // Retail Tizen 9 shows the TV's home screen through a translucent
         // window. Opaque + video_has: alpha-0 pixels still show the video plane.
         let video_has = ffi::window_video_has();

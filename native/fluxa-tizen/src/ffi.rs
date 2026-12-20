@@ -123,3 +123,33 @@ pub unsafe fn owned(text: *mut c_char) -> Option<String> {
     unsafe { libc::free(text.cast()) };
     Some(value)
 }
+
+/// The app's Wayland window, for test commands (set once at start).
+pub static WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Test command: the window's video sub-surface, which the TV's player puts
+/// on the app's window for videos it decodes. "get" reports it; "destroy"
+/// removes it (only while no video plays).
+pub fn video_surface(op: &str) -> String {
+    let window = WINDOW.load(std::sync::atomic::Ordering::Relaxed) as *mut c_void;
+    if window.is_null() {
+        return "no window".into();
+    }
+    let Ok(library) = (unsafe { Library::new("libecore_wl2.so.1") }) else {
+        return "no libecore_wl2".into();
+    };
+    type Get = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+    type Destroy = unsafe extern "C" fn(*mut c_void);
+    let get = unsafe { library.get::<Get>(b"ecore_wl2_window_video_surface_get") }.ok();
+    let destroy = unsafe { library.get::<Destroy>(b"ecore_wl2_window_video_surface_destroy") }.ok();
+    let before = get.as_ref().map(|get| unsafe { get(window) });
+    if op == "destroy"
+        && let Some(destroy) = destroy.as_ref()
+    {
+        unsafe { destroy(window) };
+    }
+    let after = get.as_ref().map(|get| unsafe { get(window) });
+    let result = format!("video surface {op}: before {before:?}, after {after:?}");
+    std::mem::forget(library);
+    result
+}

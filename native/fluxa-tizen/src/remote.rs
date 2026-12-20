@@ -7,6 +7,7 @@
 //! - `/cmd/action?json=<NativeAction JSON>` any host action
 //! - `/cmd/profile` picks the last profile on "Who's watching?" (not a PIN one)
 //! - `/cmd/mpv?name=<property>&value=<value>` sets an mpv property (sid=1)
+//! - `/cmd/surface?op=get|destroy` the window's video sub-surface (a test)
 //! - `/cmd/exit` closes the app
 //!
 //! The launcher's thread queues them; the UI thread runs them at its next
@@ -95,6 +96,7 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
                 tv.host
                     .media_command(name, number.parse::<f64>().unwrap_or_default());
             }
+            "surface" => eprintln!("network command: {}", crate::ffi::video_surface(&value)),
             "action" => {
                 eprintln!("network command: action");
                 if let Err(error) = tv.host.push_action_json(&value) {
