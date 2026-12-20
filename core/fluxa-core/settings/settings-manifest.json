@@ -541,6 +541,13 @@
       "category": "playback"
     },
     {
+      "key": "restartLead",
+      "type": "string",
+      "default": "12",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "videoRedraw",
       "type": "string",
       "default": "pictures",

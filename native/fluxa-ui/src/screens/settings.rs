@@ -142,7 +142,8 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "hi10pThreads"
         | "videoDrawThread"
         | "hi10pQueue"
-        | "videoRedraw" => {
+        | "videoRedraw"
+        | "restartLead" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "automaticUpdates" => matches!(
@@ -514,6 +515,8 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "holdSpeed" => format!("{value}x"),
         "subtitleLateFrames" if value != "auto" => format!("{value}s"),
         "hi10pQueue" => format!("{value}s"),
+        "restartLead" if value == "0" => localized_or("settings.option.off", "Off", language),
+        "restartLead" => format!("{value} frames"),
         "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
         "gpuLoadTest" => match value.strip_prefix('c') {
             Some(copies) => format!("+{copies} copies"),

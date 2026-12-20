@@ -175,7 +175,13 @@ impl MpvClientHandle {
             return Ok((client, render));
         }
 
-        let level = CString::new("info").unwrap();
+        // FLUXA_MPV_LOG raises it for a test (the TV app sets "v" while the
+        // Hi10P direct rendering switch is on, to show whether it is used).
+        let level = std::env::var("FLUXA_MPV_LOG")
+            .ok()
+            .filter(|level| ["info", "v", "debug"].contains(&level.as_str()))
+            .unwrap_or_else(|| "info".into());
+        let level = CString::new(level).unwrap();
         let log_result =
             unsafe { (client.api.mpv_request_log_messages)(client.handle, level.as_ptr()) };
         if log_result < 0 {

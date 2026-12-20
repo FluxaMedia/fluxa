@@ -602,6 +602,16 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     let get = |key: &str| settings.get(key).and_then(Value::as_str);
     let buffered = get("hi10pUpload") == Some("buffer");
     let direct = get("hi10pDirect") == Some("on");
+    // mpv says whether direct rendering is used only in its verbose log.
+    set_env("FLUXA_MPV_LOG", if direct { "v" } else { "info" });
+    // Decoded frames mpv queues before playback starts after a seek or at
+    // the start (12, half a second, by default), so the CPU decoder has a
+    // lead in a busy stretch.
+    let lead = match get("restartLead") {
+        Some(n @ ("0" | "6" | "12" | "24")) => n,
+        _ => "12",
+    };
+    set_env("MPV_RESTART_LEAD", lead);
     let mut options = vec![
         ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
         ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
