@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 56] = [
+pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 57] = [
     row(
         "Playback destination",
         "preferredPlayer",
@@ -89,6 +89,11 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 56] = [
         "Late subtitle frames",
         "subtitleLateFrames",
         &["auto", "0", "0.1", "0.25", "0.5"],
+    ),
+    row(
+        "TV subtitle lead",
+        "tvSubtitleLead",
+        &["off", "0", "20", "40", "60", "80", "100", "120", "160", "200"],
     ),
     row(
         "Subtitle adaptive scale",

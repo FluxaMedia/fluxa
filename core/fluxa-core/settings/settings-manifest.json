@@ -492,6 +492,13 @@
       "category": "playback"
     },
     {
+      "key": "tvSubtitleLead",
+      "type": "string",
+      "default": "off",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "subtitleAdaptiveScale",
       "type": "string",
       "default": "off",

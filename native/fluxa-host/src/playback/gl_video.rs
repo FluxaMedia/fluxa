@@ -587,6 +587,16 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
         _ => "0",
     };
     set_env("MPV_SUB_SWITCH_LOOKBACK", lookback);
+    // Subtitles over the TV's own video plane (HEVC, 8-bit H.264): how much
+    // later Fluxa's picture reaches the screen than the TV's video, so mpv
+    // draws the subtitles of the frame the TV shows when they appear. Off
+    // keeps mpv's timing (about one frame ahead). Videos mpv draws itself
+    // (Hi10P) are not affected.
+    let tv_lead = match get("tvSubtitleLead") {
+        Some(ms @ ("0" | "20" | "40" | "60" | "80" | "100" | "120" | "160" | "200")) => ms,
+        _ => "off",
+    };
+    set_env("MPV_ESPLUS_SUB_LEAD", tv_lead);
     vec![
         ("sub-ass-render-threads", threads.to_owned()),
         ("sub-ass-late-frames", late.to_owned()),

@@ -137,6 +137,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "subtitleSplit"
         | "subtitleThreads"
         | "subtitleLateFrames"
+        | "tvSubtitleLead"
         | "subtitleAdaptiveScale"
         | "subtitleSwitchLookback"
         | "hi10pThreads"
@@ -519,6 +520,8 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         },
         "holdSpeed" => format!("{value}x"),
         "subtitleLateFrames" if value != "auto" => format!("{value}s"),
+        "tvSubtitleLead" if value == "off" => localized_or("settings.option.off", "Off", language),
+        "tvSubtitleLead" => format!("{value} ms"),
         "hi10pQueue" => format!("{value}s"),
         "restartLead" if value == "0" => localized_or("settings.option.off", "Off", language),
         "restartLead" => format!("{value} frames"),
