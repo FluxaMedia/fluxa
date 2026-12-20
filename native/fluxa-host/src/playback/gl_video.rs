@@ -613,7 +613,7 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     }
     // Seconds of decoded pictures mpv keeps ready (2 by default; a 1080p
     // 10-bit picture is about 6 MB, so 2 s of 24 fps is about 290 MB).
-    if let Some(secs) = get("hi10pQueue").filter(|s| ["1", "0.5"].contains(s)) {
+    if let Some(secs) = Some(get("hi10pQueue").unwrap_or("1")).filter(|s| ["1", "0.5"].contains(s)) {
         eprintln!("decoded frame queue: {secs} s");
         options.push(("vd-queue-max-secs", secs.to_owned()));
     }
@@ -636,9 +636,9 @@ impl VideoBackend for GlVideo {
             set_subtitle_engine(settings);
             self.subtitles = subtitle_renderer(settings);
             self.subtitles.extend(video_upload(settings));
-            self.threaded = settings.get("videoDrawThread").and_then(Value::as_str) == Some("on");
+            self.threaded = settings.get("videoDrawThread").and_then(Value::as_str) != Some("off");
             self.redraw_on_pictures =
-                settings.get("videoRedraw").and_then(Value::as_str) == Some("pictures");
+                settings.get("videoRedraw").and_then(Value::as_str) != Some("refresh");
         }
     }
 

@@ -96,9 +96,9 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 50] = [
         &["off", "on"],
     ),
     row("Hi10P decoder threads", "hi10pThreads", &["4", "2", "3", "5", "6"]),
-    row("Video drawing thread", "videoDrawThread", &["off", "on"]),
-    row("Hi10P frame queue", "hi10pQueue", &["2", "1", "0.5"]),
-    row("Video redraw", "videoRedraw", &["refresh", "pictures"]),
+    row("Video drawing thread", "videoDrawThread", &["on", "off"]),
+    row("Hi10P frame queue", "hi10pQueue", &["1", "2", "0.5"]),
+    row("Video redraw", "videoRedraw", &["pictures", "refresh"]),
     row(
         "Subtitle switch look-back",
         "subtitleSwitchLookback",

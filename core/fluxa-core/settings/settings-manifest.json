@@ -529,21 +529,21 @@
     {
       "key": "videoDrawThread",
       "type": "string",
-      "default": "off",
+      "default": "on",
       "scope": "profile",
       "category": "playback"
     },
     {
       "key": "hi10pQueue",
       "type": "string",
-      "default": "2",
+      "default": "1",
       "scope": "profile",
       "category": "playback"
     },
     {
       "key": "videoRedraw",
       "type": "string",
-      "default": "refresh",
+      "default": "pictures",
       "scope": "profile",
       "category": "playback"
     },
