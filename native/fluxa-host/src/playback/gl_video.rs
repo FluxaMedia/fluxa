@@ -640,6 +640,13 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
         ("audio-channels", if surround { "auto" } else { "stereo" }.to_owned()),
     ];
+    // A shader cache mpv can write to (its default is under HOME, which the
+    // TV app may not have), so the GPU does not compile them at every start.
+    if let Ok(dir) = std::env::var("FLUXA_DATA_DIR") {
+        let shaders = std::path::Path::new(&dir).join("mpv-shaders");
+        let _ = std::fs::create_dir_all(&shaders);
+        options.push(("gpu-shader-cache-dir", shaders.to_string_lossy().into_owned()));
+    }
     // Decoder threads for videos mpv decodes (Hi10P); the TV app sets 4.
     if let Some(threads) = get("hi10pThreads").filter(|n| ["2", "3", "5", "6"].contains(n)) {
         eprintln!("decoder threads: {threads}");
