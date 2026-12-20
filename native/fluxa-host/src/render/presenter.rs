@@ -232,6 +232,7 @@ fn present(
     if let Some(texture) = texture {
         let _queue = fluxa_renderer::queue_gate::guard();
         queue.present(texture);
+        note_picture_latency();
         if crate::render::frame::stats_enabled() {
             note_present();
             let t4 = web_time::Instant::now();
@@ -258,5 +259,42 @@ fn acquire(surface: &wgpu::Surface<'static>) -> Result<wgpu::SurfaceTexture, Str
         wgpu::CurrentSurfaceTexture::Outdated => Err("surface outdated".to_owned()),
         wgpu::CurrentSurfaceTexture::Lost => Err("surface lost".to_owned()),
         wgpu::CurrentSurfaceTexture::Validation => Err("surface validation error".to_owned()),
+    }
+}
+
+/// How long after mpv drew a picture the frame showing it was handed to the
+/// display, logged every 10 s ("picture to screen"). Over the TV's own video
+/// plane this is most of how late subtitles are (plus the compositor's
+/// vsync); it sets the right "TV subtitle lead".
+fn note_picture_latency() {
+    static STATE: Mutex<(Vec<f32>, Option<web_time::Instant>)> = Mutex::new((Vec::new(), None));
+    #[cfg(feature = "gl-video")]
+    let drawn = crate::playback::gl_thread::TAKEN_DRAWN_AT
+        .lock()
+        .ok()
+        .and_then(|mut taken| taken.take());
+    #[cfg(not(feature = "gl-video"))]
+    let drawn: Option<web_time::Instant> = None;
+    let now = web_time::Instant::now();
+    let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(drawn) = drawn {
+        state.0.push((now - drawn).as_secs_f32() * 1000.0);
+    }
+    let since = *state.1.get_or_insert(now);
+    if (now - since).as_secs() >= 10 {
+        let values = &mut state.0;
+        if !values.is_empty() {
+            values.sort_by(f32::total_cmp);
+            let avg = values.iter().sum::<f32>() / values.len() as f32;
+            eprintln!(
+                "picture to screen 10s: avg {avg:.1} ms, p50 {:.1}, p90 {:.1}, max {:.1} ({} pictures)",
+                values[values.len() / 2],
+                values[values.len() * 9 / 10],
+                values[values.len() - 1],
+                values.len()
+            );
+        }
+        values.clear();
+        state.1 = Some(now);
     }
 }

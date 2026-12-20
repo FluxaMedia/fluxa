@@ -3,7 +3,7 @@ pub(crate) mod cast;
 #[cfg(feature = "gl-video")]
 pub mod gl_video;
 #[cfg(feature = "gl-video")]
-mod gl_thread;
+pub(crate) mod gl_thread;
 #[cfg(all(feature = "gl-video", target_os = "linux"))]
 mod tbm_probe;
 pub mod hdr;

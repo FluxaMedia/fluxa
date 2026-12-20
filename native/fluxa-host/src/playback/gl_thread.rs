@@ -36,7 +36,14 @@ struct Slots {
     /// presenter thread can still be drawing a frame that names one of them,
     /// and redrawing it then mixed two pictures).
     shown: [Option<usize>; 4],
+    /// When each slot's picture was drawn.
+    drawn_at: [Option<Instant>; SLOTS],
 }
+
+/// When the picture the UI last took was drawn; the presenter reads it once
+/// the frame showing it is presented, to measure how late pictures (and the
+/// subtitles in them) reach the screen.
+pub(crate) static TAKEN_DRAWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub(super) struct RenderThread {
     slots: Arc<Mutex<Slots>>,
@@ -203,6 +210,9 @@ impl RenderThread {
             let mut slots = self.slots.lock().ok()?;
             let (slot, fence) = slots.ready.take()?;
             slots.shown = [Some(slot), slots.shown[0], slots.shown[1], slots.shown[2]];
+            if let Ok(mut taken) = TAKEN_DRAWN_AT.lock() {
+                *taken = slots.drawn_at[slot];
+            }
             (slot, fence)
         };
         let _ = super::gl_video::with_gl(device, |gl| unsafe {
@@ -389,7 +399,10 @@ fn run(
         let old = slots
             .lock()
             .ok()
-            .and_then(|mut slots| slots.ready.replace((slot, Fence(fence))));
+            .and_then(|mut slots| {
+                slots.drawn_at[slot] = Some(began);
+                slots.ready.replace((slot, Fence(fence)))
+            });
         if let Some((_, Fence(old))) = old {
             unsafe { gl.delete_sync(old) };
         }
