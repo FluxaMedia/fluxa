@@ -529,6 +529,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             text
         }
         "hi10pDirect" if value == "zerocopy" => "Zero-copy".to_owned(),
+        "hi10pDirect" if value == "zcheck" => "Zero-copy (self-check)".to_owned(),
         "tvAudio" if value == "stereo" => "Stereo".to_owned(),
         "tvAudio" => "Surround (lossless)".to_owned(),
         "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
