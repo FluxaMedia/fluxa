@@ -143,7 +143,10 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "videoDrawThread"
         | "hi10pQueue"
         | "videoRedraw"
-        | "restartLead" => {
+        | "restartLead"
+        | "hi10pBoost"
+        | "decoderBuild"
+        | "hi10pTextures" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "automaticUpdates" => matches!(
@@ -517,6 +520,12 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "hi10pQueue" => format!("{value}s"),
         "restartLead" if value == "0" => localized_or("settings.option.off", "Off", language),
         "restartLead" => format!("{value} frames"),
+        "hi10pBoost" if value == "off" => localized_or("settings.option.off", "Off", language),
+        "hi10pBoost" | "decoderBuild" | "hi10pTextures" => {
+            let mut text = value.to_owned();
+            text[..1].make_ascii_uppercase();
+            text
+        }
         "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
         "gpuLoadTest" => match value.strip_prefix('c') {
             Some(copies) => format!("+{copies} copies"),

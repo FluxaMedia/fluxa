@@ -742,6 +742,22 @@ pub(crate) fn find_libmpv_path() -> String {
         search_dirs.push(PathBuf::from("/usr/local/lib"));
     }
 
+    // A test build of libmpv beside the normal one, chosen with a marker file
+    // in the app's data directory (Fluxa's "Decoder build" setting).
+    #[cfg(target_os = "linux")]
+    if let Ok(dir) = std::env::var("FLUXA_DATA_DIR")
+        && std::fs::read_to_string(PathBuf::from(dir).join("libmpv-variant")).is_ok_and(|v| v.trim() == "tuned")
+    {
+        for dir in &search_dirs {
+            let path = dir.join("libmpv-tuned.so");
+            if path.exists() {
+                eprintln!("libmpv: loading the tuned build {}", path.display());
+                return path.to_string_lossy().into_owned();
+            }
+        }
+        eprintln!("libmpv: no tuned build found, loading the standard one");
+    }
+
     for dir in &search_dirs {
         for lib_name in lib_names {
             let path = dir.join(lib_name);

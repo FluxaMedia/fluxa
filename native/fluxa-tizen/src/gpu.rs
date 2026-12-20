@@ -104,6 +104,7 @@ fn run() {
             }
         }
         line.push_str(&memory());
+        line.push_str(&crate::cpu::clocks());
         eprintln!("{line}");
         loads.clear();
         since = Instant::now();

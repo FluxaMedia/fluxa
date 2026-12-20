@@ -612,6 +612,18 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         _ => "0",
     };
     set_env("MPV_RESTART_LEAD", lead);
+    // Test settings for Hi10P: Tizen CPU boosting of the decoder threads (read
+    // by fluxa-tizen every 2 s), mpv uploading 16-bit planes as byte pairs, and
+    // which libmpv build loads after the next restart.
+    set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
+    set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("bytes") { "1" } else { "0" });
+    if let Ok(dir) = std::env::var("FLUXA_DATA_DIR") {
+        let marker = std::path::Path::new(&dir).join("libmpv-variant");
+        let _ = match get("decoderBuild") {
+            Some("tuned") => std::fs::write(&marker, "tuned"),
+            _ => std::fs::remove_file(&marker),
+        };
+    }
     let mut options = vec![
         ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
         ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),

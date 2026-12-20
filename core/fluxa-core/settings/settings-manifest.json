@@ -548,6 +548,27 @@
       "category": "playback"
     },
     {
+      "key": "hi10pBoost",
+      "type": "string",
+      "default": "off",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "decoderBuild",
+      "type": "string",
+      "default": "standard",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
+      "key": "hi10pTextures",
+      "type": "string",
+      "default": "integer",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "videoRedraw",
       "type": "string",
       "default": "pictures",
