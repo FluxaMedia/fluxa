@@ -1,7 +1,9 @@
 //! CPU tests for Hi10P, which the TV decodes on its CPU:
 //! - what the CPU is and how fast it runs (once at start, and the clock of
 //!   each core in the 10 s load line),
-//! - Tizen's CPU boosting for the decoder's threads, and a lower priority for
+//! - Tizen's CPU boosting for the decoder's threads (documented as needing the
+//!   partner privilege, which Fluxa's certificate cannot declare; the log
+//!   shows whether Tizen accepts the call anyway), and a lower priority for
 //!   picture loading, while the "Hi10P CPU boost" setting is on,
 //! - whether Tizen's own picture buffers (tbm) are fast for the CPU to read,
 //!   which decides whether the decoder could write straight into buffers the
