@@ -93,7 +93,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 57] = [
     row(
         "TV subtitle lead",
         "tvSubtitleLead",
-        &["off", "0", "20", "40", "60", "80", "100", "120", "160", "200"],
+        &["off", "-300", "-250", "-200", "-150", "-100", "-50", "0", "40", "80", "120", "160", "200"],
     ),
     row(
         "Subtitle adaptive scale",

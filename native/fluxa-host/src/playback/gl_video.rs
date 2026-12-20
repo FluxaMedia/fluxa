@@ -593,7 +593,8 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     // keeps mpv's timing (about one frame ahead). Videos mpv draws itself
     // (Hi10P) are not affected.
     let tv_lead = match get("tvSubtitleLead") {
-        Some(ms @ ("0" | "20" | "40" | "60" | "80" | "100" | "120" | "160" | "200")) => ms,
+        Some(ms @ ("-300" | "-250" | "-200" | "-150" | "-100" | "-50" | "0" | "20" | "40" | "60" | "80"
+            | "100" | "120" | "160" | "200")) => ms,
         _ => "off",
     };
     set_env("MPV_ESPLUS_SUB_LEAD", tv_lead);
