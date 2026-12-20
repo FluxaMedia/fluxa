@@ -1,9 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["fluxa-crash", "fluxa-text", "fluxa-scene", "fluxa-renderer", "fluxa-theme", "fluxa-skin", "fluxa-ui", "fluxa-app", "fluxa-artwork", "fluxa-desktop", "fluxa-android-renderer", "fluxa-host", "fluxa-effects", "fluxa-mpv", "fluxa-web", "fluxa-apple-renderer", "fluxa-updater", "fluxa-trickplay-gen", "fluxa-webos", "fluxa-tizen"]
+members = ["fluxa-crash", "fluxa-geom", "fluxa-text", "fluxa-scene", "fluxa-renderer", "fluxa-theme", "fluxa-skin", "fluxa-ui", "fluxa-app", "fluxa-artwork", "fluxa-desktop", "fluxa-android-renderer", "fluxa-host", "fluxa-effects", "fluxa-mpv", "fluxa-web", "fluxa-apple-renderer", "fluxa-updater", "fluxa-trickplay-gen", "fluxa-webos", "fluxa-tizen"]
 
 [patch.crates-io]
 epaint = { path = "vendor/epaint" }
+emath = { path = "vendor/emath" }
+ecolor = { path = "vendor/ecolor" }
 egui-wgpu = { path = "vendor/egui-wgpu" }
 wgpu-hal = { path = "vendor/wgpu-hal" }
 librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }

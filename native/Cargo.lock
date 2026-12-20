@@ -1978,8 +1978,6 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31bcbef0d4263a63eb32c4834e5d711613035ce1333468e107d928923e21e6e2"
 dependencies = [
  "bytemuck",
  "emath",
@@ -2081,8 +2079,6 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e73ce90f54750be8672c02be0743fe47530e6f251e066f0ee2869b59eb297af5"
 dependencies = [
  "bytemuck",
 ]
@@ -2464,6 +2460,14 @@ dependencies = [
  "webpki-root-certs",
  "wreq",
  "wreq-util",
+]
+
+[[package]]
+name = "fluxa-geom"
+version = "0.1.0"
+dependencies = [
+ "ecolor",
+ "emath",
 ]
 
 [[package]]
