@@ -15,7 +15,7 @@ pub(super) struct MountedWelcome {
     renderer: SceneRenderer,
     mounted: HashMap<u64, Vec<u32>>,
     wordmark: Option<f32>,
-    pointer: Option<egui::Pos2>,
+    pointer: Option<fluxa_geom::Pos2>,
     down: bool,
 }
 

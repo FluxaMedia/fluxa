@@ -122,7 +122,7 @@ mod tests {
         ClippedShape {
             clip_rect: Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 50.0)),
             shape,
-            transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
+            transform_after_tessellation: fluxa_geom::TSTransform::IDENTITY,
         }
     }
 
@@ -269,7 +269,7 @@ mod tests {
         let mut shapes = vec![ClippedShape {
             clip_rect: Rect::from_min_max(pos2(0.0, 0.0), pos2(30.0, 10.0)),
             shape: Shape::Noop,
-            transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
+            transform_after_tessellation: fluxa_geom::TSTransform::IDENTITY,
         }];
         mirror_shapes(&mut shapes, 100.0);
         assert_eq!(shapes[0].clip_rect.min.x, 70.0);

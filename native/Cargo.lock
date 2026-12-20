@@ -2481,6 +2481,7 @@ dependencies = [
  "fluxa-artwork",
  "fluxa-crash",
  "fluxa-effects",
+ "fluxa-geom",
  "fluxa-mpv",
  "fluxa-renderer",
  "fluxa-scene",
@@ -2527,6 +2528,7 @@ dependencies = [
  "bytemuck",
  "egui",
  "egui-wgpu",
+ "fluxa-geom",
  "fluxa-scene",
  "fluxa-text",
  "fluxa-theme",
@@ -2606,6 +2608,7 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "fluxa-artwork",
+ "fluxa-geom",
  "fluxa-scene",
  "fluxa-skin",
  "fluxa-text",

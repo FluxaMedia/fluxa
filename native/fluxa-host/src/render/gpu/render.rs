@@ -12,9 +12,9 @@ pub(super) struct UnderModal {
     pub(super) layers: egui::layers::GraphicLayers,
 }
 
-pub(super) fn clear_value(color: egui::Color32, srgb: bool) -> wgpu::Color {
+pub(super) fn clear_value(color: fluxa_geom::Color32, srgb: bool) -> wgpu::Color {
     let [r, g, b, a] = if srgb {
-        egui::Rgba::from(color).to_array()
+        fluxa_geom::Rgba::from(color).to_array()
     } else {
         color.to_normalized_gamma_f32()
     };

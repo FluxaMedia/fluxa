@@ -286,7 +286,7 @@ mod tests {
                 id: fluxa_ui::NODE_LIBRARY_SEARCH,
                 kind: InputKind::Search,
                 size: 16.0,
-                rect: egui::Rect::ZERO,
+                rect: fluxa_geom::Rect::ZERO,
                 text: String::new(),
                 hint: "Search".to_owned(),
                 selection: [0, 0],

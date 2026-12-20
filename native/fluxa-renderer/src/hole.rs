@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use bytemuck::{Pod, Zeroable};
-use egui::Rect;
+use fluxa_geom::Rect;
 use egui_wgpu::{Callback, CallbackResources, CallbackTrait, Flipped, ScreenDescriptor};
 use wgpu::util::DeviceExt;
 

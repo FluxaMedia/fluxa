@@ -59,9 +59,9 @@ pub(super) fn click_targets(
 
 pub(super) fn collect_text_runs(
     shapes: &[egui::epaint::ClippedShape],
-    viewport: egui::Rect,
+    viewport: fluxa_geom::Rect,
 ) -> Vec<TextRun> {
-    fn visit(shape: &egui::epaint::Shape, clip: egui::Rect, out: &mut Vec<TextRun>) {
+    fn visit(shape: &egui::epaint::Shape, clip: fluxa_geom::Rect, out: &mut Vec<TextRun>) {
         match shape {
             egui::epaint::Shape::Vec(shapes) => {
                 shapes.iter().for_each(|shape| visit(shape, clip, out))

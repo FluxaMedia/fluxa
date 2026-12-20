@@ -303,7 +303,7 @@ impl Gpu {
                 Some((
                     name,
                     texture.id(),
-                    egui::vec2(width as f32 / height as f32, 1.0),
+                    fluxa_geom::vec2(width as f32 / height as f32, 1.0),
                 ))
             })
             .collect(),

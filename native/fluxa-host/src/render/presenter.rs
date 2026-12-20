@@ -42,7 +42,7 @@ fn note_present() {
     slot.0 = Some(now);
 }
 
-pub(crate) type Drawn = Option<(Fingerprint, bool, Option<egui::Color32>)>;
+pub(crate) type Drawn = Option<(Fingerprint, bool, Option<fluxa_geom::Color32>)>;
 
 pub(crate) struct Mesher {
     options: TessellationOptions,
@@ -68,7 +68,7 @@ pub(crate) struct Frame {
     pub(crate) shapes: Vec<ClippedShape>,
     pub(crate) mesher: Mesher,
     pub(crate) passthrough: bool,
-    pub(crate) backdrop: Option<egui::Color32>,
+    pub(crate) backdrop: Option<fluxa_geom::Color32>,
     pub(crate) descriptor: ScreenDescriptor,
     pub(crate) clear: wgpu::Color,
     pub(crate) surface: Option<Arc<wgpu::Surface<'static>>>,

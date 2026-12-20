@@ -11,9 +11,9 @@ pub use containers::{
     Area, CentralPanel, Frame, Popup, ScrollArea, ScrollBarVisibility, ScrollOutput, ScrollSource,
 };
 pub use context::{Context, Data, Fonts, InputState, Pointer, RunOutput, fade_shape};
-pub use egui::emath::TSTransform;
 pub use egui::epaint::ClippedShape;
 pub use egui::layers::ShapeIdx;
+pub use fluxa_geom::TSTransform;
 pub use painter::Painter;
 pub use rects::{rect_around, rect_at, square_around};
 pub use response::{InnerResponse, Response};
@@ -22,12 +22,13 @@ pub use ui::Ui;
 pub use widgets::{Button, Image, Label, RichText};
 
 pub use egui::{
-    Align, Align2, Color32, CornerRadius, CursorIcon, Event, FontData, FontDefinitions, FontFamily,
-    FontId, Galley, Id, Key, LayerId, Layout, Margin, Mesh, Modifiers, Order, PaintCallback,
-    PointerButton, PopupCloseBehavior, Pos2, RawInput, Rect, Sense, Shadow, Shape, Stroke,
-    StrokeKind, SurrenderFocusOn, TextBuffer, TextFormat, TextureHandle, TextureId, TouchDeviceId,
-    TouchId, TouchPhase, UiBuilder, Vec2, emath, epaint, layers, scroll_area, text, vec2,
+    CornerRadius, CursorIcon, Event, FontData, FontDefinitions, FontFamily, FontId, Galley, Id,
+    Key, LayerId, Layout, Margin, Mesh, Modifiers, Order, PaintCallback, PointerButton,
+    PopupCloseBehavior, RawInput, Sense, Shadow, Shape, Stroke, StrokeKind, SurrenderFocusOn,
+    TextBuffer, TextFormat, TextureHandle, TextureId, TouchDeviceId, TouchId, TouchPhase,
+    UiBuilder, emath, epaint, layers, scroll_area, text,
 };
+pub use fluxa_geom::{Align, Align2, Color32, Pos2, Rect, Vec2, vec2};
 
 macro_rules! transparent {
     ($outer:ident, $inner:ty) => {

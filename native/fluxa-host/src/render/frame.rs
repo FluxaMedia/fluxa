@@ -607,9 +607,9 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         .and_then(|node| state.ui.node(node))
         .filter(|node| node.kind == UiNodeKind::Input)
         .map(|node| {
-            egui::Rect::from_min_size(
-                egui::pos2(node.bounds.x, node.bounds.y),
-                egui::vec2(node.bounds.width, node.bounds.height),
+            fluxa_geom::Rect::from_min_size(
+                fluxa_geom::pos2(node.bounds.x, node.bounds.y),
+                fluxa_geom::vec2(node.bounds.width, node.bounds.height),
             )
         });
     if let Some(gpu) = state.gpu.as_ref() {

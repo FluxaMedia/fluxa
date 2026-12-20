@@ -264,7 +264,7 @@ mod tests {
             size_in_pixels: [128, 64],
             pixels_per_point: 1.0,
         };
-        let clip = Rect::from_min_size(Pos2::ZERO, egui::vec2(128.0, 64.0));
+        let clip = Rect::from_min_size(Pos2::ZERO, fluxa_geom::vec2(128.0, 64.0));
         let mut ui = RetainedUi::new(FontDefinitions::default());
         let mut renderer = RetainedRenderer::new(&device, format);
         let image_id = TextureId::Managed(1);
@@ -284,8 +284,8 @@ mod tests {
                 layer: 0,
                 content: Content::Shape(Shape::image(
                     image_id,
-                    Rect::from_min_size(egui::pos2(4.0, 4.0), egui::vec2(24.0, 40.0)),
-                    Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                    Rect::from_min_size(fluxa_geom::pos2(4.0, 4.0), fluxa_geom::vec2(24.0, 40.0)),
+                    Rect::from_min_max(Pos2::ZERO, fluxa_geom::pos2(1.0, 1.0)),
                     Color32::WHITE,
                 )),
             },
@@ -296,7 +296,7 @@ mod tests {
                 clip,
                 layer: 1,
                 content: Content::Text {
-                    position: egui::pos2(40.0, 4.0),
+                    position: fluxa_geom::pos2(40.0, 4.0),
                     anchor: Align2::LEFT_TOP,
                     text: "Fluxa".into(),
                     font: FontId::proportional(24.0),
@@ -345,14 +345,14 @@ mod tests {
     #[test]
     fn text_and_poster_persist_and_can_change_independently() {
         let mut ui = RetainedUi::new(FontDefinitions::default());
-        let clip = Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 480.0));
+        let clip = Rect::from_min_size(Pos2::ZERO, fluxa_geom::vec2(640.0, 480.0));
         let poster = |x| Element {
             layer: 0,
             clip,
             content: Content::Shape(Shape::image(
                 TextureId::Managed(1),
-                Rect::from_min_size(egui::pos2(x, 40.0), egui::vec2(120.0, 180.0)),
-                Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                Rect::from_min_size(fluxa_geom::pos2(x, 40.0), fluxa_geom::vec2(120.0, 180.0)),
+                Rect::from_min_max(Pos2::ZERO, fluxa_geom::pos2(1.0, 1.0)),
                 Color32::WHITE,
             )),
         };

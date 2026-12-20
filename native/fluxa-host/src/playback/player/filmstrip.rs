@@ -40,14 +40,14 @@ impl Filmstrip {
         !self.wanted.is_empty()
     }
 
-    pub(super) fn textures(&self) -> Vec<(f64, egui::TextureId, egui::Vec2)> {
+    pub(super) fn textures(&self) -> Vec<(f64, egui::TextureId, fluxa_geom::Vec2)> {
         self.frames
             .iter()
             .map(|(slot, texture)| {
                 (
                     *slot,
                     texture.id(),
-                    egui::Vec2::new(texture.size()[0] as f32, texture.size()[1] as f32),
+                    fluxa_geom::Vec2::new(texture.size()[0] as f32, texture.size()[1] as f32),
                 )
             })
             .collect()
