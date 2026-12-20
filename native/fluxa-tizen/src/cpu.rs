@@ -164,6 +164,8 @@ fn boost_loop() {
     let mut boosted: BTreeSet<c_int> = BTreeSet::new();
     let mut lowered: BTreeSet<c_int> = BTreeSet::new();
     let mut current = 0;
+    // Scheduling of one boosted thread 5 s after boosting, to see what Tizen did.
+    let mut recheck: Option<(Instant, c_int)> = None;
     loop {
         std::thread::sleep(Duration::from_secs(2));
         let wanted = level(&std::env::var("FLUXA_CPU_BOOST").unwrap_or_default());
@@ -191,6 +193,7 @@ fn boost_loop() {
                     };
                     boosted.extend(new.iter().copied());
                     let first = new[0];
+                    recheck = Some((Instant::now() + Duration::from_secs(5), first));
                     eprintln!(
                         "cpu boost: level {wanted} on {} decoder threads: {rc}; first is now {}",
                         new.len(),
@@ -198,6 +201,12 @@ fn boost_loop() {
                     );
                 }
             }
+        }
+        if let Some((at, tid)) = recheck
+            && Instant::now() >= at
+        {
+            eprintln!("cpu boost: 5 s later a decoder thread has {}", sched(tid));
+            recheck = None;
         }
         // Lower priority (nice 5) for picture loading while boosting; back to
         // 0 when the setting is off. Raising nice needs no privilege.
