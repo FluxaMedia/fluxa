@@ -368,6 +368,24 @@ impl Player {
 
     fn draw(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
         self.session.events()?;
+        if let Some(thread) = self.thread.as_mut() {
+            match thread.poll_start() {
+                None => {}
+                Some(Ok(())) => eprintln!("video drawing thread: started"),
+                Some(Err((error, render))) => {
+                    eprintln!("video drawing thread: not used ({error})");
+                    if let Some(thread) = self.thread.take() {
+                        thread.stop();
+                    }
+                    let Some(mut render) = render else {
+                        return Err(format!("video drawing thread: {error}"));
+                    };
+                    with_gl(device, |_| render.create_opengl_context(proc_address))??;
+                    self.render = Some(render);
+                    return Ok(None);
+                }
+            }
+        }
         if let Some(thread) = self.thread.as_ref() {
             thread.drain_cpu(&mut self.timer.cpu_ns);
             let view = thread.take(device);

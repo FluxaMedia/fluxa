@@ -41,6 +41,10 @@ pub(super) struct RenderThread {
     stop: Arc<AtomicBool>,
     cpu_ns: Arc<Mutex<Vec<u64>>>,
     handle: Option<JoinHandle<()>>,
+    /// Until the thread reports in: whether mpv's render context was made.
+    /// Making it creates Samsung's player, which needs the UI thread to keep
+    /// running, so the UI never waits for this.
+    started: Option<mpsc::Receiver<Result<(), (String, MpvRenderState)>>>,
     waker: std::thread::Thread,
     views: Vec<wgpu::TextureView>,
     /// Whether each texture was cleared once through wgpu (see clear).
@@ -135,33 +139,33 @@ impl RenderThread {
             Ok(handle) => handle,
             Err(error) => return Err((error, None)),
         };
-        match result.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(())) => {
-                eprintln!("video drawing thread: started");
-                Ok(Self {
-                    slots,
-                    stop,
-                    cpu_ns,
-                    waker: handle.thread().clone(),
-                    handle: Some(handle),
-                    views,
-                    cleared: false,
-                    _textures: textures,
-                })
-            }
-            Ok(Err((error, render))) => {
-                let _ = handle.join();
-                Err((error, Some(render)))
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                stop.store(true, Ordering::Release);
-                Err(("the drawing thread did not start within 3 s".into(), None))
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = handle.join();
+        Ok(Self {
+            slots,
+            stop,
+            cpu_ns,
+            waker: handle.thread().clone(),
+            handle: Some(handle),
+            started: Some(result),
+            views,
+            cleared: false,
+            _textures: textures,
+        })
+    }
+
+    /// Whether the thread has reported in since the last call: Ok once it
+    /// draws, or the error and, if it could keep it, mpv's render state for
+    /// drawing on the UI thread instead.
+    pub(super) fn poll_start(&mut self) -> Option<Result<(), (String, Option<MpvRenderState>)>> {
+        let result = match self.started.as_ref()?.try_recv() {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err((error, render))) => Err((error, Some(render))),
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => {
                 Err(("the drawing thread ended before starting".into(), None))
             }
-        }
+        };
+        self.started = None;
+        Some(result)
     }
 
     /// Clears each texture once through wgpu, so it never clears one itself
@@ -217,6 +221,11 @@ impl RenderThread {
     pub(super) fn stop(mut self) {
         self.stop.store(true, Ordering::Release);
         self.waker.unpark();
+        if self.started.is_some() {
+            // Still making mpv's render context: never wait for that here.
+            eprintln!("video drawing thread: stopped before it started");
+            return;
+        }
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
