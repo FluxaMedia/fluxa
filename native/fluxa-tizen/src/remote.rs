@@ -39,7 +39,8 @@ fn host_of(url: &str) -> &str {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
     let (kind, value) = (text(kind), text(value));
-    let known = ["play", "profile", "mpv", "key", "media", "action", "exit"].contains(&kind.as_str());
+    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "exit"]
+        .contains(&kind.as_str());
     if !known || (kind == "play" && !value.contains("://")) {
         return -1;
     }
