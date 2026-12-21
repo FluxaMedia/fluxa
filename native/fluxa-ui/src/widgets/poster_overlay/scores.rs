@@ -156,7 +156,12 @@ pub(super) fn score_frosted(
     );
     canvas.fill(bar, 0.0, shade(Shade::Scrim));
     canvas.fill(
-        Rect::from_min_size(bar.min, Vec2::new(bar.width(), stroke::hairline())),
+        crate::geometry::flex::anchored(
+            bar,
+            Align2::LEFT_TOP,
+            Vec2::new(bar.width(), stroke::hairline()),
+            0.0,
+        ),
         0.0,
         crate::theme::stylesheet::color("raised"),
     );

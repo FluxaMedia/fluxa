@@ -414,9 +414,11 @@ pub(super) fn score_clean(
 
 pub(super) fn top_vignette(canvas: &mut Canvas, rect: Rect, strength: f32) {
     const STEPS: usize = 7;
-    let area = Rect::from_min_size(
-        rect.min,
+    let area = crate::geometry::flex::anchored(
+        rect,
+        crate::gfx::Align2::LEFT_TOP,
         Vec2::new(rect.width(), rect.height() * (0.18 + strength * 0.2)),
+        0.0,
     );
     let stops: Vec<_> = (0..=STEPS)
         .map(|step| {
