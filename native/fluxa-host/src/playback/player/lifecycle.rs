@@ -45,6 +45,46 @@ fn remember_source(state: &mut RendererState, player: &PlayerSession) {
 
 pub(crate) const INTERRUPTED_KEY: &str = "interrupted_playback";
 
+/// Writes the interrupted-playback marker away from the drawing thread. A write
+/// opens the database, encrypts and waits for the storage (`synchronous = FULL`);
+/// on a TV that froze the picture for 40 to 270 ms at every 30 s progress save.
+/// One queue for saves and clears keeps their order, so a save can never land
+/// after the clear of a closed video.
+fn write_marker(session: &SessionHandle, value: Value) {
+    let storage = session.storage().clone();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        type Write = (fluxa_effects::Storage, Value);
+        static QUEUE: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Write>>> =
+            std::sync::OnceLock::new();
+        let queue = QUEUE.get_or_init(|| {
+            let (sender, receiver) = std::sync::mpsc::channel::<Write>();
+            std::thread::Builder::new()
+                .name("fluxa-marker".to_owned())
+                .spawn(move || {
+                    while let Ok((storage, value)) = receiver.recv() {
+                        store_marker(&storage, &value);
+                    }
+                })
+                .ok()
+                .map(|_| sender)
+        });
+        if let Some(queue) = queue {
+            if let Err(std::sync::mpsc::SendError((storage, value))) = queue.send((storage, value)) {
+                store_marker(&storage, &value);
+            }
+            return;
+        }
+    }
+    store_marker(&storage, &value);
+}
+
+fn store_marker(storage: &fluxa_effects::Storage, value: &Value) {
+    if let Err(error) = storage.write_json(INTERRUPTED_KEY, value) {
+        host_log(format!("interrupted playback write failed: {error}"));
+    }
+}
+
 pub(crate) fn close(state: &mut RendererState) {
     let Some(player) = state.player.take() else {
         return;
@@ -73,9 +113,7 @@ pub(crate) fn close(state: &mut RendererState) {
         if let Some(link) = player.torrent_link.clone() {
             session.deactivate_torrent(link);
         }
-        if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &Value::Null) {
-            host_log(format!("interrupted playback clear failed: {error}"));
-        }
+        write_marker(session, Value::Null);
     }
     if let Some(video) = state.video.as_mut() {
         video.stop();
@@ -132,9 +170,7 @@ pub(crate) fn restore_interrupted(state: &mut RendererState) {
                 .push(NativeAction::StartPlayback { item });
         }
         Resume::Drop => {
-            if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &Value::Null) {
-                host_log(format!("interrupted playback clear failed: {error}"));
-            }
+            write_marker(session, Value::Null);
         }
         Resume::Keep => {}
     }
@@ -163,6 +199,7 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
     if player.local || player.status.duration <= 0.0 || player.status.position < 5.0 {
         return;
     }
+    let began = Instant::now();
     let last_video = snapshot
         .pointer("/player/currentVideoId")
         .filter(|video| video_belongs_to(video.as_str().unwrap_or_default(), &player.meta));
@@ -178,9 +215,7 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
         stream,
     );
     if let Some(marker) = marker {
-        if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &marker) {
-            host_log(format!("interrupted playback save failed: {error}"));
-        }
+        write_marker(session, marker);
     }
     let command = json!({
         "type": "savePlaybackProgressRequested",
@@ -198,6 +233,10 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
     });
     if let Err(error) = session.dispatch(command) {
         host_log(format!("core dispatch failed: {error}"));
+    }
+    let took = began.elapsed().as_millis();
+    if took >= 8 {
+        host_log(format!("progress save held the drawing thread for {took} ms"));
     }
 }
 
