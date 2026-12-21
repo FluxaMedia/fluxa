@@ -162,6 +162,54 @@ const FIXED_INSET: f32 = 12.0;
 const ID_STRIDE: usize = 1 << 20;
 const LAYER_STRIDE: i32 = 1 << 20;
 
+fn bled(mask: u8, safe: Insets) -> Insets {
+    let side = |bit: u8, inset: f32| if mask & bit != 0 { inset } else { 0.0 };
+    Insets {
+        top: side(0b0001, safe.top),
+        right: side(0b0010, safe.right),
+        bottom: side(0b0100, safe.bottom),
+        left: side(0b1000, safe.left),
+    }
+}
+
+fn number(node: &Resolved, key: &str) -> Option<f32> {
+    node.props.get(key).and_then(|value| match value {
+        serde_json::Value::Number(number) => number.as_f64().map(|number| number as f32),
+        serde_json::Value::String(text) => text.parse().ok(),
+        _ => None,
+    })
+}
+
+fn margins(text: &str) -> [f32; 4] {
+    let values: Vec<f32> = text
+        .split_whitespace()
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    match values.as_slice() {
+        [all] => [*all; 4],
+        [top, right, bottom, left] => [*top, *right, *bottom, *left],
+        _ => [24.0; 4],
+    }
+}
+
+fn corner(name: &str) -> usize {
+    match name {
+        "top-left" => 0,
+        "top-right" => 1,
+        "bottom-left" => 2,
+        _ => 3,
+    }
+}
+
+fn shift(widget: &Widget, by: Vec2, placed: &mut Placed) {
+    if let Some(rect) = placed.get_mut(&widget.id) {
+        *rect = rect.translate(by);
+    }
+    for child in &widget.children {
+        shift(child, by, placed);
+    }
+}
+
 fn items(align: Alignment) -> AlignItems {
     match align {
         Alignment::Start => AlignItems::START,
@@ -455,8 +503,9 @@ impl Widget {
         shaper: &SharedShaper,
         scale: f32,
         wordmark_aspect: f32,
+        safe: Insets,
     ) -> Option<Spec> {
-        self.lay(view, shaper, scale, wordmark_aspect, None)
+        self.lay(view, shaper, scale, wordmark_aspect, safe, None)
     }
 
     fn lay(
@@ -465,6 +514,7 @@ impl Widget {
         shaper: &SharedShaper,
         scale: f32,
         wordmark_aspect: f32,
+        safe: Insets,
         float_width: Option<f32>,
     ) -> Option<Spec> {
         let style = &self.style;
@@ -539,7 +589,7 @@ impl Widget {
             .children
             .iter()
             .filter(|child| shown.is_none_or(|page| std::ptr::eq(*child, page)))
-            .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect));
+            .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect, safe));
         let mut layout = match skin.kind.as_str() {
             "pager" => Spec::column(children),
             "row" => Spec::row(children),
@@ -549,7 +599,7 @@ impl Widget {
                 Spec::row(
                     self.children
                         .iter()
-                        .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect))
+                        .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect, safe))
                         .map(|child| child.width(cell)),
                 )
                 .wrap()
@@ -573,7 +623,7 @@ impl Widget {
                     .iter()
                     .filter(|child| shown.is_none_or(|page| std::ptr::eq(*child, page)))
                     .filter_map(|child| {
-                        let node = child.layout(view, shaper, scale, wordmark_aspect)?;
+                        let node = child.layout(view, shaper, scale, wordmark_aspect, safe)?;
                         let cover = child.skin.kind == "image"
                             && prop(&child.skin, "fit") == "cover"
                             && child.skin.width.or(child.style.width).is_none();
@@ -626,14 +676,17 @@ impl Widget {
             _ => Spec::leaf(size),
         }
         .id(self.id);
+        let bleed = bled(style.bleed, safe);
+        let spread = bleed.left + bleed.right;
+        let rise = bleed.top + bleed.bottom;
         if let Some(width) = float_width
             .or(skin.width)
             .or(style.width)
             .or_else(|| calc_size(style.width_calc, view, None))
         {
-            layout = layout.width(width);
+            layout = layout.width(width + spread);
         } else if let Some(share) = style.width_vw {
-            layout = layout.width(share * view.x);
+            layout = layout.width(share * view.x + spread);
         } else if let Some(width) = style.width_pct {
             layout = layout.width_pct(width);
         } else if skin.kind == "input" {
@@ -644,11 +697,11 @@ impl Widget {
             .or(style.height)
             .or_else(|| calc_size(style.height_calc, view, None))
         {
-            layout = layout.height(height);
+            layout = layout.height(height + rise);
         } else if let Some(height) = style.height_pct {
             layout = layout.height_pct(height);
         } else if let Some(share) = style.height_vh {
-            layout = layout.height(share * view.y);
+            layout = layout.height(share * view.y + rise);
         }
         if let Some(width) = style.max_width {
             layout = layout.max_width(width);
@@ -662,12 +715,13 @@ impl Widget {
             "grid" => self.grid_cells(view).2,
             _ => 0.0,
         };
+        let inset = bled(style.inset, safe);
         layout = layout
             .padding(Insets {
-                top: padding[0],
-                right: padding[1] + gutter,
-                bottom: padding[2],
-                left: padding[3] + gutter,
+                top: padding[0] + inset.top,
+                right: padding[1] + inset.right + gutter,
+                bottom: padding[2] + inset.bottom,
+                left: padding[3] + inset.left + gutter,
             })
             .gap(if skin.kind == "grid" {
                 self.grid_cells(view).1
@@ -686,12 +740,13 @@ impl Widget {
             };
             layout = layout.placed(place.horizontal.map(map), place.vertical.map(map));
         }
-        if style.overlap_vh > 0.0 {
+        let overlap = style.overlap_vh.max(0.0) * view.y;
+        if overlap > 0.0 || bleed != Insets::default() {
             layout = layout.margin(Insets {
-                left: 0.0,
-                right: 0.0,
-                top: -style.overlap_vh * view.y,
-                bottom: 0.0,
+                left: -bleed.left,
+                right: -bleed.right,
+                top: -bleed.top - overlap,
+                bottom: -bleed.bottom,
             });
         }
         if matches!(skin.kind.as_str(), "icon" | "qr") {
@@ -923,7 +978,7 @@ impl MountedSkin {
         let flowing = Spec::column(
             self.roots
                 .iter()
-                .filter_map(|node| node.layout(view, shaper, scale, wordmark_aspect))
+                .filter_map(|node| node.layout(view, shaper, scale, wordmark_aspect, safe))
                 .map(|node| node.shrink(0.0)),
         )
         .padding(Insets {
@@ -932,35 +987,83 @@ impl MountedSkin {
         })
         .width(total.x)
         .height(view.y);
-        let inset = Insets {
-            top: safe.top + FIXED_INSET,
-            right: safe.right + FIXED_INSET,
-            bottom: safe.bottom + FIXED_INSET,
-            left: safe.left + FIXED_INSET,
-        };
         let mut layers = vec![flowing];
-        layers.extend(pinned.iter().map(|node| {
+        let mut anchored = Vec::new();
+        for node in &pinned {
             let mut rail = false;
             let children = node
                 .children
                 .iter()
                 .filter_map(|child| {
-                    let spec = child.layout(view, shaper, scale, wordmark_aspect)?;
+                    let spec = child.layout(view, shaper, scale, wordmark_aspect, safe)?;
                     rail |= prop(&child.skin, "group") == "sidebar";
                     Some(spec)
                 })
                 .collect::<Vec<_>>();
             let layer = Spec::column(children).width(total.x).height(view.y);
-            if rail {
+            let point = number(&node.skin, "x").zip(number(&node.skin, "y"));
+            layers.push(if prop(&node.skin, "anchor") == "bottom" {
+                layer.justify(JustifyContent::END).padding(Insets {
+                    bottom: safe.bottom,
+                    ..Insets::default()
+                })
+            } else if let Some((x, y)) = point {
+                let lead = if self.layer_base == 0 { side } else { 0.0 };
+                anchored.push((*node, Pos2::new(x + lead, y), None));
+                layer.align(AlignItems::START)
+            } else if prop(&node.skin, "snap") == "corners" {
+                anchored.push((
+                    *node,
+                    Pos2::ZERO,
+                    Some((margins(&prop(&node.skin, "margin")), corner(&prop(&node.skin, "corner")))),
+                ));
+                layer.align(AlignItems::START)
+            } else if rail {
                 layer.align(AlignItems::START)
             } else {
-                layer.padding(inset).align(AlignItems::CENTER)
-            }
-        }));
+                let top = if prop(&node.skin, "overlay") == "true" {
+                    0.0
+                } else {
+                    FIXED_INSET
+                };
+                layer
+                    .padding(Insets {
+                        top: safe.top + top,
+                        right: safe.right + FIXED_INSET,
+                        bottom: safe.bottom + FIXED_INSET,
+                        left: safe.left + FIXED_INSET,
+                    })
+                    .align(AlignItems::CENTER)
+            });
+        }
         self.placed = self.solver.solve(
             Spec::stack(layers).width(total.x).height(view.y),
             Rect::from_min_size(Pos2::ZERO, total),
         );
+        for (node, point, snap) in anchored {
+            let Some(bounds) = node
+                .children
+                .iter()
+                .filter_map(|child| self.placed.get(&child.id).copied())
+                .reduce(|a, b| a.union(b))
+            else {
+                continue;
+            };
+            let limit = Pos2::new(total.x - bounds.width(), total.y - bounds.height());
+            let target = match snap {
+                Some(([top, right, bottom, left], corner)) => Pos2::new(
+                    if corner % 2 == 0 { left } else { limit.x - right },
+                    if corner < 2 { top } else { limit.y - bottom },
+                ),
+                None => Pos2::new(
+                    point.x.min(limit.x).max(0.0),
+                    point.y.min(limit.y).max(0.0),
+                ),
+            };
+            for child in &node.children {
+                shift(child, target - bounds.min, &mut self.placed);
+            }
+        }
         for node in pinned {
             self.placed
                 .insert(node.id, Rect::from_min_size(Pos2::ZERO, total));
@@ -1510,7 +1613,7 @@ impl MountedSkin {
                             };
                             let width = crate::vars::scaled(name, rect.width());
                             if let Some(spec) =
-                                float.lay(view, shaper, scale, self.wordmark_aspect, Some(width))
+                                float.lay(view, shaper, scale, self.wordmark_aspect, Insets::default(), Some(width))
                             {
                                 let placed = self.float_solver.solve(
                                     spec,
