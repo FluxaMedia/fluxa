@@ -186,7 +186,11 @@ impl Widget {
             return None;
         }
         let size = match skin.kind.as_str() {
-            "input" => Vec2::new(0.0, crate::vars::px("screen-control-height")),
+            "input" => Vec2::new(
+                0.0,
+                crate::vars::px("screen-control-height")
+                    + if prop(skin, "kind") == "search" { 4.0 } else { 0.0 },
+            ),
             "image" => match skin.width.or(style.width).zip(skin.height.or(style.height)) {
                 Some((width, height)) => Vec2::new(width, height),
                 None if skin.fill || style.fill_space || prop(skin, "fit") == "cover" => Vec2::ZERO,
@@ -791,19 +795,20 @@ impl MountedSkin {
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
             let input = node.kind == "input";
+            let search = input && prop(node, "kind") == "search";
             let kind = if prop(node, "kind") == "password" {
                 InputKind::Password
             } else {
                 InputKind::Text
             };
+            if node.props.get("modal").is_some_and(truthy) {
+                frame.layout.focusable.clear();
+            }
             let target = if input {
                 fields.push((id, kind));
                 Some(SkinTarget::Field(prop(node, "key").into_owned()))
             } else {
                 node.action.clone().map(SkinTarget::Action)
-            if node.props.get("modal").is_some_and(truthy) {
-                frame.layout.focusable.clear();
-            }
             };
             let focused = target.is_some() && focus == Some(id);
             if let Some(target) = target {
@@ -920,7 +925,9 @@ impl MountedSkin {
             } else {
                 style.clone()
             };
-            let radius = if input {
+            let radius = if search {
+                rect.height() * crate::vars::px("pill-ratio")
+            } else if input {
                 crate::control_radius()
             } else {
                 look.radius.of(rect.height())
@@ -938,7 +945,15 @@ impl MountedSkin {
             } else {
                 None
             };
-            let fill = match look.gradient {
+            let search_fill = search.then(|| {
+                Fill::Solid(rgba(crate::geometry::metrics::ink(
+                    crate::theme::style::tone::faint(),
+                )))
+            });
+            let fill = if let Some(fill) = search_fill {
+                fill
+            } else {
+                match look.gradient {
                 Some(gradient) => Fill::linear(
                     &gradient.stops[..gradient.len]
                         .iter()
@@ -946,7 +961,8 @@ impl MountedSkin {
                         .collect::<Vec<_>>(),
                     gradient.angle,
                 ),
-                None => Fill::Solid(rgba(look.fill)),
+                    None => Fill::Solid(rgba(look.fill)),
+                }
             };
             if fill != Fill::NONE || border.is_some() {
                 push(
@@ -960,6 +976,50 @@ impl MountedSkin {
                     },
                 );
             }
+            if search {
+                let ink = rgba(crate::geometry::metrics::ink(crate::theme::style::tone::muted()));
+                let stroke = crate::theme::style::stroke::icon();
+                let slot = rect.height() * 0.5;
+                let anchor = Pos2::new(rect.left() + slot, rect.center().y);
+                let ring = 6.0;
+                let center = anchor - Vec2::splat(crate::vars::px("control-search-ring-offset"));
+                push(
+                    4,
+                    Primitive::Quad {
+                        rect: fluxa_scene::Rect::new(
+                            center.x - ring,
+                            center.y - ring,
+                            ring * 2.0,
+                            ring * 2.0,
+                        ),
+                        radii: [ring; 4],
+                        fill: Fill::NONE,
+                        border: Some(Border {
+                            width: stroke,
+                            color: ink,
+                        }),
+                        picture: None,
+                    },
+                );
+                for step in 0..4 {
+                    let at = anchor + Vec2::splat(3.0 + step as f32);
+                    push(
+                        5 + step,
+                        Primitive::Quad {
+                            rect: fluxa_scene::Rect::new(
+                                at.x - stroke * 0.5,
+                                at.y - stroke * 0.5,
+                                stroke,
+                                stroke,
+                            ),
+                            radii: [stroke * 0.5; 4],
+                            fill: Fill::Solid(ink),
+                            border: None,
+                            picture: None,
+                        },
+                    );
+                }
+            }
             if input || node.kind == "text" {
                 let value = prop(node, "value");
                 let content = if input && value.is_empty() {
@@ -971,7 +1031,14 @@ impl MountedSkin {
                 } else {
                     node.text.clone().unwrap_or_default()
                 };
-                let text_rect = if input {
+                let text_rect = if search {
+                    let lead = rect.height() * 0.5 + crate::geometry::dp::Dp::D16.px();
+                    let trail = rect.height() * 0.5 * crate::vars::px("control-search-trail-ratio");
+                    Rect::from_min_max(
+                        Pos2::new(rect.left() + lead, rect.top()),
+                        Pos2::new((rect.right() - trail).max(rect.left() + lead), rect.bottom()),
+                    )
+                } else if input {
                     rect.shrink2(Vec2::new(crate::vars::px("space-4"), 0.0))
                 } else {
                     rect
