@@ -126,6 +126,11 @@ fn start(app: App) -> Result<Tv, String> {
             ("vd-lavc-threads", "4".into()),
             ("vd-lavc-dr", "no".into()),
             ("framedrop", "decoder+vo".into()),
+            // Picture times come from how much sound the TV has left, and that
+            // reading jumps by 35 ms about every other second with FLAC (Hi10P):
+            // the picture went out that much too soon, a hitch in camera pans.
+            // Average it. In a 36 s pan: 34 mistimed pictures without, 0 with.
+            ("autosync", "30".into()),
             ("scale", "bilinear".into()),
             ("dscale", "bilinear".into()),
             ("cscale", "bilinear".into()),
