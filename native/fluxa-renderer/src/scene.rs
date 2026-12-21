@@ -58,6 +58,7 @@ pub struct SceneRenderer {
     ramp_rows: u32,
     glyph_size: u32,
     uploaded: bool,
+    pending: std::ops::Range<u32>,
     srgb: bool,
     backdrop: Option<backdrop::Backdrop>,
 }
@@ -211,6 +212,7 @@ impl SceneRenderer {
             ramp_rows: 1,
             glyph_size: 0,
             uploaded: false,
+            pending: 0..0,
             srgb: format.is_srgb(),
             backdrop: None,
         };
@@ -360,7 +362,15 @@ impl SceneRenderer {
             self.last_clear = Some(clear_key);
             scene.invalidate_all();
         }
-        let changed = scene.prepare(scale, atlas);
+        scene.prepare(scale, atlas);
+        let fresh = scene.take_upload();
+        if !fresh.is_empty() {
+            self.pending = if self.pending.is_empty() {
+                fresh
+            } else {
+                self.pending.start.min(fresh.start)..self.pending.end.max(fresh.end)
+            };
+        }
         let mut damage = scene.take_damage();
         self.sync_glyphs(device, queue, atlas);
         let batches = scene.batches();
@@ -418,7 +428,7 @@ impl SceneRenderer {
                 .collect()
         };
         let clear_bytes: &[u8] = bytemuck::cast_slice(&cleared);
-        let mut upload = changed || !self.uploaded;
+        let mut upload = !self.uploaded;
         let total = (scene_bytes.len() + clear_bytes.len()) as u64;
         if total > self.capacity {
             self.capacity = total.next_power_of_two();
@@ -430,8 +440,17 @@ impl SceneRenderer {
             });
             upload = true;
         }
-        if upload && !scene_bytes.is_empty() {
-            queue.write_buffer(&self.instances, 0, scene_bytes);
+        let stride = size_of::<Instance>();
+        let stale = if upload {
+            0..scene_bytes.len()
+        } else {
+            let end = scene_bytes.len().min(self.pending.end as usize * stride);
+            end.min(self.pending.start as usize * stride)..end
+        };
+        upload |= !stale.is_empty();
+        self.pending = 0..0;
+        if !stale.is_empty() {
+            queue.write_buffer(&self.instances, stale.start as u64, &scene_bytes[stale]);
             self.uploaded = true;
         }
         if !clear_bytes.is_empty() {
@@ -537,6 +556,14 @@ impl SceneRenderer {
                 }
                 pass.set_pipeline(&self.pipeline);
                 for batch in &batches[range.clone()] {
+                    let runs = if whole {
+                        vec![batch.range.clone()]
+                    } else {
+                        scene.runs(batch.range.clone(), [*x, *y, *w, *h])
+                    };
+                    if runs.is_empty() {
+                        continue;
+                    }
                     let bind = if batch.backdrop.is_some() {
                         backdrop.as_ref().map(backdrop::Backdrop::blurred)
                     } else if fluxa_scene::is_external(batch.texture) {
@@ -554,8 +581,10 @@ impl SceneRenderer {
                         continue;
                     };
                     pass.set_bind_group(1, bind, &[]);
-                    pass.draw(0..4, batch.range.clone());
-                    draws += 1;
+                    for run in runs {
+                        pass.draw(0..4, run);
+                        draws += 1;
+                    }
                 }
             }
         }

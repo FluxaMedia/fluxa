@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -222,7 +222,18 @@ pub struct Ramp {
 
 pub const RAMP_TEXELS: u32 = 11;
 
+const RUN_GAP: u32 = 4;
+
 impl Instance {
+    fn touches(&self, [x, y, w, h]: [u32; 4]) -> bool {
+        let [left, top, width, height] = self.rect;
+        let [clip_left, clip_top, clip_right, clip_bottom] = self.clip;
+        (left - 1.0).max(clip_left) < (x + w) as f32
+            && (left + width + 1.0).min(clip_right) > x as f32
+            && (top - 1.0).max(clip_top) < (y + h) as f32
+            && (top + height + 1.0).min(clip_bottom) > y as f32
+    }
+
     pub fn solid(rect: [f32; 4], clip: [f32; 4], color: [f32; 4]) -> Self {
         Self {
             rect,
@@ -245,6 +256,15 @@ struct Entry {
     texture: TextureKey,
     built: Option<Built>,
     bounds: Option<Rect>,
+    slot: Option<Slot>,
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    start: u32,
+    len: u32,
+    ramp: Option<u32>,
+    backdrop: Option<Backdrop>,
 }
 
 struct Built {
@@ -276,6 +296,9 @@ pub struct Scene {
     instances: Vec<Instance>,
     ramps: Vec<Ramp>,
     batches: Vec<Batch>,
+    order: BTreeSet<(i32, NodeId)>,
+    restructure: bool,
+    pending: Range<u32>,
 }
 
 impl Scene {
@@ -295,6 +318,7 @@ impl Scene {
                 entry.built = None;
             }
             self.dirty = true;
+            self.restructure = true;
         }
     }
 
@@ -310,11 +334,18 @@ impl Scene {
         match self.entries.get_mut(&id) {
             Some(entry) if entry.node == node => return,
             Some(entry) => {
+                if entry.node.layer != node.layer || entry.texture != texture {
+                    self.order.remove(&(entry.node.layer, id));
+                    self.order.insert((node.layer, id));
+                    self.restructure = true;
+                }
                 entry.node = node;
                 entry.texture = texture;
                 entry.built = None;
             }
             None => {
+                self.order.insert((node.layer, id));
+                self.restructure = true;
                 self.entries.insert(
                     id,
                     Entry {
@@ -323,6 +354,7 @@ impl Scene {
                         texture,
                         built: None,
                         bounds: None,
+                        slot: None,
                     },
                 );
             }
@@ -340,6 +372,7 @@ impl Scene {
                 self.damage.add(bounds);
             }
             self.dirty = true;
+            self.restructure = true;
         }
     }
 
@@ -348,14 +381,18 @@ impl Scene {
             if let Some(bounds) = entry.bounds {
                 self.damage.add(bounds);
             }
+            self.order.remove(&(entry.node.layer, id));
             self.dirty = true;
+            self.restructure = true;
         }
     }
 
     pub fn clear(&mut self) {
         self.dirty |= !self.entries.is_empty();
+        self.restructure |= !self.entries.is_empty();
         self.damage.add_all();
         self.entries.clear();
+        self.order.clear();
     }
 
     pub fn invalidate(&mut self, logical: Rect) {
@@ -392,6 +429,10 @@ impl Scene {
         &self.instances
     }
 
+    pub fn take_upload(&mut self) -> Range<u32> {
+        std::mem::take(&mut self.pending)
+    }
+
     pub fn ramps(&self) -> &[Ramp] {
         &self.ramps
     }
@@ -400,27 +441,18 @@ impl Scene {
         &self.batches
     }
 
-    fn backdrop(&self, node: &Node) -> Option<Backdrop> {
-        let Primitive::Quad {
-            rect,
-            picture: None,
-            backdrop,
-            ..
-        } = &node.primitive
-        else {
-            return None;
-        };
-        if !self.glass || *backdrop <= 0.0 {
-            return None;
+    pub fn runs(&self, range: Range<u32>, scissor: [u32; 4]) -> Vec<Range<u32>> {
+        let mut runs: Vec<Range<u32>> = Vec::new();
+        for at in range {
+            if !self.instances[at as usize].touches(scissor) {
+                continue;
+            }
+            match runs.last_mut() {
+                Some(last) if at - last.end <= RUN_GAP => last.end = at + 1,
+                _ => runs.push(at..at + 1),
+            }
         }
-        let x0 = rect.x.max(node.clip.x) * self.scale;
-        let y0 = rect.y.max(node.clip.y) * self.scale;
-        let x1 = rect.right().min(node.clip.right()) * self.scale;
-        let y1 = rect.bottom().min(node.clip.bottom()) * self.scale;
-        (x1 > x0 && y1 > y0).then_some(Backdrop {
-            region: [x0, y0, x1, y1],
-            radius: backdrop * self.scale,
-        })
+        runs
     }
 
     pub fn prepare(&mut self, scale: f32, atlas: &mut GlyphAtlas) -> bool {
@@ -431,6 +463,7 @@ impl Scene {
             }
             self.damage.add_all();
             self.dirty = true;
+            self.restructure = true;
         }
         for rect in std::mem::take(&mut self.outside) {
             self.damage.add(Rect::new(
@@ -443,6 +476,8 @@ impl Scene {
         if !self.dirty && self.generation == atlas.generation() {
             return false;
         }
+        atlas.begin_frame();
+        let mut rebuilt = Vec::new();
         loop {
             let generation = atlas.generation();
             if self.generation != generation {
@@ -452,8 +487,9 @@ impl Scene {
                 }
                 self.damage.add_all();
             }
-            for entry in self.entries.values_mut() {
+            for (id, entry) in &mut self.entries {
                 if entry.visible && entry.built.is_none() {
+                    rebuilt.push(*id);
                     let built = build(&entry.node, scale, self.glass, atlas);
                     let bounds = bounds_of(&built.instances);
                     if entry.bounds != bounds {
@@ -472,32 +508,79 @@ impl Scene {
                 break;
             }
         }
-        let mut order: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.visible)
-            .collect();
-        order.sort_by_key(|(id, entry)| (entry.node.layer, **id));
+        self.restructure = self.restructure || !rebuilt.into_iter().all(|id| self.patch(id));
+        if self.restructure {
+            self.assemble();
+            self.restructure = false;
+        }
+        self.dirty = false;
+        true
+    }
+
+    fn patch(&mut self, id: NodeId) -> bool {
+        let Some(entry) = self.entries.get(&id) else {
+            return false;
+        };
+        let (Some(slot), Some(built)) = (entry.slot, entry.built.as_ref()) else {
+            return false;
+        };
+        if built.instances.len() != slot.len as usize
+            || built.ramp.is_some() != slot.ramp.is_some()
+            || backdrop(&entry.node, self.glass, self.scale) != slot.backdrop
+        {
+            return false;
+        }
+        if slot.len == 0 {
+            return true;
+        }
+        let range = slot.start..slot.start + slot.len;
+        self.instances[range.start as usize..range.end as usize]
+            .copy_from_slice(&built.instances);
+        if let (Some(at), Some(ramp)) = (slot.ramp, built.ramp) {
+            self.ramps[at as usize] = ramp;
+            self.instances[range.end as usize - 1].params[2] = (at + 1) as f32;
+        }
+        self.pending = if self.pending.is_empty() {
+            range
+        } else {
+            self.pending.start.min(range.start)..self.pending.end.max(range.end)
+        };
+        true
+    }
+
+    fn assemble(&mut self) {
         self.instances.clear();
         self.ramps.clear();
         self.batches.clear();
-        for (_, entry) in order {
-            let Some(built) = entry.built.as_ref() else {
+        for (_, id) in &self.order {
+            let Some(entry) = self.entries.get_mut(id) else {
                 continue;
             };
-            if built.instances.is_empty() {
+            entry.slot = None;
+            let Some(built) = entry.built.as_ref().filter(|_| entry.visible) else {
                 continue;
-            }
+            };
             let start = self.instances.len() as u32;
             self.instances.extend_from_slice(&built.instances);
-            if let Some(ramp) = built.ramp {
-                self.ramps.push(ramp);
-                if let Some(instance) = self.instances.last_mut() {
-                    instance.params[2] = self.ramps.len() as f32;
-                }
+            let mut ramp = None;
+            if let Some(colors) = built.ramp
+                && let Some(instance) = self.instances[start as usize..].last_mut()
+            {
+                ramp = Some(self.ramps.len() as u32);
+                self.ramps.push(colors);
+                instance.params[2] = self.ramps.len() as f32;
             }
             let end = self.instances.len() as u32;
-            let backdrop = self.backdrop(&entry.node);
+            let backdrop = backdrop(&entry.node, self.glass, self.scale);
+            entry.slot = Some(Slot {
+                start,
+                len: end - start,
+                ramp,
+                backdrop,
+            });
+            if start == end {
+                continue;
+            }
             match self.batches.last_mut() {
                 Some(last)
                     if backdrop.is_none()
@@ -513,9 +596,31 @@ impl Scene {
                 }),
             }
         }
-        self.dirty = false;
-        true
+        self.pending = 0..self.instances.len() as u32;
     }
+}
+
+fn backdrop(node: &Node, glass: bool, scale: f32) -> Option<Backdrop> {
+    let Primitive::Quad {
+        rect,
+        picture: None,
+        backdrop,
+        ..
+    } = &node.primitive
+    else {
+        return None;
+    };
+    if !glass || *backdrop <= 0.0 {
+        return None;
+    }
+    let x0 = rect.x.max(node.clip.x) * scale;
+    let y0 = rect.y.max(node.clip.y) * scale;
+    let x1 = rect.right().min(node.clip.right()) * scale;
+    let y1 = rect.bottom().min(node.clip.bottom()) * scale;
+    (x1 > x0 && y1 > y0).then_some(Backdrop {
+        region: [x0, y0, x1, y1],
+        radius: backdrop * scale,
+    })
 }
 
 fn bounds_of(instances: &[Instance]) -> Option<Rect> {
