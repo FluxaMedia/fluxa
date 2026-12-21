@@ -1,25 +1,67 @@
 use std::io::Cursor;
+use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use image_webp::WebPDecoder;
 
 const CLIP: &[u8] = include_bytes!("../../../assets/launch.webp");
 
+struct Decoded {
+    millis: u32,
+    image: egui::ColorImage,
+}
+
 #[derive(Default)]
 pub(crate) struct LaunchClip {
-    decoder: Option<WebPDecoder<Cursor<&'static [u8]>>>,
+    frames: Option<Receiver<Decoded>>,
     texture: Option<egui::TextureHandle>,
     shown_until: f32,
     last: f32,
 }
 
+fn decode_ahead() -> Receiver<Decoded> {
+    let (sender, receiver) = sync_channel(4);
+    std::thread::spawn(move || {
+        let Ok(mut decoder) = WebPDecoder::new(Cursor::new(CLIP)) else {
+            return;
+        };
+        let Some(length) = decoder.output_buffer_size() else {
+            return;
+        };
+        let (width, height) = decoder.dimensions();
+        let size = [width as usize, height as usize];
+        loop {
+            let mut pixels = vec![0; length];
+            let Ok(millis) = decoder.read_frame(&mut pixels) else {
+                break;
+            };
+            let image = if decoder.has_alpha() {
+                egui::ColorImage::from_rgba_premultiplied(size, &pixels)
+            } else {
+                egui::ColorImage::from_rgb(size, &pixels)
+            };
+            if sender.send(Decoded { millis, image }).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
 impl LaunchClip {
+    pub(super) fn started() -> Self {
+        Self {
+            frames: Some(decode_ahead()),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn frame(
         &mut self,
         context: &egui::Context,
         elapsed: f32,
     ) -> Option<egui::TextureId> {
-        if elapsed < self.last || self.texture.is_none() {
-            self.decoder = WebPDecoder::new(Cursor::new(CLIP)).ok();
+        if elapsed < self.last || self.frames.is_none() {
+            self.frames = Some(decode_ahead());
             self.shown_until = 0.0;
         }
         self.last = elapsed;
@@ -39,25 +81,18 @@ impl LaunchClip {
     }
 
     fn advance(&mut self, elapsed: f32) -> Option<egui::ColorImage> {
-        let decoder = self.decoder.as_mut()?;
-        let mut pixels = vec![0; decoder.output_buffer_size()?];
-        let mut moved = false;
+        let frames = self.frames.as_ref()?;
+        let mut latest = None;
         while self.shown_until <= elapsed {
-            let Ok(millis) = decoder.read_frame(&mut pixels) else {
-                break;
-            };
-            self.shown_until += millis as f32 / 1000.0;
-            moved = true;
-        }
-        let (width, height) = decoder.dimensions();
-        let size = [width as usize, height as usize];
-        moved.then(|| {
-            if decoder.has_alpha() {
-                egui::ColorImage::from_rgba_premultiplied(size, &pixels)
-            } else {
-                egui::ColorImage::from_rgb(size, &pixels)
+            match frames.try_recv() {
+                Ok(frame) => {
+                    self.shown_until += frame.millis as f32 / 1000.0;
+                    latest = Some(frame.image);
+                }
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
-        })
+        }
+        latest
     }
 
     pub(super) fn release(&mut self) {
@@ -72,10 +107,18 @@ mod tests {
     #[test]
     fn launch_clip_ends_on_the_finished_wordmark() {
         let mut clip = LaunchClip {
-            decoder: WebPDecoder::new(Cursor::new(CLIP)).ok(),
+            frames: Some(decode_ahead()),
             ..LaunchClip::default()
         };
-        let image = clip.advance(10.0).expect("frames decode");
+        let mut image = None;
+        for _ in 0..500 {
+            image = clip.advance(10.0).or(image);
+            if (clip.shown_until - 2.8).abs() < 0.001 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let image = image.expect("frames decode");
         assert_eq!(image.size, [602, 256]);
         assert!((clip.shown_until - 2.8).abs() < 0.001);
         assert!(image.pixels.iter().any(|pixel| pixel.r() > 240));

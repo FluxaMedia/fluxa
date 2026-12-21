@@ -349,7 +349,7 @@ impl Gpu {
             launch_drawn_at: None,
             modifiers: Default::default(),
             icons,
-            launch_clip: Default::default(),
+            launch_clip: launch::LaunchClip::started(),
             theme_background: None,
             theme_epoch: u64::MAX,
             theme_assets_key: 0,
