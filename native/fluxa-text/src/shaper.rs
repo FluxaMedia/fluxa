@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use parley::fontique::FontInfoOverride;
@@ -45,17 +46,18 @@ pub struct Shaper {
     stack: String,
     fonts: FontContext,
     layouts: LayoutContext<()>,
-    cache: HashMap<Key, Arc<Shaped>>,
+    cache: HashMap<u64, (Box<str>, Arc<Shaped>)>,
 }
 
-#[derive(PartialEq, Eq, Hash)]
-struct Key {
-    text: String,
-    size: u32,
-    weight: u32,
-    width: Option<u32>,
-    align: u8,
-    lines: usize,
+fn key(text: &str, style: Style, max_width: Option<f32>) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    style.size.to_bits().hash(&mut hasher);
+    style.weight.to_bits().hash(&mut hasher);
+    max_width.map(f32::to_bits).hash(&mut hasher);
+    (style.align as u8).hash(&mut hasher);
+    style.lines.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Shaper {
@@ -100,15 +102,10 @@ impl Shaper {
     }
 
     pub fn shape(&mut self, text: &str, style: Style, max_width: Option<f32>) -> Arc<Shaped> {
-        let key = Key {
-            text: text.to_owned(),
-            size: style.size.to_bits(),
-            weight: style.weight.to_bits(),
-            width: max_width.map(f32::to_bits),
-            align: style.align as u8,
-            lines: style.lines,
-        };
-        if let Some(hit) = self.cache.get(&key) {
+        let key = key(text, style, max_width);
+        if let Some((cached, hit)) = self.cache.get(&key)
+            && &**cached == text
+        {
             return hit.clone();
         }
         let mut shaped = self.layout_once(text, style, max_width);
@@ -130,7 +127,7 @@ impl Shaper {
             self.cache.clear();
         }
         let shaped = Arc::new(shaped);
-        self.cache.insert(key, shaped.clone());
+        self.cache.insert(key, (text.into(), shaped.clone()));
         shaped
     }
 

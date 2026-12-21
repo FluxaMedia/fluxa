@@ -4,7 +4,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use taffy::prelude::*;
 
-pub(super) type Measure = Rc<dyn Fn(Option<f32>) -> Vec2>;
+#[derive(Clone)]
+pub(super) struct Measure {
+    key: u64,
+    run: Rc<dyn Fn(Option<f32>) -> Vec2>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -76,12 +80,16 @@ impl Spec {
     }
 
     pub fn leaf(size: Vec2) -> Self {
-        Self::measured(move |_| size)
+        let key = (u64::from(size.x.to_bits()) << 32) | u64::from(size.y.to_bits());
+        Self::measured(key, move |_| size)
     }
 
-    pub fn measured(measure: impl Fn(Option<f32>) -> Vec2 + 'static) -> Self {
+    pub fn measured(key: u64, measure: impl Fn(Option<f32>) -> Vec2 + 'static) -> Self {
         let mut spec = Self::new(Kind::Leaf);
-        spec.measure = Some(Rc::new(measure));
+        spec.measure = Some(Measure {
+            key,
+            run: Rc::new(measure),
+        });
         spec
     }
 
@@ -171,36 +179,10 @@ impl Spec {
     }
 
     pub fn solve(self, bounds: Rect) -> HashMap<usize, Rect> {
-        let mut tree: TaffyTree<Measure> = TaffyTree::new();
-        tree.disable_rounding();
-        let mut ids = HashMap::new();
-        let root = self.build(&mut tree, None, &mut ids);
-        let _ = tree.compute_layout_with_measure(
-            root,
-            Size {
-                width: AvailableSpace::Definite(bounds.width()),
-                height: AvailableSpace::Definite(bounds.height()),
-            },
-            |input, _, context, style| {
-                taffy::compute_leaf_layout(
-                    input,
-                    style,
-                    |_, _| 0.0,
-                    |known, available| measure(known, available, context),
-                )
-            },
-        );
-        let mut rects = HashMap::new();
-        collect(&tree, root, bounds.min, &ids, &mut rects);
-        rects
+        Solver::default().solve(self, bounds)
     }
 
-    fn build(
-        self,
-        tree: &mut TaffyTree<Measure>,
-        parent: Option<Kind>,
-        ids: &mut HashMap<NodeId, usize>,
-    ) -> NodeId {
+    fn style(&self, parent: Option<Kind>) -> Style {
         let kind = self.kind;
         let mut style = Style {
             size: self.size,
@@ -252,20 +234,144 @@ impl Spec {
             }
             _ => style.align_self = self.align_self,
         }
-        let children: Vec<NodeId> = self
-            .children
-            .into_iter()
-            .map(|child| child.build(tree, Some(kind), ids))
-            .collect();
-        let node = match self.measure {
-            Some(measure) => tree.new_leaf_with_context(style, measure),
-            None => tree.new_with_children(style, &children),
+        style
+    }
+}
+
+pub(super) struct Solver {
+    tree: TaffyTree<Measure>,
+    root: Option<NodeId>,
+    ids: HashMap<NodeId, usize>,
+}
+
+impl Default for Solver {
+    fn default() -> Self {
+        let mut tree = TaffyTree::new();
+        tree.disable_rounding();
+        Self {
+            tree,
+            root: None,
+            ids: HashMap::new(),
         }
-        .expect("taffy node");
-        if let Some(id) = self.id {
-            ids.insert(node, id);
+    }
+}
+
+impl Solver {
+    pub fn solve(&mut self, spec: Spec, bounds: Rect) -> HashMap<usize, Rect> {
+        let root = self.sync(self.root, spec, None);
+        self.root = Some(root);
+        let _ = self.tree.compute_layout_with_measure(
+            root,
+            Size {
+                width: AvailableSpace::Definite(bounds.width()),
+                height: AvailableSpace::Definite(bounds.height()),
+            },
+            |input, _, context, style| {
+                taffy::compute_leaf_layout(
+                    input,
+                    style,
+                    |_, _| 0.0,
+                    |known, available| measure(known, available, context),
+                )
+            },
+        );
+        let mut rects = HashMap::new();
+        collect(&self.tree, root, bounds.min, &self.ids, &mut rects);
+        rects
+    }
+
+    fn sync(&mut self, existing: Option<NodeId>, spec: Spec, parent: Option<Kind>) -> NodeId {
+        let style = spec.style(parent);
+        let leaf = spec.measure.is_some();
+        let kept = existing.filter(|node| self.tree.get_node_context(*node).is_some() == leaf);
+        if kept.is_none()
+            && let Some(node) = existing
+        {
+            self.discard(node);
+        }
+        let kind = spec.kind;
+        let id = spec.id;
+        let node = match (kept, spec.measure) {
+            (Some(node), measure) => {
+                if self.tree.style(node).ok() != Some(&style) {
+                    let _ = self.tree.set_style(node, style);
+                }
+                match measure {
+                    Some(measure) => {
+                        let stale = self
+                            .tree
+                            .get_node_context(node)
+                            .is_none_or(|old| old.key != measure.key);
+                        if stale {
+                            let _ = self.tree.set_node_context(node, Some(measure));
+                        }
+                    }
+                    None => self.sync_children(node, spec.children, kind),
+                }
+                node
+            }
+            (None, Some(measure)) => self
+                .tree
+                .new_leaf_with_context(style, measure)
+                .expect("taffy node"),
+            (None, None) => {
+                let node = self.tree.new_with_children(style, &[]).expect("taffy node");
+                self.sync_children(node, spec.children, kind);
+                node
+            }
+        };
+        match id {
+            Some(id) => {
+                self.ids.insert(node, id);
+            }
+            None => {
+                self.ids.remove(&node);
+            }
         }
         node
+    }
+
+    fn sync_children(&mut self, node: NodeId, children: Vec<Spec>, kind: Kind) {
+        let old = self.tree.children(node).expect("taffy children");
+        let mut pool: Vec<Option<NodeId>> = old.iter().copied().map(Some).collect();
+        let mut by_id: HashMap<usize, usize> = HashMap::new();
+        for (index, child) in old.iter().enumerate() {
+            if let Some(id) = self.ids.get(child) {
+                by_id.entry(*id).or_insert(index);
+            }
+        }
+        let mut cursor = 0;
+        let mut next = Vec::with_capacity(children.len());
+        for child in children {
+            let slot = match child.id {
+                Some(id) => by_id.get(&id).copied().filter(|index| pool[*index].is_some()),
+                None => {
+                    while cursor < pool.len()
+                        && pool[cursor].is_none_or(|node| self.ids.contains_key(&node))
+                    {
+                        cursor += 1;
+                    }
+                    (cursor < pool.len()).then_some(cursor)
+                }
+            };
+            let reuse = slot.and_then(|index| pool[index].take());
+            next.push(self.sync(reuse, child, Some(kind)));
+        }
+        for node in pool.into_iter().flatten() {
+            self.discard(node);
+        }
+        if next != old {
+            let _ = self.tree.set_children(node, &next);
+        }
+    }
+
+    fn discard(&mut self, node: NodeId) {
+        let children = self.tree.children(node).unwrap_or_default();
+        let _ = self.tree.remove(node);
+        self.ids.remove(&node);
+        for child in children {
+            self.discard(child);
+        }
     }
 }
 
@@ -282,7 +388,7 @@ fn measure(
         AvailableSpace::MinContent => Some(0.0),
         AvailableSpace::MaxContent => None,
     });
-    let size = measure(width);
+    let size = (measure.run)(width);
     Size {
         width: known.width.unwrap_or(size.x),
         height: known.height.unwrap_or(size.y),
@@ -369,5 +475,54 @@ mod tests {
         .solve(bounds(100.0, 60.0));
         assert_eq!(rects[&1].min, Pos2::new(80.0, 50.0));
         assert_eq!(rects[&2].min, Pos2::ZERO);
+    }
+
+    fn shelf(heights: &[f32]) -> Spec {
+        Spec::column(
+            heights
+                .iter()
+                .enumerate()
+                .map(|(index, height)| Spec::leaf(Vec2::new(40.0, *height)).id(index + 1)),
+        )
+        .width(200.0)
+    }
+
+    #[test]
+    fn kept_tree_matches_a_fresh_solve_after_edits() {
+        let mut kept = Solver::default();
+        let view = bounds(200.0, 400.0);
+        for heights in [
+            vec![10.0, 20.0, 30.0],
+            vec![10.0, 25.0, 30.0],
+            vec![10.0, 25.0],
+            vec![5.0, 10.0, 25.0, 40.0],
+        ] {
+            let incremental = kept.solve(shelf(&heights), view);
+            let fresh = shelf(&heights).solve(view);
+            assert_eq!(incremental, fresh);
+        }
+    }
+
+    #[test]
+    fn untouched_leaves_are_not_remeasured() {
+        let mut kept = Solver::default();
+        let view = bounds(200.0, 400.0);
+        let calls = Rc::new(std::cell::Cell::new(0));
+        let build = |tail: f32| {
+            let counted = calls.clone();
+            Spec::column([
+                Spec::measured(7, move |_| {
+                    counted.set(counted.get() + 1);
+                    Vec2::new(30.0, 30.0)
+                })
+                .id(1),
+                Spec::leaf(Vec2::new(10.0, tail)).id(2),
+            ])
+            .width(200.0)
+        };
+        kept.solve(build(10.0), view);
+        let first = calls.get();
+        kept.solve(build(20.0), view);
+        assert!(calls.get() - first < first);
     }
 }

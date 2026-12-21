@@ -1,4 +1,4 @@
-use super::layout::Spec;
+use super::layout::{Solver, Spec};
 use super::*;
 use crate::theme::stylesheet::{self, Style};
 use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, TextureKey};
@@ -50,6 +50,7 @@ pub struct MountedSkin {
     scale: f32,
     wordmark_aspect: f32,
     placed: HashMap<usize, Rect>,
+    solver: Solver,
     scrolled: HashMap<String, Vec2>,
     states: std::cell::RefCell<HashMap<usize, (Rect, u8)>>,
 }
@@ -291,7 +292,20 @@ impl Widget {
                 let text_style = self.text_style(&self.style);
                 let wordmark = wordmark_aspect;
                 let logo = prop(skin, "logo") == "wordmark";
-                Spec::measured(move |width| {
+                let key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    text.hash(&mut hasher);
+                    text_style.size.to_bits().hash(&mut hasher);
+                    text_style.weight.to_bits().hash(&mut hasher);
+                    text_style.line_height.to_bits().hash(&mut hasher);
+                    (text_style.align as u8).hash(&mut hasher);
+                    text_style.lines.hash(&mut hasher);
+                    logo.hash(&mut hasher);
+                    wordmark.to_bits().hash(&mut hasher);
+                    hasher.finish()
+                };
+                Spec::measured(key, move |width| {
                     let shaped = shaper.lock().unwrap().shape(
                         &text,
                         text_style,
@@ -546,25 +560,24 @@ impl MountedSkin {
         }
         let mut pinned = Vec::new();
         collect(&self.roots, &mut pinned);
-        let flowing: Vec<_> = self.roots.iter().collect();
-        self.placed = Spec::column(
-            flowing
-                .into_iter()
+        let flowing = Spec::column(
+            self.roots
+                .iter()
                 .filter_map(|node| node.layout(view, shaper, scale, wordmark_aspect))
                 .map(|node| node.shrink(0.0)),
         )
         .padding(safe)
         .width(view.x)
-        .height(view.y)
-        .solve(Rect::from_min_size(Pos2::ZERO, view));
-        for node in pinned {
-            let inset = Insets {
-                top: safe.top + FIXED_INSET,
-                right: safe.right + FIXED_INSET,
-                bottom: safe.bottom + FIXED_INSET,
-                left: safe.left + FIXED_INSET,
-            };
-            let placed = Spec::column(
+        .height(view.y);
+        let inset = Insets {
+            top: safe.top + FIXED_INSET,
+            right: safe.right + FIXED_INSET,
+            bottom: safe.bottom + FIXED_INSET,
+            left: safe.left + FIXED_INSET,
+        };
+        let mut layers = vec![flowing];
+        layers.extend(pinned.iter().map(|node| {
+            Spec::column(
                 node.children
                     .iter()
                     .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect)),
@@ -573,8 +586,12 @@ impl MountedSkin {
             .align(AlignItems::CENTER)
             .width(view.x)
             .height(view.y)
-            .solve(Rect::from_min_size(Pos2::ZERO, view));
-            self.placed.extend(placed);
+        }));
+        self.placed = self.solver.solve(
+            Spec::stack(layers).width(view.x).height(view.y),
+            Rect::from_min_size(Pos2::ZERO, view),
+        );
+        for node in pinned {
             self.placed
                 .insert(node.id, Rect::from_min_size(Pos2::ZERO, view));
         }
