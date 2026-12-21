@@ -22,7 +22,7 @@ mod layout;
 mod lazy;
 mod media;
 mod mounted;
-pub use mounted::{MountedSkin, PaintInput, SharedShaper};
+pub use mounted::{EditView, MountedSkin, PaintInput, SharedShaper, set_edit_view};
 pub(crate) use mounted::{rgba, scene_quad, scene_rect, texture_key};
 mod pinned;
 mod prefetch;

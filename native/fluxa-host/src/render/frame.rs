@@ -564,9 +564,10 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         state.keyboard_focus_visible = true;
     }
     let focused = state
-        .keyboard_focus_visible
-        .then(|| state.ui.focused())
-        .flatten();
+        .ui
+        .focused()
+        .filter(|node| state.keyboard_focus_visible || crate::skins::is_field(*node));
+    fluxa_ui::set_edit_view(crate::controls::ime::view(state));
     fluxa_ui::set_nav_focus(focused);
     if state.route == Route::Home
         && let Some(id) = focused.and_then(crate::skins::item_for_node)

@@ -34,6 +34,7 @@ struct Widget {
             u8,
             Option<(u8, u64)>,
             u32,
+            u64,
         )>,
     >,
     page: Cell<usize>,
@@ -676,6 +677,21 @@ pub(crate) fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
     fluxa_scene::Rect::new(rect.min.x, rect.min.y, rect.width(), rect.height())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditView {
+    pub node: u64,
+    pub selection: [usize; 2],
+    pub composing: Option<[usize; 2]>,
+}
+
+static EDIT_VIEW: Mutex<Option<EditView>> = Mutex::new(None);
+
+pub fn set_edit_view(view: Option<EditView>) {
+    if let Ok(mut slot) = EDIT_VIEW.lock() {
+        *slot = view;
+    }
+}
+
 pub struct PaintInput<'a> {
     pub context: &'a crate::gfx::Context,
     pub pointer: Option<Pos2>,
@@ -917,6 +933,7 @@ impl MountedSkin {
             targets: Vec::new(),
         };
         let mut fields = Vec::new();
+        let edit = EDIT_VIEW.lock().ok().and_then(|slot| *slot);
         let mut layer = self.layer_base;
         let page = Vec2::new(0.0, -viewport.scroll_y);
         let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
@@ -1074,6 +1091,18 @@ impl MountedSkin {
                 TextureId::Managed(id) => (0u8, id),
                 TextureId::User(id) => (1u8, id),
             });
+            let edit_key = if input {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                prop(node, "value").hash(&mut hasher);
+                if focused && let Some(view) = edit.filter(|view| view.node == id) {
+                    view.selection.hash(&mut hasher);
+                    view.composing.hash(&mut hasher);
+                }
+                hasher.finish()
+            } else {
+                0
+            };
             let art_key = art_key
                 .or(video.flatten().map(|texture| match texture {
                     TextureId::Managed(id) => (0u8, id),
@@ -1097,6 +1126,7 @@ impl MountedSkin {
                 flags,
                 art_key,
                 fade.to_bits(),
+                edit_key,
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
@@ -1137,7 +1167,7 @@ impl MountedSkin {
             } else {
                 look.radius.of(rect.height())
             };
-            let border = if focused {
+            let border = if focused && (input || !style.ringless) {
                 Some(Border {
                     width: crate::vars::px("focus-ring-width").max(1.0),
                     color: rgba(crate::text_primary()),
@@ -1268,16 +1298,70 @@ impl MountedSkin {
                         .color()
                 };
                 if input && focused {
-                    let x = if value.is_empty() {
-                        text_rect.left()
-                    } else {
-                        origin[0] + shaped.width
+                    let chars = value.chars().count();
+                    let view = edit.filter(|view| view.node == id);
+                    let [low, high] = view.map_or([chars, chars], |view| {
+                        let [a, b] = view.selection.map(|at| at.min(chars));
+                        [a.min(b), a.max(b)]
+                    });
+                    let measure = |count: usize| {
+                        if value.is_empty() || count == 0 {
+                            return 0.0;
+                        }
+                        let head: String = content.chars().take(count).collect();
+                        shaper
+                            .lock()
+                            .unwrap()
+                            .shape(&head, text_style, None)
+                            .width
                     };
                     let line = scale.recip();
+                    if low != high {
+                        let from = origin[0] + measure(low);
+                        let to = origin[0] + measure(high);
+                        push(
+                            7,
+                            Primitive::Quad {
+                                rect: fluxa_scene::Rect::new(from, origin[1], to - from, shaped.height),
+                                radii: [0.0; 4],
+                                fill: Fill::Solid(Rgba([110, 150, 255, 100])),
+                                border: None,
+                                picture: None,
+                                backdrop: 0.0,
+                            },
+                        );
+                    }
+                    if let Some([a, b]) = view.and_then(|view| view.composing)
+                        && a != b
+                    {
+                        let from = origin[0] + measure(a.min(b).min(chars));
+                        let to = origin[0] + measure(a.max(b).min(chars));
+                        push(
+                            8,
+                            Primitive::Quad {
+                                rect: fluxa_scene::Rect::new(
+                                    from,
+                                    origin[1] + shaped.height - line * 2.0,
+                                    to - from,
+                                    line * 2.0,
+                                ),
+                                radii: [0.0; 4],
+                                fill: Fill::Solid(rgba(look.text)),
+                                border: None,
+                                picture: None,
+                                backdrop: 0.0,
+                            },
+                        );
+                    }
                     push(
                         1,
                         Primitive::Quad {
-                            rect: fluxa_scene::Rect::new(x, origin[1], line, shaped.height),
+                            rect: fluxa_scene::Rect::new(
+                                origin[0] + measure(high),
+                                origin[1],
+                                line,
+                                shaped.height,
+                            ),
                             radii: [0.0; 4],
                             fill: Fill::Solid(rgba(look.text)),
                             border: None,
@@ -1333,13 +1417,16 @@ impl MountedSkin {
                 );
             } else if node.kind == "icon" && prop(node, "logo").is_empty() {
                 let name = prop(node, "name");
-                let filled = prop(node, "fill") == "true";
+                let lit = parent
+                    .and_then(|owner| self.states.borrow().get(&owner).map(|(_, flags)| *flags))
+                    .is_some_and(|flags| flags & (stylesheet::FOCUSED | stylesheet::SELECTED) != 0);
+                let filled = lit || prop(node, "fill") == "true";
                 let texture = filled
                     .then(|| assets.icon(&format!("{name}Fill")))
                     .flatten()
                     .or_else(|| assets.icon(&name));
                 if let Some(texture) = texture {
-                    let tint = if look.text_declared {
+                    let tint = if look.text_declared && !lit {
                         look.text
                     } else {
                         crate::geometry::metrics::theme().text_primary

@@ -196,7 +196,59 @@ fn op(code: u8, text: &str, cursor: i32, b: i32) -> Option<ImeOp> {
     })
 }
 
+pub(crate) fn view(state: &RendererState) -> Option<fluxa_ui::EditView> {
+    let session = &state.ime;
+    (session.field != 0).then(|| fluxa_ui::EditView {
+        node: session.field,
+        selection: session.state.selection,
+        composing: session.state.composing,
+    })
+}
+
 impl FluxaHost {
+    pub fn edit_key(&self, key: fluxa_input::Key, shift: bool) -> bool {
+        use fluxa_input::Key;
+        self.with_state(|state| {
+            let target = target(state)?;
+            if state.ime.field != target.id {
+                adopt(state, &target);
+            }
+            let ime = &state.ime.state;
+            let len = ime.text.chars().count();
+            let low = ime.selection[0].min(ime.selection[1]).min(len);
+            let high = ime.selection[0].max(ime.selection[1]).min(len);
+            let caret = |at: usize| ImeOp::Select { start: at, end: at };
+            let op = match key {
+                Key::Backspace => ImeOp::Backspace,
+                Key::Delete if low != high => ImeOp::Backspace,
+                Key::Delete => ImeOp::DeleteSurroundingChars {
+                    before: 0,
+                    after: 1,
+                },
+                Key::ArrowLeft if shift => ImeOp::Select {
+                    start: low.saturating_sub(1),
+                    end: high,
+                },
+                Key::ArrowLeft if low != high => caret(low),
+                Key::ArrowLeft => caret(low.saturating_sub(1)),
+                Key::ArrowRight if shift => ImeOp::Select {
+                    start: low,
+                    end: (high + 1).min(len),
+                },
+                Key::ArrowRight if low != high => caret(high),
+                Key::ArrowRight => caret((high + 1).min(len)),
+                Key::Home if shift => ImeOp::Select { start: 0, end: high },
+                Key::Home => caret(0),
+                Key::End if shift => ImeOp::Select { start: low, end: len },
+                Key::End => caret(len),
+                _ => return None,
+            };
+            Some(edit(state, op))
+        })
+        .flatten()
+        .unwrap_or(false)
+    }
+
     pub fn ime_field_json(&self) -> Option<String> {
         self.peek(|state| {
             let target = target(state)?;

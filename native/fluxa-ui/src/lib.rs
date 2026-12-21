@@ -38,11 +38,11 @@ use render::paint::*;
 pub use screens::home::*;
 pub use screens::home_category::{HomeCategory, home_category, set_home_category};
 pub use skin::{
-    BUILT_NODES, CARD_HITS, CARD_MISSES, MountedSkin, PaintInput, PlayingVideo, SharedShaper,
+    BUILT_NODES, CARD_HITS, CARD_MISSES, EditView, MountedSkin, PaintInput, PlayingVideo, SharedShaper,
     SkinFrame, SkinTarget, VideoRequest, draw_skin, draw_skin_faded, draw_skin_overlay,
     draw_skin_pinned, draw_skin_transient, expanded_trailer, grid_windows, pager_swipe,
     reveal_shelf_card, row_strip, set_expanded_trailer, player_video, playing_video, set_player_video, set_playing_video,
-    set_realizer, skin_group_rect, take_skips, take_video_request, transient_opacity,
+    set_edit_view, set_realizer, skin_group_rect, take_skips, take_video_request, transient_opacity,
     video_playing,
 };
 use theme::style::*;

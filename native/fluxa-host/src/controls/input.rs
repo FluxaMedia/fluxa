@@ -803,6 +803,10 @@ pub(crate) fn apply_pointer_results(state: &mut RendererState, route: Route, lay
         && (state.card_menu.is_none() || fluxa_ui::is_menu_node(node))
     {
         rebuild_current_ui(state);
+        if let Some(action) = state.ui.set_focus(Some(node)) {
+            state.auto_focus = None;
+            remember_actions(state, vec![action]);
+        }
         remember_actions(state, vec![UiAction::Activated(node)]);
     }
 }
