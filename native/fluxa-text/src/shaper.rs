@@ -87,6 +87,18 @@ impl Shaper {
         );
     }
 
+    pub fn warm(&mut self) {
+        let style = Style {
+            size: 14.0,
+            weight: 400.0,
+            line_height: 1.2,
+            align: Align::Start,
+            lines: 0,
+        };
+        self.shape("Aa العربية עברית 日本語 한국어 हिन्दी ไทย", style, Some(200.0));
+        self.cache.clear();
+    }
+
     pub fn shape(&mut self, text: &str, style: Style, max_width: Option<f32>) -> Arc<Shaped> {
         let key = Key {
             text: text.to_owned(),
