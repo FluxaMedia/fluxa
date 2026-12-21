@@ -95,6 +95,7 @@ pub struct MountedSkin {
     hosts: Vec<Host>,
     scrolled: HashMap<String, Vec2>,
     states: std::cell::RefCell<IdMap<(Rect, u8)>>,
+    focused_styles: std::cell::RefCell<IdMap<Style>>,
     hover: RefCell<Hovers>,
     float_solver: SolverSlot,
     rail_open: Cell<bool>,
@@ -911,7 +912,7 @@ impl MountedSkin {
         let side = viewport.side_inset;
         let total = Vec2::new(view.x + side, view.y);
         fn collect<'a>(nodes: &'a [Widget], into: &mut Vec<&'a Widget>) {
-            for node in nodes {
+            for node in nodes.iter().filter(|node| !node.style.hidden) {
                 if node.skin.kind == "fixed" {
                     into.push(node);
                 } else {
@@ -1209,7 +1210,12 @@ impl MountedSkin {
             for (at, class) in link.classes.iter().enumerate() {
                 let frame = stylesheet::Frame::plain(Shared::clone(class), flags);
                 frames.push(if at == 0 {
-                    frame.inheriting(&link.inherited)
+                    frame.inheriting(
+                        self.focused_styles
+                            .borrow()
+                            .get(&link.id)
+                            .unwrap_or(&link.inherited),
+                    )
                 } else {
                     frame
                 });
@@ -1599,8 +1605,22 @@ impl MountedSkin {
                         )
                     })
                 }
+                None if widget
+                    .chain
+                    .iter()
+                    .any(|link| self.focused_styles.borrow().contains_key(&link.id)) =>
+                {
+                    let frames = self.frames(widget, input_state.pointer);
+                    let kind = format!("<{}>", node.kind);
+                    stylesheet::within(&frames, || stylesheet::base_with("", &[&kind]))
+                }
                 None => widget.style,
             };
+            if focused {
+                self.focused_styles.borrow_mut().insert(widget.id, resolved);
+            } else {
+                self.focused_styles.borrow_mut().remove(&widget.id);
+            }
             let style = &resolved;
             let zoom = parent.and_then(|id| zoomed.get(&id).copied()).or_else(|| {
                 ((style.scale - 1.0).abs() > 0.001).then(|| (rect.center(), style.scale))
@@ -2021,7 +2041,7 @@ impl MountedSkin {
                     .flatten()
                     .or_else(|| assets.icon(&name));
                 if let Some(texture) = texture {
-                    let tint = if look.text_declared && !lit {
+                    let tint = if look.text_declared {
                         look.text
                     } else {
                         crate::geometry::metrics::theme().text_primary

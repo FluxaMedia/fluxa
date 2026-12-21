@@ -967,6 +967,7 @@
               "children": [
                 {
                   "type": "text",
+                  "tag": "span",
                   "text": "{chip.label}",
                   "style": "subtitle muted"
                 }
@@ -1143,6 +1144,13 @@
       {
         "type": "row",
         "tag": "li",
+        "action": {
+          "name": "set_setting",
+          "args": {
+            "key": "{row.key}",
+            "value": "{!row.on}"
+          }
+        },
         "children": [
           {
             "type": "text",
@@ -1154,13 +1162,6 @@
             "class": "switch",
             "props": {
               "selected": "{row.on}"
-            },
-            "action": {
-              "name": "set_setting",
-              "args": {
-                "key": "{row.key}",
-                "value": "{!row.on}"
-              }
             },
             "when": "row.toggle",
             "children": [

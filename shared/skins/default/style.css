@@ -913,9 +913,13 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .detail-nav { display: none; }
   .detail-hero { height: 88vh; }
   .detail-hero .actions span { max-width: 22rem; }
-  .chip:focus, .select:focus .select-field { background: var(--ink-full); color: var(--color-background); }
-  .chip:focus label,
+  .chip:focus, .chip-active:focus, .tabs li:focus, .select:focus .select-field { background: var(--ink-full); color: var(--color-background); outline: none; }
+  .chip:focus, .chip-active:focus, .tabs li:focus { scale: 1.06; }
+  .chip:focus label, .chip-active:focus label, .tabs li:focus h4, .tabs li:focus span,
   .select:focus .select-field .grow, .select:focus .focus-glyph { color: var(--color-background); }
+  .select:focus { outline: none; }
+  .menu-panel .select-row:focus { background: var(--ink-full); color: var(--color-background); outline: none; }
+  .menu-panel .select-row:focus label, .menu-panel .select-row:focus span, .menu-panel .select-row:focus icon { color: var(--color-background); }
   .nav-band { height: 88px; }
   .navbar { padding: s2; }
   .navbar a { padding: var(--space-1) var(--space-3); }
@@ -958,13 +962,18 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
     color: var(--color-text-primary);
   }
   .sidebar .rail-item:focus {
-    background: var(--ink-raised);
-    border: 2px solid var(--color-text-primary);
-    scale: 1;
+    background: var(--ink-full);
+    color: var(--color-background);
+    scale: 1.06;
   }
+  .sidebar .rail-item:focus .rail-label, .sidebar .rail-item:focus .rail-label-open, .sidebar .rail-item:focus .rail-icon { color: var(--color-background); }
   .month-view { display: none; }
+  nav a:focus, a.back:focus { background: var(--ink-full); color: var(--color-background); scale: 1.03; }
+  nav a:focus .focus-glyph { color: var(--color-background); }
   .rows li:focus { background: var(--ink-full); color: var(--color-background); }
   .rows li:focus label, .rows li:focus small, .rows li:focus .focus-glyph { color: var(--color-background); }
+  .rows li:focus .switch { background: color-mix(in srgb, var(--color-background) 35%, transparent); }
+  .rows li:focus .switch:selected { background: var(--color-accent); }
   .lead { display: none; }
   .no-tv { display: none; }
   .settings-rail { width: 15rem; }
