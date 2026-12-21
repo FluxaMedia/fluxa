@@ -38,6 +38,7 @@ pub struct Stats {
 pub struct SceneRenderer {
     pipeline: wgpu::RenderPipeline,
     replace: wgpu::RenderPipeline,
+    erase: wgpu::RenderPipeline,
     format: wgpu::TextureFormat,
     frame: Option<Retained>,
     last_clear: Option<[f64; 4]>,
@@ -151,6 +152,15 @@ impl SceneRenderer {
             alpha: over,
         }));
         let replace = build(None);
+        let cut = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let erase = build(Some(wgpu::BlendState {
+            color: cut,
+            alpha: cut,
+        }));
         let globals = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fluxa-scene-globals"),
             contents: bytemuck::bytes_of(&Globals {
@@ -187,6 +197,7 @@ impl SceneRenderer {
         let mut renderer = Self {
             pipeline,
             replace,
+            erase,
             format,
             frame: None,
             last_clear: None,
@@ -535,8 +546,12 @@ impl SceneRenderer {
                     pass.draw(0..4, at..at + 1);
                     draws += 1;
                 }
-                pass.set_pipeline(&self.pipeline);
                 for batch in &batches[range.clone()] {
+                    pass.set_pipeline(if batch.erase {
+                        &self.erase
+                    } else {
+                        &self.pipeline
+                    });
                     let bind = if batch.backdrop.is_some() {
                         backdrop.as_ref().map(backdrop::Backdrop::blurred)
                     } else if fluxa_scene::is_external(batch.texture) {

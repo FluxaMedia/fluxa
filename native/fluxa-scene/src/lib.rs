@@ -159,6 +159,30 @@ pub enum Primitive {
         angle: f32,
         inner: Box<Primitive>,
     },
+    Hole {
+        rect: Rect,
+        radius: f32,
+        plane: Arc<Plane>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plane {
+    pub url: String,
+    pub contain: bool,
+    pub anchor: [f32; 2],
+    pub video: bool,
+}
+
+impl Plane {
+    pub fn video() -> Self {
+        Self {
+            url: String::new(),
+            contain: false,
+            anchor: [0.5, 0.5],
+            video: true,
+        }
+    }
 }
 
 impl Primitive {
@@ -203,6 +227,7 @@ impl Primitive {
                 angle,
                 inner: Box::new(inner.faded(opacity)),
             },
+            hole @ Self::Hole { .. } => hole,
         }
     }
 
@@ -222,7 +247,7 @@ impl Primitive {
             } => picture.texture,
             Self::Text { .. } => GLYPH_TEXTURE,
             Self::Turned { inner, .. } => inner.texture(),
-            Self::Quad { .. } => 0,
+            Self::Quad { .. } | Self::Hole { .. } => 0,
         }
     }
 }
@@ -307,6 +332,7 @@ pub struct Batch {
     pub texture: TextureKey,
     pub range: Range<u32>,
     pub backdrop: Option<Backdrop>,
+    pub erase: bool,
 }
 
 #[derive(Default)]
@@ -424,6 +450,24 @@ impl Scene {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    pub fn holes(&self) -> impl Iterator<Item = (Rect, f32, Rect, &Plane)> {
+        let mut holes: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.visible)
+            .filter_map(|(id, entry)| match &entry.node.primitive {
+                Primitive::Hole {
+                    rect,
+                    radius,
+                    plane,
+                } => Some(((entry.node.layer, *id), (*rect, *radius, entry.node.clip, &**plane))),
+                _ => None,
+            })
+            .collect();
+        holes.sort_by_key(|(order, _)| *order);
+        holes.into_iter().map(|(_, hole)| hole)
     }
 
     pub fn instances(&self) -> &[Instance] {
@@ -547,11 +591,13 @@ impl Scene {
             }
             let end = self.instances.len() as u32;
             let backdrop = self.backdrop(&entry.node);
+            let erase = matches!(entry.node.primitive, Primitive::Hole { .. });
             match self.batches.last_mut() {
                 Some(last)
                     if backdrop.is_none()
                         && last.backdrop.is_none()
-                        && last.texture == entry.texture =>
+                        && last.texture == entry.texture
+                        && last.erase == erase =>
                 {
                     last.range.end = end
                 }
@@ -559,6 +605,7 @@ impl Scene {
                     texture: entry.texture,
                     range: start..end,
                     backdrop,
+                    erase,
                 }),
             }
         }
@@ -690,6 +737,24 @@ fn build_primitive(
                     angle: 0.0,
                 }],
                 ramp,
+                rounded,
+            }
+        }
+        Primitive::Hole {
+            rect,
+            radius,
+            plane,
+        } => {
+            let instances = (!plane.contain)
+                .then(|| Instance {
+                    radii: [radius * scale; 4],
+                    ..Instance::solid(physical(*rect, scale), clip, [0.0, 0.0, 0.0, 1.0])
+                })
+                .into_iter()
+                .collect();
+            Built {
+                instances,
+                ramp: None,
                 rounded,
             }
         }
