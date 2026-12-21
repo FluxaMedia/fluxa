@@ -38,6 +38,7 @@ struct Widget {
             Option<(u8, u64)>,
             u32,
             u64,
+            Option<[u32; 3]>,
         )>,
     >,
     page: Cell<usize>,
@@ -1065,6 +1066,10 @@ struct SeekMarks {
     dot: Option<f32>,
 }
 
+fn magnified(rect: Rect, center: Pos2, by: f32) -> Rect {
+    Rect::from_min_max(center + (rect.min - center) * by, center + (rect.max - center) * by)
+}
+
 fn focus_target(node: &Resolved) -> Option<SkinTarget> {
     if node.kind == "input" {
         Some(SkinTarget::Field(prop(node, "key").into_owned()))
@@ -1356,6 +1361,7 @@ impl MountedSkin {
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
         let mut rail_hot: Option<bool> = None;
         let mut railed: IdMap<()> = IdMap::default();
+        let mut zoomed: IdMap<(Pos2, f32)> = IdMap::default();
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
@@ -1596,6 +1602,12 @@ impl MountedSkin {
                 None => widget.style,
             };
             let style = &resolved;
+            let zoom = parent.and_then(|id| zoomed.get(&id).copied()).or_else(|| {
+                ((style.scale - 1.0).abs() > 0.001).then(|| (rect.center(), style.scale))
+            });
+            if let Some(zoom) = zoom {
+                zoomed.insert(widget.id, zoom);
+            }
             let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
                 * style.opacity.clamp(0.0, 1.0);
             alphas.insert(widget.id, alpha);
@@ -1706,6 +1718,7 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
+                zoom.map(|(center, by)| [center.x.to_bits(), center.y.to_bits(), by.to_bits()]),
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
@@ -1722,7 +1735,10 @@ impl MountedSkin {
             } else {
                 rect
             };
-            let clip_rect = scene_rect(paint_clip);
+            let clip_rect = scene_rect(match zoom {
+                Some((center, by)) => magnified(paint_clip, center, by).intersect(inherited),
+                None => paint_clip,
+            });
             let mut parts: Vec<(u32, Node)> = Vec::new();
             let mut push = |slot: u32, primitive: Primitive| {
                 parts.push((
@@ -2307,6 +2323,15 @@ impl MountedSkin {
                             color: ink,
                         },
                     );
+                }
+            }
+            if let Some((center, by)) = zoom {
+                for (_, part) in &mut parts {
+                    if let Primitive::Quad { rect, radii, .. } = &mut part.primitive {
+                        let from = Rect::from_min_size(Pos2::new(rect.x, rect.y), Vec2::new(rect.w, rect.h));
+                        *rect = scene_rect(magnified(from, center, by));
+                        radii.iter_mut().for_each(|radius| *radius *= by);
+                    }
                 }
             }
             submit(id, Some(parts));
