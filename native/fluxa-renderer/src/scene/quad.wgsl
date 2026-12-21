@@ -37,8 +37,9 @@ const MARGIN: f32 = 1.0;
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     let corner = vec2<f32>(f32(vertex & 1u), f32((vertex >> 1u) & 1u));
-    let min_xy = instance.rect.xy - vec2<f32>(MARGIN);
-    let max_xy = instance.rect.xy + instance.rect.zw + vec2<f32>(MARGIN);
+    let reach = MARGIN + select(0.0, instance.params.x, instance.params.y > 3.5);
+    let min_xy = instance.rect.xy - vec2<f32>(reach);
+    let max_xy = instance.rect.xy + instance.rect.zw + vec2<f32>(reach);
     let pixel = mix(min_xy, max_xy, corner);
     let ndc = vec2<f32>(pixel.x / globals.size.x * 2.0 - 1.0, 1.0 - pixel.y / globals.size.y * 2.0);
     var out: Varying;
@@ -108,6 +109,10 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let quad_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
     let sample_uv = select(quad_uv, in.pixel / globals.size, mode > 2.5);
     let sampled = textureSample(tex, samp, sample_uv);
+    if (mode > 3.5) {
+        let soft = max(in.params.x * 0.5, 0.5);
+        return to_linear(in.color) * (1.0 - smoothstep(-soft, soft, distance));
+    }
     if (mode > 1.5 && mode < 2.5) {
         let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
             * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);

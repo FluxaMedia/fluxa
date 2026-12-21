@@ -162,6 +162,7 @@ impl Catalog {
 const FIXED_INSET: f32 = 12.0;
 const RING_GAP: f32 = 3.0;
 const PLAIN_FOCUS_SCALE: f32 = 1.25;
+const SHADOW_SLOT: u32 = 63;
 const ID_STRIDE: usize = 1 << 20;
 const LAYER_STRIDE: i32 = 1 << 20;
 
@@ -1908,6 +1909,7 @@ impl MountedSkin {
             }
             let clip_rect = scene_rect(paint_clip);
             let mut parts: Vec<(u32, Node)> = Vec::new();
+            let mut cast_shadow: Option<(u32, Node)> = None;
             let mut push = |slot: u32, primitive: Primitive| {
                 parts.push((
                     slot,
@@ -1966,6 +1968,25 @@ impl MountedSkin {
                     None => Fill::Solid(rgba(look.fill)),
                 }
             };
+            if let Some(glow) = look.shadow
+                && glow.color.a() > 0
+            {
+                let cast = rect.translate(Vec2::new(glow.x, glow.y)).expand(glow.spread);
+                cast_shadow = Some((
+                    SHADOW_SLOT,
+                    Node {
+                        layer: layer - 1,
+                        clip: clip_rect,
+                        primitive: Primitive::Shadow {
+                            rect: scene_rect(cast),
+                            radius: radius + glow.spread,
+                            blur: glow.blur,
+                            color: rgba(glow.color),
+                        }
+                        .faded(fade),
+                    },
+                ));
+            }
             if fill != Fill::NONE || border.is_some() || look.backdrop > 0.0 {
                 push(
                     0,
@@ -2510,6 +2531,7 @@ impl MountedSkin {
                     );
                 }
             }
+            parts.extend(cast_shadow);
             submit(id, Some(parts));
             layer += 1;
         }
