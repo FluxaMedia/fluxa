@@ -159,6 +159,8 @@ impl Catalog {
 }
 
 const FIXED_INSET: f32 = 12.0;
+const RING_GAP: f32 = 3.0;
+const PLAIN_FOCUS_SCALE: f32 = 1.25;
 const ID_STRIDE: usize = 1 << 20;
 const LAYER_STRIDE: i32 = 1 << 20;
 
@@ -208,6 +210,50 @@ fn shift(widget: &Widget, by: Vec2, placed: &mut Placed) {
     for child in &widget.children {
         shift(child, by, placed);
     }
+}
+
+#[derive(Clone, Copy)]
+struct Zoom {
+    scale: f32,
+    shift: Vec2,
+}
+
+impl Zoom {
+    const NONE: Self = Self {
+        scale: 1.0,
+        shift: Vec2::ZERO,
+    };
+
+    fn rect(self, rect: Rect) -> Rect {
+        Rect::from_min_size(
+            Pos2::new(
+                rect.min.x * self.scale + self.shift.x,
+                rect.min.y * self.scale + self.shift.y,
+            ),
+            rect.size() * self.scale,
+        )
+    }
+
+    fn around(self, rect: Rect, scale: f32) -> Self {
+        let center = rect.center();
+        Self {
+            scale: self.scale * scale,
+            shift: Vec2::new(center.x, center.y) * ((1.0 - scale) * self.scale) + self.shift,
+        }
+    }
+}
+
+fn first_image(widget: &Widget) -> Option<usize> {
+    widget
+        .children
+        .iter()
+        .find_map(|child| {
+            if child.skin.kind == "image" {
+                Some(child.id)
+            } else {
+                first_image(child)
+            }
+        })
 }
 
 fn items(align: Alignment) -> AlignItems {
@@ -1446,6 +1492,10 @@ impl MountedSkin {
             .collect();
         let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
         let mut alphas: IdMap<f32> = IdMap::default();
+        let mut zooms: IdMap<Zoom> = IdMap::default();
+        let mut plain: IdMap<()> = IdMap::default();
+        let mut ring: Option<(u64, Rect, f32)> = None;
+        let mut ring_art: Option<(usize, u64)> = None;
         let mut overlay = false;
         let mut floating = false;
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
@@ -1477,7 +1527,12 @@ impl MountedSkin {
             }) else {
                 continue;
             };
-            let rect = laid.translate(offset);
+            let resting_rect = laid.translate(offset);
+            let outer = parent
+                .and_then(|owner| zooms.get(&owner).copied())
+                .unwrap_or(Zoom::NONE);
+            zooms.insert(widget.id, outer);
+            let rect = outer.rect(resting_rect);
             let mut child_offset = offset;
             let mut child_clip = inherited;
             if widget.skin.kind == "scroll" {
@@ -1680,6 +1735,35 @@ impl MountedSkin {
                 None => widget.style,
             };
             let style = &resolved;
+            let zoom = if style.scale == 1.0 {
+                outer
+            } else {
+                outer.around(resting_rect, style.scale)
+            };
+            zooms.insert(widget.id, zoom);
+            let rect = zoom.rect(resting_rect);
+            if focused && !input {
+                let resting = widget.parts.map_or(widget.style, |(rule, modifiers)| {
+                    let frames = self.frames(widget, None);
+                    stylesheet::within(&frames, || stylesheet::base_with(rule, modifiers))
+                });
+                let solid = resting.fill.a() > 0 || resting.gradient.is_some();
+                let filled = style.fill.a() > 0 || style.gradient.is_some();
+                if !style.ringless && solid {
+                    let radius = style.radius.of(rect.height()).min(rect.height() * 0.5);
+                    ring = Some((id, rect.expand(RING_GAP), radius + RING_GAP));
+                } else if !style.ringless {
+                    ring_art = first_image(widget).map(|art| (art, id));
+                }
+                if (style.ringless || !filled) && style.scale <= 1.0 {
+                    plain.insert(widget.id, ());
+                }
+            }
+            if let Some((art, owner)) = ring_art
+                && art == widget.id
+            {
+                ring = Some((owner, rect, style.radius.of(rect.height())));
+            }
             let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
                 * style.opacity.clamp(0.0, 1.0);
             alphas.insert(widget.id, alpha);
@@ -1830,7 +1914,7 @@ impl MountedSkin {
             } else {
                 look.radius.of(rect.height())
             };
-            let border = if focused && (input || !style.ringless) {
+            let border = if focused && input {
                 Some(Border {
                     width: crate::vars::px("focus-ring-width").max(1.0),
                     color: rgba(crate::text_primary()),
@@ -2088,6 +2172,12 @@ impl MountedSkin {
                     .then(|| assets.icon(&format!("{name}Fill")))
                     .flatten()
                     .or_else(|| assets.icon(&name));
+                let grown = parent.is_some_and(|owner| plain.contains_key(&owner));
+                let rect = if grown {
+                    Rect::from_center_size(rect.center(), rect.size() * PLAIN_FOCUS_SCALE)
+                } else {
+                    rect
+                };
                 if let Some(texture) = texture {
                     let tint = if look.text_declared && !lit {
                         look.text
@@ -2395,6 +2485,39 @@ impl MountedSkin {
             }
             submit(id, Some(parts));
             layer += 1;
+        }
+        if let Some((node, rect, radius)) = ring
+            && !viewport.is_compact()
+        {
+            let scope = self.layer_base as u64;
+            let (rect, radius, width, color) = crate::widgets::components::ring_look(
+                input_state.context,
+                node,
+                scope,
+                rect,
+                radius,
+            );
+            submit(
+                NODE_SKIN_BASE - 1 - (self.layer_base + LAYER_STRIDE) as u64,
+                Some(vec![(
+                    0,
+                    Node {
+                        layer: layer + 1,
+                        clip: scene_rect(clip),
+                        primitive: Primitive::Quad {
+                            rect: scene_rect(rect),
+                            radii: [radius; 4],
+                            fill: Fill::NONE,
+                            border: Some(Border {
+                                width,
+                                color: rgba(color),
+                            }),
+                            picture: None,
+                            backdrop: 0.0,
+                        },
+                    },
+                )]),
+            );
         }
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;
