@@ -39,7 +39,7 @@ fn build_shaper() -> Shaper {
             None => shaper.register(face.data),
         }
     }
-    shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, system-ui, sans-serif");
+    shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, emoji, system-ui, sans-serif");
     shaper.warm();
     shaper
 }
@@ -122,7 +122,9 @@ impl Gpu {
         ambient: Option<&fluxa_ui::AmbientView>,
         picking: bool,
         pre_present: Option<&PrePresent>,
+        timer: &mut FrameTimer,
     ) -> Result<FrameOutput, String> {
+        timer.mark("specs");
         let tree = crate::skins::tree(screens, route, extra);
         let bare = tree.is_none() && player.is_some();
         fluxa_ui::set_skin_cue(player.is_some() && !bare);
@@ -131,6 +133,7 @@ impl Gpu {
             None if bare => Arc::new(Vec::new()),
             None => return Err("Mounted skin is unavailable".to_owned()),
         };
+        timer.mark("tree");
         let artwork_ready =
             !self.artwork.fetcher.has_foreground_pending() && !self.artwork.converting();
         let mut launching = false;
@@ -265,6 +268,7 @@ impl Gpu {
                     arranging.elapsed().as_secs_f64() * 1000.0
                 ));
             }
+            timer.mark("arrange");
             let painting = web_time::Instant::now();
             painted = Some(mounted.skin.paint(
                 &mounted.shaper,
@@ -286,6 +290,7 @@ impl Gpu {
                     painting.elapsed().as_secs_f64() * 1000.0
                 ));
             }
+            timer.mark("paint");
             for (index, (spec, entry)) in specs.iter().zip(resolved).enumerate() {
                 let overlay = &mut mounted.overlays[spec.slot];
                 let Some((tree, opacity)) = entry else {
@@ -317,6 +322,7 @@ impl Gpu {
                 )));
             }
         });
+        timer.mark("overlays");
         {
             let mut backend = self.textures.lock();
             backend.apply(&self.device, &self.queue, &output.textures);
@@ -444,6 +450,7 @@ impl Gpu {
             hdr.report_first_video(&self.adapter.get_info());
             mounted.stale |= std::mem::take(&mut hdr.dirty);
         }
+        timer.mark("scene");
         let started = web_time::Instant::now();
         let drawn = {
             let backend = self.textures.lock();
@@ -462,6 +469,7 @@ impl Gpu {
                 &backend,
             )
         };
+        timer.mark("encode");
         mounted.stale |= drawn.is_some();
         if let Some(commands) = drawn {
             {
@@ -486,6 +494,7 @@ impl Gpu {
         } else {
             mounted.idle += 1;
         }
+        timer.mark("submit");
         if mounted.stale {
             let surface = self.surface.as_ref().ok_or("surface detached")?;
             let frame = match surface.get_current_texture() {
@@ -516,6 +525,7 @@ impl Gpu {
                 let _guard = fluxa_renderer::queue_gate::guard();
                 self.queue.present(frame);
             }
+            timer.mark("present");
             mounted.stale = false;
         }
         Ok(FrameOutput {

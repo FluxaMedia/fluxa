@@ -25,6 +25,7 @@ pub struct Slot {
     pub height: u32,
     pub left: i32,
     pub top: i32,
+    pub color: bool,
 }
 
 pub struct Upload {
@@ -43,6 +44,7 @@ pub struct GlyphAtlas {
     cursor_x: u32,
     uploads: Vec<Upload>,
     generation: u64,
+    evicted: bool,
     scaler: ScaleContext,
 }
 
@@ -59,6 +61,7 @@ impl GlyphAtlas {
             cursor_x: 0,
             uploads: Vec::new(),
             generation: 0,
+            evicted: false,
             scaler: ScaleContext::new(),
         }
     }
@@ -69,6 +72,10 @@ impl GlyphAtlas {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    pub fn begin_frame(&mut self) {
+        self.evicted = false;
     }
 
     pub fn take_uploads(&mut self) -> Vec<Upload> {
@@ -87,13 +94,16 @@ impl GlyphAtlas {
         if let Some(slot) = self.slots.get(&key) {
             return *slot;
         }
-        let slot = self.rasterize(glyph, key);
+        let slot = self.rasterize(glyph, key)?;
         self.slots.insert(key, slot);
         slot
     }
 
-    fn rasterize(&mut self, glyph: &Glyph, key: Key) -> Option<Slot> {
-        let font = FontRef::from_index(glyph.font.data.data(), glyph.font.index as usize)?;
+    fn rasterize(&mut self, glyph: &Glyph, key: Key) -> Option<Option<Slot>> {
+        let Some(font) = FontRef::from_index(glyph.font.data.data(), glyph.font.index as usize)
+        else {
+            return Some(None);
+        };
         let mut scaler = self
             .scaler
             .builder(font)
@@ -107,14 +117,24 @@ impl GlyphAtlas {
         ])
         .format(Format::Alpha)
         .offset(Vector::new(key.step as f32 / SUBPIXELS as f32, 0.0))
-        .render(&mut scaler, glyph.id as u16)?;
-        if image.placement.width == 0 || image.placement.height == 0 {
-            return None;
-        }
-        let coverage = match image.content {
-            Content::Mask => image.data,
-            Content::Color => image.data.chunks_exact(4).map(|px| px[3]).collect(),
-            Content::SubpixelMask => image.data.chunks_exact(4).map(|px| px[3]).collect(),
+        .render(&mut scaler, glyph.id as u16);
+        let Some(image) = image.filter(|image| image.placement.width > 0 && image.placement.height > 0)
+        else {
+            return Some(None);
+        };
+        let color = matches!(image.content, Content::Color);
+        let pixels: Vec<u8> = match image.content {
+            Content::Mask => image.data.iter().flat_map(|a| [*a; 4]).collect(),
+            Content::Color => image
+                .data
+                .chunks_exact(4)
+                .flat_map(|px| {
+                    let alpha = u16::from(px[3]);
+                    let scaled = |c: u8| ((u16::from(c) * alpha + 127) / 255) as u8;
+                    [scaled(px[0]), scaled(px[1]), scaled(px[2]), px[3]]
+                })
+                .collect(),
+            Content::SubpixelMask => image.data.chunks_exact(4).flat_map(|px| [px[3]; 4]).collect(),
         };
         let (width, height) = (image.placement.width, image.placement.height);
         let (x, y) = self.allocate(width + PAD, height + PAD)?;
@@ -123,20 +143,21 @@ impl GlyphAtlas {
             y,
             width,
             height,
-            data: coverage,
+            data: pixels,
         });
-        Some(Slot {
+        Some(Some(Slot {
             x,
             y,
             width,
             height,
             left: image.placement.left,
             top: image.placement.top,
-        })
+            color,
+        }))
     }
 
     fn allocate(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
-        if width > self.size || height > self.size {
+        if width > MAX_SIZE || height > MAX_SIZE {
             return None;
         }
         loop {
@@ -145,9 +166,11 @@ impl GlyphAtlas {
                 self.shelf_h = 0;
                 self.cursor_x = 0;
             }
-            if self.shelf_y + height > self.size {
+            if width > self.size || self.shelf_y + height > self.size {
                 if self.size < MAX_SIZE {
                     self.size *= 2;
+                } else if std::mem::replace(&mut self.evicted, true) {
+                    return None;
                 }
                 self.slots.clear();
                 self.uploads.clear();
