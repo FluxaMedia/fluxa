@@ -681,7 +681,9 @@ impl Widget {
                         let video = child.skin.kind == "video"
                             && child.skin.width.or(child.style.width).is_none();
                         let stretch = child.style.fill_space || child.skin.fill || cover || video;
-                        Some(if stretch {
+                        Some(if stretch && child.style.bleed != 0 {
+                            node.grow(1.0)
+                        } else if stretch {
                             node.width_pct(1.0).height_pct(1.0)
                         } else {
                             node
@@ -1758,10 +1760,11 @@ impl MountedSkin {
                 });
                 let solid = resting.fill.a() > 0 || resting.gradient.is_some();
                 let filled = style.fill.a() > 0 || style.gradient.is_some();
-                if !style.ringless && solid {
+                let ringless = style.ringless || widget.skin.props.get("modal").is_some_and(truthy);
+                if !ringless && solid {
                     let radius = style.radius.of(rect.height()).min(rect.height() * 0.5);
                     ring = Some((id, rect.expand(RING_GAP), radius + RING_GAP));
-                } else if !style.ringless {
+                } else if !ringless {
                     ring_art = first_image(widget).map(|art| (art, id));
                 }
                 if (style.ringless || !filled) && style.scale <= 1.0 {
@@ -2039,7 +2042,14 @@ impl MountedSkin {
                 } else if input {
                     rect.shrink2(Vec2::new(crate::vars::px("space-4"), 0.0))
                 } else {
-                    rect
+                    let [top, right, bottom, left] = node
+                        .padding
+                        .or(style.padding_box)
+                        .unwrap_or([style.padding; 4]);
+                    Rect::from_min_max(
+                        rect.min + Vec2::new(left, top),
+                        rect.max - Vec2::new(right, bottom),
+                    )
                 };
                 let centered = prop(node, "center") == "true";
                 let mut text_style = widget.text_style(style);
