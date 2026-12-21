@@ -277,7 +277,7 @@ impl Gpu {
                 layout.text_input = Some(text);
             }
         }
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let drawn = {
             let backend = self.egui_renderer.lock();
             mounted.renderer.render(
