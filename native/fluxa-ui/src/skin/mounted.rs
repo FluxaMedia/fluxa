@@ -33,6 +33,7 @@ struct Widget {
             Style,
             u8,
             Option<(u8, u64)>,
+            u32,
         )>,
     >,
     page: Cell<usize>,
@@ -45,6 +46,7 @@ pub struct MountedSkin {
     viewport: Option<Viewport>,
     style_generation: u64,
     next_id: usize,
+    layer_base: i32,
     scale: f32,
     wordmark_aspect: f32,
     placed: HashMap<usize, Rect>,
@@ -53,6 +55,8 @@ pub struct MountedSkin {
 }
 
 const FIXED_INSET: f32 = 12.0;
+const ID_STRIDE: usize = 1 << 20;
+const LAYER_STRIDE: i32 = 1 << 20;
 
 fn items(align: Alignment) -> AlignItems {
     match align {
@@ -174,7 +178,7 @@ impl Widget {
         let skin = &self.skin;
         if style.hidden
             || skin.kind == "fixed"
-            || style.opacity <= 0.0
+            || (style.opacity <= 0.0 && !skin.props.get("selected").is_some_and(truthy))
             || style.max_width.is_some_and(|width| width <= 0.0)
             || prop(skin, "expandedOnly") == "true"
             || prop(skin, "float") == "true"
@@ -182,7 +186,11 @@ impl Widget {
             return None;
         }
         let size = match skin.kind.as_str() {
-            "input" => Vec2::new(0.0, crate::vars::px("screen-control-height")),
+            "input" => Vec2::new(
+                0.0,
+                crate::vars::px("screen-control-height")
+                    + if prop(skin, "kind") == "search" { 4.0 } else { 0.0 },
+            ),
             "image" => match skin.width.or(style.width).zip(skin.height.or(style.height)) {
                 Some((width, height)) => Vec2::new(width, height),
                 None if skin.fill || style.fill_space || prop(skin, "fit") == "cover" => Vec2::ZERO,
@@ -233,7 +241,22 @@ impl Widget {
         let mut layout = match skin.kind.as_str() {
             "pager" => Spec::column(children),
             "row" => Spec::row(children),
-            "column" => Spec::column(children),
+            "column" | "page" => Spec::column(children),
+            "grid" => {
+                let (cell, gap, _) = self.grid_cells(view);
+                Spec::row(
+                    self.children
+                        .iter()
+                        .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect))
+                        .map(|child| child.width(cell)),
+                )
+                .wrap()
+                .gap(gap)
+            }
+            "spacer" => match skin.width.or(skin.height) {
+                Some(px) if skin.grow.is_none() => Spec::leaf(Vec2::splat(px)),
+                _ => Spec::leaf(Vec2::ZERO).grow(1.0),
+            },
             "scroll" => {
                 let kept = children.map(|child| child.shrink(0.0));
                 if prop(skin, "axis") == "y" {
@@ -274,7 +297,7 @@ impl Widget {
                         text_style,
                         width.filter(|w| w.is_finite()),
                     );
-                    let size = Vec2::new(shaped.width, shaped.height);
+                    let size = Vec2::new(shaped.width.ceil(), shaped.height);
                     if logo {
                         Vec2::new(size.x * wordmark, size.y)
                     } else {
@@ -317,14 +340,26 @@ impl Widget {
             .padding
             .or(style.padding_box)
             .unwrap_or([style.padding; 4]);
+        let gutter = match skin.kind.as_str() {
+            "page" => crate::vars::px("gutter"),
+            "grid" => self.grid_cells(view).2,
+            _ => 0.0,
+        };
         layout = layout
             .padding(Insets {
                 top: padding[0],
-                right: padding[1],
+                right: padding[1] + gutter,
                 bottom: padding[2],
-                left: padding[3],
+                left: padding[3] + gutter,
             })
-            .gap(skin.gap.unwrap_or(style.gap));
+            .gap(if skin.kind == "grid" {
+                self.grid_cells(view).1
+            } else {
+                skin.gap.unwrap_or(style.gap)
+            });
+        if matches!(skin.kind.as_str(), "page" | "grid") {
+            layout = layout.align_self(AlignSelf::STRETCH);
+        }
         if let Some(place) = style.place {
             let map = |align: Alignment| match align {
                 Alignment::Start => AlignSelf::START,
@@ -395,6 +430,42 @@ impl Widget {
             });
         }
         Some(layout)
+    }
+
+    fn grid_cells(&self, view: Vec2) -> (f32, f32, f32) {
+        let skin = &self.skin;
+        let own = skin
+            .width
+            .or(self.style.width_vw.map(|share| share * view.x));
+        let margin = if own.is_some() {
+            0.0
+        } else {
+            crate::vars::px("gutter")
+        };
+        let inner = own.unwrap_or(view.x - margin * 2.0);
+        let columns = skin
+            .props
+            .get("columns")
+            .and_then(|value| match value {
+                serde_json::Value::String(text) => text.trim().parse::<u64>().ok(),
+                other => other.as_u64(),
+            })
+            .filter(|columns| *columns > 0)
+            .or(self.style.columns.map(u64::from));
+        let gap = skin.gap.unwrap_or(if self.style.gap > 0.0 {
+            self.style.gap
+        } else {
+            crate::vars::px("control-gap")
+        });
+        let cell = match (columns, self.style.column_width) {
+            (Some(columns), _) => (inner - gap * (columns - 1) as f32) / columns as f32,
+            (None, Some(target)) => {
+                let count = ((inner + gap) / (target + gap)).floor().max(1.0);
+                (inner - gap * (count - 1.0)) / count
+            }
+            (None, None) => inner,
+        };
+        (cell.floor().max(1.0), gap, margin)
     }
 
     fn text_style(&self, style: &Style) -> TextStyle {
@@ -511,18 +582,18 @@ impl MountedSkin {
     }
 }
 
-fn texture_key(texture: TextureId) -> TextureKey {
+pub(crate) fn texture_key(texture: TextureId) -> TextureKey {
     match texture {
         TextureId::Managed(id) => fluxa_scene::external(true, id),
         TextureId::User(id) => fluxa_scene::external(false, id),
     }
 }
 
-fn rgba(color: Color32) -> Rgba {
+pub(crate) fn rgba(color: Color32) -> Rgba {
     Rgba(color.to_srgba_unmultiplied())
 }
 
-fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
+pub(crate) fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
     fluxa_scene::Rect::new(rect.min.x, rect.min.y, rect.width(), rect.height())
 }
 
@@ -530,9 +601,26 @@ pub struct PaintInput<'a> {
     pub context: &'a crate::gfx::Context,
     pub pointer: Option<Pos2>,
     pub down: bool,
+    pub opacity: f32,
 }
 
 impl MountedSkin {
+    pub fn stacked(index: usize) -> Self {
+        Self {
+            next_id: index * ID_STRIDE,
+            layer_base: index as i32 * LAYER_STRIDE,
+            ..Self::default()
+        }
+    }
+
+    pub fn beneath() -> Self {
+        Self {
+            next_id: 63 * ID_STRIDE,
+            layer_base: -LAYER_STRIDE,
+            ..Self::default()
+        }
+    }
+
     pub fn refresh_logos(&mut self, assets: &impl HomeAssets) {
         let mut wanted = Vec::new();
         let mut stack: Vec<&Widget> = self.roots.iter().collect();
@@ -664,18 +752,19 @@ impl MountedSkin {
             targets: Vec::new(),
         };
         let mut fields = Vec::new();
-        let mut layer = 0;
+        let mut layer = self.layer_base;
         let page = Vec2::new(0.0, -viewport.scroll_y);
-        let mut stack: Vec<(&Widget, Vec2, Rect)> = self
+        let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
             .roots
             .iter()
             .rev()
-            .map(|root| (root, page, clip))
+            .map(|root| (root, page, clip, None))
             .collect();
-        let mut deferred: Vec<(&Widget, Vec2, Rect)> = Vec::new();
+        let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
+        let mut alphas: HashMap<usize, f32> = HashMap::new();
         let mut overlay = false;
         loop {
-            let Some((widget, offset, inherited)) = stack.pop() else {
+            let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
                     break;
                 }
@@ -685,7 +774,7 @@ impl MountedSkin {
                 continue;
             };
             if widget.skin.kind == "fixed" && !overlay {
-                deferred.push((widget, Vec2::ZERO, clip));
+                deferred.push((widget, Vec2::ZERO, clip, parent));
                 continue;
             }
             let Some(&laid) = self.placed.get(&widget.id) else {
@@ -706,7 +795,7 @@ impl MountedSkin {
                 }
             }
             for child in widget.children.iter().rev() {
-                stack.push((child, child_offset, child_clip));
+                stack.push((child, child_offset, child_clip, Some(widget.id)));
             }
             if !rect.intersects(inherited) && widget.skin.kind != "fixed" {
                 widget.painted.set(None);
@@ -715,11 +804,28 @@ impl MountedSkin {
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
             let input = node.kind == "input";
+            if prop(node, "drag") == "seek"
+                && let Some(at) = input_state.pointer.filter(|at| rect.contains(*at))
+            {
+                let duration = prop(node, "max").parse::<f64>().unwrap_or(0.0);
+                if duration > 0.0 {
+                    let fraction = ((at.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+                    let time = duration * f64::from(fraction);
+                    frame.layout.seek_hover = Some(time);
+                    if input_state.down {
+                        frame.layout.seek_to = Some(time);
+                    }
+                }
+            }
+            let search = input && prop(node, "kind") == "search";
             let kind = if prop(node, "kind") == "password" {
                 InputKind::Password
             } else {
                 InputKind::Text
             };
+            if node.props.get("modal").is_some_and(truthy) {
+                frame.layout.focusable.clear();
+            }
             let target = if input {
                 fields.push((id, kind));
                 Some(SkinTarget::Field(prop(node, "key").into_owned()))
@@ -766,6 +872,10 @@ impl MountedSkin {
                 None => widget.style,
             };
             let style = &resolved;
+            let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
+                * style.opacity.clamp(0.0, 1.0);
+            alphas.insert(widget.id, alpha);
+            let fade = input_state.opacity * alpha;
             let art = if node.kind == "image" {
                 let cover = prop(node, "fit") == "cover";
                 let target = if cover {
@@ -807,6 +917,7 @@ impl MountedSkin {
                 resolved,
                 flags,
                 art_key,
+                fade.to_bits(),
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
@@ -831,7 +942,7 @@ impl MountedSkin {
                     Node {
                         layer,
                         clip: clip_rect,
-                        primitive,
+                        primitive: primitive.faded(fade),
                     },
                 ));
             };
@@ -840,7 +951,9 @@ impl MountedSkin {
             } else {
                 style.clone()
             };
-            let radius = if input {
+            let radius = if search {
+                rect.height() * crate::vars::px("pill-ratio")
+            } else if input {
                 crate::control_radius()
             } else {
                 look.radius.of(rect.height())
@@ -858,7 +971,15 @@ impl MountedSkin {
             } else {
                 None
             };
-            let fill = match look.gradient {
+            let search_fill = search.then(|| {
+                Fill::Solid(rgba(crate::geometry::metrics::ink(
+                    crate::theme::style::tone::faint(),
+                )))
+            });
+            let fill = if let Some(fill) = search_fill {
+                fill
+            } else {
+                match look.gradient {
                 Some(gradient) => Fill::linear(
                     &gradient.stops[..gradient.len]
                         .iter()
@@ -866,7 +987,8 @@ impl MountedSkin {
                         .collect::<Vec<_>>(),
                     gradient.angle,
                 ),
-                None => Fill::Solid(rgba(look.fill)),
+                    None => Fill::Solid(rgba(look.fill)),
+                }
             };
             if fill != Fill::NONE || border.is_some() || look.backdrop > 0.0 {
                 push(
@@ -881,6 +1003,48 @@ impl MountedSkin {
                     },
                 );
             }
+            if search {
+                let ink = rgba(crate::geometry::metrics::ink(crate::theme::style::tone::muted()));
+                let stroke = crate::theme::style::stroke::icon();
+                let slot = rect.height() * 0.5;
+                let anchor = Pos2::new(rect.left() + slot, rect.center().y);
+                let ring = 6.0;
+                let center = anchor - Vec2::splat(crate::vars::px("control-search-ring-offset"));
+                push(
+                    4,
+                    Primitive::Quad {
+                        rect: fluxa_scene::Rect::new(
+                            center.x - ring,
+                            center.y - ring,
+                            ring * 2.0,
+                            ring * 2.0,
+                        ),
+                        radii: [ring; 4],
+                        fill: Fill::NONE,
+                        border: Some(Border {
+                            width: stroke,
+                            color: ink,
+                        }),
+                        picture: None, backdrop: 0.0, },
+                );
+                for step in 0..4 {
+                    let at = anchor + Vec2::splat(3.0 + step as f32);
+                    push(
+                        5 + step,
+                        Primitive::Quad {
+                            rect: fluxa_scene::Rect::new(
+                                at.x - stroke * 0.5,
+                                at.y - stroke * 0.5,
+                                stroke,
+                                stroke,
+                            ),
+                            radii: [stroke * 0.5; 4],
+                            fill: Fill::Solid(ink),
+                            border: None,
+                            picture: None, backdrop: 0.0, },
+                    );
+                }
+            }
             if input || node.kind == "text" {
                 let value = prop(node, "value");
                 let content = if input && value.is_empty() {
@@ -892,7 +1056,14 @@ impl MountedSkin {
                 } else {
                     node.text.clone().unwrap_or_default()
                 };
-                let text_rect = if input {
+                let text_rect = if search {
+                    let lead = rect.height() * 0.5 + crate::geometry::dp::Dp::D16.px();
+                    let trail = rect.height() * 0.5 * crate::vars::px("control-search-trail-ratio");
+                    Rect::from_min_max(
+                        Pos2::new(rect.left() + lead, rect.top()),
+                        Pos2::new((rect.right() - trail).max(rect.left() + lead), rect.bottom()),
+                    )
+                } else if input {
                     rect.shrink2(Vec2::new(crate::vars::px("space-4"), 0.0))
                 } else {
                     rect
@@ -1046,7 +1217,7 @@ impl MountedSkin {
                         Primitive::Quad {
                             rect: scene_rect(dest),
                             radii: [rounded; 4],
-                            fill: Fill::Solid(Rgba([255, 255, 255, (style.opacity * 255.0) as u8])),
+                            fill: Fill::Solid(Rgba([255, 255, 255, 255])),
                             border: None,
                             picture: Some(Picture {
                                 texture: texture_key(texture),
@@ -1103,6 +1274,30 @@ impl MountedSkin {
                             },
                         );
                     }
+                }
+            }
+            if node.kind == "video" && prop(node, "source") == "player" {
+                let texture = input_state
+                    .context
+                    .data(|data| data.get_temp::<TextureId>(Id::new("skin-player-video")));
+                if let Some(texture) = texture {
+                    let radius = node
+                        .props
+                        .get("radius")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0) as f32;
+                    push(
+                        6,
+                        Primitive::Quad {
+                            rect: scene_rect(rect),
+                            radii: [radius; 4],
+                            fill: Fill::Solid(Rgba([255, 255, 255, 255])),
+                            border: None,
+                            picture: Some(Picture {
+                                texture: texture_key(texture),
+                                uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                            }), backdrop: 0.0, },
+                    );
                 }
             }
             submit(id, Some(parts));

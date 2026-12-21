@@ -126,7 +126,11 @@ impl Gpu {
                     crate::render::egui_input::egui_modifiers(modifiers),
                 ))
                 .into_iter()
-                .chain(events.into_iter().map(crate::render::egui_input::egui_event))
+                .chain(
+                    events
+                        .into_iter()
+                        .map(crate::render::egui_input::egui_event),
+                )
                 .collect(),
             focused: true,
             ..Default::default()
@@ -190,19 +194,63 @@ impl Gpu {
             calendar,
             detail,
         };
-        if (welcome.is_some() && mounted_welcome_enabled())
-            || (welcome.is_none() && route == Route::Home && mounted_home_enabled())
-        {
+        let player_mounts = player.is_none_or(|model| {
+            fluxa_ui::player_skinnable(model)
+                || fluxa_ui::has_sources_view(model)
+                || fluxa_ui::has_recommendations_view(model)
+        });
+        if welcome.is_some() || profiles.is_some() || player_mounts {
+            if let Some(model) = profiles.as_deref_mut() {
+                crate::screens::profiles::sync_skin_fields(model);
+            }
             let mut viewport =
                 Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
                     .with_platform(home.platform)
                     .with_safe_bottom(safe_bottom)
                     .with_scroll_y(scroll_y);
             viewport.height = (viewport.height - self.keyboard).max(0.0);
-            let extra = match welcome.as_deref() {
-                Some(model) => crate::skins::Extra::Welcome(model),
-                None => crate::skins::Extra::None,
+            let extra = match (welcome.as_deref(), profiles.as_deref(), player) {
+                (Some(model), _, _) => crate::skins::Extra::Welcome(model),
+                (None, Some(model), _) => crate::skins::Extra::Profiles(model),
+                (None, None, Some(model)) => {
+                    if fluxa_ui::has_recommendations_view(model) {
+                        crate::skins::Extra::Recommendations(model)
+                    } else if fluxa_ui::has_sources_view(model) {
+                        crate::skins::Extra::Sources(model)
+                    } else {
+                        crate::skins::Extra::Player(model)
+                    }
+                }
+                (None, None, None) => crate::skins::Extra::for_route(route, folder, folder_tab, guide),
             };
+            let overlays = Overlays {
+                screens: &screens,
+                viewport,
+                route,
+                mini,
+                menu,
+                search,
+                ambient: None,
+                watch_together: watch_together.as_deref_mut(),
+                over_player: player.is_some() || profiles.is_some(),
+                over_welcome: welcome.is_some(),
+                window_fullscreen: self.window_fullscreen,
+            };
+            let under = player
+                .filter(|model| fluxa_ui::is_sources_modal(viewport, model))
+                .and_then(|_| {
+                    crate::skins::tree(
+                        &screens,
+                        origin,
+                        crate::skins::Extra::for_route(origin, folder, folder_tab, guide),
+                    )
+                });
+            let specs = layers::specs(
+                &overlays,
+                &fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+                player,
+                under,
+            );
             return self.render_mounted(
                 extra,
                 &screens,
@@ -213,9 +261,12 @@ impl Gpu {
                 input_events,
                 custom_background,
                 home,
+                specs,
+                player,
                 pre_present,
             );
         }
+        fluxa_ui::set_skin_cue(false);
         self.mounted_welcome = None;
         let keyboard = self.keyboard;
         let window_fullscreen = self.window_fullscreen;

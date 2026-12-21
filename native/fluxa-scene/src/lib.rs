@@ -52,6 +52,11 @@ impl Rgba {
     pub const TRANSPARENT: Self = Self([0; 4]);
     pub const WHITE: Self = Self([255; 4]);
 
+    pub fn faded(self, opacity: f32) -> Self {
+        let [r, g, b, a] = self.0;
+        Self([r, g, b, (a as f32 * opacity.clamp(0.0, 1.0)).round() as u8])
+    }
+
     fn premultiplied(self) -> [f32; 4] {
         let [r, g, b, a] = self.0.map(|c| c as f32 / 255.0);
         [r * a, g * a, b * a, a]
@@ -70,6 +75,16 @@ pub enum Fill {
 }
 
 impl Fill {
+    pub fn faded(self, opacity: f32) -> Self {
+        match self {
+            Self::Solid(color) => Self::Solid(color.faded(opacity)),
+            Self::Linear { stops, dir } => Self::Linear {
+                stops: stops.map(|(at, color)| (at, color.faded(opacity))),
+                dir,
+            },
+        }
+    }
+
     pub const NONE: Self = Self::Solid(Rgba::TRANSPARENT);
 
     pub fn linear(stops: &[(f32, Rgba)], angle_degrees: f32) -> Self {
@@ -139,6 +154,43 @@ pub enum Primitive {
         shaped: Arc<Shaped>,
         color: Rgba,
     },
+}
+
+impl Primitive {
+    pub fn faded(self, opacity: f32) -> Self {
+        if opacity >= 1.0 {
+            return self;
+        }
+        match self {
+            Self::Quad {
+                rect,
+                radii,
+                fill,
+                border,
+                picture,
+                backdrop,
+            } => Self::Quad {
+                rect,
+                radii,
+                fill: fill.faded(opacity),
+                border: border.map(|border| Border {
+                    color: border.color.faded(opacity),
+                    ..border
+                }),
+                picture,
+                backdrop,
+            },
+            Self::Text {
+                origin,
+                shaped,
+                color,
+            } => Self::Text {
+                origin,
+                shaped,
+                color: color.faded(opacity),
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

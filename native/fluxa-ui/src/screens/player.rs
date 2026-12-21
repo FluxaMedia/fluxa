@@ -323,7 +323,9 @@ pub fn draw_player_with(
     if player.pip {
         return layout;
     }
-    if let Some(text) = &player.subtitle {
+    if !SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed)
+        && let Some(text) = &player.subtitle
+    {
         let lift = crate::vars::px(if player.controls_visible {
             "player-cue-lift"
         } else {
@@ -344,6 +346,92 @@ pub fn draw_player_with(
         draw_seek_preview(context, track, pointer_x, time, player);
     }
     layout
+}
+
+static SKIN_CUE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_skin_cue(on: bool) {
+    SKIN_CUE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn player_base(
+    context: &crate::gfx::Context,
+    viewport: Viewport,
+    player: &PlayerModel,
+) -> Vec<(u32, fluxa_scene::Node)> {
+    use fluxa_scene::{Fill, Node, Picture, Primitive};
+    let reveal = crate::theme::motion::arrival_over(
+        context,
+        Id::new("player-video-reveal"),
+        player.has_video(),
+        crate::vars::px("player-video-reveal-ms") / 1000.0,
+        crate::theme::motion::Ease::Token,
+    );
+    let mut nodes = Vec::new();
+    if !player.recommendations.is_empty() || (player.sources.is_some() && !player.has_video()) {
+        return nodes;
+    }
+    let screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    let clip = crate::skin::scene_rect(screen);
+    let mut quad = |rect: Rect, radius: f32, color: Color32, texture: Option<TextureId>| {
+        let slot = nodes.len() as u32;
+        nodes.push((
+            slot,
+            Node {
+                layer: -1_000 + slot as i32,
+                clip,
+                primitive: Primitive::Quad {
+                    rect: crate::skin::scene_rect(rect),
+                    radii: [radius; 4],
+                    fill: Fill::Solid(crate::skin::rgba(color)),
+                    border: None,
+                    picture: texture.map(|texture| Picture {
+                        texture: crate::skin::texture_key(texture),
+                        uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                    }), backdrop: 0.0, },
+            },
+        ));
+    };
+    let watching = player.watch.as_ref().filter(|_| !player.passthrough);
+    let (rect, side) = match watching {
+        Some(_) => {
+            let width = if viewport.form_factor == UiFormFactor::Tv {
+                crate::vars::scaled("player-panel-wide", screen.width())
+            } else {
+                crate::vars::scaled("player-panel-narrow", screen.width())
+            };
+            let (left, right) = screen.split_left_right_at_x(screen.right() - width);
+            crate::geometry::metrics::enter(viewport);
+            quad(left, 0.0, crate::geometry::metrics::theme().surface, None);
+            (left.shrink(crate::vars::px("player-watch-inset")), Some(right))
+        }
+        None => (screen, None),
+    };
+    let letterbox = crate::vars::paint("player-letterbox");
+    let radius = crate::vars::px("player-video-radius");
+    match player.video {
+        Some(_) if player.video_hole => {}
+        Some(texture) if side.is_some() => {
+            quad(rect, radius, letterbox, None);
+            quad(fit_16_9(rect), 0.0, Color32::WHITE, Some(texture));
+        }
+        Some(texture) if player.passthrough => quad(rect, 0.0, Color32::WHITE, Some(texture)),
+        Some(texture) => {
+            quad(rect, 0.0, letterbox, None);
+            quad(rect, 0.0, Color32::WHITE, Some(texture));
+        }
+        None => {}
+    }
+    if reveal < 1.0 && player.has_video() {
+        let radius = if side.is_some() { radius } else { 0.0 };
+        quad(
+            rect,
+            radius,
+            Color32::from_black_alpha(((1.0 - reveal) * 255.0) as u8),
+            None,
+        );
+    }
+    nodes
 }
 
 pub fn format_time(seconds: f64) -> String {
@@ -475,6 +563,8 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         .join("  ·  ");
     let position = player.scrub.unwrap_or(player.position);
     serde_json::json!({
+        "cue": player.subtitle.clone().unwrap_or_default(),
+        "cueSkin": SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed),
         "title": player.title,
         "episode": episode,
         "visible": player.overlay_shown(),

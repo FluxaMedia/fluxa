@@ -14,12 +14,15 @@ pub(super) struct MountedWelcome {
     shaper: fluxa_ui::SharedShaper,
     renderer: SceneRenderer,
     mounted: HashMap<u64, Vec<u32>>,
+    overlays: Vec<layers::Overlay>,
     wordmark: Option<f32>,
     pointer: Option<fluxa_geom::Pos2>,
     down: bool,
     pub(super) stale: bool,
     idle: u32,
 }
+
+const PLAYER_BASE: u64 = 1;
 
 fn node_id(widget: u64, slot: u32) -> u64 {
     (widget << 24) | slot as u64
@@ -62,6 +65,7 @@ impl MountedWelcome {
             shaper: std::sync::Arc::new(std::sync::Mutex::new(shaper)),
             renderer,
             mounted: HashMap::new(),
+            overlays: layers::Overlay::stack(),
             wordmark,
             pointer: None,
             down: false,
@@ -83,10 +87,13 @@ impl Gpu {
         events: Vec<fluxa_input::Event>,
         custom_background: Option<&str>,
         home: &HomeModel,
+        specs: Vec<layers::Spec>,
+        player: Option<&PlayerModel>,
         pre_present: Option<&PrePresent>,
     ) -> Result<FrameOutput, String> {
         self.flush();
         self.presented = None;
+        fluxa_ui::set_skin_cue(player.is_some());
         let source = crate::skins::tree(screens, route, extra)
             .ok_or_else(|| "Mounted skin is unavailable".to_owned())?;
         let mounted = self.mounted_welcome.get_or_insert_with(|| {
@@ -101,6 +108,7 @@ impl Gpu {
         let scale = self.density;
         let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
+        let mut stacked: Vec<(bool, fluxa_ui::SkinFrame)> = Vec::new();
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
         mounted.scene.set_glass(
             !fluxa_ui::reduce_motion() && home.form_factor != fluxa_ui::UiFormFactorJson::Tv,
@@ -147,6 +155,30 @@ impl Gpu {
                 launch: &mut self.launch_clip,
                 context: self.egui_context.clone(),
             };
+            if let Some(player) = player {
+                updates.push((
+                    PLAYER_BASE,
+                    Some(fluxa_ui::player_base(&context, viewport, player)),
+                ));
+            }
+            let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> = specs
+                .iter()
+                .map(|spec| mounted.overlays[spec.slot].resolve(&context, spec))
+                .collect();
+            let covering = resolved.iter().rposition(|entry| {
+                entry
+                    .as_ref()
+                    .is_some_and(|(tree, _)| layers::modal(tree))
+            });
+            let below = |index: Option<usize>| match covering {
+                Some(top) => index.is_none_or(|index| index < top),
+                None => false,
+            };
+            let pointer_for = |index: Option<usize>| {
+                pointer
+                    .filter(|_| !below(index))
+                    .map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y))
+            };
             mounted.skin.refresh_logos(&assets);
             mounted.skin.arrange(
                 &source,
@@ -163,11 +195,42 @@ impl Gpu {
                 &mut assets,
                 fluxa_ui::PaintInput {
                     context: &context,
-                    pointer: pointer.map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y)),
+                    pointer: pointer_for(None),
                     down,
+                    opacity: 1.0,
                 },
                 |id, nodes| updates.push((id, nodes)),
             ));
+            for (index, (spec, entry)) in specs.iter().zip(resolved).enumerate() {
+                let overlay = &mut mounted.overlays[spec.slot];
+                let Some((tree, opacity)) = entry else {
+                    overlay.skin = layers::fresh(spec.slot);
+                    continue;
+                };
+                let blocks = layers::modal(&tree);
+                overlay.skin.refresh_logos(&assets);
+                overlay.skin.arrange(
+                    &tree,
+                    viewport,
+                    &mounted.shaper,
+                    scale,
+                    mounted.wordmark.unwrap_or(1.0),
+                );
+                stacked.push((blocks, overlay.skin.paint(
+                    &mounted.shaper,
+                    scale,
+                    focused,
+                    None,
+                    &mut assets,
+                    fluxa_ui::PaintInput {
+                        context: &context,
+                        pointer: pointer_for(Some(index)),
+                        down,
+                        opacity,
+                    },
+                    |id, nodes| updates.push((id, nodes)),
+                )));
+            }
         });
         {
             let mut backend = self.egui_renderer.lock();
@@ -182,6 +245,15 @@ impl Gpu {
             for id in &output.textures_delta.free {
                 mounted.scene.invalidate_texture(texture_key(*id));
                 backend.free_texture(id);
+            }
+            let live = player
+                .and_then(|model| model.video)
+                .into_iter()
+                .chain(fluxa_ui::player_video(&fluxa_ui::gfx::Context::from_backend(
+                    &self.egui_context,
+                )));
+            for id in live {
+                mounted.scene.invalidate_texture(texture_key(id));
             }
         }
         output.textures_delta.clear();
@@ -198,6 +270,12 @@ impl Gpu {
         }
         let content = mounted.skin.content_height();
         let mut layout = crate::skins::remember(frame);
+        for (blocks, frame) in stacked {
+            if blocks {
+                layout.focusable.clear();
+            }
+            draw::merge(&mut layout, crate::skins::remember_more(frame));
+        }
         layout.scroll_max = Some((content - viewport.height).max(0.0));
         for event in &events {
             match event {
@@ -286,7 +364,11 @@ impl Gpu {
                 &mut mounted.scene,
                 &mut mounted.atlas,
                 scale,
-                clear_value(fluxa_ui::background(), false),
+                if player.is_some_and(|model| model.passthrough || model.video_hole) {
+                    wgpu::Color::TRANSPARENT
+                } else {
+                    clear_value(fluxa_ui::background(), false)
+                },
                 [self.config.width, self.config.height],
                 &backend,
             )

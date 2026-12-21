@@ -1,5 +1,6 @@
 mod assets;
 mod launch;
+mod layers;
 use crate::skins::Screens;
 use assets::*;
 pub(crate) use assets::{BRAND_MARK_BYTES, HostAssets, SvgIconRegistry};
@@ -20,16 +21,6 @@ use render::*;
 use crate::render::presenter::{Drawn, Frame, Mesher, Presenter, SharedBackend};
 use crate::*;
 use fluxa_renderer::glass::GlassStyle;
-
-pub(crate) fn mounted_home_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("FLUXA_MOUNTED_HOME").is_some())
-}
-
-pub(crate) fn mounted_welcome_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("FLUXA_MOUNTED_WELCOME").is_some())
-}
 
 pub(crate) struct Gpu {
     pub(crate) instance: wgpu::Instance,

@@ -1014,6 +1014,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 /* ==== Player ============================================================ */
 
 .layer, .panel-box, .splash { gap: var(--gap-base); padding: var(--space-5); }
+.cue-layer { padding-bottom: 6rem; }
+.cue { font-size: var(--text-xl); font-weight: 500; color: #ffffff; text-align: center; max-width: 80vw; }
 .layer.top-left { place: top left; }
 .layer.top-right { place: top right; }
 .layer.left { place: left; }

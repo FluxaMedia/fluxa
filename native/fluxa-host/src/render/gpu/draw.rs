@@ -32,7 +32,7 @@ pub(super) struct Overlays<'a> {
     pub(super) window_fullscreen: bool,
 }
 
-fn merge(layout: &mut HomeLayout, skin: HomeLayout) {
+pub(super) fn merge(layout: &mut HomeLayout, skin: HomeLayout) {
     layout.activated = skin.activated.or(layout.activated.take());
     if skin.text_input_node.is_some() {
         layout.text_input = skin.text_input;
@@ -202,7 +202,7 @@ pub(super) fn draw_page(
     }
 }
 
-fn skin_video(texture: Option<egui::TextureId>) -> Option<egui::TextureId> {
+pub(super) fn skin_video(texture: Option<egui::TextureId>) -> Option<egui::TextureId> {
     if crate::images::dom_images::plane() {
         texture.map(|_| fluxa_ui::DOM_TRAILER)
     } else {

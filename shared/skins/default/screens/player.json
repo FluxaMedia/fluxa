@@ -175,6 +175,18 @@
     },
     {
       "type": "column",
+      "class": "fullscreen layer bottom cue-layer",
+      "when": "player.cueSkin && player.cue != \"\"",
+      "children": [
+        {
+          "type": "text",
+          "class": "cue",
+          "text": "{player.cue}"
+        }
+      ]
+    },
+    {
+      "type": "column",
       "class": "overlay-fade scrim-top fullscreen fill-space",
       "when": "player.mounted",
       "props": {

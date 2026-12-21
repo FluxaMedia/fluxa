@@ -23,6 +23,7 @@ mod lazy;
 mod media;
 mod mounted;
 pub use mounted::{MountedSkin, PaintInput, SharedShaper};
+pub(crate) use mounted::{rgba, scene_rect, texture_key};
 mod pinned;
 mod prefetch;
 mod replay;
@@ -46,7 +47,7 @@ use self::lazy::{expand_flow, has_flow};
 pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
-    PlayingVideo, VideoRequest, expanded_trailer, set_expanded_trailer, set_player_video,
+    PlayingVideo, VideoRequest, expanded_trailer, set_expanded_trailer, player_video, set_player_video,
     set_playing_video, take_video_request, video_playing,
 };
 use self::pinned::*;
@@ -238,6 +239,41 @@ pub fn draw_skin_transient(
             TOP_LAYER.set(false);
             None
         }
+    }
+}
+
+pub fn transient_opacity(context: &crate::gfx::Context, key: &str, present: bool) -> f32 {
+    let id = Id::new(("skin-transient", key));
+    let live = id.with("live");
+    let was = context
+        .data(|data| data.get_temp::<bool>(live))
+        .unwrap_or(false);
+    if present {
+        if !was {
+            crate::theme::motion::reset(context, id);
+        }
+        context.data_mut(|data| data.insert_temp(live, true));
+        if was {
+            crate::theme::motion::presence(context, id, true, crate::theme::motion::normal())
+        } else {
+            crate::theme::motion::appear(
+                context,
+                id,
+                crate::theme::motion::normal(),
+                crate::theme::motion::Ease::Out,
+            )
+        }
+    } else if was {
+        let opacity =
+            crate::theme::motion::presence(context, id, false, crate::theme::motion::normal());
+        if opacity <= 0.001 {
+            context.data_mut(|data| data.remove::<bool>(live));
+            crate::theme::motion::reset(context, id);
+            return 0.0;
+        }
+        opacity
+    } else {
+        0.0
     }
 }
 
