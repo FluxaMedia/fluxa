@@ -638,6 +638,19 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     }
     rebuild_current_ui(state);
     state.auto_focus = None;
+    state.pressed_tab = state
+        .ui
+        .focused()
+        .filter(|_| {
+            matches!(
+                input,
+                KeyInput::Key(Key::Enter) | KeyInput::Gamepad(GamepadButton::South)
+            )
+        })
+        .and_then(|node| match crate::skins::local_for_node(node)? {
+            crate::skins::Local::Choose(key, value) if key == "section" => Some((key, value)),
+            _ => None,
+        });
     if let Some(node) = state.ui.focused() {
         let route = active_route(state);
         state.left_focus.retain(|(left, _)| *left != route);

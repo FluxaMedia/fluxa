@@ -92,7 +92,7 @@ impl Target {
 
 pub(crate) struct CardMenu {
     target: Target,
-    selected: Option<usize>,
+    pub(crate) selected: Option<usize>,
     anchor: Pos2,
 }
 

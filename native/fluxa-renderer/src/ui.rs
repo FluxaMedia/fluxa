@@ -169,6 +169,8 @@ pub struct UiTree {
     dock_entry: Option<NodeId>,
     dock: HashSet<NodeId>,
     left_content: Option<NodeId>,
+    entries: HashMap<NodeId, NodeId>,
+    pane: HashSet<NodeId>,
 }
 
 impl Default for UiTree {
@@ -185,6 +187,8 @@ impl Default for UiTree {
             dock_entry: None,
             dock: HashSet::new(),
             left_content: None,
+            entries: HashMap::new(),
+            pane: HashSet::new(),
         }
     }
 }
@@ -226,6 +230,32 @@ impl UiTree {
 
     pub fn set_dock(&mut self, ids: impl IntoIterator<Item = NodeId>) {
         self.dock = ids.into_iter().collect();
+    }
+
+    pub fn set_entries(&mut self, entries: impl IntoIterator<Item = (NodeId, NodeId)>) {
+        self.entries = entries.into_iter().collect();
+    }
+
+    pub fn set_pane(&mut self, ids: impl IntoIterator<Item = NodeId>) {
+        self.pane = ids.into_iter().collect();
+    }
+
+    pub fn has_pane(&self) -> bool {
+        !self.pane.is_empty()
+    }
+
+    pub fn focus_pane(&mut self) -> Option<UiAction> {
+        let current = self.focused?;
+        if self.pane.contains(&current) || self.dock.contains(&current) {
+            return None;
+        }
+        let target = self
+            .pane
+            .iter()
+            .filter_map(|id| self.entries.get(id))
+            .copied()
+            .find(|id| self.is_focusable(*id))?;
+        self.set_focus(Some(target))
     }
 
     pub fn carry_dock_return(&mut self, previous: &Self) {
@@ -498,6 +528,9 @@ impl UiTree {
             if crosses && (!horizontal || from_dock != inward) {
                 continue;
             }
+            if !horizontal && self.pane.contains(&current_id) != self.pane.contains(&node.id) {
+                continue;
+            }
             if stay_in_row && !crosses && !in_row(node.bounds) {
                 continue;
             }
@@ -528,6 +561,20 @@ impl UiTree {
                 .filter(|id| self.is_focusable(*id) && allow(*id));
             id = entry.unwrap_or(id);
             self.left_content = Some(current_id);
+        } else if let Some(&chosen) = self.entries.get(&id)
+            && self.entries.get(&current_id) != Some(&chosen)
+            && self.node(id).zip(self.node(chosen)).is_some_and(|(node, chosen)| {
+                let (node, chosen) = (node.bounds, chosen.bounds);
+                if horizontal {
+                    node.x < chosen.right() && chosen.x < node.right()
+                } else {
+                    node.y < chosen.bottom() && chosen.y < node.bottom()
+                }
+            })
+            && self.is_focusable(chosen)
+            && allow(chosen)
+        {
+            id = chosen;
         }
         self.set_focus(Some(id))
     }

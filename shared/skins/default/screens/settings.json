@@ -118,6 +118,9 @@
         {
           "type": "column",
           "class": "settings-rail",
+          "props": {
+            "group": "pane"
+          },
           "children": [
             {
               "type": "scroll",

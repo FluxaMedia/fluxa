@@ -566,13 +566,17 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
             }
         }
         if matches!(action, UiAction::Back) {
-            if state.profiles.is_some() {
+            let subpage = state.route == Route::Settings && state.settings.page_open;
+            if !subpage && state.ui.focus_pane().is_some() {
+                ensure_focused_visible(state);
+            } else if state.profiles.is_some() {
                 crate::screens::profiles::back(state);
             } else if state.route == Route::Calendar && state.calendar.selected_day.is_some() {
                 state.calendar.selected_day = None;
                 reset_ui(state);
             } else if state.route == Route::Settings
-                && (state.settings.section_open || state.settings.page_open)
+                && (state.settings.page_open
+                    || state.settings.section_open && !state.ui.has_pane())
             {
                 close_settings_section(state);
             } else {

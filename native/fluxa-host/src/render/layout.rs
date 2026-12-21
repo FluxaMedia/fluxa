@@ -276,17 +276,16 @@ pub(crate) fn rebuild_ui_from_layout(
     layout: &HomeLayout,
     [width, height]: [u32; 2],
 ) {
-    let target_count = layout
-        .focusable
-        .iter()
-        .filter(|(_, bounds)| {
-            // Keep off-screen targets in the focus graph. Pointer hit testing
-            // still ignores them because their bounds do not contain an
-            // on-screen position, while D-pad navigation can select a card
-            // and ask the scroll controller to reveal it.
-            !bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0
-        })
-        .count();
+    let reachable = |(id, bounds): &&(u64, fluxa_ui::gfx::Rect)| {
+        !bounds.is_negative()
+            && bounds.width() >= 1.0
+            && bounds.height() >= 1.0
+            && !matches!(
+                crate::skins::local_for_node(*id),
+                Some(crate::skins::Local::MenuDismiss)
+            )
+    };
+    let target_count = layout.focusable.iter().filter(reachable).count();
     let root = state.ui.root();
     let same_targets = state
         .ui
@@ -295,9 +294,7 @@ pub(crate) fn rebuild_ui_from_layout(
         && layout
             .focusable
             .iter()
-            .filter(|(_, bounds)| {
-                !bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0
-            })
+            .filter(reachable)
             .zip(
                 state
                     .ui
@@ -310,9 +307,7 @@ pub(crate) fn rebuild_ui_from_layout(
         // Scrolling changes focus-target coordinates continuously, but not
         // the focus graph. Update those bounds in place instead of allocating
         // a Vec and rebuilding the whole UiTree on every scroll frame.
-        for (id, bounds) in layout.focusable.iter().filter(|(_, bounds)| {
-            !bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0
-        }) {
+        for (id, bounds) in layout.focusable.iter().filter(reachable) {
             if let Some(node) = state.ui.node_mut(*id) {
                 node.bounds = fluxa_renderer::Rect {
                     x: bounds.left(),
@@ -332,10 +327,8 @@ pub(crate) fn rebuild_ui_from_layout(
     let targets = layout
         .focusable
         .iter()
-        .filter_map(|(id, bounds)| {
-            (!bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0)
-                .then_some((*id, *bounds))
-        })
+        .filter(reachable)
+        .copied()
         .collect::<Vec<_>>();
     let route = active_route(state);
     let hint = state
@@ -348,14 +341,34 @@ pub(crate) fn rebuild_ui_from_layout(
             .node(node)
             .is_some_and(|node| node.kind == UiNodeKind::Input)
     };
+    let returning = state.built_route.replace(route) != Some(route);
     let previous_focus = state
         .ui
         .focused()
+        .filter(|_| !returning)
         .map(|node| (node, was_input(node)))
         .or(hint.map(|(_, node, input)| (node, input)))
         .filter(|(node, input)| *input || !crate::skins::is_field(*node))
         .map(|(node, _)| node);
-    let returning = state.built_route.replace(route) != Some(route);
+    let menu_pick = state.card_menu.as_ref().and_then(|menu| menu.selected);
+    if menu_pick.is_some() && state.menu_return.is_none() {
+        state.menu_return = previous_focus;
+    }
+    let restored = if state.card_menu.is_none() {
+        state.menu_return.take()
+    } else {
+        None
+    };
+    let claimed = targets
+        .iter()
+        .map(|(id, _)| *id)
+        .find(|id| match crate::skins::local_for_node(*id) {
+            Some(crate::skins::Local::MenuPick(pick)) => menu_pick == Some(pick),
+            Some(crate::skins::Local::Choose(key, value)) => {
+                state.pressed_tab.as_ref() == Some(&(key, value))
+            }
+            _ => false,
+        });
     let left = state
         .left_focus
         .iter()
@@ -367,7 +380,7 @@ pub(crate) fn rebuild_ui_from_layout(
             )
         })
         .map(|(_, node)| *node);
-    let retained_focus = [left, previous_focus]
+    let retained_focus = [restored, left, previous_focus]
         .into_iter()
         .flatten()
         .find(|node| targets.iter().any(|(id, _)| id == node));
@@ -473,6 +486,19 @@ pub(crate) fn rebuild_ui_from_layout(
         .filter(|id| ui.node(*id).is_some())
         .collect::<Vec<_>>();
     ui.set_dock(docked.iter().copied());
+    ui.set_pane(layout.pane.iter().copied());
+    let choice = |id: u64| match crate::skins::local_for_node(id) {
+        Some(crate::skins::Local::Choose(key, _)) => Some(key),
+        _ => None,
+    };
+    let chosen = layout
+        .chosen
+        .iter()
+        .filter_map(|&id| Some((choice(id)?, id)))
+        .collect::<std::collections::HashMap<_, _>>();
+    ui.set_entries(layout.focusable.iter().filter_map(|&(id, _)| {
+        Some((id, *chosen.get(&choice(id)?)?))
+    }));
     ui.carry_dock_return(&state.ui);
     let entry = docked
         .iter()
@@ -557,7 +583,7 @@ pub(crate) fn rebuild_ui_from_layout(
         find(&|node| node == fallback)
     };
     let untouched = state.auto_focus.is_some() && state.auto_focus == previous_focus;
-    let kept = retained_focus.filter(|_| !untouched || preferred.is_none());
+    let kept = claimed.or(retained_focus.filter(|_| !untouched || preferred.is_none()));
     let focus = kept.or(preferred).or(first_target).unwrap_or(fallback);
     if kept.is_none() {
         state.auto_focus = Some(focus);

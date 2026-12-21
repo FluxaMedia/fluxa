@@ -1367,6 +1367,7 @@ impl MountedSkin {
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
         let mut rail_hot: Option<bool> = None;
         let mut railed: IdMap<()> = IdMap::default();
+        let mut paned: IdMap<()> = IdMap::default();
         let mut zoomed: IdMap<(Pos2, f32)> = IdMap::default();
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
@@ -1417,6 +1418,17 @@ impl MountedSkin {
             let input = node.kind == "input";
             let in_rail = prop(node, "group") == "sidebar"
                 || parent.is_some_and(|parent| railed.contains_key(&parent));
+            if node.props.get("selected").is_some_and(truthy) && focus_target(node).is_some() {
+                frame.layout.chosen.push(id);
+            }
+            if prop(node, "group") == "pane"
+                || parent.is_some_and(|parent| paned.contains_key(&parent))
+            {
+                paned.insert(widget.id, ());
+                if focus_target(node).is_some() {
+                    frame.layout.pane.push(id);
+                }
+            }
             if in_rail {
                 railed.insert(widget.id, ());
                 if focus_target(node).is_some() {

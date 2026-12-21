@@ -20,6 +20,8 @@ pub struct HomeLayout {
     pub choices: Vec<(u64, ChoiceRequest)>,
     pub focusable: Vec<(u64, Rect)>,
     pub rail: Vec<u64>,
+    pub pane: Vec<u64>,
+    pub chosen: Vec<u64>,
     pub neighbors: Vec<(u64, crate::Dir, u64)>,
     pub activated: Option<u64>,
     pub hovered: Option<(u64, Rect)>,
