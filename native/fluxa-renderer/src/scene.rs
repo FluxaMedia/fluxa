@@ -357,7 +357,7 @@ impl SceneRenderer {
         scale: f32,
         clear: wgpu::Color,
         size_px: [u32; 2],
-        external: &crate::egui_wgpu_backend::EguiWgpuBackend,
+        external: &crate::textures::Textures,
     ) -> Option<wgpu::CommandBuffer> {
         for key in self.touched.drain(..) {
             scene.invalidate_texture(key);
@@ -555,13 +555,7 @@ impl SceneRenderer {
                     let bind = if batch.backdrop.is_some() {
                         backdrop.as_ref().map(backdrop::Backdrop::blurred)
                     } else if fluxa_scene::is_external(batch.texture) {
-                        let id = batch.texture & !fluxa_scene::EXTERNAL;
-                        let texture = if id & 1 == 0 {
-                            egui::TextureId::Managed(id >> 1)
-                        } else {
-                            egui::TextureId::User(id >> 1)
-                        };
-                        external.texture_bind_group(texture)
+                        external.bind_group(fluxa_scene::TextureId::from_key(batch.texture))
                     } else {
                         self.images.get(&batch.texture).map(|image| &image.bind)
                     };
@@ -685,7 +679,7 @@ mod tests {
     struct Rig {
         device: wgpu::Device,
         queue: wgpu::Queue,
-        backend: crate::egui_wgpu_backend::EguiWgpuBackend,
+        backend: crate::textures::Textures,
         renderer: SceneRenderer,
         atlas: GlyphAtlas,
         scene: Scene,
@@ -693,8 +687,8 @@ mod tests {
 
     impl Rig {
         fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-            let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(device, FORMAT);
-            let renderer = SceneRenderer::new(device, queue, FORMAT, backend.texture_layout());
+            let backend = crate::textures::Textures::new(device);
+            let renderer = SceneRenderer::new(device, queue, FORMAT, backend.layout());
             Self {
                 device: device.clone(),
                 queue: queue.clone(),
@@ -1067,8 +1061,8 @@ mod tests {
             },
         );
         let mut atlas = GlyphAtlas::new();
-        let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(&device, format);
-        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.texture_layout());
+        let backend = crate::textures::Textures::new(&device);
+        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.layout());
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 256 * 256,
@@ -1184,8 +1178,8 @@ mod tests {
             },
         );
         let mut atlas = GlyphAtlas::new();
-        let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(&device, format);
-        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.texture_layout());
+        let backend = crate::textures::Textures::new(&device);
+        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.layout());
         let view = texture.create_view(&Default::default());
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

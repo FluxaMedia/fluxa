@@ -184,7 +184,7 @@ pub(crate) fn pump(state: &mut RendererState) {
             .and_then(|trickplay| trickplay.poll(session))
             .or_else(|| video.take_thumbnail());
         let thumbnail = match (thumbnail, gpu.as_ref()) {
-            (Some(thumbnail), Some(gpu)) => player.filmstrip.accept(thumbnail, &gpu.egui_context),
+            (Some(thumbnail), Some(gpu)) => player.filmstrip.accept(thumbnail, &gpu.ui),
             (thumbnail, _) => thumbnail,
         };
         if let Some(time) = player.filmstrip.next() {
@@ -198,19 +198,18 @@ pub(crate) fn pump(state: &mut RendererState) {
             }
         }
         if let (Some(thumbnail), Some(gpu)) = (thumbnail, gpu.as_ref()) {
-            let image = egui::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
+            let image = fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
             match player.thumbnail.as_mut() {
                 Some((time, texture)) => {
-                    texture.set(image, egui::TextureOptions::LINEAR);
+                    texture.set(image, fluxa_ui::gfx::TextureOptions::LINEAR);
                     *time = thumbnail.time;
                 }
                 None => {
                     player.thumbnail = Some((
                         thumbnail.time,
-                        gpu.egui_context.load_texture(
-                            "fluxa-seek-thumbnail",
+                        gpu.ui.load_texture(
                             image,
-                            egui::TextureOptions::LINEAR,
+                            fluxa_ui::gfx::TextureOptions::LINEAR,
                         ),
                     ))
                 }

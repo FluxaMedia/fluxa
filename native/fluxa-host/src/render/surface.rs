@@ -91,7 +91,7 @@ impl FluxaHost {
     pub fn pump_artwork(&self) {
         self.peek(|state| {
             if let Some(gpu) = state.gpu.as_mut() {
-                let context = gpu.egui_context.clone();
+                let context = gpu.ui.clone();
                 for _ in 0..32 {
                     if !gpu.artwork.ingest(&context) {
                         break;

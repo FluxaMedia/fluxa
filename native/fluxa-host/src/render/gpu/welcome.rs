@@ -113,7 +113,7 @@ impl Gpu {
         route: Route,
         viewport: Viewport,
         focused: Option<u64>,
-        raw_input: egui::RawInput,
+        raw_input: fluxa_ui::gfx::FrameInput,
         events: Vec<fluxa_input::Event>,
         custom_background: Option<&str>,
         home: &HomeModel,
@@ -135,12 +135,12 @@ impl Gpu {
             !self.artwork.fetcher.has_foreground_pending() && !self.artwork.converting();
         let mut launching = false;
         let mounted = self.mounted_welcome.get_or_insert_with(|| {
-            let backend = self.egui_renderer.lock();
+            let backend = self.textures.lock();
             MountedWelcome::new(
                 &self.device,
                 &self.queue,
                 self.sdr_format.remove_srgb_suffix(),
-                backend.texture_layout(),
+                backend.layout(),
                 self.shaper.clone(),
             )
         });
@@ -171,14 +171,13 @@ impl Gpu {
         }
         let pointer = mounted.pointer;
         let down = mounted.down;
-        let mut output = self.egui_context.run_ui(raw_input, |ui| {
-            let context = fluxa_ui::gfx::Context::from_backend(ui.ctx());
+        let ((), output) = self.ui.run(raw_input, |context| {
             let mut assets = HostAssets {
                 background: self
                     .theme_background
                     .as_ref()
                     .map(|(texture, size)| (texture.id(), *size)),
-                brand_mark: self.brand_mark.as_ref().map(egui::TextureHandle::id),
+                brand_mark: self.brand_mark.as_ref().map(fluxa_ui::gfx::TextureHandle::id),
                 brand_colors: Some([
                     hex_color(&self.brand_icon.from),
                     hex_color(&self.brand_icon.to),
@@ -193,7 +192,7 @@ impl Gpu {
                 playback_unavailable: home.playback_unavailable.as_deref(),
                 mirror: self.mirror,
                 launch: &mut self.launch_clip,
-                context: self.egui_context.clone(),
+                context: self.ui.clone(),
             };
             if let Some(player) = player {
                 updates.push((
@@ -319,39 +318,29 @@ impl Gpu {
             }
         });
         {
-            let mut backend = self.egui_renderer.lock();
-            for (id, deltas) in &output.textures_delta.set {
-                for delta in deltas {
-                    backend.update_texture(&self.device, &self.queue, *id, delta);
-                }
+            let mut backend = self.textures.lock();
+            backend.apply(&self.device, &self.queue, &output.textures);
+            for (id, _) in &output.textures.set {
+                mounted.scene.invalidate_texture(id.key());
             }
-            for (id, _) in &output.textures_delta.set {
-                mounted.scene.invalidate_texture(texture_key(*id));
+            for id in &output.textures.free {
+                mounted.scene.invalidate_texture(id.key());
             }
-            for id in &output.textures_delta.free {
-                mounted.scene.invalidate_texture(texture_key(*id));
-                backend.free_texture(id);
-            }
-            let context = fluxa_ui::gfx::Context::from_backend(&self.egui_context);
             let live = player
                 .and_then(|model| model.video)
                 .into_iter()
                 .chain(ambient.and_then(|view| view.video))
-                .chain(fluxa_ui::player_video(&context))
-                .chain(fluxa_ui::playing_video(&context).map(|playing| playing.texture));
+                .chain(fluxa_ui::player_video(&self.ui))
+                .chain(fluxa_ui::playing_video(&self.ui).map(|playing| playing.texture));
             for id in live {
-                mounted.scene.invalidate_texture(texture_key(id));
+                mounted.scene.invalidate_texture(id.key());
             }
         }
-        output.textures_delta.clear();
-        let repaint = output
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+        let repaint = output.repaint_after;
         let frame = painted.ok_or_else(|| "Mounted skin did not paint".to_owned())?;
         for region in mounted.skin.scroll_regions() {
             fluxa_ui::report_scroll_region(
-                fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+                &self.ui,
                 region,
             );
         }
@@ -457,7 +446,7 @@ impl Gpu {
         }
         let started = web_time::Instant::now();
         let drawn = {
-            let backend = self.egui_renderer.lock();
+            let backend = self.textures.lock();
             mounted.renderer.render(
                 &self.device,
                 &self.queue,
@@ -531,7 +520,7 @@ impl Gpu {
         }
         Ok(FrameOutput {
             layout,
-            cursor: egui::CursorIcon::Default,
+            cursor: fluxa_ui::gfx::CursorIcon::Default,
             copied: None,
             wants_keyboard: focused.is_some_and(crate::skins::is_field),
             text_runs: Vec::new(),
@@ -543,10 +532,10 @@ impl Gpu {
     }
 }
 
-fn texture_key(id: egui::TextureId) -> fluxa_scene::TextureKey {
+fn texture_key(id: fluxa_ui::gfx::TextureId) -> fluxa_scene::TextureKey {
     match id {
-        egui::TextureId::Managed(id) => fluxa_scene::external(true, id),
-        egui::TextureId::User(id) => fluxa_scene::external(false, id),
+        fluxa_ui::gfx::TextureId::Managed(id) => fluxa_scene::external(true, id),
+        fluxa_ui::gfx::TextureId::User(id) => fluxa_scene::external(false, id),
     }
 }
 

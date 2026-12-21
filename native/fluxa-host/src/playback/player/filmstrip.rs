@@ -6,7 +6,7 @@ const FRAMES_KEPT: usize = 48;
 #[derive(Default)]
 pub(super) struct Filmstrip {
     wanted: Vec<f64>,
-    frames: Vec<(f64, egui::TextureHandle)>,
+    frames: Vec<(f64, fluxa_ui::gfx::TextureHandle)>,
     pending: Option<(f64, Instant)>,
     failed: Vec<f64>,
     chapters: bool,
@@ -40,7 +40,7 @@ impl Filmstrip {
         !self.wanted.is_empty()
     }
 
-    pub(super) fn textures(&self) -> Vec<(f64, egui::TextureId, fluxa_geom::Vec2)> {
+    pub(super) fn textures(&self) -> Vec<(f64, fluxa_ui::gfx::TextureId, fluxa_geom::Vec2)> {
         self.frames
             .iter()
             .map(|(slot, texture)| {
@@ -56,7 +56,7 @@ impl Filmstrip {
     pub(super) fn accept(
         &mut self,
         thumbnail: Thumbnail,
-        context: &egui::Context,
+        context: &fluxa_ui::gfx::Context,
     ) -> Option<Thumbnail> {
         if !self.active() {
             return Some(thumbnail);
@@ -71,9 +71,9 @@ impl Filmstrip {
         if (thumbnail.time - slot).abs() > spacing {
             return None;
         }
-        let image = egui::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
+        let image = fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
         let texture =
-            context.load_texture("fluxa-seek-filmstrip", image, egui::TextureOptions::LINEAR);
+            context.load_texture(image, fluxa_ui::gfx::TextureOptions::LINEAR);
         self.frames.retain(|(at, _)| (at - slot).abs() >= 0.01);
         self.frames.push((slot, texture));
         if self.frames.len() > FRAMES_KEPT {

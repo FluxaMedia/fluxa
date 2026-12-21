@@ -11,7 +11,7 @@ gl-video = ["dep:glow", "wgpu/gles"]
 [dependencies]
 glow = { version = "0.17", optional = true }
 raw-window-handle = "0.6"
-egui = "0.37"
+epaint_default_fonts = "0.37"
 fluxa-artwork = { path = "../fluxa-artwork" }
 fluxa_aggmeta = { path = "../../core/fluxa-core/fluxa-aggmeta" }
 fluxa-effects = { path = "../fluxa-effects", default-features = false }

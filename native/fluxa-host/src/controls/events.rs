@@ -250,7 +250,7 @@ impl FluxaHost {
         });
     }
 
-    pub fn egui_navigates(&self) -> bool {
+    pub fn ui_navigates(&self) -> bool {
         false
     }
 
@@ -258,7 +258,7 @@ impl FluxaHost {
         self.peek(|state| state.wants_keyboard).unwrap_or(false)
     }
 
-    pub fn cursor(&self) -> egui::CursorIcon {
+    pub fn cursor(&self) -> fluxa_ui::gfx::CursorIcon {
         self.peek(|state| state.cursor).unwrap_or_default()
     }
 
@@ -404,9 +404,7 @@ impl FluxaHost {
     pub fn dismiss_text_toolbar(&self) {
         self.peek(|state| {
             if let Some(gpu) = state.gpu.as_ref() {
-                fluxa_ui::dismiss_text_toolbar(fluxa_ui::gfx::Context::from_backend(
-                    &gpu.egui_context,
-                ));
+                fluxa_ui::dismiss_text_toolbar(&gpu.ui);
             }
         });
     }

@@ -55,23 +55,6 @@ impl IconSize {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Weight {
-    Regular,
-    Medium,
-    Bold,
-}
-
-impl Weight {
-    pub fn font(self, size: f32) -> FontId {
-        match self {
-            Weight::Regular => crate::render::fonts::regular(size),
-            Weight::Medium => crate::render::fonts::medium(size),
-            Weight::Bold => crate::render::fonts::bold(size),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Insets {
     pub left: f32,
@@ -249,16 +232,6 @@ pub(crate) fn fill() -> Node {
     leaf(Vec2::ZERO).grow(1.0).align_self(Align::Stretch)
 }
 
-pub(crate) fn text_size(painter: &crate::gfx::Painter, text: &str, font: &FontId) -> Vec2 {
-    painter
-        .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE)
-        .size()
-}
-
-pub(crate) fn text(painter: &crate::gfx::Painter, text: &str, font: &FontId) -> Node {
-    leaf(text_size(painter, text, font))
-}
-
 thread_local! {
     static MUTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -285,19 +258,6 @@ fn vec(axis: Axis, main: f32, cross: f32) -> Vec2 {
 }
 
 impl Node {}
-
-pub(crate) fn paint_text(
-    painter: &crate::gfx::Painter,
-    slot: Rect,
-    text: &str,
-    font: &FontId,
-    color: Color32,
-    align: Align2,
-) {
-    let fitted = crate::truncate_to_width(painter, text, font, slot.width());
-    let anchor = align.pos_in_rect(&slot);
-    draw_text(painter, anchor, align, fitted, font.clone(), color, None);
-}
 
 pub(crate) fn centered(parent: Rect, size: Vec2) -> Rect {
     anchored(parent, Align2::CENTER_CENTER, size, 0.0)

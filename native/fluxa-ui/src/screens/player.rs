@@ -333,7 +333,6 @@ pub fn player_base(
     }
     if reveal < 1.0 && player.has_video() {
         let slot = nodes.len() as u32;
-        let radius = if side.is_some() { radius } else { 0.0 };
         nodes.push((
             slot,
             crate::skin::scene_quad(

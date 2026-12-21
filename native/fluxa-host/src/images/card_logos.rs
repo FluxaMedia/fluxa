@@ -41,7 +41,7 @@ pub(crate) fn tick(state: &mut RendererState) {
                     write(session.storage(), STORAGE_KEY, &json!(known));
                 }
                 if let Some(gpu) = state.gpu.as_ref() {
-                    gpu.egui_context.request_repaint();
+                    gpu.ui.request_repaint();
                 }
             }
             Err(TryRecvError::Empty) => return,

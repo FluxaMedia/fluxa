@@ -9,7 +9,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, egui};
+use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, CursorIcon as HostCursor};
 use fluxa_renderer::platform::GraphicsBackend;
 use gilrs::{Axis, Button, EventType, Gilrs};
 use winit::{
@@ -211,7 +211,7 @@ struct App {
     ime_allowed: bool,
     clipboard: Option<arboard::Clipboard>,
     modifiers: ModifiersState,
-    cursor: egui::CursorIcon,
+    cursor: HostCursor,
     pointer: [f32; 2],
     wheel: WheelSmoother,
     shown: bool,
@@ -239,7 +239,7 @@ impl App {
             ime_allowed: false,
             clipboard: arboard::Clipboard::new().ok(),
             modifiers: ModifiersState::empty(),
-            cursor: egui::CursorIcon::Default,
+            cursor: HostCursor::Default,
             pointer: [0.0, 0.0],
             wheel: WheelSmoother::default(),
             shown: false,
@@ -372,7 +372,7 @@ impl App {
 
     fn key(&mut self, host: &FluxaHost, key: &WinitKey, text: Option<&str>, pressed: bool) {
         let input_key = input_key(key);
-        let navigating = host.egui_navigates()
+        let navigating = host.ui_navigates()
             && matches!(
                 key,
                 WinitKey::Named(
@@ -507,11 +507,11 @@ impl App {
         if cursor != self.cursor {
             self.cursor = cursor;
             window.set_cursor(match cursor {
-                egui::CursorIcon::PointingHand => CursorIcon::Pointer,
-                egui::CursorIcon::Text => CursorIcon::Text,
+                HostCursor::PointingHand => CursorIcon::Pointer,
+                HostCursor::Text => CursorIcon::Text,
                 _ => CursorIcon::Default,
             });
-            window.set_cursor_visible(cursor != egui::CursorIcon::None);
+            window.set_cursor_visible(cursor != HostCursor::None);
         }
     }
 }

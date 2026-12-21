@@ -6,11 +6,11 @@ const MIPMAPPED_ARTWORK_SIDE: usize = 256;
 use super::texture::{ArtworkTexture, Pixels, Uploader};
 use fluxa_artwork::total_memory_kb;
 
-fn artwork_options(image: &egui::ColorImage, animated: bool) -> egui::TextureOptions {
+fn artwork_options(image: &fluxa_ui::gfx::ColorImage, animated: bool) -> fluxa_ui::gfx::TextureOptions {
     if animated || image.size[0].max(image.size[1]) > MIPMAPPED_ARTWORK_SIDE {
-        return egui::TextureOptions::LINEAR;
+        return fluxa_ui::gfx::TextureOptions::LINEAR;
     }
-    egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear))
+    fluxa_ui::gfx::TextureOptions::MIPMAPPED
 }
 // Android uses the same initial-document prefetch contract as desktop. This
 // is still bounded, but avoids evicting visible cards while the remaining
@@ -26,10 +26,10 @@ const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
 const LOW_MEMORY_TEXTURE_SHARE: u64 = 10;
 const LOW_MEMORY_DECODED_SHARE: u64 = 7;
 
-fn color_image(size: [usize; 2], raw: Vec<u8>) -> egui::ColorImage {
+fn color_image(size: [usize; 2], raw: Vec<u8>) -> fluxa_ui::gfx::ColorImage {
     let pixels =
         bytemuck::try_cast_vec(raw).unwrap_or_else(|(_, raw)| bytemuck::cast_slice(&raw).to_vec());
-    egui::ColorImage::new(size, pixels)
+    fluxa_ui::gfx::ColorImage::new(size, pixels)
 }
 
 fn decoded_budget(total_kb: Option<u64>) -> usize {
@@ -85,7 +85,7 @@ pub(crate) struct ArtworkLoader {
     pub(crate) fetcher: ArtworkFetcher,
     textures: HashMap<String, ArtworkTexture>,
     pub(crate) uploader: Option<Uploader>,
-    emoji: HashMap<String, Option<egui::TextureHandle>>,
+    emoji: HashMap<String, Option<fluxa_ui::gfx::TextureHandle>>,
     emoji_pending: Vec<String>,
     animations: HashMap<String, ArtworkAnimation>,
     animation_checked: HashSet<String>,
@@ -97,7 +97,7 @@ pub(crate) struct ArtworkLoader {
     texture_frame: HashMap<String, u64>,
     prefetch_keys: HashSet<String>,
     decoded: DecodedCache,
-    context: Option<egui::Context>,
+    context: Option<fluxa_ui::gfx::Context>,
     frame: u64,
     transparent_pixel_ratio: HashMap<String, f32>,
     pub(crate) tones: HashMap<String, [[u8; 3]; 2]>,
@@ -242,7 +242,7 @@ impl ArtworkLoader {
         }
     }
 
-    pub(crate) fn emoji(&mut self, cluster: &str) -> Option<egui::TextureId> {
+    pub(crate) fn emoji(&mut self, cluster: &str) -> Option<fluxa_ui::gfx::TextureId> {
         match self.emoji.get(cluster) {
             Some(texture) => texture.as_ref().map(|texture| texture.id()),
             None => {
@@ -254,7 +254,7 @@ impl ArtworkLoader {
         }
     }
 
-    fn rasterize_emoji(&mut self, context: &egui::Context) {
+    fn rasterize_emoji(&mut self, context: &fluxa_ui::gfx::Context) {
         let Some(rasterize) = crate::EMOJI_RASTERIZER.get() else {
             return;
         };
@@ -264,28 +264,27 @@ impl ArtworkLoader {
         }
         for cluster in pending {
             let texture = rasterize(&cluster, 96).map(|(width, height, rgba)| {
-                let image = egui::ColorImage::from_rgba_unmultiplied(
+                let image = fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(
                     [width as usize, height as usize],
                     &rgba,
                 );
                 context.load_texture(
-                    format!("emoji:{cluster}"),
                     image,
-                    egui::TextureOptions::LINEAR,
+                    fluxa_ui::gfx::TextureOptions::LINEAR,
                 )
             });
             self.emoji.insert(cluster, texture);
         }
     }
 
-    pub(crate) fn poll(&mut self, context: &egui::Context) {
+    pub(crate) fn poll(&mut self, context: &fluxa_ui::gfx::Context) {
         self.context.get_or_insert_with(|| context.clone());
         self.rasterize_emoji(context);
         self.ingest(context);
         self.advance_animations(context);
     }
 
-    pub(crate) fn ingest(&mut self, context: &egui::Context) -> bool {
+    pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context) -> bool {
         let budget = if fluxa_artwork::low_memory() {
             LOW_MEMORY_UPLOAD_BYTES
         } else {
@@ -468,7 +467,7 @@ impl ArtworkLoader {
         arrived
     }
 
-    fn advance_animations(&mut self, context: &egui::Context) {
+    fn advance_animations(&mut self, context: &fluxa_ui::gfx::Context) {
         let now = Instant::now();
         let active = std::mem::take(&mut self.active_animations);
         for (key, animation) in &mut self.animations {
@@ -502,8 +501,8 @@ impl ArtworkLoader {
                         let image =
                             color_image([width as usize, height as usize], frame.image.into_raw());
                         texture.set(
-                            egui::ImageData::Color(Arc::new(image)),
-                            egui::TextureOptions::LINEAR,
+                            image,
+                            fluxa_ui::gfx::TextureOptions::LINEAR,
                         );
                     }
                     context.request_repaint();
@@ -714,11 +713,11 @@ impl ArtworkLoader {
 
     fn upload(
         &mut self,
-        context: &egui::Context,
+        context: &fluxa_ui::gfx::Context,
         url: String,
         key: String,
         image: Pixels,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<fluxa_ui::gfx::TextureId> {
         let texture = self.create_texture(context, &key, image, false)?;
         let id = texture.id();
         self.latest_keys.insert(url, key.clone());
@@ -731,7 +730,7 @@ impl ArtworkLoader {
 
     fn create_texture(
         &self,
-        context: &egui::Context,
+        context: &fluxa_ui::gfx::Context,
         key: &str,
         image: Pixels,
         animated: bool,
@@ -740,8 +739,7 @@ impl ArtworkLoader {
             Pixels::Color(image) => {
                 let options = artwork_options(&image, animated);
                 Some(ArtworkTexture::Managed(context.load_texture(
-                    format!("fluxa-native-artwork-{key}"),
-                    egui::ImageData::Color(image),
+                    image,
                     options,
                 )))
             }
@@ -752,7 +750,7 @@ impl ArtworkLoader {
         }
     }
 
-    pub(crate) fn texture(&mut self, url: Option<&str>) -> Option<egui::TextureId> {
+    pub(crate) fn texture(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
         self.texture_for_priority(url, [MAX_ARTWORK_SIDE; 2], ArtworkFetchPriority::Visible)
     }
 
@@ -761,7 +759,7 @@ impl ArtworkLoader {
         url: Option<&str>,
         target_size: [u32; 2],
         priority: ArtworkFetchPriority,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<fluxa_ui::gfx::TextureId> {
         if self.disabled {
             return None;
         }
@@ -847,7 +845,7 @@ impl ArtworkLoader {
             .cloned()
     }
 
-    pub(crate) fn cached_texture(&self, url: Option<&str>) -> Option<egui::TextureId> {
+    pub(crate) fn cached_texture(&self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
         let url = fluxa_artwork::normalize_url(url?)?;
         self.latest_keys
             .get(&url)
@@ -885,7 +883,7 @@ mod tests {
         write_gif(&path);
         let url = path.to_string_lossy().into_owned();
 
-        let context = egui::Context::default();
+        let context = fluxa_ui::gfx::Context::default();
         let mut loader = ArtworkLoader::new(None);
         let started = Instant::now();
         let mut first = None;
@@ -922,7 +920,7 @@ mod tests {
             .unwrap();
         let url = path.to_string_lossy().into_owned();
 
-        let context = egui::Context::default();
+        let context = fluxa_ui::gfx::Context::default();
         let mut loader = ArtworkLoader::new(None);
         let started = Instant::now();
         let mut media = None;
@@ -962,7 +960,7 @@ mod tests {
         }
         let url = path.to_string_lossy().into_owned();
 
-        let context = egui::Context::default();
+        let context = fluxa_ui::gfx::Context::default();
         let mut loader = ArtworkLoader::new(None);
         let started = Instant::now();
         let mut sized = None;

@@ -6,9 +6,10 @@ license = "GPL-3.0-only"
 description = "Shared responsive Fluxa UI model, layout and egui drawing primitives."
 
 [dependencies]
-egui = "0.37"
+ahash = { version = "0.8", default-features = false }
 fluxa-artwork = { path = "../fluxa-artwork" }
 fluxa-geom = { path = "../fluxa-geom" }
+fluxa-input = { path = "../fluxa-input" }
 fluxa-scene = { path = "../fluxa-scene" }
 fluxa-text = { path = "../fluxa-text" }
 fluxa-theme = { path = "../fluxa-theme" }

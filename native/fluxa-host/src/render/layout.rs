@@ -569,7 +569,7 @@ pub(crate) fn sync_expanded(state: &mut RendererState) {
         .gpu
         .as_ref()
         .and_then(|gpu| {
-            fluxa_ui::expanded_poster(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
+            fluxa_ui::expanded_poster(&gpu.ui)
         })
         .map(|poster| poster.node);
     state.home.expanded_node = node;
@@ -622,7 +622,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     let visible_top = top_inset;
     let visible_bottom = (viewport.height - bottom_inset).max(visible_top + 1.0);
     let pending_y = state.gpu.as_ref().map_or(0.0, |gpu| {
-        fluxa_ui::screen_scroll_pending(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
+        fluxa_ui::screen_scroll_pending(&gpu.ui)
     });
     let grow = if viewport.is_tv() {
         node.bounds.height * (fluxa_ui::metric("focused-scale") - 1.0) * 0.5
@@ -655,7 +655,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         let inset = 24.0;
         let pending_x = state.gpu.as_ref().map_or(0.0, |gpu| {
             fluxa_ui::row_scroll_pending(
-                fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                &gpu.ui,
                 row,
             )
         });
@@ -745,7 +745,7 @@ fn reveal_in_row(
     };
     let (id, max, rect) = (region.id, region.max, region.rect);
     let pending = state.gpu.as_ref().map_or(0.0, |gpu| {
-        fluxa_ui::scroll_pending(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context), id)
+        fluxa_ui::scroll_pending(&gpu.ui, id)
     });
     let inset = 24.0;
     let left_edge = rect.min.x.max(0.0) + inset;

@@ -70,7 +70,7 @@ pub(crate) fn open(state: &mut RendererState) {
     state.keyboard_focus_visible = false;
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::request_field_focus(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             FIELD,
         );
     }

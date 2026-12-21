@@ -10,11 +10,11 @@ use std::{
 
 use web_time::Instant;
 
-pub use egui;
-use egui::{Pos2, Rect as EguiRect, Vec2};
+pub use fluxa_ui::gfx::CursorIcon;
+use fluxa_geom::{Pos2, Rect as EguiRect, Vec2};
 use fluxa_artwork::{ArtworkFetcher, Priority as ArtworkFetchPriority};
 use fluxa_effects::{SessionHandle, Snapshot, Storage, core_value};
-use fluxa_renderer::egui_wgpu_backend::EguiWgpuBackend;
+use fluxa_renderer::textures::Textures;
 use fluxa_renderer::platform::{GraphicsBackend, backends_for};
 use fluxa_renderer::svg_icons::{ICON_SIZE, ICONS, LOGO_SIZE, LOGOS, WORDMARK_SIZE, rasterize_svg};
 pub use fluxa_renderer::ui::{GamepadButton, Key};
@@ -275,7 +275,7 @@ struct RendererState {
     notified_field: u64,
     modifiers: fluxa_input::Modifiers,
     mouse_position: Option<Pos2>,
-    cursor: egui::CursorIcon,
+    cursor: fluxa_ui::gfx::CursorIcon,
     copied: Option<String>,
     wants_keyboard: bool,
     access: AccessFrame,
@@ -568,7 +568,7 @@ impl FluxaHost {
             notified_field: 0,
             modifiers: fluxa_input::Modifiers::NONE,
             mouse_position: None,
-            cursor: egui::CursorIcon::Default,
+            cursor: fluxa_ui::gfx::CursorIcon::Default,
             copied: None,
             wants_keyboard: false,
             access: AccessFrame::default(),
@@ -772,7 +772,6 @@ impl FluxaHost {
         self.peek(|state| {
             if let Some(gpu) = state.gpu.as_mut().filter(|gpu| !gpu.collect_text) {
                 gpu.collect_text = true;
-                gpu.egui_context.enable_accesskit();
                 state.redraw_at = Some(Instant::now());
             }
             rebuild_current_ui(state);

@@ -9,47 +9,6 @@ fn artwork_decode_size_tracks_card_pixels_and_display_density() {
     assert_eq!(artwork_target_size(logical_card, 2.5), [500, 250]);
 }
 
-struct EmptyHomeAssets;
-
-impl HomeAssets for EmptyHomeAssets {
-    fn texture(&mut self, _url: Option<&str>) -> Option<TextureId> {
-        None
-    }
-}
-
-fn draw_test_frame(
-    viewport: Viewport,
-    draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> HomeLayout {
-    draw_test_frames(viewport, 1, draw)
-}
-
-fn draw_test_frames(
-    viewport: Viewport,
-    frames: usize,
-    mut draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> HomeLayout {
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    let mut assets = EmptyHomeAssets;
-    let mut layout = HomeLayout::default();
-    for _ in 0..frames {
-        context
-            .run_ui(
-                crate::gfx::RawInput {
-                    screen_rect: Some(Rect::from_min_size(
-                        Pos2::ZERO,
-                        Vec2::new(viewport.width, viewport.height),
-                    )),
-                    ..Default::default()
-                },
-                |ui| layout = draw(ui.ctx(), &mut assets),
-            )
-            .drop_without_applying_deltas();
-    }
-    layout
-}
-
 #[test]
 fn core_snapshot_projection_keeps_home_rows_and_progress() {
     let model = home_model_from_core_snapshot(
@@ -737,60 +696,6 @@ fn folder_all_tab_merges_sources_without_duplicates() {
     assert_eq!(folder.cards(2).len(), 2);
 }
 
-fn rtl_galley(text: &str) -> std::sync::Arc<crate::gfx::Galley> {
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    for _ in 0..2 {
-        context
-            .run_ui(crate::gfx::RawInput::default(), |_| {})
-            .drop_without_applying_deltas();
-    }
-    context.fonts_mut(|fonts| {
-        fonts.layout_no_wrap(
-            text.to_owned(),
-            crate::render::fonts::regular(20.0),
-            Color32::WHITE,
-        )
-    })
-}
-
-#[test]
-fn arabic_word_is_joined_and_drawn_right_to_left() {
-    let galley = rtl_galley("با");
-    let glyphs = &galley.rows[0].glyphs;
-    assert_eq!(glyphs[0].chr, '\u{0627}');
-    assert_eq!(glyphs[1].chr, '\u{0628}');
-    assert!(glyphs[0].pos.x < glyphs[1].pos.x);
-    let isolated = rtl_galley("\u{0628}");
-    assert_ne!(
-        glyphs[1].uv_rect.size,
-        isolated.rows[0].glyphs[0].uv_rect.size
-    );
-    assert!(
-        glyphs
-            .iter()
-            .all(|glyph| glyph.uv_rect.size != crate::gfx::vec2(0.0, 0.0))
-    );
-}
-
-#[test]
-fn hebrew_title_has_glyphs_and_keeps_numbers_in_order() {
-    let galley = rtl_galley("שלום 2024");
-    let chars: String = galley.rows[0]
-        .glyphs
-        .iter()
-        .map(|glyph| glyph.chr)
-        .collect();
-    assert!(chars.starts_with("2024"));
-    assert!(
-        galley.rows[0]
-            .glyphs
-            .iter()
-            .filter(|glyph| !glyph.chr.is_whitespace())
-            .all(|glyph| glyph.uv_rect.size != crate::gfx::vec2(0.0, 0.0))
-    );
-}
-
 #[test]
 fn mdblist_ratings_keep_source_order_and_precision() {
     let item = serde_json::json!({
@@ -937,59 +842,6 @@ fn screens() -> std::sync::MutexGuard<'static, ()> {
     SCREENS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn painted_bottom(
-    viewport: Viewport,
-    mut draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> f32 {
-    let _screens = screens();
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    let mut assets = EmptyHomeAssets;
-    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    let mut bounds = None;
-    for _ in 0..4 {
-        let output = context.run_ui(
-            crate::gfx::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ui| {
-                draw(ui.ctx(), &mut assets);
-            },
-        );
-        bounds = output.text_bounds();
-        output.drop_without_applying_deltas();
-    }
-    bounds.map_or(0.0, |bounds| bounds.max.y)
-}
-
-fn focus_targets_after(
-    viewport: Viewport,
-    mut draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> Vec<(u64, Rect)> {
-    let _screens = screens();
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    let mut assets = EmptyHomeAssets;
-    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    let mut targets = Vec::new();
-    for _ in 0..4 {
-        crate::begin_focus_frame(&context, None);
-        let output = context.run_ui(
-            crate::gfx::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ui| {
-                draw(ui.ctx(), &mut assets);
-            },
-        );
-        targets = crate::take_focus_targets(&context).0;
-        output.drop_without_applying_deltas();
-    }
-    targets
 }
 
 #[test]

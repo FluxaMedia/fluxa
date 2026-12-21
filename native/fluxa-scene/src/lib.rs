@@ -6,8 +6,12 @@ use bytemuck::{Pod, Zeroable};
 use fluxa_text::{GlyphAtlas, SUBPIXELS, Shaped};
 
 mod damage;
+mod textures;
 
 pub use damage::{Damage, area};
+pub use textures::{
+    ColorImage, TextureHandle, TextureId, TextureManager, TextureOptions, TexturesDelta, Upload,
+};
 
 pub type NodeId = u64;
 pub type TextureKey = u64;

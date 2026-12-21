@@ -13,7 +13,7 @@ pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     }
     state.last_artwork_poll = now;
     let arrived = match state.gpu.as_mut() {
-        Some(gpu) => gpu.artwork.ingest(&gpu.egui_context.clone()),
+        Some(gpu) => gpu.artwork.ingest(&gpu.ui.clone()),
         None => false,
     };
     if arrived || state.projector.ready() {
@@ -125,7 +125,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         (updating, "updates"),
         (notice, "notice"),
         (settling, "settling"),
-        (state.redraw_at, "egui"),
+        (state.redraw_at, "ui"),
     ]
     .into_iter()
     .filter_map(|(at, name)| Some((at?, name)))
@@ -429,7 +429,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     apply_notice(state);
     crate::screens::guide::tick(state);
     if let Some(gpu) = state.gpu.as_ref()
-        && fluxa_ui::take_hero_wrap(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
+        && fluxa_ui::take_hero_wrap(&gpu.ui)
     {
         state.hero_page += 1;
         state.last_snapshot_revision = None;
@@ -456,7 +456,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     let direct = state.touch_scrolled || state.scroll_motion.is_active();
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_scroll_direct(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             direct,
         );
     }
@@ -549,7 +549,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         });
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_input_caret(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             caret,
         );
     }
@@ -575,17 +575,17 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     let settled = state.busy_until <= Instant::now();
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_ui_settled(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             settled,
         );
     }
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_detail_modal_open(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             state.detail_modal,
         );
         fluxa_ui::set_screen_covered(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             input_layer(state) != InputLayer::Screen || state.search.is_some(),
         );
     }
@@ -594,7 +594,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     skins::begin_frame(
         matches!(
             state.wake_cause,
-            "egui"
+            "ui"
                 | "artwork-pending"
                 | "artwork-arrived"
                 | "artwork-animation"
@@ -640,7 +640,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             gpu.mirror = mirrored;
             gpu.window_fullscreen = *window_fullscreen;
             fluxa_ui::set_pending_field(
-                fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                &gpu.ui,
                 field_text.take(),
             );
             gpu.render(
@@ -742,9 +742,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 if let Some(gpu) = state.gpu.as_ref() {
                     state.scroll_regions = (
                         route,
-                        fluxa_ui::take_scroll_regions(fluxa_ui::gfx::Context::from_backend(
-                            &gpu.egui_context,
-                        )),
+                        fluxa_ui::take_scroll_regions(&gpu.ui),
                     );
                 }
                 rebuild_ui_from_layout(state, &layout, logical_size);
