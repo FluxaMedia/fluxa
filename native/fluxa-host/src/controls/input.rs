@@ -147,19 +147,9 @@ pub(crate) fn request_home_row_load_more_at(
     let Some(row_index) = content_row_index.checked_sub(usize::from(has_continue_row)) else {
         return;
     };
-    let Some(row) = state.home.rows.get(row_index) else {
+    let Some(card_count) = state.home.rows.get(row_index).map(|row| row.cards.len()) else {
         return;
     };
-    let Some(row_id) = row.id.as_deref().map(str::trim).filter(|id| !id.is_empty()) else {
-        return;
-    };
-    let card_count = row.cards.len();
-    if !row.can_load_more
-        || card_count == 0
-        || state.load_more_requested_counts.get(row_id) == Some(&card_count)
-    {
-        return;
-    }
     let scroll_index = row_index + usize::from(has_continue_row);
     let (max_offset, offset) = match fluxa_ui::row_strip(row_index) {
         Some(name) => (
@@ -178,6 +168,35 @@ pub(crate) fn request_home_row_load_more_at(
     let card_pitch = (max_offset + visible_width) / card_count as f32;
     let threshold = (visible_width * 2.0).max(card_pitch * 6.0).min(max_offset);
     if offset < (max_offset - threshold).max(0.0) {
+        return;
+    }
+    load_home_row(state, row_index);
+}
+
+pub(crate) fn load_home_row_near(state: &mut RendererState, row_index: usize, column: usize) {
+    const AHEAD: usize = 8;
+    if state
+        .home
+        .rows
+        .get(row_index)
+        .is_some_and(|row| column + AHEAD >= row.cards.len())
+    {
+        load_home_row(state, row_index);
+    }
+}
+
+fn load_home_row(state: &mut RendererState, row_index: usize) {
+    let Some(row) = state.home.rows.get(row_index) else {
+        return;
+    };
+    let Some(row_id) = row.id.as_deref().map(str::trim).filter(|id| !id.is_empty()) else {
+        return;
+    };
+    let card_count = row.cards.len();
+    if !row.can_load_more
+        || card_count == 0
+        || state.load_more_requested_counts.get(row_id) == Some(&card_count)
+    {
         return;
     }
     state

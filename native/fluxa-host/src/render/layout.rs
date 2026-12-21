@@ -632,7 +632,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     let Some(focused) = state.ui.focused() else {
         return;
     };
-    let Some(node) = state.ui.node(focused) else {
+    let Some(bounds) = state.ui.node(focused).map(|node| node.bounds) else {
         return;
     };
     let is_navigation = fluxa_ui::is_navigation_node(focused)
@@ -646,6 +646,12 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
             state.scroll_reset(ScrollKey::Screen(Route::Home));
         }
         return;
+    }
+    if state.route == Route::Home
+        && let Some(position) = crate::skins::home_card_position(focused)
+        && let Some(row) = position.row.checked_sub(1)
+    {
+        crate::controls::input::load_home_row_near(state, row, position.column);
     }
     let viewport = Viewport::new(
         (state.size[0] as f32 / state.scale()).round().max(1.0) as u32,
@@ -672,7 +678,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         fluxa_ui::screen_scroll_pending(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
     });
     let grow = if viewport.is_tv() {
-        node.bounds.height * (fluxa_ui::metric("focused-scale") - 1.0) * 0.5
+        bounds.height * (fluxa_ui::metric("focused-scale") - 1.0) * 0.5
             + fluxa_ui::metric("focus-ring-expand")
     } else {
         0.0
@@ -680,10 +686,10 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     let pinned_card = state.route == Route::Home
         && state.home.hero_pinned()
         && crate::skins::item_for_node(focused).is_some();
-    let node_top = node.bounds.y - pending_y - grow;
-    let node_bottom = node.bounds.y + node.bounds.height - pending_y + grow;
+    let node_top = bounds.y - pending_y - grow;
+    let node_bottom = bounds.y + bounds.height - pending_y + grow;
     let delta = if pinned_card {
-        node.bounds.y
+        bounds.y
             - pending_y
             - viewport.height * fluxa_ui::metric("screen-hero-pinned-height-ratio")
             - fluxa_ui::metric("screen-hero-pinned-heading")
@@ -706,13 +712,13 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
                 row,
             )
         });
-        let node_left = node.bounds.x - pending_x;
+        let node_left = bounds.x - pending_x;
         let width = if state.home.expanded_node == Some(focused) {
-            node.bounds.width.max(node.bounds.height * 16.0 / 9.0)
+            bounds.width.max(bounds.height * 16.0 / 9.0)
         } else {
-            node.bounds.width
+            bounds.width
         };
-        let node_right = node.bounds.x + width - pending_x;
+        let node_right = bounds.x + width - pending_x;
         let dx = if node_left < inset {
             node_left - inset
         } else if node_right > viewport.width - inset {
@@ -732,11 +738,11 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
             let anchor_left = state
                 .ui
                 .node(NODE_CARD_BASE + anchor as u64)
-                .map(|node| node.bounds.x);
+                .map(|node| bounds.x);
             let first_left = state
                 .ui
                 .node(NODE_CARD_BASE + first as u64)
-                .map(|node| node.bounds.x);
+                .map(|node| bounds.x);
             if let (Some(anchor_left), Some(first_left)) = (anchor_left, first_left) {
                 leading_target = Some((anchor_left - first_left).max(0.0));
             }
@@ -750,7 +756,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         state.scroll_set(ScrollKey::Row(Route::Home, row), next);
         request_home_row_load_more_at(state, row, viewport, next);
     } else {
-        reveal_in_row(state, node.bounds, grow, viewport);
+        reveal_in_row(state, bounds, grow, viewport);
     }
     if delta.abs() < 0.5 {
         return;
