@@ -868,7 +868,7 @@ impl MountedSkin {
                 ),
                 None => Fill::Solid(rgba(look.fill)),
             };
-            if fill != Fill::NONE || border.is_some() {
+            if fill != Fill::NONE || border.is_some() || look.backdrop > 0.0 {
                 push(
                     0,
                     Primitive::Quad {
@@ -877,6 +877,7 @@ impl MountedSkin {
                         fill,
                         border,
                         picture: None,
+                        backdrop: look.backdrop,
                     },
                 );
             }
@@ -931,6 +932,7 @@ impl MountedSkin {
                             fill: Fill::Solid(rgba(look.text)),
                             border: None,
                             picture: None,
+                            backdrop: 0.0,
                         },
                     );
                 }
@@ -956,6 +958,7 @@ impl MountedSkin {
                             texture,
                             uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
                         }),
+                        backdrop: 0.0,
                     },
                 );
             }
@@ -975,6 +978,7 @@ impl MountedSkin {
                             texture: texture_key(texture),
                             uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
                         }),
+                        backdrop: 0.0,
                     },
                 );
             } else if node.kind == "icon" && prop(node, "logo").is_empty() {
@@ -1001,6 +1005,7 @@ impl MountedSkin {
                                 texture: texture_key(texture),
                                 uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
                             }),
+                            backdrop: 0.0,
                         },
                     );
                 }
@@ -1052,6 +1057,7 @@ impl MountedSkin {
                                     uv.height(),
                                 ),
                             }),
+                            backdrop: 0.0,
                         },
                     );
                 }
@@ -1070,6 +1076,7 @@ impl MountedSkin {
                         fill: Fill::Solid(Rgba::WHITE),
                         border: None,
                         picture: None,
+                        backdrop: 0.0,
                     },
                 );
                 if let Some(total) = count
@@ -1092,6 +1099,7 @@ impl MountedSkin {
                                 fill: Fill::Solid(Rgba([0, 0, 0, 255])),
                                 border: None,
                                 picture: None,
+                                backdrop: 0.0,
                             },
                         );
                     }

@@ -132,6 +132,7 @@ pub enum Primitive {
         fill: Fill,
         border: Option<Border>,
         picture: Option<Picture>,
+        backdrop: f32,
     },
     Text {
         origin: [f32; 2],
@@ -184,6 +185,7 @@ impl Instance {
 const MODE_FILL: f32 = 0.0;
 const MODE_PICTURE: f32 = 1.0;
 const MODE_GLYPH: f32 = 2.0;
+const MODE_BACKDROP: f32 = 3.0;
 
 struct Entry {
     node: Node,
@@ -198,15 +200,23 @@ struct Built {
     ramp: Option<Ramp>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Backdrop {
+    pub region: [f32; 4],
+    pub radius: f32,
+}
+
 pub struct Batch {
     pub texture: TextureKey,
     pub range: Range<u32>,
+    pub backdrop: Option<Backdrop>,
 }
 
 #[derive(Default)]
 pub struct Scene {
     entries: BTreeMap<NodeId, Entry>,
     scale: f32,
+    glass: bool,
     generation: u64,
     dirty: bool,
     damage: Damage,
@@ -221,7 +231,18 @@ impl Scene {
         Self {
             dirty: true,
             damage: Damage::everything(),
+            glass: true,
             ..Self::default()
+        }
+    }
+
+    pub fn set_glass(&mut self, glass: bool) {
+        if self.glass != glass {
+            self.glass = glass;
+            for entry in self.entries.values_mut() {
+                entry.built = None;
+            }
+            self.dirty = true;
         }
     }
 
@@ -327,6 +348,29 @@ impl Scene {
         &self.batches
     }
 
+    fn backdrop(&self, node: &Node) -> Option<Backdrop> {
+        let Primitive::Quad {
+            rect,
+            picture: None,
+            backdrop,
+            ..
+        } = &node.primitive
+        else {
+            return None;
+        };
+        if !self.glass || *backdrop <= 0.0 {
+            return None;
+        }
+        let x0 = rect.x.max(node.clip.x) * self.scale;
+        let y0 = rect.y.max(node.clip.y) * self.scale;
+        let x1 = rect.right().min(node.clip.right()) * self.scale;
+        let y1 = rect.bottom().min(node.clip.bottom()) * self.scale;
+        (x1 > x0 && y1 > y0).then_some(Backdrop {
+            region: [x0, y0, x1, y1],
+            radius: backdrop * self.scale,
+        })
+    }
+
     pub fn prepare(&mut self, scale: f32, atlas: &mut GlyphAtlas) -> bool {
         if self.scale != scale {
             self.scale = scale;
@@ -358,7 +402,7 @@ impl Scene {
             }
             for entry in self.entries.values_mut() {
                 if entry.visible && entry.built.is_none() {
-                    let built = build(&entry.node, scale, atlas);
+                    let built = build(&entry.node, scale, self.glass, atlas);
                     let bounds = bounds_of(&built.instances);
                     if entry.bounds != bounds {
                         if let Some(old) = entry.bounds {
@@ -401,11 +445,19 @@ impl Scene {
                 }
             }
             let end = self.instances.len() as u32;
+            let backdrop = self.backdrop(&entry.node);
             match self.batches.last_mut() {
-                Some(last) if last.texture == entry.texture => last.range.end = end,
+                Some(last)
+                    if backdrop.is_none()
+                        && last.backdrop.is_none()
+                        && last.texture == entry.texture =>
+                {
+                    last.range.end = end
+                }
                 _ => self.batches.push(Batch {
                     texture: entry.texture,
                     range: start..end,
+                    backdrop,
                 }),
             }
         }
@@ -437,7 +489,7 @@ fn physical(rect: Rect, scale: f32) -> [f32; 4] {
     ]
 }
 
-fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Built {
+fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built {
     let clip = [
         node.clip.x * scale,
         node.clip.y * scale,
@@ -451,6 +503,7 @@ fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Built {
             fill,
             border,
             picture,
+            backdrop,
         } => {
             let (color, ramp) = match *fill {
                 Fill::Solid(color) => (color.premultiplied(), None),
@@ -466,7 +519,9 @@ fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Built {
                     ([0.0; 4], Some(ramp))
                 }
             };
+            let frosted = glass && *backdrop > 0.0 && picture.is_none();
             let (mode, uv) = match picture {
+                _ if frosted => (MODE_BACKDROP, [0.0; 4]),
                 Some(picture) => (
                     MODE_PICTURE,
                     [
@@ -581,6 +636,22 @@ mod tests {
                 fill: Fill::Solid(Rgba([color, 0, 0, 255])),
                 border: None,
                 picture: None,
+                backdrop: 0.0,
+            },
+        }
+    }
+
+    fn frosted(radius: f32) -> Node {
+        Node {
+            layer: 1,
+            clip: Rect::new(0.0, 0.0, 200.0, 200.0),
+            primitive: Primitive::Quad {
+                rect: Rect::new(10.0, 10.0, 100.0, 50.0),
+                radii: [8.0; 4],
+                fill: Fill::Solid(Rgba([0, 0, 0, 90])),
+                border: None,
+                picture: None,
+                backdrop: radius,
             },
         }
     }
@@ -641,5 +712,29 @@ mod tests {
         scene.invalidate(Rect::new(10.0, 10.0, 10.0, 10.0));
         scene.prepare(1.0, &mut atlas);
         assert_eq!(scene.take_damage().scissors([200, 100]), vec![[10, 10, 10, 10]]);
+    }
+
+    #[test]
+    fn backdrop_quad_gets_its_own_batch() {
+        let mut scene = Scene::new();
+        scene.set(1, frosted(0.0));
+        scene.set(2, frosted(12.0));
+        scene.set(3, frosted(0.0));
+        scene.prepare(2.0, &mut GlyphAtlas::new());
+        let batches = scene.batches();
+        assert_eq!(batches.len(), 3);
+        let backdrop = batches[1].backdrop.unwrap();
+        assert_eq!(backdrop.region, [20.0, 20.0, 220.0, 120.0]);
+        assert_eq!(backdrop.radius, 24.0);
+    }
+
+    #[test]
+    fn disabled_glass_draws_a_plain_fill() {
+        let mut scene = Scene::new();
+        scene.set_glass(false);
+        scene.set(1, frosted(12.0));
+        scene.prepare(1.0, &mut GlyphAtlas::new());
+        assert_eq!(scene.batches().len(), 1);
+        assert!(scene.batches()[0].backdrop.is_none());
     }
 }

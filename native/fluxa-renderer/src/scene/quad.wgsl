@@ -105,9 +105,10 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let coverage = clamp(0.5 - distance, 0.0, 1.0);
 
     let unit = (in.pixel - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0));
-    let sample_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let quad_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let sample_uv = select(quad_uv, in.pixel / globals.size, mode > 2.5);
     let sampled = textureSample(tex, samp, sample_uv);
-    if (mode > 1.5) {
+    if (mode > 1.5 && mode < 2.5) {
         let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
             * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
         return to_linear(in.color) * (sampled.r * inside);
@@ -120,7 +121,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
         let t = dot((unit - vec2<f32>(0.5)) * in.rect.zw, dir) / line + 0.5;
         color = ramp_color(ramp, t);
     }
-    if (mode > 0.5) {
+    if (mode > 0.5 && mode < 1.5) {
         color = vec4<f32>(sampled.rgb * color.rgb, sampled.a * color.a);
     }
     color = to_linear(color);
@@ -128,6 +129,9 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (width > 0.0) {
         let inner = clamp(0.5 - (distance + width), 0.0, 1.0);
         color = to_linear(in.border) * (1.0 - inner) + color * inner;
+    }
+    if (mode > 2.5) {
+        color = color + sampled * (1.0 - color.a);
     }
     return color * coverage;
 }
