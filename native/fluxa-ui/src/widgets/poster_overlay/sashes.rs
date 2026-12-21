@@ -323,7 +323,7 @@ fn look(kind: NotchLook, tint: Option<[u8; 3]>, accent: Color32) -> Look {
 }
 
 pub(super) fn draw(
-    painter: &Painter,
+    canvas: &mut Canvas,
     rect: Rect,
     overlays: &PosterOverlays,
     kind: SashKind,
@@ -332,27 +332,25 @@ pub(super) fn draw(
     let label = kind.label(overlays);
     match overlays.sash_style {
         SashStyle::Diagonal => {
-            sash(painter, rect, kind.colors(), &label);
+            sash(canvas, rect, kind.colors(), &label);
             None
         }
         style => {
             let look = look(overlays.notch_look, tint, kind.colors().1);
-            Some(tab(painter, rect, &label, &look, style, overlays.scale))
+            Some(tab(canvas, rect, &label, &look, style, overlays.scale))
         }
     }
 }
 
-fn tab_shadow(height: f32) -> crate::gfx::Shadow {
-    crate::gfx::Shadow {
-        offset: [0, (height * 0.12) as i8],
-        blur: (height * 0.55) as u8,
-        spread: 0,
-        color: crate::vars::paint("sash-shadow"),
+fn plate(canvas: &mut Canvas, body: Rect, radii: [f32; 4], look: &Look) {
+    canvas.fill_corners(body, radii, look.fill);
+    if let Some(border) = look.border {
+        canvas.stroke(body, radii, stroke::hairline().max(1.0), border);
     }
 }
 
 fn tab(
-    painter: &Painter,
+    canvas: &mut Canvas,
     rect: Rect,
     label: &str,
     look: &Look,
@@ -360,27 +358,21 @@ fn tab(
     scale: f32,
 ) -> Rect {
     let size = crate::vars::scaled("poster-sizes-sash", rect.width()) * scale;
-    let galley = painter.layout_no_wrap(
-        label.to_owned(),
-        crate::render::fonts::bold(size),
-        look.text,
-    );
+    let mut text = canvas.bold(label, size);
     let max = rect.width() * if style == SashStyle::Edge { 0.8 } else { 0.78 };
-    let text_width = galley.size().x.min(max - size * 1.6);
+    let text_width = text.size().x.min(max - size * 1.6);
     let height = size * 2.1;
     let width = text_width + size * 1.6;
-    let stroke = look.border.map_or(Stroke::NONE, |color| {
-        Stroke::new(stroke::hairline().max(1.0), color)
-    });
-    let galley = if galley.size().x > text_width {
-        painter.layout(
-            label.to_owned(),
-            crate::render::fonts::bold(size),
-            look.text,
-            text_width,
-        )
-    } else {
-        galley
+    if text.size().x > text_width {
+        text = canvas.bold_within(label, size, text_width);
+    }
+    let round = height * 0.5;
+    let shadow = |canvas: &mut Canvas, body: Rect| {
+        canvas.fill(
+            body.translate(Vec2::new(0.0, height * 0.12)),
+            round,
+            crate::vars::paint("sash-shadow"),
+        );
     };
     match style {
         SashStyle::Notch => {
@@ -390,17 +382,14 @@ fn tab(
                 Vec2::new(width, height),
                 0.0,
             );
-            let round = (height * 0.5) as u8;
-            let corners = crate::gfx::CornerRadius {
-                nw: 0,
-                ne: 0,
-                sw: round,
-                se: round,
-            };
-            crate::render::draw::paint_shadow(painter, body, round, tab_shadow(height));
-            painter.rect_filled(body, corners, look.fill);
-            painter.rect_stroke(body, corners, stroke, crate::gfx::StrokeKind::Inside);
-            painter.galley(body.center() - galley.size() * 0.5, galley, look.text);
+            let radii = [0.0, 0.0, round, round];
+            canvas.fill_corners(
+                body.translate(Vec2::new(0.0, height * 0.12)),
+                radii,
+                crate::vars::paint("sash-shadow"),
+            );
+            plate(canvas, body, radii, look);
+            canvas.centered(&text, body.center(), look.text);
             body
         }
         SashStyle::Chip => {
@@ -411,11 +400,9 @@ fn tab(
                 Vec2::new(width, height),
                 inset,
             );
-            let round = (height * 0.5) as u8;
-            crate::render::draw::paint_shadow(painter, body, round, tab_shadow(height));
-            painter.rect_filled(body, round, look.fill);
-            painter.rect_stroke(body, round, stroke, crate::gfx::StrokeKind::Inside);
-            painter.galley(body.center() - galley.size() * 0.5, galley, look.text);
+            shadow(canvas, body);
+            plate(canvas, body, [round; 4], look);
+            canvas.centered(&text, body.center(), look.text);
             body
         }
         _ => {
@@ -425,21 +412,10 @@ fn tab(
                 Vec2::new(height, width),
                 0.0,
             );
-            let center = body.center();
-            let round = (height * 0.5) as u8;
-            let corners = crate::gfx::CornerRadius {
-                nw: 0,
-                sw: 0,
-                ne: round,
-                se: round,
-            };
-            painter.rect_filled(body, corners, look.fill);
-            painter.rect_stroke(body, corners, stroke, crate::gfx::StrokeKind::Inside);
-            let pos = center - galley.size() * 0.5;
-            painter.add(
-                TextShape::new(pos, galley, look.text)
-                    .with_angle_and_anchor(-std::f32::consts::FRAC_PI_2, Align2::CENTER_CENTER),
-            );
+            plate(canvas, body, [0.0, round, round, 0.0], look);
+            canvas.turned(body.center(), -std::f32::consts::FRAC_PI_2, |canvas| {
+                canvas.centered(&text, body.center(), look.text);
+            });
             body
         }
     }

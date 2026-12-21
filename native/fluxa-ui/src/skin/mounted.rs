@@ -1,6 +1,7 @@
 use super::layout::{IdMap, Placed, Solver, Spec};
 use super::*;
 use crate::theme::stylesheet::{self, Style};
+use crate::widgets::poster_overlay::Canvas;
 use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, Rounded, TextureKey};
 use fluxa_text::{Align, Shaper, Style as TextStyle};
 use std::sync::{Arc as Shared, Mutex};
@@ -38,7 +39,7 @@ struct Widget {
             Option<(u8, u64)>,
             u32,
             u64,
-            u64,
+            (u64, u64),
         )>,
     >,
     page: Cell<usize>,
@@ -160,6 +161,7 @@ impl Catalog {
 }
 
 const FIXED_INSET: f32 = 12.0;
+const DRESSING_SLOT: u32 = 1 << 16;
 const ID_STRIDE: usize = 1 << 20;
 const LAYER_STRIDE: i32 = 1 << 20;
 
@@ -261,7 +263,7 @@ impl Widget {
         let first = built.first()?;
         let width = first.skin.width.or(first.style.width)?;
         let gap = skin.gap.unwrap_or(style.gap);
-        let pitch = width + gap;
+        let pitch = width + rank_lead(&first.skin, width) + gap;
         if pitch <= 0.0 {
             return None;
         }
@@ -627,14 +629,14 @@ impl Widget {
             _ => Spec::leaf(size),
         }
         .id(self.id);
-        if let Some(width) = float_width
+        let fixed = float_width
             .or(skin.width)
             .or(style.width)
             .or_else(|| calc_size(style.width_calc, view, None))
-        {
-            layout = layout.width(width);
-        } else if let Some(share) = style.width_vw {
-            layout = layout.width(share * view.x);
+            .or_else(|| style.width_vw.map(|share| share * view.x));
+        let lead = fixed.map_or(0.0, |width| rank_lead(skin, width));
+        if let Some(width) = fixed {
+            layout = layout.width(width + lead);
         } else if let Some(width) = style.width_pct {
             layout = layout.width_pct(width);
         } else if skin.kind == "input" {
@@ -668,7 +670,7 @@ impl Widget {
                 top: padding[0],
                 right: padding[1] + gutter,
                 bottom: padding[2],
-                left: padding[3] + gutter,
+                left: padding[3] + gutter + lead,
             })
             .gap(if skin.kind == "grid" {
                 self.grid_cells(view).1
@@ -997,6 +999,30 @@ pub fn prime() {
         1.0,
     );
     LOGOS.with(|logos| logos.borrow_mut().clear());
+}
+
+fn card_art(context: &crate::gfx::Context, node: &Resolved) -> Option<String> {
+    let logo_of = prop(node, "logoOf");
+    if !logo_of.is_empty() {
+        let card = crate::widgets::card_registry::card(&logo_of)?;
+        crate::widgets::card_logos::want(&card);
+        return crate::widgets::card_logos::logo_of(&card);
+    }
+    let card = crate::widgets::card_registry::card(&prop(node, "overlayCard"))?;
+    crate::widgets::poster_overlay::custom_url(context, &card).or_else(|| {
+        card.is_landscape()
+            .then(|| card.poster_art().map(str::to_owned))
+            .flatten()
+    })
+}
+
+fn rank_lead(skin: &Resolved, width: f32) -> f32 {
+    if skin.kind == "image" {
+        return 0.0;
+    }
+    prop(skin, "rank").parse().map_or(0.0, |rank| {
+        crate::widgets::poster_overlay::lead_width(width * 1.5, rank)
+    })
 }
 
 pub(crate) fn texture_key(texture: TextureId) -> TextureKey {
@@ -1629,7 +1655,7 @@ impl MountedSkin {
                 } else {
                     ArtworkPriority::Visible
                 };
-                let mut source = node.src.clone();
+                let mut source = card_art(input_state.context, node).or_else(|| node.src.clone());
                 let mut texture = assets
                     .texture_for(source.as_deref(), target, priority)
                     .or_else(|| assets.cached_texture(source.as_deref()));
@@ -1638,6 +1664,12 @@ impl MountedSkin {
                     texture = assets.texture_for(Some(&fallback), target, ArtworkPriority::Visible);
                     if texture.is_some() {
                         source = Some(fallback);
+                    }
+                }
+                if texture.is_none() && source != node.src {
+                    texture = assets.texture_for(node.src.as_deref(), target, priority);
+                    if texture.is_some() {
+                        source = node.src.clone();
                     }
                 }
                 (texture, source, target)
@@ -1711,6 +1743,23 @@ impl MountedSkin {
                             | u64::from(marks.dot.map_or(0, f32::to_bits)) << 32,
                     )
                 }));
+            let dressing = (node.kind == "image")
+                .then(|| {
+                    let card = crate::widgets::card_registry::card(&prop(node, "overlayCard"));
+                    let rank = prop(node, "rank").parse::<usize>().ok();
+                    (card.is_some() || rank.is_some()).then_some((card, rank))
+                })
+                .flatten();
+            let dressing_key = dressing.as_ref().map_or(0, |(card, rank)| {
+                crate::widgets::poster_overlay::revision(
+                    input_state.context,
+                    assets,
+                    rect,
+                    scale,
+                    card.as_deref(),
+                    *rank,
+                )
+            });
             let paint_key = (
                 rect,
                 paint_clip,
@@ -1723,7 +1772,7 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
-                clip_key(rounded.as_deref()),
+                (clip_key(rounded.as_deref()), dressing_key),
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
@@ -1742,6 +1791,7 @@ impl MountedSkin {
             };
             let clip_rect = scene_rect(paint_clip);
             let mut parts: Vec<(u32, Node)> = Vec::new();
+            let mut dressed: Vec<(u32, Node)> = Vec::new();
             let mut push = |slot: u32, primitive: Primitive| {
                 parts.push((
                     slot,
@@ -2097,6 +2147,46 @@ impl MountedSkin {
                     );
                 }
             }
+            if let Some((card, rank)) = &dressing {
+                let corner = radius.min(rect.width().min(rect.height()) * 0.5);
+                let mut shapes = rounded.as_deref().map_or_else(Vec::new, <[_]>::to_vec);
+                shapes.push(Rounded {
+                    rect: scene_rect(rect),
+                    radii: [corner; 4],
+                });
+                let shapes: Shared<[Rounded]> = Shared::from(shapes);
+                let mut beside = Canvas::new(input_state.context, shaper, scale);
+                if let Some(rank) = rank {
+                    crate::widgets::poster_overlay::number_beside(&mut beside, rect, *rank);
+                }
+                let mut inside = Canvas::new(input_state.context, shaper, scale);
+                if let Some(card) = card {
+                    crate::widgets::poster_overlay::dress(&mut inside, assets, rect, card);
+                }
+                if let Some(rank) = rank {
+                    crate::widgets::poster_overlay::number_over(&mut inside, rect, *rank);
+                }
+                let beside = beside
+                    .parts
+                    .into_iter()
+                    .map(|part| (part, rounded.clone(), scene_rect(paint_clip)));
+                let inside = inside.parts.into_iter().map(|part| {
+                    (part, Some(shapes.clone()), scene_rect(paint_clip.intersect(rect)))
+                });
+                dressed.extend(beside.chain(inside).enumerate().map(
+                    |(index, (primitive, rounded, clip))| {
+                        (
+                            DRESSING_SLOT + index as u32,
+                            Node {
+                                layer,
+                                clip,
+                                rounded,
+                                primitive: primitive.faded(fade),
+                            },
+                        )
+                    },
+                ));
+            }
             if let Some(frame) = motion {
                 let dest = crate::widgets::kit::fit_inside(rect, frame.image_size);
                 push(
@@ -2328,6 +2418,7 @@ impl MountedSkin {
                     );
                 }
             }
+            parts.append(&mut dressed);
             submit(id, Some(parts));
             layer += 1;
         }

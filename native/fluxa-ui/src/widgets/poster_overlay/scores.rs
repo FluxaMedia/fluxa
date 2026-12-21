@@ -1,48 +1,20 @@
 use super::*;
 use crate::{Shade, shade, stroke};
 
-pub(super) fn bottom_vignette(
-    painter: &Painter,
-    rect: Rect,
-    radius: f32,
-    fade: Fade,
-    [r, g, b]: [u8; 3],
-) {
-    const STEPS: usize = 12;
-    let solid = radius.min(rect.height() * 0.1);
-    let top = rect.bottom() - rect.height() * fade.reach;
-    let bottom = rect.bottom() - solid;
-    let shade = |alpha: f32| Color32::from_rgba_unmultiplied(r, g, b, alpha as u8);
-    let mut mesh = Mesh::default();
-    for step in 0..=STEPS {
-        let t = step as f32 / STEPS as f32;
-        let y = top + (bottom - top) * t;
-        let color = shade(fade.alpha * t.powf(1.5));
-        mesh.colored_vertex(Pos2::new(rect.left(), y), color);
-        mesh.colored_vertex(Pos2::new(rect.right(), y), color);
-        if step > 0 {
-            let base = (step as u32 - 1) * 2;
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base + 1, base + 3, base + 2);
-        }
-    }
-    painter.add(Shape::mesh(mesh));
-    let corner = solid as u8;
-    painter.rect_filled(
-        crate::geometry::flex::anchored(
-            rect,
-            Align2::LEFT_BOTTOM,
-            Vec2::new(rect.width(), solid),
-            0.0,
-        ),
-        crate::gfx::CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: corner,
-            se: corner,
-        },
-        shade(fade.alpha),
+pub(super) fn bottom_vignette(canvas: &mut Canvas, rect: Rect, fade: Fade, [r, g, b]: [u8; 3]) {
+    const STEPS: usize = 7;
+    let area = Rect::from_min_max(
+        Pos2::new(rect.left(), rect.bottom() - rect.height() * fade.reach),
+        rect.max,
     );
+    let stops: Vec<_> = (0..=STEPS)
+        .map(|step| {
+            let t = step as f32 / STEPS as f32;
+            let alpha = (fade.alpha * t.powf(1.5)) as u8;
+            (t, Color32::from_rgba_unmultiplied(r, g, b, alpha))
+        })
+        .collect();
+    canvas.gradient(area, 0.0, 180.0, &stops);
 }
 
 pub(super) fn score_colors(score: f32) -> (Color32, Color32) {
@@ -60,7 +32,7 @@ pub(super) fn score_colors(score: f32) -> (Color32, Color32) {
 }
 
 pub(super) fn score_bar(
-    painter: &Painter,
+    canvas: &mut Canvas,
     rect: Rect,
     rating: Option<f32>,
     caption: &str,
@@ -86,23 +58,15 @@ pub(super) fn score_bar(
     );
     if !caption.is_empty() {
         let size = crate::vars::scaled("poster-sizes-score-bar", width * scale);
-        let galley = painter.layout_no_wrap(
-            caption.to_owned(),
-            crate::render::fonts::bold(size),
-            crate::vars::paint("score-ink-soft"),
-        );
+        let label = canvas.bold(caption, size);
         let center = Pos2::new(rect.center().x, track.top() - size * 0.95);
-        painter.galley(
-            center - galley.size() * 0.5,
-            galley,
-            crate::vars::paint("score-ink-soft"),
-        );
+        canvas.centered(&label, center, crate::vars::paint("score-ink-soft"));
     }
     let Some(score) = rating else {
         return;
     };
     let pill = bar_height * 0.5;
-    painter.rect_filled(track, pill, crate::theme::stylesheet::color("strong"));
+    canvas.fill(track, pill, crate::theme::stylesheet::color("strong"));
     let fill = crate::geometry::flex::anchored(
         track,
         Align2::LEFT_CENTER,
@@ -110,32 +74,19 @@ pub(super) fn score_bar(
         0.0,
     );
     let (left, right) = score_colors(score);
-    let fill_painter = painter.with_clip_rect(fill.intersect(painter.clip_rect()));
-    let shape = Rect::from_min_max(fill.min, fill.max + Vec2::X * pill);
-    fill_painter.rect_filled(shape, pill, left);
-    let mut mesh = Mesh::default();
-    let fade = |c: Color32| Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 0);
-    mesh.colored_vertex(Pos2::new(fill.left() + pill, fill.top()), fade(right));
-    mesh.colored_vertex(fill.right_top() + Vec2::X * pill, right);
-    mesh.colored_vertex(fill.right_bottom() + Vec2::X * pill, right);
-    mesh.colored_vertex(Pos2::new(fill.left() + pill, fill.bottom()), fade(right));
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    fill_painter.add(Shape::mesh(mesh));
-    fill_painter.line_segment(
-        [
-            Pos2::new(fill.left() + pill, fill.top() + 1.0),
-            Pos2::new(fill.right(), fill.top() + 1.0),
-        ],
-        Stroke::new(
-            stroke::hairline(),
-            crate::theme::stylesheet::color("strong"),
+    canvas.gradient(fill, pill, 90.0, &[(0.0, left), (1.0, right)]);
+    canvas.fill(
+        Rect::from_min_max(
+            Pos2::new(fill.left() + pill, fill.top() + 1.0 - stroke::hairline() * 0.5),
+            Pos2::new(fill.right(), fill.top() + 1.0 + stroke::hairline() * 0.5),
         ),
+        0.0,
+        crate::theme::stylesheet::color("strong"),
     );
 }
 
 pub(super) fn score_number(
-    painter: &Painter,
+    canvas: &mut Canvas,
     rect: Rect,
     rating: Option<f32>,
     caption: &str,
@@ -146,33 +97,22 @@ pub(super) fn score_number(
     let mut bottom = rect.bottom() - rect.height() * 0.04;
     if !caption.is_empty() {
         let size = crate::vars::scaled("poster-sizes-score-minimal", width * scale);
-        let galley = painter.layout_no_wrap(
-            caption.to_owned(),
-            crate::render::fonts::bold(size),
-            crate::vars::paint("score-ink-soft"),
-        );
-        bottom -= galley.size().y;
-        painter.galley(
-            Pos2::new(left, bottom),
-            galley,
-            crate::vars::paint("score-ink-soft"),
-        );
+        let label = canvas.bold(caption, size);
+        bottom -= label.size().y;
+        canvas.text(&label, Pos2::new(left, bottom), crate::vars::paint("score-ink-soft"));
     }
     if let Some(score) = rating {
         let size = crate::vars::scaled("poster-sizes-score-number", width * scale);
-        let galley = painter.layout_no_wrap(
-            format!("{score:.1}"),
-            crate::render::fonts::bold(size),
-            score_colors(score).0,
-        );
-        bottom -= galley.size().y * 0.9;
-        painter.galley(Pos2::new(left, bottom), galley, text_primary());
+        let label = canvas.bold(&format!("{score:.1}"), size);
+        bottom -= label.size().y * 0.9;
+        canvas.text(&label, Pos2::new(left, bottom), score_colors(score).0);
     }
     (rect.bottom() - bottom) / rect.height() + 0.02
 }
 
 pub(super) fn score_minimal(
-    painter: &Painter,
+    canvas: &mut Canvas,
+    assets: &impl HomeAssets,
     rect: Rect,
     mut meta: meta::Meta,
     scale: f32,
@@ -181,14 +121,15 @@ pub(super) fn score_minimal(
         return 0.0;
     }
     let size = meta::fit(
-        painter,
+        canvas,
         &mut meta,
         crate::vars::scaled("poster-sizes-score-caption", rect.width() * scale),
         rect.width() * 0.88,
     );
     let center_y = rect.bottom() - rect.height() * 0.05 - size * 0.5;
     meta::meta_row(
-        painter,
+        canvas,
+        assets,
         rect.left() + rect.width() * 0.06,
         center_y,
         size,
@@ -199,12 +140,12 @@ pub(super) fn score_minimal(
 }
 
 pub(super) fn score_frosted(
-    painter: &Painter,
+    canvas: &mut Canvas,
+    assets: &impl HomeAssets,
     rect: Rect,
     rating: Option<f32>,
     caption: &str,
     scale: f32,
-    radius: f32,
 ) -> f32 {
     let height = (rect.height() * 0.09 * scale).max(18.0);
     let bar = crate::geometry::flex::anchored(
@@ -213,58 +154,36 @@ pub(super) fn score_frosted(
         Vec2::new(rect.width(), height),
         0.0,
     );
-    let r = radius as u8;
-    painter.rect_filled(
-        bar,
-        crate::gfx::CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: r,
-            se: r,
-        },
-        shade(Shade::Scrim),
-    );
-    painter.line_segment(
-        [bar.left_top(), bar.right_top()],
-        Stroke::new(
-            stroke::hairline(),
-            crate::theme::stylesheet::color("raised"),
-        ),
+    canvas.fill(bar, 0.0, shade(Shade::Scrim));
+    canvas.fill(
+        Rect::from_min_size(bar.min, Vec2::new(bar.width(), stroke::hairline())),
+        0.0,
+        crate::theme::stylesheet::color("raised"),
     );
     let size = height * 0.45;
     let pad = rect.width() * 0.05;
     if let Some(score) = rating {
         meta::star(
-            painter,
+            canvas,
+            assets,
             Pos2::new(bar.left() + pad + size * 0.45, bar.center().y),
             size * 0.47,
             score_colors(score).0,
         );
-        let galley = painter.layout_no_wrap(
-            format!("{score:.1}"),
-            crate::render::fonts::bold(size),
-            text_primary(),
+        let label = canvas.bold(&format!("{score:.1}"), size);
+        let pos = Pos2::new(
+            bar.left() + pad + size * 1.25,
+            bar.center().y - label.size().y * 0.5,
         );
-        painter.galley(
-            Pos2::new(
-                bar.left() + pad + size * 1.25,
-                bar.center().y - galley.size().y * 0.5,
-            ),
-            galley,
-            text_primary(),
-        );
+        canvas.text(&label, pos, text_primary());
     }
     if !caption.is_empty() {
-        let galley = painter.layout_no_wrap(
-            caption.to_owned(),
-            crate::render::fonts::bold(size * 0.8),
-            crate::vars::paint("score-ink-dim"),
-        );
+        let label = canvas.bold(caption, size * 0.8);
         let pos = Pos2::new(
-            bar.right() - pad - galley.size().x,
-            bar.center().y - galley.size().y * 0.5,
+            bar.right() - pad - label.size().x,
+            bar.center().y - label.size().y * 0.5,
         );
-        painter.galley(pos, galley, crate::vars::paint("score-ink-dim"));
+        canvas.text(&label, pos, crate::vars::paint("score-ink-dim"));
     }
     height / rect.height()
 }
@@ -305,60 +224,31 @@ pub(super) fn award_colors(won: bool) -> (Color32, Color32) {
     }
 }
 
-pub(super) fn sash(
-    painter: &Painter,
-    rect: Rect,
-    (inner, border): (Color32, Color32),
-    label: &str,
-) {
+pub(super) fn sash(canvas: &mut Canvas, rect: Rect, (inner, border): (Color32, Color32), label: &str) {
     let width = rect.width();
     let length = width * 1.15;
     let height = width * 0.15;
     let center = Pos2::new(rect.right() - width * 0.2, rect.top() + width * 0.2);
-    let along = Vec2::new(1.0, 1.0).normalized();
-    let across = along.rot90();
-    let band = |inset: f32| {
-        let half = height * 0.5 - inset;
-        vec![
-            center - along * length * 0.5 - across * half,
-            center + along * length * 0.5 - across * half,
-            center + along * length * 0.5 + across * half,
-            center - along * length * 0.5 + across * half,
-        ]
-    };
-    let shadow: Vec<Pos2> = band(0.0)
-        .into_iter()
-        .map(|p| p + Vec2::splat(height * 0.08))
-        .collect();
-    painter.add(Shape::convex_polygon(
-        shadow,
-        shade(Shade::Faint),
-        Stroke::NONE,
-    ));
-    painter.add(Shape::convex_polygon(band(0.0), border, Stroke::NONE));
-    painter.add(Shape::convex_polygon(
-        band((height / 18.0).max(1.0)),
-        inner,
-        Stroke::NONE,
-    ));
-    painter.add(Shape::convex_polygon(
-        band(height * 0.12),
-        crate::vars::paint("sash-band"),
-        Stroke::NONE,
-    ));
-
-    let size = (height * 0.44).min(height * 0.95 / (label.chars().count() as f32).powf(0.35));
-    let text = label.to_uppercase();
-    let font = crate::render::fonts::bold(size);
     let angle = std::f32::consts::FRAC_PI_4;
+    let band = |inset: f32| Rect::from_center_size(center, Vec2::new(length, height - inset * 2.0));
+    canvas.turned(center, angle, |canvas| {
+        canvas.fill(
+            band(0.0).translate(Vec2::new(height * 0.11, 0.0)),
+            0.0,
+            shade(Shade::Faint),
+        );
+        canvas.fill(band(0.0), 0.0, border);
+        canvas.fill(band((height / 18.0).max(1.0)), 0.0, inner);
+        canvas.fill(band(height * 0.12), 0.0, crate::vars::paint("sash-band"));
+    });
+    let size = (height * 0.44).min(height * 0.95 / (label.chars().count() as f32).powf(0.35));
+    let text = canvas.bold(&label.to_uppercase(), size);
     for (offset, color) in [
         (Vec2::splat(size * 0.08), shade(Shade::Scrim)),
         (Vec2::ZERO, crate::vars::paint("score-shadow-ink")),
     ] {
-        let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
-        let pos = center + offset - galley.size() * 0.5;
-        painter.add(
-            TextShape::new(pos, galley, color).with_angle_and_anchor(angle, Align2::CENTER_CENTER),
-        );
+        canvas.turned(center + offset, angle, |canvas| {
+            canvas.centered(&text, center + offset, color);
+        });
     }
 }

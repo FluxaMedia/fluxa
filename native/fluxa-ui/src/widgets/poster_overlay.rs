@@ -1,13 +1,12 @@
-use crate::gfx::epaint::{Mesh, TextShape};
-use crate::gfx::{
-    Align2, Color32, Id, Painter, Pos2, Rect, Shape, Stroke, TextureId, Vec2,
-};
+use crate::gfx::{Align2, Color32, Id, Pos2, Rect, TextureId, Vec2};
+use crate::screens::home::HomeAssets;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::{HomeCard, HomeRowKind, localized, stroke, text_primary, widgets::components};
+use crate::{HomeCard, HomeRowKind, localized, stroke, text_primary};
 
+mod canvas;
 mod enrichment;
 mod landscape;
 mod meta;
@@ -16,12 +15,14 @@ mod sashes;
 mod scores;
 mod template;
 mod top_numbers;
+pub(crate) use canvas::Canvas;
 pub use enrichment::*;
 pub(crate) use landscape::*;
 pub use meta::*;
 pub use personal::*;
 pub use sashes::*;
 use scores::*;
+pub(crate) use template::*;
 pub use top_numbers::*;
 
 const NEW_EPISODE_DAYS: i64 = 7;
@@ -332,7 +333,7 @@ fn rating_logo(context: &crate::gfx::Context, name: &str) -> Option<(TextureId, 
 }
 
 fn draw_logo(
-    painter: &Painter,
+    canvas: &mut Canvas,
     logo: Option<(TextureId, Vec2)>,
     left_center: Pos2,
     height: f32,
@@ -341,10 +342,9 @@ fn draw_logo(
         return 0.0;
     };
     let size = aspect * height;
-    painter.image(
+    canvas.image(
         texture,
         crate::gfx::rect_at(left_center - Vec2::new(0.0, height * 0.5), size),
-        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         Color32::WHITE,
     );
     size.x
@@ -366,23 +366,111 @@ pub fn set_poster_overlays(context: &crate::gfx::Context, overlays: Option<Poste
     });
 }
 
+fn title_logo(card: &HomeCard, overlay_textless: Option<Textless>) -> Option<String> {
+    if card.is_landscape() {
+        crate::widgets::card_logos::want(card);
+        crate::widgets::card_logos::logo_of(card)
+    } else {
+        overlay_textless.and_then(|art| art.logo)
+    }
+}
+
+pub(crate) fn revision(
+    context: &crate::gfx::Context,
+    assets: &mut impl HomeAssets,
+    rect: Rect,
+    scale: f32,
+    card: Option<&HomeCard>,
+    rank: Option<usize>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = crate::FastHasher::default();
+    rank.hash(&mut hasher);
+    landscape().hash(&mut hasher);
+    top_numbers_revision(&mut hasher);
+    context.data(|data| {
+        let address = |id| data.get_temp::<Arc<PosterOverlays>>(id).map(|held| Arc::as_ptr(&held) as usize);
+        address(overlays_id()).hash(&mut hasher);
+        data.get_temp::<Arc<Enrichment>>(enrichment_id())
+            .map(|held| Arc::as_ptr(&held) as usize)
+            .hash(&mut hasher);
+        data.get_temp::<Arc<PersonalIndex>>(personal_id())
+            .map(|held| Arc::as_ptr(&held) as usize)
+            .hash(&mut hasher);
+    });
+    if let Some(card) = card {
+        std::ptr::from_ref(card).hash(&mut hasher);
+        if let Some(url) = title_logo(card, textless_art(context, card)) {
+            let target = crate::artwork_target_size(rect.size(), scale);
+            assets
+                .texture_for(Some(&url), target, crate::screens::home::ArtworkPriority::Visible)
+                .hash(&mut hasher);
+        }
+        assets.artwork_tones(card.artwork_url.as_deref()).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+pub(crate) fn dress(canvas: &mut Canvas, assets: &mut impl HomeAssets, rect: Rect, card: &HomeCard) {
+    if card.row_kind == HomeRowKind::Collection {
+        return;
+    }
+    let logo = title_logo(card, textless_art(canvas.context, card));
+    if card.is_landscape() {
+        let custom = current(canvas.context).is_some_and(|overlays| overlays.template.is_some());
+        if let Some(url) = logo.filter(|_| !custom) {
+            let bounds = Vec2::new(
+                rect.width() * crate::vars::px("surface-card-landscape-logo-width-share"),
+                rect.height() * crate::vars::px("surface-card-landscape-logo-height-share"),
+            );
+            canvas.artwork(assets, &url, bounds, rect.center());
+        }
+        landscape_band(canvas, assets, rect, card);
+        return;
+    }
+    if let Some(url) = logo {
+        let scrim = crate::geometry::flex::anchored(
+            rect,
+            Align2::CENTER_BOTTOM,
+            Vec2::new(
+                rect.width(),
+                rect.height() * crate::vars::px("surface-card-logo-scrim-share"),
+            ),
+            0.0,
+        );
+        let ink = Color32::from_rgba_unmultiplied(0, 0, 0, crate::vars::byte("card-logo-scrim"));
+        canvas.gradient(scrim, 0.0, 180.0, &[(0.0, Color32::TRANSPARENT), (1.0, ink)]);
+        let bounds = Vec2::new(
+            rect.width() * crate::vars::px("surface-card-textless-logo-width-share"),
+            rect.height() * crate::vars::px("surface-card-textless-logo-height-share"),
+        );
+        let center = Pos2::new(
+            rect.center().x,
+            rect.bottom()
+                - rect.height() * crate::vars::px("surface-card-textless-logo-center"),
+        );
+        canvas.artwork(assets, &url, bounds, center);
+    }
+    let tones = assets.artwork_tones(card.artwork_url.as_deref());
+    paint(canvas, assets, rect, card, tones);
+}
+
 pub(crate) fn paint(
-    painter: &Painter,
+    canvas: &mut Canvas,
+    assets: &impl HomeAssets,
     rect: Rect,
     card: &HomeCard,
-    radius: f32,
     tones: Option<[[u8; 3]; 2]>,
 ) {
     if card.row_kind == HomeRowKind::Collection {
         return;
     }
-    let Some(overlays) = current(painter.ctx()) else {
+    let Some(overlays) = current(canvas.context) else {
         return;
     };
-    let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
     let facts = &card.overlay;
-    let enrichment = painter
-        .ctx()
+    let enrichment = canvas
+        .context
         .data(|data| data.get_temp::<Arc<Enrichment>>(enrichment_id()));
     let graded = enrichment
         .as_deref()
@@ -395,23 +483,23 @@ pub(crate) fn paint(
         }
         None => [0, 0, 0],
     };
-    let vignette = |painter: &Painter| bottom_vignette(painter, rect, radius, overlays.fade, shade);
+    let vignette = |canvas: &mut Canvas| bottom_vignette(canvas, rect, overlays.fade, shade);
     let band_tint = tones
         .filter(|_| overlays.fade.tint || overlays.band_light)
         .map(|[_, tint]| tint);
     if overlays.mute_unreleased && !facts.series && facts.status == Some(PosterStatus::Upcoming) {
-        painter.rect_filled(rect, radius, crate::vars::paint("placeholder-fill"));
+        canvas.fill(rect, 0.0, crate::vars::paint("placeholder-fill"));
     }
     if overlays.top_fade > 0.0 {
-        meta::top_vignette(&painter, rect, overlays.top_fade);
+        meta::top_vignette(canvas, rect, overlays.top_fade);
     }
     let mut stacks = [0.0f32; 4];
     let personal = card
         .id
         .as_deref()
         .zip(
-            painter
-                .ctx()
+            canvas
+                .context
                 .data(|data| data.get_temp::<Arc<PersonalIndex>>(personal_id())),
         )
         .and_then(|(id, index)| index.0.get(id).copied())
@@ -428,8 +516,8 @@ pub(crate) fn paint(
             Vec2::new(rect.width(), height),
             0.0,
         );
-        painter.rect_filled(track, 0.0, crate::shade(crate::Shade::Scrim));
-        painter.rect_filled(
+        canvas.fill(track, 0.0, crate::shade(crate::Shade::Scrim));
+        canvas.fill(
             crate::geometry::flex::anchored(
                 track,
                 Align2::LEFT_CENTER,
@@ -445,7 +533,7 @@ pub(crate) fn paint(
         .and_then(|enrichment| enrichment.trending(facts));
     let mut drop = 0.0;
     if let Some(kind) = sashes::pick(&overlays, facts, graded, trending) {
-        let tab = sashes::draw(&painter, rect, &overlays, kind, tones.map(|[_, tint]| tint));
+        let tab = sashes::draw(canvas, rect, &overlays, kind, tones.map(|[_, tint]| tint));
         match (overlays.sash_style, tab) {
             (SashStyle::Diagonal, _) => stacks[Placement::TopRight as usize] = rect.width() * 0.34,
             (SashStyle::Notch | SashStyle::Chip, Some(tab))
@@ -475,13 +563,9 @@ pub(crate) fn paint(
         });
     let certification = certification.filter(|_| overlays.age).map(|certification| {
         let size = mark * 0.5;
-        let galley = painter.layout_no_wrap(
-            certification,
-            crate::render::fonts::bold(size),
-            text_primary(),
-        );
-        let badge_size = Vec2::new(galley.size().x + size * 0.7, size * 1.6);
-        (galley, badge_size)
+        let label = canvas.bold(&certification, size);
+        let badge_size = Vec2::new(label.size().x + size * 0.7, size * 1.6);
+        (label, badge_size)
     });
     let show_watched = overlays.watched && personal.watched;
     let show_saved = overlays.saved && personal.saved;
@@ -505,18 +589,14 @@ pub(crate) fn paint(
         strip.outer_size(),
     ));
     if let Some(slot) = placed.find(0) {
-        watched_mark(&painter, slot);
+        watched_mark(canvas, assets, slot);
     }
     if let Some(slot) = placed.find(1) {
-        saved_mark(&painter, slot);
+        saved_mark(canvas, assets, slot);
     }
-    if let (Some((galley, _)), Some(badge)) = (certification, placed.find(2)) {
-        components::overlay_chip(
-            &painter,
-            badge,
-            Some(crate::theme::stylesheet::color("text.subtle")),
-        );
-        painter.galley(badge.center() - galley.size() * 0.5, galley, text_primary());
+    if let (Some((label, _)), Some(badge)) = (certification, placed.find(2)) {
+        chip(canvas, badge, crate::theme::stylesheet::color("text.subtle"));
+        canvas.centered(&label, badge.center(), text_primary());
     }
     if any_mark {
         stacks[Placement::TopLeft as usize] = mark + 3.0;
@@ -526,35 +606,35 @@ pub(crate) fn paint(
     if rating.is_some() || !facts.caption.is_empty() {
         let reserved = match overlays.rating {
             Some(Placement::Bar) => {
-                vignette(&painter);
-                score_bar(&painter, rect, rating, &facts.caption, overlays.scale);
+                vignette(canvas);
+                score_bar(canvas, rect, rating, &facts.caption, overlays.scale);
                 0.2
             }
             Some(Placement::Number) => {
-                vignette(&painter);
-                score_number(&painter, rect, rating, &facts.caption, overlays.scale)
+                vignette(canvas);
+                score_number(canvas, rect, rating, &facts.caption, overlays.scale)
             }
             Some(Placement::Minimal) => {
-                vignette(&painter);
+                vignette(canvas);
                 let meta = meta::meta(facts, rating, &overlays, graded);
-                score_minimal(&painter, rect, meta, overlays.scale)
+                score_minimal(canvas, assets, rect, meta, overlays.scale)
             }
             Some(Placement::Frosted) => score_frosted(
-                &painter,
+                canvas,
+                assets,
                 rect,
                 rating,
                 &facts.caption,
                 overlays.scale,
-                radius,
             ),
             Some(Placement::Band) => {
                 let meta = meta::meta(facts, rating, &overlays, graded);
-                meta::score_band(&painter, rect, meta, rating, &overlays, band_tint, radius)
+                meta::score_band(canvas, assets, rect, meta, rating, &overlays, band_tint)
             }
             Some(Placement::Clean) => {
-                vignette(&painter);
+                vignette(canvas);
                 let meta = meta::meta(facts, rating, &overlays, graded);
-                meta::score_clean(&painter, rect, meta, &overlays)
+                meta::score_clean(canvas, assets, rect, meta, &overlays)
             }
             _ => 0.0,
         };
@@ -578,7 +658,7 @@ pub(crate) fn paint(
             0.0,
         );
         release_disc(
-            &painter,
+            canvas,
             disc,
             &overlays.label(&format!("month{month}")),
             day,
@@ -588,13 +668,13 @@ pub(crate) fn paint(
     if overlays.quality && personal.quality.contains(&true) {
         let size = crate::vars::scaled("poster-sizes-tag", rect.width()) * overlays.scale;
         let top = rect.top() + inset + stacks[Placement::TopLeft as usize];
-        let bottom = quality_badges(&painter, rect.left() + inset, top, size, personal.quality);
+        let bottom = quality_badges(canvas, rect.left() + inset, top, size, personal.quality);
         stacks[Placement::TopLeft as usize] = bottom - rect.top() - inset;
     }
 
     let mut badges = Vec::with_capacity(2);
     if let (Some(placement), Some(value)) = (overlays.rating, rating) {
-        let logo = rating_logo(painter.ctx(), rating_logo_name);
+        let logo = rating_logo(canvas.context, rating_logo_name);
         let text = match (logo, rating_logo_name) {
             (None, "imdb") => format!("IMDb {value:.1}"),
             _ => format!("{value:.1}"),
@@ -619,44 +699,25 @@ pub(crate) fn paint(
     badges.sort_by_key(|(placement, ..)| *placement != Placement::Banner);
 
     let font_size = crate::vars::scaled("poster-sizes-caption", rect.width()) * overlays.scale;
-    let font = crate::render::fonts::bold(font_size);
     let pad = Vec2::new(font_size * 0.45, font_size * 0.2);
     let inset = (rect.width() * 0.04).max(4.0);
     for (placement, text, logo) in badges {
-        let galley = painter.layout_no_wrap(text, font.clone(), Color32::WHITE);
-        let logo_width = logo.map_or(0.0, |(_, aspect)| aspect.x * galley.size().y + pad.x * 0.8);
+        let label = canvas.bold(&text, font_size);
+        let logo_width = logo.map_or(0.0, |(_, aspect)| aspect.x * label.size().y + pad.x * 0.8);
         if placement == Placement::Banner {
-            let height = galley.size().y + pad.y * 4.0;
+            let height = label.size().y + pad.y * 4.0;
             let top = rect.bottom() - height - stacks[Placement::BottomLeft as usize];
             let banner = Rect::from_min_max(
                 Pos2::new(rect.left(), top),
                 Pos2::new(rect.right(), top + height),
             );
-            let corner = if stacks[Placement::BottomLeft as usize] > 0.0 {
-                0
-            } else {
-                radius as u8
-            };
-            painter.rect_filled(
-                banner,
-                crate::gfx::CornerRadius {
-                    nw: 0,
-                    ne: 0,
-                    sw: corner,
-                    se: corner,
-                },
-                crate::shade(crate::Shade::Scrim),
-            );
-            painter.galley(
-                banner.center() - galley.size() * 0.5,
-                galley,
-                text_primary(),
-            );
+            canvas.fill(banner, 0.0, crate::shade(crate::Shade::Scrim));
+            canvas.centered(&label, banner.center(), text_primary());
             stacks[Placement::BottomLeft as usize] += height;
             stacks[Placement::BottomRight as usize] += height;
             continue;
         }
-        let size = galley.size() + pad * 2.0 + Vec2::new(logo_width, 0.0);
+        let size = label.size() + pad * 2.0 + Vec2::new(logo_width, 0.0);
         let slot = placement as usize;
         let offset = stacks[slot];
         stacks[slot] += size.y + 3.0;
@@ -683,104 +744,83 @@ pub(crate) fn paint(
             ),
         };
         let badge = anchor.anchor_size(Pos2::new(x, y), size);
-        components::overlay_chip(
-            &painter,
-            badge,
-            Some(crate::theme::stylesheet::color("raised")),
-        );
-        let height = galley.size().y;
+        chip(canvas, badge, crate::theme::stylesheet::color("raised"));
+        let height = label.size().y;
         draw_logo(
-            &painter,
+            canvas,
             logo,
             Pos2::new(badge.left() + pad.x, badge.center().y),
             height,
         );
-        painter.galley(
-            badge.min + pad + Vec2::new(logo_width, 0.0),
-            galley,
-            text_primary(),
-        );
+        canvas.text(&label, badge.min + pad + Vec2::new(logo_width, 0.0), text_primary());
     }
 }
 
-fn release_disc(painter: &Painter, disc: Rect, month: &str, day: u8) {
+fn chip(canvas: &mut Canvas, rect: Rect, outline: Color32) {
+    let radius = crate::theme::style::radius::chip();
+    canvas.fill(rect, radius, crate::badge_fill());
+    canvas.stroke(rect, [radius; 4], stroke::hairline(), outline);
+}
+
+fn release_disc(canvas: &mut Canvas, disc: Rect, month: &str, day: u8) {
     let size = disc.width();
-    painter.circle_filled(
+    canvas.circle(disc.center(), size * 0.5, crate::vars::paint("date-disc-fill"));
+    canvas.ring(
         disc.center(),
         size * 0.5,
-        crate::vars::paint("date-disc-fill"),
+        stroke::hairline(),
+        crate::vars::paint("date-disc-edge"),
     );
-    painter.circle_stroke(
-        disc.center(),
-        size * 0.5,
-        crate::gfx::Stroke::new(stroke::hairline(), crate::vars::paint("date-disc-edge")),
-    );
-    let month = painter.layout_no_wrap(
-        month.to_uppercase(),
-        crate::render::fonts::bold(size * 0.22),
-        crate::vars::paint("date-disc-month"),
-    );
-    let day = painter.layout_no_wrap(
-        day.to_string(),
-        crate::render::fonts::bold(size * 0.42),
-        Color32::WHITE,
-    );
+    let month = canvas.bold(&month.to_uppercase(), size * 0.22);
+    let day = canvas.bold(&day.to_string(), size * 0.42);
     let height = month.size().y + day.size().y * 0.9;
     let top = disc.center().y - height * 0.5;
-    painter.galley(
+    canvas.text(
+        &month,
         Pos2::new(disc.center().x - month.size().x * 0.5, top),
-        month.clone(),
-        Color32::WHITE,
+        crate::vars::paint("date-disc-month"),
     );
-    painter.galley(
+    canvas.text(
+        &day,
         Pos2::new(
             disc.center().x - day.size().x * 0.5,
             top + month.size().y * 0.9,
         ),
-        day,
         Color32::WHITE,
     );
 }
 
-fn quality_badges(painter: &Painter, left: f32, y: f32, size: f32, quality: [bool; 4]) -> f32 {
+fn quality_badges(canvas: &mut Canvas, left: f32, y: f32, size: f32, quality: [bool; 4]) -> f32 {
     let labels: Vec<_> = QUALITY_LABELS
         .iter()
         .zip(quality)
-        .filter_map(|(label, on)| on.then_some(*label))
-        .collect();
-    let galleys: Vec<_> = labels
-        .iter()
-        .map(|label| {
-            painter.layout_no_wrap(
-                (*label).to_owned(),
-                crate::render::fonts::bold(size),
-                Color32::WHITE,
-            )
-        })
+        .filter(|(_, on)| *on)
+        .map(|(label, _)| canvas.bold(label, size))
         .collect();
     let gap = size * 0.9;
-    let height = galleys.first().map_or(0.0, |galley| galley.size().y);
+    let height = labels.first().map_or(0.0, |label| label.size().y);
     let mut x = left;
-    for (index, galley) in galleys.into_iter().enumerate() {
+    for (index, label) in labels.into_iter().enumerate() {
         if index > 0 {
             let line = x - gap * 0.5;
-            painter.line_segment(
-                [
-                    Pos2::new(line, y + height * 0.12),
-                    Pos2::new(line, y + height * 0.88),
-                ],
-                Stroke::new((size * 0.14).max(1.0), crate::vars::paint("rating-star")),
+            let width = (size * 0.14).max(1.0);
+            canvas.fill(
+                Rect::from_min_max(
+                    Pos2::new(line - width * 0.5, y + height * 0.12),
+                    Pos2::new(line + width * 0.5, y + height * 0.88),
+                ),
+                0.0,
+                crate::vars::paint("rating-star"),
             );
         }
         let at = Pos2::new(x, y);
-        painter.galley_with_override_text_color(
+        canvas.text(
+            &label,
             at + Vec2::splat(size * 0.07),
-            galley.clone(),
             crate::vars::paint("rating-text-shadow"),
         );
-        let next = x + galley.size().x + gap;
-        painter.galley(at, galley, Color32::WHITE);
-        x = next;
+        canvas.text(&label, at, Color32::WHITE);
+        x += label.size().x + gap;
     }
     y + height + 3.0
 }

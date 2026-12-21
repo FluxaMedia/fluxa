@@ -172,19 +172,9 @@ fn rating_badges(graded: &Graded, count: usize) -> Vec<RatingBadge> {
         .collect()
 }
 
-pub(super) fn star(painter: &Painter, center: Pos2, radius: f32, color: Color32) {
-    let points = (0..10)
-        .map(|index| {
-            let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::PI / 5.0;
-            let length = if index % 2 == 0 {
-                radius
-            } else {
-                radius * 0.42
-            };
-            center + Vec2::angled(angle) * length
-        })
-        .collect::<Vec<_>>();
-    painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+pub(super) fn star(canvas: &mut Canvas, assets: &impl HomeAssets, center: Pos2, radius: f32, color: Color32) {
+    let rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+    canvas.icon(assets, "Star", rect, color);
 }
 
 pub(super) struct Meta {
@@ -225,29 +215,13 @@ fn badge_gap(size: f32) -> f32 {
     size * 0.75
 }
 
-fn badge_width(painter: &Painter, logo: Option<(TextureId, Vec2)>, text: &str, size: f32) -> f32 {
-    let text = painter
-        .layout_no_wrap(
-            text.to_owned(),
-            crate::render::fonts::bold(size),
-            Color32::WHITE,
-        )
-        .size()
-        .x;
+fn badge_width(canvas: &Canvas, logo: Option<(TextureId, Vec2)>, text: &str, size: f32) -> f32 {
+    let text = canvas.bold(text, size).size().x;
     logo.map_or(0.0, |(_, aspect)| aspect.x * size * 1.1 + size * 0.3) + text
 }
 
-pub(super) fn meta_width(painter: &Painter, meta: &Meta, size: f32) -> f32 {
-    let measure = |text: &str| {
-        painter
-            .layout_no_wrap(
-                text.to_owned(),
-                crate::render::fonts::bold(size),
-                Color32::WHITE,
-            )
-            .size()
-            .x
-    };
+pub(super) fn meta_width(canvas: &Canvas, meta: &Meta, size: f32) -> f32 {
+    let measure = |text: &str| canvas.bold(text, size).size().x;
     let mut width = if meta.prefix.is_empty() {
         0.0
     } else {
@@ -261,8 +235,8 @@ pub(super) fn meta_width(painter: &Painter, meta: &Meta, size: f32) -> f32 {
             if index > 0 {
                 width += badge_gap(size);
             }
-            let logo = rating_logo(painter.ctx(), badge.logo);
-            width += badge_width(painter, logo, &badge.label(logo.is_some()), size);
+            let logo = rating_logo(canvas.context, badge.logo);
+            width += badge_width(canvas, logo, &badge.label(logo.is_some()), size);
         }
     } else if let Some(score) = &meta.score {
         if width > 0.0 {
@@ -273,11 +247,11 @@ pub(super) fn meta_width(painter: &Painter, meta: &Meta, size: f32) -> f32 {
     width
 }
 
-pub(super) fn fit(painter: &Painter, meta: &mut Meta, size: f32, max_width: f32) -> f32 {
-    while meta.badges.len() > 1 && meta_width(painter, meta, size) > max_width {
+pub(super) fn fit(canvas: &Canvas, meta: &mut Meta, size: f32, max_width: f32) -> f32 {
+    while meta.badges.len() > 1 && meta_width(canvas, meta, size) > max_width {
         meta.badges.pop();
     }
-    let width = meta_width(painter, meta, size);
+    let width = meta_width(canvas, meta, size);
     if width > max_width {
         (size * max_width / width).max(7.0)
     } else {
@@ -286,7 +260,8 @@ pub(super) fn fit(painter: &Painter, meta: &mut Meta, size: f32, max_width: f32)
 }
 
 pub(super) fn meta_row(
-    painter: &Painter,
+    canvas: &mut Canvas,
+    assets: &impl HomeAssets,
     left: f32,
     center_y: f32,
     size: f32,
@@ -295,41 +270,33 @@ pub(super) fn meta_row(
 ) {
     let mut x = left;
     if !meta.prefix.is_empty() {
-        let galley =
-            painter.layout_no_wrap(meta.prefix.clone(), crate::render::fonts::bold(size), color);
-        let width = galley.size().x;
-        let at = Pos2::new(x, center_y - galley.size().y * 0.5);
+        let label = canvas.bold(&meta.prefix, size);
+        let width = label.size().x;
+        let at = Pos2::new(x, center_y - label.size().y * 0.5);
         if color.r() > 128 {
-            painter.galley_with_override_text_color(
+            canvas.text(
+                &label,
                 at + Vec2::splat(size * 0.06),
-                galley.clone(),
                 crate::vars::paint("meta-text-shadow"),
             );
         }
-        painter.galley(at, galley, color);
+        canvas.text(&label, at, color);
         x += width + size * 0.55;
     }
     if !meta.badges.is_empty() {
         for badge in &meta.badges {
-            let logo = rating_logo(painter.ctx(), badge.logo);
-            let drawn = draw_logo(painter, logo, Pos2::new(x, center_y), size * 1.1);
+            let logo = rating_logo(canvas.context, badge.logo);
+            let drawn = draw_logo(canvas, logo, Pos2::new(x, center_y), size * 1.1);
             x += if drawn > 0.0 { drawn + size * 0.3 } else { 0.0 };
-            let galley = painter.layout_no_wrap(
-                badge.label(logo.is_some()),
-                crate::render::fonts::bold(size),
-                color,
-            );
-            let width = galley.size().x;
-            painter.galley(
-                Pos2::new(x, center_y - galley.size().y * 0.5),
-                galley,
-                color,
-            );
+            let label = canvas.bold(&badge.label(logo.is_some()), size);
+            let width = label.size().x;
+            canvas.text(&label, Pos2::new(x, center_y - label.size().y * 0.5), color);
             x += width + badge_gap(size);
         }
     } else if let Some(score) = &meta.score {
         star(
-            painter,
+            canvas,
+            assets,
             Pos2::new(x + size * 0.45, center_y - size * 0.02),
             size * 0.5,
             if color.r() < 128 {
@@ -339,23 +306,19 @@ pub(super) fn meta_row(
             },
         );
         x += size * 0.95 + size * 0.3;
-        let galley = painter.layout_no_wrap(score.clone(), crate::render::fonts::bold(size), color);
-        painter.galley(
-            Pos2::new(x, center_y - galley.size().y * 0.5),
-            galley,
-            color,
-        );
+        let label = canvas.bold(score, size);
+        canvas.text(&label, Pos2::new(x, center_y - label.size().y * 0.5), color);
     }
 }
 
 pub(super) fn score_band(
-    painter: &Painter,
+    canvas: &mut Canvas,
+    assets: &impl HomeAssets,
     rect: Rect,
     mut meta: Meta,
     rating: Option<f32>,
     overlays: &PosterOverlays,
     tint: Option<[u8; 3]>,
-    radius: f32,
 ) -> f32 {
     let height = (rect.height() * 0.095 * overlays.scale).max(24.0);
     let band = crate::geometry::flex::anchored(
@@ -382,17 +345,7 @@ pub(super) fn score_band(
     } else {
         crate::vars::paint("meta-dark-ink")
     };
-    let corner = radius as u8;
-    painter.rect_filled(
-        band,
-        crate::gfx::CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: corner,
-            se: corner,
-        },
-        fill,
-    );
+    canvas.fill(band, 0.0, fill);
     if let Some(score) = rating.filter(|_| !light) {
         let line = (rect.height() * 0.006).max(2.0);
         let track = crate::geometry::flex::anchored(
@@ -401,8 +354,8 @@ pub(super) fn score_band(
             Vec2::new(band.width(), line),
             0.0,
         );
-        painter.rect_filled(track, 0.0, crate::vars::paint("meta-track"));
-        painter.rect_filled(
+        canvas.fill(track, 0.0, crate::vars::paint("meta-track"));
+        canvas.fill(
             crate::geometry::flex::anchored(
                 band,
                 Align2::LEFT_TOP,
@@ -414,14 +367,15 @@ pub(super) fn score_band(
         );
     }
     let size = fit(
-        painter,
+        canvas,
         &mut meta,
         crate::vars::scaled("poster-sizes-meta-bar", height),
         band.width() * 0.94,
     );
-    let width = meta_width(painter, &meta, size);
+    let width = meta_width(canvas, &meta, size);
     meta_row(
-        painter,
+        canvas,
+        assets,
         band.center().x - width * 0.5,
         band.center().y + size * 0.08,
         size,
@@ -432,21 +386,23 @@ pub(super) fn score_band(
 }
 
 pub(super) fn score_clean(
-    painter: &Painter,
+    canvas: &mut Canvas,
+    assets: &impl HomeAssets,
     rect: Rect,
     mut meta: Meta,
     overlays: &PosterOverlays,
 ) -> f32 {
     let size = fit(
-        painter,
+        canvas,
         &mut meta,
         crate::vars::scaled("poster-sizes-meta-text", rect.width() * overlays.scale),
         rect.width() * 0.92,
     );
-    let width = meta_width(painter, &meta, size);
+    let width = meta_width(canvas, &meta, size);
     let center_y = rect.bottom() - rect.height() * 0.06 - size * 0.5;
     meta_row(
-        painter,
+        canvas,
+        assets,
         rect.center().x - width * 0.5,
         center_y,
         size,
@@ -456,22 +412,18 @@ pub(super) fn score_clean(
     (rect.bottom() - center_y + size) / rect.height()
 }
 
-pub(super) fn top_vignette(painter: &Painter, rect: Rect, strength: f32) {
-    const STEPS: usize = 10;
-    let bottom = rect.top() + rect.height() * (0.18 + strength * 0.2);
-    let mut mesh = Mesh::default();
-    for step in 0..=STEPS {
-        let t = step as f32 / STEPS as f32;
-        let y = rect.top() + (bottom - rect.top()) * t;
-        let alpha = 215.0 * strength * (1.0 - t).powf(1.6);
-        let color = Color32::from_rgba_unmultiplied(0, 0, 0, alpha as u8);
-        mesh.colored_vertex(Pos2::new(rect.left(), y), color);
-        mesh.colored_vertex(Pos2::new(rect.right(), y), color);
-        if step > 0 {
-            let base = (step as u32 - 1) * 2;
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base + 1, base + 3, base + 2);
-        }
-    }
-    painter.add(Shape::mesh(mesh));
+pub(super) fn top_vignette(canvas: &mut Canvas, rect: Rect, strength: f32) {
+    const STEPS: usize = 7;
+    let area = Rect::from_min_size(
+        rect.min,
+        Vec2::new(rect.width(), rect.height() * (0.18 + strength * 0.2)),
+    );
+    let stops: Vec<_> = (0..=STEPS)
+        .map(|step| {
+            let t = step as f32 / STEPS as f32;
+            let alpha = (215.0 * strength * (1.0 - t).powf(1.6)) as u8;
+            (t, Color32::from_rgba_unmultiplied(0, 0, 0, alpha))
+        })
+        .collect();
+    canvas.gradient(area, 0.0, 180.0, &stops);
 }
