@@ -443,6 +443,7 @@ impl Scene {
         if !self.dirty && self.generation == atlas.generation() {
             return false;
         }
+        atlas.begin_frame();
         loop {
             let generation = atlas.generation();
             if self.generation != generation {
