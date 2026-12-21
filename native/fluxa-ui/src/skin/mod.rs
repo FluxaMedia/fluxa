@@ -18,6 +18,7 @@ mod expand;
 mod flow;
 mod grid;
 mod indicator;
+mod layout;
 mod lazy;
 mod media;
 mod mounted;

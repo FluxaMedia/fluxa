@@ -1,9 +1,10 @@
+use super::layout::Spec;
 use super::*;
-use crate::geometry::flex;
 use crate::theme::stylesheet::{self, Style};
 use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, TextureKey};
 use fluxa_text::{Align, Shaper, Style as TextStyle};
 use std::sync::{Arc as Shared, Mutex};
+use taffy::{AlignItems, AlignSelf, JustifyContent};
 
 pub type SharedShaper = Shared<Mutex<Shaper>>;
 
@@ -52,6 +53,15 @@ pub struct MountedSkin {
 }
 
 const FIXED_INSET: f32 = 12.0;
+
+fn items(align: Alignment) -> AlignItems {
+    match align {
+        Alignment::Start => AlignItems::START,
+        Alignment::Center => AlignItems::CENTER,
+        Alignment::End => AlignItems::END,
+        Alignment::Stretch => AlignItems::STRETCH,
+    }
+}
 
 thread_local! {
     static LOGOS: std::cell::RefCell<HashMap<String, Vec2>> = Default::default();
@@ -159,7 +169,7 @@ impl Widget {
         shaper: &SharedShaper,
         scale: f32,
         wordmark_aspect: f32,
-    ) -> Option<flex::Node> {
+    ) -> Option<Spec> {
         let style = &self.style;
         let skin = &self.skin;
         if style.hidden
@@ -221,15 +231,15 @@ impl Widget {
             .filter(|child| shown.is_none_or(|page| std::ptr::eq(*child, page)))
             .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect));
         let mut layout = match skin.kind.as_str() {
-            "pager" => flex::column(children),
-            "row" => flex::row(children),
-            "column" => flex::column(children),
+            "pager" => Spec::column(children),
+            "row" => Spec::row(children),
+            "column" => Spec::column(children),
             "scroll" => {
                 let kept = children.map(|child| child.shrink(0.0));
                 if prop(skin, "axis") == "y" {
-                    flex::column(kept)
+                    Spec::column(kept)
                 } else {
-                    flex::row(kept).min_width(0.0)
+                    Spec::row(kept).min_width(0.0)
                 }
             }
             "stack" => {
@@ -250,7 +260,7 @@ impl Widget {
                         })
                     })
                     .collect();
-                flex::stack(crate::gfx::Align2::LEFT_TOP, nodes)
+                Spec::stack(nodes)
             }
             "text" => {
                 let shaper = shaper.clone();
@@ -258,7 +268,7 @@ impl Widget {
                 let text_style = self.text_style(&self.style);
                 let wordmark = wordmark_aspect;
                 let logo = prop(skin, "logo") == "wordmark";
-                flex::measured(move |width| {
+                Spec::measured(move |width| {
                     let shaped = shaper.lock().unwrap().shape(
                         &text,
                         text_style,
@@ -273,7 +283,7 @@ impl Widget {
                 })
                 .min_width(0.0)
             }
-            _ => flex::leaf(size),
+            _ => Spec::leaf(size),
         }
         .id(self.id);
         if let Some(width) = skin
@@ -317,10 +327,10 @@ impl Widget {
             .gap(skin.gap.unwrap_or(style.gap));
         if let Some(place) = style.place {
             let map = |align: Alignment| match align {
-                Alignment::Start => FlexAlign::Start,
-                Alignment::Center => FlexAlign::Center,
-                Alignment::End => FlexAlign::End,
-                Alignment::Stretch => FlexAlign::Stretch,
+                Alignment::Start => AlignSelf::START,
+                Alignment::Center => AlignSelf::CENTER,
+                Alignment::End => AlignSelf::END,
+                Alignment::Stretch => AlignSelf::STRETCH,
             };
             layout = layout.placed(place.horizontal.map(map), place.vertical.map(map));
         }
@@ -333,7 +343,7 @@ impl Widget {
             });
         }
         if matches!(skin.kind.as_str(), "icon" | "qr") {
-            layout = layout.align_self(FlexAlign::Center);
+            layout = layout.align_self(AlignSelf::CENTER);
         }
         if let Some(grow) = skin.grow.or(style.grow) {
             layout = layout.grow(grow);
@@ -348,43 +358,33 @@ impl Widget {
             if style.align.is_none()
                 && let Some(cross) = cross
             {
-                layout = layout.align(match cross {
-                    Alignment::Start => FlexAlign::Start,
-                    Alignment::Center => FlexAlign::Center,
-                    Alignment::End => FlexAlign::End,
-                    Alignment::Stretch => FlexAlign::Stretch,
-                });
+                layout = layout.align(items(cross));
             }
             if style.justify.is_none()
                 && let Some(main) = main
             {
                 layout = layout.justify(match main {
-                    Alignment::Center => FlexJustify::Center,
-                    Alignment::End => FlexJustify::End,
-                    _ => FlexJustify::Start,
+                    Alignment::Center => JustifyContent::CENTER,
+                    Alignment::End => JustifyContent::END,
+                    _ => JustifyContent::START,
                 });
             }
         }
         if let Some(align) = style.align {
-            layout = layout.align(match align {
-                Alignment::Start => FlexAlign::Start,
-                Alignment::Center => FlexAlign::Center,
-                Alignment::End => FlexAlign::End,
-                Alignment::Stretch => FlexAlign::Stretch,
-            });
+            layout = layout.align(items(align));
         }
         if let Some(justify) = style.justify {
             layout = layout.justify(match justify {
-                StyleJustify::Start => FlexJustify::Start,
-                StyleJustify::Center => FlexJustify::Center,
-                StyleJustify::End => FlexJustify::End,
-                StyleJustify::SpaceBetween => FlexJustify::SpaceBetween,
-                StyleJustify::SpaceAround => FlexJustify::SpaceAround,
-                StyleJustify::SpaceEvenly => FlexJustify::SpaceEvenly,
+                StyleJustify::Start => JustifyContent::START,
+                StyleJustify::Center => JustifyContent::CENTER,
+                StyleJustify::End => JustifyContent::END,
+                StyleJustify::SpaceBetween => JustifyContent::SPACE_BETWEEN,
+                StyleJustify::SpaceAround => JustifyContent::SPACE_AROUND,
+                StyleJustify::SpaceEvenly => JustifyContent::SPACE_EVENLY,
             });
         }
         if prop(skin, "lift") == "true" {
-            layout = flex::column([layout]).padding(Insets {
+            layout = Spec::column([layout]).padding(Insets {
                 left: 0.0,
                 top: crate::vars::px("card-lift"),
                 right: 0.0,
@@ -473,19 +473,16 @@ impl MountedSkin {
         let mut pinned = Vec::new();
         collect(&self.roots, &mut pinned);
         let flowing: Vec<_> = self.roots.iter().collect();
-        self.placed = flex::column(
+        self.placed = Spec::column(
             flowing
                 .into_iter()
                 .filter_map(|node| node.layout(view, shaper, scale, wordmark_aspect))
                 .map(|node| node.shrink(0.0)),
         )
         .padding(safe)
-        .percent_of(Vec2::new(
-            view.x - safe.left - safe.right,
-            view.y - safe.top - safe.bottom,
-        ))
-        .solve(Rect::from_min_size(Pos2::ZERO, view))
-        .rects_by_id();
+        .width(view.x)
+        .height(view.y)
+        .solve(Rect::from_min_size(Pos2::ZERO, view));
         for node in pinned {
             let inset = Insets {
                 top: safe.top + FIXED_INSET,
@@ -493,16 +490,16 @@ impl MountedSkin {
                 bottom: safe.bottom + FIXED_INSET,
                 left: safe.left + FIXED_INSET,
             };
-            let placed = flex::column(
+            let placed = Spec::column(
                 node.children
                     .iter()
                     .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect)),
             )
             .padding(inset)
-            .align(FlexAlign::Center)
-            .percent_of(view - Vec2::new(inset.left + inset.right, inset.top + inset.bottom))
-            .solve(Rect::from_min_size(Pos2::ZERO, view))
-            .rects_by_id();
+            .align(AlignItems::CENTER)
+            .width(view.x)
+            .height(view.y)
+            .solve(Rect::from_min_size(Pos2::ZERO, view));
             self.placed.extend(placed);
             self.placed
                 .insert(node.id, Rect::from_min_size(Pos2::ZERO, view));
