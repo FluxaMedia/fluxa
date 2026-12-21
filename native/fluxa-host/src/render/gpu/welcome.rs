@@ -301,12 +301,13 @@ impl Gpu {
                 let stats = mounted.renderer.stats();
                 let total = u64::from(self.config.width) * u64::from(self.config.height);
                 host_log(format!(
-                    "Scene frame: {} px ({:.1}%), {} rects, {} draws, {} instances, {:.2} ms encode, {} idle before",
+                    "Scene frame: {} px ({:.1}%), {} rects, {} draws, {} instances, {} backdrops, {:.2} ms encode, {} idle before",
                     stats.pixels,
                     stats.pixels as f64 * 100.0 / total.max(1) as f64,
                     stats.rects,
                     stats.draws,
                     stats.instances,
+                    stats.backdrops,
                     started.elapsed().as_secs_f64() * 1000.0,
                     std::mem::take(&mut mounted.idle),
                 ));
