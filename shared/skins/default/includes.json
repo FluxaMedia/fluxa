@@ -3272,7 +3272,7 @@
                     "type": "row",
                     "class": "switch",
                     "props": {
-                      "selected": "w.locked"
+                      "selected": "{w.locked}"
                     },
                     "action": {
                       "name": "watch",
@@ -3322,7 +3322,7 @@
                     "type": "row",
                     "class": "switch",
                     "props": {
-                      "selected": "w.shareStream"
+                      "selected": "{w.shareStream}"
                     },
                     "action": {
                       "name": "watch",
