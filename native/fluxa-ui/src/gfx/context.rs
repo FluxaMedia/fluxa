@@ -149,6 +149,10 @@ impl<'a> Fonts<'a> {
         self.0.row_height(font)
     }
 
+    pub fn has_glyph(&mut self, font: &FontId, c: char) -> bool {
+        self.0.has_glyph(font, c)
+    }
+
     pub fn layout_no_wrap(
         &mut self,
         text: String,

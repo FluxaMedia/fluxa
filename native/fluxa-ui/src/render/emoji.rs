@@ -33,6 +33,7 @@ pub(crate) fn job(text: &str, font: FontId, color: Color32, width: f32) -> Layou
     let mut run = String::new();
     let mut run_kind = 0;
     let mut open_flag = false;
+    let mut after_zwj = false;
     for c in text.chars() {
         let kind = if is_joiner(c) || (is_flag(c) && open_flag) {
             open_flag = false;
@@ -44,9 +45,11 @@ pub(crate) fn job(text: &str, font: FontId, color: Color32, width: f32) -> Layou
             open_flag = false;
             0
         };
-        if kind != run_kind && !run.is_empty() {
+        let next_emoji = kind == 1 && run_kind != 0 && !after_zwj;
+        after_zwj = c == '\u{200D}';
+        if (kind != run_kind || next_emoji) && !run.is_empty() {
             push(&mut job, &run, run_kind, &font, &hidden, color);
-            if kind == 0 && run_kind != 0 {
+            if run_kind != 0 && (kind == 0 || next_emoji) {
                 let flag = run.chars().any(is_flag);
                 let pad = (font.size * if flag { 0.45 } else { 0.5 } / (font.size * 0.19)).ceil();
                 job.append(

@@ -78,7 +78,7 @@ pub(super) fn text<'a, A: HomeAssets>(
     node: &Resolved,
     env: &'a Env<'a, A>,
 ) -> kit::Item<'a> {
-    let content = node.text.clone().unwrap_or_default();
+    let content = crate::render::fold::missing_as_plain(ui, node.text.as_deref().unwrap_or_default()).into_owned();
     let (kind, role) = text_style(node.style.as_deref());
     let section = node
         .style
