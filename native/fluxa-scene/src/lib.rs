@@ -5,6 +5,10 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use fluxa_text::{GlyphAtlas, Shaped};
 
+mod damage;
+
+pub use damage::{Damage, area};
+
 pub type NodeId = u64;
 pub type TextureKey = u64;
 
@@ -165,6 +169,18 @@ pub struct Ramp {
 
 pub const RAMP_TEXELS: u32 = 11;
 
+impl Instance {
+    pub fn solid(rect: [f32; 4], clip: [f32; 4], color: [f32; 4]) -> Self {
+        Self {
+            rect,
+            clip,
+            color,
+            params: [0.0, MODE_FILL, 0.0, 0.0],
+            ..Zeroable::zeroed()
+        }
+    }
+}
+
 const MODE_FILL: f32 = 0.0;
 const MODE_PICTURE: f32 = 1.0;
 const MODE_GLYPH: f32 = 2.0;
@@ -174,6 +190,7 @@ struct Entry {
     visible: bool,
     texture: TextureKey,
     built: Option<Built>,
+    bounds: Option<Rect>,
 }
 
 struct Built {
@@ -192,6 +209,8 @@ pub struct Scene {
     scale: f32,
     generation: u64,
     dirty: bool,
+    damage: Damage,
+    outside: Vec<Rect>,
     instances: Vec<Instance>,
     ramps: Vec<Ramp>,
     batches: Vec<Batch>,
@@ -201,6 +220,7 @@ impl Scene {
     pub fn new() -> Self {
         Self {
             dirty: true,
+            damage: Damage::everything(),
             ..Self::default()
         }
     }
@@ -229,6 +249,7 @@ impl Scene {
                         visible: true,
                         texture,
                         built: None,
+                        bounds: None,
                     },
                 );
             }
@@ -241,17 +262,49 @@ impl Scene {
             && entry.visible != visible
         {
             entry.visible = visible;
+            entry.built = None;
+            if let Some(bounds) = entry.bounds.take() {
+                self.damage.add(bounds);
+            }
             self.dirty = true;
         }
     }
 
     pub fn remove(&mut self, id: NodeId) {
-        self.dirty |= self.entries.remove(&id).is_some();
+        if let Some(entry) = self.entries.remove(&id) {
+            if let Some(bounds) = entry.bounds {
+                self.damage.add(bounds);
+            }
+            self.dirty = true;
+        }
     }
 
     pub fn clear(&mut self) {
         self.dirty |= !self.entries.is_empty();
+        self.damage.add_all();
         self.entries.clear();
+    }
+
+    pub fn invalidate(&mut self, logical: Rect) {
+        self.outside.push(logical);
+    }
+
+    pub fn invalidate_texture(&mut self, key: TextureKey) {
+        for entry in self.entries.values() {
+            if entry.texture == key
+                && let Some(bounds) = entry.bounds
+            {
+                self.damage.add(bounds);
+            }
+        }
+    }
+
+    pub fn invalidate_all(&mut self) {
+        self.damage.add_all();
+    }
+
+    pub fn take_damage(&mut self) -> Damage {
+        std::mem::take(&mut self.damage)
     }
 
     pub fn len(&self) -> usize {
@@ -280,7 +333,16 @@ impl Scene {
             for entry in self.entries.values_mut() {
                 entry.built = None;
             }
+            self.damage.add_all();
             self.dirty = true;
+        }
+        for rect in std::mem::take(&mut self.outside) {
+            self.damage.add(Rect::new(
+                rect.x * scale,
+                rect.y * scale,
+                rect.w * scale,
+                rect.h * scale,
+            ));
         }
         if !self.dirty && self.generation == atlas.generation() {
             return false;
@@ -292,10 +354,22 @@ impl Scene {
                 for entry in self.entries.values_mut() {
                     entry.built = None;
                 }
+                self.damage.add_all();
             }
             for entry in self.entries.values_mut() {
                 if entry.visible && entry.built.is_none() {
-                    entry.built = Some(build(&entry.node, scale, atlas));
+                    let built = build(&entry.node, scale, atlas);
+                    let bounds = bounds_of(&built.instances);
+                    if entry.bounds != bounds {
+                        if let Some(old) = entry.bounds {
+                            self.damage.add(old);
+                        }
+                        entry.bounds = bounds;
+                    }
+                    if let Some(new) = bounds {
+                        self.damage.add(new);
+                    }
+                    entry.built = Some(built);
                 }
             }
             if atlas.generation() == generation {
@@ -338,6 +412,20 @@ impl Scene {
         self.dirty = false;
         true
     }
+}
+
+fn bounds_of(instances: &[Instance]) -> Option<Rect> {
+    instances
+        .iter()
+        .filter_map(|instance| {
+            let [x, y, w, h] = instance.rect;
+            let [left, top, right, bottom] = instance.clip;
+            damage::intersect(
+                Rect::new(x - 1.0, y - 1.0, w + 2.0, h + 2.0),
+                Rect::new(left, top, right - left, bottom - top),
+            )
+        })
+        .reduce(|a, b| damage::merge(Some(a), b))
 }
 
 fn physical(rect: Rect, scale: f32) -> [f32; 4] {
@@ -481,5 +569,77 @@ mod tests {
         assert!((got[0] - 90.0 / 255.0).abs() < 1e-4);
         let mid = fill.sample(0.5 * (3.0 / 7.0 + 4.0 / 7.0));
         assert!((mid[0] - 105.0 / 255.0).abs() < 1e-4);
+    }
+
+    fn quad(x: f32, color: u8) -> Node {
+        Node {
+            layer: 0,
+            clip: Rect::new(0.0, 0.0, 200.0, 100.0),
+            primitive: Primitive::Quad {
+                rect: Rect::new(x, 10.0, 20.0, 20.0),
+                radii: [0.0; 4],
+                fill: Fill::Solid(Rgba([color, 0, 0, 255])),
+                border: None,
+                picture: None,
+            },
+        }
+    }
+
+    fn settled() -> (Scene, GlyphAtlas) {
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        scene.set(1, quad(0.0, 1));
+        scene.set(2, quad(100.0, 1));
+        scene.prepare(1.0, &mut atlas);
+        assert!(scene.take_damage().is_full());
+        (scene, atlas)
+    }
+
+    #[test]
+    fn idle_scene_has_no_damage() {
+        let (mut scene, mut atlas) = settled();
+        scene.set(1, quad(0.0, 1));
+        assert!(!scene.prepare(1.0, &mut atlas));
+        assert!(scene.take_damage().is_empty());
+    }
+
+    #[test]
+    fn changed_node_damages_only_its_bounds() {
+        let (mut scene, mut atlas) = settled();
+        scene.set(2, quad(100.0, 2));
+        scene.prepare(1.0, &mut atlas);
+        assert_eq!(scene.take_damage().scissors([200, 100]), vec![[99, 9, 22, 22]]);
+    }
+
+    #[test]
+    fn moved_node_damages_old_and_new_bounds() {
+        let (mut scene, mut atlas) = settled();
+        scene.set(1, quad(40.0, 1));
+        scene.prepare(1.0, &mut atlas);
+        assert_eq!(scene.take_damage().scissors([200, 100]), vec![[0, 9, 21, 22], [39, 9, 22, 22]]);
+    }
+
+    #[test]
+    fn removed_and_hidden_nodes_damage_their_bounds() {
+        let (mut scene, mut atlas) = settled();
+        scene.remove(1);
+        scene.set_visible(2, false);
+        scene.prepare(1.0, &mut atlas);
+        assert_eq!(scene.take_damage().scissors([200, 100]).len(), 2);
+    }
+
+    #[test]
+    fn scale_change_damages_everything() {
+        let (mut scene, mut atlas) = settled();
+        scene.prepare(2.0, &mut atlas);
+        assert!(scene.take_damage().is_full());
+    }
+
+    #[test]
+    fn outside_invalidation_is_scaled() {
+        let (mut scene, mut atlas) = settled();
+        scene.invalidate(Rect::new(10.0, 10.0, 10.0, 10.0));
+        scene.prepare(1.0, &mut atlas);
+        assert_eq!(scene.take_damage().scissors([200, 100]), vec![[10, 10, 10, 10]]);
     }
 }

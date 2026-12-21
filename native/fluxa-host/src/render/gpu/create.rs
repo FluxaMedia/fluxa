@@ -202,7 +202,8 @@ impl Gpu {
             .then(|| crate::playback::hdr::pick_hdr_output(&capabilities))
             .flatten();
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (capabilities.usages & wgpu::TextureUsages::COPY_DST),
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: size[0].max(1),
