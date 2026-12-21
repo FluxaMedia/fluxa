@@ -38,6 +38,7 @@ struct Widget {
             Option<(u8, u64)>,
             u32,
             u64,
+            Option<Color32>,
         )>,
     >,
     page: Cell<usize>,
@@ -1870,6 +1871,19 @@ impl MountedSkin {
                             | u64::from(marks.dot.map_or(0, f32::to_bits)) << 32,
                     )
                 }));
+            let share = |key: &str, fallback: f32| {
+                prop(node, key)
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map_or(fallback, |share| share.clamp(0.0, 1.0))
+            };
+            let (start, span) = (share("start", 0.0), share("span", 1.0));
+            let rect = Rect::from_min_size(
+                Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
+                Vec2::new(rect.width() * span, rect.height()),
+            );
+            let tint = super::typography::hex_color(&prop(node, "tint"));
             let paint_key = (
                 rect,
                 paint_clip,
@@ -1882,22 +1896,13 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
+                tint,
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
                 layer += 1;
                 continue;
             }
-            let span = prop(node, "span")
-                .trim()
-                .parse::<f32>()
-                .ok()
-                .map_or(1.0, |share| share.clamp(0.0, 1.0));
-            let rect = if span < 1.0 {
-                Rect::from_min_size(rect.min, Vec2::new(rect.width() * span, rect.height()))
-            } else {
-                rect
-            };
             let clip_rect = scene_rect(paint_clip);
             let mut parts: Vec<(u32, Node)> = Vec::new();
             let mut push = |slot: u32, primitive: Primitive| {
@@ -1910,11 +1915,15 @@ impl MountedSkin {
                     },
                 ));
             };
-            let look = if input {
+            let mut look = if input {
                 stylesheet::base_with("input", &[])
             } else {
                 style.clone()
             };
+            if let Some(tint) = tint {
+                look.fill = tint;
+                look.gradient = None;
+            }
             let radius = if search {
                 rect.height() * crate::vars::px("pill-ratio")
             } else if input {
