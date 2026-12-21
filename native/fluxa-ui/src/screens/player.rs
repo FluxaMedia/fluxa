@@ -323,7 +323,9 @@ pub fn draw_player_with(
     if player.pip {
         return layout;
     }
-    if let Some(text) = &player.subtitle {
+    if !SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed)
+        && let Some(text) = &player.subtitle
+    {
         let lift = crate::vars::px(if player.controls_visible {
             "player-cue-lift"
         } else {
@@ -344,6 +346,12 @@ pub fn draw_player_with(
         draw_seek_preview(context, track, pointer_x, time, player);
     }
     layout
+}
+
+static SKIN_CUE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_skin_cue(on: bool) {
+    SKIN_CUE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn player_base(
@@ -556,6 +564,8 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         .join("  ·  ");
     let position = player.scrub.unwrap_or(player.position);
     serde_json::json!({
+        "cue": player.subtitle.clone().unwrap_or_default(),
+        "cueSkin": SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed),
         "title": player.title,
         "episode": episode,
         "visible": player.overlay_shown(),

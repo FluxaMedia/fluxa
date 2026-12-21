@@ -89,6 +89,7 @@ impl Gpu {
     ) -> Result<FrameOutput, String> {
         self.flush();
         self.presented = None;
+        fluxa_ui::set_skin_cue(player.is_some());
         let source = crate::skins::tree(screens, route, extra)
             .ok_or_else(|| "Mounted skin is unavailable".to_owned())?;
         let mounted = self.mounted_welcome.get_or_insert_with(|| {
@@ -352,7 +353,11 @@ impl Gpu {
             &mut mounted.atlas,
             scale,
             &view,
-            clear_value(fluxa_ui::background(), false),
+            if player.is_some_and(|model| model.passthrough || model.video_hole) {
+                wgpu::Color::TRANSPARENT
+            } else {
+                clear_value(fluxa_ui::background(), false)
+            },
             [self.config.width, self.config.height],
             &backend,
         );

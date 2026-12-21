@@ -264,6 +264,7 @@ impl Gpu {
                 pre_present,
             );
         }
+        fluxa_ui::set_skin_cue(false);
         self.mounted_welcome = None;
         let keyboard = self.keyboard;
         let window_fullscreen = self.window_fullscreen;
