@@ -202,7 +202,7 @@ pub(super) fn draw_page(
     }
 }
 
-fn skin_video(texture: Option<egui::TextureId>) -> Option<egui::TextureId> {
+pub(super) fn skin_video(texture: Option<egui::TextureId>) -> Option<egui::TextureId> {
     if crate::images::dom_images::plane() {
         texture.map(|_| fluxa_ui::DOM_TRAILER)
     } else {

@@ -1249,6 +1249,31 @@ impl MountedSkin {
                     }
                 }
             }
+            if node.kind == "video" && prop(node, "source") == "player" {
+                let texture = input_state
+                    .context
+                    .data(|data| data.get_temp::<TextureId>(Id::new("skin-player-video")));
+                if let Some(texture) = texture {
+                    let radius = node
+                        .props
+                        .get("radius")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0) as f32;
+                    push(
+                        6,
+                        Primitive::Quad {
+                            rect: scene_rect(rect),
+                            radii: [radius; 4],
+                            fill: Fill::Solid(Rgba([255, 255, 255, 255])),
+                            border: None,
+                            picture: Some(Picture {
+                                texture: texture_key(texture),
+                                uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                            }),
+                        },
+                    );
+                }
+            }
             submit(id, Some(parts));
             layer += 1;
         }

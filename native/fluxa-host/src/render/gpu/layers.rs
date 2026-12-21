@@ -5,16 +5,18 @@ use fluxa_ui::MountedSkin;
 
 use super::*;
 
-pub(super) const MODAL: usize = 0;
-pub(super) const MENU: usize = 1;
-pub(super) const SEARCH: usize = 2;
-pub(super) const WATCH: usize = 3;
-pub(super) const UPDATE: usize = 4;
-pub(super) const DIALOG: usize = 5;
-pub(super) const WINDOW: usize = 6;
-pub(super) const TIP: usize = 7;
-pub(super) const TOAST: usize = 8;
-pub(super) const COUNT: usize = 9;
+pub(super) const MINI: usize = 0;
+pub(super) const MODAL: usize = 1;
+pub(super) const MENU: usize = 2;
+pub(super) const SEARCH: usize = 3;
+pub(super) const WATCH: usize = 4;
+pub(super) const UPDATE: usize = 5;
+pub(super) const DIALOG: usize = 6;
+pub(super) const WINDOW: usize = 7;
+pub(super) const TIP: usize = 8;
+pub(super) const TOAST: usize = 9;
+pub(super) const PLAYER_TOAST: usize = 10;
+pub(super) const COUNT: usize = 11;
 
 #[derive(Clone, Copy)]
 pub(super) enum Fade {
@@ -67,12 +69,26 @@ impl Overlay {
     }
 }
 
-pub(super) fn specs(overlays: &Overlays<'_>, context: &fluxa_ui::gfx::Context) -> Vec<Spec> {
+pub(super) fn specs(
+    overlays: &Overlays<'_>,
+    context: &fluxa_ui::gfx::Context,
+    player: Option<&PlayerModel>,
+) -> Vec<Spec> {
     let screens = overlays.screens;
     let route = overlays.route;
     let settings = screens.settings;
     let home = screens.home;
     let mut specs = Vec::new();
+    if let Some(mini) = overlays.mini {
+        fluxa_ui::set_player_video(context, super::draw::skin_video(mini.video));
+    }
+    specs.push(Spec {
+        slot: MINI,
+        tree: overlays
+            .mini
+            .and_then(|mini| crate::skins::tree(screens, route, crate::skins::Extra::Mini(mini))),
+        fade: Fade::Plain,
+    });
     let modal = fluxa_ui::detail_modal_is_open(context)
         .then(|| crate::skins::tree(screens, route, crate::skins::Extra::Modal))
         .flatten();
@@ -161,6 +177,24 @@ pub(super) fn specs(overlays: &Overlays<'_>, context: &fluxa_ui::gfx::Context) -
         slot: TOAST,
         tree: toast,
         fade: Fade::Opacity(opacity),
+    });
+    let (player_toast, player_opacity) = player
+        .and_then(|player| {
+            fluxa_ui::player_toast_data(
+                player,
+                overlays.viewport.form_factor == fluxa_ui::UiFormFactor::Mobile,
+            )
+        })
+        .map_or((None, 1.0), |(data, opacity)| {
+            (
+                crate::skins::tree(screens, route, crate::skins::Extra::PlayerToast(&data)),
+                opacity,
+            )
+        });
+    specs.push(Spec {
+        slot: PLAYER_TOAST,
+        tree: player_toast,
+        fade: Fade::Opacity(player_opacity),
     });
     specs
 }

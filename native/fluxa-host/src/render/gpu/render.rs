@@ -236,7 +236,7 @@ impl Gpu {
                 screens: &screens,
                 viewport,
                 route,
-                mini: None,
+                mini,
                 menu,
                 search,
                 ambient: None,
@@ -248,6 +248,7 @@ impl Gpu {
             let specs = layers::specs(
                 &overlays,
                 &fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+                player,
             );
             return self.render_mounted(
                 extra,
