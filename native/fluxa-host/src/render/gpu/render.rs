@@ -55,9 +55,6 @@ impl Gpu {
             (screen_size[0] as f32 / self.density).round().max(1.0) as u32,
             (screen_size[1] as f32 / self.density).round().max(1.0) as u32,
         ];
-        let side_inset =
-            fluxa_ui::Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
-                .side_inset;
         let input_events = events.clone();
         let raw_input = egui::RawInput {
             max_texture_side: Some(self.device.limits().max_texture_dimension_2d as usize),
@@ -70,7 +67,7 @@ impl Gpu {
             ))
             .collect(),
             screen_rect: Some(EguiRect::from_min_size(
-                Pos2::new(-side_inset, 0.0),
+                Pos2::ZERO,
                 Vec2::new(logical_size[0] as f32, logical_size[1] as f32),
             )),
             time: Some(self.started_at.elapsed().as_secs_f64()),

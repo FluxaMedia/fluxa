@@ -185,7 +185,17 @@ impl FluxaHost {
                 scroll_write(state, target, offset, logical_viewport(state));
             }
             if delta_y != 0.0 {
-                update_screen_scroll(state, delta_y);
+                let pane = state
+                    .mouse_position
+                    .and_then(|position| pane_target_at(state, [position.x, position.y]));
+                match pane {
+                    Some(target) => {
+                        let max = region_max(state, target.id());
+                        let offset = (state.scroll_get(target) + delta_y).clamp(0.0, max);
+                        state.scroll_set(target, offset);
+                    }
+                    None => update_screen_scroll(state, delta_y),
+                }
             }
         });
     }
@@ -377,13 +387,12 @@ impl FluxaHost {
 
     pub fn text_toolbar(&self) -> Option<[f32; 6]> {
         self.peek(|state| {
-            let inset = logical_viewport(state).side_inset;
             let field = state.access.field.as_ref()?;
             let anchor = field.toolbar?;
             Some([
-                anchor.min.x + inset,
+                anchor.min.x,
                 anchor.min.y,
-                anchor.max.x + inset,
+                anchor.max.x,
                 anchor.max.y,
                 f32::from(u8::from(field.selection[0] != field.selection[1])),
                 f32::from(u8::from(field.kind.secret())),
@@ -416,18 +425,16 @@ impl FluxaHost {
 
     pub fn caret_bounds(&self) -> Option<[f32; 4]> {
         self.peek(|state| {
-            let inset = logical_viewport(state).side_inset;
-            state.access.caret.map(|[x, y, w, h]| [x + inset, y, w, h])
+            state.access.caret.map(|[x, y, w, h]| [x, y, w, h])
         })
         .flatten()
     }
 
     pub fn focused_bounds(&self) -> Option<[f32; 4]> {
         self.peek(|state| {
-            let inset = logical_viewport(state).side_inset;
             if let Some(field) = &state.access.field {
                 return Some([
-                    field.rect.min.x + inset,
+                    field.rect.min.x,
                     field.rect.min.y,
                     field.rect.width(),
                     field.rect.height(),
@@ -435,7 +442,7 @@ impl FluxaHost {
             }
             let node = state.ui.node(state.ui.focused()?)?;
             Some([
-                node.bounds.x + inset,
+                node.bounds.x,
                 node.bounds.y,
                 node.bounds.width,
                 node.bounds.height,

@@ -394,7 +394,7 @@ impl RendererState {
         if self.mirrored() {
             logical_viewport(self).width - x
         } else {
-            x - logical_viewport(self).side_inset
+            x
         }
     }
 

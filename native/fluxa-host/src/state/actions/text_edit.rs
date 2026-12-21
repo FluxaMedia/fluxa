@@ -6,7 +6,9 @@ pub(crate) fn edit_text(
     edit: impl FnOnce(&mut String),
 ) -> bool {
     if crate::skins::is_field(node) {
-        return crate::skins::edit_field(node, edit);
+        let edited = crate::skins::edit_field(node, edit);
+        crate::controls::input::sync_skin_search(state);
+        return edited;
     }
     let route = state.route;
     let text = match node {
