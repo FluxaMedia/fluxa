@@ -11,6 +11,8 @@ pub(super) fn activate(ui: &mut Ui, rect: Rect, target: Option<u64>) {
     }
 }
 
+pub(super) const FOLLOWS_FOCUS: &str = "skin-scroll-y-follows-focus";
+
 pub(super) fn scroll_y<'a, A: HomeAssets>(
     ui: &mut Ui,
     node: &Resolved,
@@ -32,7 +34,9 @@ pub(super) fn scroll_y<'a, A: HomeAssets>(
             ("skin-scroll-y", &key),
             |area| area.max_height(rect.height()).auto_shrink([false, false]),
             |ui| {
+                ui.data_mut(|data| data.insert_temp(Id::new(FOLLOWS_FOCUS), true));
                 kit::lay(ui, items);
+                ui.data_mut(|data| data.insert_temp(Id::new(FOLLOWS_FOCUS), false));
             },
         );
     })

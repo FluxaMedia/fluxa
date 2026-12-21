@@ -395,6 +395,12 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             Some(other) => return Err(format!("{rule}.justify: unknown {other}")),
             None => None,
         },
+        text_center: match value.get("text-align").and_then(Value::as_str) {
+            Some("center") => Some(true),
+            Some("left" | "start") => Some(false),
+            Some(other) => return Err(format!("{rule}.text-align: unknown {other}")),
+            None => None,
+        },
         place: match value.get("place").and_then(Value::as_str) {
             Some(words) => Some(place(rule, words)?),
             None => None,

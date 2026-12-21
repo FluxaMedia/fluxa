@@ -154,7 +154,8 @@ pub(super) fn text<'a, A: HomeAssets>(
                 Some((ease, Some(base))) if ease > 0.0 => Some(expanded_width(base as f32, ease)),
                 _ => None,
             };
-            let centered = prop(node, "center") == "true";
+            let centered = prop(node, "center") == "true"
+                || style.as_ref().is_some_and(|style| style.text_center);
             let inset = prop(node, "inset").parse::<f32>().unwrap_or(0.0);
             let explicit = node.width.or(grown.map(|width| width - inset * 2.0));
             let inherited = env.inner.borrow().last().copied().flatten();
@@ -339,14 +340,69 @@ pub(super) fn text<'a, A: HomeAssets>(
         };
     }
     let assets = env.assets;
+    let style = text_rule(
+        ui,
+        node,
+        &env.ancestors.borrow(),
+        env.positions.get(&node.key).copied(),
+    );
+    let size = style
+        .as_ref()
+        .and_then(|style| style.font_size)
+        .unwrap_or(if section { section_size } else { kind.size() });
+    let color = hex_color(
+        node.props
+            .get("color")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    )
+    .or_else(|| {
+        style
+            .as_ref()
+            .filter(|style| style.text_declared)
+            .map(|style| style.text)
+    })
+    .unwrap_or_else(|| role.color());
+    let rows = node
+        .props
+        .get("lines")
+        .and_then(Value::as_u64)
+        .filter(|rows| *rows > 0)
+        .map(|rows| rows as usize);
+    if let Some(rows) = rows {
+        let ctx = ui.ctx().clone();
+        let font = crate::gfx::FontId::proportional(size);
+        let layout = move |width: f32| {
+            let mut job = crate::render::emoji::job(&content, font.clone(), color, width);
+            job.wrap.max_rows = rows;
+            job.wrap.overflow_character = Some('…');
+            ctx.fonts_mut(|fonts| fonts.layout_job(job))
+        };
+        let measure = {
+            let layout = layout.clone();
+            move |width: Option<f32>| layout(width.unwrap_or(560.0)).size()
+        };
+        return kit::measured(measure, move |painter, rect| {
+            crate::render::emoji::paint(
+                painter,
+                rect.min,
+                layout(rect.width()),
+                &mut **assets.borrow_mut(),
+            );
+        })
+        .min_width(0.0)
+        .shrink(1.0);
+    }
     kit::widget(ui, move |ui| {
         crate::render::emoji::label(
             ui,
             &mut **assets.borrow_mut(),
             &content,
-            if section { section_size } else { kind.size() },
-            role.color(),
-            crate::render::emoji::Label::default(),
+            size,
+            color,
+            crate::render::emoji::Label {
+                ..Default::default()
+            },
         );
     })
 }

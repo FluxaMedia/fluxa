@@ -44,23 +44,57 @@
       ]
     },
     {
-      "type": "row",
+      "type": "stack",
       "class": "fullscreen sources-split sources-body",
       "props": {
         "modal": true
       },
       "children": [
         {
+          "type": "image",
+          "src": "{sources.backdrop}",
+          "when": "sources.backdrop",
+          "class": "fill-space sources-bg",
+          "props": {
+            "fit": "cover",
+            "focus": 0.2
+          }
+        },
+        {
           "type": "column",
-          "class": "sources-pane",
+          "class": "fill-space sources-bg sources-scrim"
+        },
+        {
+          "type": "row",
+          "class": "fullscreen sources-bg",
           "children": [
             {
-              "include": "sources_head"
+              "type": "column",
+              "class": "sources-half"
+            },
+            {
+              "type": "column",
+              "class": "sources-solid"
             }
           ]
         },
         {
-          "include": "sources_list"
+          "type": "row",
+          "class": "fullscreen sources-row",
+          "children": [
+            {
+              "type": "column",
+              "class": "sources-pane",
+              "children": [
+                {
+                  "include": "sources_head"
+                }
+              ]
+            },
+            {
+              "include": "sources_list"
+            }
+          ]
         }
       ]
     }

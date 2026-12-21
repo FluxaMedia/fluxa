@@ -84,6 +84,9 @@ impl Gpu {
 
     pub(crate) fn forget_presented(&mut self) {
         self.presented = None;
+        if let Some(mounted) = self.mounted_welcome.as_mut() {
+            mounted.stale = true;
+        }
         if let Some(presenter) = self.presenter.as_ref() {
             presenter.forget();
         }

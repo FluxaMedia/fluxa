@@ -4553,6 +4553,7 @@
         "type": "image",
         "src": "{sources.backdrop}",
         "when": "sources.backdrop",
+        "class": "sources-backdrop",
         "props": {
           "fit": "cover",
           "focus": 0.2
@@ -4736,10 +4737,11 @@
             "children": [
               {
                 "each": "sources.rows",
+                "window": false,
                 "as": "s",
                 "template": {
                   "type": "row",
-                  "class": "surface-card source-row surface lg bordered",
+                  "class": "surface-card source-row surface lg sources-card",
                   "action": {
                     "name": "node",
                     "args": {
@@ -4794,7 +4796,7 @@
                           "class": "setting-hint",
                           "when": "s.detail",
                           "props": {
-                            "lines": 2
+                            "lines": 8
                           }
                         },
                         {

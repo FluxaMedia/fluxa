@@ -755,6 +755,10 @@ pub(super) fn qr_shape(rect: Rect, modules: &[bool], count: usize) -> egui::Shap
     egui::Shape::Vec(shapes)
 }
 
+pub fn player_video(context: &crate::gfx::Context) -> Option<crate::gfx::TextureId> {
+    context.data(|data| data.get_temp::<crate::gfx::TextureId>(Id::new("skin-player-video")))
+}
+
 pub fn set_player_video(context: &crate::gfx::Context, texture: Option<crate::gfx::TextureId>) {
     context.data_mut(|data| match texture {
         Some(texture) => data.insert_temp(Id::new("skin-player-video"), texture),

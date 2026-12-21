@@ -7,19 +7,16 @@ struct Globals {
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
+@group(2) @binding(0) var ramps: texture_2d<f32>;
 
 struct Instance {
     @location(0) rect: vec4<f32>,
     @location(1) clip: vec4<f32>,
     @location(2) radii: vec4<f32>,
-    @location(3) color0: vec4<f32>,
-    @location(4) color1: vec4<f32>,
-    @location(5) color2: vec4<f32>,
-    @location(6) color3: vec4<f32>,
-    @location(7) stops: vec4<f32>,
-    @location(8) border: vec4<f32>,
-    @location(9) params: vec4<f32>,
-    @location(10) uv: vec4<f32>,
+    @location(3) color: vec4<f32>,
+    @location(4) border: vec4<f32>,
+    @location(5) params: vec4<f32>,
+    @location(6) uv: vec4<f32>,
 };
 
 struct Varying {
@@ -29,14 +26,10 @@ struct Varying {
     @location(2) rect: vec4<f32>,
     @location(3) clip: vec4<f32>,
     @location(4) radii: vec4<f32>,
-    @location(5) color0: vec4<f32>,
-    @location(6) color1: vec4<f32>,
-    @location(7) border: vec4<f32>,
-    @location(8) params: vec4<f32>,
-    @location(9) uv: vec4<f32>,
-    @location(10) color2: vec4<f32>,
-    @location(11) color3: vec4<f32>,
-    @location(12) stops: vec4<f32>,
+    @location(5) color: vec4<f32>,
+    @location(6) border: vec4<f32>,
+    @location(7) params: vec4<f32>,
+    @location(8) uv: vec4<f32>,
 };
 
 const MARGIN: f32 = 1.0;
@@ -55,11 +48,7 @@ fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     out.rect = instance.rect;
     out.clip = instance.clip;
     out.radii = instance.radii;
-    out.color0 = instance.color0;
-    out.color1 = instance.color1;
-    out.color2 = instance.color2;
-    out.color3 = instance.color3;
-    out.stops = instance.stops;
+    out.color = instance.color;
     out.border = instance.border;
     out.params = instance.params;
     out.uv = instance.uv;
@@ -84,12 +73,30 @@ fn corner_radius(local: vec2<f32>, radii: vec4<f32>) -> f32 {
     return select(radii.z, radii.w, local.x < 0.0);
 }
 
+fn ramp_color(row: i32, t: f32) -> vec4<f32> {
+    let first = textureLoad(ramps, vec2<i32>(8, row), 0);
+    let second = textureLoad(ramps, vec2<i32>(9, row), 0);
+    var stops = array<f32, 8>(first.x, first.y, first.z, first.w, second.x, second.y, second.z, second.w);
+    var segment = 0;
+    for (var k = 1; k < 7; k++) {
+        if (t >= stops[k]) {
+            segment = k;
+        }
+    }
+    let from_at = stops[segment];
+    let to_at = stops[segment + 1];
+    let fraction = clamp((t - from_at) / max(to_at - from_at, 0.00001), 0.0, 1.0);
+    let low = textureLoad(ramps, vec2<i32>(segment, row), 0);
+    let high = textureLoad(ramps, vec2<i32>(segment + 1, row), 0);
+    return mix(low, high, fraction);
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (in.pixel.x < in.clip.x || in.pixel.y < in.clip.y || in.pixel.x >= in.clip.z || in.pixel.y >= in.clip.w) {
         discard;
     }
-    let mode = in.params.w;
+    let mode = in.params.y;
     let half_size = in.rect.zw * 0.5;
     let local = in.pixel - in.rect.xy - half_size;
     let radius = min(corner_radius(local, in.radii), min(half_size.x, half_size.y));
@@ -98,20 +105,23 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let coverage = clamp(0.5 - distance, 0.0, 1.0);
 
     let unit = (in.pixel - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0));
-    let sample_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let quad_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let sample_uv = select(quad_uv, in.pixel / globals.size, mode > 2.5);
     let sampled = textureSample(tex, samp, sample_uv);
-    if (mode > 1.5) {
+    if (mode > 1.5 && mode < 2.5) {
         let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
             * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
-        return to_linear(in.color0) * (sampled.r * inside);
+        return to_linear(in.color) * (sampled.r * inside);
     }
-    let dir = in.params.yz;
-    let line = max(abs(in.rect.z * dir.x) + abs(in.rect.w * dir.y), 1.0);
-    let t = dot((unit - vec2<f32>(0.5)) * in.rect.zw, dir) / line + 0.5;
-    var color = mix(in.color0, in.color1, clamp((t - in.stops.x) / max(in.stops.y - in.stops.x, 0.00001), 0.0, 1.0));
-    color = mix(color, in.color2, clamp((t - in.stops.y) / max(in.stops.z - in.stops.y, 0.00001), 0.0, 1.0));
-    color = mix(color, in.color3, clamp((t - in.stops.z) / max(in.stops.w - in.stops.z, 0.00001), 0.0, 1.0));
-    if (mode > 0.5) {
+    var color = in.color;
+    let ramp = i32(in.params.z) - 1;
+    if (ramp >= 0) {
+        let dir = textureLoad(ramps, vec2<i32>(10, ramp), 0).xy;
+        let line = max(abs(in.rect.z * dir.x) + abs(in.rect.w * dir.y), 1.0);
+        let t = dot((unit - vec2<f32>(0.5)) * in.rect.zw, dir) / line + 0.5;
+        color = ramp_color(ramp, t);
+    }
+    if (mode > 0.5 && mode < 1.5) {
         color = vec4<f32>(sampled.rgb * color.rgb, sampled.a * color.a);
     }
     color = to_linear(color);
@@ -119,6 +129,9 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (width > 0.0) {
         let inner = clamp(0.5 - (distance + width), 0.0, 1.0);
         color = to_linear(in.border) * (1.0 - inner) + color * inner;
+    }
+    if (mode > 2.5) {
+        color = color + sampled * (1.0 - color.a);
     }
     return color * coverage;
 }
