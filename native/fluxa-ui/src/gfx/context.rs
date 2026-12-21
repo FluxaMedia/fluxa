@@ -328,21 +328,6 @@ impl Context {
         self.0.set_pixels_per_point(ppp);
     }
 
-    pub(crate) fn input_is_quiet(&self) -> bool {
-        self.0.input(|input| {
-            input.raw.events.is_empty()
-                && input.raw.dropped_files.is_empty()
-                && input.keys_down.is_empty()
-                && !input.pointer.any_down()
-                && !input.pointer.any_pressed()
-                && !input.pointer.any_released()
-                && input.pointer.delta() == Vec2::ZERO
-                && input.smooth_scroll_delta() == Vec2::ZERO
-                && input.zoom_delta() == 1.0
-                && input.multi_touch().is_none()
-        })
-    }
-
     pub fn pointer_hover_pos(&self) -> Option<Pos2> {
         self.0.pointer_hover_pos()
     }
@@ -353,10 +338,6 @@ impl Context {
 
     pub fn content_rect(&self) -> Rect {
         self.0.content_rect()
-    }
-
-    pub(crate) fn replay_cursor(&self, icon: CursorIcon) {
-        self.0.set_cursor_icon(icon);
     }
 
     pub fn keyboard_focus(&self) -> Option<super::Id> {
@@ -476,22 +457,6 @@ impl Context {
             .read()
             .meta(texture)
             .map(|meta| meta.size)
-    }
-
-    pub(crate) fn load_repeating_texture(
-        &self,
-        name: &str,
-        size: [usize; 2],
-        pixels: Vec<super::Color32>,
-    ) -> super::TextureHandle {
-        self.0.load_texture(
-            name,
-            egui::ColorImage::new(size, pixels),
-            egui::TextureOptions {
-                wrap_mode: egui::TextureWrapMode::Repeat,
-                ..egui::TextureOptions::NEAREST
-            },
-        )
     }
 
     pub fn keep_focus_on_click(&self, keep: bool) {

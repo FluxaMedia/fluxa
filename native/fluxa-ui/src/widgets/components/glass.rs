@@ -7,10 +7,6 @@ pub fn set_liquid_glass(enabled: bool) {
     LIQUID_GLASS.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
-pub(crate) fn liquid_glass() -> bool {
-    LIQUID_GLASS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ImageFit {
     Cover,
@@ -30,71 +26,6 @@ pub const DOM_TRAILER: crate::gfx::TextureId = crate::gfx::TextureId::User(u64::
 #[derive(Clone, Debug)]
 pub struct VideoHole;
 
-pub(crate) fn dom_video(painter: &Painter, rect: Rect) {
-    painter.add(crate::gfx::Shape::Callback(crate::gfx::PaintCallback {
-        rect,
-        callback: std::sync::Arc::new(VideoHole),
-    }));
-}
-
-pub(crate) fn dom_image(painter: &Painter, rect: Rect, radius: f32, url: &str) {
-    dom_image_fit(painter, rect, radius, url, ImageFit::Cover, [0.5, 0.5]);
-}
-
-pub(crate) fn dom_image_fit(
-    painter: &Painter,
-    rect: Rect,
-    radius: f32,
-    url: &str,
-    fit: ImageFit,
-    anchor: [f32; 2],
-) {
-    painter.add(crate::gfx::Shape::Callback(crate::gfx::PaintCallback {
-        rect,
-        callback: std::sync::Arc::new(ImageHole {
-            url: url.to_owned(),
-            radius,
-            fit,
-            anchor,
-        }),
-    }));
-}
-
-pub(crate) fn failed_dom_image(
-    painter: &Painter,
-    assets: &impl HomeAssets,
-    rect: Rect,
-    radius: f32,
-    url: Option<&str>,
-    target_size: [u32; 2],
-    fit: ImageFit,
-    anchor: [f32; 2],
-) -> bool {
-    let Some(url) = url.filter(|url| !url.trim().is_empty()) else {
-        return false;
-    };
-    if !assets.dom_images() || !assets.artwork_failed(Some(url), target_size) {
-        return false;
-    }
-    dom_image_fit(painter, rect, radius, url, fit, anchor);
-    true
-}
-
-pub(crate) fn dom_avatar(
-    painter: &Painter,
-    assets: &impl HomeAssets,
-    center: Pos2,
-    radius: f32,
-    url: Option<&str>,
-) -> bool {
-    let Some(url) = url.filter(|url| !url.trim().is_empty() && assets.dom_images()) else {
-        return false;
-    };
-    let rect = crate::gfx::square_around(center, radius * 2.0);
-    dom_image(painter, rect, radius, url);
-    true
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct Glass {
     pub radius: f32,
@@ -103,32 +34,4 @@ pub struct Glass {
     pub bevel: f32,
     pub rim: f32,
     pub frost: f32,
-}
-
-pub(crate) fn glass_shape(rect: Rect, radius: f32, fill: Color32) -> crate::gfx::Shape {
-    if !liquid_glass() {
-        return crate::gfx::Shape::rect_filled(rect, radius, fill);
-    }
-    let tint = if fill.a() > 200 {
-        fill.gamma_multiply(0.3)
-    } else {
-        fill
-    };
-    let radius = radius.min(rect.height() * 0.5).min(rect.width() * 0.5);
-    crate::gfx::Shape::Callback(crate::gfx::PaintCallback {
-        rect,
-        callback: std::sync::Arc::new(Glass {
-            radius,
-            tint,
-            refraction: crate::vars::scaled("glass-refraction", rect.height()),
-            bevel: crate::vars::scaled("glass-bevel", radius),
-            rim: 1.0,
-            frost: -1.0,
-        }),
-    })
-}
-
-pub(crate) fn glass_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    liquid_glass().hash(hasher);
 }

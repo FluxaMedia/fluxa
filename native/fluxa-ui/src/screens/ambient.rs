@@ -1,5 +1,3 @@
-use crate::draw_text;
-use crate::widgets::components::title_logo;
 use crate::*;
 
 pub const BACKDROP_IN: f32 = 0.9;
@@ -40,8 +38,7 @@ pub struct AmbientView {
     pub elapsed: f32,
     pub motion: usize,
     pub overlay: f32,
-    pub video: Option<crate::gfx::TextureId>,
-}
+    pub video: Option<crate::gfx::TextureId>}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timeline {
@@ -157,8 +154,7 @@ pub fn ambient_nodes(
             texture,
             crop(crate::cover_uv(size, screen), ken_burns(view.motion, view.elapsed)),
         )),
-        _ => None,
-    };
+        _ => None};
     if let Some((texture, uv)) = picture {
         add(
             1,
@@ -198,8 +194,7 @@ pub fn ambient_nodes(
                 weight,
                 line_height: 1.2,
                 align: Align::Start,
-                lines: 1,
-            },
+                lines: 1},
             Some(width),
         );
         add(
@@ -210,9 +205,7 @@ pub fn ambient_nodes(
                 primitive: Primitive::Text {
                     origin: [margin, bottom - shaped.height],
                     shaped,
-                    color,
-                },
-            },
+                    color}},
         );
     };
     if !view.title.is_empty() {
@@ -228,118 +221,6 @@ pub fn ambient_nodes(
     }
     context.request_repaint();
     nodes
-}
-
-pub fn draw_ambient(
-    context: &crate::gfx::Context,
-    viewport: Viewport,
-    view: &AmbientView,
-    assets: &mut impl HomeAssets,
-) {
-    let mut screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    screen.min.x -= viewport.side_inset;
-    let layer = crate::gfx::LayerId::new(
-        crate::gfx::Order::Debug,
-        crate::gfx::Id::new("fluxa-ambient"),
-    );
-    let painter = context.layer_painter(layer);
-    let overlay = view.overlay.clamp(0.0, 1.0);
-    painter.rect_filled(screen, 0.0, Color32::BLACK.gamma_multiply(overlay));
-    let stage = timeline(view.elapsed);
-    let texture = assets.cached_texture(Some(&view.backdrop));
-    let size = assets.texture_size(Some(&view.backdrop));
-    if let Some(video) = view.video {
-        let fade = ease(stage.backdrop) * overlay;
-        crate::render::paint::paint_trailer(
-            context,
-            &painter,
-            video,
-            screen,
-            Some("ambient"),
-            (255.0 * fade) as u8,
-            0.5,
-        );
-        let shade = |alpha: u8| Color32::from_black_alpha(alpha).gamma_multiply(fade);
-        crate::paint_vertical_gradient(&painter, screen, shade(70), shade(225));
-    } else if let (Some(texture), Some(size)) = (texture, size) {
-        let uv = crop(
-            crate::cover_uv(size, screen),
-            ken_burns(view.motion, view.elapsed),
-        );
-        let fade = ease(stage.backdrop) * overlay;
-        painter.image(texture, screen, uv, Color32::WHITE.gamma_multiply(fade));
-        let shade = |alpha: u8| Color32::from_black_alpha(alpha).gamma_multiply(fade);
-        crate::paint_vertical_gradient(&painter, screen, shade(70), shade(225));
-    }
-    let margin = (viewport.width * 0.06).max(32.0);
-    let genres = view.genres.join("  •  ");
-    let genres_size = (viewport.height * 0.034).clamp(14.0, 34.0);
-    let title_size = (viewport.height * 0.085).clamp(24.0, 84.0);
-    let genres_y = screen.bottom() - viewport.height * 0.1;
-    let title_bottom = genres_y - genres_size * 1.6;
-    let title_alpha = ease(stage.title) * overlay;
-    let title_rise = (1.0 - ease_out(stage.title)) * TITLE_RISE;
-    let logo_bounds = Vec2::new(viewport.width * 0.36, viewport.height * 0.2);
-    let logo = view.logo.as_deref().and_then(|url| {
-        title_logo(
-            context.pixels_per_point(),
-            Some(url),
-            logo_bounds,
-            ArtworkPriority::Hero,
-            assets,
-        )
-    });
-    let title_lane = Rect::from_min_max(
-        Pos2::new(margin, 0.0),
-        Pos2::new(screen.right(), title_bottom),
-    );
-    let logo_rect = |size: Vec2| {
-        crate::geometry::flex::anchored(title_lane, Align2::LEFT_BOTTOM, size, 0.0)
-            .translate(Vec2::new(0.0, title_rise))
-    };
-    if let Some((texture, logo_size)) = logo {
-        let rect = logo_rect(logo_size);
-        painter.image(
-            texture,
-            rect,
-            crate::full_uv(),
-            Color32::WHITE.gamma_multiply(title_alpha),
-        );
-    } else if crate::widgets::components::failed_dom_image(
-        &painter,
-        assets,
-        logo_rect(logo_bounds),
-        0.0,
-        view.logo.as_deref(),
-        artwork_target_size(logo_bounds, context.pixels_per_point()),
-        crate::ImageFit::Contain,
-        [0.0, 1.0],
-    ) {
-    } else if !view.title.is_empty() {
-        draw_text(
-            &painter,
-            Pos2::new(margin, title_bottom + title_rise),
-            Align2::LEFT_BOTTOM,
-            &view.title,
-            crate::render::fonts::bold(title_size),
-            Color32::WHITE.gamma_multiply(title_alpha),
-            Some(viewport.width - margin * 2.0),
-        );
-    }
-    if !genres.is_empty() {
-        let alpha = ease(stage.genres) * overlay;
-        let rise = (1.0 - ease_out(stage.genres)) * GENRES_RISE;
-        draw_text(
-            &painter,
-            Pos2::new(margin, genres_y + rise),
-            Align2::LEFT_CENTER,
-            genres,
-            crate::render::fonts::medium(genres_size),
-            crate::vars::paint("ambient-subtitle").gamma_multiply(alpha),
-            Some(viewport.width - margin * 2.0),
-        );
-    }
-    context.request_repaint();
 }
 
 #[cfg(test)]

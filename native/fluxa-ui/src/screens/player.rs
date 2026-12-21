@@ -15,7 +15,6 @@ pub use tokens::subtitle_lift;
 mod panels;
 mod sources;
 
-use panels::*;
 use sources::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -234,118 +233,6 @@ impl PlayerModel {
 
 pub fn player_skinnable(player: &PlayerModel) -> bool {
     player.recommendations.is_empty() && !player.minimized
-}
-
-pub fn draw_player_with(
-    context: &crate::gfx::Context,
-    viewport: Viewport,
-    player: &PlayerModel,
-    _assets: &mut impl HomeAssets,
-    _focused: Option<u64>,
-) -> HomeLayout {
-    let layout = HomeLayout::default();
-    let reveal = crate::theme::motion::arrival_over(
-        context,
-        Id::new("player-video-reveal"),
-        player.has_video(),
-        crate::vars::px("player-video-reveal-ms") / 1000.0,
-        crate::theme::motion::Ease::Token,
-    );
-    let rect = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    if !player.recommendations.is_empty() || (player.sources.is_some() && !player.has_video()) {
-        return layout;
-    }
-    let painter = context.layer_painter(crate::gfx::LayerId::background());
-    let (rect, side) = match player.watch.as_ref().filter(|_| !player.passthrough) {
-        Some(_) => {
-            let width = if viewport.form_factor == UiFormFactor::Tv {
-                crate::vars::scaled("player-panel-wide", rect.width())
-            } else {
-                crate::vars::scaled("player-panel-narrow", rect.width())
-            };
-            let (left, right) = rect.split_left_right_at_x(rect.right() - width);
-            let surface = {
-                crate::geometry::metrics::enter(viewport);
-                crate::geometry::metrics::theme().surface
-            };
-            context
-                .layer_painter(crate::gfx::LayerId::background())
-                .rect_filled(left, 0.0, surface);
-            (
-                left.shrink(crate::vars::px("player-watch-inset")),
-                Some(right),
-            )
-        }
-        None => (rect, None),
-    };
-    match player.video {
-        Some(_) if player.video_hole && side.is_some() => {
-            painter.rect_filled(
-                rect,
-                crate::vars::px("player-video-radius"),
-                crate::vars::paint("player-letterbox"),
-            );
-            crate::widgets::components::dom_video(&painter, fit_16_9(rect));
-        }
-        Some(_) if player.video_hole => {
-            painter.rect_filled(rect, 0.0, crate::vars::paint("player-letterbox"));
-            crate::widgets::components::dom_video(&painter, rect);
-        }
-        Some(texture) if side.is_some() => {
-            painter.rect_filled(
-                rect,
-                crate::vars::px("player-video-radius"),
-                crate::vars::paint("player-letterbox"),
-            );
-            painter.image(texture, fit_16_9(rect), full_uv(), Color32::WHITE);
-        }
-        Some(texture) if player.passthrough => {
-            painter.image(texture, rect, full_uv(), Color32::WHITE);
-        }
-        Some(texture) => {
-            painter.rect_filled(rect, 0.0, crate::vars::paint("player-letterbox"));
-            painter.image(texture, rect, full_uv(), Color32::WHITE);
-        }
-        None => {}
-    }
-    if reveal < 1.0 && player.has_video() {
-        let radius = if side.is_some() {
-            crate::vars::px("player-video-radius")
-        } else {
-            0.0
-        };
-        painter.rect_filled(
-            rect,
-            radius,
-            Color32::from_black_alpha(((1.0 - reveal) * 255.0) as u8),
-        );
-    }
-    if player.pip {
-        return layout;
-    }
-    if !SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed)
-        && let Some(text) = &player.subtitle
-    {
-        let lift = crate::vars::px(if player.controls_visible {
-            "player-cue-lift"
-        } else {
-            "player-cue-lift-hidden"
-        });
-        paint_subtitle_cue(&painter, rect, text, lift);
-    }
-    if player.controls_visible
-        && let Some(Some((track, x))) =
-            context.data(|data| data.get_temp::<Option<(Rect, f32)>>(Id::new("player-seek-dot")))
-    {
-        draw_seek_dot(context, track, x);
-    }
-    if player.controls_visible
-        && let Some(Some((track, pointer_x, time))) = context
-            .data(|data| data.get_temp::<Option<(Rect, f32, f64)>>(Id::new("player-seek-hover")))
-    {
-        draw_seek_preview(context, track, pointer_x, time, player);
-    }
-    layout
 }
 
 static SKIN_CUE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

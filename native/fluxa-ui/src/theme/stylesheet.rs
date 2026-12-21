@@ -9,11 +9,11 @@ use blend::*;
 mod cascade;
 #[cfg(test)]
 use cascade::*;
-pub(crate) use cascade::{base_read, base_with, color, resolve, resolve_with};
+pub(crate) use cascade::{base_with, color, resolve, resolve_with};
 
 use crate::*;
 use serde_json::Value;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 mod css;
 mod defaults;
@@ -137,10 +137,6 @@ pub(crate) enum Justify {
 }
 
 impl Style {
-    pub(crate) fn perceptual_gradient(&self) -> bool {
-        let _own = scoped::Own::enter(self.vars);
-        scoped::lookup("gradient-curve").as_deref() == Some("perceptual")
-    }
 
     pub(crate) fn blank() -> Self {
         Self {
@@ -714,41 +710,6 @@ pub fn reload_styles_with(extra: &str) -> Result<(), String> {
 
 pub(crate) fn base(rule: &str) -> Style {
     base_with(rule, &[])
-}
-
-pub(crate) fn uses_order() -> bool {
-    static CACHE: Mutex<(u64, bool)> = Mutex::new((0, false));
-    let generation = generation();
-    let mut cache = CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if cache.0 != generation {
-        let sheet = sheet();
-        let declared = |layer: &Layer| layer.base.order.is_some();
-        let used = sheet.rules.values().any(|rule| {
-            declared(&rule.layer) || rule.media.iter().any(|(_, layer)| declared(layer))
-        });
-        *cache = (generation, used);
-    }
-    cache.1
-}
-
-pub(crate) fn uses_position() -> bool {
-    static CACHE: Mutex<(u64, bool)> = Mutex::new((0, false));
-    let generation = generation();
-    let mut cache = CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if cache.0 != generation {
-        let positional = |name: &String| name.contains("-child");
-        let used = sheet().rules.values().any(|rule| {
-            rule.variants.iter().any(|variant| {
-                variant.modifiers.iter().any(positional) || variant.ancestors.iter().any(positional)
-            })
-        });
-        *cache = (generation, used);
-    }
-    cache.1
 }
 
 pub(crate) fn hero_synopsis_size() -> f32 {

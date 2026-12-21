@@ -11,8 +11,6 @@ struct FocusFrame {
     barrier: bool,
 }
 
-const BARRIER: u64 = u64::MAX;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
     Up,
@@ -45,17 +43,6 @@ pub fn begin_focus_frame(context: &crate::gfx::Context, focused: Option<u64>) {
     });
 }
 
-pub(crate) fn is_focused(context: &crate::gfx::Context, node: u64) -> bool {
-    focused_node(context) == Some(node)
-}
-
-pub(crate) fn focused_node(context: &crate::gfx::Context) -> Option<u64> {
-    context.data_mut(|data| {
-        data.get_temp_mut_or_default::<FocusFrame>(frame_id())
-            .focused
-    })
-}
-
 pub fn set_auto_focus(context: &crate::gfx::Context, on: bool) {
     context.data_mut(|data| {
         data.get_temp_mut_or_default::<FocusFrame>(frame_id()).auto = on;
@@ -79,33 +66,6 @@ pub(crate) fn auto_focus(ui: &crate::gfx::Ui, rect: Rect, clicked: bool) {
     }
 }
 
-pub(crate) fn auto_state(context: &crate::gfx::Context) -> (bool, u64) {
-    context.data_mut(|data| {
-        let frame = data.get_temp_mut_or_default::<FocusFrame>(frame_id());
-        (frame.auto, frame.auto_next)
-    })
-}
-
-pub(crate) fn replay_focus(ui: &crate::gfx::Ui, focus: &crate::util::capture::Focus) {
-    crate::util::capture::note_focus(focus.node, focus.rect, focus.clicked, focus.auto);
-    let rect = ui.ctx().layer_rect_to_global(ui.layer_id(), focus.rect);
-    ui.ctx().data_mut(|data| {
-        let frame = data.get_temp_mut_or_default::<FocusFrame>(frame_id());
-        if focus.node == BARRIER {
-            frame.targets.clear();
-            frame.barrier = true;
-            return;
-        }
-        frame.targets.push((focus.node, rect));
-        if focus.clicked {
-            frame.activated = Some(focus.node);
-        }
-        if focus.auto {
-            frame.auto_next += 1;
-        }
-    });
-}
-
 pub fn is_auto_node(node: u64) -> bool {
     (crate::NODE_AUTO_BASE..crate::NODE_AUTO_BASE + crate::NODE_AUTO_COUNT).contains(&node)
 }
@@ -116,22 +76,6 @@ pub fn take_focus_targets(context: &crate::gfx::Context) -> (Vec<(u64, Rect)>, O
         frame.auto_next = 0;
         (std::mem::take(&mut frame.targets), frame.activated.take())
     })
-}
-
-pub(crate) fn barrier(ui: &crate::gfx::Ui) {
-    crate::util::capture::note_focus(BARRIER, Rect::ZERO, false, false);
-    ui.ctx().data_mut(|data| {
-        let frame = data.get_temp_mut_or_default::<FocusFrame>(frame_id());
-        frame.targets.clear();
-        frame.barrier = true;
-    });
-}
-
-pub(crate) fn dismiss(ui: &crate::gfx::Ui, node: u64) {
-    ui.ctx().data_mut(|data| {
-        data.get_temp_mut_or_default::<FocusFrame>(frame_id())
-            .activated = Some(node);
-    });
 }
 
 pub fn take_focus_barrier(context: &crate::gfx::Context) -> bool {
@@ -163,14 +107,6 @@ impl FocusNode for crate::gfx::Response {
         register(ui, node, self.rect, self.clicked(), false);
         self
     }
-}
-
-pub(crate) fn offscreen(ui: &crate::gfx::Ui, node: u64, rect: Rect) {
-    register(ui, node, rect, false, false);
-}
-
-pub(crate) fn activate(ui: &crate::gfx::Ui, node: u64, rect: Rect) {
-    register(ui, node, rect, true, false);
 }
 
 fn register(ui: &crate::gfx::Ui, node: u64, rect: Rect, clicked: bool, auto: bool) {

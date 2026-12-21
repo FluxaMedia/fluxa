@@ -20,34 +20,6 @@ fn rects(node: Node, bounds: Rect) -> Vec<Rect> {
     node.solve(bounds).children.iter().map(|c| c.rect).collect()
 }
 
-fn wrapping_text(natural: f32, line: f32) -> Node {
-    measured(move |width| match width {
-        None => Vec2::new(natural, line),
-        Some(width) => {
-            let lines = (natural / width.max(1.0)).ceil().max(1.0);
-            Vec2::new(width.min(natural), lines * line)
-        }
-    })
-    .min_width(0.0)
-}
-
-#[test]
-fn cards_grow_when_text_inside_wraps_after_shrinking() {
-    let card = |id| {
-        row([
-            column([wrapping_text(200.0, 10.0)]).id(id),
-            boxed(100.0, 10.0).shrink(0.0),
-        ])
-        .id(id + 10)
-    };
-    let placed = column([card(1), card(2)])
-        .gap(4.0)
-        .solve(bounds(220.0, 200.0));
-    assert_eq!(placed.find(11).unwrap().height(), 20.0);
-    assert_eq!(placed.find(12).unwrap().top(), 24.0);
-    assert_eq!(placed.find(1).unwrap().width(), 120.0);
-}
-
 #[test]
 fn grow_splits_leftover_by_weight() {
     let out = rects(
@@ -204,28 +176,6 @@ fn align_self_and_max_width_apply_per_item() {
     );
     assert_eq!(out[0].top(), 30.0);
     assert_eq!(out[1].width(), 5.0);
-}
-
-#[test]
-fn auto_height_column_keeps_rows_when_bounds_are_shorter() {
-    let rows = column((0..3).map(|index| {
-        row([
-            slot(100.0).height(20.0).id(index * 2),
-            fill().height(20.0).id(index * 2 + 1),
-        ])
-        .gap(8.0)
-    }));
-    let bounds = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(300.0, 0.0));
-    let placed = rows.solve(bounds);
-    for index in 0..3 {
-        let label = placed.find(index * 2).unwrap();
-        let value = placed.find(index * 2 + 1).unwrap();
-        assert_eq!(label.height(), 20.0);
-        assert_eq!(label.top(), 10.0 + 20.0 * index as f32);
-        assert_eq!(value.height(), 20.0);
-        assert_eq!(value.left(), 118.0);
-        assert_eq!(value.width(), 192.0);
-    }
 }
 
 #[test]

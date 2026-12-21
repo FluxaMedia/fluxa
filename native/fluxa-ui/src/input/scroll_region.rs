@@ -51,15 +51,3 @@ pub fn set_strip_offset(context: &Context, name: &'static str, value: f32) {
             .push((name, value));
     });
 }
-
-pub(crate) fn strip_offset(context: &Context, name: &'static str) -> f32 {
-    context
-        .data(|data| data.get_temp::<Vec<(&'static str, f32)>>(Id::new(STRIP_OFFSETS)))
-        .and_then(|offsets| {
-            offsets
-                .iter()
-                .find(|(known, _)| *known == name)
-                .map(|(_, value)| *value)
-        })
-        .unwrap_or(0.0)
-}

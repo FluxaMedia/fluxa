@@ -1,6 +1,5 @@
 use crate::geometry::flex::{self, Align, Insets, Justify, Node};
 use crate::gfx::{Id, Painter, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
-use crate::widgets::kit::Space;
 
 thread_local! {
     static PROBING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -49,42 +48,6 @@ pub(crate) fn item<'a>(size: Vec2, paint: impl FnOnce(&mut Ui, Rect) + 'a) -> It
     }
 }
 
-pub(crate) fn shared<'a>(size: Vec2, paint: impl FnOnce(&mut Ui, Rect) + 'a) -> Item<'a> {
-    Item {
-        probe: None,
-        node: flex::leaf(size),
-        vertical: false,
-        spacer: None,
-        paint: Some(Paint::Shared(Box::new(paint))),
-        children: Vec::new(),
-    }
-}
-
-pub(crate) fn direct<'a>(size: Vec2, paint: impl FnOnce(&Painter, Rect) + 'a) -> Item<'a> {
-    Item {
-        probe: None,
-        node: flex::leaf(size),
-        vertical: false,
-        spacer: None,
-        paint: Some(Paint::Direct(Box::new(paint))),
-        children: Vec::new(),
-    }
-}
-
-pub(crate) fn measured<'a>(
-    measure: impl Fn(Option<f32>) -> Vec2 + 'static,
-    paint: impl FnOnce(&Painter, Rect) + 'a,
-) -> Item<'a> {
-    Item {
-        probe: None,
-        node: flex::measured(measure),
-        vertical: false,
-        spacer: None,
-        paint: Some(Paint::Direct(Box::new(paint))),
-        children: Vec::new(),
-    }
-}
-
 pub(crate) fn widget<'a>(ui: &mut Ui, add: impl FnMut(&mut Ui) + 'a) -> Item<'a> {
     measured_widget(ui, None, add).0
 }
@@ -119,21 +82,6 @@ pub(crate) fn gap<'a>(px: f32) -> Item<'a> {
     }
 }
 
-pub(crate) fn space<'a>(ui: &Ui, space: Space) -> Item<'a> {
-    gap(space.px())
-}
-
-pub(crate) fn fill<'a>() -> Item<'a> {
-    Item {
-        probe: None,
-        node: flex::fill(),
-        vertical: false,
-        spacer: None,
-        paint: None,
-        children: Vec::new(),
-    }
-}
-
 pub(crate) fn row<'a>(children: Vec<Item<'a>>) -> Item<'a> {
     Item {
         probe: None,
@@ -150,17 +98,6 @@ pub(crate) fn column<'a>(children: Vec<Item<'a>>) -> Item<'a> {
         probe: None,
         node: flex::column([]),
         vertical: true,
-        spacer: None,
-        paint: None,
-        children,
-    }
-}
-
-pub(crate) fn stack<'a>(children: Vec<Item<'a>>) -> Item<'a> {
-    Item {
-        probe: None,
-        node: flex::stack(crate::gfx::Align2::LEFT_TOP, []),
-        vertical: false,
         spacer: None,
         paint: None,
         children,
@@ -307,16 +244,8 @@ fn build<'a>(
     node.with_children(children)
 }
 
-pub(crate) fn lay_in(ui: &mut Ui, bounds: Rect, root: Item<'_>) -> Rect {
-    lay_rect(ui, bounds, root, false, false)
-}
-
 fn lay_rect(ui: &mut Ui, bounds: Rect, root: Item<'_>, hug_height: bool, hug_width: bool) -> Rect {
     lay_placed(ui, bounds, root, hug_height, hug_width, None, false)
-}
-
-pub(crate) fn lay_point(ui: &mut Ui, view: Rect, point: Pos2, root: Item<'_>) -> Rect {
-    lay_placed(ui, view, root, true, true, Some(point), false)
 }
 
 fn lay_placed(
@@ -466,20 +395,6 @@ pub(crate) fn lay(ui: &mut Ui, children: Vec<Item<'_>>) -> Rect {
         column(children).gap(spacing.y)
     };
     let used = lay_rect(ui, bounds, root, true, ui.layout().is_horizontal());
-    ui.allocate_rect(used, Sense::hover());
-    used
-}
-
-pub(crate) fn lay_hug(ui: &mut Ui, root: Item<'_>) -> Rect {
-    let bounds = ui.available_rect_before_wrap();
-    let used = lay_rect(ui, bounds, root, true, true);
-    ui.allocate_rect(used, Sense::hover());
-    used
-}
-
-pub(crate) fn lay_overflow(ui: &mut Ui, root: Item<'_>) -> Rect {
-    let bounds = ui.available_rect_before_wrap();
-    let used = lay_placed(ui, bounds, root, true, true, None, true);
     ui.allocate_rect(used, Sense::hover());
     used
 }
