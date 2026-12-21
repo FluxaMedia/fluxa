@@ -240,6 +240,10 @@ impl UiTree {
         self.pane = ids.into_iter().collect();
     }
 
+    pub fn is_docked(&self, id: NodeId) -> bool {
+        self.dock.contains(&id)
+    }
+
     pub fn has_pane(&self) -> bool {
         !self.pane.is_empty()
     }

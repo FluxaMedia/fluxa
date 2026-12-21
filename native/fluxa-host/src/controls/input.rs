@@ -651,7 +651,9 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
             crate::skins::Local::Choose(key, value) if key == "section" => Some((key, value)),
             _ => None,
         });
-    if let Some(node) = state.ui.focused() {
+    if let Some(node) = state.ui.focused()
+        && !state.ui.is_docked(node)
+    {
         let route = active_route(state);
         state.left_focus.retain(|(left, ..)| *left != route);
         state
