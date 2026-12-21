@@ -106,6 +106,12 @@ fn start(app: App) -> Result<Tv, String> {
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
             ("audio-channels", "stereo".into()),
             ("demuxer-hold-subs", "yes".into()),
+            ("scale", "bilinear".into()),
+            ("cscale", "bilinear".into()),
+            ("dscale", "bilinear".into()),
+            ("fbo-format", "rgba8".into()),
+            ("dither-depth", "no".into()),
+            ("deband", "no".into()),
         ],
     );
     host.set_video_backend(Box::new(video.on_plane()));
