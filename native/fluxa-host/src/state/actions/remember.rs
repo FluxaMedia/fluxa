@@ -579,6 +579,11 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                     || state.settings.section_open && !state.ui.has_pane())
             {
                 close_settings_section(state);
+            } else if state.route == Route::Detail && state.detail_origin != Route::Home {
+                crate::skins::close_page();
+                state.pending_native_actions.push(NativeAction::CoreCommand {
+                    command: navigation(state.detail_origin),
+                });
             } else {
                 state.pending_native_actions.push(NativeAction::Back);
             }

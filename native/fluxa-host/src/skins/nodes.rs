@@ -14,6 +14,14 @@ pub(crate) fn remember_more(frame: SkinFrame) -> HomeLayout {
     frame.layout
 }
 
+pub(crate) fn skin_action(node: u64) -> Option<fluxa_skin::ResolvedAction> {
+    let targets = TARGETS.lock().ok()?;
+    match &targets.iter().find(|(id, _)| *id == node)?.1 {
+        SkinTarget::Action(action) => Some((**action).clone()),
+        SkinTarget::Field(_) | SkinTarget::Control => None,
+    }
+}
+
 pub(crate) fn action_for_node(node: u64) -> Option<NativeAction> {
     let targets = TARGETS.lock().ok()?;
     let (_, target) = targets.iter().find(|(id, _)| *id == node)?;

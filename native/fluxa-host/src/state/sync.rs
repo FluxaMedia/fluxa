@@ -19,6 +19,9 @@ fn apply_route(state: &mut RendererState, snapshot: &Snapshot) {
     ));
     state.active_scroll = None;
     state.scroll_motion.stop();
+    if route == Route::Detail {
+        state.detail_origin = state.route;
+    }
     state.route = route;
 }
 

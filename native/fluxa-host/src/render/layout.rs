@@ -374,14 +374,21 @@ pub(crate) fn rebuild_ui_from_layout(
     let left = state
         .left_focus
         .iter()
-        .find(|(left, _)| returning && *left == route)
+        .find(|(left, ..)| returning && *left == route)
         .filter(|_| {
             matches!(
                 route,
                 Route::Home | Route::Library | Route::Discover | Route::Folder
             )
         })
-        .map(|(_, node)| *node);
+        .and_then(|(_, node, action)| {
+            let same = |id: u64| action.is_some() && crate::skins::skin_action(id) == *action;
+            targets
+                .iter()
+                .map(|(id, _)| *id)
+                .find(|id| same(*id))
+                .or(Some(*node))
+        });
     let retained_focus = [restored, left, previous_focus]
         .into_iter()
         .flatten()
@@ -598,6 +605,9 @@ pub(crate) fn rebuild_ui_from_layout(
         state.ui.reconcile_layout(ui);
     } else {
         state.ui = ui;
+    }
+    if returning && kept.is_some() {
+        ensure_focused_visible(state);
     }
 }
 

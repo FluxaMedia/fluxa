@@ -653,8 +653,10 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
         });
     if let Some(node) = state.ui.focused() {
         let route = active_route(state);
-        state.left_focus.retain(|(left, _)| *left != route);
-        state.left_focus.push((route, node));
+        state.left_focus.retain(|(left, ..)| *left != route);
+        state
+            .left_focus
+            .push((route, node, crate::skins::skin_action(node)));
     }
     if matches!(input, KeyInput::Backspace)
         && let Some(node) = state.ui.focused()
