@@ -12,8 +12,11 @@ pub(crate) struct HomeFocus {
     remembered: HashMap<String, String>,
     selection: Option<Selection>,
     bound: Option<(Position, u64)>,
+    last: Option<Selection>,
+    away: bool,
 }
 
+#[derive(Clone)]
 struct Selection {
     shelf: String,
     item: String,
@@ -80,6 +83,17 @@ impl HomeFocus {
         self.bound = None;
     }
 
+    fn leave(&mut self) {
+        self.away = true;
+        self.bound = None;
+    }
+
+    fn resume(&mut self) {
+        if std::mem::take(&mut self.away) && self.selection.is_none() {
+            self.selection = self.last.clone();
+        }
+    }
+
     fn waiting(&self) -> bool {
         self.selection.is_some() && self.bound.is_none()
     }
@@ -144,15 +158,23 @@ fn active(state: &RendererState) -> bool {
 
 pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
     if !active(state) {
-        state.home_focus.clear();
+        state.home_focus.leave();
         return false;
     }
+    state.home_focus.resume();
     let direction = match input {
         KeyInput::Key(Key::Up) | KeyInput::Gamepad(GamepadButton::DPadUp) => Dir::Up,
         KeyInput::Key(Key::Down) | KeyInput::Gamepad(GamepadButton::DPadDown) => Dir::Down,
         KeyInput::Key(Key::Left) | KeyInput::Gamepad(GamepadButton::DPadLeft) => Dir::Left,
         KeyInput::Key(Key::Right) | KeyInput::Gamepad(GamepadButton::DPadRight) => Dir::Right,
         KeyInput::Key(Key::Enter) | KeyInput::Gamepad(GamepadButton::South) => {
+            if let Some(position) = state
+                .ui
+                .focused()
+                .and_then(crate::skins::home_card_position)
+            {
+                state.home_focus.last = Selection::new(&state.home, position);
+            }
             return state.home_focus.waiting();
         }
         _ => {
@@ -177,6 +199,7 @@ pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
     match state.home_focus.step(&state.home, from, direction) {
         Step::Move(position) => {
             state.home_focus.selection = Selection::new(&state.home, position);
+            state.home_focus.last = state.home_focus.selection.clone();
             state.home_focus.bound = None;
             finish(state);
             true
@@ -191,13 +214,14 @@ pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
 }
 
 pub(crate) fn prepare(state: &mut RendererState) {
+    if !active(state) {
+        state.home_focus.leave();
+        return;
+    }
+    state.home_focus.resume();
     let Some(selection) = state.home_focus.selection.as_ref() else {
         return;
     };
-    if !active(state) {
-        state.home_focus.clear();
-        return;
-    }
     if state.home_focus.waiting()
         && let Some(position) = selection.position(&state.home)
     {
@@ -206,6 +230,9 @@ pub(crate) fn prepare(state: &mut RendererState) {
 }
 
 pub(crate) fn finish(state: &mut RendererState) {
+    if !active(state) {
+        return;
+    }
     let Some(selection) = state.home_focus.selection.as_ref() else {
         return;
     };
