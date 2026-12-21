@@ -154,6 +154,11 @@ pub enum Primitive {
         shaped: Arc<Shaped>,
         color: Rgba,
     },
+    Turned {
+        pivot: [f32; 2],
+        angle: f32,
+        inner: Box<Primitive>,
+    },
 }
 
 impl Primitive {
@@ -189,6 +194,35 @@ impl Primitive {
                 shaped,
                 color: color.faded(opacity),
             },
+            Self::Turned {
+                pivot,
+                angle,
+                inner,
+            } => Self::Turned {
+                pivot,
+                angle,
+                inner: Box::new(inner.faded(opacity)),
+            },
+        }
+    }
+
+    pub fn turned(self, pivot: [f32; 2], angle: f32) -> Self {
+        Self::Turned {
+            pivot,
+            angle,
+            inner: Box::new(self),
+        }
+    }
+
+    fn texture(&self) -> TextureKey {
+        match self {
+            Self::Quad {
+                picture: Some(picture),
+                ..
+            } => picture.texture,
+            Self::Text { .. } => GLYPH_TEXTURE,
+            Self::Turned { inner, .. } => inner.texture(),
+            Self::Quad { .. } => 0,
         }
     }
 }
@@ -219,6 +253,7 @@ pub struct Instance {
     border: [f32; 4],
     params: [f32; 4],
     uv: [f32; 4],
+    angle: f32,
 }
 
 #[repr(C)]
@@ -309,14 +344,7 @@ impl Scene {
     }
 
     pub fn set(&mut self, id: NodeId, node: Node) {
-        let texture = match &node.primitive {
-            Primitive::Quad {
-                picture: Some(picture),
-                ..
-            } => picture.texture,
-            Primitive::Text { .. } => GLYPH_TEXTURE,
-            _ => 0,
-        };
+        let texture = node.primitive.texture();
         match self.entries.get_mut(&id) {
             Some(entry) if entry.node == node => return,
             Some(entry) => {
@@ -545,6 +573,10 @@ fn bounds_of(instances: &[Instance]) -> Option<Rect> {
         .filter_map(|instance| {
             let [x, y, w, h] = instance.rect;
             let [left, top, right, bottom] = instance.clip;
+            let (sin, cos) = instance.angle.sin_cos();
+            let wide = (w * cos).abs() + (h * sin).abs();
+            let tall = (w * sin).abs() + (h * cos).abs();
+            let (x, y, w, h) = (x + (w - wide) * 0.5, y + (h - tall) * 0.5, wide, tall);
             damage::intersect(
                 Rect::new(x - 1.0, y - 1.0, w + 2.0, h + 2.0),
                 Rect::new(left, top, right - left, bottom - top),
@@ -581,7 +613,35 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
         node.clip.bottom() * scale,
     ];
     let rounded = node.rounded.as_deref().map(|shapes| rounded_row(shapes, scale));
-    match &node.primitive {
+    build_primitive(&node.primitive, clip, rounded, scale, glass, atlas)
+}
+
+fn build_primitive(
+    primitive: &Primitive,
+    clip: [f32; 4],
+    rounded: Option<Ramp>,
+    scale: f32,
+    glass: bool,
+    atlas: &mut GlyphAtlas,
+) -> Built {
+    match primitive {
+        Primitive::Turned {
+            pivot,
+            angle,
+            inner,
+        } => {
+            let mut built = build_primitive(inner, clip, rounded, scale, glass, atlas);
+            let (sin, cos) = angle.sin_cos();
+            for instance in &mut built.instances {
+                let [x, y, w, h] = instance.rect;
+                let dx = x + w * 0.5 - pivot[0] * scale;
+                let dy = y + h * 0.5 - pivot[1] * scale;
+                instance.rect[0] = pivot[0] * scale + dx * cos - dy * sin - w * 0.5;
+                instance.rect[1] = pivot[1] * scale + dx * sin + dy * cos - h * 0.5;
+                instance.angle += angle;
+            }
+            built
+        }
         Primitive::Quad {
             rect,
             radii,
@@ -627,6 +687,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                     border: border.map_or([0.0; 4], |b| b.color.premultiplied()),
                     params: [border.map_or(0.0, |b| b.width * scale), mode, 0.0, 0.0],
                     uv,
+                    angle: 0.0,
                 }],
                 ramp,
                 rounded,
@@ -660,6 +721,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                             (slot.x + slot.width) as f32 / atlas_size,
                             (slot.y + slot.height) as f32 / atlas_size,
                         ],
+                        angle: 0.0,
                     })
                 })
                 .collect();
