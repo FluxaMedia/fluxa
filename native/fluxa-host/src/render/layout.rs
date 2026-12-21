@@ -267,7 +267,9 @@ pub(crate) fn reset_ui(state: &mut RendererState) {
         state.focus_hint = Some((*route, node, input));
     }
     if state.welcome.is_none() {
-        state.ui = UiTree::default();
+        let mut ui = UiTree::default();
+        ui.carry_dock_return(&state.ui);
+        state.ui = ui;
     }
 }
 
@@ -499,16 +501,19 @@ pub(crate) fn rebuild_ui_from_layout(
     ui.set_entries(layout.focusable.iter().filter_map(|&(id, _)| {
         Some((id, *chosen.get(&choice(id)?)?))
     }));
-    ui.carry_dock_return(&state.ui);
+    if !returning {
+        ui.carry_dock_return(&state.ui);
+    }
     let entry = docked
         .iter()
         .copied()
-        .find(|id| {
+        .find(|id| layout.chosen.contains(id))
+        .or_else(|| docked.iter().copied().find(|id| {
             matches!(
                 crate::skins::action_for_node(*id),
                 Some(NativeAction::Navigate { destination }) if destination == state.route
             )
-        })
+        }))
         .or_else(|| docked.first().copied());
     if let Some(entry) = entry {
         ui.set_dock_entry(entry);
