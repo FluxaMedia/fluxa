@@ -23,6 +23,7 @@ mod lazy;
 mod media;
 mod mounted;
 pub use mounted::{MountedSkin, PaintInput, SharedShaper};
+pub(crate) use mounted::{rgba, scene_rect, texture_key};
 mod pinned;
 mod prefetch;
 mod replay;

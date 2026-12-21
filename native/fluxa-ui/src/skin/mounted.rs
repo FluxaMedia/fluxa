@@ -178,7 +178,7 @@ impl Widget {
         let skin = &self.skin;
         if style.hidden
             || skin.kind == "fixed"
-            || style.opacity <= 0.0
+            || (style.opacity <= 0.0 && !skin.props.get("selected").is_some_and(truthy))
             || style.max_width.is_some_and(|width| width <= 0.0)
             || prop(skin, "expandedOnly") == "true"
             || prop(skin, "float") == "true"
@@ -582,18 +582,18 @@ impl MountedSkin {
     }
 }
 
-fn texture_key(texture: TextureId) -> TextureKey {
+pub(crate) fn texture_key(texture: TextureId) -> TextureKey {
     match texture {
         TextureId::Managed(id) => fluxa_scene::external(true, id),
         TextureId::User(id) => fluxa_scene::external(false, id),
     }
 }
 
-fn rgba(color: Color32) -> Rgba {
+pub(crate) fn rgba(color: Color32) -> Rgba {
     Rgba(color.to_srgba_unmultiplied())
 }
 
-fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
+pub(crate) fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
     fluxa_scene::Rect::new(rect.min.x, rect.min.y, rect.width(), rect.height())
 }
 
@@ -746,16 +746,17 @@ impl MountedSkin {
         let mut fields = Vec::new();
         let mut layer = self.layer_base;
         let page = Vec2::new(0.0, -viewport.scroll_y);
-        let mut stack: Vec<(&Widget, Vec2, Rect)> = self
+        let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
             .roots
             .iter()
             .rev()
-            .map(|root| (root, page, clip))
+            .map(|root| (root, page, clip, None))
             .collect();
-        let mut deferred: Vec<(&Widget, Vec2, Rect)> = Vec::new();
+        let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
+        let mut alphas: HashMap<usize, f32> = HashMap::new();
         let mut overlay = false;
         loop {
-            let Some((widget, offset, inherited)) = stack.pop() else {
+            let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
                     break;
                 }
@@ -765,7 +766,7 @@ impl MountedSkin {
                 continue;
             };
             if widget.skin.kind == "fixed" && !overlay {
-                deferred.push((widget, Vec2::ZERO, clip));
+                deferred.push((widget, Vec2::ZERO, clip, parent));
                 continue;
             }
             let Some(&laid) = self.placed.get(&widget.id) else {
@@ -786,7 +787,7 @@ impl MountedSkin {
                 }
             }
             for child in widget.children.iter().rev() {
-                stack.push((child, child_offset, child_clip));
+                stack.push((child, child_offset, child_clip, Some(widget.id)));
             }
             if !rect.intersects(inherited) && widget.skin.kind != "fixed" {
                 widget.painted.set(None);
@@ -850,6 +851,10 @@ impl MountedSkin {
                 None => widget.style,
             };
             let style = &resolved;
+            let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
+                * style.opacity.clamp(0.0, 1.0);
+            alphas.insert(widget.id, alpha);
+            let fade = input_state.opacity * alpha;
             let art = if node.kind == "image" {
                 let cover = prop(node, "fit") == "cover";
                 let target = if cover {
@@ -891,7 +896,7 @@ impl MountedSkin {
                 resolved,
                 flags,
                 art_key,
-                input_state.opacity.to_bits(),
+                fade.to_bits(),
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
@@ -916,7 +921,7 @@ impl MountedSkin {
                     Node {
                         layer,
                         clip: clip_rect,
-                        primitive: primitive.faded(input_state.opacity),
+                        primitive: primitive.faded(fade),
                     },
                 ));
             };
@@ -1188,7 +1193,7 @@ impl MountedSkin {
                         Primitive::Quad {
                             rect: scene_rect(dest),
                             radii: [rounded; 4],
-                            fill: Fill::Solid(Rgba([255, 255, 255, (style.opacity * 255.0) as u8])),
+                            fill: Fill::Solid(Rgba([255, 255, 255, 255])),
                             border: None,
                             picture: Some(Picture {
                                 texture: texture_key(texture),
