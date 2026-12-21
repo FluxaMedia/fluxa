@@ -88,10 +88,25 @@ pub(crate) fn format_episode_line_json(
     last_episode_number: Option<i64>,
     last_video_id: Option<&str>,
 ) -> String {
-    let mut season = last_episode_season;
-    let mut episode = last_episode_number;
+    // An anime video ID (`kitsu:44382:8`) has the show, not a season, in the
+    // middle; older builds also saved that number as the season.
+    let (repaired_id, mut season) = crate::catalog::identity::repair_episode_ref(
+        last_video_id,
+        last_episode_season,
+        last_episode_number,
+    );
+    let anime = repaired_id
+        .as_deref()
+        .is_some_and(|id| crate::catalog::identity::anime_part_episode(id).is_some());
+    let mut episode = last_episode_number.or_else(|| {
+        repaired_id
+            .as_deref()
+            .and_then(crate::catalog::identity::anime_part_episode)
+            .map(|(_, episode)| episode)
+    });
 
-    if (season.is_none() || episode.is_none())
+    if !anime
+        && (season.is_none() || episode.is_none())
         && let Some(id) = last_video_id.filter(|id| !id.is_empty())
     {
         let mut parts = id.rsplitn(3, ':');
@@ -112,6 +127,7 @@ pub(crate) fn format_episode_line_json(
 
     let code = match (season, episode) {
         (Some(s), Some(e)) => format!("S{s}:E{e}"),
+        (None, Some(e)) if anime => format!("E{e}"),
         _ => String::new(),
     };
     let mut name = last_episode_name.map(str::trim).unwrap_or("").to_string();
@@ -125,4 +141,26 @@ pub(crate) fn format_episode_line_json(
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod anime_episode_line_tests {
+    use super::format_episode_line_json;
+
+    #[test]
+    fn anime_ids_show_no_season() {
+        assert_eq!(
+            format_episode_line_json(Some("Backlighting Is the Best"), Some(44382), Some(8), Some("kitsu:44382:8")),
+            "E8 Backlighting Is the Best"
+        );
+        assert_eq!(
+            format_episode_line_json(Some("26. Miyuki"), None, None, Some("kitsu:43691:2")),
+            "E2 26. Miyuki"
+        );
+        assert_eq!(
+            format_episode_line_json(None, Some(49194), Some(2), Some("tt7263328:49194:2")),
+            "E2"
+        );
+        assert_eq!(format_episode_line_json(Some("Pilot"), Some(1), Some(1), Some("tt1:1:1")), "S1:E1 Pilot");
+    }
 }
