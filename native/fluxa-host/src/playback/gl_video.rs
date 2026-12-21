@@ -605,10 +605,17 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     // the screen at the same point of their frame in light and heavy scenes.
     let present_lead_us = match get("videoPresentLead") {
         Some("asap") => -1,
+        // Follow the screen refresh: taken early, then held by the presenter
+        // until a safe point of its refresh.
+        Some("refresh") => 26_000,
         Some(ms @ ("0" | "8" | "24" | "33")) => ms.parse::<i64>().unwrap_or(16) * 1000,
         _ => 16_000,
     };
     super::gl_thread::PRESENT_LEAD_US.store(present_lead_us, std::sync::atomic::Ordering::Relaxed);
+    crate::render::refresh::FOLLOW.store(
+        get("videoPresentLead") == Some("refresh"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     // "TV sync" test: the window gets a synced video surface, so the TV may
     // hold Fluxa's picture back by its own video processing delay (GV Sync).
     set_env(

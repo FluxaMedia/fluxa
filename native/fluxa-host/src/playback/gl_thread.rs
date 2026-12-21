@@ -8,7 +8,8 @@
 //! textures, and ends each picture with a fence; the UI thread only waits for
 //! that fence on the GPU and shows the texture.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -20,7 +21,13 @@ use khronos_egl as egl;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
-const SLOTS: usize = 6;
+/// Finished pictures that may wait for their time.
+const WAITING: usize = 2;
+/// Four shown, the waiting ones, and one to draw into.
+const SLOTS: usize = 4 + WAITING + 1;
+/// A picture never waits longer than this after it was drawn, whatever its
+/// due time says.
+const LONGEST_WAIT: Duration = Duration::from_millis(80);
 
 /// A GL fence that crosses from the drawing thread to the UI thread. Sync
 /// objects belong to the share group, so either context may wait on or
@@ -28,41 +35,76 @@ const SLOTS: usize = 6;
 struct Fence(glow::NativeFence);
 unsafe impl Send for Fence {}
 
+/// A finished picture that was not shown yet.
+struct Picture {
+    slot: usize,
+    /// What its drawing ends with.
+    fence: Fence,
+    drawn_at: Instant,
+    /// When mpv wants it on screen (its target time).
+    due: Option<Due>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Due {
+    pub(crate) at: Instant,
+    /// The TV shows the video itself: the picture only carries subtitles.
+    pub(crate) on_tv_plane: bool,
+}
+
 #[derive(Default)]
 struct Slots {
-    /// The newest finished picture and the fence its drawing ends with.
-    ready: Option<(usize, Fence)>,
+    /// Finished pictures, oldest first.
+    ready: VecDeque<Picture>,
     /// The slots the UI showed in its last four frames; never drawn into (the
     /// presenter thread can still be drawing a frame that names one of them,
     /// and redrawing it then mixed two pictures).
     shown: [Option<usize>; 4],
-    /// When each slot's picture was drawn.
-    drawn_at: [Option<Instant>; SLOTS],
-    /// When mpv wants each slot's picture on screen (its target time).
-    due_at: [Option<Instant>; SLOTS],
 }
 
 /// "Picture timing": hold a finished picture until this long before its
 /// frame is due (microseconds), so pictures reach the screen at the same
 /// point of their frame however long they took to draw. Below 0: show each
 /// picture as soon as it is drawn. Subtitles over the TV's own video then
-/// land early in light scenes and late in heavy ones.
+/// land early in light scenes and late in heavy ones. Only for video the TV
+/// shows itself: pictures mpv draws whole (Hi10P) are finished about 100 ms
+/// before they are due and are shown at once, as they always were.
 pub(crate) static PRESENT_LEAD_US: AtomicI64 = AtomicI64::new(-1);
 
-/// When the picture the UI last took was due, for the presenter's stats.
-pub(crate) static TAKEN_DUE_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// Finished pictures that were replaced without being shown.
+static UNSEEN: AtomicU32 = AtomicU32::new(0);
 
-impl Slots {
-    /// Whether the ready picture is still held back for its due time.
+/// When the picture the UI last took was due, for the presenter's stats.
+pub(crate) static TAKEN_DUE_AT: Mutex<Option<Due>> = Mutex::new(None);
+
+/// Whether a picture is still held back for its due time.
+fn held(due: Option<Due>, drawn_at: Instant, now: Instant, lead_us: i64) -> bool {
+    let Some(due) = due.filter(|due| due.on_tv_plane && lead_us >= 0) else {
+        return false;
+    };
+    now + Duration::from_micros(lead_us as u64) < due.at
+        && now.saturating_duration_since(drawn_at) < LONGEST_WAIT
+}
+
+impl Picture {
     fn held(&self) -> bool {
         let lead = PRESENT_LEAD_US.load(Ordering::Relaxed);
-        let Some((slot, _)) = self.ready.as_ref() else {
-            return false;
-        };
-        lead >= 0
-            && self.due_at[*slot].is_some_and(|due| {
-                Instant::now() + Duration::from_micros(lead as u64) < due
-            })
+        held(self.due, self.drawn_at, Instant::now(), lead)
+    }
+}
+
+impl Slots {
+    /// The picture to show next, if its time has come. Subtitles over the
+    /// TV's video: the newest, older ones are late. Whole pictures: the
+    /// oldest; skipping to the newest lost 4 to 7 of 240 Hi10P pictures every
+    /// 10 s, whenever two were finished within one frame of the UI.
+    fn next(&self) -> Option<usize> {
+        let newest = self.ready.iter().rposition(|picture| !picture.held())?;
+        if self.ready[newest].due.is_some_and(|due| due.on_tv_plane) {
+            Some(newest)
+        } else {
+            self.ready.iter().position(|picture| !picture.held())
+        }
     }
 }
 
@@ -232,31 +274,35 @@ impl RenderThread {
     /// The newest picture, once its drawing is done on the GPU (the UI
     /// context waits for the fence before it draws with it).
     pub(super) fn take(&self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
-        let (slot, fence) = {
+        let (slot, fence, passed) = {
             let mut slots = self.slots.lock().ok()?;
-            if slots.held() {
-                return None;
-            }
-            let (slot, fence) = slots.ready.take()?;
-            if let Ok(mut due) = TAKEN_DUE_AT.lock() {
-                *due = slots.due_at[slot];
-            }
+            let next = slots.next()?;
+            let passed: Vec<Fence> = slots.ready.drain(..next).map(|old| old.fence).collect();
+            let picture = slots.ready.pop_front()?;
+            let slot = picture.slot;
             slots.shown = [Some(slot), slots.shown[0], slots.shown[1], slots.shown[2]];
-            if let Ok(mut taken) = TAKEN_DRAWN_AT.lock() {
-                *taken = slots.drawn_at[slot];
+            if let Ok(mut due) = TAKEN_DUE_AT.lock() {
+                *due = picture.due;
             }
-            (slot, fence)
+            if let Ok(mut taken) = TAKEN_DRAWN_AT.lock() {
+                *taken = Some(picture.drawn_at);
+            }
+            (slot, picture.fence, passed)
         };
+        UNSEEN.fetch_add(passed.len() as u32, Ordering::Relaxed);
         let _ = super::gl_video::with_gl(device, |gl| unsafe {
             gl.wait_sync(fence.0, 0, glow::TIMEOUT_IGNORED);
             gl.delete_sync(fence.0);
+            for old in passed {
+                gl.delete_sync(old.0);
+            }
         });
         Some(self.views[slot].clone())
     }
 
     /// Whether a finished picture is waiting to be shown.
     pub(super) fn has_ready(&self) -> bool {
-        self.slots.lock().is_ok_and(|slots| slots.ready.is_some() && !slots.held())
+        self.slots.lock().is_ok_and(|slots| slots.next().is_some())
     }
 
     /// CPU time of each picture drawn since the last call.
@@ -278,6 +324,42 @@ impl RenderThread {
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
+    }
+}
+
+/// Logs every 10 s how early mpv hands out pictures and how many were never
+/// shown.
+#[derive(Default)]
+struct Pace {
+    due_in: Vec<f32>,
+    drawn: u32,
+    since: Option<Instant>,
+}
+
+impl Pace {
+    fn note(&mut self, due_in: Option<Duration>, now: Instant) {
+        self.drawn += 1;
+        self.due_in.extend(due_in.map(|due| due.as_secs_f32() * 1000.0));
+        if now.duration_since(*self.since.get_or_insert(now)).as_secs() < 10 {
+            return;
+        }
+        self.due_in.sort_by(f32::total_cmp);
+        let at = |tenths: usize| {
+            let last = self.due_in.len().saturating_sub(1);
+            self.due_in.get(last * tenths / 10).copied().unwrap_or(0.0)
+        };
+        eprintln!(
+            "video drawing 10s: {} pictures drawn, {} never shown | drawing starts {:.0}/{:.0}/{:.0} ms (p10/p50/p90) before due",
+            self.drawn,
+            UNSEEN.swap(0, Ordering::Relaxed),
+            at(1),
+            at(5),
+            at(9),
+        );
+        *self = Self {
+            since: Some(now),
+            ..Self::default()
+        };
     }
 }
 
@@ -395,24 +477,47 @@ fn run(
     }
     render.wake_on_update(Some(std::thread::current()));
     let _ = started.send(Ok(()));
+    let mut update = false;
+    let mut pace = Pace::default();
     while !stop.load(Ordering::Acquire) {
-        if !render.take_opengl_update() {
+        update |= render.take_opengl_update();
+        if !update {
             std::thread::park_timeout(Duration::from_millis(20));
             continue;
         }
-        let slot = {
-            let Ok(slots) = slots.lock() else { break };
-            let ready = slots.ready.as_ref().map(|(slot, _)| *slot);
-            (0..SLOTS).find(|slot| Some(*slot) != ready && !slots.shown.contains(&Some(*slot)))
+        let (slot, passed) = {
+            let Ok(mut slots) = slots.lock() else { break };
+            // Full: a picture whose time has come gives way to a newer one, a
+            // held one never does.
+            let full = slots.ready.len() >= WAITING;
+            let passed = (full && slots.ready.front().is_some_and(|picture| !picture.held()))
+                .then(|| slots.ready.pop_front())
+                .flatten();
+            let free = (slots.ready.len() < WAITING).then(|| {
+                (0..SLOTS).find(|slot| {
+                    !slots.shown.contains(&Some(*slot))
+                        && slots.ready.iter().all(|picture| picture.slot != *slot)
+                })
+            });
+            (free.flatten(), passed)
         };
+        if let Some(old) = passed {
+            UNSEEN.fetch_add(1, Ordering::Relaxed);
+            unsafe { gl.delete_sync(old.fence.0) };
+        }
         let Some(slot) = slot else {
             // No free target: still let mpv hand out decoder buffers, retry soon.
             render.service_opengl_requests();
             std::thread::park_timeout(Duration::from_millis(4));
             continue;
         };
-        let due = render.next_frame_due_in().map(|wait| Instant::now() + wait);
+        update = false;
         let began = Instant::now();
+        let due = render.next_frame_due_in().map(|(wait, on_tv_plane)| Due {
+            at: began + wait,
+            on_tv_plane,
+        });
+        pace.note(due.map(|due| due.at - began), began);
         let framebuffer = framebuffers[slot].0.get();
         match render.render_opengl_frame(framebuffer, size[0] as i32, size[1] as i32) {
             Ok(true) => {}
@@ -429,24 +534,21 @@ fn run(
         }
         render.report_swap();
         let Ok(fence) = fence else { continue };
-        let old = slots
-            .lock()
-            .ok()
-            .and_then(|mut slots| {
-                slots.drawn_at[slot] = Some(began);
-                slots.due_at[slot] = due;
-                slots.ready.replace((slot, Fence(fence)))
+        if let Ok(mut slots) = slots.lock() {
+            slots.ready.push_back(Picture {
+                slot,
+                fence: Fence(fence),
+                drawn_at: began,
+                due,
             });
-        if let Some((_, Fence(old))) = old {
-            unsafe { gl.delete_sync(old) };
         }
     }
     render.wake_on_update(None);
     drop(render);
-    if let Ok(mut slots) = slots.lock()
-        && let Some((_, Fence(fence))) = slots.ready.take()
-    {
-        unsafe { gl.delete_sync(fence) };
+    if let Ok(mut slots) = slots.lock() {
+        for picture in slots.ready.drain(..) {
+            unsafe { gl.delete_sync(picture.fence.0) };
+        }
     }
     for framebuffer in framebuffers {
         unsafe { gl.delete_framebuffer(framebuffer) };
@@ -457,4 +559,63 @@ fn run(
         let _ = instance.destroy_surface(display, surface);
     }
     eprintln!("video drawing thread: stopped");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Shows pictures drawn `early` ms before they are due, one every 41.7 ms,
+    /// to a frame loop that looks every 4 ms. Returns how many were shown.
+    fn shown_of_100(early: f64, on_tv_plane: bool, lead_us: i64) -> usize {
+        let start = Instant::now();
+        let at = |ms: f64| start + Duration::from_secs_f64(ms / 1000.0);
+        let mut ready: VecDeque<(Instant, Due)> = VecDeque::new();
+        let (mut drawn, mut shown) = (0, 0);
+        for step in 0..1100 {
+            let now = at(step as f64 * 4.0);
+            let is_held = |(drawn_at, due): &(Instant, Due)| held(Some(*due), *drawn_at, now, lead_us);
+            if ready.len() >= WAITING && ready.front().is_some_and(|front| !is_held(front)) {
+                ready.pop_front();
+            }
+            if drawn < 100 && ready.len() < WAITING && now >= at(drawn as f64 * 41.708) {
+                let due = Due {
+                    at: at(drawn as f64 * 41.708 + early),
+                    on_tv_plane,
+                };
+                ready.push_back((now, due));
+                drawn += 1;
+            }
+            if let Some(next) = ready.iter().rposition(|picture| !is_held(picture)) {
+                ready.drain(..=next);
+                shown += 1;
+            }
+        }
+        shown
+    }
+
+    #[test]
+    fn every_picture_is_shown_however_early_it_is_drawn() {
+        for early in [20.0, 41.0, 60.0, 100.0, 150.0, 900.0] {
+            for lead in [-1, 0, 16_000, 33_000] {
+                assert_eq!(shown_of_100(early, true, lead), 100, "TV video, {early} ms, {lead} us");
+                assert_eq!(shown_of_100(early, false, lead), 100, "Hi10P, {early} ms, {lead} us");
+            }
+        }
+    }
+
+    #[test]
+    fn only_subtitles_over_the_tvs_video_are_held() {
+        let now = Instant::now();
+        let due = |on_tv_plane| {
+            Some(Due {
+                at: now + Duration::from_millis(40),
+                on_tv_plane,
+            })
+        };
+        assert!(held(due(true), now, now, 16_000));
+        assert!(!held(due(false), now, now, 16_000));
+        assert!(!held(due(true), now, now, -1));
+        assert!(!held(None, now, now, 16_000));
+    }
 }

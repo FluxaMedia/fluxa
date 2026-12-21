@@ -93,6 +93,7 @@ fn start(app: App) -> Result<Tv, String> {
         .map(PathBuf::from)
         .ok_or("no data directory")?;
     redirect_stderr(&data.join("fluxa.log"));
+    crate::vblank::start();
     crate::gpu::start();
     crate::cpu::start();
     crate::avoc::start();

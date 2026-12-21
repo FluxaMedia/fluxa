@@ -14,6 +14,8 @@ mod ime;
 mod prof;
 #[cfg(target_os = "linux")]
 mod remote;
+#[cfg(target_os = "linux")]
+mod vblank;
 
 #[cfg(target_os = "linux")]
 #[global_allocator]

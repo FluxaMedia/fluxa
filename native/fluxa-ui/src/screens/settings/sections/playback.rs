@@ -98,7 +98,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 58] = [
     row(
         "Picture timing",
         "videoPresentLead",
-        &["16", "asap", "0", "8", "24", "33"],
+        &["16", "refresh", "asap", "0", "8", "24", "33"],
     ),
     row(
         "Subtitle adaptive scale",

@@ -134,6 +134,7 @@ pub fn prewarm_gpu() {
     });
 }
 pub use render::preview::size as preview_size;
+pub use render::refresh;
 mod controls;
 mod images;
 mod menus;

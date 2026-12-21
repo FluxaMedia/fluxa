@@ -525,6 +525,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "tvSubtitleLead" if value == "sync" => "TV sync (test)".to_owned(),
         "tvSubtitleLead" if value == "auto" => "Automatic".to_owned(),
         "videoPresentLead" if value == "asap" => "As soon as drawn".to_owned(),
+        "videoPresentLead" if value == "refresh" => "Follow the screen refresh".to_owned(),
         "videoPresentLead" => format!("{value} ms before due"),
         "tvSubtitleLead" => format!("{value} ms"),
         "hi10pQueue" => format!("{value}s"),

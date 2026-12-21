@@ -292,7 +292,9 @@ impl MpvRenderState {
 
     /// How long until the next video frame is due on screen (mpv's target
     /// time), if mpv has one: None for redraws, paused video or old libmpv.
-    pub fn next_frame_due_in(&self) -> Option<std::time::Duration> {
+    /// Also tells whether the TV shows the video itself, so that the picture
+    /// only carries subtitles (a flag of Fluxa's libmpv).
+    pub fn next_frame_due_in(&self) -> Option<(std::time::Duration, bool)> {
         if self.render_context.is_null() {
             return None;
         }
@@ -317,7 +319,13 @@ impl MpvRenderState {
         // target_time is on mpv's nanosecond clock (vo_frame pts), not the
         // microsecond one the API notes name.
         let wait = info.target_time - unsafe { now_ns(self.handle) };
-        (0..1_000_000_000).contains(&wait).then(|| std::time::Duration::from_nanos(wait as u64))
+        const ON_TV_PLANE: u64 = 1 << 32;
+        (0..1_000_000_000).contains(&wait).then(|| {
+            (
+                std::time::Duration::from_nanos(wait as u64),
+                info.flags & ON_TV_PLANE != 0,
+            )
+        })
     }
 
     pub fn report_swap(&mut self) {

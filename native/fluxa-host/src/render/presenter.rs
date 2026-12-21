@@ -230,9 +230,16 @@ fn present(
     }
     let t3 = web_time::Instant::now();
     if let Some(texture) = texture {
+        let due = taken_due();
+        if let Some((due, on_tv_plane)) = due {
+            crate::render::refresh::hold(due, on_tv_plane);
+        }
         let _queue = fluxa_renderer::queue_gate::guard();
         queue.present(texture);
-        note_picture_latency();
+        if let Some((due, _)) = due {
+            crate::render::refresh::note_picture(due);
+        }
+        note_picture_latency(due.map(|(due, _)| due));
         if crate::render::frame::stats_enabled() {
             note_present();
             let t4 = web_time::Instant::now();
@@ -262,15 +269,27 @@ fn acquire(surface: &wgpu::Surface<'static>) -> Result<wgpu::SurfaceTexture, Str
     }
 }
 
+/// When the new picture in this frame is due, if it has one, and whether it
+/// only carries subtitles over the TV's own video.
+fn taken_due() -> Option<(web_time::Instant, bool)> {
+    #[cfg(feature = "gl-video")]
+    return crate::playback::gl_thread::TAKEN_DUE_AT
+        .lock()
+        .ok()
+        .and_then(|mut due| due.take())
+        .map(|due| (due.at, due.on_tv_plane));
+    #[cfg(not(feature = "gl-video"))]
+    None
+}
+
 /// How long after mpv drew a picture the frame showing it was handed to the
 /// display, logged every 10 s ("picture to screen"). Over the TV's own video
 /// plane this is most of how late subtitles are (plus the compositor's
 /// vsync); it sets the right "TV subtitle lead".
-fn note_picture_latency() {
+fn note_picture_latency(due: Option<web_time::Instant>) {
     static STATE: Mutex<(Vec<f32>, Option<web_time::Instant>)> = Mutex::new((Vec::new(), None));
     static DUE: Mutex<Vec<f32>> = Mutex::new(Vec::new());
-    #[cfg(feature = "gl-video")]
-    if let Some(due) = crate::playback::gl_thread::TAKEN_DUE_AT.lock().ok().and_then(|mut d| d.take()) {
+    if let Some(due) = due {
         let now = web_time::Instant::now();
         let ms = if now >= due { (now - due).as_secs_f32() } else { -(due - now).as_secs_f32() } * 1000.0;
         DUE.lock().unwrap_or_else(PoisonError::into_inner).push(ms);
