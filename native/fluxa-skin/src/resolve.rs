@@ -3,6 +3,7 @@ use crate::expr::{
 };
 use crate::layout::{Align, Justify, MAX_DEPTH, Node, Pad, Size};
 use serde_json::Value;
+use std::hash::{Hash, Hasher};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -202,12 +203,14 @@ pub struct LazyList {
     count: usize,
     tag: String,
     flow: bool,
+    revision: u64,
 }
 
 impl PartialEq for LazyList {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
             && self.count == other.count
+            && self.revision == other.revision
             && self.node.each == other.node.each
             && self.vars == other.vars
     }
@@ -629,6 +632,27 @@ impl<'a> Resolver<'a> {
         Ok(())
     }
 
+    fn revision(&mut self, list: &List<'_, 'a>) -> u64 {
+        if self.cache.data_stamp != 0
+            && let Some(known) = self.cache.signatures.get(list.key)
+        {
+            return known.value;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for item in list.items.iter() {
+            self.scope.signature(item).hash(&mut hasher);
+        }
+        let value = hasher.finish();
+        self.cache.signatures.insert(
+            list.key.to_owned(),
+            ItemSignature {
+                value,
+                source: list.source_path.clone(),
+            },
+        );
+        value
+    }
+
     fn lazy(
         &mut self,
         list: &List<'_, 'a>,
@@ -650,6 +674,7 @@ impl<'a> Resolver<'a> {
                 shape.fill = head.fill;
             }
         }
+        let revision = self.revision(list);
         shape.kind = "lazy".to_owned();
         shape.lazy = Some(Arc::new(LazyList {
             node: list.node.clone(),
@@ -659,6 +684,7 @@ impl<'a> Resolver<'a> {
             count,
             tag: self.cache.tag.clone(),
             flow: list.flow,
+            revision,
         }));
         out.push(shape);
         Ok(())
