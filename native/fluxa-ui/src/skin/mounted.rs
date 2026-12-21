@@ -51,8 +51,41 @@ pub struct MountedSkin {
     wordmark_aspect: f32,
     placed: HashMap<usize, Rect>,
     solver: Solver,
+    catalog: Catalog,
     scrolled: HashMap<String, Vec2>,
     states: std::cell::RefCell<HashMap<usize, (Rect, u8)>>,
+}
+
+#[derive(Default)]
+struct Catalog {
+    logos: Vec<String>,
+    rows: Vec<Vec<usize>>,
+}
+
+impl Catalog {
+    fn of(roots: &[Widget]) -> Self {
+        fn walk(nodes: &[Widget], path: &mut Vec<usize>, into: &mut Catalog) {
+            for (index, widget) in nodes.iter().enumerate() {
+                path.push(index);
+                let name = prop(&widget.skin, "logo");
+                if widget.skin.kind == "icon"
+                    && !name.is_empty()
+                    && name != "wordmark"
+                    && !into.logos.iter().any(|known| known == name.as_ref())
+                {
+                    into.logos.push(name.into_owned());
+                }
+                if widget.skin.kind == "scroll" && prop(&widget.skin, "axis") != "y" {
+                    into.rows.push(path.clone());
+                }
+                walk(&widget.children, path, into);
+                path.pop();
+            }
+        }
+        let mut catalog = Self::default();
+        walk(roots, &mut Vec::new(), &mut catalog);
+        catalog
+    }
 }
 
 const FIXED_INSET: f32 = 12.0;
@@ -544,6 +577,7 @@ impl MountedSkin {
             &mut Vec::new(),
             &mut Vec::new(),
         );
+        self.catalog = Catalog::of(&self.roots);
         self.source = Some(source.clone());
         self.viewport = Some(viewport);
         self.style_generation = style_generation;
@@ -752,21 +786,13 @@ impl MountedSkin {
     }
 
     pub fn refresh_logos(&mut self, assets: &impl HomeAssets) {
-        let mut wanted = Vec::new();
-        let mut stack: Vec<&Widget> = self.roots.iter().collect();
-        while let Some(widget) = stack.pop() {
-            let name = prop(&widget.skin, "logo");
-            if widget.skin.kind == "icon" && !name.is_empty() && name != "wordmark" {
-                wanted.push(name.into_owned());
-            }
-            stack.extend(widget.children.iter());
-        }
+        let wanted = &self.catalog.logos;
         let mut changed = false;
         LOGOS.with(|logos| {
             let mut logos = logos.borrow_mut();
             for name in wanted {
-                let aspect = assets.logo(&name).map_or(Vec2::ZERO, |(_, aspect)| aspect);
-                if logos.insert(name, aspect) != Some(aspect) {
+                let aspect = assets.logo(name).map_or(Vec2::ZERO, |(_, aspect)| aspect);
+                if logos.insert(name.clone(), aspect) != Some(aspect) {
                     changed = true;
                 }
             }
@@ -800,15 +826,20 @@ impl MountedSkin {
     }
 
     fn rows<'a>(&'a self) -> Vec<&'a Widget> {
-        let mut found = Vec::new();
-        let mut stack: Vec<&Widget> = self.roots.iter().rev().collect();
-        while let Some(widget) = stack.pop() {
-            if widget.skin.kind == "scroll" && prop(&widget.skin, "axis") != "y" {
-                found.push(widget);
-            }
-            stack.extend(widget.children.iter().rev());
-        }
-        found
+        self.catalog
+            .rows
+            .iter()
+            .filter_map(|path| {
+                let mut level = &self.roots;
+                let mut found = None;
+                for &index in path {
+                    let widget = level.get(index)?;
+                    level = &widget.children;
+                    found = Some(widget);
+                }
+                found
+            })
+            .collect()
     }
 
     pub fn set_row_offsets(&mut self, offsets: &[f32]) {
