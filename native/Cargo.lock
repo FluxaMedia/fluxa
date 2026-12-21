@@ -1967,13 +1967,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ecolor"
-version = "0.37.0"
-dependencies = [
- "emath",
-]
-
-[[package]]
 name = "ed25519"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2030,10 +2023,6 @@ dependencies = [
  "subtle",
  "zeroize",
 ]
-
-[[package]]
-name = "emath"
-version = "0.37.0"
 
 [[package]]
 name = "embedded-io"
@@ -2393,10 +2382,6 @@ dependencies = [
 [[package]]
 name = "fluxa-geom"
 version = "0.1.0"
-dependencies = [
- "ecolor",
- "emath",
-]
 
 [[package]]
 name = "fluxa-host"
@@ -10821,11 +10806,3 @@ dependencies = [
  "syn 3.0.9",
  "winnow 1.0.4",
 ]
-
-[[patch.unused]]
-name = "egui-wgpu"
-version = "0.37.0"
-
-[[patch.unused]]
-name = "epaint"
-version = "0.37.0"

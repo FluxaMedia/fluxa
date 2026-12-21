@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn clear_value(color: fluxa_geom::Color32, srgb: bool) -> wgpu::Color {
     let [r, g, b, a] = if srgb {
-        fluxa_geom::Rgba::from(color).to_array()
+        color.to_linear_f32()
     } else {
         color.to_normalized_gamma_f32()
     };

@@ -26,7 +26,7 @@ shared/skins/default/languages    Application strings carried by the default ski
 | `render/` | painting, fonts and emoji |
 | `input/` | focus, touch, scrolling and text input |
 | `model/` | data handed to the screens |
-| `gfx/` | the only place that touches egui |
+| `gfx/` | frame context, input state and widget ids |
 | `util/` | small helpers with no UI of their own |
 
 `native/fluxa-host/src` runs the app around it:
