@@ -1,9 +1,11 @@
+mod backdrop;
+
 use std::collections::HashMap;
 
 use fluxa_text::GlyphAtlas;
 use wgpu::util::DeviceExt;
 
-use fluxa_scene::{GLYPH_TEXTURE, Instance, Scene, TextureKey};
+use fluxa_scene::{Damage, GLYPH_TEXTURE, Instance, RAMP_TEXELS, Ramp, Rect, Scene, TextureKey};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -18,8 +20,30 @@ struct Image {
     texture: wgpu::Texture,
 }
 
+struct Retained {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    size: [u32; 2],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stats {
+    pub pixels: u64,
+    pub rects: usize,
+    pub draws: usize,
+    pub instances: usize,
+    pub backdrops: usize,
+}
+
 pub struct SceneRenderer {
     pipeline: wgpu::RenderPipeline,
+    replace: wgpu::RenderPipeline,
+    format: wgpu::TextureFormat,
+    frame: Option<Retained>,
+    last_clear: Option<[f64; 4]>,
+    glass_drawn: bool,
+    touched: Vec<TextureKey>,
+    stats: Stats,
     globals: wgpu::Buffer,
     globals_bind: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
@@ -28,9 +52,14 @@ pub struct SceneRenderer {
     images: HashMap<TextureKey, Image>,
     instances: wgpu::Buffer,
     capacity: u64,
+    ramp_layout: wgpu::BindGroupLayout,
+    ramp_texture: wgpu::Texture,
+    ramp_bind: wgpu::BindGroup,
+    ramp_rows: u32,
     glyph_size: u32,
     uploaded: bool,
     srgb: bool,
+    backdrop: Option<backdrop::Backdrop>,
 }
 
 impl SceneRenderer {
@@ -54,17 +83,33 @@ impl SceneRenderer {
                 count: None,
             }],
         });
+        let ramp_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fluxa-scene-ramps"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fluxa-scene"),
-            bind_group_layouts: &[Some(&globals_layout), Some(texture_layout)],
+            bind_group_layouts: &[
+                Some(&globals_layout),
+                Some(texture_layout),
+                Some(&ramp_layout),
+            ],
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-            8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let build = |blend: Option<wgpu::BlendState>| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fluxa-scene"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -83,18 +128,7 @@ impl SceneRenderer {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
+                    blend,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -107,6 +141,16 @@ impl SceneRenderer {
             multiview_mask: None,
             cache: None,
         });
+        let over = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let pipeline = build(Some(wgpu::BlendState {
+            color: over,
+            alpha: over,
+        }));
+        let replace = build(None);
         let globals = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fluxa-scene-globals"),
             contents: bytemuck::bytes_of(&Globals {
@@ -139,8 +183,16 @@ impl SceneRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let (ramp_texture, ramp_bind) = ramp_resources(device, &ramp_layout, 1);
         let mut renderer = Self {
             pipeline,
+            replace,
+            format,
+            frame: None,
+            last_clear: None,
+            glass_drawn: false,
+            touched: Vec::new(),
+            stats: Stats::default(),
             globals,
             globals_bind,
             texture_layout: texture_layout.clone(),
@@ -153,9 +205,14 @@ impl SceneRenderer {
             images: HashMap::new(),
             instances,
             capacity,
+            ramp_layout,
+            ramp_texture,
+            ramp_bind,
+            ramp_rows: 1,
             glyph_size: 0,
             uploaded: false,
             srgb: format.is_srgb(),
+            backdrop: None,
         };
         renderer.upload_rgba(device, queue, 0, [1, 1], &[255; 4]);
         renderer
@@ -170,10 +227,12 @@ impl SceneRenderer {
         rgba_premultiplied: &[u8],
     ) {
         let texture = crate::mipmaps::texture(device, queue, size, rgba_premultiplied);
+        self.touched.push(key);
         self.adopt(device, key, texture);
     }
 
     pub fn remove_texture(&mut self, key: TextureKey) {
+        self.touched.push(key);
         self.images.remove(&key);
     }
 
@@ -249,6 +308,35 @@ impl SceneRenderer {
         }
     }
 
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    pub fn frame(&self) -> Option<&wgpu::Texture> {
+        self.frame.as_ref().map(|frame| &frame.texture)
+    }
+
+    pub fn forget_frame(&mut self) {
+        self.frame = None;
+    }
+
+    pub fn present(&self, device: &wgpu::Device, target: &wgpu::Texture) -> Option<wgpu::CommandBuffer> {
+        let frame = self.frame.as_ref()?;
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("fluxa-scene-present"),
+        });
+        encoder.copy_texture_to_texture(
+            frame.texture.as_image_copy(),
+            target.as_image_copy(),
+            wgpu::Extent3d {
+                width: frame.size[0],
+                height: frame.size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+        Some(encoder.finish())
+    }
+
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -256,27 +344,127 @@ impl SceneRenderer {
         scene: &mut Scene,
         atlas: &mut GlyphAtlas,
         scale: f32,
-        target: &wgpu::TextureView,
         clear: wgpu::Color,
         size_px: [u32; 2],
         external: &crate::egui_wgpu_backend::EguiWgpuBackend,
-    ) -> wgpu::CommandBuffer {
+    ) -> Option<wgpu::CommandBuffer> {
+        for key in self.touched.drain(..) {
+            scene.invalidate_texture(key);
+        }
+        if self.frame.as_ref().is_none_or(|frame| frame.size != size_px) {
+            self.frame = Some(self.retain(device, size_px));
+            scene.invalidate_all();
+        }
+        let clear_key = [clear.r, clear.g, clear.b, clear.a];
+        if self.last_clear != Some(clear_key) {
+            self.last_clear = Some(clear_key);
+            scene.invalidate_all();
+        }
         let changed = scene.prepare(scale, atlas);
+        let mut damage = scene.take_damage();
         self.sync_glyphs(device, queue, atlas);
-        let bytes: &[u8] = bytemuck::cast_slice(scene.instances());
-        if bytes.len() as u64 > self.capacity {
-            self.capacity = (bytes.len() as u64).next_power_of_two();
+        let batches = scene.batches();
+        let mut backdrop = None;
+        let mut chains = Vec::new();
+        if batches.iter().any(|batch| batch.backdrop.is_some()) {
+            let mut pass = self.backdrop.take().unwrap_or_else(|| {
+                backdrop::Backdrop::new(
+                    device,
+                    self.format,
+                    &self.texture_layout,
+                    &self.linear,
+                    &self.flags,
+                )
+            });
+            chains = pass.prepare(device, queue, size_px, batches);
+            backdrop = Some(pass);
+        }
+        if backdrop.is_some() && !damage.is_empty() {
+            if self.glass_drawn {
+                widen_to_blur(&mut damage, &chains, size_px);
+            } else {
+                damage.add_all();
+            }
+        }
+        let scissors = damage.scissors(size_px);
+        if scissors.is_empty() {
+            if backdrop.is_some() {
+                self.backdrop = backdrop;
+            }
+            self.stats = Stats::default();
+            return None;
+        }
+        let whole = damage.is_full();
+        let scene_bytes: &[u8] = bytemuck::cast_slice(scene.instances());
+        let cleared: Vec<Instance> = if whole {
+            Vec::new()
+        } else {
+            let color = [
+                (clear.r * clear.a) as f32,
+                (clear.g * clear.a) as f32,
+                (clear.b * clear.a) as f32,
+                clear.a as f32,
+            ];
+            scissors
+                .iter()
+                .map(|[x, y, w, h]| {
+                    let (x, y, w, h) = (*x as f32, *y as f32, *w as f32, *h as f32);
+                    Instance::solid(
+                        [x - 4.0, y - 4.0, w + 8.0, h + 8.0],
+                        [x, y, x + w, y + h],
+                        color,
+                    )
+                })
+                .collect()
+        };
+        let clear_bytes: &[u8] = bytemuck::cast_slice(&cleared);
+        let mut upload = changed || !self.uploaded;
+        let total = (scene_bytes.len() + clear_bytes.len()) as u64;
+        if total > self.capacity {
+            self.capacity = total.next_power_of_two();
             self.instances = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fluxa-scene-instances"),
                 size: self.capacity,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            self.uploaded = false;
+            upload = true;
         }
-        if (changed || !self.uploaded) && !bytes.is_empty() {
-            queue.write_buffer(&self.instances, 0, bytes);
+        if upload && !scene_bytes.is_empty() {
+            queue.write_buffer(&self.instances, 0, scene_bytes);
             self.uploaded = true;
+        }
+        if !clear_bytes.is_empty() {
+            queue.write_buffer(&self.instances, scene_bytes.len() as u64, clear_bytes);
+        }
+        let ramps = scene.ramps();
+        let needed = (ramps.len() as u32).max(1);
+        if needed > self.ramp_rows {
+            self.ramp_rows = needed.next_power_of_two();
+            (self.ramp_texture, self.ramp_bind) =
+                ramp_resources(device, &self.ramp_layout, self.ramp_rows);
+            upload = true;
+        }
+        if upload && !ramps.is_empty() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.ramp_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(ramps),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(RAMP_TEXELS * 16),
+                    rows_per_image: Some(ramps.len() as u32),
+                },
+                wgpu::Extent3d {
+                    width: RAMP_TEXELS,
+                    height: ramps.len() as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
         queue.write_buffer(
             &self.globals,
@@ -287,18 +475,46 @@ impl SceneRenderer {
                 pad: 0.0,
             }),
         );
+        let first_clear = (scene_bytes.len() / size_of::<Instance>()) as u32;
+        let view = &self.frame.as_ref()?.view;
+        let mut draws = 0;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("fluxa-scene-frame"),
         });
-        {
+        let canvas = backdrop
+            .as_ref()
+            .and_then(|pass| pass.screen.as_ref())
+            .map_or(view, |screen| &screen.view);
+        let mut ranges = Vec::new();
+        let mut start = 0;
+        for (index, batch) in batches.iter().enumerate() {
+            if batch.backdrop.is_some() {
+                ranges.push(start..index);
+                start = index;
+            }
+        }
+        ranges.push(start..batches.len());
+        for (index, range) in ranges.into_iter().enumerate() {
+            if let (Some(pass), Some(chain)) = (
+                &backdrop,
+                index.checked_sub(1).and_then(|at| chains.get(at)),
+            ) && covers(&scissors, chain.region())
+            {
+                pass.blur(&mut encoder, chain);
+            }
+            let load = if index == 0 && whole {
+                wgpu::LoadOp::Clear(clear)
+            } else {
+                wgpu::LoadOp::Load
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fluxa-scene-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
+                    view: canvas,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear),
+                        load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -307,30 +523,137 @@ impl SceneRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.globals_bind, &[]);
+            pass.set_bind_group(2, &self.ramp_bind, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
-            for batch in scene.batches() {
-                let bind = if fluxa_scene::is_external(batch.texture) {
-                    let id = batch.texture & !fluxa_scene::EXTERNAL;
-                    let texture = if id & 1 == 0 {
-                        egui::TextureId::Managed(id >> 1)
+            for (n, [x, y, w, h]) in scissors.iter().enumerate() {
+                pass.set_scissor_rect(*x, *y, *w, *h);
+                if !whole && index == 0 {
+                    let at = first_clear + n as u32;
+                    pass.set_pipeline(&self.replace);
+                    pass.set_bind_group(1, self.images.get(&0).map(|image| &image.bind), &[]);
+                    pass.draw(0..4, at..at + 1);
+                    draws += 1;
+                }
+                pass.set_pipeline(&self.pipeline);
+                for batch in &batches[range.clone()] {
+                    let bind = if batch.backdrop.is_some() {
+                        backdrop.as_ref().map(backdrop::Backdrop::blurred)
+                    } else if fluxa_scene::is_external(batch.texture) {
+                        let id = batch.texture & !fluxa_scene::EXTERNAL;
+                        let texture = if id & 1 == 0 {
+                            egui::TextureId::Managed(id >> 1)
+                        } else {
+                            egui::TextureId::User(id >> 1)
+                        };
+                        external.texture_bind_group(texture)
                     } else {
-                        egui::TextureId::User(id >> 1)
+                        self.images.get(&batch.texture).map(|image| &image.bind)
                     };
-                    external.texture_bind_group(texture)
-                } else {
-                    self.images.get(&batch.texture).map(|image| &image.bind)
-                };
-                let Some(bind) = bind else {
-                    continue;
-                };
-                pass.set_bind_group(1, bind, &[]);
-                pass.draw(0..4, batch.range.clone());
+                    let Some(bind) = bind else {
+                        continue;
+                    };
+                    pass.set_bind_group(1, bind, &[]);
+                    pass.draw(0..4, batch.range.clone());
+                    draws += 1;
+                }
             }
         }
-        encoder.finish()
+        if let Some(pass) = &backdrop {
+            pass.present(&mut encoder, view, clear, if whole { &[] } else { &scissors });
+        }
+        self.glass_drawn = backdrop.is_some();
+        self.backdrop = backdrop;
+        self.stats = Stats {
+            pixels: fluxa_scene::area(&scissors),
+            rects: scissors.len(),
+            draws,
+            instances: scene.instances().len(),
+            backdrops: batches.iter().filter(|batch| batch.backdrop.is_some()).count(),
+        };
+        Some(encoder.finish())
     }
+
+    fn retain(&self, device: &wgpu::Device, size: [u32; 2]) -> Retained {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fluxa-scene-frame"),
+            size: wgpu::Extent3d {
+                width: size[0].max(1),
+                height: size[1].max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        Retained { texture, view, size }
+    }
+}
+
+fn overlaps(a: [u32; 4], b: [u32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+fn covers(scissors: &[[u32; 4]], region: [u32; 4]) -> bool {
+    scissors.iter().any(|scissor| overlaps(*scissor, region))
+}
+
+fn widen_to_blur(damage: &mut Damage, chains: &[backdrop::Chain], size: [u32; 2]) {
+    loop {
+        let before = damage.scissors(size);
+        for chain in chains {
+            let region = chain.region();
+            if covers(&before, region) {
+                damage.add(Rect::new(
+                    region[0] as f32,
+                    region[1] as f32,
+                    region[2] as f32,
+                    region[3] as f32,
+                ));
+            }
+        }
+        if damage.scissors(size) == before {
+            break;
+        }
+    }
+}
+
+fn ramp_resources(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    rows: u32,
+) -> (wgpu::Texture, wgpu::BindGroup) {
+    debug_assert_eq!(size_of::<Ramp>(), RAMP_TEXELS as usize * 16);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("fluxa-scene-ramps"),
+        size: wgpu::Extent3d {
+            width: RAMP_TEXELS,
+            height: rows,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("fluxa-scene-ramps"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&view),
+        }],
+    });
+    (texture, bind)
 }
 
 #[cfg(all(test, feature = "desktop-demo"))]
@@ -339,11 +662,356 @@ mod tests {
     use fluxa_scene::*;
     use fluxa_text::GlyphAtlas;
     use fluxa_text::{Align, Shaper, Style};
-    use std::sync::Arc;
+
+    const WIDTH: u32 = 256;
+    const HEIGHT: u32 = 128;
+    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+    struct Rig {
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        backend: crate::egui_wgpu_backend::EguiWgpuBackend,
+        renderer: SceneRenderer,
+        atlas: GlyphAtlas,
+        scene: Scene,
+    }
+
+    impl Rig {
+        fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+            let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(device, FORMAT);
+            let renderer = SceneRenderer::new(device, queue, FORMAT, backend.texture_layout());
+            Self {
+                device: device.clone(),
+                queue: queue.clone(),
+                backend,
+                renderer,
+                atlas: GlyphAtlas::new(),
+                scene: Scene::new(),
+            }
+        }
+
+        fn draw(&mut self) -> Option<Stats> {
+            let commands = self.renderer.render(
+                &self.device,
+                &self.queue,
+                &mut self.scene,
+                &mut self.atlas,
+                1.0,
+                wgpu::Color {
+                    r: 0.1,
+                    g: 0.2,
+                    b: 0.3,
+                    a: 1.0,
+                },
+                [WIDTH, HEIGHT],
+                &self.backend,
+            )?;
+            self.queue.submit([commands]);
+            Some(self.renderer.stats())
+        }
+
+        fn pixels(&self) -> Vec<u8> {
+            let texture = self.renderer.frame().unwrap();
+            let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: (WIDTH * HEIGHT * 4) as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(WIDTH * 4),
+                        rows_per_image: None,
+                    },
+                },
+                texture.size(),
+            );
+            self.queue.submit([encoder.finish()]);
+            readback
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, |result| result.unwrap());
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            let data = readback.slice(..).get_mapped_range().unwrap().to_vec();
+            data
+        }
+    }
+
+    fn gpu() -> (wgpu::Device, wgpu::Queue) {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::VULKAN;
+        let instance = wgpu::Instance::new(descriptor);
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        pollster::block_on(adapter.request_device(&Default::default())).unwrap()
+    }
+
+    fn card(x: f32, y: f32, w: f32, radius: f32, red: u8, border: bool) -> Node {
+        Node {
+            layer: 1,
+            clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            primitive: Primitive::Quad {
+                rect: Rect::new(x, y, w, 40.0),
+                radii: [radius; 4],
+                fill: Fill::linear(
+                    &[(0.0, Rgba([red, 40, 90, 255])), (1.0, Rgba([20, 200, 120, 200]))],
+                    35.0,
+                ),
+                border: border.then_some(Border {
+                    width: 2.0,
+                    color: Rgba([255, 255, 255, 220]),
+                }),
+                picture: None,
+                backdrop: 0.0,
+            },
+        }
+    }
+
+    fn label(shaped: &std::sync::Arc<fluxa_text::Shaped>, x: f32, y: f32) -> Node {
+        Node {
+            layer: 2,
+            clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            primitive: Primitive::Text {
+                origin: [x, y],
+                shaped: shaped.clone(),
+                color: Rgba::WHITE,
+            },
+        }
+    }
+
+    fn populate(scene: &mut Scene, shaped: &std::sync::Arc<fluxa_text::Shaped>, hovered: usize, scroll: f32) {
+        scene.set(
+            1,
+            Node {
+                layer: 0,
+                clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+                primitive: Primitive::Quad {
+                    rect: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+                    radii: [0.0; 4],
+                    fill: Fill::linear(
+                        &[(0.0, Rgba([10, 10, 30, 255])), (1.0, Rgba([60, 20, 70, 255]))],
+                        160.0,
+                    ),
+                    border: None,
+                    picture: None,
+                    backdrop: 0.0,
+                },
+            },
+        );
+        for index in 0..4usize {
+            let on = index == hovered;
+            let x = 8.0 + index as f32 * 60.0;
+            let y = 20.0 + scroll;
+            let (x, w) = if on { (x - 3.0, 56.0) } else { (x, 50.0) };
+            scene.set(10 + index as u64, card(x, y, w, if on { 14.0 } else { 6.0 }, 200, on));
+            scene.set(30 + index as u64, label(shaped, x + 4.0, y + 8.0 + scroll * 0.5));
+        }
+    }
+
+    fn shaped() -> std::sync::Arc<fluxa_text::Shaped> {
+        Shaper::new().shape(
+            "Fluxa",
+            Style {
+                size: 14.0,
+                weight: 500.0,
+                line_height: 1.2,
+                align: Align::Start,
+                lines: 0,
+            },
+            None,
+        )
+    }
+
+    fn assert_same(incremental: &mut Rig, fresh: &mut Rig) {
+        incremental.draw().expect("damaged frame");
+        fresh.draw().expect("full frame");
+        assert!(
+            incremental.pixels() == fresh.pixels(),
+            "damaged render differs from a full render"
+        );
+    }
+
+    fn frosted_card() -> Node {
+        Node {
+            layer: 5,
+            clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            primitive: Primitive::Quad {
+                rect: Rect::new(60.0, 20.0, 120.0, 60.0),
+                radii: [8.0; 4],
+                fill: Fill::Solid(Rgba([0, 0, 0, 40])),
+                border: None,
+                picture: None,
+                backdrop: 6.0,
+            },
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn node_under_backdrop_blur_redraws_the_blur() {
+        let (device, queue) = gpu();
+        let mut incremental = Rig::new(&device, &queue);
+        let mut fresh = Rig::new(&device, &queue);
+        for rig in [&mut incremental, &mut fresh] {
+            rig.scene.set(1, card(40.0, 10.0, 40.0, 0.0, 200, false));
+            rig.scene.set(2, card(150.0, 60.0, 40.0, 0.0, 30, false));
+            rig.scene.set(3, frosted_card());
+        }
+        assert_same(&mut incremental, &mut fresh);
+        incremental.scene.set(1, card(40.0, 10.0, 40.0, 0.0, 20, false));
+        fresh.scene.set(1, card(40.0, 10.0, 40.0, 0.0, 20, false));
+        assert_same(&mut incremental, &mut fresh);
+        incremental.scene.set(2, card(150.0, 64.0, 40.0, 0.0, 220, false));
+        fresh.scene.set(2, card(150.0, 64.0, 40.0, 0.0, 220, false));
+        assert_same(&mut incremental, &mut fresh);
+    }
+
+    fn blur_rigs(device: &wgpu::Device, queue: &wgpu::Queue) -> (Rig, Rig) {
+        let mut pair = (Rig::new(device, queue), Rig::new(device, queue));
+        for rig in [&mut pair.0, &mut pair.1] {
+            rig.scene.set(1, card(40.0, 10.0, 40.0, 0.0, 200, false));
+            rig.scene.set(2, card(46.0, 84.0, 10.0, 0.0, 90, false));
+            rig.scene.set(3, card(215.0, 80.0, 30.0, 0.0, 30, false));
+            rig.scene.set(4, frosted_card());
+        }
+        assert_same(&mut pair.0, &mut pair.1);
+        pair
+    }
+
+    fn change(incremental: &mut Rig, fresh: &mut Rig, id: u64, node: Node) {
+        incremental.scene.set(id, node.clone());
+        fresh.scene.set(id, node);
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn change_inside_blur_reach_matches_a_full_render() {
+        let (device, queue) = gpu();
+        let (mut incremental, mut fresh) = blur_rigs(&device, &queue);
+        change(&mut incremental, &mut fresh, 2, card(46.0, 84.0, 10.0, 0.0, 250, false));
+        assert_same(&mut incremental, &mut fresh);
+        change(&mut incremental, &mut fresh, 1, card(44.0, 12.0, 40.0, 0.0, 10, false));
+        assert_same(&mut incremental, &mut fresh);
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn change_far_from_blur_stays_partial() {
+        let (device, queue) = gpu();
+        let (mut incremental, mut fresh) = blur_rigs(&device, &queue);
+        change(&mut incremental, &mut fresh, 3, card(215.0, 80.0, 30.0, 0.0, 220, false));
+        let stats = incremental.draw().expect("damaged frame");
+        assert!(stats.pixels < (WIDTH * HEIGHT) as u64 / 4);
+        fresh.draw().expect("full frame");
+        assert!(incremental.pixels() == fresh.pixels());
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn moving_the_blur_quad_matches_a_full_render() {
+        let (device, queue) = gpu();
+        let (mut incremental, mut fresh) = blur_rigs(&device, &queue);
+        let mut moved = frosted_card();
+        if let Primitive::Quad { rect, .. } = &mut moved.primitive {
+            rect.x = 100.0;
+        }
+        change(&mut incremental, &mut fresh, 4, moved);
+        assert_same(&mut incremental, &mut fresh);
+    }
 
     #[test]
     #[ignore = "requires a Vulkan adapter"]
     fn rect_and_text_reach_the_target() {
+        let (device, queue) = gpu();
+        let shaped = shaped();
+        let mut rig = Rig::new(&device, &queue);
+        rig.scene.set(
+            1,
+            card(4.0, 4.0, 40.0, 8.0, 255, false),
+        );
+        rig.scene.set(2, label(&shaped, 60.0, 4.0));
+        rig.draw().unwrap();
+        let pixels = rig.pixels();
+        let at = |x: usize, y: usize| &pixels[(y * WIDTH as usize + x) * 4..][..4];
+        assert!(at(150, 100).iter().zip([26u8, 51, 77, 255]).all(|(a, b)| a.abs_diff(b) <= 1));
+        assert_ne!(at(24, 24), at(150, 100));
+        assert!(pixels.chunks_exact(4).enumerate().any(|(i, px)| {
+            i % WIDTH as usize >= 60 && px[0] > 200 && px[1] > 200 && px[2] > 200
+        }));
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn idle_scene_draws_nothing() {
+        let (device, queue) = gpu();
+        let shaped = shaped();
+        let mut rig = Rig::new(&device, &queue);
+        populate(&mut rig.scene, &shaped, 0, 0.0);
+        assert!(rig.draw().is_some());
+        populate(&mut rig.scene, &shaped, 0, 0.0);
+        assert!(rig.draw().is_none());
+        assert_eq!(rig.renderer.stats(), Stats::default());
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn hover_redraw_matches_full_redraw() {
+        let (device, queue) = gpu();
+        let shaped = shaped();
+        let mut incremental = Rig::new(&device, &queue);
+        populate(&mut incremental.scene, &shaped, 0, 0.0);
+        incremental.draw().unwrap();
+        populate(&mut incremental.scene, &shaped, 2, 0.0);
+        let mut fresh = Rig::new(&device, &queue);
+        populate(&mut fresh.scene, &shaped, 2, 0.0);
+        assert_same(&mut incremental, &mut fresh);
+        let stats = incremental.renderer.stats();
+        assert!(stats.pixels < (WIDTH * HEIGHT) as u64 / 2, "{stats:?}");
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn scroll_redraw_matches_full_redraw() {
+        let (device, queue) = gpu();
+        let shaped = shaped();
+        let mut incremental = Rig::new(&device, &queue);
+        populate(&mut incremental.scene, &shaped, 1, 0.0);
+        incremental.draw().unwrap();
+        for step in [3.0, 7.5] {
+            populate(&mut incremental.scene, &shaped, 1, step);
+            incremental.draw().unwrap();
+        }
+        populate(&mut incremental.scene, &shaped, 1, 12.25);
+        let mut fresh = Rig::new(&device, &queue);
+        populate(&mut fresh.scene, &shaped, 1, 12.25);
+        assert_same(&mut incremental, &mut fresh);
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn hiding_and_removing_nodes_restores_what_was_underneath() {
+        let (device, queue) = gpu();
+        let shaped = shaped();
+        let mut incremental = Rig::new(&device, &queue);
+        populate(&mut incremental.scene, &shaped, 3, 0.0);
+        incremental.draw().unwrap();
+        incremental.scene.set_visible(13, false);
+        incremental.scene.remove(31);
+        let mut fresh = Rig::new(&device, &queue);
+        populate(&mut fresh.scene, &shaped, 3, 0.0);
+        fresh.scene.set_visible(13, false);
+        fresh.scene.remove(31);
+        assert_same(&mut incremental, &mut fresh);
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn eight_stop_gradient_matches_cpu_reference() {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(descriptor);
@@ -351,67 +1019,39 @@ mod tests {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&Default::default())).unwrap();
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: 256,
-                height: 64,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let mut shaper = Shaper::new();
-        let shaped = shaper.shape(
-            "Fluxa",
-            Style {
-                size: 24.0,
-                weight: 400.0,
-                line_height: 1.2,
-                align: Align::Start,
-                lines: 0,
-            },
-            None,
-        );
-        let clip = Rect::new(0.0, 0.0, 256.0, 64.0);
+        let stops = [
+            (0.0, Rgba([10, 20, 30, 0])),
+            (0.38, Rgba([10, 20, 30, 0])),
+            (0.52, Rgba([10, 20, 30, 56])),
+            (0.64, Rgba([10, 20, 30, 128])),
+            (0.76, Rgba([10, 20, 30, 191])),
+            (0.88, Rgba([10, 20, 30, 235])),
+            (0.95, Rgba([200, 40, 90, 250])),
+            (1.0, Rgba([10, 20, 30, 255])),
+        ];
+        let fill = Fill::linear(&stops, 180.0);
         let mut scene = Scene::new();
         scene.set(
             1,
             Node {
                 layer: 0,
-                clip,
+                clip: Rect::new(0.0, 0.0, 64.0, 256.0),
                 primitive: Primitive::Quad {
-                    rect: Rect::new(4.0, 4.0, 40.0, 40.0),
-                    radii: [8.0; 4],
-                    fill: Fill::Solid(Rgba([255, 0, 0, 255])),
+                    rect: Rect::new(0.0, 0.0, 64.0, 256.0),
+                    radii: [0.0; 4],
+                    fill,
                     border: None,
                     picture: None,
-                },
-            },
-        );
-        scene.set(
-            2,
-            Node {
-                layer: 1,
-                clip,
-                primitive: Primitive::Text {
-                    origin: [60.0, 4.0],
-                    shaped: shaped,
-                    color: Rgba::WHITE,
+                    backdrop: 0.0,
                 },
             },
         );
         let mut atlas = GlyphAtlas::new();
         let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(&device, format);
         let mut renderer = SceneRenderer::new(&device, &queue, format, backend.texture_layout());
-        let view = texture.create_view(&Default::default());
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: 1024 * 64,
+            size: 256 * 256,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -421,19 +1061,20 @@ mod tests {
             &mut scene,
             &mut atlas,
             1.0,
-            &view,
             wgpu::Color::BLACK,
-            [256, 64],
+            [64, 256],
             &backend,
-        );
+        )
+        .unwrap();
         let mut encoder = device.create_command_encoder(&Default::default());
+        let texture = renderer.frame().unwrap();
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &readback,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(1024),
+                    bytes_per_row: Some(256),
                     rows_per_image: None,
                 },
             },
@@ -445,14 +1086,149 @@ mod tests {
             .map_async(wgpu::MapMode::Read, |result| result.unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let pixels = readback.slice(..).get_mapped_range().unwrap();
-        let at = |x: usize, y: usize| &pixels[(y * 256 + x) * 4..(y * 256 + x) * 4 + 4];
-        assert_eq!(at(24, 24), &[255, 0, 0, 255]);
-        assert_eq!(at(4, 4), &[0, 0, 0, 255]);
-        assert!(
-            pixels
-                .chunks_exact(4)
-                .enumerate()
-                .any(|(i, px)| { i % 256 >= 60 && px[0] > 200 && px[1] > 200 && px[2] > 200 })
+        for y in (0..256).step_by(7) {
+            let t = (y as f32 + 0.5) / 256.0;
+            let expected = fill.sample(t);
+            let at = &pixels[y * 256 + 32 * 4..y * 256 + 32 * 4 + 4];
+            for channel in 0..3 {
+                let want = expected[channel] * 255.0;
+                assert!(
+                    (at[channel] as f32 - want).abs() <= 2.0,
+                    "row {y} channel {channel}: got {} want {want}",
+                    at[channel]
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn backdrop_blurs_only_inside_the_quad() {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::VULKAN;
+        let instance = wgpu::Instance::new(descriptor);
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let (width, height) = (1280u32, 800u32);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let clip = Rect::new(0.0, 0.0, width as f32, height as f32);
+        let mut scene = Scene::new();
+        for index in 0..64u64 {
+            let shade = if index % 2 == 0 { 255 } else { 0 };
+            scene.set(
+                index + 1,
+                Node {
+                    layer: 0,
+                    clip,
+                    primitive: Primitive::Quad {
+                        rect: Rect::new(index as f32 * 20.0, 0.0, 20.0, height as f32),
+                        radii: [0.0; 4],
+                        fill: Fill::Solid(Rgba([shade, shade, shade, 255])),
+                        border: None,
+                        picture: None,
+                        backdrop: 0.0,
+                    },
+                },
+            );
+        }
+        scene.set(
+            100,
+            Node {
+                layer: 1,
+                clip,
+                primitive: Primitive::Quad {
+                    rect: Rect::new(400.0, 200.0, 400.0, 300.0),
+                    radii: [24.0; 4],
+                    fill: Fill::Solid(Rgba([0, 0, 0, 0])),
+                    border: None,
+                    picture: None,
+                    backdrop: 16.0,
+                },
+            },
         );
+        let mut atlas = GlyphAtlas::new();
+        let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(&device, format);
+        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.texture_layout());
+        let view = texture.create_view(&Default::default());
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (width * 4 * height) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut frame = |scene: &mut Scene, copy: bool| {
+            let commands = renderer.render(
+                &device,
+                &queue,
+                scene,
+                &mut atlas,
+                1.0,
+                wgpu::Color::BLACK,
+                [width, height],
+                &backend,
+            );
+            let mut encoder = device.create_command_encoder(&Default::default());
+            if copy {
+                let texture = renderer.frame().unwrap();
+                encoder.copy_texture_to_buffer(
+                    texture.as_image_copy(),
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &readback,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(width * 4),
+                            rows_per_image: None,
+                        },
+                    },
+                    texture.size(),
+                );
+            }
+            queue.submit(commands.into_iter().chain([encoder.finish()]));
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        };
+        frame(&mut scene, true);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |result| result.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        {
+            let pixels = readback.slice(..).get_mapped_range().unwrap();
+            let red = |x: u32, y: u32| pixels[((y * width + x) * 4) as usize];
+            assert_eq!(red(410, 100), 255);
+            assert_eq!(red(430, 100), 0);
+            for x in [410, 430, 600] {
+                let value = red(x, 350);
+                assert!((70..=185).contains(&value), "x={x} value={value}");
+            }
+            assert_eq!(red(410, 20), 255);
+        }
+        readback.unmap();
+        let mut time = |scene: &mut Scene, glass: bool| {
+            scene.set_glass(glass);
+            frame(scene, false);
+            let start = std::time::Instant::now();
+            for _ in 0..60 {
+                frame(scene, false);
+            }
+            start.elapsed().as_secs_f64() * 1000.0 / 60.0
+        };
+        let flat = time(&mut scene, false);
+        let frosted = time(&mut scene, true);
+        println!("frame ms: flat {flat:.2} frosted {frosted:.2}");
     }
 }

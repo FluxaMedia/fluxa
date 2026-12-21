@@ -856,6 +856,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .menu-items .tall { height: 3rem; }
 
 .menu-blur { background: rgba(0, 0, 0, 0.4); backdrop-filter: blur(28px); }
+.menu-panel, .player-panel { background: rgba(21, 21, 25, 0.72); backdrop-filter: blur(20px); }
 .menu-focus { height: 100%; align-items: center; justify-content: center; gap: var(--gap-loose); animation: menu-focus-in 0.24s ease-out; }
 .menu-focus-art { width: 40rem; aspect-ratio: 16 / 9; border-radius: var(--radius-lg); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); }
 .menu-focus-kicker { font-weight: 700; color: var(--ink-text); }

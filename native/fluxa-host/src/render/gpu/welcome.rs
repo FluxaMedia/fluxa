@@ -17,6 +17,8 @@ pub(super) struct MountedWelcome {
     wordmark: Option<f32>,
     pointer: Option<fluxa_geom::Pos2>,
     down: bool,
+    pub(super) stale: bool,
+    idle: u32,
 }
 
 fn node_id(widget: u64, slot: u32) -> u64 {
@@ -63,6 +65,8 @@ impl MountedWelcome {
             wordmark,
             pointer: None,
             down: false,
+            stale: true,
+            idle: 0,
         }
     }
 }
@@ -98,6 +102,9 @@ impl Gpu {
         let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
+        mounted.scene.set_glass(
+            !fluxa_ui::reduce_motion() && home.form_factor != fluxa_ui::UiFormFactorJson::Tv,
+        );
         for event in &events {
             match event {
                 fluxa_input::Event::PointerMoved(at) => mounted.pointer = Some(*at),
@@ -169,7 +176,11 @@ impl Gpu {
                     backend.update_texture(&self.device, &self.queue, *id, delta);
                 }
             }
+            for (id, _) in &output.textures_delta.set {
+                mounted.scene.invalidate_texture(texture_key(*id));
+            }
             for id in &output.textures_delta.free {
+                mounted.scene.invalidate_texture(texture_key(*id));
                 backend.free_texture(id);
             }
         }
@@ -266,39 +277,67 @@ impl Gpu {
                 layout.text_input = Some(text);
             }
         }
-        let surface = self.surface.as_ref().ok_or("surface detached")?;
-        let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            _ => return Err("Welcome surface frame unavailable".to_owned()),
+        let started = web_time::Instant::now();
+        let drawn = {
+            let backend = self.egui_renderer.lock();
+            mounted.renderer.render(
+                &self.device,
+                &self.queue,
+                &mut mounted.scene,
+                &mut mounted.atlas,
+                scale,
+                clear_value(fluxa_ui::background(), false),
+                [self.config.width, self.config.height],
+                &backend,
+            )
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(self.config.format.remove_srgb_suffix()),
-            ..Default::default()
-        });
-        let backend = self.egui_renderer.lock();
-        let commands = mounted.renderer.render(
-            &self.device,
-            &self.queue,
-            &mut mounted.scene,
-            &mut mounted.atlas,
-            scale,
-            &view,
-            clear_value(fluxa_ui::background(), false),
-            [self.config.width, self.config.height],
-            &backend,
-        );
-        drop(backend);
-        {
-            let _guard = fluxa_renderer::queue_gate::guard();
-            self.queue.submit([commands]);
+        mounted.stale |= drawn.is_some();
+        if let Some(commands) = drawn {
+            {
+                let _guard = fluxa_renderer::queue_gate::guard();
+                self.queue.submit([commands]);
+            }
+            if scene_stats_enabled() {
+                let stats = mounted.renderer.stats();
+                let total = u64::from(self.config.width) * u64::from(self.config.height);
+                host_log(format!(
+                    "Scene frame: {} px ({:.1}%), {} rects, {} draws, {} instances, {} backdrops, {:.2} ms encode, {} idle before",
+                    stats.pixels,
+                    stats.pixels as f64 * 100.0 / total.max(1) as f64,
+                    stats.rects,
+                    stats.draws,
+                    stats.instances,
+                    stats.backdrops,
+                    started.elapsed().as_secs_f64() * 1000.0,
+                    std::mem::take(&mut mounted.idle),
+                ));
+            }
+        } else {
+            mounted.idle += 1;
         }
-        if let Some(pre_present) = pre_present {
-            pre_present();
-        }
-        {
-            let _guard = fluxa_renderer::queue_gate::guard();
-            self.queue.present(frame);
+        if mounted.stale {
+            let surface = self.surface.as_ref().ok_or("surface detached")?;
+            let frame = match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(frame)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                _ => return Err("Welcome surface frame unavailable".to_owned()),
+            };
+            let copy = mounted
+                .renderer
+                .present(&self.device, &frame.texture)
+                .ok_or("Welcome frame is missing")?;
+            {
+                let _guard = fluxa_renderer::queue_gate::guard();
+                self.queue.submit([copy]);
+            }
+            if let Some(pre_present) = pre_present {
+                pre_present();
+            }
+            {
+                let _guard = fluxa_renderer::queue_gate::guard();
+                self.queue.present(frame);
+            }
+            mounted.stale = false;
         }
         Ok(FrameOutput {
             layout,
@@ -312,4 +351,16 @@ impl Gpu {
             repaint_delay: repaint,
         })
     }
+}
+
+fn texture_key(id: egui::TextureId) -> fluxa_scene::TextureKey {
+    match id {
+        egui::TextureId::Managed(id) => fluxa_scene::external(true, id),
+        egui::TextureId::User(id) => fluxa_scene::external(false, id),
+    }
+}
+
+fn scene_stats_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("FLUXA_SCENE_STATS").is_some())
 }
