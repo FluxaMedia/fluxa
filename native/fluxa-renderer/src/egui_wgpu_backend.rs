@@ -84,6 +84,16 @@ impl EguiWgpuBackend {
         }
     }
 
+    pub fn texture_layout(&self) -> &wgpu::BindGroupLayout {
+        self.renderer.texture_bind_group_layout()
+    }
+
+    pub fn texture_bind_group(&self, id: TextureId) -> Option<&wgpu::BindGroup> {
+        self.renderer
+            .texture(&id)
+            .map(|texture| &texture.bind_group)
+    }
+
     pub fn update_texture(
         &mut self,
         device: &wgpu::Device,

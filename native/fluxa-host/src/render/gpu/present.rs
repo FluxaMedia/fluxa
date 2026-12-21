@@ -30,7 +30,7 @@ impl Gpu {
         timer.mark("draw");
         crate::render::frame::note_passes(output.platform_output.num_completed_passes);
         if side_inset > 0.0 {
-            let delta = egui::vec2(side_inset, 0.0);
+            let delta = fluxa_geom::vec2(side_inset, 0.0);
             for clipped in &mut output.shapes {
                 clipped.clip_rect = clipped.clip_rect.translate(delta);
                 clipped.shape.translate(delta);
@@ -52,9 +52,9 @@ impl Gpu {
         let text_runs = if self.collect_text {
             collect_text_runs(
                 &output.shapes,
-                egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(logical_size[0] as f32, logical_size[1] as f32),
+                fluxa_geom::Rect::from_min_size(
+                    fluxa_geom::Pos2::ZERO,
+                    fluxa_geom::vec2(logical_size[0] as f32, logical_size[1] as f32),
                 ),
             )
         } else {
@@ -67,9 +67,9 @@ impl Gpu {
         };
         let backdrop = (!passthrough && self.hdr.is_none())
             .then(|| {
-                let screen = egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(screen_size[0] as f32, screen_size[1] as f32)
+                let screen = fluxa_geom::Rect::from_min_size(
+                    fluxa_geom::Pos2::ZERO,
+                    fluxa_geom::vec2(screen_size[0] as f32, screen_size[1] as f32)
                         / output.pixels_per_point,
                 );
                 fluxa_renderer::flatten::flatten(&mut output.shapes, screen)

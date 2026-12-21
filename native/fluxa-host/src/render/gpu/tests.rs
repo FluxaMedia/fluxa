@@ -12,8 +12,8 @@ fn clickable_widgets_become_click_targets() {
     let context = egui::Context::default();
     context.enable_accesskit();
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        ui.allocate_exact_size(egui::vec2(80.0, 40.0), egui::Sense::click());
-        ui.allocate_exact_size(egui::vec2(80.0, 40.0), egui::Sense::hover());
+        ui.allocate_exact_size(fluxa_geom::vec2(80.0, 40.0), egui::Sense::click());
+        ui.allocate_exact_size(fluxa_geom::vec2(80.0, 40.0), egui::Sense::hover());
     });
     let targets = click_targets(output.platform_output.accesskit_update.as_ref(), &[]);
     assert_eq!(targets.len(), 1);

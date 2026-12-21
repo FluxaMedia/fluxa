@@ -607,9 +607,9 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         .and_then(|node| state.ui.node(node))
         .filter(|node| node.kind == UiNodeKind::Input)
         .map(|node| {
-            egui::Rect::from_min_size(
-                egui::pos2(node.bounds.x, node.bounds.y),
-                egui::vec2(node.bounds.width, node.bounds.height),
+            fluxa_geom::Rect::from_min_size(
+                fluxa_geom::pos2(node.bounds.x, node.bounds.y),
+                fluxa_geom::vec2(node.bounds.width, node.bounds.height),
             )
         });
     if let Some(gpu) = state.gpu.as_ref() {
@@ -666,14 +666,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 | "skin-watch"
                 | "scroll-motion"
                 | "bench"
-        ) && state.egui_events.iter().all(|event| {
-            matches!(
-                event,
-                egui::Event::PointerMoved(_)
-                    | egui::Event::PointerGone
-                    | egui::Event::MouseWheel { .. }
-            )
-        }) && state.session_revision == revision_before,
+        ) && state.input_events.iter().all(fluxa_input::Event::is_pointer) && state.session_revision == revision_before,
     );
     let render_result = {
         let RendererState {
@@ -691,7 +684,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             profiles,
             watch_view,
             picker_background,
-            egui_events,
+            input_events,
             field_text,
             modifiers,
             pre_present,
@@ -700,7 +693,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             font_scale,
             ..
         } = state;
-        let events = std::mem::take(egui_events);
+        let events = std::mem::take(input_events);
         let modifiers = *modifiers;
         gpu.as_mut().map(|gpu| {
             gpu.density = scale;

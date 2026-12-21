@@ -1,0 +1,1108 @@
+use super::*;
+use crate::geometry::flex;
+use crate::theme::stylesheet::{self, Style};
+use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, TextureKey};
+use fluxa_text::{Align, Shaper, Style as TextStyle};
+use std::sync::{Arc as Shared, Mutex};
+
+pub type SharedShaper = Shared<Mutex<Shaper>>;
+
+#[derive(Clone)]
+struct Link {
+    id: usize,
+    classes: Vec<Shared<str>>,
+    inherited: Style,
+}
+
+struct Widget {
+    id: usize,
+    skin: Resolved,
+    style: Style,
+    parts: Option<ClassParts>,
+    chain: Vec<Link>,
+    children: Vec<Widget>,
+    painted: Cell<
+        Option<(
+            Rect,
+            Rect,
+            bool,
+            i32,
+            u64,
+            u32,
+            Style,
+            u8,
+            Option<(u8, u64)>,
+        )>,
+    >,
+    page: Cell<usize>,
+}
+
+#[derive(Default)]
+pub struct MountedSkin {
+    source: Option<Arc<Vec<Resolved>>>,
+    roots: Vec<Widget>,
+    viewport: Option<Viewport>,
+    style_generation: u64,
+    next_id: usize,
+    scale: f32,
+    wordmark_aspect: f32,
+    placed: HashMap<usize, Rect>,
+    scrolled: HashMap<String, Vec2>,
+    states: std::cell::RefCell<HashMap<usize, (Rect, u8)>>,
+}
+
+const FIXED_INSET: f32 = 12.0;
+
+thread_local! {
+    static LOGOS: std::cell::RefCell<HashMap<String, Vec2>> = Default::default();
+}
+
+impl Widget {
+    fn reconcile(
+        previous: Vec<Self>,
+        nodes: &[Resolved],
+        next_id: &mut usize,
+        ancestors: &mut Vec<stylesheet::Frame>,
+        links: &mut Vec<Link>,
+    ) -> Vec<Self> {
+        let mut previous: HashMap<_, _> = previous
+            .into_iter()
+            .map(|widget| (widget.skin.key.clone(), widget))
+            .collect();
+        nodes
+            .iter()
+            .enumerate()
+            .map(|(index, skin)| {
+                let realized;
+                let skin = if skin.children.iter().any(|child| child.lazy.is_some()) {
+                    realized = super::lazy::realize_all(skin);
+                    &realized
+                } else {
+                    skin
+                };
+                let old = previous.remove(&skin.key);
+                let (id, children, painted) = old
+                    .map(|old| {
+                        let painted = if old.skin.kind == skin.kind
+                            && old.skin.props == skin.props
+                            && old.skin.text == skin.text
+                            && old.skin.class == skin.class
+                        {
+                            old.painted
+                        } else {
+                            Cell::new(None)
+                        };
+                        (old.id, old.children, painted)
+                    })
+                    .unwrap_or_else(|| {
+                        *next_id += 1;
+                        (*next_id, Vec::new(), Cell::new(None))
+                    });
+                let parts = class_parts(skin, Some((index, nodes.len())));
+                let chain = links.clone();
+                let style = stylesheet::within(ancestors, || {
+                    parts
+                        .map(|(rule, modifiers)| stylesheet::base_with(rule, modifiers))
+                        .unwrap_or_else(|| {
+                            let kind = format!("<{}>", skin.kind);
+                            stylesheet::base_with("", &[&kind])
+                        })
+                });
+                let depth = ancestors.len();
+                let link_depth = links.len();
+                let names: Vec<Shared<str>> = skin
+                    .class
+                    .as_deref()
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .map(class_name)
+                    .collect();
+                links.push(Link {
+                    id,
+                    classes: names,
+                    inherited: style,
+                });
+                for (index, class) in skin
+                    .class
+                    .as_deref()
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .enumerate()
+                {
+                    let frame = stylesheet::Frame::plain(class_name(class), 0);
+                    ancestors.push(if index == 0 {
+                        frame.inheriting(&style)
+                    } else {
+                        frame
+                    });
+                }
+                let children = Self::reconcile(children, &skin.children, next_id, ancestors, links);
+                ancestors.truncate(depth);
+                links.truncate(link_depth);
+                Self {
+                    id,
+                    skin: skin.clone(),
+                    style,
+                    parts,
+                    chain,
+                    children,
+                    painted,
+                    page: Cell::new(0),
+                }
+            })
+            .collect()
+    }
+
+    fn layout(
+        &self,
+        view: Vec2,
+        shaper: &SharedShaper,
+        scale: f32,
+        wordmark_aspect: f32,
+    ) -> Option<flex::Node> {
+        let style = &self.style;
+        let skin = &self.skin;
+        if style.hidden
+            || skin.kind == "fixed"
+            || style.opacity <= 0.0
+            || style.max_width.is_some_and(|width| width <= 0.0)
+            || prop(skin, "expandedOnly") == "true"
+            || prop(skin, "float") == "true"
+        {
+            return None;
+        }
+        let size = match skin.kind.as_str() {
+            "input" => Vec2::new(0.0, crate::vars::px("screen-control-height")),
+            "image" => match skin.width.or(style.width).zip(skin.height.or(style.height)) {
+                Some((width, height)) => Vec2::new(width, height),
+                None if skin.fill || style.fill_space || prop(skin, "fit") == "cover" => Vec2::ZERO,
+                None => {
+                    let width = skin
+                        .width
+                        .or(style.width)
+                        .unwrap_or(crate::geometry::metrics::theme().poster_width);
+                    Vec2::new(width, skin.height.or(style.height).unwrap_or(width * 1.5))
+                }
+            },
+            "icon" if !prop(skin, "logo").is_empty() && prop(skin, "logo") != "wordmark" => {
+                let height: f32 = prop(skin, "size")
+                    .parse()
+                    .unwrap_or_else(|_| crate::vars::px("icon-button-size") * 0.5);
+                LOGOS
+                    .with(|logos| logos.borrow().get(prop(skin, "logo").as_ref()).copied())
+                    .unwrap_or(Vec2::ZERO)
+                    * height
+            }
+            "icon" | "qr" => Vec2::splat(prop(skin, "size").parse().unwrap_or_else(|_| {
+                let full = crate::vars::px("icon-button-size");
+                if skin.kind == "icon" {
+                    full * 0.5
+                } else {
+                    full
+                }
+            })),
+            _ => Vec2::ZERO,
+        };
+        let size = if prop(skin, "logo") == "wordmark" {
+            Vec2::new(size.x * wordmark_aspect, size.y)
+        } else {
+            size
+        };
+        let _ = &shaper;
+        let shown = if skin.kind == "pager" {
+            self.children
+                .get(self.page.get().min(self.children.len().saturating_sub(1)))
+        } else {
+            None
+        };
+        let children = self
+            .children
+            .iter()
+            .filter(|child| shown.is_none_or(|page| std::ptr::eq(*child, page)))
+            .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect));
+        let mut layout = match skin.kind.as_str() {
+            "pager" => flex::column(children),
+            "row" => flex::row(children),
+            "column" => flex::column(children),
+            "scroll" => {
+                let kept = children.map(|child| child.shrink(0.0));
+                if prop(skin, "axis") == "y" {
+                    flex::column(kept)
+                } else {
+                    flex::row(kept).min_width(0.0)
+                }
+            }
+            "stack" => {
+                let nodes: Vec<_> = self
+                    .children
+                    .iter()
+                    .filter(|child| shown.is_none_or(|page| std::ptr::eq(*child, page)))
+                    .filter_map(|child| {
+                        let node = child.layout(view, shaper, scale, wordmark_aspect)?;
+                        let cover = child.skin.kind == "image"
+                            && prop(&child.skin, "fit") == "cover"
+                            && child.skin.width.or(child.style.width).is_none();
+                        let stretch = child.style.fill_space || child.skin.fill || cover;
+                        Some(if stretch {
+                            node.width_pct(1.0).height_pct(1.0)
+                        } else {
+                            node
+                        })
+                    })
+                    .collect();
+                flex::stack(crate::gfx::Align2::LEFT_TOP, nodes)
+            }
+            "text" => {
+                let shaper = shaper.clone();
+                let text = skin.text.clone().unwrap_or_default();
+                let text_style = self.text_style(&self.style);
+                let wordmark = wordmark_aspect;
+                let logo = prop(skin, "logo") == "wordmark";
+                flex::measured(move |width| {
+                    let shaped = shaper.lock().unwrap().shape(
+                        &text,
+                        text_style,
+                        width.filter(|w| w.is_finite()),
+                    );
+                    let size = Vec2::new(shaped.width, shaped.height);
+                    if logo {
+                        Vec2::new(size.x * wordmark, size.y)
+                    } else {
+                        size
+                    }
+                })
+                .min_width(0.0)
+            }
+            _ => flex::leaf(size),
+        }
+        .id(self.id);
+        if let Some(width) = skin
+            .width
+            .or(style.width)
+            .or_else(|| calc_size(style.width_calc, view, None))
+        {
+            layout = layout.width(width);
+        } else if let Some(share) = style.width_vw {
+            layout = layout.width(share * view.x);
+        } else if let Some(width) = style.width_pct {
+            layout = layout.width_pct(width);
+        } else if skin.fill || style.fill_space || skin.kind == "input" {
+            layout = layout.width_pct(1.0);
+        }
+        if let Some(height) = skin
+            .height
+            .or(style.height)
+            .or_else(|| calc_size(style.height_calc, view, None))
+        {
+            layout = layout.height(height);
+        } else if let Some(height) = style.height_pct {
+            layout = layout.height_pct(height);
+        } else if let Some(share) = style.height_vh {
+            layout = layout.height(share * view.y);
+        }
+        if let Some(width) = style.max_width {
+            layout = layout.max_width(width);
+        }
+        let padding = skin
+            .padding
+            .or(style.padding_box)
+            .unwrap_or([style.padding; 4]);
+        layout = layout
+            .padding(Insets {
+                top: padding[0],
+                right: padding[1],
+                bottom: padding[2],
+                left: padding[3],
+            })
+            .gap(skin.gap.unwrap_or(style.gap));
+        if let Some(place) = style.place {
+            let map = |align: Alignment| match align {
+                Alignment::Start => FlexAlign::Start,
+                Alignment::Center => FlexAlign::Center,
+                Alignment::End => FlexAlign::End,
+                Alignment::Stretch => FlexAlign::Stretch,
+            };
+            layout = layout.placed(place.horizontal.map(map), place.vertical.map(map));
+        }
+        if style.overlap_vh > 0.0 {
+            layout = layout.margin(Insets {
+                left: 0.0,
+                right: 0.0,
+                top: -style.overlap_vh * view.y,
+                bottom: 0.0,
+            });
+        }
+        if matches!(skin.kind.as_str(), "icon" | "qr") {
+            layout = layout.align_self(FlexAlign::Center);
+        }
+        if let Some(grow) = skin.grow.or(style.grow) {
+            layout = layout.grow(grow);
+        }
+        if let Some(place) = style.place {
+            let row = skin.kind == "row";
+            let (cross, main) = if row {
+                (place.vertical, place.horizontal)
+            } else {
+                (place.horizontal, place.vertical)
+            };
+            if style.align.is_none()
+                && let Some(cross) = cross
+            {
+                layout = layout.align(match cross {
+                    Alignment::Start => FlexAlign::Start,
+                    Alignment::Center => FlexAlign::Center,
+                    Alignment::End => FlexAlign::End,
+                    Alignment::Stretch => FlexAlign::Stretch,
+                });
+            }
+            if style.justify.is_none()
+                && let Some(main) = main
+            {
+                layout = layout.justify(match main {
+                    Alignment::Center => FlexJustify::Center,
+                    Alignment::End => FlexJustify::End,
+                    _ => FlexJustify::Start,
+                });
+            }
+        }
+        if let Some(align) = style.align {
+            layout = layout.align(match align {
+                Alignment::Start => FlexAlign::Start,
+                Alignment::Center => FlexAlign::Center,
+                Alignment::End => FlexAlign::End,
+                Alignment::Stretch => FlexAlign::Stretch,
+            });
+        }
+        if let Some(justify) = style.justify {
+            layout = layout.justify(match justify {
+                StyleJustify::Start => FlexJustify::Start,
+                StyleJustify::Center => FlexJustify::Center,
+                StyleJustify::End => FlexJustify::End,
+                StyleJustify::SpaceBetween => FlexJustify::SpaceBetween,
+                StyleJustify::SpaceAround => FlexJustify::SpaceAround,
+                StyleJustify::SpaceEvenly => FlexJustify::SpaceEvenly,
+            });
+        }
+        if prop(skin, "lift") == "true" {
+            layout = flex::column([layout]).padding(Insets {
+                left: 0.0,
+                top: crate::vars::px("card-lift"),
+                right: 0.0,
+                bottom: 0.0,
+            });
+        }
+        Some(layout)
+    }
+
+    fn text_style(&self, style: &Style) -> TextStyle {
+        let (kind, _) = super::typography::text_style(self.skin.style.as_deref());
+        let section = self
+            .skin
+            .style
+            .as_deref()
+            .is_some_and(|style| style.split_whitespace().any(|word| word == "section"));
+        TextStyle {
+            size: style.font_size.unwrap_or_else(|| {
+                if section {
+                    crate::vars::px("screen-section-title-size")
+                } else {
+                    kind.size()
+                }
+            }),
+            weight: style.weight.unwrap_or(
+                if section || matches!(kind, Type::Headline | Type::Title | Type::Label) {
+                    700.0
+                } else {
+                    400.0
+                },
+            ),
+            line_height: 1.2,
+            align: Align::Start,
+            lines: prop(&self.skin, "lines").parse().unwrap_or(0),
+        }
+    }
+}
+
+impl MountedSkin {
+    /// Returns true when the mounted layout changed.
+    pub fn arrange(
+        &mut self,
+        source: &Arc<Vec<Resolved>>,
+        viewport: Viewport,
+        shaper: &SharedShaper,
+        scale: f32,
+        wordmark_aspect: f32,
+    ) -> bool {
+        crate::geometry::metrics::enter(viewport);
+        let style_generation = stylesheet::generation();
+        let source_changed = self
+            .source
+            .as_ref()
+            .is_none_or(|old| !Arc::ptr_eq(old, source));
+        if !source_changed
+            && self.viewport == Some(viewport)
+            && self.style_generation == style_generation
+            && self.scale == scale
+            && self.wordmark_aspect == wordmark_aspect
+        {
+            return false;
+        }
+        self.scale = scale;
+        self.wordmark_aspect = wordmark_aspect;
+        self.roots = Widget::reconcile(
+            std::mem::take(&mut self.roots),
+            source,
+            &mut self.next_id,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
+        self.source = Some(source.clone());
+        self.viewport = Some(viewport);
+        self.style_generation = style_generation;
+        let view = Vec2::new(viewport.width, viewport.height);
+        let safe = viewport.safe_area();
+        fn collect<'a>(nodes: &'a [Widget], into: &mut Vec<&'a Widget>) {
+            for node in nodes {
+                if node.skin.kind == "fixed" {
+                    into.push(node);
+                } else {
+                    collect(&node.children, into);
+                }
+            }
+        }
+        let mut pinned = Vec::new();
+        collect(&self.roots, &mut pinned);
+        let flowing: Vec<_> = self.roots.iter().collect();
+        self.placed = flex::column(
+            flowing
+                .into_iter()
+                .filter_map(|node| node.layout(view, shaper, scale, wordmark_aspect))
+                .map(|node| node.shrink(0.0)),
+        )
+        .padding(safe)
+        .percent_of(Vec2::new(
+            view.x - safe.left - safe.right,
+            view.y - safe.top - safe.bottom,
+        ))
+        .solve(Rect::from_min_size(Pos2::ZERO, view))
+        .rects_by_id();
+        for node in pinned {
+            let inset = Insets {
+                top: safe.top + FIXED_INSET,
+                right: safe.right + FIXED_INSET,
+                bottom: safe.bottom + FIXED_INSET,
+                left: safe.left + FIXED_INSET,
+            };
+            let placed = flex::column(
+                node.children
+                    .iter()
+                    .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect)),
+            )
+            .padding(inset)
+            .align(FlexAlign::Center)
+            .percent_of(view - Vec2::new(inset.left + inset.right, inset.top + inset.bottom))
+            .solve(Rect::from_min_size(Pos2::ZERO, view))
+            .rects_by_id();
+            self.placed.extend(placed);
+            self.placed
+                .insert(node.id, Rect::from_min_size(Pos2::ZERO, view));
+        }
+        true
+    }
+}
+
+fn texture_key(texture: TextureId) -> TextureKey {
+    match texture {
+        TextureId::Managed(id) => fluxa_scene::external(true, id),
+        TextureId::User(id) => fluxa_scene::external(false, id),
+    }
+}
+
+fn rgba(color: Color32) -> Rgba {
+    Rgba(color.to_srgba_unmultiplied())
+}
+
+fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
+    fluxa_scene::Rect::new(rect.min.x, rect.min.y, rect.width(), rect.height())
+}
+
+pub struct PaintInput<'a> {
+    pub context: &'a crate::gfx::Context,
+    pub pointer: Option<Pos2>,
+    pub down: bool,
+}
+
+impl MountedSkin {
+    pub fn refresh_logos(&mut self, assets: &impl HomeAssets) {
+        let mut wanted = Vec::new();
+        let mut stack: Vec<&Widget> = self.roots.iter().collect();
+        while let Some(widget) = stack.pop() {
+            let name = prop(&widget.skin, "logo");
+            if widget.skin.kind == "icon" && !name.is_empty() && name != "wordmark" {
+                wanted.push(name.into_owned());
+            }
+            stack.extend(widget.children.iter());
+        }
+        let mut changed = false;
+        LOGOS.with(|logos| {
+            let mut logos = logos.borrow_mut();
+            for name in wanted {
+                let aspect = assets.logo(&name).map_or(Vec2::ZERO, |(_, aspect)| aspect);
+                if logos.insert(name, aspect) != Some(aspect) {
+                    changed = true;
+                }
+            }
+        });
+        if changed {
+            self.viewport = None;
+        }
+    }
+
+    fn frames(&self, widget: &Widget, pointer: Option<Pos2>) -> Vec<stylesheet::Frame> {
+        let states = self.states.borrow();
+        let mut frames = Vec::new();
+        for link in &widget.chain {
+            let recorded = states.get(&link.id).copied();
+            let mut flags = recorded.map_or(0, |(_, flags)| flags);
+            if let Some((rect, _)) = recorded
+                && pointer.is_some_and(|at| rect.contains(at))
+            {
+                flags |= stylesheet::HOVERED;
+            }
+            for (at, class) in link.classes.iter().enumerate() {
+                let frame = stylesheet::Frame::plain(Shared::clone(class), flags);
+                frames.push(if at == 0 {
+                    frame.inheriting(&link.inherited)
+                } else {
+                    frame
+                });
+            }
+        }
+        frames
+    }
+
+    fn rows<'a>(&'a self) -> Vec<&'a Widget> {
+        let mut found = Vec::new();
+        let mut stack: Vec<&Widget> = self.roots.iter().rev().collect();
+        while let Some(widget) = stack.pop() {
+            if widget.skin.kind == "scroll" && prop(&widget.skin, "axis") != "y" {
+                found.push(widget);
+            }
+            stack.extend(widget.children.iter().rev());
+        }
+        found
+    }
+
+    pub fn set_row_offsets(&mut self, offsets: &[f32]) {
+        let keys: Vec<String> = self
+            .rows()
+            .iter()
+            .map(|widget| widget.skin.key.clone())
+            .collect();
+        for (index, key) in keys.into_iter().enumerate() {
+            let offset = offsets.get(index).copied().unwrap_or(0.0);
+            self.scrolled.insert(key, Vec2::new(offset, 0.0));
+        }
+    }
+
+    pub fn scroll_regions(&self) -> Vec<crate::ScrollRegion> {
+        let Some(viewport) = self.viewport else {
+            return Vec::new();
+        };
+        let page = Vec2::new(0.0, -viewport.scroll_y);
+        let mut regions = vec![crate::ScrollRegion {
+            id: crate::ScrollId::Screen,
+            axis: crate::ScrollAxis::Vertical,
+            rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height)),
+            max: (self.content_height() - viewport.height).max(0.0),
+        }];
+        for (index, widget) in self.rows().into_iter().enumerate() {
+            let Some(&laid) = self.placed.get(&widget.id) else {
+                continue;
+            };
+            let content = widget
+                .children
+                .iter()
+                .filter_map(|child| self.placed.get(&child.id))
+                .map(|rect| rect.right())
+                .fold(laid.left(), f32::max);
+            regions.push(crate::ScrollRegion {
+                id: crate::ScrollId::Row(index),
+                axis: crate::ScrollAxis::Horizontal,
+                rect: laid.translate(page),
+                max: (content - laid.right()).max(0.0),
+            });
+        }
+        regions
+    }
+
+    pub fn content_height(&self) -> f32 {
+        self.roots
+            .iter()
+            .filter(|root| root.skin.kind != "fixed")
+            .filter_map(|root| self.placed.get(&root.id))
+            .map(|rect| rect.bottom())
+            .fold(0.0, f32::max)
+    }
+
+    pub fn paint(
+        &self,
+        shaper: &SharedShaper,
+        scale: f32,
+        focus: Option<u64>,
+        wordmark: Option<TextureKey>,
+        assets: &mut impl HomeAssets,
+        input_state: PaintInput<'_>,
+        mut submit: impl FnMut(u64, Option<Vec<(u32, Node)>>),
+    ) -> SkinFrame {
+        let viewport = self
+            .viewport
+            .expect("arrange the mounted skin before painting");
+        let clip = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+        let mut frame = SkinFrame {
+            layout: HomeLayout::default(),
+            targets: Vec::new(),
+        };
+        let mut fields = Vec::new();
+        let mut layer = 0;
+        let page = Vec2::new(0.0, -viewport.scroll_y);
+        let mut stack: Vec<(&Widget, Vec2, Rect)> = self
+            .roots
+            .iter()
+            .rev()
+            .map(|root| (root, page, clip))
+            .collect();
+        let mut deferred: Vec<(&Widget, Vec2, Rect)> = Vec::new();
+        let mut overlay = false;
+        loop {
+            let Some((widget, offset, inherited)) = stack.pop() else {
+                if overlay || deferred.is_empty() {
+                    break;
+                }
+                overlay = true;
+                stack = std::mem::take(&mut deferred);
+                stack.reverse();
+                continue;
+            };
+            if widget.skin.kind == "fixed" && !overlay {
+                deferred.push((widget, Vec2::ZERO, clip));
+                continue;
+            }
+            let Some(&laid) = self.placed.get(&widget.id) else {
+                continue;
+            };
+            let rect = laid.translate(offset);
+            let mut child_offset = offset;
+            let mut child_clip = inherited;
+            if widget.skin.kind == "scroll" {
+                let shift = self
+                    .scrolled
+                    .get(&widget.skin.key)
+                    .copied()
+                    .unwrap_or(Vec2::ZERO);
+                child_offset -= shift;
+                if prop(&widget.skin, "axis") == "y" {
+                    child_clip = inherited.intersect(rect);
+                }
+            }
+            for child in widget.children.iter().rev() {
+                stack.push((child, child_offset, child_clip));
+            }
+            if !rect.intersects(inherited) && widget.skin.kind != "fixed" {
+                widget.painted.set(None);
+                continue;
+            }
+            let node = &widget.skin;
+            let id = NODE_SKIN_BASE + widget.id as u64;
+            let input = node.kind == "input";
+            let kind = if prop(node, "kind") == "password" {
+                InputKind::Password
+            } else {
+                InputKind::Text
+            };
+            let target = if input {
+                fields.push((id, kind));
+                Some(SkinTarget::Field(prop(node, "key").into_owned()))
+            } else {
+                node.action.clone().map(SkinTarget::Action)
+            };
+            let focused = target.is_some() && focus == Some(id);
+            if let Some(target) = target {
+                frame.layout.focusable.push((id, rect));
+                frame.targets.push((id, target));
+            }
+            let paint_clip = inherited.intersect(if input { rect } else { inherited });
+            let interactive = node.action.is_some() || input;
+            let hovered = input_state
+                .pointer
+                .is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
+            let selected = node.props.get("selected").is_some_and(truthy);
+            let pressed = hovered && input_state.down;
+            let flags = u8::from(hovered) * stylesheet::HOVERED
+                | u8::from(focused) * stylesheet::FOCUSED
+                | u8::from(pressed) * stylesheet::PRESSED
+                | u8::from(selected) * stylesheet::SELECTED;
+            self.states.borrow_mut().insert(widget.id, (rect, flags));
+            let resolved = match widget.parts {
+                Some((rule, modifiers)) => {
+                    let frames = self.frames(widget, input_state.pointer);
+                    stylesheet::within(&frames, || {
+                        stylesheet::resolve_with(
+                            input_state.context,
+                            rule,
+                            Id::new(("mounted", widget.id)),
+                            stylesheet::State {
+                                hovered,
+                                pressed,
+                                focused,
+                                enabled: !node.props.get("disabled").is_some_and(truthy),
+                                selected,
+                                passive: !interactive,
+                            },
+                            modifiers,
+                        )
+                    })
+                }
+                None => widget.style,
+            };
+            let style = &resolved;
+            let art = if node.kind == "image" {
+                let cover = prop(node, "fit") == "cover";
+                let target = if cover {
+                    crate::backdrop_target_size(viewport.width, scale)
+                } else {
+                    crate::artwork_target_size(rect.size(), scale)
+                };
+                let priority = if cover {
+                    ArtworkPriority::Hero
+                } else {
+                    ArtworkPriority::Visible
+                };
+                let mut source = node.src.clone();
+                let mut texture = assets
+                    .texture_for(source.as_deref(), target, priority)
+                    .or_else(|| assets.cached_texture(source.as_deref()));
+                let fallback = prop(node, "fallback").into_owned();
+                if texture.is_none() && !fallback.is_empty() {
+                    texture = assets.texture_for(Some(&fallback), target, ArtworkPriority::Visible);
+                    if texture.is_some() {
+                        source = Some(fallback);
+                    }
+                }
+                (texture, source, target)
+            } else {
+                (None, None, [0, 0])
+            };
+            let art_key = art.0.map(|texture| match texture {
+                TextureId::Managed(id) => (0u8, id),
+                TextureId::User(id) => (1u8, id),
+            });
+            let paint_key = (
+                rect,
+                paint_clip,
+                focused,
+                layer,
+                self.style_generation,
+                scale.to_bits(),
+                resolved,
+                flags,
+                art_key,
+            );
+            if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
+                submit(id, None);
+                layer += 1;
+                continue;
+            }
+            let span = prop(node, "span")
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .map_or(1.0, |share| share.clamp(0.0, 1.0));
+            let rect = if span < 1.0 {
+                Rect::from_min_size(rect.min, Vec2::new(rect.width() * span, rect.height()))
+            } else {
+                rect
+            };
+            let clip_rect = scene_rect(paint_clip);
+            let mut parts: Vec<(u32, Node)> = Vec::new();
+            let mut push = |slot: u32, primitive: Primitive| {
+                parts.push((
+                    slot,
+                    Node {
+                        layer,
+                        clip: clip_rect,
+                        primitive,
+                    },
+                ));
+            };
+            let look = if input {
+                stylesheet::base_with("input", &[])
+            } else {
+                style.clone()
+            };
+            let radius = if input {
+                crate::control_radius()
+            } else {
+                look.radius.of(rect.height())
+            };
+            let border = if focused {
+                Some(Border {
+                    width: crate::vars::px("focus-ring-width").max(1.0),
+                    color: rgba(crate::text_primary()),
+                })
+            } else if look.stroke > 0.0 {
+                Some(Border {
+                    width: look.stroke,
+                    color: rgba(look.border),
+                })
+            } else {
+                None
+            };
+            let fill = match look.gradient {
+                Some(gradient) => Fill::linear(
+                    &gradient.stops[..gradient.len]
+                        .iter()
+                        .map(|(at, color)| (*at, rgba(*color)))
+                        .collect::<Vec<_>>(),
+                    gradient.angle,
+                ),
+                None => Fill::Solid(rgba(look.fill)),
+            };
+            if fill != Fill::NONE || border.is_some() {
+                push(
+                    0,
+                    Primitive::Quad {
+                        rect: scene_rect(rect),
+                        radii: [radius; 4],
+                        fill,
+                        border,
+                        picture: None,
+                    },
+                );
+            }
+            if input || node.kind == "text" {
+                let value = prop(node, "value");
+                let content = if input && value.is_empty() {
+                    prop(node, "placeholder").into_owned()
+                } else if input && kind.secret() {
+                    "•".repeat(value.chars().count())
+                } else if input {
+                    value.to_string()
+                } else {
+                    node.text.clone().unwrap_or_default()
+                };
+                let text_rect = if input {
+                    rect.shrink2(Vec2::new(crate::vars::px("space-4"), 0.0))
+                } else {
+                    rect
+                };
+                let centered = prop(node, "center") == "true";
+                let mut text_style = widget.text_style(style);
+                if centered {
+                    text_style.align = Align::Center;
+                }
+                let shaped = shaper.lock().unwrap().shape(
+                    &content,
+                    text_style,
+                    Some(text_rect.width().max(1.0)),
+                );
+                let origin = [text_rect.left(), text_rect.center().y - shaped.height * 0.5];
+                let ink = if input && value.is_empty() {
+                    crate::geometry::metrics::theme().text_muted
+                } else if look.text_declared || input {
+                    look.text
+                } else {
+                    super::typography::text_style(node.style.as_deref())
+                        .1
+                        .color()
+                };
+                if input && focused {
+                    let x = if value.is_empty() {
+                        text_rect.left()
+                    } else {
+                        origin[0] + shaped.width
+                    };
+                    let line = scale.recip();
+                    push(
+                        1,
+                        Primitive::Quad {
+                            rect: fluxa_scene::Rect::new(x, origin[1], line, shaped.height),
+                            radii: [0.0; 4],
+                            fill: Fill::Solid(rgba(look.text)),
+                            border: None,
+                            picture: None,
+                        },
+                    );
+                }
+                push(
+                    2,
+                    Primitive::Text {
+                        origin,
+                        shaped: shaped.clone(),
+                        color: rgba(ink),
+                    },
+                );
+            } else if prop(node, "logo") == "wordmark"
+                && let Some(texture) = wordmark
+            {
+                push(
+                    3,
+                    Primitive::Quad {
+                        rect: scene_rect(rect),
+                        radii: [0.0; 4],
+                        fill: Fill::Solid(Rgba::WHITE),
+                        border: None,
+                        picture: Some(Picture {
+                            texture,
+                            uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                        }),
+                    },
+                );
+            }
+            if node.kind == "icon"
+                && !prop(node, "logo").is_empty()
+                && prop(node, "logo") != "wordmark"
+                && let Some((texture, _)) = assets.logo(&prop(node, "logo"))
+            {
+                push(
+                    3,
+                    Primitive::Quad {
+                        rect: scene_rect(rect),
+                        radii: [0.0; 4],
+                        fill: Fill::Solid(Rgba::WHITE),
+                        border: None,
+                        picture: Some(Picture {
+                            texture: texture_key(texture),
+                            uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                        }),
+                    },
+                );
+            } else if node.kind == "icon" && prop(node, "logo").is_empty() {
+                let name = prop(node, "name");
+                let filled = prop(node, "fill") == "true";
+                let texture = filled
+                    .then(|| assets.icon(&format!("{name}Fill")))
+                    .flatten()
+                    .or_else(|| assets.icon(&name));
+                if let Some(texture) = texture {
+                    let tint = if look.text_declared {
+                        look.text
+                    } else {
+                        crate::geometry::metrics::theme().text_primary
+                    };
+                    push(
+                        3,
+                        Primitive::Quad {
+                            rect: scene_rect(rect),
+                            radii: [0.0; 4],
+                            fill: Fill::Solid(rgba(tint)),
+                            border: None,
+                            picture: Some(Picture {
+                                texture: texture_key(texture),
+                                uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                            }),
+                        },
+                    );
+                }
+            }
+            if node.kind == "image" {
+                let (texture, source, target) = art;
+                let cover = prop(node, "fit") == "cover";
+                if let Some(texture) = texture {
+                    let size = assets.texture_size(source.as_deref()).unwrap_or(target);
+                    let contain = matches!(prop(node, "fit").as_ref(), "contain" | "intrinsic");
+                    let (dest, uv) = if contain {
+                        let mut fitted = crate::widgets::kit::fit_inside(rect, size);
+                        if prop(node, "position") == "start" {
+                            fitted = fitted.translate(Vec2::new(rect.left() - fitted.left(), 0.0));
+                        }
+                        (fitted, crate::render::paint::full_uv())
+                    } else if cover {
+                        let profile = assets.artwork_focus(source.as_deref());
+                        let mut focus =
+                            crate::render::paint::framed_focus(size, rect, profile.as_deref());
+                        if profile.is_none() {
+                            focus[1] = prop(node, "focus").parse().unwrap_or(0.5);
+                        }
+                        (
+                            rect,
+                            crate::render::paint::cover_uv_focus(size, rect, focus),
+                        )
+                    } else {
+                        (rect, crate::render::paint::cover_uv(size, rect))
+                    };
+                    let rounded = if contain {
+                        0.0
+                    } else {
+                        radius.min(dest.width().min(dest.height()) * 0.5)
+                    };
+                    push(
+                        3,
+                        Primitive::Quad {
+                            rect: scene_rect(dest),
+                            radii: [rounded; 4],
+                            fill: Fill::Solid(Rgba([255, 255, 255, (style.opacity * 255.0) as u8])),
+                            border: None,
+                            picture: Some(Picture {
+                                texture: texture_key(texture),
+                                uv: fluxa_scene::Rect::new(
+                                    uv.min.x,
+                                    uv.min.y,
+                                    uv.width(),
+                                    uv.height(),
+                                ),
+                            }),
+                        },
+                    );
+                }
+            }
+            if node.kind == "qr" {
+                let modules = prop(node, "modules")
+                    .chars()
+                    .map(|ch| ch == '1')
+                    .collect::<Vec<_>>();
+                let count: usize = prop(node, "count").parse().unwrap_or(0);
+                push(
+                    4,
+                    Primitive::Quad {
+                        rect: scene_rect(rect),
+                        radii: [16.0; 4],
+                        fill: Fill::Solid(Rgba::WHITE),
+                        border: None,
+                        picture: None,
+                    },
+                );
+                if let Some(total) = count
+                    .checked_mul(count)
+                    .filter(|total| *total != 0 && *total <= modules.len())
+                {
+                    let inner = rect.shrink(rect.width() * 0.06);
+                    let cell = inner.width() / count as f32;
+                    for (index, _) in modules.iter().enumerate().take(total).filter(|(_, d)| **d) {
+                        push(
+                            16 + index as u32,
+                            Primitive::Quad {
+                                rect: fluxa_scene::Rect::new(
+                                    inner.min.x + (index % count) as f32 * cell,
+                                    inner.min.y + (index / count) as f32 * cell,
+                                    cell.ceil(),
+                                    cell.ceil(),
+                                ),
+                                radii: [0.0; 4],
+                                fill: Fill::Solid(Rgba([0, 0, 0, 255])),
+                                border: None,
+                                picture: None,
+                            },
+                        );
+                    }
+                }
+            }
+            submit(id, Some(parts));
+            layer += 1;
+        }
+        if let Ok(mut slot) = FIELD_KINDS.lock() {
+            *slot = fields;
+        }
+        frame
+    }
+}

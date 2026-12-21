@@ -395,7 +395,7 @@ pub(crate) fn mouse_pan(state: &mut RendererState, phase: PointerPhase, position
             let was_scrolling = state.touch_scrolled;
             let scrolling = pan(state, phase, at);
             if scrolling && !was_scrolling {
-                state.egui_events.push(egui::Event::PointerGone);
+                state.input_events.push(fluxa_input::Event::PointerGone);
             }
             scrolling
         }
@@ -419,21 +419,21 @@ pub(crate) fn logical_viewport(state: &RendererState) -> Viewport {
 }
 
 fn forward_pointer(state: &mut RendererState, phase: PointerPhase, pos: Pos2) {
-    let button = |pressed| egui::Event::PointerButton {
+    let button = |pressed| fluxa_input::Event::PointerButton {
         pos,
-        button: egui::PointerButton::Primary,
+        button: fluxa_input::PointerButton::Primary,
         pressed,
         modifiers: state.modifiers,
     };
     match phase {
-        PointerPhase::Move => state.egui_events.push(egui::Event::PointerMoved(pos)),
+        PointerPhase::Move => state.input_events.push(fluxa_input::Event::PointerMoved(pos)),
         PointerPhase::Down => {
-            state.egui_events.push(egui::Event::PointerMoved(pos));
-            state.egui_events.push(button(true));
+            state.input_events.push(fluxa_input::Event::PointerMoved(pos));
+            state.input_events.push(button(true));
         }
         PointerPhase::Up => {
-            state.egui_events.push(button(false));
-            state.egui_events.push(egui::Event::PointerGone);
+            state.input_events.push(button(false));
+            state.input_events.push(fluxa_input::Event::PointerGone);
         }
     }
 }
@@ -503,7 +503,7 @@ pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, posi
             let was_scrolling = state.touch_scrolled;
             pan(state, phase, position);
             if state.field_touch && state.touch_scrolled && !was_scrolling {
-                state.egui_events.push(egui::Event::PointerGone);
+                state.input_events.push(fluxa_input::Event::PointerGone);
                 state.field_touch = false;
             }
         }
@@ -563,7 +563,7 @@ fn nav_drag(state: &mut RendererState, phase: PointerPhase, position: [f32; 2]) 
 
 pub(crate) fn hide_pointer(state: &mut RendererState) {
     if !state.keyboard_focus_visible {
-        state.egui_events.push(egui::Event::PointerGone);
+        state.input_events.push(fluxa_input::Event::PointerGone);
     }
     state.keyboard_focus_visible = true;
 }

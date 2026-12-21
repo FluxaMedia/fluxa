@@ -303,3 +303,22 @@ pub(super) fn expand_with(
     }
     node
 }
+
+pub(super) fn realize_all(node: &Resolved) -> Resolved {
+    let mut node = node.clone();
+    let Some(realize) = REALIZER.get() else {
+        return node;
+    };
+    let mut children = Vec::new();
+    for child in node.children.iter() {
+        let Some(handle) = &child.lazy else {
+            children.push(child.clone());
+            continue;
+        };
+        if let Some(realized) = realize(handle, 0..handle.count()) {
+            children.extend(realized.into_iter().flatten());
+        }
+    }
+    node.children = Arc::new(children);
+    node
+}

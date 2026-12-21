@@ -91,7 +91,7 @@ fn prefetch_meta(state: &mut RendererState, node: u64, since: Instant) {
     }
 }
 
-pub(crate) fn update(state: &mut RendererState, hovered: Option<(u64, egui::Rect)>) {
+pub(crate) fn update(state: &mut RendererState, hovered: Option<(u64, fluxa_geom::Rect)>) {
     let node = hovered
         .map(|(node, _)| node)
         .filter(|_| state.home.form_factor == UiFormFactorJson::Desktop);

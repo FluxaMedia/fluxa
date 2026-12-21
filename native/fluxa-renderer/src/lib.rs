@@ -20,6 +20,8 @@ mod mipmaps;
 pub mod mirror;
 pub mod platform;
 pub mod queue_gate;
+pub mod retained;
+pub mod scene;
 pub mod style;
 pub mod svg_icons;
 pub mod ui;

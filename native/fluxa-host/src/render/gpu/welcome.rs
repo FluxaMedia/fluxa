@@ -1,0 +1,315 @@
+use std::collections::HashMap;
+
+use super::*;
+use fluxa_renderer::scene::SceneRenderer;
+use fluxa_scene::{Node, Scene};
+use fluxa_text::{GlyphAtlas, Shaper};
+
+const WORDMARK: u64 = 1;
+
+pub(super) struct MountedWelcome {
+    skin: fluxa_ui::MountedSkin,
+    scene: Scene,
+    atlas: GlyphAtlas,
+    shaper: fluxa_ui::SharedShaper,
+    renderer: SceneRenderer,
+    mounted: HashMap<u64, Vec<u32>>,
+    wordmark: Option<f32>,
+    pointer: Option<fluxa_geom::Pos2>,
+    down: bool,
+}
+
+fn node_id(widget: u64, slot: u32) -> u64 {
+    (widget << 24) | slot as u64
+}
+
+impl MountedWelcome {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let mut renderer = SceneRenderer::new(device, queue, format, layout);
+        let wordmark = fluxa_renderer::svg_icons::LOGOS
+            .iter()
+            .find(|(name, _)| *name == "wordmark")
+            .and_then(|(_, svg)| fluxa_renderer::svg_icons::rasterize_svg(svg.as_bytes(), 512).ok())
+            .map(|image| {
+                renderer.upload_rgba(
+                    device,
+                    queue,
+                    WORDMARK,
+                    [image.width(), image.height()],
+                    image.as_raw(),
+                );
+                image.width() as f32 / image.height() as f32
+            });
+        let mut shaper = Shaper::new();
+        for face in fluxa_ui::fonts::faces() {
+            match face.family {
+                Some(family) => shaper.register_as(face.data, family, face.weight),
+                None => shaper.register(face.data),
+            }
+        }
+        shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, system-ui, sans-serif");
+        Self {
+            skin: fluxa_ui::MountedSkin::default(),
+            scene: Scene::new(),
+            atlas: GlyphAtlas::new(),
+            shaper: std::sync::Arc::new(std::sync::Mutex::new(shaper)),
+            renderer,
+            mounted: HashMap::new(),
+            wordmark,
+            pointer: None,
+            down: false,
+        }
+    }
+}
+
+impl Gpu {
+    pub(super) fn render_mounted(
+        &mut self,
+        extra: crate::skins::Extra<'_>,
+        screens: &Screens<'_>,
+        route: Route,
+        viewport: Viewport,
+        focused: Option<u64>,
+        mut raw_input: egui::RawInput,
+        events: Vec<fluxa_input::Event>,
+        custom_background: Option<&str>,
+        home: &HomeModel,
+        pre_present: Option<&PrePresent>,
+    ) -> Result<FrameOutput, String> {
+        self.flush();
+        self.presented = None;
+        let source = crate::skins::tree(screens, route, extra)
+            .ok_or_else(|| "Mounted skin is unavailable".to_owned())?;
+        let mounted = self.mounted_welcome.get_or_insert_with(|| {
+            let backend = self.egui_renderer.lock();
+            MountedWelcome::new(
+                &self.device,
+                &self.queue,
+                self.config.format.remove_srgb_suffix(),
+                backend.texture_layout(),
+            )
+        });
+        let scale = self.density;
+        let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
+        let mut painted = None;
+        mounted.skin.set_row_offsets(&home.row_scroll_offsets);
+        for event in &events {
+            match event {
+                fluxa_input::Event::PointerMoved(at) => mounted.pointer = Some(*at),
+                fluxa_input::Event::PointerGone => mounted.pointer = None,
+                fluxa_input::Event::PointerButton {
+                    pos,
+                    button: fluxa_input::PointerButton::Primary,
+                    pressed,
+                    ..
+                } => {
+                    mounted.pointer = Some(*pos);
+                    mounted.down = *pressed;
+                }
+                _ => {}
+            }
+        }
+        let pointer = mounted.pointer;
+        let down = mounted.down;
+        let mut output = self.egui_context.run_ui(raw_input, |ui| {
+            let context = fluxa_ui::gfx::Context::from_backend(ui.ctx());
+            let mut assets = HostAssets {
+                background: self
+                    .theme_background
+                    .as_ref()
+                    .map(|(texture, size)| (texture.id(), *size)),
+                brand_mark: self.brand_mark.as_ref().map(egui::TextureHandle::id),
+                brand_colors: Some([
+                    hex_color(&self.brand_icon.from),
+                    hex_color(&self.brand_icon.to),
+                ]),
+                app_icons: &self.app_icons,
+                ambient_glow: self.ambient_glow.id(),
+                artwork: &mut self.artwork,
+                icons: &self.icons,
+                profile_name: home.profile_name.as_deref(),
+                profile_avatar_url: home.profile_avatar_url.as_deref(),
+                custom_background,
+                playback_unavailable: home.playback_unavailable.as_deref(),
+                mirror: self.mirror,
+                launch: &mut self.launch_clip,
+                context: self.egui_context.clone(),
+            };
+            mounted.skin.refresh_logos(&assets);
+            mounted.skin.arrange(
+                &source,
+                viewport,
+                &mounted.shaper,
+                scale,
+                mounted.wordmark.unwrap_or(1.0),
+            );
+            painted = Some(mounted.skin.paint(
+                &mounted.shaper,
+                scale,
+                focused,
+                mounted.wordmark.map(|_| WORDMARK),
+                &mut assets,
+                fluxa_ui::PaintInput {
+                    context: &context,
+                    pointer: pointer.map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y)),
+                    down,
+                },
+                |id, nodes| updates.push((id, nodes)),
+            ));
+        });
+        {
+            let mut backend = self.egui_renderer.lock();
+            for (id, deltas) in &output.textures_delta.set {
+                for delta in deltas {
+                    backend.update_texture(&self.device, &self.queue, *id, delta);
+                }
+            }
+            for id in &output.textures_delta.free {
+                backend.free_texture(id);
+            }
+        }
+        output.textures_delta.clear();
+        let repaint = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+        let frame = painted.ok_or_else(|| "Mounted skin did not paint".to_owned())?;
+        for region in mounted.skin.scroll_regions() {
+            fluxa_ui::report_scroll_region(
+                fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+                region,
+            );
+        }
+        let content = mounted.skin.content_height();
+        let mut layout = crate::skins::remember(frame);
+        layout.scroll_max = Some((content - viewport.height).max(0.0));
+        for event in &events {
+            match event {
+                fluxa_input::Event::PointerButton {
+                    pos,
+                    button: fluxa_input::PointerButton::Primary,
+                    pressed: false,
+                    ..
+                } => {
+                    layout.activated = layout
+                        .focusable
+                        .iter()
+                        .rev()
+                        .find(|(_, rect)| rect.contains(fluxa_ui::gfx::Pos2::new(pos.x, pos.y)))
+                        .map(|(id, _)| *id);
+                }
+                _ => {}
+            }
+        }
+        if let Some(at) = mounted.pointer {
+            layout.hovered = layout
+                .focusable
+                .iter()
+                .rev()
+                .find(|(_, rect)| rect.contains(fluxa_ui::gfx::Pos2::new(at.x, at.y)))
+                .map(|(id, rect)| (*id, *rect));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (widget, nodes) in updates {
+            seen.insert(widget);
+            let Some(nodes) = nodes else {
+                continue;
+            };
+            let previous = mounted.mounted.remove(&widget).unwrap_or_default();
+            let slots: Vec<u32> = nodes.iter().map(|(slot, _)| *slot).collect();
+            for slot in previous.iter().filter(|slot| !slots.contains(slot)) {
+                mounted.scene.remove(node_id(widget, *slot));
+            }
+            for (slot, node) in nodes {
+                mounted.scene.set(node_id(widget, slot), node);
+            }
+            mounted.mounted.insert(widget, slots);
+        }
+        let gone: Vec<u64> = mounted
+            .mounted
+            .keys()
+            .filter(|widget| !seen.contains(widget))
+            .copied()
+            .collect();
+        for widget in gone {
+            for slot in mounted.mounted.remove(&widget).unwrap_or_default() {
+                mounted.scene.remove(node_id(widget, slot));
+            }
+        }
+        if let Some(id) = focused
+            && crate::skins::is_field(id)
+        {
+            let original = crate::skins::field_text(id).unwrap_or_default();
+            let mut text = original.clone();
+            for event in events {
+                match event {
+                    fluxa_input::Event::Text(value) | fluxa_input::Event::Paste(value) => {
+                        text.extend(value.chars().filter(|c| !c.is_control()));
+                    }
+                    fluxa_input::Event::Key {
+                        key: fluxa_input::Key::Backspace,
+                        pressed: true,
+                        ..
+                    } => {
+                        text.pop();
+                    }
+                    _ => {}
+                }
+            }
+            if text != original {
+                layout.text_input_node = Some(id);
+                layout.text_input = Some(text);
+            }
+        }
+        let surface = self.surface.as_ref().ok_or("surface detached")?;
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            _ => return Err("Welcome surface frame unavailable".to_owned()),
+        };
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.config.format.remove_srgb_suffix()),
+            ..Default::default()
+        });
+        let backend = self.egui_renderer.lock();
+        let commands = mounted.renderer.render(
+            &self.device,
+            &self.queue,
+            &mut mounted.scene,
+            &mut mounted.atlas,
+            scale,
+            &view,
+            clear_value(fluxa_ui::background(), false),
+            [self.config.width, self.config.height],
+            &backend,
+        );
+        drop(backend);
+        {
+            let _guard = fluxa_renderer::queue_gate::guard();
+            self.queue.submit([commands]);
+        }
+        if let Some(pre_present) = pre_present {
+            pre_present();
+        }
+        {
+            let _guard = fluxa_renderer::queue_gate::guard();
+            self.queue.present(frame);
+        }
+        Ok(FrameOutput {
+            layout,
+            cursor: egui::CursorIcon::Default,
+            copied: None,
+            wants_keyboard: false,
+            text_runs: Vec::new(),
+            click_targets: Vec::new(),
+            field: None,
+            caret: None,
+            repaint_delay: repaint,
+        })
+    }
+}

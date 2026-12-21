@@ -929,6 +929,10 @@ impl Renderer {
     ///
     /// This could be used by custom paint hooks to render images that have been added through
     /// [`epaint::Context::load_texture`](https://docs.rs/egui/latest/egui/struct.Context.html#method.load_texture).
+    pub fn texture_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.texture_bind_group_layout
+    }
+
     pub fn texture(&self, id: &epaint::TextureId) -> Option<&Texture> {
         self.textures.get(id)
     }

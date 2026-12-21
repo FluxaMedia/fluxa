@@ -79,6 +79,6 @@ mod tests {
         assert_eq!(image.size, [602, 256]);
         assert!((clip.shown_until - 2.8).abs() < 0.001);
         assert!(image.pixels.iter().any(|pixel| pixel.r() > 240));
-        assert_eq!(image.pixels[0], egui::Color32::from_rgb(6, 6, 6));
+        assert_eq!(image.pixels[0], fluxa_geom::Color32::from_rgb(6, 6, 6));
     }
 }

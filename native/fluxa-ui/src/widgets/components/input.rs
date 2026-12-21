@@ -44,6 +44,7 @@ pub fn input_kind(node: u64) -> InputKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FocusedField {
     pub id: u64,
+    pub mounted_node: Option<u64>,
     pub kind: InputKind,
     pub size: f32,
     pub rect: Rect,
@@ -290,6 +291,7 @@ fn record_focus(
         ui,
         FocusedField {
             id: field_id(output.response.id),
+            mounted_node: None,
             kind,
             size,
             rect,
@@ -329,6 +331,18 @@ const REQUESTED_FIELD: &str = "fluxa-requested-field";
 pub fn request_field_focus(context: &crate::gfx::Context, field: &str) {
     context.data_mut(|data| data.insert_temp(Id::new(REQUESTED_FIELD), field.to_owned()));
     context.request_repaint();
+}
+
+pub(crate) fn bind_mounted_field(ui: &Ui, response: &Response, node: u64) {
+    let id = Id::new(FOCUSED_FIELD);
+    ui.ctx().data_mut(|data| {
+        if let Some(mut field) = data.get_temp::<FocusedField>(id)
+            && field.id == field_id(response.id)
+        {
+            field.mounted_node = Some(node);
+            data.insert_temp(id, field);
+        }
+    });
 }
 
 pub(crate) fn take_field_focus(ui: &Ui, field: &str, response: &Response, len: usize) {

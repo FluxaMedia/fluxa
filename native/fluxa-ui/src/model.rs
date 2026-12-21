@@ -79,7 +79,7 @@ pub struct AnimatedTexture {
     pub image_size: [u32; 2],
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
     pub width: f32,
     pub height: f32,
@@ -146,7 +146,8 @@ impl Viewport {
     pub(crate) fn safe_area(&self) -> crate::geometry::flex::Insets {
         crate::geometry::flex::Insets {
             left: if self.side_inset > 0.0 {
-                self.safe_left.min(crate::vars::px("navigation-rail-content-gap"))
+                self.safe_left
+                    .min(crate::vars::px("navigation-rail-content-gap"))
             } else {
                 self.safe_left
             },

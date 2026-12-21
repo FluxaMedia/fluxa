@@ -3,7 +3,7 @@ use super::*;
 pub(crate) struct HostAssets<'a> {
     pub(super) background: Option<(egui::TextureId, [u32; 2])>,
     pub(super) brand_mark: Option<egui::TextureId>,
-    pub(super) brand_colors: Option<[egui::Color32; 2]>,
+    pub(super) brand_colors: Option<[fluxa_geom::Color32; 2]>,
     pub(super) app_icons: &'a [(String, egui::TextureHandle)],
     pub(super) ambient_glow: egui::TextureId,
     pub(crate) artwork: &'a mut ArtworkLoader,
@@ -37,7 +37,7 @@ impl HomeAssets for HostAssets<'_> {
     fn brand_mark(&self) -> Option<egui::TextureId> {
         self.brand_mark
     }
-    fn brand_colors(&self) -> Option<[egui::Color32; 2]> {
+    fn brand_colors(&self) -> Option<[fluxa_geom::Color32; 2]> {
         self.brand_colors
     }
     fn app_icon(&self, id: &str) -> Option<egui::TextureId> {
@@ -150,10 +150,10 @@ impl HomeAssets for HostAssets<'_> {
         };
         self.icons.texture(name)
     }
-    fn logo(&self, name: &str) -> Option<(egui::TextureId, egui::Vec2)> {
+    fn logo(&self, name: &str) -> Option<(egui::TextureId, fluxa_geom::Vec2)> {
         let texture = self.icons.textures.get(name)?;
         let [width, height] = texture.size();
-        Some((texture.id(), egui::vec2(width as f32 / height as f32, 1.0)))
+        Some((texture.id(), fluxa_geom::vec2(width as f32 / height as f32, 1.0)))
     }
 }
 
@@ -288,9 +288,9 @@ pub(super) fn glass_style(callback: &egui::epaint::PaintCallback) -> Option<Glas
     })
 }
 
-pub(super) fn hex_color(hex: &str) -> egui::Color32 {
+pub(super) fn hex_color(hex: &str) -> fluxa_geom::Color32 {
     let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0xFFFFFF);
-    egui::Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+    fluxa_geom::Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
 }
 
 pub(super) fn artwork_expected(url: Option<&str>) -> bool {

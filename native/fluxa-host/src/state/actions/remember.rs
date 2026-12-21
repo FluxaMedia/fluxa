@@ -573,23 +573,23 @@ fn activate_auto(state: &mut RendererState, node: u64) -> bool {
     let Some(bounds) = state.ui.node(node).map(|node| node.bounds) else {
         return true;
     };
-    let pos = egui::pos2(
+    let pos = fluxa_geom::pos2(
         bounds.x + bounds.width * 0.5,
         bounds.y + bounds.height * 0.5,
     );
-    let button = |pressed| egui::Event::PointerButton {
+    let button = |pressed| fluxa_input::Event::PointerButton {
         pos,
-        button: egui::PointerButton::Primary,
+        button: fluxa_input::PointerButton::Primary,
         pressed,
         modifiers: state.modifiers,
     };
     let events = [
-        egui::Event::PointerMoved(pos),
+        fluxa_input::Event::PointerMoved(pos),
         button(true),
         button(false),
-        egui::Event::PointerGone,
+        fluxa_input::Event::PointerGone,
     ];
-    state.egui_events.extend(events);
+    state.input_events.extend(events);
     state.redraw_at = Some(web_time::Instant::now());
     true
 }

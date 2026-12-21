@@ -136,8 +136,8 @@ fn faded(image: &Mesh, area: Rect, scrims: &[Arc<Mesh>]) -> Mesh {
             mesh.vertices.push(Vertex {
                 pos,
                 uv: Pos2::new(
-                    egui::lerp(uv_min.x..=uv_max.x, (x - area.left()) / area.width()),
-                    egui::lerp(uv_min.y..=uv_max.y, (y - area.top()) / area.height()),
+                    fluxa_geom::lerp(uv_min.x..=uv_max.x, (x - area.left()) / area.width()),
+                    fluxa_geom::lerp(uv_min.y..=uv_max.y, (y - area.top()) / area.height()),
                 ),
                 color: Color32::from_rgba_premultiplied(scale(0), scale(1), scale(2), scale(3)),
             });

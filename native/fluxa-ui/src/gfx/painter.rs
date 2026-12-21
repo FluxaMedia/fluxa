@@ -59,7 +59,7 @@ impl Painter {
 
     pub fn hline(
         &self,
-        x: impl Into<egui::emath::Rangef>,
+        x: impl Into<fluxa_geom::Rangef>,
         y: f32,
         stroke: impl Into<Stroke>,
     ) -> ShapeIdx {

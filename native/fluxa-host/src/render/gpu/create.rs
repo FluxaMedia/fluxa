@@ -216,7 +216,11 @@ impl Gpu {
                 wgpu::PresentMode::Fifo
             },
             alpha_mode: surface_alpha_mode(&capabilities.alpha_modes),
-            view_formats: vec![],
+            view_formats: if format.is_srgb() {
+                vec![format.remove_srgb_suffix()]
+            } else {
+                vec![]
+            },
             desired_maximum_frame_latency: 3,
         };
         surface.configure(&device, &config);
@@ -299,7 +303,7 @@ impl Gpu {
                 Some((
                     name,
                     texture.id(),
-                    egui::vec2(width as f32 / height as f32, 1.0),
+                    fluxa_geom::vec2(width as f32 / height as f32, 1.0),
                 ))
             })
             .collect(),
@@ -328,10 +332,11 @@ impl Gpu {
             egui_renderer,
             presenter: None,
             presented: None,
+            mounted_welcome: None,
             under_modal: None,
             launch_warmed: false,
             launch_drawn_at: None,
-            modifiers: egui::Modifiers::default(),
+            modifiers: Default::default(),
             icons,
             launch_clip: Default::default(),
             theme_background: None,

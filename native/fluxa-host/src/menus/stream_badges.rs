@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
-use egui::Color32;
+use fluxa_geom::Color32;
 use fluxa_core::player::stream_badges::{
     self as engine, BadgeKind, Filter, Options, Playing, Rules, Theme,
 };

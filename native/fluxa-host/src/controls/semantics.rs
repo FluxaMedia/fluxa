@@ -307,14 +307,7 @@ pub(crate) fn activate_click(state: &mut RendererState, node: u64) -> bool {
         return false;
     };
     let target = state.access.clicks[index].id;
-    state.egui_events.push(egui::Event::AccessKitActionRequest(
-        egui::accesskit::ActionRequest {
-            action: egui::accesskit::Action::Click,
-            target_tree: egui::accesskit::TreeId::ROOT,
-            target_node: egui::accesskit::NodeId(target),
-            data: None,
-        },
-    ));
+    state.input_events.push(fluxa_input::Event::Activate(target));
     state.redraw_at = Some(Instant::now());
     true
 }

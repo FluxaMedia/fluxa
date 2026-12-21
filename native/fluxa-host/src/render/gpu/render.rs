@@ -12,9 +12,9 @@ pub(super) struct UnderModal {
     pub(super) layers: egui::layers::GraphicLayers,
 }
 
-pub(super) fn clear_value(color: egui::Color32, srgb: bool) -> wgpu::Color {
+pub(super) fn clear_value(color: fluxa_geom::Color32, srgb: bool) -> wgpu::Color {
     let [r, g, b, a] = if srgb {
-        egui::Rgba::from(color).to_array()
+        fluxa_geom::Rgba::from(color).to_array()
     } else {
         color.to_normalized_gamma_f32()
     };
@@ -71,8 +71,8 @@ impl Gpu {
         focused: Option<u64>,
         safe_bottom: f32,
         scroll_y: f32,
-        events: Vec<egui::Event>,
-        modifiers: egui::Modifiers,
+        events: Vec<fluxa_input::Event>,
+        modifiers: fluxa_input::Modifiers,
         pre_present: Option<&PrePresent>,
         menu: Option<&crate::menus::card_menu::MenuView>,
         search: Option<&serde_json::Value>,
@@ -105,6 +105,7 @@ impl Gpu {
         let side_inset =
             fluxa_ui::Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
                 .side_inset;
+        let input_events = events.clone();
         let raw_input = egui::RawInput {
             max_texture_side: Some(self.device.limits().max_texture_dimension_2d as usize),
             viewports: std::iter::once((
@@ -121,9 +122,11 @@ impl Gpu {
             )),
             time: Some(self.started_at.elapsed().as_secs_f64()),
             events: (modifiers != self.modifiers)
-                .then_some(egui::Event::ModifiersChanged(modifiers))
+                .then_some(egui::Event::ModifiersChanged(
+                    crate::render::egui_input::egui_modifiers(modifiers),
+                ))
                 .into_iter()
-                .chain(events)
+                .chain(events.into_iter().map(crate::render::egui_input::egui_event))
                 .collect(),
             focused: true,
             ..Default::default()
@@ -187,6 +190,33 @@ impl Gpu {
             calendar,
             detail,
         };
+        if (welcome.is_some() && mounted_welcome_enabled())
+            || (welcome.is_none() && route == Route::Home && mounted_home_enabled())
+        {
+            let mut viewport =
+                Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
+                    .with_platform(home.platform)
+                    .with_safe_bottom(safe_bottom)
+                    .with_scroll_y(scroll_y);
+            viewport.height = (viewport.height - self.keyboard).max(0.0);
+            let extra = match welcome.as_deref() {
+                Some(model) => crate::skins::Extra::Welcome(model),
+                None => crate::skins::Extra::None,
+            };
+            return self.render_mounted(
+                extra,
+                &screens,
+                route,
+                viewport,
+                focused,
+                raw_input,
+                input_events,
+                custom_background,
+                home,
+                pre_present,
+            );
+        }
+        self.mounted_welcome = None;
         let keyboard = self.keyboard;
         let window_fullscreen = self.window_fullscreen;
         let _ = self.artwork.texture_for_priority(

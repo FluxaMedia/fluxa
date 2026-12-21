@@ -14,6 +14,9 @@ ahash = { version = "0.8", default-features = false }
 bytemuck = { version = "1.25", features = ["derive"] }
 egui = "0.37"
 egui-wgpu = "0.37"
+fluxa-geom = { path = "../fluxa-geom" }
+fluxa-scene = { path = "../fluxa-scene" }
+fluxa-text = { path = "../fluxa-text" }
 fluxa-theme = { path = "../fluxa-theme" }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 pollster = { version = "1", optional = true }
