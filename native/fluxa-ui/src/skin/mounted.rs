@@ -742,7 +742,7 @@ impl Widget {
             layout = layout.width(width + spread);
         } else if let Some(share) = style.width_vw {
             layout = layout.width(share * view.x + spread);
-        } else if let Some(width) = style.width_pct {
+        } else if let Some(width) = style.width_pct.filter(|width| spread == 0.0 || *width < 1.0) {
             layout = layout.width_pct(width);
         } else if skin.kind == "input" {
             layout = layout.width_pct(1.0);
@@ -753,7 +753,7 @@ impl Widget {
             .or_else(|| calc_size(style.height_calc, view, None))
         {
             layout = layout.height(height + rise);
-        } else if let Some(height) = style.height_pct {
+        } else if let Some(height) = style.height_pct.filter(|height| rise == 0.0 || *height < 1.0) {
             layout = layout.height_pct(height);
         } else if let Some(share) = style.height_vh {
             layout = layout.height(share * view.y + rise);
@@ -810,7 +810,10 @@ impl Widget {
         if let Some(grow) = skin.grow.or(style.grow) {
             layout = layout.grow(grow);
         }
-        if skin.fill || style.fill_space {
+        let bleeds_whole = bleed != Insets::default()
+            && style.width_pct.is_some_and(|width| width >= 1.0)
+            && style.height_pct.is_some_and(|height| height >= 1.0);
+        if skin.fill || style.fill_space || bleeds_whole {
             layout = layout.grow(1.0).align_self(AlignSelf::STRETCH);
         } else if let Some(tween) = self.tween.as_ref()
             && (self.target.opacity <= 0.0 || tween.from.opacity <= 0.0)
@@ -2081,7 +2084,7 @@ impl MountedSkin {
                 let shaped = shaper.lock().unwrap().shape(
                     &content,
                     text_style,
-                    Some(text_rect.width().max(1.0)),
+                    (!input).then(|| text_rect.width().max(1.0)),
                 );
                 let origin = [text_rect.left(), text_rect.center().y - shaped.height * 0.5];
                 let ink = if input && value.is_empty() {

@@ -255,7 +255,7 @@ impl Spec {
                 style.grid_column = line(1);
                 style.justify_self = self.placement.0.or(self.align_self);
                 style.align_self = self.placement.1;
-                if style.max_size.width.is_auto() {
+                if style.max_size.width.is_auto() && self.margin.left >= 0.0 && self.margin.right >= 0.0 {
                     style.max_size.width = LengthPercentageAuto::percent(1.0);
                 }
                 if self.grow > 0.0 {
