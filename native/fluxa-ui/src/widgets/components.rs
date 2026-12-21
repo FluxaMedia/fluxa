@@ -14,7 +14,6 @@ mod brand;
 mod buttons;
 mod cards;
 mod content;
-mod controls;
 mod detail_modal;
 mod downloads;
 mod filmstrip;
@@ -42,7 +41,6 @@ mod surfaces;
 mod toggle;
 
 pub use buttons::*;
-pub(crate) use controls::*;
 pub use detail_modal::*;
 pub use downloads::*;
 pub use focus::*;

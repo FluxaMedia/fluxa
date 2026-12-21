@@ -203,31 +203,4 @@ mod tests {
         assert_eq!(seen.touches, 2);
         assert!(seen.scale > 1.2);
     }
-
-    #[test]
-    fn bound_components_register_targets_and_activation() {
-        let context = crate::gfx::Context::default();
-        context.set_fonts(crate::render::fonts::definitions());
-        crate::geometry::metrics::enter(Viewport::new(400, 300, UiFormFactor::Tv));
-        let input = crate::gfx::RawInput {
-            screen_rect: Some(crate::gfx::rect_at(Pos2::ZERO, Vec2::new(400.0, 300.0))),
-            ..Default::default()
-        };
-        let mut targets = Vec::new();
-        context
-            .run_ui(input, |root| {
-                begin_focus_frame(root.ctx(), Some(7));
-                crate::gfx::CentralPanel::default().show(root, |ui| {
-                    crate::widgets::components::chip(ui, "One", false).focus_node(ui, 7);
-                    crate::widgets::components::chip(ui, "Two", false).focus_node(ui, 8);
-                });
-                targets = take_focus_targets(root.ctx()).0;
-            })
-            .drop_without_applying_deltas();
-        assert_eq!(
-            targets.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            [7, 8]
-        );
-        assert!(targets[0].1.bottom() <= targets[1].1.top());
-    }
 }

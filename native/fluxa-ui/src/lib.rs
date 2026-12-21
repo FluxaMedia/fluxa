@@ -87,7 +87,6 @@ pub use widgets::poster_overlay::{
 
 pub use screens::detail::detail_data;
 pub use screens::folder::folder_data;
-pub use screens::gallery::draw_gallery;
 pub use screens::guide::guide_data;
 pub use screens::guide::{
     GuideChannel, GuideModel, GuideProgramme, NODE_GUIDE_CELL_SPAN, NODE_GUIDE_ROW_STRIDE,
