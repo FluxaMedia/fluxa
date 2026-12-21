@@ -220,6 +220,7 @@ struct Pass<'a> {
     view_width: f32,
     restyle: bool,
     hosts: &'a mut Vec<Host>,
+    tweening: bool,
 }
 
 const WINDOW_MIN: usize = 24;
@@ -255,6 +256,7 @@ impl Widget {
             view_width: pass.view_width,
             restyle: true,
             hosts: &mut spare,
+            tweening: false,
         };
         let built = Self::reconcile(Vec::new(), &probe, &mut scratch_pass, ancestors, links, 0, None);
         let first = built.first()?;
@@ -430,6 +432,7 @@ impl Widget {
                 style.width = shown.width;
                 style.height = shown.height;
             }
+            pass.tweening |= tween.is_some();
             built.push(Self {
                 id,
                 skin: skin.clone(),
@@ -867,7 +870,7 @@ impl MountedSkin {
             .source
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(old, source));
-        let animating = Self::step(&mut self.roots);
+        let animating = self.animating && Self::step(&mut self.roots);
         self.animating = animating;
         if !source_changed
             && !animating
@@ -890,6 +893,7 @@ impl MountedSkin {
             view_width: viewport.width,
             restyle,
             hosts: &mut hosts,
+            tweening: false,
         };
         self.roots = Widget::reconcile(
             std::mem::take(&mut self.roots),
@@ -900,6 +904,7 @@ impl MountedSkin {
             0,
             None,
         );
+        self.animating |= pass.tweening;
         self.hosts = hosts;
         self.catalog = Catalog::of(&self.roots);
         self.source = Some(source.clone());
