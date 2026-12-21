@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use fluxa_text::GlyphAtlas;
 use wgpu::util::DeviceExt;
 
-use fluxa_scene::{GLYPH_TEXTURE, Instance, Scene, TextureKey};
+use fluxa_scene::{GLYPH_TEXTURE, Instance, RAMP_TEXELS, Ramp, Scene, TextureKey};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -28,6 +28,10 @@ pub struct SceneRenderer {
     images: HashMap<TextureKey, Image>,
     instances: wgpu::Buffer,
     capacity: u64,
+    ramp_layout: wgpu::BindGroupLayout,
+    ramp_texture: wgpu::Texture,
+    ramp_bind: wgpu::BindGroup,
+    ramp_rows: u32,
     glyph_size: u32,
     uploaded: bool,
     srgb: bool,
@@ -54,15 +58,31 @@ impl SceneRenderer {
                 count: None,
             }],
         });
+        let ramp_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fluxa-scene-ramps"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fluxa-scene"),
-            bind_group_layouts: &[Some(&globals_layout), Some(texture_layout)],
+            bind_group_layouts: &[
+                Some(&globals_layout),
+                Some(texture_layout),
+                Some(&ramp_layout),
+            ],
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-            8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fluxa-scene"),
@@ -139,6 +159,7 @@ impl SceneRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let (ramp_texture, ramp_bind) = ramp_resources(device, &ramp_layout, 1);
         let mut renderer = Self {
             pipeline,
             globals,
@@ -153,6 +174,10 @@ impl SceneRenderer {
             images: HashMap::new(),
             instances,
             capacity,
+            ramp_layout,
+            ramp_texture,
+            ramp_bind,
+            ramp_rows: 1,
             glyph_size: 0,
             uploaded: false,
             srgb: format.is_srgb(),
@@ -263,6 +288,7 @@ impl SceneRenderer {
     ) -> wgpu::CommandBuffer {
         let changed = scene.prepare(scale, atlas);
         self.sync_glyphs(device, queue, atlas);
+        let mut upload = changed || !self.uploaded;
         let bytes: &[u8] = bytemuck::cast_slice(scene.instances());
         if bytes.len() as u64 > self.capacity {
             self.capacity = (bytes.len() as u64).next_power_of_two();
@@ -272,11 +298,40 @@ impl SceneRenderer {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            self.uploaded = false;
+            upload = true;
         }
-        if (changed || !self.uploaded) && !bytes.is_empty() {
+        if upload && !bytes.is_empty() {
             queue.write_buffer(&self.instances, 0, bytes);
             self.uploaded = true;
+        }
+        let ramps = scene.ramps();
+        let needed = (ramps.len() as u32).max(1);
+        if needed > self.ramp_rows {
+            self.ramp_rows = needed.next_power_of_two();
+            (self.ramp_texture, self.ramp_bind) =
+                ramp_resources(device, &self.ramp_layout, self.ramp_rows);
+            upload = true;
+        }
+        if upload && !ramps.is_empty() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.ramp_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(ramps),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(RAMP_TEXELS * 16),
+                    rows_per_image: Some(ramps.len() as u32),
+                },
+                wgpu::Extent3d {
+                    width: RAMP_TEXELS,
+                    height: ramps.len() as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
         queue.write_buffer(
             &self.globals,
@@ -309,6 +364,7 @@ impl SceneRenderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.globals_bind, &[]);
+            pass.set_bind_group(2, &self.ramp_bind, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
             for batch in scene.batches() {
                 let bind = if fluxa_scene::is_external(batch.texture) {
@@ -331,6 +387,38 @@ impl SceneRenderer {
         }
         encoder.finish()
     }
+}
+
+fn ramp_resources(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    rows: u32,
+) -> (wgpu::Texture, wgpu::BindGroup) {
+    debug_assert_eq!(size_of::<Ramp>(), RAMP_TEXELS as usize * 16);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("fluxa-scene-ramps"),
+        size: wgpu::Extent3d {
+            width: RAMP_TEXELS,
+            height: rows,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("fluxa-scene-ramps"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&view),
+        }],
+    });
+    (texture, bind)
 }
 
 #[cfg(all(test, feature = "desktop-demo"))]
@@ -454,5 +542,110 @@ mod tests {
                 .enumerate()
                 .any(|(i, px)| { i % 256 >= 60 && px[0] > 200 && px[1] > 200 && px[2] > 200 })
         );
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn eight_stop_gradient_matches_cpu_reference() {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::VULKAN;
+        let instance = wgpu::Instance::new(descriptor);
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 256,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let stops = [
+            (0.0, Rgba([10, 20, 30, 0])),
+            (0.38, Rgba([10, 20, 30, 0])),
+            (0.52, Rgba([10, 20, 30, 56])),
+            (0.64, Rgba([10, 20, 30, 128])),
+            (0.76, Rgba([10, 20, 30, 191])),
+            (0.88, Rgba([10, 20, 30, 235])),
+            (0.95, Rgba([200, 40, 90, 250])),
+            (1.0, Rgba([10, 20, 30, 255])),
+        ];
+        let fill = Fill::linear(&stops, 180.0);
+        let mut scene = Scene::new();
+        scene.set(
+            1,
+            Node {
+                layer: 0,
+                clip: Rect::new(0.0, 0.0, 64.0, 256.0),
+                primitive: Primitive::Quad {
+                    rect: Rect::new(0.0, 0.0, 64.0, 256.0),
+                    radii: [0.0; 4],
+                    fill,
+                    border: None,
+                    picture: None,
+                },
+            },
+        );
+        let mut atlas = GlyphAtlas::new();
+        let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(&device, format);
+        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.texture_layout());
+        let view = texture.create_view(&Default::default());
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256 * 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let commands = renderer.render(
+            &device,
+            &queue,
+            &mut scene,
+            &mut atlas,
+            1.0,
+            &view,
+            wgpu::Color::BLACK,
+            [64, 256],
+            &backend,
+        );
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: None,
+                },
+            },
+            texture.size(),
+        );
+        queue.submit([commands, encoder.finish()]);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |result| result.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let pixels = readback.slice(..).get_mapped_range().unwrap();
+        for y in (0..256).step_by(7) {
+            let t = (y as f32 + 0.5) / 256.0;
+            let expected = fill.sample(t);
+            let at = &pixels[y * 256 + 32 * 4..y * 256 + 32 * 4 + 4];
+            for channel in 0..3 {
+                let want = expected[channel] * 255.0;
+                assert!(
+                    (at[channel] as f32 - want).abs() <= 2.0,
+                    "row {y} channel {channel}: got {} want {want}",
+                    at[channel]
+                );
+            }
+        }
     }
 }

@@ -54,11 +54,13 @@ impl Rgba {
     }
 }
 
+pub const MAX_STOPS: usize = 8;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fill {
     Solid(Rgba),
     Linear {
-        stops: [(f32, Rgba); 4],
+        stops: [(f32, Rgba); MAX_STOPS],
         dir: [f32; 2],
     },
 }
@@ -67,27 +69,41 @@ impl Fill {
     pub const NONE: Self = Self::Solid(Rgba::TRANSPARENT);
 
     pub fn linear(stops: &[(f32, Rgba)], angle_degrees: f32) -> Self {
-        let count = stops.len().min(4).max(1);
-        let pick = |slot: usize| {
-            let index = if stops.len() <= 4 {
-                slot.min(stops.len() - 1)
-            } else {
-                (slot * (stops.len() - 1) + 1) / 3
-            };
-            stops[index]
-        };
-        let mut picked = [(1.0, Rgba::TRANSPARENT); 4];
-        for (slot, entry) in picked.iter_mut().enumerate() {
-            *entry = if slot < count {
-                pick(slot)
-            } else {
-                (1.0, pick(count - 1).1)
-            };
+        let count = stops.len().clamp(1, MAX_STOPS);
+        let last = stops
+            .get(count - 1)
+            .map_or(Rgba::TRANSPARENT, |stop| stop.1);
+        let mut picked = [(1.0, last); MAX_STOPS];
+        let mut floor = 0.0f32;
+        for (slot, stop) in picked.iter_mut().zip(&stops[..count.min(stops.len())]) {
+            floor = stop.0.clamp(floor, 1.0);
+            *slot = (floor, stop.1);
         }
         let radians = angle_degrees.to_radians();
         Self::Linear {
             stops: picked,
             dir: [radians.sin(), -radians.cos()],
+        }
+    }
+
+    pub fn sample(&self, t: f32) -> [f32; 4] {
+        match *self {
+            Self::Solid(color) => color.premultiplied(),
+            Self::Linear { stops, .. } => {
+                let mut segment = 0;
+                for k in 0..MAX_STOPS - 1 {
+                    if t >= stops[k + 1].0 {
+                        segment = k + 1;
+                    }
+                }
+                let segment = segment.min(MAX_STOPS - 2);
+                let (from_at, from) = stops[segment];
+                let (to_at, to) = stops[segment + 1];
+                let f = ((t - from_at) / (to_at - from_at).max(0.00001)).clamp(0.0, 1.0);
+                let from = from.premultiplied();
+                let to = to.premultiplied();
+                std::array::from_fn(|i| from[i] + (to[i] - from[i]) * f)
+            }
         }
     }
 }
@@ -133,15 +149,21 @@ pub struct Instance {
     rect: [f32; 4],
     clip: [f32; 4],
     radii: [f32; 4],
-    color0: [f32; 4],
-    color1: [f32; 4],
-    color2: [f32; 4],
-    color3: [f32; 4],
-    stops: [f32; 4],
+    color: [f32; 4],
     border: [f32; 4],
     params: [f32; 4],
     uv: [f32; 4],
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct Ramp {
+    pub colors: [[f32; 4]; MAX_STOPS],
+    pub stops: [[f32; 4]; 2],
+    pub dir: [f32; 4],
+}
+
+pub const RAMP_TEXELS: u32 = 11;
 
 const MODE_FILL: f32 = 0.0;
 const MODE_PICTURE: f32 = 1.0;
@@ -151,7 +173,12 @@ struct Entry {
     node: Node,
     visible: bool,
     texture: TextureKey,
-    built: Option<Vec<Instance>>,
+    built: Option<Built>,
+}
+
+struct Built {
+    instances: Vec<Instance>,
+    ramp: Option<Ramp>,
 }
 
 pub struct Batch {
@@ -166,6 +193,7 @@ pub struct Scene {
     generation: u64,
     dirty: bool,
     instances: Vec<Instance>,
+    ramps: Vec<Ramp>,
     batches: Vec<Batch>,
 }
 
@@ -238,6 +266,10 @@ impl Scene {
         &self.instances
     }
 
+    pub fn ramps(&self) -> &[Ramp] {
+        &self.ramps
+    }
+
     pub fn batches(&self) -> &[Batch] {
         &self.batches
     }
@@ -277,14 +309,23 @@ impl Scene {
             .collect();
         order.sort_by_key(|(id, entry)| (entry.node.layer, **id));
         self.instances.clear();
+        self.ramps.clear();
         self.batches.clear();
         for (_, entry) in order {
-            let built = entry.built.as_deref().unwrap_or_default();
-            if built.is_empty() {
+            let Some(built) = entry.built.as_ref() else {
+                continue;
+            };
+            if built.instances.is_empty() {
                 continue;
             }
             let start = self.instances.len() as u32;
-            self.instances.extend_from_slice(built);
+            self.instances.extend_from_slice(&built.instances);
+            if let Some(ramp) = built.ramp {
+                self.ramps.push(ramp);
+                if let Some(instance) = self.instances.last_mut() {
+                    instance.params[2] = self.ramps.len() as f32;
+                }
+            }
             let end = self.instances.len() as u32;
             match self.batches.last_mut() {
                 Some(last) if last.texture == entry.texture => last.range.end = end,
@@ -308,7 +349,7 @@ fn physical(rect: Rect, scale: f32) -> [f32; 4] {
     ]
 }
 
-fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Vec<Instance> {
+fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Built {
     let clip = [
         node.clip.x * scale,
         node.clip.y * scale,
@@ -323,13 +364,19 @@ fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Vec<Instance> {
             border,
             picture,
         } => {
-            let (colors, stops, dir) = match *fill {
-                Fill::Solid(color) => ([color.premultiplied(); 4], [1.0; 4], [0.0, 0.0]),
-                Fill::Linear { stops, dir } => (
-                    stops.map(|(_, color)| color.premultiplied()),
-                    stops.map(|(at, _)| at),
-                    dir,
-                ),
+            let (color, ramp) = match *fill {
+                Fill::Solid(color) => (color.premultiplied(), None),
+                Fill::Linear { stops, dir } => {
+                    let mut ramp = Ramp {
+                        colors: stops.map(|(_, color)| color.premultiplied()),
+                        stops: [[1.0; 4]; 2],
+                        dir: [dir[0], dir[1], 0.0, 0.0],
+                    };
+                    for (slot, (at, _)) in stops.iter().enumerate() {
+                        ramp.stops[slot / 4][slot % 4] = *at;
+                    }
+                    ([0.0; 4], Some(ramp))
+                }
             };
             let (mode, uv) = match picture {
                 Some(picture) => (
@@ -343,24 +390,18 @@ fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Vec<Instance> {
                 ),
                 None => (MODE_FILL, [0.0; 4]),
             };
-            vec![Instance {
-                rect: physical(*rect, scale),
-                clip,
-                radii: radii.map(|r| r * scale),
-                color0: colors[0],
-                color1: colors[1],
-                color2: colors[2],
-                color3: colors[3],
-                stops,
-                border: border.map_or([0.0; 4], |b| b.color.premultiplied()),
-                params: [
-                    border.map_or(0.0, |b| b.width * scale),
-                    dir[0],
-                    dir[1],
-                    mode,
-                ],
-                uv,
-            }]
+            Built {
+                instances: vec![Instance {
+                    rect: physical(*rect, scale),
+                    clip,
+                    radii: radii.map(|r| r * scale),
+                    color,
+                    border: border.map_or([0.0; 4], |b| b.color.premultiplied()),
+                    params: [border.map_or(0.0, |b| b.width * scale), mode, 0.0, 0.0],
+                    uv,
+                }],
+                ramp,
+            }
         }
         Primitive::Text {
             origin,
@@ -369,7 +410,7 @@ fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Vec<Instance> {
         } => {
             let color = color.premultiplied();
             let atlas_size = atlas.size() as f32;
-            shaped
+            let instances = shaped
                 .glyphs
                 .iter()
                 .filter_map(|glyph| {
@@ -380,13 +421,9 @@ fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Vec<Instance> {
                         rect: [x, y, slot.width as f32, slot.height as f32],
                         clip,
                         radii: [0.0; 4],
-                        color0: color,
-                        color1: color,
-                        color2: color,
-                        color3: color,
-                        stops: [1.0; 4],
+                        color,
                         border: [0.0; 4],
-                        params: [0.0, 0.0, 0.0, MODE_GLYPH],
+                        params: [0.0, MODE_GLYPH, 0.0, 0.0],
                         uv: [
                             slot.x as f32 / atlas_size,
                             slot.y as f32 / atlas_size,
@@ -395,7 +432,54 @@ fn build(node: &Node, scale: f32, atlas: &mut GlyphAtlas) -> Vec<Instance> {
                         ],
                     })
                 })
-                .collect()
+                .collect();
+            Built {
+                instances,
+                ramp: None,
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gray(level: u8) -> Rgba {
+        Rgba([level, level, level, 255])
+    }
+
+    #[test]
+    fn eight_stops_are_kept_as_given() {
+        let input: Vec<_> = (0..8).map(|i| (i as f32 / 7.0, gray(i * 30))).collect();
+        let Fill::Linear { stops, .. } = Fill::linear(&input, 180.0) else {
+            panic!("expected a linear fill");
+        };
+        assert_eq!(stops.to_vec(), input);
+    }
+
+    #[test]
+    fn positions_are_sorted_and_clamped() {
+        let input = [
+            (-0.5, gray(0)),
+            (0.6, gray(10)),
+            (0.4, gray(20)),
+            (2.0, gray(30)),
+        ];
+        let Fill::Linear { stops, .. } = Fill::linear(&input, 90.0) else {
+            panic!("expected a linear fill");
+        };
+        let at: Vec<f32> = stops.iter().map(|stop| stop.0).collect();
+        assert_eq!(at, [0.0, 0.6, 0.6, 1.0, 1.0, 1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn sample_hits_interior_stops() {
+        let input: Vec<_> = (0..8).map(|i| (i as f32 / 7.0, gray(i * 30))).collect();
+        let fill = Fill::linear(&input, 180.0);
+        let got = fill.sample(3.0 / 7.0);
+        assert!((got[0] - 90.0 / 255.0).abs() < 1e-4);
+        let mid = fill.sample(0.5 * (3.0 / 7.0 + 4.0 / 7.0));
+        assert!((mid[0] - 105.0 / 255.0).abs() < 1e-4);
     }
 }
