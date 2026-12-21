@@ -1355,6 +1355,7 @@ impl MountedSkin {
         let mut floating = false;
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
         let mut rail_hot: Option<bool> = None;
+        let mut railed: IdMap<()> = IdMap::default();
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
@@ -1402,6 +1403,14 @@ impl MountedSkin {
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
             let input = node.kind == "input";
+            let in_rail = prop(node, "group") == "sidebar"
+                || parent.is_some_and(|parent| railed.contains_key(&parent));
+            if in_rail {
+                railed.insert(widget.id, ());
+                if focus_target(node).is_some() {
+                    frame.layout.rail.push(id);
+                }
+            }
             if !rect.intersects(inherited) && node.kind != "fixed" {
                 widget.painted.set(None);
                 if let Some(target) = focus_target(node) {

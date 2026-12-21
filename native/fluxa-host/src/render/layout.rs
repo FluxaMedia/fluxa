@@ -467,14 +467,13 @@ pub(crate) fn rebuild_ui_from_layout(
         ui.set_neighbor(from, direction, to);
     }
     let docked = layout
-        .focusable
+        .rail
         .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| {
-            ui.node(*id)
-                .is_some_and(|node| node.bounds.x + node.bounds.width <= 0.0)
-        })
+        .copied()
+        .filter(|id| ui.node(*id).is_some())
         .collect::<Vec<_>>();
+    ui.set_dock(docked.iter().copied());
+    ui.carry_dock_return(&state.ui);
     let entry = docked
         .iter()
         .copied()
