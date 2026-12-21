@@ -908,6 +908,9 @@
   "chip_active": {
     "type": "row",
     "class": "chip-active",
+    "props": {
+      "selected": "true"
+    },
     "action": {
       "name": "choose",
       "args": {
@@ -938,6 +941,9 @@
               "type": "row",
               "tag": "li",
               "when": "chip.selected",
+              "props": {
+                "selected": "true"
+              },
               "action": {
                 "name": "choose",
                 "args": {
