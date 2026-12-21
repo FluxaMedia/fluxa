@@ -85,6 +85,12 @@ pub(crate) fn build_continue_watching_from_progress(progress: &Value) -> Option<
                     .map(|text| json!(text))
                     .unwrap_or(Value::Null)
             };
+            // Older builds saved the Kitsu ID of `kitsu:44382:8` as season 44382.
+            let repaired = crate::catalog::identity::repair_episode_ref(
+                entry.get("lastVideoId").and_then(Value::as_str),
+                entry.get("lastEpisodeSeason").and_then(Value::as_i64),
+                entry.get("lastEpisodeNumber").and_then(Value::as_i64),
+            );
             Some(json!({
                 "id": id,
                 "name": meta.get("name").and_then(Value::as_str).unwrap_or(""),
@@ -99,9 +105,9 @@ pub(crate) fn build_continue_watching_from_progress(progress: &Value) -> Option<
                 "runtime": meta.get("runtime").cloned().unwrap_or(Value::Null),
                 "timeOffset": offset as i64,
                 "duration": duration as i64,
-                "lastVideoId": entry.get("lastVideoId").cloned().unwrap_or(Value::Null),
+                "lastVideoId": repaired.0.map_or(Value::Null, Value::String),
                 "lastEpisodeName": entry.get("lastEpisodeName").cloned().unwrap_or(Value::Null),
-                "lastEpisodeSeason": entry.get("lastEpisodeSeason").cloned().unwrap_or(Value::Null),
+                "lastEpisodeSeason": repaired.1.map_or(Value::Null, |season| json!(season)),
                 "lastEpisodeNumber": entry.get("lastEpisodeNumber").cloned().unwrap_or(Value::Null),
                 "lastEpisodeThumbnail": entry
                     .get("lastEpisodeThumbnail")

@@ -149,3 +149,72 @@ pub(crate) fn parse_video_id_json(id: &str) -> String {
     serde_json::to_string(&serde_json::Value::Object(map))
         .unwrap_or_else(|_| r#"{"isEpisode":false}"#.to_string())
 }
+
+/// `kitsu:44382:8` (also `mal:`, `anilist:`, `anidb:`): one show of an anime and
+/// its episode. The middle number is the show's ID, never a season. Returns the
+/// show (`kitsu:44382`) and the episode.
+pub(crate) fn anime_part_episode(id: &str) -> Option<(String, i64)> {
+    let parts = id.split(':').collect::<Vec<_>>();
+    match parts.as_slice() {
+        [prefix @ ("kitsu" | "mal" | "anilist" | "anidb"), show, episode]
+            if show.parse::<i64>().is_ok() =>
+        {
+            Some((format!("{prefix}:{show}"), episode.parse().ok()?))
+        }
+        _ => None,
+    }
+}
+
+/// Repairs an episode's video ID and season from saved progress. Builds before
+/// this fix took the anime ID of `kitsu:44382:8` for the season, saved season
+/// 44382 and synced it, and Continue Watching then asked for
+/// `tt15765670:44382:8`. An anime video ID keeps no season; a season of 1000 or
+/// more that is not a year is that Kitsu ID, so the video becomes
+/// `kitsu:<season>:<episode>` again.
+pub(crate) fn repair_episode_ref(
+    video_id: Option<&str>,
+    season: Option<i64>,
+    episode: Option<i64>,
+) -> (Option<String>, Option<i64>) {
+    if video_id.is_some_and(|id| anime_part_episode(id).is_some()) {
+        return (video_id.map(str::to_string), None);
+    }
+    match (season, episode) {
+        (Some(season), Some(episode)) if season >= 1000 && !(1900..=2100).contains(&season) => {
+            (Some(format!("kitsu:{season}:{episode}")), None)
+        }
+        _ => (video_id.map(str::to_string), season),
+    }
+}
+
+#[cfg(test)]
+mod anime_part_tests {
+    use super::*;
+
+    #[test]
+    fn kitsu_middle_number_is_the_show_not_a_season() {
+        assert_eq!(anime_part_episode("kitsu:44382:8"), Some(("kitsu:44382".into(), 8)));
+        assert_eq!(anime_part_episode("tt15765670:1:8"), None);
+        assert_eq!(anime_part_episode("kitsu:44382"), None);
+    }
+
+    #[test]
+    fn wrongly_saved_kitsu_seasons_are_repaired() {
+        assert_eq!(
+            repair_episode_ref(Some("tt15765670:44382:8"), Some(44382), Some(8)),
+            (Some("kitsu:44382:8".into()), None)
+        );
+        assert_eq!(
+            repair_episode_ref(Some("kitsu:44382:8"), Some(44382), Some(8)),
+            (Some("kitsu:44382:8".into()), None)
+        );
+        assert_eq!(
+            repair_episode_ref(Some("tt1:2:3"), Some(2), Some(3)),
+            (Some("tt1:2:3".into()), Some(2))
+        );
+        assert_eq!(
+            repair_episode_ref(Some("tt1:2019:3"), Some(2019), Some(3)),
+            (Some("tt1:2019:3".into()), Some(2019))
+        );
+    }
+}
