@@ -296,7 +296,7 @@ impl MpvRenderState {
         if self.render_context.is_null() {
             return None;
         }
-        let (get_info, now_us) = (self.api.mpv_render_context_get_info?, self.api.mpv_get_time_us?);
+        let (get_info, now_ns) = (self.api.mpv_render_context_get_info?, self.api.mpv_get_time_ns?);
         #[repr(C)]
         struct FrameInfo {
             flags: u64,
@@ -314,8 +314,10 @@ impl MpvRenderState {
         if info.flags & 1 == 0 || info.flags & 6 != 0 || info.target_time <= 0 {
             return None;
         }
-        let wait = info.target_time - unsafe { now_us(self.handle) };
-        (0..1_000_000).contains(&wait).then(|| std::time::Duration::from_micros(wait as u64))
+        // target_time is on mpv's nanosecond clock (vo_frame pts), not the
+        // microsecond one the API notes name.
+        let wait = info.target_time - unsafe { now_ns(self.handle) };
+        (0..1_000_000_000).contains(&wait).then(|| std::time::Duration::from_nanos(wait as u64))
     }
 
     pub fn report_swap(&mut self) {
