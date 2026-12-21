@@ -20,6 +20,8 @@ pub(super) struct MountedWelcome {
     down: bool,
 }
 
+const PLAYER_BASE: u64 = 1;
+
 fn node_id(widget: u64, slot: u32) -> u64 {
     (widget << 24) | slot as u64
 }
@@ -82,6 +84,7 @@ impl Gpu {
         custom_background: Option<&str>,
         home: &HomeModel,
         specs: Vec<layers::Spec>,
+        player: Option<&PlayerModel>,
         pre_present: Option<&PrePresent>,
     ) -> Result<FrameOutput, String> {
         self.flush();
@@ -144,6 +147,12 @@ impl Gpu {
                 launch: &mut self.launch_clip,
                 context: self.egui_context.clone(),
             };
+            if let Some(player) = player {
+                updates.push((
+                    PLAYER_BASE,
+                    Some(fluxa_ui::player_base(&context, viewport, player)),
+                ));
+            }
             let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> = specs
                 .iter()
                 .map(|spec| mounted.overlays[spec.slot].resolve(&context, spec))

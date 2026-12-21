@@ -200,6 +200,14 @@ impl Gpu {
                 && profiles.is_none()
                 && player.is_none()
                 && mounted_enabled(route))
+            || (welcome.is_none()
+                && profiles.is_none()
+                && player.is_some_and(|model| {
+                    fluxa_ui::player_skinnable(model)
+                        || fluxa_ui::has_sources_view(model)
+                        || fluxa_ui::has_recommendations_view(model)
+                })
+                && mounted_enabled(Route::Player))
         {
             if let Some(model) = profiles.as_deref_mut() {
                 crate::screens::profiles::sync_skin_fields(model);
@@ -210,10 +218,19 @@ impl Gpu {
                     .with_safe_bottom(safe_bottom)
                     .with_scroll_y(scroll_y);
             viewport.height = (viewport.height - self.keyboard).max(0.0);
-            let extra = match (welcome.as_deref(), profiles.as_deref()) {
-                (Some(model), _) => crate::skins::Extra::Welcome(model),
-                (None, Some(model)) => crate::skins::Extra::Profiles(model),
-                (None, None) => crate::skins::Extra::for_route(route, folder, folder_tab, guide),
+            let extra = match (welcome.as_deref(), profiles.as_deref(), player) {
+                (Some(model), _, _) => crate::skins::Extra::Welcome(model),
+                (None, Some(model), _) => crate::skins::Extra::Profiles(model),
+                (None, None, Some(model)) => {
+                    if fluxa_ui::has_recommendations_view(model) {
+                        crate::skins::Extra::Recommendations(model)
+                    } else if fluxa_ui::has_sources_view(model) {
+                        crate::skins::Extra::Sources(model)
+                    } else {
+                        crate::skins::Extra::Player(model)
+                    }
+                }
+                (None, None, None) => crate::skins::Extra::for_route(route, folder, folder_tab, guide),
             };
             let overlays = Overlays {
                 screens: &screens,
@@ -243,6 +260,7 @@ impl Gpu {
                 custom_background,
                 home,
                 specs,
+                player,
                 pre_present,
             );
         }
