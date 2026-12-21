@@ -138,6 +138,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "subtitleThreads"
         | "subtitleLateFrames"
         | "tvSubtitleLead"
+        | "videoPresentLead"
         | "subtitleAdaptiveScale"
         | "subtitleSwitchLookback"
         | "hi10pThreads"
@@ -523,6 +524,8 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "tvSubtitleLead" if value == "off" => localized_or("settings.option.off", "Off", language),
         "tvSubtitleLead" if value == "sync" => "TV sync (test)".to_owned(),
         "tvSubtitleLead" if value == "auto" => "Automatic".to_owned(),
+        "videoPresentLead" if value == "asap" => "As soon as drawn".to_owned(),
+        "videoPresentLead" => format!("{value} ms before due"),
         "tvSubtitleLead" => format!("{value} ms"),
         "hi10pQueue" => format!("{value}s"),
         "restartLead" if value == "0" => localized_or("settings.option.off", "Off", language),

@@ -290,6 +290,34 @@ impl MpvRenderState {
         Ok(true)
     }
 
+    /// How long until the next video frame is due on screen (mpv's target
+    /// time), if mpv has one: None for redraws, paused video or old libmpv.
+    pub fn next_frame_due_in(&self) -> Option<std::time::Duration> {
+        if self.render_context.is_null() {
+            return None;
+        }
+        let (get_info, now_us) = (self.api.mpv_render_context_get_info?, self.api.mpv_get_time_us?);
+        #[repr(C)]
+        struct FrameInfo {
+            flags: u64,
+            target_time: i64,
+        }
+        let mut info = FrameInfo { flags: 0, target_time: 0 };
+        let param = MpvRenderParam {
+            param_type: MPV_RENDER_PARAM_NEXT_FRAME_INFO,
+            data: (&mut info as *mut FrameInfo).cast(),
+        };
+        if unsafe { get_info(self.render_context, param) } < 0 {
+            return None;
+        }
+        // PRESENT (1), not REDRAW (2) or REPEAT (4): a new timed frame.
+        if info.flags & 1 == 0 || info.flags & 6 != 0 || info.target_time <= 0 {
+            return None;
+        }
+        let wait = info.target_time - unsafe { now_us(self.handle) };
+        (0..1_000_000).contains(&wait).then(|| std::time::Duration::from_micros(wait as u64))
+    }
+
     pub fn report_swap(&mut self) {
         if self.render_context.is_null() {
             return;

@@ -598,6 +598,15 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
         _ => "auto",
     };
     set_env("MPV_ESPLUS_SUB_LEAD", tv_lead);
+    // Picture timing: hold each finished picture until this long before its
+    // frame is due, so pictures (and subtitles over the TV's own video) reach
+    // the screen at the same point of their frame in light and heavy scenes.
+    let present_lead_us = match get("videoPresentLead") {
+        Some("asap") => -1,
+        Some(ms @ ("0" | "8" | "24" | "33")) => ms.parse::<i64>().unwrap_or(16) * 1000,
+        _ => 16_000,
+    };
+    super::gl_thread::PRESENT_LEAD_US.store(present_lead_us, std::sync::atomic::Ordering::Relaxed);
     // "TV sync" test: the window gets a synced video surface, so the TV may
     // hold Fluxa's picture back by its own video processing delay (GV Sync).
     set_env(

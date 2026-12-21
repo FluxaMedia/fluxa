@@ -8,7 +8,7 @@
 //! textures, and ends each picture with a fence; the UI thread only waits for
 //! that fence on the GPU and shows the texture.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -38,6 +38,32 @@ struct Slots {
     shown: [Option<usize>; 4],
     /// When each slot's picture was drawn.
     drawn_at: [Option<Instant>; SLOTS],
+    /// When mpv wants each slot's picture on screen (its target time).
+    due_at: [Option<Instant>; SLOTS],
+}
+
+/// "Picture timing": hold a finished picture until this long before its
+/// frame is due (microseconds), so pictures reach the screen at the same
+/// point of their frame however long they took to draw. Below 0: show each
+/// picture as soon as it is drawn. Subtitles over the TV's own video then
+/// land early in light scenes and late in heavy ones.
+pub(crate) static PRESENT_LEAD_US: AtomicI64 = AtomicI64::new(-1);
+
+/// When the picture the UI last took was due, for the presenter's stats.
+pub(crate) static TAKEN_DUE_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+impl Slots {
+    /// Whether the ready picture is still held back for its due time.
+    fn held(&self) -> bool {
+        let lead = PRESENT_LEAD_US.load(Ordering::Relaxed);
+        let Some((slot, _)) = self.ready.as_ref() else {
+            return false;
+        };
+        lead >= 0
+            && self.due_at[*slot].is_some_and(|due| {
+                Instant::now() + Duration::from_micros(lead as u64) < due
+            })
+    }
 }
 
 /// When the picture the UI last took was drawn; the presenter reads it once
@@ -208,7 +234,13 @@ impl RenderThread {
     pub(super) fn take(&self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
         let (slot, fence) = {
             let mut slots = self.slots.lock().ok()?;
+            if slots.held() {
+                return None;
+            }
             let (slot, fence) = slots.ready.take()?;
+            if let Ok(mut due) = TAKEN_DUE_AT.lock() {
+                *due = slots.due_at[slot];
+            }
             slots.shown = [Some(slot), slots.shown[0], slots.shown[1], slots.shown[2]];
             if let Ok(mut taken) = TAKEN_DRAWN_AT.lock() {
                 *taken = slots.drawn_at[slot];
@@ -224,7 +256,7 @@ impl RenderThread {
 
     /// Whether a finished picture is waiting to be shown.
     pub(super) fn has_ready(&self) -> bool {
-        self.slots.lock().is_ok_and(|slots| slots.ready.is_some())
+        self.slots.lock().is_ok_and(|slots| slots.ready.is_some() && !slots.held())
     }
 
     /// CPU time of each picture drawn since the last call.
@@ -379,6 +411,7 @@ fn run(
             std::thread::park_timeout(Duration::from_millis(4));
             continue;
         };
+        let due = render.next_frame_due_in().map(|wait| Instant::now() + wait);
         let began = Instant::now();
         let framebuffer = framebuffers[slot].0.get();
         match render.render_opengl_frame(framebuffer, size[0] as i32, size[1] as i32) {
@@ -401,6 +434,7 @@ fn run(
             .ok()
             .and_then(|mut slots| {
                 slots.drawn_at[slot] = Some(began);
+                slots.due_at[slot] = due;
                 slots.ready.replace((slot, Fence(fence)))
             });
         if let Some((_, Fence(old))) = old {

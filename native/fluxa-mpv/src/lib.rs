@@ -25,6 +25,7 @@ const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
 const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
 const MPV_RENDER_PARAM_ADVANCED_CONTROL: c_int = 10;
+const MPV_RENDER_PARAM_NEXT_FRAME_INFO: c_int = 11;
 const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
 const MPV_RENDER_PARAM_ICC_PROFILE: c_int = 6;
 const MPV_RENDER_PARAM_SW_SIZE: c_int = 17;
@@ -279,6 +280,8 @@ type MpvRenderContextSetUpdateCallback = unsafe extern "C" fn(
     *mut c_void,
 );
 type MpvRenderContextReportSwap = unsafe extern "C" fn(*mut MpvRenderContext);
+type MpvRenderContextGetInfo = unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
+type MpvGetTimeUs = unsafe extern "C" fn(*mut MpvHandle) -> i64;
 type MpvRenderContextSetParameter =
     unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
 type MpvRenderContextFree = unsafe extern "C" fn(*mut MpvRenderContext);

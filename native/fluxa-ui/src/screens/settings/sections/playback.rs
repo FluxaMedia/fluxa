@@ -96,6 +96,11 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 57] = [
         &["auto", "off", "sync", "-300", "-250", "-200", "-150", "-100", "-50", "0", "40", "80", "120", "160", "200"],
     ),
     row(
+        "Picture timing",
+        "videoPresentLead",
+        &["16", "asap", "0", "8", "24", "33"],
+    ),
+    row(
         "Subtitle adaptive scale",
         "subtitleAdaptiveScale",
         &["off", "on"],
@@ -169,7 +174,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 57] = [
 pub(in super::super) const PLAYBACK_GROUPS: [(usize, &str); 6] = [
     (8, "settings.group.playback"),
     (5, "settings.group.stream_reuse"),
-    (27, "settings.group.sources_video"),
+    (28, "settings.group.sources_video"),
     (9, "settings.group.skip_controls"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),

@@ -268,6 +268,13 @@ fn acquire(surface: &wgpu::Surface<'static>) -> Result<wgpu::SurfaceTexture, Str
 /// vsync); it sets the right "TV subtitle lead".
 fn note_picture_latency() {
     static STATE: Mutex<(Vec<f32>, Option<web_time::Instant>)> = Mutex::new((Vec::new(), None));
+    static DUE: Mutex<Vec<f32>> = Mutex::new(Vec::new());
+    #[cfg(feature = "gl-video")]
+    if let Some(due) = crate::playback::gl_thread::TAKEN_DUE_AT.lock().ok().and_then(|mut d| d.take()) {
+        let now = web_time::Instant::now();
+        let ms = if now >= due { (now - due).as_secs_f32() } else { -(due - now).as_secs_f32() } * 1000.0;
+        DUE.lock().unwrap_or_else(PoisonError::into_inner).push(ms);
+    }
     #[cfg(feature = "gl-video")]
     let drawn = crate::playback::gl_thread::TAKEN_DRAWN_AT
         .lock()
@@ -295,6 +302,19 @@ fn note_picture_latency() {
             );
         }
         values.clear();
+        let mut due = DUE.lock().unwrap_or_else(PoisonError::into_inner);
+        if !due.is_empty() {
+            due.sort_by(f32::total_cmp);
+            let avg = due.iter().sum::<f32>() / due.len() as f32;
+            eprintln!(
+                "picture vs due 10s: avg {avg:+.1} ms, p10 {:+.1}, p50 {:+.1}, p90 {:+.1} ({} pictures, negative = early)",
+                due[due.len() / 10],
+                due[due.len() / 2],
+                due[due.len() * 9 / 10],
+                due.len()
+            );
+            due.clear();
+        }
         state.1 = Some(now);
     }
 }

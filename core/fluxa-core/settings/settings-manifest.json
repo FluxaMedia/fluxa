@@ -492,6 +492,13 @@
       "category": "playback"
     },
     {
+      "key": "videoPresentLead",
+      "type": "string",
+      "default": "16",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "tvSubtitleLead",
       "type": "string",
       "default": "auto",
