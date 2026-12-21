@@ -194,21 +194,12 @@ impl Gpu {
             calendar,
             detail,
         };
-        if (welcome.is_some() && mounted_welcome_enabled())
-            || (welcome.is_none() && profiles.is_some() && mounted_enabled(Route::Profiles))
-            || (welcome.is_none()
-                && profiles.is_none()
-                && player.is_none()
-                && mounted_enabled(route))
-            || (welcome.is_none()
-                && profiles.is_none()
-                && player.is_some_and(|model| {
-                    fluxa_ui::player_skinnable(model)
-                        || fluxa_ui::has_sources_view(model)
-                        || fluxa_ui::has_recommendations_view(model)
-                })
-                && mounted_enabled(Route::Player))
-        {
+        let player_mounts = player.is_none_or(|model| {
+            fluxa_ui::player_skinnable(model)
+                || fluxa_ui::has_sources_view(model)
+                || fluxa_ui::has_recommendations_view(model)
+        });
+        if welcome.is_some() || profiles.is_some() || player_mounts {
             if let Some(model) = profiles.as_deref_mut() {
                 crate::screens::profiles::sync_skin_fields(model);
             }

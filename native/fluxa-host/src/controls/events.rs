@@ -103,7 +103,6 @@ impl FluxaHost {
                 return;
             }
             if state.welcome.is_some()
-                && crate::render::gpu::mounted_welcome_enabled()
                 && matches!(button, MouseButton::Primary)
             {
                 let position = [position.x, position.y];
@@ -242,8 +241,7 @@ impl FluxaHost {
     }
 
     pub fn egui_navigates(&self) -> bool {
-        self.peek(|state| state.welcome.is_some() && !crate::render::gpu::mounted_welcome_enabled())
-            .unwrap_or(false)
+        false
     }
 
     pub fn wants_keyboard(&self) -> bool {
