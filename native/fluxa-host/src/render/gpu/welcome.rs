@@ -14,6 +14,7 @@ pub(super) struct MountedWelcome {
     shaper: fluxa_ui::SharedShaper,
     renderer: SceneRenderer,
     mounted: HashMap<u64, Vec<u32>>,
+    overlays: Vec<layers::Overlay>,
     wordmark: Option<f32>,
     pointer: Option<fluxa_geom::Pos2>,
     down: bool,
@@ -60,6 +61,7 @@ impl MountedWelcome {
             shaper: std::sync::Arc::new(std::sync::Mutex::new(shaper)),
             renderer,
             mounted: HashMap::new(),
+            overlays: layers::Overlay::stack(),
             wordmark,
             pointer: None,
             down: false,
@@ -79,6 +81,7 @@ impl Gpu {
         events: Vec<fluxa_input::Event>,
         custom_background: Option<&str>,
         home: &HomeModel,
+        specs: Vec<layers::Spec>,
         pre_present: Option<&PrePresent>,
     ) -> Result<FrameOutput, String> {
         self.flush();
@@ -97,6 +100,7 @@ impl Gpu {
         let scale = self.density;
         let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
+        let mut stacked: Vec<fluxa_ui::SkinFrame> = Vec::new();
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
         for event in &events {
             match event {
@@ -158,9 +162,39 @@ impl Gpu {
                     context: &context,
                     pointer: pointer.map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y)),
                     down,
+                    opacity: 1.0,
                 },
                 |id, nodes| updates.push((id, nodes)),
             ));
+            for spec in &specs {
+                let overlay = &mut mounted.overlays[spec.slot];
+                let Some((tree, opacity)) = overlay.resolve(&context, spec) else {
+                    overlay.skin = fluxa_ui::MountedSkin::stacked(spec.slot + 1);
+                    continue;
+                };
+                overlay.skin.refresh_logos(&assets);
+                overlay.skin.arrange(
+                    &tree,
+                    viewport,
+                    &mounted.shaper,
+                    scale,
+                    mounted.wordmark.unwrap_or(1.0),
+                );
+                stacked.push(overlay.skin.paint(
+                    &mounted.shaper,
+                    scale,
+                    focused,
+                    None,
+                    &mut assets,
+                    fluxa_ui::PaintInput {
+                        context: &context,
+                        pointer: pointer.map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y)),
+                        down,
+                        opacity,
+                    },
+                    |id, nodes| updates.push((id, nodes)),
+                ));
+            }
         });
         {
             let mut backend = self.egui_renderer.lock();
@@ -187,6 +221,9 @@ impl Gpu {
         }
         let content = mounted.skin.content_height();
         let mut layout = crate::skins::remember(frame);
+        for frame in stacked {
+            draw::merge(&mut layout, crate::skins::remember_more(frame));
+        }
         layout.scroll_max = Some((content - viewport.height).max(0.0));
         for event in &events {
             match event {

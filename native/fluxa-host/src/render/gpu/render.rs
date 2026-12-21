@@ -126,7 +126,11 @@ impl Gpu {
                     crate::render::egui_input::egui_modifiers(modifiers),
                 ))
                 .into_iter()
-                .chain(events.into_iter().map(crate::render::egui_input::egui_event))
+                .chain(
+                    events
+                        .into_iter()
+                        .map(crate::render::egui_input::egui_event),
+                )
                 .collect(),
             focused: true,
             ..Default::default()
@@ -191,9 +195,7 @@ impl Gpu {
             detail,
         };
         if (welcome.is_some() && mounted_welcome_enabled())
-            || (welcome.is_none()
-                && profiles.is_some()
-                && mounted_enabled(Route::Profiles))
+            || (welcome.is_none() && profiles.is_some() && mounted_enabled(Route::Profiles))
             || (welcome.is_none()
                 && profiles.is_none()
                 && player.is_none()
@@ -213,6 +215,23 @@ impl Gpu {
                 (None, Some(model)) => crate::skins::Extra::Profiles(model),
                 (None, None) => crate::skins::Extra::for_route(route, folder, folder_tab, guide),
             };
+            let overlays = Overlays {
+                screens: &screens,
+                viewport,
+                route,
+                mini: None,
+                menu,
+                search,
+                ambient: None,
+                watch_together: watch_together.as_deref_mut(),
+                over_player: player.is_some() || profiles.is_some(),
+                over_welcome: welcome.is_some(),
+                window_fullscreen: self.window_fullscreen,
+            };
+            let specs = layers::specs(
+                &overlays,
+                &fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+            );
             return self.render_mounted(
                 extra,
                 &screens,
@@ -223,6 +242,7 @@ impl Gpu {
                 input_events,
                 custom_background,
                 home,
+                specs,
                 pre_present,
             );
         }

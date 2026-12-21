@@ -33,6 +33,7 @@ struct Widget {
             Style,
             u8,
             Option<(u8, u64)>,
+            u32,
         )>,
     >,
     page: Cell<usize>,
@@ -45,6 +46,7 @@ pub struct MountedSkin {
     viewport: Option<Viewport>,
     style_generation: u64,
     next_id: usize,
+    layer_base: i32,
     scale: f32,
     wordmark_aspect: f32,
     placed: HashMap<usize, Rect>,
@@ -53,6 +55,8 @@ pub struct MountedSkin {
 }
 
 const FIXED_INSET: f32 = 12.0;
+const ID_STRIDE: usize = 1 << 20;
+const LAYER_STRIDE: i32 = 1 << 20;
 
 fn items(align: Alignment) -> AlignItems {
     match align {
@@ -593,9 +597,18 @@ pub struct PaintInput<'a> {
     pub context: &'a crate::gfx::Context,
     pub pointer: Option<Pos2>,
     pub down: bool,
+    pub opacity: f32,
 }
 
 impl MountedSkin {
+    pub fn stacked(index: usize) -> Self {
+        Self {
+            next_id: index * ID_STRIDE,
+            layer_base: index as i32 * LAYER_STRIDE,
+            ..Self::default()
+        }
+    }
+
     pub fn refresh_logos(&mut self, assets: &impl HomeAssets) {
         let mut wanted = Vec::new();
         let mut stack: Vec<&Widget> = self.roots.iter().collect();
@@ -727,7 +740,7 @@ impl MountedSkin {
             targets: Vec::new(),
         };
         let mut fields = Vec::new();
-        let mut layer = 0;
+        let mut layer = self.layer_base;
         let page = Vec2::new(0.0, -viewport.scroll_y);
         let mut stack: Vec<(&Widget, Vec2, Rect)> = self
             .roots
@@ -870,6 +883,7 @@ impl MountedSkin {
                 resolved,
                 flags,
                 art_key,
+                input_state.opacity.to_bits(),
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
@@ -894,7 +908,7 @@ impl MountedSkin {
                     Node {
                         layer,
                         clip: clip_rect,
-                        primitive,
+                        primitive: primitive.faded(input_state.opacity),
                     },
                 ));
             };

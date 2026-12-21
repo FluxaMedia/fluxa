@@ -1,5 +1,6 @@
 mod assets;
 mod launch;
+mod layers;
 use crate::skins::Screens;
 use assets::*;
 pub(crate) use assets::{BRAND_MARK_BYTES, HostAssets, SvgIconRegistry};

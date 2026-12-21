@@ -241,6 +241,41 @@ pub fn draw_skin_transient(
     }
 }
 
+pub fn transient_opacity(context: &crate::gfx::Context, key: &str, present: bool) -> f32 {
+    let id = Id::new(("skin-transient", key));
+    let live = id.with("live");
+    let was = context
+        .data(|data| data.get_temp::<bool>(live))
+        .unwrap_or(false);
+    if present {
+        if !was {
+            crate::theme::motion::reset(context, id);
+        }
+        context.data_mut(|data| data.insert_temp(live, true));
+        if was {
+            crate::theme::motion::presence(context, id, true, crate::theme::motion::normal())
+        } else {
+            crate::theme::motion::appear(
+                context,
+                id,
+                crate::theme::motion::normal(),
+                crate::theme::motion::Ease::Out,
+            )
+        }
+    } else if was {
+        let opacity =
+            crate::theme::motion::presence(context, id, false, crate::theme::motion::normal());
+        if opacity <= 0.001 {
+            context.data_mut(|data| data.remove::<bool>(live));
+            crate::theme::motion::reset(context, id);
+            return 0.0;
+        }
+        opacity
+    } else {
+        0.0
+    }
+}
+
 thread_local! {
     static TOP_LAYER: Cell<bool> = const { Cell::new(false) };
 }
