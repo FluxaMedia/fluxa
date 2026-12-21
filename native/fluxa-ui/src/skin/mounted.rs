@@ -243,6 +243,10 @@ impl Zoom {
     }
 }
 
+fn modal(widget: &Widget) -> bool {
+    widget.skin.props.get("modal").is_some_and(truthy) || widget.children.iter().any(modal)
+}
+
 fn first_image(widget: &Widget) -> Option<usize> {
     widget
         .children
@@ -1012,6 +1016,9 @@ impl MountedSkin {
         let total = Vec2::new(view.x + side, view.y);
         fn collect<'a>(nodes: &'a [Widget], into: &mut Vec<&'a Widget>) {
             for node in nodes {
+                if node.style.hidden {
+                    continue;
+                }
                 if node.skin.kind == "fixed" {
                     into.push(node);
                 } else {
@@ -1067,17 +1074,18 @@ impl MountedSkin {
             } else if rail {
                 layer.align(AlignItems::START)
             } else {
+                let gap = if modal(node) { 0.0 } else { FIXED_INSET };
                 let top = if prop(&node.skin, "overlay") == "true" {
                     0.0
                 } else {
-                    FIXED_INSET
+                    gap
                 };
                 layer
                     .padding(Insets {
                         top: safe.top + top,
-                        right: safe.right + FIXED_INSET,
-                        bottom: safe.bottom + FIXED_INSET,
-                        left: safe.left + FIXED_INSET,
+                        right: safe.right + gap,
+                        bottom: safe.bottom + gap,
+                        left: safe.left + gap,
                     })
                     .align(AlignItems::CENTER)
             });
