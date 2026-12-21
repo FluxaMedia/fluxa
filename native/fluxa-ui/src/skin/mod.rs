@@ -23,7 +23,7 @@ mod lazy;
 mod media;
 mod mounted;
 pub use mounted::{EditView, MountedSkin, PaintInput, SharedShaper, set_edit_view};
-pub(crate) use mounted::{rgba, scene_rect, texture_key};
+pub(crate) use mounted::{rgba, scene_quad, scene_rect, texture_key};
 mod pinned;
 mod prefetch;
 mod replay;
@@ -47,7 +47,7 @@ use self::lazy::{expand_flow, has_flow};
 pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
-    PlayingVideo, VideoRequest, expanded_trailer, set_expanded_trailer, player_video, set_player_video,
+    PlayingVideo, VideoRequest, expanded_trailer, playing_video, set_expanded_trailer, player_video, set_player_video,
     set_playing_video, take_video_request, video_playing,
 };
 use self::pinned::*;

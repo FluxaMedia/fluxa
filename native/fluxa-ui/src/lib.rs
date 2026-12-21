@@ -41,7 +41,7 @@ pub use skin::{
     BUILT_NODES, CARD_HITS, CARD_MISSES, EditView, MountedSkin, PaintInput, PlayingVideo, SharedShaper,
     SkinFrame, SkinTarget, VideoRequest, draw_skin, draw_skin_faded, draw_skin_overlay,
     draw_skin_pinned, draw_skin_transient, expanded_trailer, grid_windows, pager_swipe,
-    reveal_shelf_card, row_strip, set_expanded_trailer, player_video, set_player_video, set_playing_video,
+    reveal_shelf_card, row_strip, set_expanded_trailer, player_video, playing_video, set_player_video, set_playing_video,
     set_edit_view, set_realizer, skin_group_rect, take_skips, take_video_request, transient_opacity,
     video_playing,
 };
@@ -67,7 +67,7 @@ pub use input::ime::{ImeOp, ImeState};
 pub use screens::ambient::{
     AmbientView, HOLD_AT as AMBIENT_HOLD_AT, MOTION_COUNT as AMBIENT_MOTIONS,
     OVERLAY_IN as AMBIENT_FADE_IN, OVERLAY_OUT as AMBIENT_FADE_OUT,
-    SLIDE_SECONDS as AMBIENT_SLIDE_SECONDS, draw_ambient, next_motion as next_ambient_motion,
+    SLIDE_SECONDS as AMBIENT_SLIDE_SECONDS, ambient_nodes, draw_ambient, next_motion as next_ambient_motion,
 };
 pub use screens::calendar::calendar_data;
 pub use theme::motion::{page_transition, reduce_motion, set_reduce_motion};
@@ -75,7 +75,7 @@ pub use widgets::card_registry::{card_preview, card_raw, register_cards};
 pub use widgets::components::{
     ActionMenuItem, DOM_TRAILER, FocusedField, Glass, ImageFit, ImageHole, InputKind,
     LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole,
-    caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, draw_launch,
+    caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, draw_launch, launch_nodes,
     focused_field, input_kind, is_text_node, keyboard_inset, launch_elapsed, launch_holds,
     launch_waiting, request_field_focus, set_input_caret, set_keyboard_inset, set_liquid_glass,
     set_pending_field, text_grip_hit,
@@ -96,7 +96,7 @@ pub use screens::guide::{
 pub use screens::player::{
     ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerModel, PlayerOptions, PlayerPanel,
     PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind, SourceBadge, StatsSection,
-    SyncRole, ToastGauge, content_warning_duration, draw_player_with, format_time, player_base, set_skin_cue,
+    SyncRole, ToastGauge, content_warning_duration, draw_player_with, format_time, player_base, player_cue, set_skin_cue,
     has_recommendations_view, has_sources_view, is_sources_modal, player_data, player_data_for,
     player_skinnable, player_toast_data, recommendations_data, sources_data, subtitle_lift,
     torrent_status_lines,

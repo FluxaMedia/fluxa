@@ -35,6 +35,14 @@ pub fn set_playing_video(context: &crate::gfx::Context, playing: Option<PlayingV
     });
 }
 
+pub fn playing_video(context: &crate::gfx::Context) -> Option<PlayingVideo> {
+    context.data(|data| data.get_temp::<PlayingVideo>(Id::new("skin-video-playing")))
+}
+
+pub fn request_video(context: &crate::gfx::Context, request: VideoRequest) {
+    context.data_mut(|data| data.insert_temp(Id::new("skin-video-request"), request));
+}
+
 pub fn video_playing(context: &crate::gfx::Context) -> bool {
     context
         .data(|data| data.get_temp::<PlayingVideo>(Id::new("skin-video-playing")))

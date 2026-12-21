@@ -594,6 +594,30 @@ pub(crate) fn rgba(color: Color32) -> Rgba {
     Rgba(color.to_srgba_unmultiplied())
 }
 
+pub(crate) fn scene_quad(
+    layer: i32,
+    clip: Rect,
+    rect: Rect,
+    fill: Fill,
+    picture: Option<(TextureId, fluxa_scene::Rect)>,
+) -> Node {
+    Node {
+        layer,
+        clip: scene_rect(clip),
+        primitive: Primitive::Quad {
+            rect: scene_rect(rect),
+            radii: [0.0; 4],
+            fill,
+            border: None,
+            picture: picture.map(|(texture, uv)| Picture {
+                texture: texture_key(texture),
+                uv,
+            }),
+            backdrop: 0.0,
+        },
+    }
+}
+
 pub(crate) fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
     fluxa_scene::Rect::new(rect.min.x, rect.min.y, rect.width(), rect.height())
 }
@@ -618,6 +642,95 @@ pub struct PaintInput<'a> {
     pub pointer: Option<Pos2>,
     pub down: bool,
     pub opacity: f32,
+}
+
+#[derive(Clone, Copy)]
+struct SeekMarks {
+    hover: Option<(f32, f64)>,
+    dot: Option<f32>,
+}
+
+fn seek_marks(node: &Resolved, rect: Rect, pointer: Option<Pos2>, focused: bool) -> Option<SeekMarks> {
+    if prop(node, "drag") != "seek" {
+        return None;
+    }
+    let duration = prop(node, "max").parse::<f64>().ok().filter(|max| *max > 0.0)?;
+    let scrub = prop(node, "scrub").parse::<f64>().ok();
+    let position = prop(node, "position").parse::<f64>().ok();
+    let x_of = |time: f64| rect.left() + rect.width() * (time / duration).clamp(0.0, 1.0) as f32;
+    let hover = pointer
+        .filter(|at| rect.contains(*at))
+        .map(|at| {
+            let fraction = ((at.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+            (at.x, duration * f64::from(fraction))
+        })
+        .or_else(|| {
+            let time = scrub.filter(|_| focused)?.clamp(0.0, duration);
+            Some((x_of(time), time))
+        });
+    let dot = focused
+        .then(|| scrub.or(position))
+        .flatten()
+        .map(x_of);
+    Some(SeekMarks { hover, dot })
+}
+
+fn video_texture(node: &Resolved, context: &crate::gfx::Context) -> Option<TextureId> {
+    match prop(node, "source").as_ref() {
+        "player" => player_video(context),
+        "expanded" => expanded_trailer(context)
+            .and(playing_video(context))
+            .map(|playing| playing.texture),
+        _ => {
+            let item = prop(node, "item");
+            if item.is_empty() {
+                return None;
+            }
+            let urls = node
+                .props
+                .get("urls")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|url| url.as_str().map(str::to_owned))
+                .collect();
+            let delay = node
+                .props
+                .get("delay")
+                .and_then(Value::as_f64)
+                .unwrap_or(2.0)
+                .max(0.0);
+            request_video(
+                context,
+                VideoRequest {
+                    item: item.to_string(),
+                    urls,
+                    delay,
+                },
+            );
+            playing_video(context)
+                .filter(|playing| playing.item == item)
+                .map(|playing| playing.texture)
+        }
+    }
+}
+
+fn expanded_target(context: &crate::gfx::Context, rect: Rect) -> Rect {
+    let progress = expanded_trailer(context)
+        .and_then(|state| state["progress"].as_f64())
+        .unwrap_or(1.0) as f32;
+    let origin = context
+        .data(|data| data.get_temp::<Rect>(Id::new("skin-video-origin")))
+        .map_or(rect, |part| {
+            let at = |x: f32, y: f32| rect.min + Vec2::new(x * rect.width(), y * rect.height());
+            Rect::from_min_max(at(part.min.x, part.min.y), at(part.max.x, part.max.y))
+        });
+    let scale = (rect.width() / 16.0).min(rect.height() / 9.0);
+    let full = Rect::from_center_size(rect.center(), Vec2::new(16.0, 9.0) * scale);
+    Rect::from_min_max(
+        origin.min + (full.min - origin.min) * progress,
+        origin.max + (full.max - origin.max) * progress,
+    )
 }
 
 impl MountedSkin {
@@ -850,6 +963,8 @@ impl MountedSkin {
                 node.action.clone().map(SkinTarget::Action)
             };
             let focused = target.is_some() && focus == Some(id);
+            let seek = seek_marks(node, rect, input_state.pointer, focused);
+            let video = (node.kind == "video").then(|| video_texture(node, input_state.context));
             if let Some(target) = target {
                 frame.layout.focusable.push((id, rect));
                 frame.targets.push((id, target));
@@ -936,6 +1051,18 @@ impl MountedSkin {
             } else {
                 0
             };
+            let art_key = art_key
+                .or(video.flatten().map(|texture| match texture {
+                    TextureId::Managed(id) => (0u8, id),
+                    TextureId::User(id) => (1u8, id),
+                }))
+                .or(seek.map(|marks| {
+                    (
+                        2u8,
+                        u64::from(marks.hover.map_or(0, |(x, _)| x.to_bits()))
+                            | u64::from(marks.dot.map_or(0, f32::to_bits)) << 32,
+                    )
+                }));
             let paint_key = (
                 rect,
                 paint_clip,
@@ -1363,27 +1490,158 @@ impl MountedSkin {
                     }
                 }
             }
-            if node.kind == "video" && prop(node, "source") == "player" {
-                let texture = input_state
-                    .context
-                    .data(|data| data.get_temp::<TextureId>(Id::new("skin-player-video")));
-                if let Some(texture) = texture {
-                    let radius = node
-                        .props
-                        .get("radius")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.0) as f32;
+            if let Some(Some(texture)) = video {
+                let radius = node
+                    .props
+                    .get("radius")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0) as f32;
+                let (dest, uv) = match prop(node, "source").as_ref() {
+                    "player" => (rect, fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0)),
+                    "expanded" => {
+                        let target = expanded_target(input_state.context, rect);
+                        let uv = crate::render::paint::cover_uv([1920, 1080], target);
+                        (
+                            target,
+                            fluxa_scene::Rect::new(uv.min.x, uv.min.y, uv.width(), uv.height()),
+                        )
+                    }
+                    _ => {
+                        let focus = node
+                            .props
+                            .get("focus")
+                            .and_then(Value::as_f64)
+                            .map_or(0.5, |value| value.clamp(0.0, 1.0) as f32);
+                        let uv = crate::render::paint::cover_uv_focus([1920, 1080], rect, [0.5, focus]);
+                        (
+                            rect,
+                            fluxa_scene::Rect::new(uv.min.x, uv.min.y, uv.width(), uv.height()),
+                        )
+                    }
+                };
+                if prop(node, "source") != "player"
+                    && prop(node, "source") != "expanded"
+                    && expanded_trailer(input_state.context).is_none()
+                {
+                    let part = |point: Pos2| {
+                        Pos2::new(point.x / viewport.width.max(1.0), point.y / viewport.height.max(1.0))
+                    };
+                    input_state.context.data_mut(|data| {
+                        data.insert_temp(
+                            Id::new("skin-video-origin"),
+                            Rect::from_min_max(part(rect.min), part(rect.max)),
+                        );
+                    });
+                }
+                if prop(node, "source") == "expanded" {
                     push(
-                        6,
+                        5,
                         Primitive::Quad {
                             rect: scene_rect(rect),
-                            radii: [radius; 4],
-                            fill: Fill::Solid(Rgba([255, 255, 255, 255])),
+                            radii: [0.0; 4],
+                            fill: Fill::Solid(Rgba([0, 0, 0, 255])),
                             border: None,
-                            picture: Some(Picture {
-                                texture: texture_key(texture),
-                                uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
-                            }), backdrop: 0.0, },
+                            picture: None,
+                            backdrop: 0.0,
+                        },
+                    );
+                }
+                push(
+                    6,
+                    Primitive::Quad {
+                        rect: scene_rect(dest),
+                        radii: [radius; 4],
+                        fill: Fill::Solid(Rgba([255, 255, 255, 255])),
+                        border: None,
+                        picture: Some(Picture {
+                            texture: texture_key(texture),
+                            uv,
+                        }),
+                        backdrop: 0.0,
+                    },
+                );
+            }
+            if let Some(marks) = seek {
+                let ink = rgba(crate::geometry::metrics::theme().text_primary);
+                let halo = crate::vars::px("seek-dot-halo");
+                if let Some(x) = marks.dot {
+                    let radius = rect.height() * crate::vars::px("seek-dot-ratio");
+                    let at = rect.center().y;
+                    push(
+                        20,
+                        Primitive::Quad {
+                            rect: fluxa_scene::Rect::new(
+                                x - radius - halo,
+                                at - radius - halo,
+                                (radius + halo) * 2.0,
+                                (radius + halo) * 2.0,
+                            ),
+                            radii: [radius + halo; 4],
+                            fill: Fill::Solid(Rgba([0, 0, 0, 90])),
+                            border: None,
+                            picture: None,
+                            backdrop: 0.0,
+                        },
+                    );
+                    push(
+                        21,
+                        Primitive::Quad {
+                            rect: fluxa_scene::Rect::new(
+                                x - radius,
+                                at - radius,
+                                radius * 2.0,
+                                radius * 2.0,
+                            ),
+                            radii: [radius; 4],
+                            fill: Fill::Solid(ink),
+                            border: None,
+                            picture: None,
+                            backdrop: 0.0,
+                        },
+                    );
+                }
+                if let Some((x, time)) = marks.hover {
+                    let label = crate::format_time(time);
+                    let shaped = shaper.lock().unwrap().shape(
+                        &label,
+                        TextStyle {
+                            size: crate::vars::px("text-sm"),
+                            weight: 500.0,
+                            line_height: 1.2,
+                            align: Align::Start,
+                            lines: 1,
+                        },
+                        None,
+                    );
+                    let pad = crate::vars::px("seek-tip-pad");
+                    let width = shaped.width + pad * 2.0;
+                    let height = shaped.height + pad;
+                    let left = (x - width * 0.5)
+                        .clamp(rect.left(), (rect.right() - width).max(rect.left()));
+                    let top = rect.top() - crate::vars::px("seek-tip-gap") - height;
+                    push(
+                        22,
+                        Primitive::Quad {
+                            rect: fluxa_scene::Rect::new(left, top, width, height),
+                            radii: [crate::vars::px("player-thumb-radius"); 4],
+                            fill: Fill::Solid(Rgba([
+                                0,
+                                0,
+                                0,
+                                crate::vars::byte("player-thumb-backdrop"),
+                            ])),
+                            border: None,
+                            picture: None,
+                            backdrop: 0.0,
+                        },
+                    );
+                    push(
+                        23,
+                        Primitive::Text {
+                            origin: [left + pad, top + pad * 0.5],
+                            shaped,
+                            color: ink,
+                        },
                     );
                 }
             }

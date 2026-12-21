@@ -434,6 +434,50 @@ pub fn player_base(
     nodes
 }
 
+pub fn player_cue(
+    viewport: Viewport,
+    player: &PlayerModel,
+    shaper: &crate::skin::SharedShaper,
+) -> Vec<(u32, fluxa_scene::Node)> {
+    use fluxa_scene::{Node, Primitive, Rgba};
+    let Some(text) = player.subtitle.as_deref().filter(|text| !text.is_empty()) else {
+        return Vec::new();
+    };
+    let width = viewport.width * 0.8;
+    let shaped = shaper.lock().unwrap().shape(
+        text,
+        fluxa_text::Style {
+            size: crate::vars::px("text-xl"),
+            weight: 500.0,
+            line_height: 1.2,
+            align: fluxa_text::Align::Center,
+            lines: 0,
+        },
+        Some(width),
+    );
+    let lift = crate::vars::px(if player.controls_visible {
+        "player-cue-lift"
+    } else {
+        "player-cue-lift-hidden"
+    });
+    let screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    vec![(
+        0,
+        Node {
+            layer: -500,
+            clip: crate::skin::scene_rect(screen),
+            primitive: Primitive::Text {
+                origin: [
+                    (viewport.width - shaped.width) * 0.5,
+                    viewport.height - lift - shaped.height,
+                ],
+                shaped,
+                color: Rgba([255, 255, 255, 255]),
+            },
+        },
+    )]
+}
+
 pub fn format_time(seconds: f64) -> String {
     let total = seconds.max(0.0).floor() as u64;
     let (hours, minutes, seconds) = (total / 3600, (total / 60) % 60, total % 60);
