@@ -267,8 +267,6 @@ pub(super) struct Solver {
     ids: HashMap<NodeId, usize>,
 }
 
-unsafe impl Send for Solver {}
-
 impl Default for Solver {
     fn default() -> Self {
         let mut tree = TaffyTree::new();

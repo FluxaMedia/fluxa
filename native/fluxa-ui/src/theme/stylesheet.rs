@@ -524,6 +524,10 @@ impl Scope {
     }
 }
 
+pub(crate) fn chain_signature(parent: u64, frame: &Frame) -> u64 {
+    Scope::new(parent, frame.clone()).signature
+}
+
 fn scope_signature() -> u64 {
     SCOPES.with(|stack| stack.borrow().last().map_or(0, |scope| scope.signature))
 }

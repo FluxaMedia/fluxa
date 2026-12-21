@@ -38,6 +38,8 @@ struct Widget {
         )>,
     >,
     page: Cell<usize>,
+    context: u64,
+    hosted: bool,
 }
 
 #[derive(Default)]
@@ -51,8 +53,9 @@ pub struct MountedSkin {
     scale: f32,
     wordmark_aspect: f32,
     placed: Placed,
-    solver: Solver,
+    solver: SolverSlot,
     catalog: Catalog,
+    hosts: Vec<Host>,
     scrolled: HashMap<String, Vec2>,
     states: std::cell::RefCell<IdMap<(Rect, u8)>>,
 }
@@ -106,100 +109,248 @@ thread_local! {
     static LOGOS: std::cell::RefCell<HashMap<String, Vec2>> = Default::default();
 }
 
+struct SolverSlot(usize);
+
+thread_local! {
+    static SOLVERS: RefCell<HashMap<usize, Solver>> = RefCell::new(HashMap::new());
+}
+
+static NEXT_SOLVER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+
+impl Default for SolverSlot {
+    fn default() -> Self {
+        Self(NEXT_SOLVER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+impl SolverSlot {
+    fn solve(&self, spec: Spec, bounds: Rect) -> Placed {
+        SOLVERS.with(|solvers| {
+            solvers
+                .borrow_mut()
+                .entry(self.0)
+                .or_default()
+                .solve(spec, bounds)
+        })
+    }
+}
+
+impl Drop for SolverSlot {
+    fn drop(&mut self) {
+        let _ = SOLVERS.try_with(|solvers| solvers.borrow_mut().remove(&self.0));
+    }
+}
+
+struct Host {
+    scroll: String,
+    count: usize,
+    pitch: f32,
+    range: std::ops::Range<usize>,
+}
+
+struct Pass<'a> {
+    next_id: &'a mut usize,
+    scrolled: &'a HashMap<String, Vec2>,
+    view_width: f32,
+    restyle: bool,
+    hosts: &'a mut Vec<Host>,
+}
+
+const WINDOW_MIN: usize = 24;
+const WINDOW_REACH: usize = 6;
+const WINDOW_SLACK: usize = 2;
+
+fn demand(offset: f32, view_width: f32, pitch: f32, count: usize) -> std::ops::Range<usize> {
+    let first = (offset / pitch).floor().max(0.0) as usize;
+    let last = ((offset + view_width) / pitch).ceil().max(0.0) as usize;
+    first.min(count)..last.min(count)
+}
+
 impl Widget {
+    fn window(
+        pass: &mut Pass<'_>,
+        skin: &Resolved,
+        scroll: &str,
+        style: &Style,
+        ancestors: &mut Vec<stylesheet::Frame>,
+        links: &mut Vec<Link>,
+    ) -> Option<Resolved> {
+        let handle = super::lazy::windowable(skin)?;
+        let count = handle.count();
+        if count < WINDOW_MIN {
+            return None;
+        }
+        let probe = super::lazy::realize_range(handle, 0..1);
+        let mut scratch = usize::MAX / 2;
+        let mut spare = Vec::new();
+        let mut scratch_pass = Pass {
+            next_id: &mut scratch,
+            scrolled: pass.scrolled,
+            view_width: pass.view_width,
+            restyle: true,
+            hosts: &mut spare,
+        };
+        let built = Self::reconcile(Vec::new(), &probe, &mut scratch_pass, ancestors, links, 0, None);
+        let first = built.first()?;
+        let width = first.skin.width.or(first.style.width)?;
+        let gap = skin.gap.unwrap_or(style.gap);
+        let pitch = width + gap;
+        if pitch <= 0.0 {
+            return None;
+        }
+        let offset = pass.scrolled.get(scroll).map_or(0.0, |at| at.x);
+        let wanted = demand(offset, pass.view_width, pitch, count);
+        let range = wanted.start.saturating_sub(WINDOW_REACH)..(wanted.end + WINDOW_REACH).min(count);
+        let mut children = Vec::new();
+        if range.start > 0 {
+            let mut far = Resolved::far_run(format!("{}.lo", skin.key), range.start);
+            far.width = Some((range.start as f32 * pitch - gap).max(0.0));
+            children.push(far);
+        }
+        children.extend(super::lazy::realize_range(handle, range.clone()));
+        if range.end < count {
+            let mut far = Resolved::far_run(format!("{}.hi", skin.key), count - range.end);
+            far.width = Some(((count - range.end) as f32 * pitch - gap).max(0.0));
+            children.push(far);
+        }
+        pass.hosts.push(Host {
+            scroll: scroll.to_owned(),
+            count,
+            pitch,
+            range,
+        });
+        Some(super::lazy::windowed(skin, children))
+    }
+
     fn reconcile(
         previous: Vec<Self>,
         nodes: &[Resolved],
-        next_id: &mut usize,
+        pass: &mut Pass<'_>,
         ancestors: &mut Vec<stylesheet::Frame>,
         links: &mut Vec<Link>,
+        signature: u64,
+        scroll: Option<&str>,
     ) -> Vec<Self> {
         let mut previous: HashMap<_, _> = previous
             .into_iter()
             .map(|widget| (widget.skin.key.clone(), widget))
             .collect();
-        nodes
-            .iter()
-            .enumerate()
-            .map(|(index, skin)| {
-                let realized;
-                let skin = if skin.children.iter().any(|child| child.lazy.is_some()) {
-                    realized = super::lazy::realize_all(skin);
-                    &realized
-                } else {
-                    skin
-                };
-                let old = previous.remove(&skin.key);
-                let (id, children, painted) = old
-                    .map(|old| {
-                        let painted = if old.skin.kind == skin.kind
-                            && old.skin.props == skin.props
-                            && old.skin.text == skin.text
-                            && old.skin.class == skin.class
-                        {
-                            old.painted
-                        } else {
-                            Cell::new(None)
-                        };
-                        (old.id, old.children, painted)
-                    })
-                    .unwrap_or_else(|| {
-                        *next_id += 1;
-                        (*next_id, Vec::new(), Cell::new(None))
-                    });
-                let parts = class_parts(skin, Some((index, nodes.len())));
-                let chain = links.clone();
-                let style = stylesheet::within(ancestors, || {
-                    parts
-                        .map(|(rule, modifiers)| stylesheet::base_with(rule, modifiers))
-                        .unwrap_or_else(|| {
-                            let kind = format!("<{}>", skin.kind);
-                            stylesheet::base_with("", &[&kind])
-                        })
-                });
-                let depth = ancestors.len();
-                let link_depth = links.len();
-                let names: Vec<Shared<str>> = skin
-                    .class
-                    .as_deref()
-                    .unwrap_or_default()
-                    .split_whitespace()
-                    .map(class_name)
-                    .collect();
-                links.push(Link {
-                    id,
-                    classes: names,
-                    inherited: style,
-                });
-                for (index, class) in skin
-                    .class
-                    .as_deref()
-                    .unwrap_or_default()
-                    .split_whitespace()
-                    .enumerate()
-                {
-                    let frame = stylesheet::Frame::plain(class_name(class), 0);
-                    ancestors.push(if index == 0 {
-                        frame.inheriting(&style)
+        let len = nodes.len();
+        let mut built = Vec::with_capacity(len);
+        for (index, skin) in nodes.iter().enumerate() {
+            let windowable = super::lazy::windowable(skin).is_some();
+            let realized;
+            let skin = if !windowable && skin.children.iter().any(|child| child.lazy.is_some()) {
+                realized = super::lazy::realize_all(skin);
+                &realized
+            } else {
+                skin
+            };
+            let context = crate::util::fast::hash((signature, index, len));
+            let old = previous.remove(&skin.key);
+            let unchanged = old.as_ref().is_some_and(|old| {
+                !pass.restyle && !old.hosted && !windowable && old.context == context && old.skin == *skin
+            });
+            if unchanged && let Some(old) = old {
+                built.push(old);
+                continue;
+            }
+            let (id, children, painted) = old
+                .map(|old| {
+                    let painted = if old.skin.kind == skin.kind
+                        && old.skin.props == skin.props
+                        && old.skin.text == skin.text
+                        && old.skin.class == skin.class
+                    {
+                        old.painted
                     } else {
-                        frame
-                    });
+                        Cell::new(None)
+                    };
+                    (old.id, old.children, painted)
+                })
+                .unwrap_or_else(|| {
+                    *pass.next_id += 1;
+                    (*pass.next_id, Vec::new(), Cell::new(None))
+                });
+            let parts = class_parts(skin, Some((index, len)));
+            let chain = links.clone();
+            let style = stylesheet::within(ancestors, || {
+                parts
+                    .map(|(rule, modifiers)| stylesheet::base_with(rule, modifiers))
+                    .unwrap_or_else(|| {
+                        let kind = format!("<{}>", skin.kind);
+                        stylesheet::base_with("", &[&kind])
+                    })
+            });
+            let depth = ancestors.len();
+            let link_depth = links.len();
+            let names: Vec<Shared<str>> = skin
+                .class
+                .as_deref()
+                .unwrap_or_default()
+                .split_whitespace()
+                .map(class_name)
+                .collect();
+            links.push(Link {
+                id,
+                classes: names,
+                inherited: style,
+            });
+            let mut inner = signature;
+            for (index, class) in skin
+                .class
+                .as_deref()
+                .unwrap_or_default()
+                .split_whitespace()
+                .enumerate()
+            {
+                let frame = stylesheet::Frame::plain(class_name(class), 0);
+                let frame = if index == 0 {
+                    frame.inheriting(&style)
+                } else {
+                    frame
+                };
+                inner = stylesheet::chain_signature(inner, &frame);
+                ancestors.push(frame);
+            }
+            let here = if skin.kind == "scroll" && prop(skin, "axis") != "y" {
+                Some(skin.key.as_str())
+            } else {
+                scroll
+            };
+            let windowed = match (windowable, here) {
+                (true, Some(here)) => Self::window(pass, skin, here, &style, ancestors, links),
+                _ => None,
+            };
+            let windowed_here = windowed.is_some();
+            let full;
+            let skin = match windowed {
+                Some(ref node) => node,
+                None if windowable => {
+                    full = super::lazy::realize_all(skin);
+                    &full
                 }
-                let children = Self::reconcile(children, &skin.children, next_id, ancestors, links);
-                ancestors.truncate(depth);
-                links.truncate(link_depth);
-                Self {
-                    id,
-                    skin: skin.clone(),
-                    style,
-                    parts,
-                    chain,
-                    children,
-                    painted,
-                    page: Cell::new(0),
-                }
-            })
-            .collect()
+                None => skin,
+            };
+            let hosts_before = pass.hosts.len();
+            let children = Self::reconcile(children, &skin.children, pass, ancestors, links, inner, here);
+            let hosted = windowed_here || pass.hosts.len() > hosts_before;
+            ancestors.truncate(depth);
+            links.truncate(link_depth);
+            built.push(Self {
+                id,
+                skin: skin.clone(),
+                style,
+                parts,
+                chain,
+                children,
+                painted,
+                page: Cell::new(0),
+                context,
+                hosted,
+            });
+        }
+        built
     }
 
     fn layout(
@@ -557,31 +708,52 @@ impl MountedSkin {
     ) -> bool {
         crate::geometry::metrics::enter(viewport);
         let style_generation = stylesheet::generation();
+        let same_layout = self
+            .viewport
+            .is_some_and(|old| Viewport { scroll_y: viewport.scroll_y, ..old } == viewport);
+        let restyle = self.style_generation != style_generation
+            || !same_layout
+            || self.scale != scale;
+        let windows_stale = self.hosts.iter().any(|host| {
+            let offset = self.scrolled.get(&host.scroll).map_or(0.0, |at| at.x);
+            let need = demand(offset, viewport.width, host.pitch, host.count);
+            let need = need.start.saturating_sub(WINDOW_SLACK)..(need.end + WINDOW_SLACK).min(host.count);
+            !need.is_empty() && (need.start < host.range.start || need.end > host.range.end)
+        });
         let source_changed = self
             .source
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(old, source));
-        let same_layout = self
-            .viewport
-            .is_some_and(|old| Viewport { scroll_y: viewport.scroll_y, ..old } == viewport);
         if !source_changed
             && same_layout
             && self.style_generation == style_generation
             && self.scale == scale
             && self.wordmark_aspect == wordmark_aspect
+            && !windows_stale
         {
             self.viewport = Some(viewport);
             return false;
         }
         self.scale = scale;
         self.wordmark_aspect = wordmark_aspect;
+        let mut hosts = Vec::new();
+        let mut pass = Pass {
+            next_id: &mut self.next_id,
+            scrolled: &self.scrolled,
+            view_width: viewport.width,
+            restyle,
+            hosts: &mut hosts,
+        };
         self.roots = Widget::reconcile(
             std::mem::take(&mut self.roots),
             source,
-            &mut self.next_id,
+            &mut pass,
             &mut Vec::new(),
             &mut Vec::new(),
+            0,
+            None,
         );
+        self.hosts = hosts;
         self.catalog = Catalog::of(&self.roots);
         self.source = Some(source.clone());
         self.viewport = Some(viewport);

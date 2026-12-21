@@ -322,3 +322,24 @@ pub(super) fn realize_all(node: &Resolved) -> Resolved {
     node.children = Arc::new(children);
     node
 }
+
+pub(super) fn windowable(node: &Resolved) -> Option<&Arc<LazyList>> {
+    match node.children.as_slice() {
+        [only] => only.lazy.as_ref().filter(|handle| !handle.flow()),
+        _ => None,
+    }
+}
+
+pub(super) fn realize_range(handle: &LazyList, range: Range<usize>) -> Vec<Resolved> {
+    REALIZER
+        .get()
+        .and_then(|realize| realize(handle, range))
+        .map(|items| items.into_iter().flatten().collect())
+        .unwrap_or_default()
+}
+
+pub(super) fn windowed(node: &Resolved, children: Vec<Resolved>) -> Resolved {
+    let mut node = node.clone();
+    node.children = Arc::new(children);
+    node
+}
