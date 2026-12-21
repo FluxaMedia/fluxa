@@ -645,7 +645,7 @@ impl Widget {
         let mut layout = match skin.kind.as_str() {
             "pager" => Spec::column(children),
             "row" => Spec::row(children),
-            "column" | "page" => Spec::column(children).min_width(0.0),
+            "column" | "page" => Spec::column(children),
             "grid" => {
                 let (cell, gap, _) = self.grid_cells(view);
                 Spec::row(
@@ -731,6 +731,12 @@ impl Widget {
             _ => Spec::leaf(size),
         }
         .id(self.id);
+        let fluid = float_width.or(skin.width).or(style.width).is_none()
+            && calc_size(style.width_calc, view, None).is_none()
+            && style.width_vw.is_none();
+        if fluid && matches!(skin.kind.as_str(), "column" | "page") {
+            layout = layout.min_width(0.0);
+        }
         let bleed = bled(style.bleed, safe);
         let spread = bleed.left + bleed.right;
         let rise = bleed.top + bleed.bottom;
