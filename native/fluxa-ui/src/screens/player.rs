@@ -388,8 +388,7 @@ pub fn player_base(
                     picture: texture.map(|texture| Picture {
                         texture: crate::skin::texture_key(texture),
                         uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
-                    }),
-                },
+                    }), backdrop: 0.0, },
             },
         ));
     };

@@ -168,6 +168,7 @@ impl Primitive {
                 fill,
                 border,
                 picture,
+                backdrop,
             } => Self::Quad {
                 rect,
                 radii,
@@ -177,6 +178,7 @@ impl Primitive {
                     ..border
                 }),
                 picture,
+                backdrop,
             },
             Self::Text {
                 origin,

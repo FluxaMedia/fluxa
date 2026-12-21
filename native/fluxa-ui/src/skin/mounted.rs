@@ -1025,8 +1025,7 @@ impl MountedSkin {
                             width: stroke,
                             color: ink,
                         }),
-                        picture: None,
-                    },
+                        picture: None, backdrop: 0.0, },
                 );
                 for step in 0..4 {
                     let at = anchor + Vec2::splat(3.0 + step as f32);
@@ -1042,8 +1041,7 @@ impl MountedSkin {
                             radii: [stroke * 0.5; 4],
                             fill: Fill::Solid(ink),
                             border: None,
-                            picture: None,
-                        },
+                            picture: None, backdrop: 0.0, },
                     );
                 }
             }
@@ -1298,8 +1296,7 @@ impl MountedSkin {
                             picture: Some(Picture {
                                 texture: texture_key(texture),
                                 uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
-                            }),
-                        },
+                            }), backdrop: 0.0, },
                     );
                 }
             }
