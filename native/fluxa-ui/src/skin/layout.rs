@@ -1,8 +1,31 @@
 use crate::geometry::flex::Insets;
 use crate::gfx::{Pos2, Rect, Vec2};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 use taffy::prelude::*;
+
+#[derive(Default)]
+pub(super) struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0.rotate_left(5) ^ u64::from(*byte)).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.0 = (value as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+pub(super) type IdMap<V> = HashMap<usize, V, BuildHasherDefault<IdHasher>>;
+pub(super) type Placed = IdMap<Rect>;
 
 #[derive(Clone)]
 pub(super) struct Measure {
@@ -178,7 +201,7 @@ impl Spec {
         self
     }
 
-    pub fn solve(self, bounds: Rect) -> HashMap<usize, Rect> {
+    pub fn solve(self, bounds: Rect) -> Placed {
         Solver::default().solve(self, bounds)
     }
 
@@ -259,7 +282,7 @@ impl Default for Solver {
 }
 
 impl Solver {
-    pub fn solve(&mut self, spec: Spec, bounds: Rect) -> HashMap<usize, Rect> {
+    pub fn solve(&mut self, spec: Spec, bounds: Rect) -> Placed {
         let root = self.sync(self.root, spec, None);
         self.root = Some(root);
         let _ = self.tree.compute_layout_with_measure(
@@ -277,7 +300,7 @@ impl Solver {
                 )
             },
         );
-        let mut rects = HashMap::new();
+        let mut rects = Placed::default();
         collect(&self.tree, root, bounds.min, &self.ids, &mut rects);
         rects
     }
@@ -411,7 +434,7 @@ fn collect(
     node: NodeId,
     origin: Pos2,
     ids: &HashMap<NodeId, usize>,
-    into: &mut HashMap<usize, Rect>,
+    into: &mut Placed,
 ) {
     let layout = tree.layout(node).expect("taffy layout");
     let min = origin + Vec2::new(layout.location.x, layout.location.y);

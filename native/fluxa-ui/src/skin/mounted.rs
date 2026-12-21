@@ -1,4 +1,4 @@
-use super::layout::{Solver, Spec};
+use super::layout::{IdMap, Placed, Solver, Spec};
 use super::*;
 use crate::theme::stylesheet::{self, Style};
 use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, TextureKey};
@@ -49,11 +49,11 @@ pub struct MountedSkin {
     layer_base: i32,
     scale: f32,
     wordmark_aspect: f32,
-    placed: HashMap<usize, Rect>,
+    placed: Placed,
     solver: Solver,
     catalog: Catalog,
     scrolled: HashMap<String, Vec2>,
-    states: std::cell::RefCell<HashMap<usize, (Rect, u8)>>,
+    states: std::cell::RefCell<IdMap<(Rect, u8)>>,
 }
 
 #[derive(Default)]
@@ -560,12 +560,16 @@ impl MountedSkin {
             .source
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(old, source));
+        let same_layout = self
+            .viewport
+            .is_some_and(|old| Viewport { scroll_y: viewport.scroll_y, ..old } == viewport);
         if !source_changed
-            && self.viewport == Some(viewport)
+            && same_layout
             && self.style_generation == style_generation
             && self.scale == scale
             && self.wordmark_aspect == wordmark_aspect
         {
+            self.viewport = Some(viewport);
             return false;
         }
         self.scale = scale;
@@ -922,7 +926,7 @@ impl MountedSkin {
             .map(|root| (root, page, clip, None))
             .collect();
         let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
-        let mut alphas: HashMap<usize, f32> = HashMap::new();
+        let mut alphas: IdMap<f32> = IdMap::default();
         let mut overlay = false;
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
