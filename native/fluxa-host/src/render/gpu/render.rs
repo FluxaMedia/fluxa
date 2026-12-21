@@ -194,12 +194,7 @@ impl Gpu {
             calendar,
             detail,
         };
-        let player_mounts = player.is_none_or(|model| {
-            fluxa_ui::player_skinnable(model)
-                || fluxa_ui::has_sources_view(model)
-                || fluxa_ui::has_recommendations_view(model)
-        });
-        if welcome.is_some() || profiles.is_some() || player_mounts {
+        if !legacy_egui() {
             if let Some(model) = profiles.as_deref_mut() {
                 crate::screens::profiles::sync_skin_fields(model);
             }
@@ -263,6 +258,8 @@ impl Gpu {
                 home,
                 specs,
                 player,
+                ambient,
+                welcome.is_some() || profiles.is_some(),
                 pre_present,
             );
         }
@@ -457,4 +454,9 @@ impl Gpu {
             timer,
         )
     }
+}
+
+fn legacy_egui() -> bool {
+    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LEGACY.get_or_init(|| std::env::var_os("FLUXA_LEGACY_EGUI").is_some())
 }

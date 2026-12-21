@@ -23,6 +23,9 @@ pub(super) struct MountedWelcome {
 }
 
 const PLAYER_BASE: u64 = 1;
+const LAUNCH: u64 = 2;
+const PLAYER_CUE: u64 = 3;
+const AMBIENT: u64 = 4;
 
 fn node_id(widget: u64, slot: u32) -> u64 {
     (widget << 24) | slot as u64
@@ -116,13 +119,23 @@ impl Gpu {
         home: &HomeModel,
         specs: Vec<layers::Spec>,
         player: Option<&PlayerModel>,
+        ambient: Option<&fluxa_ui::AmbientView>,
+        picking: bool,
         pre_present: Option<&PrePresent>,
     ) -> Result<FrameOutput, String> {
         self.flush();
         self.presented = None;
-        fluxa_ui::set_skin_cue(player.is_some());
-        let source = crate::skins::tree(screens, route, extra)
-            .ok_or_else(|| "Mounted skin is unavailable".to_owned())?;
+        let tree = crate::skins::tree(screens, route, extra);
+        let bare = tree.is_none() && player.is_some();
+        fluxa_ui::set_skin_cue(player.is_some() && !bare);
+        let source = match tree {
+            Some(tree) => tree,
+            None if bare => Arc::new(Vec::new()),
+            None => return Err("Mounted skin is unavailable".to_owned()),
+        };
+        let artwork_ready =
+            !self.artwork.fetcher.has_foreground_pending() && !self.artwork.converting();
+        let mut launching = false;
         let mounted = self.mounted_welcome.get_or_insert_with(|| {
             let backend = self.egui_renderer.lock();
             MountedWelcome::new(
@@ -188,6 +201,38 @@ impl Gpu {
                     PLAYER_BASE,
                     Some(fluxa_ui::player_base(&context, viewport, player)),
                 ));
+                if bare {
+                    updates.push((
+                        PLAYER_CUE,
+                        Some(fluxa_ui::player_cue(viewport, player, &mounted.shaper)),
+                    ));
+                }
+            }
+            if let Some(view) = ambient {
+                updates.push((
+                    AMBIENT,
+                    Some(fluxa_ui::ambient_nodes(
+                        &context,
+                        viewport,
+                        view,
+                        &mut assets,
+                        &mounted.shaper,
+                    )),
+                ));
+            }
+            let elapsed = fluxa_ui::launch_elapsed(
+                context.input(|input| input.time()) as f32,
+                picking,
+                artwork_ready,
+            );
+            crate::system::launch_sound::follow(elapsed);
+            launching = fluxa_ui::launch_holds(elapsed);
+            if elapsed < fluxa_ui::LAUNCH_SECONDS {
+                let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, elapsed);
+                updates.push((LAUNCH, Some(fluxa_ui::launch_nodes(viewport, frame, elapsed))));
+                context.request_repaint();
+            } else {
+                fluxa_ui::HomeAssets::release_launch(&mut assets);
             }
             let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> = specs
                 .iter()
@@ -288,12 +333,13 @@ impl Gpu {
                 mounted.scene.invalidate_texture(texture_key(*id));
                 backend.free_texture(id);
             }
+            let context = fluxa_ui::gfx::Context::from_backend(&self.egui_context);
             let live = player
                 .and_then(|model| model.video)
                 .into_iter()
-                .chain(fluxa_ui::player_video(&fluxa_ui::gfx::Context::from_backend(
-                    &self.egui_context,
-                )));
+                .chain(ambient.and_then(|view| view.video))
+                .chain(fluxa_ui::player_video(&context))
+                .chain(fluxa_ui::playing_video(&context).map(|playing| playing.texture));
             for id in live {
                 mounted.scene.invalidate_texture(texture_key(id));
             }
@@ -312,6 +358,9 @@ impl Gpu {
         }
         let content = mounted.skin.content_height();
         let mut layout = crate::skins::remember(frame);
+        if launching || ambient.is_some() {
+            layout.focusable.clear();
+        }
         for (blocks, frame) in stacked {
             if blocks {
                 layout.focusable.clear();
