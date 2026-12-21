@@ -598,6 +598,12 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
         _ => "off",
     };
     set_env("MPV_ESPLUS_SUB_LEAD", tv_lead);
+    // "TV sync" test: the window gets a synced video surface, so the TV may
+    // hold Fluxa's picture back by its own video processing delay (GV Sync).
+    set_env(
+        "MPV_ESPLUS_VIDEO_SYNC",
+        if get("tvSubtitleLead") == Some("sync") { "1" } else { "0" },
+    );
     vec![
         ("sub-ass-render-threads", threads.to_owned()),
         ("sub-ass-late-frames", late.to_owned()),
