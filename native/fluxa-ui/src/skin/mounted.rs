@@ -296,7 +296,7 @@ impl Widget {
             layout = layout.width(share * view.x);
         } else if let Some(width) = style.width_pct {
             layout = layout.width_pct(width);
-        } else if skin.fill || style.fill_space || skin.kind == "input" {
+        } else if skin.kind == "input" {
             layout = layout.width_pct(1.0);
         }
         if let Some(height) = skin
@@ -347,6 +347,9 @@ impl Widget {
         }
         if let Some(grow) = skin.grow.or(style.grow) {
             layout = layout.grow(grow);
+        }
+        if skin.fill || style.fill_space {
+            layout = layout.grow(1.0).align_self(AlignSelf::STRETCH);
         }
         if let Some(place) = style.place {
             let row = skin.kind == "row";
