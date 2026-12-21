@@ -595,6 +595,8 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     let tv_lead = match get("tvSubtitleLead") {
         Some(ms @ ("auto" | "-300" | "-250" | "-200" | "-150" | "-100" | "-50" | "0" | "20" | "40" | "60" | "80"
             | "100" | "120" | "160" | "200")) => ms,
+        // TV sync: the TV holds Fluxa's window back itself, so no shift.
+        Some("sync") => "off",
         _ => "auto",
     };
     set_env("MPV_ESPLUS_SUB_LEAD", tv_lead);
