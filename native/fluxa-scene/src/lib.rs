@@ -256,6 +256,7 @@ const MODE_PICTURE: f32 = 1.0;
 const MODE_GLYPH: f32 = 2.0;
 const MODE_BACKDROP: f32 = 3.0;
 const MODE_SHADOW: f32 = 4.0;
+const MODE_EMOJI: f32 = 5.0;
 
 struct Entry {
     node: Node,
@@ -658,7 +659,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                         radii: [0.0; 4],
                         color,
                         border: [0.0; 4],
-                        params: [0.0, MODE_GLYPH, 0.0, 0.0],
+                        params: [0.0, if slot.color { MODE_EMOJI } else { MODE_GLYPH }, 0.0, 0.0],
                         uv: [
                             slot.x as f32 / atlas_size,
                             slot.y as f32 / atlas_size,

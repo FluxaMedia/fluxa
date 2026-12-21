@@ -22,6 +22,7 @@ pub struct Slot {
     pub height: u32,
     pub left: i32,
     pub top: i32,
+    pub color: bool,
 }
 
 pub struct Upload {
@@ -106,10 +107,19 @@ impl GlyphAtlas {
         if image.placement.width == 0 || image.placement.height == 0 {
             return None;
         }
-        let coverage = match image.content {
-            Content::Mask => image.data,
-            Content::Color => image.data.chunks_exact(4).map(|px| px[3]).collect(),
-            Content::SubpixelMask => image.data.chunks_exact(4).map(|px| px[3]).collect(),
+        let color = matches!(image.content, Content::Color);
+        let pixels: Vec<u8> = match image.content {
+            Content::Mask => image.data.iter().flat_map(|a| [*a; 4]).collect(),
+            Content::Color => image
+                .data
+                .chunks_exact(4)
+                .flat_map(|px| {
+                    let alpha = u16::from(px[3]);
+                    let scaled = |c: u8| ((u16::from(c) * alpha + 127) / 255) as u8;
+                    [scaled(px[0]), scaled(px[1]), scaled(px[2]), px[3]]
+                })
+                .collect(),
+            Content::SubpixelMask => image.data.chunks_exact(4).flat_map(|px| [px[3]; 4]).collect(),
         };
         let (width, height) = (image.placement.width, image.placement.height);
         let (x, y) = self.allocate(width + PAD, height + PAD)?;
@@ -118,7 +128,7 @@ impl GlyphAtlas {
             y,
             width,
             height,
-            data: coverage,
+            data: pixels,
         });
         Some(Slot {
             x,
@@ -127,6 +137,7 @@ impl GlyphAtlas {
             height,
             left: image.placement.left,
             top: image.placement.top,
+            color,
         })
     }
 
