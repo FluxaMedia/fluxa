@@ -139,7 +139,7 @@ impl Gpu {
             MountedWelcome::new(
                 &self.device,
                 &self.queue,
-                self.config.format.remove_srgb_suffix(),
+                self.sdr_format.remove_srgb_suffix(),
                 backend.texture_layout(),
                 self.shaper.clone(),
             )
@@ -445,6 +445,16 @@ impl Gpu {
                 layout.text_input = Some(text);
             }
         }
+        if crate::images::dom_images::enabled() {
+            crate::images::dom_images::lift(&mounted.scene);
+        } else if crate::images::dom_images::plane() {
+            crate::images::dom_images::lift_plane(&mounted.scene, scale);
+        }
+        if let Some(hdr) = self.hdr.as_mut() {
+            hdr.set_video_rect(crate::images::dom_images::video_rect(&mounted.scene, scale));
+            hdr.report_first_video(&self.adapter.get_info());
+            mounted.stale |= std::mem::take(&mut hdr.dirty);
+        }
         let started = web_time::Instant::now();
         let drawn = {
             let backend = self.egui_renderer.lock();
@@ -494,13 +504,21 @@ impl Gpu {
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
                 _ => return Err("Welcome surface frame unavailable".to_owned()),
             };
+            let target = match self.hdr.as_mut() {
+                Some(hdr) => hdr.ui_target(&self.device, [self.config.width, self.config.height]),
+                None => frame.texture.clone(),
+            };
             let copy = mounted
                 .renderer
-                .present(&self.device, &frame.texture)
+                .present(&self.device, &target)
                 .ok_or("Welcome frame is missing")?;
+            let composed = self.hdr.as_ref().and_then(|hdr| {
+                let view = frame.texture.create_view(&Default::default());
+                hdr.compose(&self.device, &self.queue, &view)
+            });
             {
                 let _guard = fluxa_renderer::queue_gate::guard();
-                self.queue.submit([copy]);
+                self.queue.submit(std::iter::once(copy).chain(composed));
             }
             if let Some(pre_present) = pre_present {
                 pre_present();

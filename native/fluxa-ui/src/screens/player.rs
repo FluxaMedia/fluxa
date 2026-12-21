@@ -297,8 +297,12 @@ pub fn player_base(
     };
     let letterbox = crate::vars::paint("player-letterbox");
     let radius = crate::vars::px("player-video-radius");
+    let mut hole = None;
     match player.video {
-        Some(_) if player.video_hole => {}
+        Some(texture) if player.video_hole || texture == crate::DOM_TRAILER => {
+            quad(rect, if side.is_some() { radius } else { 0.0 }, letterbox, None);
+            hole = Some(if side.is_some() { fit_16_9(rect) } else { rect });
+        }
         Some(texture) if side.is_some() => {
             quad(rect, radius, letterbox, None);
             quad(fit_16_9(rect), 0.0, Color32::WHITE, Some(texture));
@@ -310,14 +314,38 @@ pub fn player_base(
         }
         None => {}
     }
+    drop(quad);
+    if let Some(at) = hole {
+        let slot = nodes.len() as u32;
+        nodes.push((
+            slot,
+            Node {
+                layer: -1_000 + slot as i32,
+                clip,
+                rounded: None,
+                primitive: Primitive::Hole {
+                    rect: crate::skin::scene_rect(at),
+                    radius: 0.0,
+                    plane: std::sync::Arc::new(fluxa_scene::Plane::video()),
+                },
+            },
+        ));
+    }
     if reveal < 1.0 && player.has_video() {
+        let slot = nodes.len() as u32;
         let radius = if side.is_some() { radius } else { 0.0 };
-        quad(
-            rect,
-            radius,
-            Color32::from_black_alpha(((1.0 - reveal) * 255.0) as u8),
-            None,
-        );
+        nodes.push((
+            slot,
+            crate::skin::scene_quad(
+                -1_000 + slot as i32,
+                rect,
+                screen,
+                Fill::Solid(crate::skin::rgba(Color32::from_black_alpha(
+                    ((1.0 - reveal) * 255.0) as u8,
+                ))),
+                None,
+            ),
+        ));
     }
     nodes
 }

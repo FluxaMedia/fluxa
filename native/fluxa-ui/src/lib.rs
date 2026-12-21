@@ -72,8 +72,8 @@ pub use screens::calendar::calendar_data;
 pub use theme::motion::{page_transition, reduce_motion, set_reduce_motion};
 pub use widgets::card_registry::{card_preview, card_raw, register_cards};
 pub use widgets::components::{
-    ActionMenuItem, DOM_TRAILER, FocusedField, Glass, ImageFit, ImageHole, InputKind,
-    LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole,
+    ActionMenuItem, DOM_TRAILER, FocusedField, Glass, InputKind,
+    LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook,
     caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, launch_nodes,
     focused_field, input_kind, is_text_node, keyboard_inset, launch_elapsed, launch_holds,
     launch_waiting, request_field_focus, set_input_caret, set_keyboard_inset, set_liquid_glass,

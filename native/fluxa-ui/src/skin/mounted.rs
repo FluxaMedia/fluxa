@@ -2,7 +2,7 @@ use super::layout::{IdMap, Placed, Solver, Spec};
 use super::*;
 use crate::theme::stylesheet::{self, Style};
 use crate::widgets::poster_overlay::Canvas;
-use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, Rounded, TextureKey};
+use fluxa_scene::{Plane, Border, Fill, Node, Picture, Primitive, Rgba, Rounded, TextureKey};
 use fluxa_text::{Align, Shaper, Style as TextStyle};
 use std::sync::{Arc as Shared, Mutex};
 use taffy::{AlignItems, AlignSelf, JustifyContent};
@@ -1730,7 +1730,17 @@ impl MountedSkin {
             } else {
                 0
             };
+            let plane = art
+                .1
+                .clone()
+                .filter(|url| {
+                    art.0.is_none()
+                        && !url.trim().is_empty()
+                        && assets.dom_images()
+                        && assets.artwork_failed(Some(url), art.2)
+                });
             let art_key = art_key
+                .or(plane.as_ref().map(|_| (4u8, 0)))
                 .or(video.flatten().map(|texture| match texture {
                     TextureId::Managed(id) => (0u8, id),
                     TextureId::User(id) => (1u8, id),
@@ -2145,6 +2155,26 @@ impl MountedSkin {
                             backdrop: 0.0,
                         },
                     );
+                } else if let Some(url) = plane {
+                    let contain = matches!(prop(node, "fit").as_ref(), "contain" | "intrinsic");
+                    let anchor = if prop(node, "position") == "start" {
+                        [0.0, 0.5]
+                    } else {
+                        [0.5, 0.5]
+                    };
+                    push(
+                        3,
+                        Primitive::Hole {
+                            rect: scene_rect(rect),
+                            radius: radius.min(rect.width().min(rect.height()) * 0.5),
+                            plane: Shared::new(Plane {
+                                url,
+                                contain,
+                                anchor,
+                                video: false,
+                            }),
+                        },
+                    );
                 }
             }
             if let Some((card, rank)) = &dressing {
@@ -2321,7 +2351,14 @@ impl MountedSkin {
                 }
                 push(
                     6,
-                    Primitive::Quad {
+                    if texture == crate::DOM_TRAILER {
+                        Primitive::Hole {
+                            rect: scene_rect(dest),
+                            radius,
+                            plane: Shared::new(Plane::video()),
+                        }
+                    } else {
+                        Primitive::Quad {
                         rect: scene_rect(dest),
                         radii: [radius; 4],
                         fill: Fill::Solid(Rgba([255, 255, 255, 255])),
@@ -2331,6 +2368,7 @@ impl MountedSkin {
                             uv,
                         }),
                         backdrop: 0.0,
+                    }
                     },
                 );
             }
