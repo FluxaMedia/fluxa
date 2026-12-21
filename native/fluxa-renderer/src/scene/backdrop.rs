@@ -35,7 +35,6 @@ pub(super) struct Backdrop {
     format: wgpu::TextureFormat,
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    flags: wgpu::Buffer,
     params_layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
     params_bind: wgpu::BindGroup,
@@ -82,7 +81,6 @@ impl Backdrop {
         format: wgpu::TextureFormat,
         texture_layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
-        flags: &wgpu::Buffer,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("blur.wgsl"));
         let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -136,7 +134,6 @@ impl Backdrop {
             format,
             texture_layout: texture_layout.clone(),
             sampler: sampler.clone(),
-            flags: flags.clone(),
             params_bind: params_bind(device, &params_layout, &params),
             params_layout,
             params,
@@ -177,10 +174,6 @@ impl Backdrop {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.flags.as_entire_binding(),
                 },
             ],
         });

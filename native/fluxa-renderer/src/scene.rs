@@ -48,7 +48,6 @@ pub struct SceneRenderer {
     globals: wgpu::Buffer,
     globals_bind: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
-    flags: wgpu::Buffer,
     linear: wgpu::Sampler,
     images: HashMap<TextureKey, Image>,
     instances: wgpu::Buffer,
@@ -207,11 +206,6 @@ impl SceneRenderer {
             globals,
             globals_bind,
             texture_layout: texture_layout.clone(),
-            flags: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fluxa-scene-flags"),
-                contents: &[0u8; 16],
-                usage: wgpu::BufferUsages::UNIFORM,
-            }),
             linear,
             images: HashMap::new(),
             instances,
@@ -260,10 +254,6 @@ impl SceneRenderer {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.linear),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.flags.as_entire_binding(),
                 },
             ],
         });
@@ -384,7 +374,6 @@ impl SceneRenderer {
                     self.format,
                     &self.texture_layout,
                     &self.linear,
-                    &self.flags,
                 )
             });
             chains = pass.prepare(device, queue, size_px, batches);
