@@ -298,6 +298,7 @@ impl LazyList {
         let mut realized = Vec::with_capacity(end.saturating_sub(range.start));
         for index in range.start..end {
             let mut nodes = Vec::new();
+            resolver.nodes = 0;
             resolver.windowed_item(&list, index, &mut nodes)?;
             realized.push(nodes);
         }
