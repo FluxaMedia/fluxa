@@ -119,6 +119,117 @@ fn crop(uv: Rect, motion: [f32; 3]) -> Rect {
     crate::gfx::rect_around(center, size)
 }
 
+pub fn ambient_nodes(
+    context: &crate::gfx::Context,
+    viewport: Viewport,
+    view: &AmbientView,
+    assets: &mut impl HomeAssets,
+    shaper: &crate::skin::SharedShaper,
+) -> Vec<(u32, fluxa_scene::Node)> {
+    use fluxa_scene::{Fill, Node, Primitive, Rgba};
+    use fluxa_text::{Align, Style};
+    let layer = 1 << 29;
+    let mut screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    screen.min.x -= viewport.side_inset;
+    let overlay = view.overlay.clamp(0.0, 1.0);
+    let stage = timeline(view.elapsed);
+    let fade = ease(stage.backdrop) * overlay;
+    let white = |alpha: f32| Rgba([255, 255, 255, (alpha.clamp(0.0, 1.0) * 255.0) as u8]);
+    let mut nodes = Vec::new();
+    let mut add = |slot: u32, node: Node| nodes.push((slot, node));
+    add(
+        0,
+        crate::skin::scene_quad(
+            layer,
+            screen,
+            screen,
+            Fill::Solid(Rgba([0, 0, 0, (overlay * 255.0) as u8])),
+            None,
+        ),
+    );
+    let size = assets.texture_size(Some(&view.backdrop));
+    let picture = match (view.video, assets.cached_texture(Some(&view.backdrop)), size) {
+        (Some(video), _, _) if video != crate::DOM_TRAILER => {
+            let uv = crate::render::paint::cover_uv([1920, 1080], screen);
+            Some((video, uv))
+        }
+        (None, Some(texture), Some(size)) => Some((
+            texture,
+            crop(crate::cover_uv(size, screen), ken_burns(view.motion, view.elapsed)),
+        )),
+        _ => None,
+    };
+    if let Some((texture, uv)) = picture {
+        add(
+            1,
+            crate::skin::scene_quad(
+                layer + 1,
+                screen,
+                screen,
+                Fill::Solid(white(fade)),
+                Some((texture, fluxa_scene::Rect::new(uv.min.x, uv.min.y, uv.width(), uv.height()))),
+            ),
+        );
+        let shade = |alpha: f32| Rgba([0, 0, 0, (alpha * fade) as u8]);
+        add(
+            2,
+            crate::skin::scene_quad(
+                layer + 2,
+                screen,
+                screen,
+                Fill::linear(&[(0.0, shade(70.0)), (1.0, shade(225.0))], 180.0),
+                None,
+            ),
+        );
+    }
+    let margin = (viewport.width * 0.06).max(32.0);
+    let width = viewport.width - margin * 2.0;
+    let genres_size = (viewport.height * 0.034).clamp(14.0, 34.0);
+    let title_size = (viewport.height * 0.085).clamp(24.0, 84.0);
+    let genres_y = screen.bottom() - viewport.height * 0.1;
+    let title_bottom = genres_y - genres_size * 1.6;
+    let title_alpha = ease(stage.title) * overlay;
+    let title_rise = (1.0 - ease_out(stage.title)) * TITLE_RISE;
+    let mut text = |slot: u32, content: &str, size: f32, weight: f32, bottom: f32, color: Rgba| {
+        let shaped = shaper.lock().unwrap().shape(
+            content,
+            Style {
+                size,
+                weight,
+                line_height: 1.2,
+                align: Align::Start,
+                lines: 1,
+            },
+            Some(width),
+        );
+        add(
+            slot,
+            Node {
+                layer: layer + 3,
+                clip: crate::skin::scene_rect(screen),
+                primitive: Primitive::Text {
+                    origin: [margin, bottom - shaped.height],
+                    shaped,
+                    color,
+                },
+            },
+        );
+    };
+    if !view.title.is_empty() {
+        text(3, &view.title, title_size, 700.0, title_bottom + title_rise, white(title_alpha));
+    }
+    let genres = view.genres.join("  •  ");
+    if !genres.is_empty() {
+        let alpha = ease(stage.genres) * overlay;
+        let rise = (1.0 - ease_out(stage.genres)) * GENRES_RISE;
+        let mut ink = crate::skin::rgba(crate::vars::paint("ambient-subtitle"));
+        ink.0[3] = (f32::from(ink.0[3]) * alpha) as u8;
+        text(4, &genres, genres_size, 500.0, genres_y + rise + genres_size * 0.6, ink);
+    }
+    context.request_repaint();
+    nodes
+}
+
 pub fn draw_ambient(
     context: &crate::gfx::Context,
     viewport: Viewport,

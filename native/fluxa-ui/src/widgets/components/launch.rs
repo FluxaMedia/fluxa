@@ -47,6 +47,50 @@ pub fn launch_holds(elapsed: f32) -> bool {
     elapsed < FADE_AT
 }
 
+pub fn launch_nodes(
+    viewport: Viewport,
+    frame: Option<crate::gfx::TextureId>,
+    elapsed: f32,
+) -> Vec<(u32, fluxa_scene::Node)> {
+    use fluxa_scene::{Fill, Rgba};
+    let Some(frame) = frame.filter(|_| elapsed < LAUNCH_SECONDS) else {
+        return Vec::new();
+    };
+    let layer = 1 << 30;
+    let veil = 1.0 - ((elapsed - FADE_AT) / (LAUNCH_SECONDS - FADE_AT)).clamp(0.0, 1.0);
+    let screen = Vec2::new(viewport.width, viewport.height);
+    let mut backdrop = Rect::from_min_max(Pos2::ZERO, screen.to_pos2());
+    backdrop.min.x -= viewport.side_inset;
+    let scale = (screen.x / CANVAS.x).min(screen.y / CANVAS.y);
+    let canvas = (screen - CANVAS * scale) * 0.5;
+    let clip = Rect::from_min_max(
+        Pos2::new(backdrop.min.x, 0.0),
+        Pos2::new(screen.x, screen.y),
+    );
+    vec![
+        (
+            0,
+            crate::skin::scene_quad(
+                layer,
+                clip,
+                backdrop,
+                Fill::Solid(crate::skin::rgba(BACKDROP.gamma_multiply(veil))),
+                None,
+            ),
+        ),
+        (
+            1,
+            crate::skin::scene_quad(
+                layer + 1,
+                clip,
+                Rect::from_min_size((canvas + CLIP_ORIGIN * scale).to_pos2(), CLIP_SIZE * scale),
+                Fill::Solid(Rgba([255, 255, 255, (veil * 255.0) as u8])),
+                Some((frame, fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0))),
+            ),
+        ),
+    ]
+}
+
 pub fn draw_launch(
     context: &crate::gfx::Context,
     viewport: Viewport,
