@@ -15,7 +15,7 @@ update="${out%.tpk}.tar.gz"
 target="$(cargo metadata --manifest-path "$root/native/Cargo.toml" --no-deps --format-version 1 | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")"
 
 rm -rf "$app" "$out" "$update"
-libmpv="${TIZEN_LIBMPV:-$HOME/projects-i-made/mpv-fork-tizen/tizen-build/out/libmpv.so}"
+libmpv="${TIZEN_LIBMPV:-$HOME/projects-i-made/mpv-fork/tizen-build/out/libmpv.so}"
 mkdir -p "$app/native" "$app/shared/res"
 install -m 755 "$libmpv" "$app/native/libmpv.so"
 install -m 755 "$target/armv7-unknown-linux-gnueabi/release/libfluxa.so" "$app/native/libfluxa.so"

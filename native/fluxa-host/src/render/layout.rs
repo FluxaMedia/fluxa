@@ -266,7 +266,9 @@ pub(crate) fn reset_ui(state: &mut RendererState) {
             .is_some_and(|node| node.kind == UiNodeKind::Input);
         state.focus_hint = Some((*route, node, input));
     }
-    state.ui = UiTree::default();
+    if state.welcome.is_none() {
+        state.ui = UiTree::default();
+    }
 }
 
 pub(crate) fn rebuild_ui_from_layout(
@@ -525,8 +527,16 @@ pub(crate) fn rebuild_ui_from_layout(
             .iter()
             .map(|(id, _)| *id)
             .find(|id| {
-                ui.node(*id)
-                    .is_some_and(|node| node.kind == UiNodeKind::Input)
+                matches!(
+                    crate::skins::local_for_node(*id),
+                    Some(crate::skins::Local::TvKey(..))
+                )
+            })
+            .or_else(|| {
+                layout.focusable.iter().map(|(id, _)| *id).find(|id| {
+                    ui.node(*id)
+                        .is_some_and(|node| node.kind == UiNodeKind::Input)
+                })
             })
             .or_else(|| find(&|node| node == fallback))
     } else if route == Route::Profiles {
@@ -547,7 +557,11 @@ pub(crate) fn rebuild_ui_from_layout(
         state.auto_focus = Some(focus);
     }
     ui.set_focus(Some(focus));
-    state.ui = ui;
+    if state.welcome.is_some() && !returning {
+        state.ui.reconcile_layout(ui);
+    } else {
+        state.ui = ui;
+    }
 }
 
 pub(crate) fn sync_expanded(state: &mut RendererState) {

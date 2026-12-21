@@ -62,12 +62,8 @@ impl clru::WeightScale<String, Pixels> for ImageWeight {
     }
 }
 
-type DecodedCache = clru::CLruCache<
-    String,
-    Pixels,
-    std::collections::hash_map::RandomState,
-    ImageWeight,
->;
+type DecodedCache =
+    clru::CLruCache<String, Pixels, std::collections::hash_map::RandomState, ImageWeight>;
 
 struct ConvertedArtwork {
     source_url: String,
@@ -643,7 +639,7 @@ impl ArtworkLoader {
             self.active_animations.insert(key.clone());
             return Some(AnimatedTexture {
                 texture: texture.id(),
-                uv: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                uv: fluxa_geom::Rect::from_min_max(fluxa_geom::pos2(0.0, 0.0), fluxa_geom::pos2(1.0, 1.0)),
                 image_size: size,
             });
         }
@@ -680,7 +676,7 @@ impl ArtworkLoader {
         let texture = self.texture_for_priority(Some(&source_url), target_size, priority)?;
         Some(AnimatedTexture {
             texture,
-            uv: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            uv: fluxa_geom::Rect::from_min_max(fluxa_geom::pos2(0.0, 0.0), fluxa_geom::pos2(1.0, 1.0)),
             image_size: self.size(Some(&source_url))?,
         })
     }

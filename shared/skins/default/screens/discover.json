@@ -3,20 +3,36 @@
   "class": "screen discover",
   "children": [
     {
-      "type": "spacer",
-      "class": "lead"
-    },
-    {
-      "type": "page",
+      "type": "column",
+      "class": "no-tv grow",
       "children": [
         {
-          "type": "row",
-          "tag": "header",
+          "type": "spacer",
+          "class": "lead"
+        },
+        {
+          "type": "page",
           "children": [
             {
-              "type": "text",
-              "tag": "h1",
-              "i18n": "nav.discover"
+              "type": "row",
+              "tag": "header",
+              "children": [
+                {
+                  "type": "text",
+                  "tag": "h1",
+                  "i18n": "nav.discover"
+                },
+                {
+                  "type": "input",
+                  "props": {
+                    "key": "discoverSearch",
+                    "placeholder": "Search",
+                    "value": "{fields.discoverSearch}",
+                    "kind": "search"
+                  },
+                  "class": "wide-only search"
+                }
+              ]
             },
             {
               "type": "input",
@@ -26,86 +42,209 @@
                 "value": "{fields.discoverSearch}",
                 "kind": "search"
               },
-              "class": "wide-only search"
+              "class": "compact-only"
+            },
+            {
+              "type": "row",
+              "tag": "section",
+              "class": "filters",
+              "children": [
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:contentType\"",
+                    "value": "discover.contentType",
+                    "options": "discover.typeOptions",
+                    "width": "160"
+                  }
+                },
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:catalog\"",
+                    "value": "discover.catalog",
+                    "options": "discover.catalogOptions",
+                    "width": "240"
+                  },
+                  "when": "len(discover.catalogOptions) > 0"
+                },
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:extra\"",
+                    "value": "discover.extra",
+                    "options": "discover.extraOptions",
+                    "width": "200"
+                  },
+                  "when": "discover.hasExtra"
+                }
+              ]
+            },
+            {
+              "include": "skeleton_shelf",
+              "when": "len(discover.results) == 0 && discover.loading"
+            },
+            {
+              "include": "empty_state",
+              "with": {
+                "icon": "\"Discover\"",
+                "title": "\"discover.no_content\"",
+                "hint": "\"discover.install_addons_hint\""
+              },
+              "when": "len(discover.results) == 0 && !discover.loading"
             }
-          ]
+          ],
+          "class": "page-snug listing"
         },
         {
-          "type": "input",
+          "type": "grid",
+          "class": "poster-grid",
           "props": {
-            "key": "discoverSearch",
-            "placeholder": "Search",
-            "value": "{fields.discoverSearch}",
-            "kind": "search"
+            "more": "{discover.nextPage}"
           },
-          "class": "compact-only"
-        },
-        {
-          "type": "row",
-          "tag": "section",
-          "class": "filters",
           "children": [
             {
-              "include": "dropdown_filter",
-              "with": {
-                "key": "\"discover:contentType\"",
-                "value": "discover.contentType",
-                "options": "discover.typeOptions",
-                "width": "160"
+              "each": "discover.results",
+              "limit": 100000,
+              "as": "card",
+              "template": {
+                "include": "card"
               }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "class": "tv-only discover-split",
+      "children": [
+        {
+          "type": "column",
+          "class": "discover-kb-pane",
+          "children": [
+            {
+              "type": "row",
+              "class": "discover-tv-query",
+              "children": [
+                {
+                  "type": "icon",
+                  "props": {
+                    "name": "Search",
+                    "size": 18
+                  }
+                },
+                {
+                  "type": "text",
+                  "class": "grow",
+                  "when": "discover.query",
+                  "text": "{discover.query}",
+                  "props": {
+                    "lines": 1
+                  }
+                },
+                {
+                  "type": "text",
+                  "class": "setting-hint grow",
+                  "when": "!discover.query",
+                  "i18n": "search.placeholder_expanded",
+                  "props": {
+                    "lines": 1
+                  }
+                }
+              ]
             },
             {
-              "include": "dropdown_filter",
-              "with": {
-                "key": "\"discover:catalog\"",
-                "value": "discover.catalog",
-                "options": "discover.catalogOptions",
-                "width": "240"
-              },
-              "when": "len(discover.catalogOptions) > 0"
-            },
-            {
-              "include": "dropdown_filter",
-              "with": {
-                "key": "\"discover:extra\"",
-                "value": "discover.extra",
-                "options": "discover.extraOptions",
-                "width": "200"
-              },
-              "when": "discover.hasExtra"
+              "include": "tv_keyboard"
             }
           ]
         },
         {
-          "include": "skeleton_shelf",
-          "when": "len(discover.results) == 0 && discover.loading"
-        },
-        {
-          "include": "empty_state",
-          "with": {
-            "icon": "\"Discover\"",
-            "title": "\"discover.no_content\"",
-            "hint": "\"discover.install_addons_hint\""
-          },
-          "when": "len(discover.results) == 0 && !discover.loading"
-        }
-      ],
-      "class": "page-snug listing"
-    },
-    {
-      "type": "grid",
-      "class": "poster-grid",
-      "props": {
-        "more": "{discover.nextPage}"
-      },
-      "children": [
-        {
-          "each": "discover.results",
-          "limit": 100000,
-          "as": "card",
-          "template": {
-            "include": "card"
-          }
+          "type": "column",
+          "class": "discover-results-pane",
+          "children": [
+            {
+              "type": "row",
+              "tag": "section",
+              "class": "filters",
+              "children": [
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:contentType\"",
+                    "value": "discover.contentType",
+                    "options": "discover.typeOptions",
+                    "width": "160"
+                  }
+                },
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:catalog\"",
+                    "value": "discover.catalog",
+                    "options": "discover.catalogOptions",
+                    "width": "240"
+                  },
+                  "when": "len(discover.catalogOptions) > 0"
+                },
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:extra\"",
+                    "value": "discover.extra",
+                    "options": "discover.extraOptions",
+                    "width": "200"
+                  },
+                  "when": "discover.hasExtra"
+                }
+              ]
+            },
+            {
+              "type": "scroll",
+              "class": "discover-results-scroll",
+              "props": {
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "type": "column",
+                  "class": "discover-results-inner",
+                  "children": [
+                    {
+                      "include": "skeleton_shelf",
+                      "when": "len(discover.results) == 0 && discover.loading"
+                    },
+                    {
+                      "include": "empty_state",
+                      "with": {
+                        "icon": "\"Discover\"",
+                        "title": "\"discover.no_content\"",
+                        "hint": "\"discover.install_addons_hint\""
+                      },
+                      "when": "len(discover.results) == 0 && !discover.loading"
+                    },
+                    {
+                      "type": "grid",
+                      "class": "poster-grid",
+                      "props": {
+                        "more": "{discover.nextPage}"
+                      },
+                      "children": [
+                        {
+                          "each": "discover.results",
+                          "limit": 100000,
+                          "as": "card",
+                          "template": {
+                            "include": "card"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },

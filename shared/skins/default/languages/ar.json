@@ -3959,5 +3959,7 @@
   "settings.speed.needs": "يحتاج الفيديو إلى",
   "settings.speed.enough": "كافٍ",
   "settings.speed.tight": "بالكاد يكفي",
-  "settings.speed.too_slow": "بطيء جدًا"
+  "settings.speed.too_slow": "بطيء جدًا",
+  "keyboard.space": "مسافة",
+  "keyboard.backspace": "حذف"
 }

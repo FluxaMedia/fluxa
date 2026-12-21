@@ -3959,5 +3959,7 @@
   "settings.speed.needs": "video needs",
   "settings.speed.enough": "enough",
   "settings.speed.tight": "barely enough",
-  "settings.speed.too_slow": "too slow"
+  "settings.speed.too_slow": "too slow",
+  "keyboard.space": "Space",
+  "keyboard.backspace": "Backspace"
 }

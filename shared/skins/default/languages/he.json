@@ -3959,5 +3959,7 @@
   "settings.speed.needs": "הווידאו דורש",
   "settings.speed.enough": "מספיק",
   "settings.speed.tight": "בקושי מספיק",
-  "settings.speed.too_slow": "איטי מדי"
+  "settings.speed.too_slow": "איטי מדי",
+  "keyboard.space": "רווח",
+  "keyboard.backspace": "מחיקה"
 }

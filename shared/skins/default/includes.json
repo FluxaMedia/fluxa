@@ -5541,5 +5541,113 @@
         }
       }
     ]
+  },
+  "tv_keyboard": {
+    "type": "column",
+    "class": "tv-kb",
+    "children": [
+      {
+        "type": "row",
+        "class": "tv-kb-actions",
+        "children": [
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "space" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.space" }]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "backspace" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.backspace" }]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "clear" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "common.clear" }]
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "tv-kb-grid",
+        "children": [
+          {
+            "type": "row",
+            "class": "tv-kb-row",
+            "children": [
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "a" } }, "children": [{ "type": "text", "tag": "span", "text": "a" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "b" } }, "children": [{ "type": "text", "tag": "span", "text": "b" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "c" } }, "children": [{ "type": "text", "tag": "span", "text": "c" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "d" } }, "children": [{ "type": "text", "tag": "span", "text": "d" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "e" } }, "children": [{ "type": "text", "tag": "span", "text": "e" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "f" } }, "children": [{ "type": "text", "tag": "span", "text": "f" }] }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-row",
+            "children": [
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "g" } }, "children": [{ "type": "text", "tag": "span", "text": "g" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "h" } }, "children": [{ "type": "text", "tag": "span", "text": "h" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "i" } }, "children": [{ "type": "text", "tag": "span", "text": "i" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "j" } }, "children": [{ "type": "text", "tag": "span", "text": "j" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "k" } }, "children": [{ "type": "text", "tag": "span", "text": "k" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "l" } }, "children": [{ "type": "text", "tag": "span", "text": "l" }] }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-row",
+            "children": [
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "m" } }, "children": [{ "type": "text", "tag": "span", "text": "m" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "n" } }, "children": [{ "type": "text", "tag": "span", "text": "n" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "o" } }, "children": [{ "type": "text", "tag": "span", "text": "o" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "p" } }, "children": [{ "type": "text", "tag": "span", "text": "p" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "q" } }, "children": [{ "type": "text", "tag": "span", "text": "q" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "r" } }, "children": [{ "type": "text", "tag": "span", "text": "r" }] }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-row",
+            "children": [
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "s" } }, "children": [{ "type": "text", "tag": "span", "text": "s" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "t" } }, "children": [{ "type": "text", "tag": "span", "text": "t" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "u" } }, "children": [{ "type": "text", "tag": "span", "text": "u" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "v" } }, "children": [{ "type": "text", "tag": "span", "text": "v" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "w" } }, "children": [{ "type": "text", "tag": "span", "text": "w" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "x" } }, "children": [{ "type": "text", "tag": "span", "text": "x" }] }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-row",
+            "children": [
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "y" } }, "children": [{ "type": "text", "tag": "span", "text": "y" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "z" } }, "children": [{ "type": "text", "tag": "span", "text": "z" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "1" } }, "children": [{ "type": "text", "tag": "span", "text": "1" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "2" } }, "children": [{ "type": "text", "tag": "span", "text": "2" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "3" } }, "children": [{ "type": "text", "tag": "span", "text": "3" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "4" } }, "children": [{ "type": "text", "tag": "span", "text": "4" }] }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-row",
+            "children": [
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "5" } }, "children": [{ "type": "text", "tag": "span", "text": "5" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "6" } }, "children": [{ "type": "text", "tag": "span", "text": "6" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "7" } }, "children": [{ "type": "text", "tag": "span", "text": "7" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "8" } }, "children": [{ "type": "text", "tag": "span", "text": "8" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "9" } }, "children": [{ "type": "text", "tag": "span", "text": "9" }] },
+              { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "0" } }, "children": [{ "type": "text", "tag": "span", "text": "0" }] }
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

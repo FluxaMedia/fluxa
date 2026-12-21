@@ -651,6 +651,18 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     {
         return;
     }
+    if matches!(input, KeyInput::Backspace)
+        && state.route == Route::Discover
+        && state.home.form_factor == UiFormFactorJson::Tv
+        && state.search.is_none()
+        && state.card_menu.is_none()
+        && state.discover.query.pop().is_some()
+    {
+        crate::skins::set_field("discoverSearch", state.discover.query.clone());
+        schedule_discover_search(state);
+        reset_ui(state);
+        return;
+    }
     let vertical = matches!(
         input,
         KeyInput::Key(Key::Up | Key::Down)

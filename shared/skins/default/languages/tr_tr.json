@@ -3959,5 +3959,7 @@
   "settings.speed.needs": "video gerektiriyor",
   "settings.speed.enough": "yeterli",
   "settings.speed.tight": "zor yetiyor",
-  "settings.speed.too_slow": "çok yavaş"
+  "settings.speed.too_slow": "çok yavaş",
+  "keyboard.space": "Boşluk",
+  "keyboard.backspace": "Sil"
 }

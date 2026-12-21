@@ -26,6 +26,7 @@ pub(crate) fn action_for_node(node: u64) -> Option<NativeAction> {
 pub(crate) enum Local {
     SearchPick(usize),
     SearchDismiss,
+    TvKey(String, String),
     Choose(String, String),
     CalendarDay(u32),
     CalendarMonth(i32),
@@ -127,6 +128,10 @@ pub(crate) fn local_for_node(node: u64) -> Option<Local> {
         )),
         "search_pick" => Some(Local::SearchPick(text(action, "index")?.parse().ok()?)),
         "search_dismiss" => Some(Local::SearchDismiss),
+        "tv_key" => Some(Local::TvKey(
+            text(action, "op")?,
+            text(action, "value").unwrap_or_default(),
+        )),
         "guide" => Some(Local::Guide(text(action, "node")?.parse().ok()?)),
         "player" => Some(Local::Player(text(action, "op")?)),
         "update" => Some(Local::Update(text(action, "op")?)),

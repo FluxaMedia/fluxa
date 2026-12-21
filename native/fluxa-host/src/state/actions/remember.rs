@@ -156,6 +156,43 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                         crate::screens::unified_search::dismiss(state);
                         continue;
                     }
+                    Local::TvKey(op, value) => {
+                        let changed = match op.as_str() {
+                            "char" => {
+                                state.discover.query.push_str(&value);
+                                true
+                            }
+                            "space" => {
+                                if !state.discover.query.is_empty()
+                                    && !state.discover.query.ends_with(' ')
+                                {
+                                    state.discover.query.push(' ');
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            "backspace" => state.discover.query.pop().is_some(),
+                            "clear" => {
+                                if state.discover.query.is_empty() {
+                                    false
+                                } else {
+                                    state.discover.query.clear();
+                                    true
+                                }
+                            }
+                            _ => false,
+                        };
+                        if changed {
+                            crate::skins::set_field("discoverSearch", state.discover.query.clone());
+                            if op == "clear" {
+                                state.search_due = None;
+                                crate::controls::input::request_discover_search(state);
+                            } else {
+                                crate::controls::input::schedule_discover_search(state);
+                            }
+                        }
+                    }
                     Local::MenuPick(index) => crate::menus::card_menu::pick(state, index),
                     Local::MenuDismiss => crate::menus::card_menu::dismiss(state),
                     Local::SettingMenu(key) => {
