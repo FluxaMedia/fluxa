@@ -149,6 +149,12 @@ pub enum Primitive {
         picture: Option<Picture>,
         backdrop: f32,
     },
+    Shadow {
+        rect: Rect,
+        radius: f32,
+        blur: f32,
+        color: Rgba,
+    },
     Text {
         origin: [f32; 2],
         shaped: Arc<Shaped>,
@@ -179,6 +185,17 @@ impl Primitive {
                 }),
                 picture,
                 backdrop,
+            },
+            Self::Shadow {
+                rect,
+                radius,
+                blur,
+                color,
+            } => Self::Shadow {
+                rect,
+                radius,
+                blur,
+                color: color.faded(opacity),
             },
             Self::Text {
                 origin,
@@ -249,6 +266,8 @@ const MODE_FILL: f32 = 0.0;
 const MODE_PICTURE: f32 = 1.0;
 const MODE_GLYPH: f32 = 2.0;
 const MODE_BACKDROP: f32 = 3.0;
+const MODE_SHADOW: f32 = 4.0;
+const MODE_EMOJI: f32 = 5.0;
 
 struct Entry {
     node: Node,
@@ -629,8 +648,13 @@ fn bounds_of(instances: &[Instance]) -> Option<Rect> {
         .filter_map(|instance| {
             let [x, y, w, h] = instance.rect;
             let [left, top, right, bottom] = instance.clip;
+            let reach = if instance.params[1] == MODE_SHADOW {
+                instance.params[0] + 1.0
+            } else {
+                1.0
+            };
             damage::intersect(
-                Rect::new(x - 1.0, y - 1.0, w + 2.0, h + 2.0),
+                Rect::new(x - reach, y - reach, w + reach * 2.0, h + reach * 2.0),
                 Rect::new(left, top, right - left, bottom - top),
             )
         })
@@ -703,6 +727,23 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                 ramp,
             }
         }
+        Primitive::Shadow {
+            rect,
+            radius,
+            blur,
+            color,
+        } => Built {
+            instances: vec![Instance {
+                rect: physical(*rect, scale),
+                clip,
+                radii: [radius * scale; 4],
+                color: color.premultiplied(),
+                border: [0.0; 4],
+                params: [blur * scale, MODE_SHADOW, 0.0, 0.0],
+                uv: [0.0; 4],
+            }],
+            ramp: None,
+        },
         Primitive::Text {
             origin,
             shaped,
@@ -723,7 +764,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                         radii: [0.0; 4],
                         color,
                         border: [0.0; 4],
-                        params: [0.0, MODE_GLYPH, 0.0, 0.0],
+                        params: [0.0, if slot.color { MODE_EMOJI } else { MODE_GLYPH }, 0.0, 0.0],
                         uv: [
                             slot.x as f32 / atlas_size,
                             slot.y as f32 / atlas_size,

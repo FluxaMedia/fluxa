@@ -162,7 +162,13 @@ pub(crate) fn px(name: &str) -> f32 {
     let value = values.get(name);
     debug_assert!(value.is_some(), "missing metric --{name}");
     value
-        .and_then(|value| value.trim().trim_end_matches("px").parse::<f32>().ok())
+        .and_then(|value| {
+            let value = value.trim();
+            match value.strip_suffix("rem") {
+                Some(rem) => Some(rem.parse::<f32>().ok()? * px("root-font-size")),
+                None => value.trim_end_matches("px").parse::<f32>().ok(),
+            }
+        })
         .unwrap_or(0.0)
 }
 

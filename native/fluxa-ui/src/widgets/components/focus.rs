@@ -62,6 +62,24 @@ pub(crate) fn focus_ring(
     );
 }
 
+pub(crate) fn ring_look(
+    context: &crate::gfx::Context,
+    node: u64,
+    scope: u64,
+    rect: Rect,
+    radius: f32,
+) -> (Rect, f32, f32, Color32) {
+    let skinned = ring_style();
+    let width = skinned
+        .filter(|style| style.stroke > 0.0)
+        .map_or_else(|| crate::vars::px("focus-ring-width"), |style| style.stroke);
+    let color = skinned
+        .filter(|style| style.border.a() > 0)
+        .map_or_else(crate::accent, |style| style.border);
+    let (rect, radius) = slide(context, Id::new("fluxa-focus-ring"), node, scope, rect, radius);
+    (rect.expand(width), radius + width, width, color)
+}
+
 type Hug = Option<(Rect, f32)>;
 
 fn hug_id(node: u64) -> Id {

@@ -146,6 +146,11 @@ impl Spec {
         self
     }
 
+    pub fn min_height(mut self, height: f32) -> Self {
+        self.min_size.height = LengthPercentageAuto::length(height);
+        self
+    }
+
     pub fn max_width(mut self, width: f32) -> Self {
         self.max_size.width = LengthPercentageAuto::length(width);
         self
@@ -250,6 +255,9 @@ impl Spec {
                 style.grid_column = line(1);
                 style.justify_self = self.placement.0.or(self.align_self);
                 style.align_self = self.placement.1;
+                if style.max_size.width.is_auto() && self.margin.left >= 0.0 && self.margin.right >= 0.0 {
+                    style.max_size.width = LengthPercentageAuto::percent(1.0);
+                }
                 if self.grow > 0.0 {
                     style.justify_self = Some(AlignSelf::STRETCH);
                     style.align_self = Some(AlignSelf::STRETCH);

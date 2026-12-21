@@ -23,10 +23,18 @@
           "width": "{const.watchWidth}",
           "children": [
             {
-              "include": "watch_body",
-              "with": {
-                "w": "watch"
-              }
+              "type": "scroll",
+              "props": {
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "include": "watch_body",
+                  "with": {
+                    "w": "watch"
+                  }
+                }
+              ]
             }
           ]
         }
