@@ -79,6 +79,7 @@ pub(crate) struct Style {
     pub rotate: f32,
     pub transition: f32,
     pub clip: Option<Clip>,
+    pub clips_children: bool,
 }
 
 pub(crate) const MAX_CLIP_POINTS: usize = 8;
@@ -194,6 +195,7 @@ impl Style {
             rotate: 0.0,
             transition: 0.0,
             clip: None,
+            clips_children: false,
         }
     }
 }
@@ -287,6 +289,7 @@ struct Patch {
     auto_states: Option<bool>,
     rotate: Option<f32>,
     clip: Option<Clip>,
+    clips_children: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

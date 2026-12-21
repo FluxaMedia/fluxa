@@ -315,6 +315,16 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
         gradient,
         shadow,
         clip,
+        clips_children: match value.get("overflow").and_then(Value::as_str) {
+            Some("hidden") => Some(true),
+            Some("visible") => Some(false),
+            Some(other) => {
+                return Err(format!(
+                    "{rule}.overflow: expected hidden or visible, found {other}"
+                ));
+            }
+            None => None,
+        },
         rotate: value
             .get("rotate")
             .and_then(Value::as_f64)

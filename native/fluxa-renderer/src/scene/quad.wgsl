@@ -73,6 +73,29 @@ fn corner_radius(local: vec2<f32>, radii: vec4<f32>) -> f32 {
     return select(radii.z, radii.w, local.x < 0.0);
 }
 
+fn coverage_of(pixel: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> vec2<f32> {
+    let half_size = rect.zw * 0.5;
+    let local = pixel - rect.xy - half_size;
+    let radius = min(corner_radius(local, radii), min(half_size.x, half_size.y));
+    let corner = abs(local) - half_size + vec2<f32>(radius);
+    let distance = length(max(corner, vec2<f32>(0.0))) + min(max(corner.x, corner.y), 0.0) - radius;
+    return vec2<f32>(clamp(0.5 - distance, 0.0, 1.0), distance);
+}
+
+fn rounded_clip(pixel: vec2<f32>, row: i32) -> f32 {
+    if (row < 0) {
+        return 1.0;
+    }
+    let count = i32(textureLoad(ramps, vec2<i32>(8, row), 0).x);
+    var coverage = 1.0;
+    for (var k = 0; k < count; k++) {
+        let rect = textureLoad(ramps, vec2<i32>(k * 2, row), 0);
+        let radii = textureLoad(ramps, vec2<i32>(k * 2 + 1, row), 0);
+        coverage *= coverage_of(pixel, rect, radii).x;
+    }
+    return coverage;
+}
+
 fn ramp_color(row: i32, t: f32) -> vec4<f32> {
     let first = textureLoad(ramps, vec2<i32>(8, row), 0);
     let second = textureLoad(ramps, vec2<i32>(9, row), 0);
@@ -97,12 +120,10 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
         discard;
     }
     let mode = in.params.y;
-    let half_size = in.rect.zw * 0.5;
-    let local = in.pixel - in.rect.xy - half_size;
-    let radius = min(corner_radius(local, in.radii), min(half_size.x, half_size.y));
-    let corner = abs(local) - half_size + vec2<f32>(radius);
-    let distance = length(max(corner, vec2<f32>(0.0))) + min(max(corner.x, corner.y), 0.0) - radius;
-    let coverage = clamp(0.5 - distance, 0.0, 1.0);
+    let shape = coverage_of(in.pixel, in.rect, in.radii);
+    let distance = shape.y;
+    let clipped = rounded_clip(in.pixel, i32(in.params.w) - 1);
+    let coverage = shape.x * clipped;
 
     let unit = (in.pixel - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0));
     let quad_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
@@ -111,7 +132,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (mode > 1.5 && mode < 2.5) {
         let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
             * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
-        return to_linear(in.color) * (sampled.r * inside);
+        return to_linear(in.color) * (sampled.r * inside * clipped);
     }
     var color = in.color;
     let ramp = i32(in.params.z) - 1;

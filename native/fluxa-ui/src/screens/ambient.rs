@@ -202,6 +202,7 @@ pub fn ambient_nodes(
             Node {
                 layer: layer + 3,
                 clip: crate::skin::scene_rect(screen),
+                rounded: None,
                 primitive: Primitive::Text {
                     origin: [margin, bottom - shaped.height],
                     shaped,

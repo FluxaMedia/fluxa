@@ -1,7 +1,7 @@
 use super::layout::{IdMap, Placed, Solver, Spec};
 use super::*;
 use crate::theme::stylesheet::{self, Style};
-use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, TextureKey};
+use fluxa_scene::{Border, Fill, Node, Picture, Primitive, Rgba, Rounded, TextureKey};
 use fluxa_text::{Align, Shaper, Style as TextStyle};
 use std::sync::{Arc as Shared, Mutex};
 use taffy::{AlignItems, AlignSelf, JustifyContent};
@@ -37,6 +37,7 @@ struct Widget {
             u8,
             Option<(u8, u64)>,
             u32,
+            u64,
             u64,
         )>,
     >,
@@ -1019,6 +1020,7 @@ pub(crate) fn scene_quad(
     Node {
         layer,
         clip: scene_rect(clip),
+        rounded: None,
         primitive: Primitive::Quad {
             rect: scene_rect(rect),
             radii: [0.0; 4],
@@ -1031,6 +1033,19 @@ pub(crate) fn scene_quad(
             backdrop: 0.0,
         },
     }
+}
+
+fn clip_key(shapes: Option<&[Rounded]>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for shape in shapes.unwrap_or_default() {
+        let rect = shape.rect;
+        [rect.x, rect.y, rect.w, rect.h]
+            .iter()
+            .chain(&shape.radii)
+            .for_each(|value| value.to_bits().hash(&mut hasher));
+    }
+    hasher.finish()
 }
 
 pub(crate) fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
@@ -1343,6 +1358,7 @@ impl MountedSkin {
             .collect();
         let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
         let mut alphas: IdMap<f32> = IdMap::default();
+        let mut rounds: IdMap<Shared<[Rounded]>> = IdMap::default();
         let mut overlay = false;
         let mut floating = false;
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
@@ -1387,6 +1403,9 @@ impl MountedSkin {
                 if prop(&widget.skin, "axis") == "y" {
                     child_clip = inherited.intersect(rect);
                 }
+            }
+            if widget.style.clips_children {
+                child_clip = child_clip.intersect(rect);
             }
             for child in widget.children.iter().rev() {
                 stack.push((child, child_offset, child_clip, Some(widget.id)));
@@ -1580,6 +1599,23 @@ impl MountedSkin {
             let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
                 * style.opacity.clamp(0.0, 1.0);
             alphas.insert(widget.id, alpha);
+            let rounded = parent
+                .filter(|_| node.kind != "fixed")
+                .and_then(|id| rounds.get(&id).cloned());
+            let corner = style.radius.of(rect.height());
+            let inner = if style.clips_children && corner > 0.0 {
+                let mut shapes = rounded.as_deref().map_or_else(Vec::new, <[_]>::to_vec);
+                shapes.push(Rounded {
+                    rect: scene_rect(rect),
+                    radii: [corner; 4],
+                });
+                Some(Shared::from(shapes))
+            } else {
+                rounded.clone()
+            };
+            if let Some(inner) = inner {
+                rounds.insert(widget.id, inner);
+            }
             let fade = input_state.opacity * alpha;
             let art = if node.kind == "image" {
                 let cover = prop(node, "fit") == "cover";
@@ -1687,6 +1723,7 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
+                clip_key(rounded.as_deref()),
             );
             if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
                 submit(id, None);
@@ -1711,6 +1748,7 @@ impl MountedSkin {
                     Node {
                         layer,
                         clip: clip_rect,
+                        rounded: rounded.clone(),
                         primitive: primitive.faded(fade),
                     },
                 ));

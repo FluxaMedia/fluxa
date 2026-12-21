@@ -755,6 +755,7 @@ mod tests {
         Node {
             layer: 1,
             clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(x, y, w, 40.0),
                 radii: [radius; 4],
@@ -776,6 +777,7 @@ mod tests {
         Node {
             layer: 2,
             clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
             primitive: Primitive::Text {
                 origin: [x, y],
                 shaped: shaped.clone(),
@@ -790,6 +792,7 @@ mod tests {
             Node {
                 layer: 0,
                 clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+                rounded: None,
                 primitive: Primitive::Quad {
                     rect: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
                     radii: [0.0; 4],
@@ -840,6 +843,7 @@ mod tests {
         Node {
             layer: 5,
             clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(60.0, 20.0, 120.0, 60.0),
                 radii: [8.0; 4],
@@ -1036,6 +1040,7 @@ mod tests {
             Node {
                 layer: 0,
                 clip: Rect::new(0.0, 0.0, 64.0, 256.0),
+                rounded: None,
                 primitive: Primitive::Quad {
                     rect: Rect::new(0.0, 0.0, 64.0, 256.0),
                     radii: [0.0; 4],
@@ -1135,6 +1140,7 @@ mod tests {
                 Node {
                     layer: 0,
                     clip,
+                    rounded: None,
                     primitive: Primitive::Quad {
                         rect: Rect::new(index as f32 * 20.0, 0.0, 20.0, height as f32),
                         radii: [0.0; 4],
@@ -1151,6 +1157,7 @@ mod tests {
             Node {
                 layer: 1,
                 clip,
+                rounded: None,
                 primitive: Primitive::Quad {
                     rect: Rect::new(400.0, 200.0, 400.0, 300.0),
                     radii: [24.0; 4],

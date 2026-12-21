@@ -267,6 +267,7 @@ pub fn player_base(
             Node {
                 layer: -1_000 + slot as i32,
                 clip,
+                rounded: None,
                 primitive: Primitive::Quad {
                     rect: crate::skin::scene_rect(rect),
                     radii: [radius; 4],
@@ -353,6 +354,7 @@ pub fn player_cue(
         Node {
             layer: -500,
             clip: crate::skin::scene_rect(screen),
+            rounded: None,
             primitive: Primitive::Text {
                 origin: [
                     (viewport.width - shaped.width) * 0.5,

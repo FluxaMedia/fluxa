@@ -193,10 +193,19 @@ impl Primitive {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rounded {
+    pub rect: Rect,
+    pub radii: [f32; 4],
+}
+
+pub const MAX_ROUNDED: usize = 4;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub layer: i32,
     pub clip: Rect,
+    pub rounded: Option<Arc<[Rounded]>>,
     pub primitive: Primitive,
 }
 
@@ -250,6 +259,7 @@ struct Entry {
 struct Built {
     instances: Vec<Instance>,
     ramp: Option<Ramp>,
+    rounded: Option<Ramp>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -481,6 +491,7 @@ impl Scene {
         self.instances.clear();
         self.ramps.clear();
         self.batches.clear();
+        let mut rounded_row: Option<usize> = None;
         for (_, entry) in order {
             let Some(built) = entry.built.as_ref() else {
                 continue;
@@ -490,6 +501,16 @@ impl Scene {
             }
             let start = self.instances.len() as u32;
             self.instances.extend_from_slice(&built.instances);
+            if let Some(rounded) = built.rounded {
+                if rounded_row.is_none_or(|row| self.ramps[row] != rounded) {
+                    rounded_row = Some(self.ramps.len());
+                    self.ramps.push(rounded);
+                }
+                let row = rounded_row.map_or(0.0, |row| (row + 1) as f32);
+                for instance in &mut self.instances[start as usize..] {
+                    instance.params[3] = row;
+                }
+            }
             if let Some(ramp) = built.ramp {
                 self.ramps.push(ramp);
                 if let Some(instance) = self.instances.last_mut() {
@@ -541,6 +562,17 @@ fn physical(rect: Rect, scale: f32) -> [f32; 4] {
     ]
 }
 
+fn rounded_row(shapes: &[Rounded], scale: f32) -> Ramp {
+    let mut row = Ramp::zeroed();
+    let shapes = &shapes[shapes.len().saturating_sub(MAX_ROUNDED)..];
+    for (slot, shape) in shapes.iter().enumerate() {
+        row.colors[slot * 2] = physical(shape.rect, scale);
+        row.colors[slot * 2 + 1] = shape.radii.map(|radius| radius * scale);
+    }
+    row.stops[0][0] = shapes.len() as f32;
+    row
+}
+
 fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built {
     let clip = [
         node.clip.x * scale,
@@ -548,6 +580,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
         node.clip.right() * scale,
         node.clip.bottom() * scale,
     ];
+    let rounded = node.rounded.as_deref().map(|shapes| rounded_row(shapes, scale));
     match &node.primitive {
         Primitive::Quad {
             rect,
@@ -596,6 +629,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                     uv,
                 }],
                 ramp,
+                rounded,
             }
         }
         Primitive::Text {
@@ -631,6 +665,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
             Built {
                 instances,
                 ramp: None,
+                rounded,
             }
         }
     }
@@ -682,6 +717,7 @@ mod tests {
         Node {
             layer: 0,
             clip: Rect::new(0.0, 0.0, 200.0, 100.0),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(x, 10.0, 20.0, 20.0),
                 radii: [0.0; 4],
@@ -697,6 +733,7 @@ mod tests {
         Node {
             layer: 1,
             clip: Rect::new(0.0, 0.0, 200.0, 200.0),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(10.0, 10.0, 100.0, 50.0),
                 radii: [8.0; 4],
