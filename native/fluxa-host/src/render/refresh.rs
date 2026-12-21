@@ -55,12 +55,15 @@ fn seconds_between(from: Instant, to: Instant) -> f64 {
     }
 }
 
-/// Whether pictures `refreshes` apart are 2.5 refreshes a frame (24 fps at
-/// 60 Hz), possibly with some dropped between them.
+/// Whether a frame lasts 2.5 refreshes on average (24 fps at 60 Hz). Single
+/// steps vary by a millisecond or two, 25 fps is only 1.7 ms away: always ask
+/// with an average.
 fn is_three_two(refreshes: f64) -> bool {
-    let frames = refreshes / 2.5;
-    (1.0..=8.0).contains(&frames.round()) && (frames - frames.round()).abs() < 0.06
+    (refreshes - 2.5).abs() < 0.05
 }
+
+/// Steps between two pictures next to each other, none lost between them.
+const ONE_FRAME: std::ops::RangeInclusive<f64> = 1.5..=3.5;
 
 /// Assigns pictures to refreshes. For 24 fps, the due times fall on two points
 /// of the refresh, half a refresh apart; `bias` moves both as far from the
@@ -69,13 +72,26 @@ fn is_three_two(refreshes: f64) -> bool {
 struct Pacer {
     bias: f64,
     settled: bool,
+    /// Refreshes a frame lasts, averaged.
+    frame: Option<f64>,
 }
 
 impl Pacer {
-    /// The refresh for a picture `at` refreshes after a known one.
-    fn place(&mut self, at: f64, three_two: bool) -> f64 {
-        if !three_two {
-            *self = Self::default();
+    /// The refresh for a picture `at` refreshes after a known one and `step`
+    /// refreshes after the picture before it.
+    fn place(&mut self, at: f64, step: Option<f64>) -> f64 {
+        match step {
+            Some(step) if ONE_FRAME.contains(&step) => {
+                self.frame = Some(self.frame.map_or(step, |frame| frame + (step - frame) / 16.0));
+            }
+            // A lost picture keeps the pattern.
+            Some(step) if (0.0..=20.0).contains(&step) => {}
+            // A start or a seek does not.
+            _ => *self = Self::default(),
+        }
+        if !self.frame.is_some_and(is_three_two) {
+            self.settled = false;
+            self.bias = 0.0;
             return at.floor();
         }
         let room = (at + self.bias).rem_euclid(0.5);
@@ -91,6 +107,7 @@ static PACER: Mutex<(Pacer, Option<Instant>)> = Mutex::new((
     Pacer {
         bias: 0.0,
         settled: false,
+        frame: None,
     },
     None,
 ));
@@ -105,17 +122,17 @@ pub(crate) fn hold(due: Instant, on_tv_plane: bool) {
     };
     let period = refresh.period.as_secs_f64();
     let mut state = PACER.lock().unwrap_or_else(PoisonError::into_inner);
-    let three_two = state
+    let step = state
         .1
-        .is_some_and(|before| is_three_two(seconds_between(before, due) / period));
-    state.1 = Some(due);
+        .replace(due)
+        .map(|before| seconds_between(before, due) / period);
     let lead = if on_tv_plane {
         LEAD_ON_TV_PLANE
     } else {
         LEAD_DRAWN_WHOLE
     };
     let at = (seconds_between(refresh.last, due) - lead) / period;
-    let slot = state.0.place(at, three_two);
+    let slot = state.0.place(at, step);
     drop(state);
     let wait = slot * period + INTO_REFRESH - seconds_between(refresh.last, Instant::now());
     if wait > 0.0 {
@@ -140,10 +157,16 @@ impl Cadence {
             pictures: steps.len(),
             ..Self::default()
         };
+        let frames: Vec<f64> = steps
+            .iter()
+            .map(|(_, ideal)| *ideal)
+            .filter(|ideal| ONE_FRAME.contains(ideal))
+            .collect();
+        let three_two = is_three_two(frames.iter().sum::<f64>() / frames.len().max(1) as f64);
         for (index, (got, ideal)) in steps.iter().enumerate() {
             if (*got as f64 - ideal).abs() >= 1.0 {
                 cadence.uneven += 1;
-            } else if index > 0 && is_three_two(*ideal) && steps[index - 1].0 == *got {
+            } else if index > 0 && three_two && steps[index - 1].0 == *got {
                 cadence.repeated += 1;
             }
         }
@@ -212,13 +235,17 @@ mod tests {
     /// off by up to `jitter` refreshes.
     fn slots(phase: f64, jitter: f64) -> Vec<u64> {
         let mut pacer = Pacer::default();
+        let mut before = None;
         let placed: Vec<f64> = (0..200)
             .map(|n| {
                 let noise = if n % 3 == 0 { jitter } else { -jitter };
-                pacer.place(100.0 + phase + n as f64 * 2.5 + noise, true)
+                let at = 100.0 + phase + n as f64 * 2.5 + noise;
+                let step = before.replace(at).map(|before| at - before);
+                pacer.place(at, step)
             })
             .collect();
-        placed.windows(2).map(|w| (w[1] - w[0]) as u64).collect()
+        // The first ones only teach it the frame rate.
+        placed[24..].windows(2).map(|w| (w[1] - w[0]) as u64).collect()
     }
 
     #[test]
@@ -234,11 +261,30 @@ mod tests {
 
     #[test]
     fn other_frame_rates_are_left_alone() {
+        for frame in [2.0, 2.4] {
+            let mut pacer = Pacer::default();
+            for n in 0..50 {
+                let at = 7.9 + n as f64 * frame;
+                assert_eq!(pacer.place(at, (n > 0).then_some(frame)), at.floor());
+            }
+            assert_eq!(pacer.bias, 0.0);
+        }
+    }
+
+    #[test]
+    fn a_seek_starts_the_pattern_anew_and_a_lost_picture_does_not() {
         let mut pacer = Pacer::default();
-        assert_eq!(pacer.place(7.9, false), 7.0);
-        assert_eq!(pacer.bias, 0.0);
-        assert!(is_three_two(2.5) && is_three_two(5.0));
-        assert!(!is_three_two(2.0) && !is_three_two(2.4));
+        let mut at = 0.1;
+        for _ in 0..40 {
+            at += 2.5;
+            pacer.place(at, Some(2.5));
+        }
+        let bias = pacer.bias;
+        assert!(pacer.settled && bias != 0.0);
+        pacer.place(at + 5.0, Some(5.0));
+        assert!(pacer.settled && pacer.bias == bias);
+        pacer.place(at + 500.0, Some(500.0));
+        assert!(!pacer.settled);
     }
 
     #[test]

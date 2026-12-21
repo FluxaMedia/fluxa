@@ -28,6 +28,9 @@ const SLOTS: usize = 4 + WAITING + 1;
 /// A picture never waits longer than this after it was drawn, whatever its
 /// due time says.
 const LONGEST_WAIT: Duration = Duration::from_millis(80);
+/// How long the UI may take to pick up a picture whose time has come before
+/// newer ones replace it. Anything shorter races the UI for each picture.
+const UI_BUSY: Duration = Duration::from_millis(60);
 
 /// A GL fence that crosses from the drawing thread to the UI thread. Sync
 /// objects belong to the share group, so either context may wait on or
@@ -77,19 +80,29 @@ static UNSEEN: AtomicU32 = AtomicU32::new(0);
 /// When the picture the UI last took was due, for the presenter's stats.
 pub(crate) static TAKEN_DUE_AT: Mutex<Option<Due>> = Mutex::new(None);
 
-/// Whether a picture is still held back for its due time.
-fn held(due: Option<Due>, drawn_at: Instant, now: Instant, lead_us: i64) -> bool {
+/// When a picture may be shown: at once, or shortly before it is due.
+fn time_of(due: Option<Due>, drawn_at: Instant, lead_us: i64) -> Instant {
     let Some(due) = due.filter(|due| due.on_tv_plane && lead_us >= 0) else {
-        return false;
+        return drawn_at;
     };
-    now + Duration::from_micros(lead_us as u64) < due.at
-        && now.saturating_duration_since(drawn_at) < LONGEST_WAIT
+    due.at
+        .checked_sub(Duration::from_micros(lead_us as u64))
+        .unwrap_or(drawn_at)
+        .clamp(drawn_at, drawn_at + LONGEST_WAIT)
 }
 
 impl Picture {
+    fn time(&self) -> Instant {
+        time_of(self.due, self.drawn_at, PRESENT_LEAD_US.load(Ordering::Relaxed))
+    }
+
     fn held(&self) -> bool {
-        let lead = PRESENT_LEAD_US.load(Ordering::Relaxed);
-        held(self.due, self.drawn_at, Instant::now(), lead)
+        Instant::now() < self.time()
+    }
+
+    /// Its time came long ago and the UI did not take it: it may give way.
+    fn passed_over(&self) -> bool {
+        Instant::now() > self.time() + UI_BUSY
     }
 }
 
@@ -487,10 +500,8 @@ fn run(
         }
         let (slot, passed) = {
             let Ok(mut slots) = slots.lock() else { break };
-            // Full: a picture whose time has come gives way to a newer one, a
-            // held one never does.
             let full = slots.ready.len() >= WAITING;
-            let passed = (full && slots.ready.front().is_some_and(|picture| !picture.held()))
+            let passed = (full && slots.ready.front().is_some_and(Picture::passed_over))
                 .then(|| slots.ready.pop_front())
                 .flatten();
             let free = (slots.ready.len() < WAITING).then(|| {
@@ -574,11 +585,15 @@ mod tests {
         let (mut drawn, mut shown) = (0, 0);
         for step in 0..1100 {
             let now = at(step as f64 * 4.0);
-            let is_held = |(drawn_at, due): &(Instant, Due)| held(Some(*due), *drawn_at, now, lead_us);
-            if ready.len() >= WAITING && ready.front().is_some_and(|front| !is_held(front)) {
+            let time = |(drawn_at, due): &(Instant, Due)| time_of(Some(*due), *drawn_at, lead_us);
+            let wants_to_draw = drawn < 100 && now >= at(drawn as f64 * 41.708);
+            if wants_to_draw
+                && ready.len() >= WAITING
+                && ready.front().is_some_and(|front| now > time(front) + UI_BUSY)
+            {
                 ready.pop_front();
             }
-            if drawn < 100 && ready.len() < WAITING && now >= at(drawn as f64 * 41.708) {
+            if wants_to_draw && ready.len() < WAITING {
                 let due = Due {
                     at: at(drawn as f64 * 41.708 + early),
                     on_tv_plane,
@@ -586,7 +601,7 @@ mod tests {
                 ready.push_back((now, due));
                 drawn += 1;
             }
-            if let Some(next) = ready.iter().rposition(|picture| !is_held(picture)) {
+            if let Some(next) = ready.iter().position(|picture| now >= time(picture)) {
                 ready.drain(..=next);
                 shown += 1;
             }
@@ -613,9 +628,11 @@ mod tests {
                 on_tv_plane,
             })
         };
-        assert!(held(due(true), now, now, 16_000));
-        assert!(!held(due(false), now, now, 16_000));
-        assert!(!held(due(true), now, now, -1));
-        assert!(!held(None, now, now, 16_000));
+        let ms = Duration::from_millis;
+        assert_eq!(time_of(due(true), now, 16_000), now + ms(24));
+        assert_eq!(time_of(due(false), now, 16_000), now);
+        assert_eq!(time_of(due(true), now, -1), now);
+        assert_eq!(time_of(due(true), now, 60_000), now);
+        assert_eq!(time_of(None, now, 16_000), now);
     }
 }
