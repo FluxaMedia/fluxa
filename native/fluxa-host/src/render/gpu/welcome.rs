@@ -66,7 +66,7 @@ pub(super) fn take_shaper() -> fluxa_ui::SharedShaper {
 }
 
 impl MountedWelcome {
-    fn new(
+    pub(super) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,

@@ -321,6 +321,14 @@ impl Gpu {
             queue: queue.clone(),
             renderer: egui_renderer.clone(),
         });
+        let shaper = welcome::take_shaper();
+        let mounted_welcome = welcome::MountedWelcome::new(
+            &device,
+            &queue,
+            config.format.remove_srgb_suffix(),
+            egui_renderer.lock().texture_layout(),
+            shaper.clone(),
+        );
         Ok(Self {
             instance: instance,
             _surface: native_surface.clone(),
@@ -334,8 +342,8 @@ impl Gpu {
             egui_renderer,
             presenter: None,
             presented: None,
-            mounted_welcome: None,
-            shaper: welcome::take_shaper(),
+            mounted_welcome: Some(mounted_welcome),
+            shaper,
             under_modal: None,
             launch_warmed: false,
             launch_drawn_at: None,
