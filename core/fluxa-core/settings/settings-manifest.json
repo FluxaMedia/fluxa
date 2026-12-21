@@ -494,7 +494,7 @@
     {
       "key": "tvSubtitleLead",
       "type": "string",
-      "default": "off",
+      "default": "auto",
       "scope": "profile",
       "category": "playback"
     },
