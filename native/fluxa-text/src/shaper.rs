@@ -46,7 +46,71 @@ pub struct Shaper {
     stack: String,
     fonts: FontContext,
     layouts: LayoutContext<()>,
-    cache: HashMap<u64, (Box<str>, Arc<Shaped>)>,
+    shapes: Memo<Arc<Shaped>>,
+    sizes: Memo<(f32, f32)>,
+    laid: Laid,
+}
+
+struct Laid {
+    now: HashMap<u64, (Box<str>, Layout<()>)>,
+    old: HashMap<u64, (Box<str>, Layout<()>)>,
+}
+
+impl Laid {
+    fn take(&mut self, key: u64, text: &str) -> Option<Layout<()>> {
+        let (cached, layout) = self.now.remove(&key).or_else(|| self.old.remove(&key))?;
+        (&*cached == text).then_some(layout)
+    }
+
+    fn put(&mut self, key: u64, text: &str, layout: Layout<()>) {
+        if self.now.len() >= MEMO_CAP / 4 {
+            self.old = std::mem::take(&mut self.now);
+        }
+        self.now.insert(key, (text.into(), layout));
+    }
+}
+
+
+const MEMO_CAP: usize = 8192;
+
+struct Memo<V> {
+    now: HashMap<u64, (Box<str>, V)>,
+    old: HashMap<u64, (Box<str>, V)>,
+}
+
+impl<V: Clone> Memo<V> {
+    fn new() -> Self {
+        Self {
+            now: HashMap::new(),
+            old: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, key: u64, text: &str) -> Option<V> {
+        if let Some((cached, hit)) = self.now.get(&key)
+            && &**cached == text
+        {
+            return Some(hit.clone());
+        }
+        let (cached, hit) = self.old.remove(&key)?;
+        if &*cached != text {
+            return None;
+        }
+        self.put(key, text, hit.clone());
+        Some(hit)
+    }
+
+    fn put(&mut self, key: u64, text: &str, value: V) {
+        if self.now.len() >= MEMO_CAP {
+            self.old = std::mem::take(&mut self.now);
+        }
+        self.now.insert(key, (text.into(), value));
+    }
+
+    fn clear(&mut self) {
+        self.now.clear();
+        self.old.clear();
+    }
 }
 
 fn key(text: &str, style: Style, max_width: Option<f32>) -> u64 {
@@ -66,7 +130,12 @@ impl Shaper {
             stack: String::from("system-ui, sans-serif"),
             fonts: FontContext::new(),
             layouts: LayoutContext::new(),
-            cache: HashMap::new(),
+            shapes: Memo::new(),
+            sizes: Memo::new(),
+            laid: Laid {
+                now: HashMap::new(),
+                old: HashMap::new(),
+            },
         }
     }
 
@@ -98,40 +167,114 @@ impl Shaper {
             lines: 0,
         };
         self.shape("Aa العربية עברית 日本語 한국어 हिन्दी ไทย", style, Some(200.0));
-        self.cache.clear();
+        self.shapes.clear();
+        self.sizes.clear();
+        self.laid.now.clear();
+        self.laid.old.clear();
     }
 
     pub fn shape(&mut self, text: &str, style: Style, max_width: Option<f32>) -> Arc<Shaped> {
         let key = key(text, style, max_width);
-        if let Some((cached, hit)) = self.cache.get(&key)
-            && &**cached == text
-        {
-            return hit.clone();
+        if let Some(hit) = self.shapes.get(key, text) {
+            return hit;
         }
-        let mut shaped = self.layout_once(text, style, max_width);
-        if style.lines > 0 && shaped.lines > style.lines {
-            let mut kept: Vec<char> = text.chars().collect();
-            while !kept.is_empty() {
-                kept.pop();
-                while kept.last().is_some_and(|c| c.is_whitespace()) {
-                    kept.pop();
-                }
-                let clipped: String = kept.iter().collect::<String>() + "…";
-                shaped = self.layout_once(&clipped, style, max_width);
-                if shaped.lines <= style.lines {
-                    break;
-                }
-            }
-        }
-        if self.cache.len() > 4096 {
-            self.cache.clear();
-        }
-        let shaped = Arc::new(shaped);
-        self.cache.insert(key, (text.into(), shaped.clone()));
+        let shaped = Arc::new(self.fit(text, style, max_width, true));
+        self.shapes.put(key, text, shaped.clone());
         shaped
     }
 
-    fn layout_once(&mut self, text: &str, style: Style, max_width: Option<f32>) -> Shaped {
+    pub fn measure(&mut self, text: &str, style: Style, max_width: Option<f32>) -> (f32, f32) {
+        let key = key(text, style, max_width);
+        if let Some(hit) = self.sizes.get(key, text) {
+            return hit;
+        }
+        if let Some((cached, hit)) = self.shapes.now.get(&key)
+            && &**cached == text
+        {
+            return (hit.width, hit.height);
+        }
+        let size = self.fit_size(text, style, max_width);
+        self.sizes.put(key, text, size);
+        size
+    }
+
+    fn fit_size(&mut self, text: &str, style: Style, max_width: Option<f32>) -> (f32, f32) {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        style.size.to_bits().hash(&mut hasher);
+        style.weight.to_bits().hash(&mut hasher);
+        let base = hasher.finish();
+        let mut layout = match self.laid.take(base, text) {
+            Some(layout) => layout,
+            None => self.build(text, style),
+        };
+        layout.break_all_lines(max_width);
+        let size = (layout.width(), layout.height());
+        let end = (style.lines > 0 && layout.len() > style.lines)
+            .then(|| layout.get(style.lines - 1).map(|line| line.text_range().end))
+            .flatten();
+        self.laid.put(base, text, layout);
+        let Some(end) = end else {
+            return size;
+        };
+        let mut kept = text[..end.min(text.len())].trim_end();
+        loop {
+            let clipped = format!("{kept}…");
+            let probe = self.layout_once(&clipped, style, max_width, false);
+            if probe.lines <= style.lines || kept.is_empty() {
+                return (probe.width, probe.height);
+            }
+            let mut chars = kept.chars();
+            chars.next_back();
+            kept = chars.as_str().trim_end();
+        }
+    }
+
+    fn build(&mut self, text: &str, style: Style) -> Layout<()> {
+        let mut builder = self
+            .layouts
+            .ranged_builder(&mut self.fonts, text, 1.0, true);
+        builder.push_default(StyleProperty::FontFamily(FontFamily::Source(
+            self.stack.as_str().into(),
+        )));
+        builder.push_default(StyleProperty::FontSize(style.size));
+        builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
+        builder.build(text)
+    }
+
+    fn fit(&mut self, text: &str, style: Style, max_width: Option<f32>, glyphs: bool) -> Shaped {
+        let shaped = self.layout_once(text, style, max_width, glyphs);
+        if style.lines == 0 || shaped.lines <= style.lines {
+            return shaped;
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let clip = |length: usize| {
+            let mut kept = &chars[..length];
+            while kept.last().is_some_and(|c| c.is_whitespace()) {
+                kept = &kept[..kept.len() - 1];
+            }
+            kept.iter().collect::<String>() + "…"
+        };
+        let (mut fits, mut over) = (0, chars.len());
+        while over - fits > 1 {
+            let middle = (fits + over) / 2;
+            let probe = self.layout_once(&clip(middle), style, max_width, false);
+            if probe.lines <= style.lines {
+                fits = middle;
+            } else {
+                over = middle;
+            }
+        }
+        self.layout_once(&clip(fits), style, max_width, glyphs)
+    }
+
+    fn layout_once(
+        &mut self,
+        text: &str,
+        style: Style,
+        max_width: Option<f32>,
+        glyphs: bool,
+    ) -> Shaped {
         let mut builder = self
             .layouts
             .ranged_builder(&mut self.fonts, text, 1.0, true);
@@ -151,8 +294,11 @@ impl Shaper {
             parley::AlignmentOptions::default(),
         );
 
-        let mut glyphs = Vec::new();
+        let mut placed = Vec::new();
         for line in layout.lines() {
+            if !glyphs {
+                break;
+            }
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(run) = item else {
                     continue;
@@ -161,7 +307,7 @@ impl Shaper {
                 let mut x = run.offset();
                 let y = run.baseline();
                 for glyph in run.glyphs() {
-                    glyphs.push(Glyph {
+                    placed.push(Glyph {
                         font: font.clone(),
                         id: glyph.id,
                         x: x + glyph.x,
@@ -176,7 +322,7 @@ impl Shaper {
             width: layout.width(),
             height: layout.height(),
             lines: layout.len(),
-            glyphs,
+            glyphs: placed,
         }
     }
 }

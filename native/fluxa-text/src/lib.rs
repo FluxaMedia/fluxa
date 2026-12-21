@@ -34,4 +34,17 @@ mod tests {
         assert!(!wide.glyphs.is_empty());
         assert!(narrow.height > wide.height);
     }
+
+    #[test]
+    fn measured_size_matches_shaped_size_when_clipped() {
+        let style = Style { lines: 2, ..STYLE };
+        let text = "one two three four five six seven eight nine ten eleven twelve";
+        let mut shaper = Shaper::new();
+        for width in [None, Some(0.0), Some(90.0), Some(200.0)] {
+            let shaped = shaper.shape(text, style, width);
+            let (measured_width, measured_height) = shaper.measure(text, style, width);
+            assert_eq!(measured_height, shaped.height);
+            assert!((measured_width - shaped.width).abs() < 0.01);
+        }
+    }
 }
