@@ -146,6 +146,11 @@ impl Spec {
         self
     }
 
+    pub fn min_height(mut self, height: f32) -> Self {
+        self.min_size.height = LengthPercentageAuto::length(height);
+        self
+    }
+
     pub fn max_width(mut self, width: f32) -> Self {
         self.max_size.width = LengthPercentageAuto::length(width);
         self

@@ -664,7 +664,7 @@ impl Widget {
             "scroll" => {
                 let kept = children.map(|child| child.shrink(0.0));
                 if prop(skin, "axis") == "y" {
-                    Spec::column(kept)
+                    Spec::column(kept).min_height(0.0)
                 } else {
                     Spec::row(kept).min_width(0.0)
                 }
