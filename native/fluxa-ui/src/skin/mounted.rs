@@ -306,12 +306,12 @@ impl Widget {
                     hasher.finish()
                 };
                 Spec::measured(key, move |width| {
-                    let shaped = shaper.lock().unwrap().shape(
+                    let (shaped_width, shaped_height) = shaper.lock().unwrap().measure(
                         &text,
                         text_style,
                         width.filter(|w| w.is_finite()),
                     );
-                    let size = Vec2::new(shaped.width.ceil(), shaped.height);
+                    let size = Vec2::new(shaped_width.ceil(), shaped_height);
                     if logo {
                         Vec2::new(size.x * wordmark, size.y)
                     } else {

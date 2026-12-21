@@ -1,13 +1,13 @@
 use crate::geometry::flex::Insets;
 use crate::gfx::{Pos2, Rect, Vec2};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 use taffy::prelude::*;
 
 #[derive(Clone)]
 pub(super) struct Measure {
     key: u64,
-    run: Rc<dyn Fn(Option<f32>) -> Vec2>,
+    run: Arc<dyn Fn(Option<f32>) -> Vec2 + Send + Sync>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,11 +84,11 @@ impl Spec {
         Self::measured(key, move |_| size)
     }
 
-    pub fn measured(key: u64, measure: impl Fn(Option<f32>) -> Vec2 + 'static) -> Self {
+    pub fn measured(key: u64, measure: impl Fn(Option<f32>) -> Vec2 + Send + Sync + 'static) -> Self {
         let mut spec = Self::new(Kind::Leaf);
         spec.measure = Some(Measure {
             key,
-            run: Rc::new(measure),
+            run: Arc::new(measure),
         });
         spec
     }
@@ -243,6 +243,8 @@ pub(super) struct Solver {
     root: Option<NodeId>,
     ids: HashMap<NodeId, usize>,
 }
+
+unsafe impl Send for Solver {}
 
 impl Default for Solver {
     fn default() -> Self {
@@ -507,12 +509,12 @@ mod tests {
     fn untouched_leaves_are_not_remeasured() {
         let mut kept = Solver::default();
         let view = bounds(200.0, 400.0);
-        let calls = Rc::new(std::cell::Cell::new(0));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let build = |tail: f32| {
             let counted = calls.clone();
             Spec::column([
                 Spec::measured(7, move |_| {
-                    counted.set(counted.get() + 1);
+                    counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     Vec2::new(30.0, 30.0)
                 })
                 .id(1),
@@ -521,8 +523,8 @@ mod tests {
             .width(200.0)
         };
         kept.solve(build(10.0), view);
-        let first = calls.get();
+        let first = calls.load(std::sync::atomic::Ordering::Relaxed);
         kept.solve(build(20.0), view);
-        assert!(calls.get() - first < first);
+        assert!(calls.load(std::sync::atomic::Ordering::Relaxed) - first < first);
     }
 }
