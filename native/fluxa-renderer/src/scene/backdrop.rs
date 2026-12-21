@@ -25,6 +25,12 @@ pub(super) struct Chain {
     first: usize,
 }
 
+impl Chain {
+    pub fn region(&self) -> [u32; 4] {
+        self.region
+    }
+}
+
 pub(super) struct Backdrop {
     format: wgpu::TextureFormat,
     texture_layout: wgpu::BindGroupLayout,
@@ -346,17 +352,16 @@ impl Backdrop {
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         clear: wgpu::Color,
+        scissors: &[[u32; 4]],
     ) {
-        if let Some(screen) = &self.screen {
-            self.fullscreen(
-                encoder,
-                &self.blit,
-                0,
-                &screen.bind,
-                target,
-                None,
-                Some(clear),
-            );
+        let Some(screen) = &self.screen else {
+            return;
+        };
+        if scissors.is_empty() {
+            self.fullscreen(encoder, &self.blit, 0, &screen.bind, target, None, Some(clear));
+        }
+        for scissor in scissors {
+            self.fullscreen(encoder, &self.blit, 0, &screen.bind, target, Some(*scissor), None);
         }
     }
 }

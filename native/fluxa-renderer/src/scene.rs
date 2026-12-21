@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use fluxa_text::GlyphAtlas;
 use wgpu::util::DeviceExt;
 
-use fluxa_scene::{GLYPH_TEXTURE, Instance, RAMP_TEXELS, Ramp, Scene, TextureKey};
+use fluxa_scene::{Damage, GLYPH_TEXTURE, Instance, RAMP_TEXELS, Ramp, Rect, Scene, TextureKey};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -32,6 +32,7 @@ pub struct Stats {
     pub rects: usize,
     pub draws: usize,
     pub instances: usize,
+    pub backdrops: usize,
 }
 
 pub struct SceneRenderer {
@@ -40,6 +41,7 @@ pub struct SceneRenderer {
     format: wgpu::TextureFormat,
     frame: Option<Retained>,
     last_clear: Option<[f64; 4]>,
+    glass_drawn: bool,
     touched: Vec<TextureKey>,
     stats: Stats,
     globals: wgpu::Buffer,
@@ -188,6 +190,7 @@ impl SceneRenderer {
             format,
             frame: None,
             last_clear: None,
+            glass_drawn: false,
             touched: Vec::new(),
             stats: Stats::default(),
             globals,
@@ -359,12 +362,35 @@ impl SceneRenderer {
         }
         let changed = scene.prepare(scale, atlas);
         let mut damage = scene.take_damage();
-        if !damage.is_empty() && scene.batches().iter().any(|batch| batch.backdrop.is_some()) {
-            damage.add_all();
-        }
         self.sync_glyphs(device, queue, atlas);
+        let batches = scene.batches();
+        let mut backdrop = None;
+        let mut chains = Vec::new();
+        if batches.iter().any(|batch| batch.backdrop.is_some()) {
+            let mut pass = self.backdrop.take().unwrap_or_else(|| {
+                backdrop::Backdrop::new(
+                    device,
+                    self.format,
+                    &self.texture_layout,
+                    &self.linear,
+                    &self.flags,
+                )
+            });
+            chains = pass.prepare(device, queue, size_px, batches);
+            backdrop = Some(pass);
+        }
+        if backdrop.is_some() && !damage.is_empty() {
+            if self.glass_drawn {
+                widen_to_blur(&mut damage, &chains, size_px);
+            } else {
+                damage.add_all();
+            }
+        }
         let scissors = damage.scissors(size_px);
         if scissors.is_empty() {
+            if backdrop.is_some() {
+                self.backdrop = backdrop;
+            }
             self.stats = Stats::default();
             return None;
         }
@@ -455,22 +481,6 @@ impl SceneRenderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("fluxa-scene-frame"),
         });
-        let batches = scene.batches();
-        let mut backdrop = None;
-        let mut chains = Vec::new();
-        if batches.iter().any(|batch| batch.backdrop.is_some()) {
-            let mut pass = self.backdrop.take().unwrap_or_else(|| {
-                backdrop::Backdrop::new(
-                    device,
-                    self.format,
-                    &self.texture_layout,
-                    &self.linear,
-                    &self.flags,
-                )
-            });
-            chains = pass.prepare(device, queue, size_px, batches);
-            backdrop = Some(pass);
-        }
         let canvas = backdrop
             .as_ref()
             .and_then(|pass| pass.screen.as_ref())
@@ -488,7 +498,8 @@ impl SceneRenderer {
             if let (Some(pass), Some(chain)) = (
                 &backdrop,
                 index.checked_sub(1).and_then(|at| chains.get(at)),
-            ) {
+            ) && covers(&scissors, chain.region())
+            {
                 pass.blur(&mut encoder, chain);
             }
             let load = if index == 0 && whole {
@@ -515,10 +526,10 @@ impl SceneRenderer {
             pass.set_bind_group(0, &self.globals_bind, &[]);
             pass.set_bind_group(2, &self.ramp_bind, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
-            for [x, y, w, h] in &scissors {
+            for (n, [x, y, w, h]) in scissors.iter().enumerate() {
                 pass.set_scissor_rect(*x, *y, *w, *h);
-                if !whole {
-                    let at = first_clear + scissors.iter().position(|s| s == &[*x, *y, *w, *h]).unwrap_or(0) as u32;
+                if !whole && index == 0 {
+                    let at = first_clear + n as u32;
                     pass.set_pipeline(&self.replace);
                     pass.set_bind_group(1, self.images.get(&0).map(|image| &image.bind), &[]);
                     pass.draw(0..4, at..at + 1);
@@ -549,14 +560,16 @@ impl SceneRenderer {
             }
         }
         if let Some(pass) = &backdrop {
-            pass.present(&mut encoder, view, clear);
+            pass.present(&mut encoder, view, clear, if whole { &[] } else { &scissors });
         }
+        self.glass_drawn = backdrop.is_some();
         self.backdrop = backdrop;
         self.stats = Stats {
             pixels: fluxa_scene::area(&scissors),
             rects: scissors.len(),
             draws,
             instances: scene.instances().len(),
+            backdrops: batches.iter().filter(|batch| batch.backdrop.is_some()).count(),
         };
         Some(encoder.finish())
     }
@@ -580,6 +593,34 @@ impl SceneRenderer {
         });
         let view = texture.create_view(&Default::default());
         Retained { texture, view, size }
+    }
+}
+
+fn overlaps(a: [u32; 4], b: [u32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+fn covers(scissors: &[[u32; 4]], region: [u32; 4]) -> bool {
+    scissors.iter().any(|scissor| overlaps(*scissor, region))
+}
+
+fn widen_to_blur(damage: &mut Damage, chains: &[backdrop::Chain], size: [u32; 2]) {
+    loop {
+        let before = damage.scissors(size);
+        for chain in chains {
+            let region = chain.region();
+            if covers(&before, region) {
+                damage.add(Rect::new(
+                    region[0] as f32,
+                    region[1] as f32,
+                    region[2] as f32,
+                    region[3] as f32,
+                ));
+            }
+        }
+        if damage.scissors(size) == before {
+            break;
+        }
     }
 }
 
@@ -827,6 +868,59 @@ mod tests {
         assert_same(&mut incremental, &mut fresh);
         incremental.scene.set(2, card(150.0, 64.0, 40.0, 0.0, 220, false));
         fresh.scene.set(2, card(150.0, 64.0, 40.0, 0.0, 220, false));
+        assert_same(&mut incremental, &mut fresh);
+    }
+
+    fn blur_rigs(device: &wgpu::Device, queue: &wgpu::Queue) -> (Rig, Rig) {
+        let mut pair = (Rig::new(device, queue), Rig::new(device, queue));
+        for rig in [&mut pair.0, &mut pair.1] {
+            rig.scene.set(1, card(40.0, 10.0, 40.0, 0.0, 200, false));
+            rig.scene.set(2, card(46.0, 84.0, 10.0, 0.0, 90, false));
+            rig.scene.set(3, card(215.0, 80.0, 30.0, 0.0, 30, false));
+            rig.scene.set(4, frosted_card());
+        }
+        assert_same(&mut pair.0, &mut pair.1);
+        pair
+    }
+
+    fn change(incremental: &mut Rig, fresh: &mut Rig, id: u64, node: Node) {
+        incremental.scene.set(id, node.clone());
+        fresh.scene.set(id, node);
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn change_inside_blur_reach_matches_a_full_render() {
+        let (device, queue) = gpu();
+        let (mut incremental, mut fresh) = blur_rigs(&device, &queue);
+        change(&mut incremental, &mut fresh, 2, card(46.0, 84.0, 10.0, 0.0, 250, false));
+        assert_same(&mut incremental, &mut fresh);
+        change(&mut incremental, &mut fresh, 1, card(44.0, 12.0, 40.0, 0.0, 10, false));
+        assert_same(&mut incremental, &mut fresh);
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn change_far_from_blur_stays_partial() {
+        let (device, queue) = gpu();
+        let (mut incremental, mut fresh) = blur_rigs(&device, &queue);
+        change(&mut incremental, &mut fresh, 3, card(215.0, 80.0, 30.0, 0.0, 220, false));
+        let stats = incremental.draw().expect("damaged frame");
+        assert!(stats.pixels < (WIDTH * HEIGHT) as u64 / 4);
+        fresh.draw().expect("full frame");
+        assert!(incremental.pixels() == fresh.pixels());
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn moving_the_blur_quad_matches_a_full_render() {
+        let (device, queue) = gpu();
+        let (mut incremental, mut fresh) = blur_rigs(&device, &queue);
+        let mut moved = frosted_card();
+        if let Primitive::Quad { rect, .. } = &mut moved.primitive {
+            rect.x = 100.0;
+        }
+        change(&mut incremental, &mut fresh, 4, moved);
         assert_same(&mut incremental, &mut fresh);
     }
 
