@@ -134,7 +134,7 @@ impl Size {
     }
 }
 
-const SHARED_PROPS: [&str; 41] = [
+const SHARED_PROPS: [&str; 42] = [
     "axis",
     "within",
     "group",
@@ -163,6 +163,7 @@ const SHARED_PROPS: [&str; 41] = [
     "overlayCard",
     "rank",
     "expandOff",
+    "hoverOff",
     "expandedOnly",
     "posterOnly",
     "fallback",

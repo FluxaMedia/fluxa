@@ -56,6 +56,7 @@ pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
         gap_set: to.gap_set,
         vars: to.vars,
         rotate: from.rotate + (to.rotate - from.rotate) * t,
+        transition: to.transition,
         clip: to.clip,
     }
 }

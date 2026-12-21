@@ -230,6 +230,9 @@ pub(crate) fn native_action(action: &ResolvedAction) -> Option<NativeAction> {
         }
         "open_detail" => {
             let id = text(action, "id")?;
+            if text(action, "folder").as_deref() == Some("true") {
+                return serde_json::from_value(json!({"type": "folder", "id": id})).ok();
+            }
             let preview = fluxa_ui::card_preview(&id);
             json!({"type": "detail", "id": id, "itemType": text(action, "type")?, "preview": preview})
         }

@@ -77,6 +77,7 @@ pub(crate) struct Style {
     pub gap_set: Option<f32>,
     pub vars: u32,
     pub rotate: f32,
+    pub transition: f32,
     pub clip: Option<Clip>,
 }
 
@@ -191,6 +192,7 @@ impl Style {
             gap_set: None,
             vars: 0,
             rotate: 0.0,
+            transition: 0.0,
             clip: None,
         }
     }

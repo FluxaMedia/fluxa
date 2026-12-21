@@ -54,7 +54,7 @@ pub use widgets::components::{
     set_screen_covered, set_ui_settled, take_detail_modal_outcome,
 };
 pub use widgets::sidebar::{
-    set_immersive, set_nav_focus, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search,
+    nav_hot, set_immersive, set_nav_focus, set_nav_hot, take_nav_hot_changed, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search,
 };
 pub fn metric(name: &str) -> f32 {
     vars::px(name)

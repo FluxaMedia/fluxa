@@ -26,6 +26,11 @@ pub(super) fn base_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Style {
         apply(&mut style, &layer.base);
     }
     style.vars = own;
+    style.transition = chain(sheet, rule)
+        .iter()
+        .rev()
+        .find_map(|rule| rule.transition.as_deref())
+        .map_or(0.0, |name| seconds(Some(name)));
     inherit(&mut style);
     style
 }

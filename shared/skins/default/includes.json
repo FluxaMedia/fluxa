@@ -287,6 +287,7 @@
       "args": {
         "id": "{card.id}",
         "type": "{card.itemType}",
+        "folder": "{card.folder}",
         "homeRow": "{card.homeRow}",
         "homeColumn": "{card.homeColumn}"
       }
@@ -319,7 +320,7 @@
           {
             "type": "image",
             "when": "card.collectionShape && card.motionUrl && card.motionEnabled",
-            "class": "poster-art {card.collectionShape} surface solid",
+            "class": "poster-art {card.collectionShape}",
             "props": {
               "motion": "{card.motionUrl}",
               "autoplay": "{home.gifAutoplayEnabled}",
@@ -433,6 +434,7 @@
       "hover": "{home.hoverDelay}",
       "expand": "{home.expandDelay}",
       "expandOff": "{card.collectionShape}",
+      "hoverOff": "{card.folder}",
       "rank": "{card.rank}",
       "pop": "true",
       "lift": "{home.lift}"
@@ -466,7 +468,7 @@
   },
   "pinned_hero": {
     "type": "stack",
-    "class": "pinned-hero {home.heroClass}",
+    "class": "pinned-hero {home.heroClass} {home.focusHero.trailing}",
     "children": [
       {
         "include": "hero_media",
@@ -572,7 +574,7 @@
   },
   "hero_slide": {
     "type": "stack",
-    "class": "hero",
+    "class": "hero {slide.trailing}",
     "children": [
       {
         "include": "hero_media",

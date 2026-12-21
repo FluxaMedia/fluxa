@@ -98,6 +98,7 @@
     "open_detail": [
       "id",
       "type",
+      "folder",
       "homeRow",
       "homeColumn"
     ],

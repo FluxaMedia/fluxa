@@ -404,7 +404,11 @@ hero-synopsis-size { font-size: 16; }
 
 .avatar-badge { background: var(--color-accent); border-radius: var(--radius-pill); width: 16px; height: 16px; }
 
-.title-logo { width: 320px; height: 112px; }
+.title-logo { width: 420px; height: 148px; }
+.hero.trailing .scrim-side, .pinned-hero.trailing .scrim-side { opacity: 0; }
+.hero.trailing .synopsis, .pinned-hero.trailing .synopsis { opacity: 0; }
+.scrim-side, .synopsis, .title-logo { transition: 0.9s; }
+.hero.trailing .title-logo, .pinned-hero.trailing .title-logo { width: 240px; height: 84px; }
 .logo-center { display: none; }
 
 .poster { width: poster-width; transition: 0.12s; }
@@ -417,8 +421,8 @@ hero-synopsis-size { font-size: 16; }
 .poster-art, .mini-poster-art { aspect-ratio: 2 / 3; }
 
 .poster-art.wide,
-.poster-art.landscape { aspect-ratio: 210 / 119; }
-.poster-art.square { aspect-ratio: 1; }
+.poster-art.landscape { aspect-ratio: 210 / 119; width: wide-width; }
+.poster-art.square { aspect-ratio: 1; width: square-size; }
 .card-title { font-size: card-title; font-weight: 500; }
 .card-subtitle { font-size: card-subtitle; color: var(--ink-subtle); }
 .card-meta { font-size: card-subtitle; color: var(--ink-body); }
@@ -621,7 +625,7 @@ hero-synopsis-size { font-size: 16; }
     --text-xs: 12px;
   }
 
-  .title-logo { width: 240px; height: 84px; }
+  .title-logo { width: 300px; height: 104px; }
   .navbar a { padding: var(--space-4) var(--space-5); }
   .poster-grid { columns: 3; gap: var(--gap-base); }
   .list { gap: var(--gap-snug); }
@@ -669,7 +673,7 @@ hero-synopsis-size { font-size: 16; }
   .tv-only { display: flex; }
   .hero .synopsis, .pinned-hero .synopsis { width: min(25rem, 40vw); }
   .pinned-hero .synopsis { font-size: var(--text-xs); }
-  .pinned-hero .title-logo { width: 300px; height: 104px; }
+  .pinned-hero .title-logo { width: 380px; height: 132px; }
   .poster-grid { column-width: poster-width; gap: s16; }
   .rail-strut { width: 36px; }
   .rail-strut.wide { width: 232px; }

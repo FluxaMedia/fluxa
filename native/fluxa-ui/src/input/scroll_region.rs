@@ -6,6 +6,7 @@ pub enum ScrollId {
     Row(usize),
     Chips,
     Strip(&'static str),
+    Pane(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

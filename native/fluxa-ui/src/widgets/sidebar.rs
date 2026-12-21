@@ -12,6 +12,8 @@ static OVERLAY: AtomicBool = AtomicBool::new(false);
 static IMMERSIVE: AtomicBool = AtomicBool::new(false);
 static TV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FOCUSED: AtomicU64 = AtomicU64::new(0);
+static HOT: AtomicBool = AtomicBool::new(false);
+static HOT_CHANGED: AtomicBool = AtomicBool::new(false);
 static QUERY: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 static TYPED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -52,6 +54,20 @@ pub(crate) fn overlays_content() -> bool {
 
 pub(crate) fn rail_enabled() -> bool {
     MODE.load(Ordering::Relaxed) != OFF
+}
+
+pub fn set_nav_hot(hot: bool) {
+    if HOT.swap(hot, Ordering::Relaxed) != hot {
+        HOT_CHANGED.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn nav_hot() -> bool {
+    HOT.load(Ordering::Relaxed)
+}
+
+pub fn take_nav_hot_changed() -> bool {
+    HOT_CHANGED.swap(false, Ordering::Relaxed)
 }
 
 pub fn set_nav_focus(node: Option<u64>) {

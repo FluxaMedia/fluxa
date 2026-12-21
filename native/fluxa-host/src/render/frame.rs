@@ -601,7 +601,9 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 | "skin-watch"
                 | "scroll-motion"
                 | "bench"
-        ) && state.input_events.iter().all(fluxa_input::Event::is_pointer) && state.session_revision == revision_before,
+        ) && state.input_events.iter().all(fluxa_input::Event::is_pointer)
+            && state.session_revision == revision_before
+            && !fluxa_ui::take_nav_hot_changed(),
     );
     let render_result = {
         let RendererState {

@@ -144,6 +144,11 @@ pub(crate) fn tree(
             .and_then(Value::as_str)
             .unwrap_or("hover")
     };
+    let behavior = if behavior == "hover" && fluxa_ui::nav_hot() {
+        "expanded"
+    } else {
+        behavior
+    };
     let current = page.as_deref().and_then(|page| page.strip_prefix("page."));
     nav["pages"] = json!(
         ACTIVE
@@ -448,6 +453,11 @@ fn home_value(
         for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
             card["homeRow"] = json!(row_index + 1);
             card["homeColumn"] = json!(index);
+            card["folder"] = json!(if row.kind == fluxa_ui::HomeRowKind::Collection {
+                "true"
+            } else {
+                ""
+            });
             if landscape && row.kind != fluxa_ui::HomeRowKind::Collection {
                 card["shape"] = json!("landscape");
             }
@@ -465,6 +475,7 @@ fn home_value(
     {
         card["homeRow"] = json!(0);
         card["homeColumn"] = json!(index);
+        card["folder"] = json!("");
         decorate(card, source, library);
     }
     home_data["categories"] = json!(

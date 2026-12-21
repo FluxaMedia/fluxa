@@ -22,6 +22,9 @@ struct Widget {
     parts: Option<ClassParts>,
     chain: Vec<Link>,
     children: Vec<Widget>,
+    target: Anim,
+    tween: Option<Tween>,
+    natural: Cell<f32>,
     painted: Cell<
         Option<(
             Rect,
@@ -42,8 +45,41 @@ struct Widget {
     hosted: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Anim {
+    opacity: f32,
+    width: Option<f32>,
+    height: Option<f32>,
+}
+
+impl Anim {
+    fn of(style: &Style) -> Self {
+        Self {
+            opacity: style.opacity,
+            width: style.width,
+            height: style.height,
+        }
+    }
+
+    fn mix(self, to: Self, t: f32) -> Self {
+        let blend = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            opacity: blend(self.opacity, to.opacity),
+            width: self.width.zip(to.width).map(|(a, b)| blend(a, b)).or(to.width),
+            height: self.height.zip(to.height).map(|(a, b)| blend(a, b)).or(to.height),
+        }
+    }
+}
+
+struct Tween {
+    from: Anim,
+    start: web_time::Instant,
+    secs: f32,
+}
+
 #[derive(Default)]
 pub struct MountedSkin {
+    animating: bool,
     source: Option<Arc<Vec<Resolved>>>,
     roots: Vec<Widget>,
     viewport: Option<Viewport>,
@@ -58,12 +94,38 @@ pub struct MountedSkin {
     hosts: Vec<Host>,
     scrolled: HashMap<String, Vec2>,
     states: std::cell::RefCell<IdMap<(Rect, u8)>>,
+    hover: RefCell<Hovers>,
+    float_solver: SolverSlot,
+    rail_open: Cell<bool>,
+    pagers: RefCell<HashMap<usize, web_time::Instant>>,
+    relayout: Cell<bool>,
+}
+
+#[derive(Default)]
+struct Hovers {
+    since: HashMap<usize, web_time::Instant>,
+    open: Option<OpenFloat>,
+}
+
+struct OpenFloat {
+    card: usize,
+    size: Vec2,
+    rect: Rect,
+    placed: Placed,
+}
+
+fn forget(widget: &Widget) {
+    widget.painted.set(None);
+    for child in &widget.children {
+        forget(child);
+    }
 }
 
 #[derive(Default)]
 struct Catalog {
     logos: Vec<String>,
     rows: Vec<Vec<usize>>,
+    panes: Vec<Vec<usize>>,
 }
 
 impl Catalog {
@@ -79,8 +141,12 @@ impl Catalog {
                 {
                     into.logos.push(name.into_owned());
                 }
-                if widget.skin.kind == "scroll" && prop(&widget.skin, "axis") != "y" {
-                    into.rows.push(path.clone());
+                if widget.skin.kind == "scroll" {
+                    if prop(&widget.skin, "axis") != "y" {
+                        into.rows.push(path.clone());
+                    } else {
+                        into.panes.push(path.clone());
+                    }
                 }
                 walk(&widget.children, path, into);
                 path.pop();
@@ -248,6 +314,10 @@ impl Widget {
             };
             let context = crate::util::fast::hash((signature, index, len));
             let old = previous.remove(&skin.key);
+            let natural = old.as_ref().map_or(0.0, |old| old.natural.get());
+            let carried = old
+                .as_ref()
+                .map(|old| (old.target, old.tween.as_ref().map(|t| (t.from, t.start, t.secs)), Anim::of(&old.style)));
             let unchanged = old.as_ref().is_some_and(|old| {
                 !pass.restyle && !old.hosted && !windowable && old.context == context && old.skin == *skin
             });
@@ -337,10 +407,36 @@ impl Widget {
             let hosted = windowed_here || pass.hosts.len() > hosts_before;
             ancestors.truncate(depth);
             links.truncate(link_depth);
+            let mut style = style;
+            let target = Anim::of(&style);
+            let mut tween = None;
+            if let Some((was, running, shown)) = carried {
+                if was != target && style.transition > 0.0 {
+                    tween = Some(Tween {
+                        from: shown,
+                        start: web_time::Instant::now(),
+                        secs: style.transition,
+                    });
+                } else if was == target
+                    && let Some((from, start, secs)) = running
+                {
+                    tween = Some(Tween { from, start, secs });
+                }
+            }
+            if let Some(tween) = tween.as_ref() {
+                let t = (tween.start.elapsed().as_secs_f32() / tween.secs).clamp(0.0, 1.0);
+                let shown = tween.from.mix(target, t * t * (3.0 - 2.0 * t));
+                style.opacity = shown.opacity;
+                style.width = shown.width;
+                style.height = shown.height;
+            }
             built.push(Self {
                 id,
                 skin: skin.clone(),
                 style,
+                target,
+                tween,
+                natural: Cell::new(natural),
                 parts,
                 chain,
                 children,
@@ -360,14 +456,27 @@ impl Widget {
         scale: f32,
         wordmark_aspect: f32,
     ) -> Option<Spec> {
+        self.lay(view, shaper, scale, wordmark_aspect, None)
+    }
+
+    fn lay(
+        &self,
+        view: Vec2,
+        shaper: &SharedShaper,
+        scale: f32,
+        wordmark_aspect: f32,
+        float_width: Option<f32>,
+    ) -> Option<Spec> {
         let style = &self.style;
         let skin = &self.skin;
         if style.hidden
             || skin.kind == "fixed"
-            || (style.opacity <= 0.0 && !skin.props.get("selected").is_some_and(truthy))
+            || (style.opacity <= 0.0
+                && self.tween.is_none()
+                && !skin.props.get("selected").is_some_and(truthy))
             || style.max_width.is_some_and(|width| width <= 0.0)
             || prop(skin, "expandedOnly") == "true"
-            || prop(skin, "float") == "true"
+            || (prop(skin, "float") == "true" && float_width.is_none())
         {
             return None;
         }
@@ -379,13 +488,20 @@ impl Widget {
             ),
             "image" => match skin.width.or(style.width).zip(skin.height.or(style.height)) {
                 Some((width, height)) => Vec2::new(width, height),
+                None if skin.width.or(style.width).is_some()
+                    && style.aspect.is_some_and(|ratio| ratio > 0.0) =>
+                {
+                    let width = skin.width.or(style.width).unwrap_or_default();
+                    Vec2::new(width, width / style.aspect.unwrap_or(1.0))
+                }
                 None if skin.fill || style.fill_space || prop(skin, "fit") == "cover" => Vec2::ZERO,
                 None => {
                     let width = skin
                         .width
                         .or(style.width)
                         .unwrap_or(crate::geometry::metrics::theme().poster_width);
-                    Vec2::new(width, skin.height.or(style.height).unwrap_or(width * 1.5))
+                    let ratio = style.aspect.filter(|ratio| *ratio > 0.0).unwrap_or(2.0 / 3.0);
+                    Vec2::new(width, skin.height.or(style.height).unwrap_or(width / ratio))
                 }
             },
             "icon" if !prop(skin, "logo").is_empty() && prop(skin, "logo") != "wordmark" => {
@@ -461,7 +577,9 @@ impl Widget {
                         let cover = child.skin.kind == "image"
                             && prop(&child.skin, "fit") == "cover"
                             && child.skin.width.or(child.style.width).is_none();
-                        let stretch = child.style.fill_space || child.skin.fill || cover;
+                        let video = child.skin.kind == "video"
+                            && child.skin.width.or(child.style.width).is_none();
+                        let stretch = child.style.fill_space || child.skin.fill || cover || video;
                         Some(if stretch {
                             node.width_pct(1.0).height_pct(1.0)
                         } else {
@@ -508,8 +626,8 @@ impl Widget {
             _ => Spec::leaf(size),
         }
         .id(self.id);
-        if let Some(width) = skin
-            .width
+        if let Some(width) = float_width
+            .or(skin.width)
             .or(style.width)
             .or_else(|| calc_size(style.width_calc, view, None))
         {
@@ -584,6 +702,11 @@ impl Widget {
         }
         if skin.fill || style.fill_space {
             layout = layout.grow(1.0).align_self(AlignSelf::STRETCH);
+        } else if let Some(tween) = self.tween.as_ref()
+            && (self.target.opacity <= 0.0 || tween.from.opacity <= 0.0)
+            && self.natural.get() > 0.0
+        {
+            layout = layout.height(self.natural.get() * style.opacity.clamp(0.0, 1.0));
         }
         if let Some(place) = style.place {
             let row = skin.kind == "row";
@@ -698,6 +821,26 @@ impl Widget {
 
 impl MountedSkin {
     /// Returns true when the mounted layout changed.
+    fn step(widgets: &mut [Widget]) -> bool {
+        let mut active = false;
+        for widget in widgets {
+            if let Some(tween) = widget.tween.as_ref() {
+                let t = (tween.start.elapsed().as_secs_f32() / tween.secs).clamp(0.0, 1.0);
+                let shown = tween.from.mix(widget.target, t * t * (3.0 - 2.0 * t));
+                widget.style.opacity = shown.opacity;
+                widget.style.width = shown.width;
+                widget.style.height = shown.height;
+                if t >= 1.0 {
+                    widget.tween = None;
+                } else {
+                    active = true;
+                }
+            }
+            active |= Self::step(&mut widget.children);
+        }
+        active
+    }
+
     pub fn arrange(
         &mut self,
         source: &Arc<Vec<Resolved>>,
@@ -724,7 +867,11 @@ impl MountedSkin {
             .source
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(old, source));
+        let animating = Self::step(&mut self.roots);
+        self.animating = animating;
         if !source_changed
+            && !animating
+            && !self.relayout.replace(false)
             && same_layout
             && self.style_generation == style_generation
             && self.scale == scale
@@ -760,6 +907,8 @@ impl MountedSkin {
         self.style_generation = style_generation;
         let view = Vec2::new(viewport.width, viewport.height);
         let safe = viewport.safe_area();
+        let side = viewport.side_inset;
+        let total = Vec2::new(view.x + side, view.y);
         fn collect<'a>(nodes: &'a [Widget], into: &mut Vec<&'a Widget>) {
             for node in nodes {
                 if node.skin.kind == "fixed" {
@@ -777,8 +926,11 @@ impl MountedSkin {
                 .filter_map(|node| node.layout(view, shaper, scale, wordmark_aspect))
                 .map(|node| node.shrink(0.0)),
         )
-        .padding(safe)
-        .width(view.x)
+        .padding(Insets {
+            left: safe.left + side,
+            ..safe
+        })
+        .width(total.x)
         .height(view.y);
         let inset = Insets {
             top: safe.top + FIXED_INSET,
@@ -788,24 +940,44 @@ impl MountedSkin {
         };
         let mut layers = vec![flowing];
         layers.extend(pinned.iter().map(|node| {
-            Spec::column(
-                node.children
-                    .iter()
-                    .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect)),
-            )
-            .padding(inset)
-            .align(AlignItems::CENTER)
-            .width(view.x)
-            .height(view.y)
+            let mut rail = false;
+            let children = node
+                .children
+                .iter()
+                .filter_map(|child| {
+                    let spec = child.layout(view, shaper, scale, wordmark_aspect)?;
+                    rail |= prop(&child.skin, "group") == "sidebar";
+                    Some(spec)
+                })
+                .collect::<Vec<_>>();
+            let layer = Spec::column(children).width(total.x).height(view.y);
+            if rail {
+                layer.align(AlignItems::START)
+            } else {
+                layer.padding(inset).align(AlignItems::CENTER)
+            }
         }));
         self.placed = self.solver.solve(
-            Spec::stack(layers).width(view.x).height(view.y),
-            Rect::from_min_size(Pos2::ZERO, view),
+            Spec::stack(layers).width(total.x).height(view.y),
+            Rect::from_min_size(Pos2::ZERO, total),
         );
         for node in pinned {
             self.placed
-                .insert(node.id, Rect::from_min_size(Pos2::ZERO, view));
+                .insert(node.id, Rect::from_min_size(Pos2::ZERO, total));
         }
+        fn measure(nodes: &[Widget], placed: &Placed) {
+            for node in nodes {
+                if node.style.transition > 0.0
+                    && node.style.opacity >= 1.0
+                    && node.tween.is_none()
+                    && let Some(rect) = placed.get(&node.id)
+                {
+                    node.natural.set(rect.height());
+                }
+                measure(&node.children, placed);
+            }
+        }
+        measure(&self.roots, &self.placed);
         true
     }
 }
@@ -1033,9 +1205,16 @@ impl MountedSkin {
         frames
     }
 
+    fn panes<'a>(&'a self) -> Vec<&'a Widget> {
+        self.widgets_at(&self.catalog.panes)
+    }
+
     fn rows<'a>(&'a self) -> Vec<&'a Widget> {
-        self.catalog
-            .rows
+        self.widgets_at(&self.catalog.rows)
+    }
+
+    fn widgets_at<'a>(&'a self, paths: &[Vec<usize>]) -> Vec<&'a Widget> {
+        paths
             .iter()
             .filter_map(|path| {
                 let mut level = &self.roots;
@@ -1048,6 +1227,18 @@ impl MountedSkin {
                 found
             })
             .collect()
+    }
+
+    pub fn set_pane_offsets(&mut self, offsets: &[f32]) {
+        let keys: Vec<String> = self
+            .panes()
+            .iter()
+            .map(|widget| widget.skin.key.clone())
+            .collect();
+        for (index, key) in keys.into_iter().enumerate() {
+            let offset = offsets.get(index).copied().unwrap_or(0.0);
+            self.scrolled.insert(key, Vec2::new(0.0, offset));
+        }
     }
 
     pub fn set_row_offsets(&mut self, offsets: &[f32]) {
@@ -1073,6 +1264,23 @@ impl MountedSkin {
             rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height)),
             max: (self.content_height() - viewport.height).max(0.0),
         }];
+        for (index, widget) in self.panes().into_iter().enumerate() {
+            let Some(&laid) = self.placed.get(&widget.id) else {
+                continue;
+            };
+            let content = widget
+                .children
+                .iter()
+                .filter_map(|child| self.placed.get(&child.id))
+                .map(|rect| rect.bottom())
+                .fold(laid.top(), f32::max);
+            regions.push(crate::ScrollRegion {
+                id: crate::ScrollId::Pane(index),
+                axis: crate::ScrollAxis::Vertical,
+                rect: laid.translate(page),
+                max: (content - laid.bottom()).max(0.0),
+            });
+        }
         for (index, widget) in self.rows().into_iter().enumerate() {
             let Some(&laid) = self.placed.get(&widget.id) else {
                 continue;
@@ -1115,7 +1323,10 @@ impl MountedSkin {
         let viewport = self
             .viewport
             .expect("arrange the mounted skin before painting");
-        let clip = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+        let clip = Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(viewport.width + viewport.side_inset, viewport.height),
+        );
         let mut frame = SkinFrame {
             layout: HomeLayout::default(),
             targets: Vec::new(),
@@ -1133,9 +1344,17 @@ impl MountedSkin {
         let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
         let mut alphas: IdMap<f32> = IdMap::default();
         let mut overlay = false;
+        let mut floating = false;
+        let mut floats: Option<(&Widget, Vec2, Placed)> = None;
+        let mut rail_hot: Option<bool> = None;
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
+                    if !floating && let Some((root, at, _)) = &floats {
+                        floating = true;
+                        stack.push((*root, *at, clip, None));
+                        continue;
+                    }
                     break;
                 }
                 overlay = true;
@@ -1147,7 +1366,12 @@ impl MountedSkin {
                 deferred.push((widget, Vec2::ZERO, clip, parent));
                 continue;
             }
-            let Some(&laid) = self.placed.get(&widget.id) else {
+            let Some(&laid) = self.placed.get(&widget.id).or_else(|| {
+                floats
+                    .as_ref()
+                    .filter(|_| floating)
+                    .and_then(|(_, _, placed)| placed.get(&widget.id))
+            }) else {
                 continue;
             };
             let rect = laid.translate(offset);
@@ -1214,6 +1438,115 @@ impl MountedSkin {
             let hovered = input_state
                 .pointer
                 .is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
+            if node.kind == "pager" && widget.children.len() > 1 {
+                fn plays_video(node: &Resolved, item: &str) -> bool {
+                    (node.kind == "video" && prop(node, "item") == item)
+                        || node.children.iter().any(|child| plays_video(child, item))
+                }
+                let interval = prop(node, "interval").parse::<f64>().unwrap_or(8.0).max(1.0);
+                let now = web_time::Instant::now();
+                let count = widget.children.len();
+                let current = &widget.children[widget.page.get().min(count - 1)];
+                let trailer = crate::skin::playing_video(input_state.context)
+                    .filter(|playing| plays_video(&current.skin, &playing.item));
+                let mut pagers = self.pagers.borrow_mut();
+                let since = pagers.entry(widget.id).or_insert(now);
+                let advance = match trailer {
+                    Some(playing) if !playing.finished => {
+                        *since = now;
+                        false
+                    }
+                    Some(_) => true,
+                    None => now.duration_since(*since).as_secs_f64() >= interval,
+                };
+                if advance {
+                    *since = now;
+                    widget.page.set((widget.page.get() + 1) % count);
+                    self.relayout.set(true);
+                    input_state.context.request_repaint();
+                } else {
+                    input_state
+                        .context
+                        .request_repaint_after(std::time::Duration::from_secs_f64(interval));
+                }
+            }
+            if prop(node, "group") == "sidebar" {
+                fn holds(widget: &Widget, id: usize) -> bool {
+                    widget.id == id || widget.children.iter().any(|child| holds(child, id))
+                }
+                let inside = input_state
+                    .pointer
+                    .is_some_and(|at| rect.expand(6.0).contains(at));
+                let focus_in = focus
+                    .and_then(|node| node.checked_sub(NODE_SKIN_BASE))
+                    .is_some_and(|id| holds(widget, id as usize));
+                rail_hot = Some(inside || focus_in);
+            }
+            if let Some(delay) = prop(node, "hover").parse::<f64>().ok().filter(|_| prop(node, "hoverOff").is_empty())
+                && let Some(float) = widget
+                    .children
+                    .iter()
+                    .find(|child| prop(&child.skin, "float") == "true")
+            {
+                let view = Vec2::new(viewport.width + viewport.side_inset, viewport.height);
+                let mut state = self.hover.borrow_mut();
+                let inside = state.open.as_ref().is_some_and(|open| {
+                    open.card == widget.id && input_state.pointer.is_some_and(|at| open.rect.contains(at))
+                });
+                if hovered || inside {
+                    let now = web_time::Instant::now();
+                    let since = *state.since.entry(widget.id).or_insert(now);
+                    let wait = delay - now.duration_since(since).as_secs_f64();
+                    if wait > 0.0 {
+                        input_state
+                            .context
+                            .request_repaint_after(std::time::Duration::from_secs_f64(wait));
+                    } else {
+                        if state.open.as_ref().is_none_or(|open| open.card != widget.id) {
+                            let name = if node.props.get("hoverCompact").is_some_and(truthy) {
+                                "card-popover-min"
+                            } else {
+                                "card-popover-max"
+                            };
+                            let width = crate::vars::scaled(name, rect.width());
+                            if let Some(spec) =
+                                float.lay(view, shaper, scale, self.wordmark_aspect, Some(width))
+                            {
+                                let placed = self.float_solver.solve(
+                                    spec,
+                                    Rect::from_min_size(Pos2::ZERO, Vec2::new(width, view.y)),
+                                );
+                                if let Some(&root) = placed.get(&float.id) {
+                                    state.open = Some(OpenFloat {
+                                        card: widget.id,
+                                        size: root.size(),
+                                        rect,
+                                        placed,
+                                    });
+                                }
+                            }
+                        }
+                        if let Some(open) = state.open.as_mut().filter(|open| open.card == widget.id) {
+                            let min = Pos2::new(
+                                (rect.center().x - open.size.x * 0.5)
+                                    .clamp(0.0, (view.x - open.size.x).max(0.0)),
+                                (rect.center().y - open.size.y * 0.5)
+                                    .clamp(0.0, (view.y - open.size.y).max(0.0)),
+                            );
+                            open.rect = Rect::from_min_size(min, open.size);
+                            if let Some(&root) = open.placed.get(&float.id) {
+                                floats = Some((float, min - root.min, open.placed.clone()));
+                            }
+                        }
+                    }
+                } else {
+                    state.since.remove(&widget.id);
+                    if state.open.as_ref().is_some_and(|open| open.card == widget.id) {
+                        state.open = None;
+                        forget(float);
+                    }
+                }
+            }
             let selected = node.props.get("selected").is_some_and(truthy);
             let pressed = hovered && input_state.down;
             let flags = u8::from(hovered) * stylesheet::HOVERED
@@ -1275,6 +1608,44 @@ impl MountedSkin {
             } else {
                 (None, None, [0, 0])
             };
+            let motion = (node.kind == "image" && !prop(node, "motion").is_empty())
+                .then(|| {
+                    let on_screen = {
+                        let view = Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(viewport.width, viewport.height),
+                        );
+                        let visible = rect.intersect(view);
+                        visible.is_positive() && visible.area() >= rect.area() * 0.6
+                    };
+                    let playing = prop(node, "autoplay") != "false"
+                        && on_screen
+                        && (!fluxa_artwork::low_memory() || focused);
+                    if !(playing || hovered) {
+                        return None;
+                    }
+                    let target = fluxa_artwork::animation_target_size(
+                        crate::artwork_target_size(rect.size(), scale),
+                    );
+                    assets.animated_texture_for(
+                        Some(&prop(node, "motion")),
+                        target,
+                        ArtworkPriority::Visible,
+                    )
+                })
+                .flatten();
+            let motion_key = motion.as_ref().map(|frame| {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (
+                    frame.uv.min.x.to_bits(),
+                    frame.uv.min.y.to_bits(),
+                    frame.uv.max.x.to_bits(),
+                    frame.uv.max.y.to_bits(),
+                )
+                    .hash(&mut hasher);
+                (3u8, hasher.finish())
+            });
             let art_key = art.0.map(|texture| match texture {
                 TextureId::Managed(id) => (0u8, id),
                 TextureId::User(id) => (1u8, id),
@@ -1296,6 +1667,7 @@ impl MountedSkin {
                     TextureId::Managed(id) => (0u8, id),
                     TextureId::User(id) => (1u8, id),
                 }))
+                .or(motion_key)
                 .or(seek.map(|marks| {
                     (
                         2u8,
@@ -1687,6 +2059,39 @@ impl MountedSkin {
                     );
                 }
             }
+            if let Some(frame) = motion {
+                let dest = crate::widgets::kit::fit_inside(rect, frame.image_size);
+                push(
+                    2,
+                    Primitive::Quad {
+                        rect: scene_rect(rect),
+                        radii: [0.0; 4],
+                        fill: Fill::Solid(rgba(crate::theme::stylesheet::color("well"))),
+                        border: None,
+                        picture: None,
+                        backdrop: 0.0,
+                    },
+                );
+                push(
+                    3,
+                    Primitive::Quad {
+                        rect: scene_rect(dest),
+                        radii: [0.0; 4],
+                        fill: Fill::Solid(Rgba([255, 255, 255, 255])),
+                        border: None,
+                        picture: Some(Picture {
+                            texture: texture_key(frame.texture),
+                            uv: fluxa_scene::Rect::new(
+                                frame.uv.min.x,
+                                frame.uv.min.y,
+                                frame.uv.width(),
+                                frame.uv.height(),
+                            ),
+                        }),
+                        backdrop: 0.0,
+                    },
+                );
+            }
             if node.kind == "qr" {
                 let modules = prop(node, "modules")
                     .chars()
@@ -1890,6 +2295,15 @@ impl MountedSkin {
         }
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;
+        }
+        if self.animating {
+            input_state.context.request_repaint();
+        }
+        if let Some(hot) = rail_hot {
+            crate::widgets::sidebar::set_nav_hot(hot);
+        }
+        if crate::widgets::sidebar::nav_hot() != self.rail_open.replace(crate::widgets::sidebar::nav_hot()) {
+            input_state.context.request_repaint();
         }
         frame
     }

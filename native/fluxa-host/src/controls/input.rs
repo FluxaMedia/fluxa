@@ -34,6 +34,7 @@ pub(crate) fn scroll_key(state: &RendererState, id: fluxa_ui::ScrollId) -> Scrol
     match id {
         fluxa_ui::ScrollId::Screen => ScrollKey::Screen(active_route(state)),
         fluxa_ui::ScrollId::Row(row) => ScrollKey::Row(state.route, row),
+        fluxa_ui::ScrollId::Pane(pane) => ScrollKey::Pane(active_route(state), pane),
         fluxa_ui::ScrollId::Chips => ScrollKey::Chips,
         fluxa_ui::ScrollId::Strip(name) => ScrollKey::Strip(name),
     }
@@ -247,6 +248,21 @@ pub(crate) fn row_target_at(state: &RendererState, position: [f32; 2]) -> Option
     regions
         .iter()
         .filter(|region| region.axis == fluxa_ui::ScrollAxis::Horizontal)
+        .find(|region| region.rect.contains(point))
+        .map(|region| scroll_key(state, region.id))
+}
+
+pub(crate) fn pane_target_at(state: &RendererState, position: [f32; 2]) -> Option<ScrollKey> {
+    let (route, regions) = &state.scroll_regions;
+    if *route != active_route(state) && *route != state.route {
+        return None;
+    }
+    let point = Pos2::new(position[0], position[1]);
+    regions
+        .iter()
+        .filter(|region| {
+            matches!(region.id, fluxa_ui::ScrollId::Pane(_)) && region.max > 0.0
+        })
         .find(|region| region.rect.contains(point))
         .map(|region| scroll_key(state, region.id))
 }

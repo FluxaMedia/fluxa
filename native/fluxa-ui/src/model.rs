@@ -268,6 +268,7 @@ pub struct HomeModel {
     pub active_category: crate::HomeCategory,
     #[serde(skip)]
     pub row_scroll_offsets: Vec<f32>,
+    pub pane_scroll_offsets: Vec<f32>,
     #[serde(skip)]
     pub trailer: Option<HeroTrailer>,
     #[serde(skip)]
@@ -400,6 +401,7 @@ impl HomeModel {
             categories: Vec::new(),
             active_category: crate::HomeCategory::Home,
             row_scroll_offsets: Vec::new(),
+            pane_scroll_offsets: Vec::new(),
             trailer: None,
             poster_trailer: None,
             follow_focus_hero: false,
@@ -894,6 +896,12 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
             resume.map_or(0.0, |card| card.progress).into(),
         );
         fields.insert("ratings".into(), ratings.into());
+        let trailing = home.trailer.as_ref().is_some_and(|trailer| {
+            !trailer.finished
+                && trailer.texture.is_some()
+                && hero.item_id.as_deref() == Some(trailer.item_id.as_str())
+        });
+        fields.insert("trailing".into(), if trailing { "trailing" } else { "" }.into());
     }
     slide
 }

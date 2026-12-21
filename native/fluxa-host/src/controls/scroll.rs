@@ -4,6 +4,7 @@ use crate::*;
 pub(crate) enum ScrollKey {
     Screen(Route),
     Row(Route, usize),
+    Pane(Route, usize),
     Chips,
     Strip(&'static str),
 }
@@ -11,7 +12,7 @@ pub(crate) enum ScrollKey {
 impl ScrollKey {
     pub(crate) fn axis(self) -> usize {
         match self {
-            Self::Screen(_) => 1,
+            Self::Screen(_) | Self::Pane(..) => 1,
             _ => 0,
         }
     }
@@ -20,6 +21,7 @@ impl ScrollKey {
         match self {
             Self::Screen(_) => fluxa_ui::ScrollId::Screen,
             Self::Row(_, row) => fluxa_ui::ScrollId::Row(row),
+            Self::Pane(_, pane) => fluxa_ui::ScrollId::Pane(pane),
             Self::Chips => fluxa_ui::ScrollId::Chips,
             Self::Strip(name) => fluxa_ui::ScrollId::Strip(name),
         }
@@ -38,6 +40,21 @@ impl ScrollStore {
 
     fn get(&self, key: ScrollKey) -> f32 {
         self.offsets.get(&key).copied().unwrap_or(0.0)
+    }
+
+    fn panes(&self, route: Route) -> Vec<f32> {
+        let len = self
+            .offsets
+            .keys()
+            .filter_map(|key| match key {
+                ScrollKey::Pane(owner, pane) if *owner == route => Some(pane + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        (0..len)
+            .map(|pane| self.get(ScrollKey::Pane(route, pane)))
+            .collect()
     }
 
     fn rows(&self, route: Route) -> Vec<f32> {
@@ -101,6 +118,7 @@ impl RendererState {
         self.home.scroll_offset = self.scroll.get(ScrollKey::Screen(Route::Home));
         self.home.row_scroll_offsets = self.scroll.rows(Route::Home);
         self.folder.row_scroll_offsets = self.scroll.rows(Route::Folder);
+        self.home.pane_scroll_offsets = self.scroll.panes(active_route(self));
         for row in 0..self.detail.row_scroll_offsets.len() {
             self.detail.row_scroll_offsets[row] =
                 self.scroll.get(ScrollKey::Row(Route::Detail, row));

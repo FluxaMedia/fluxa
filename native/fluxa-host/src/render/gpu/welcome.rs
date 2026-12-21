@@ -149,6 +149,7 @@ impl Gpu {
         let mut painted = None;
         let mut stacked: Vec<(bool, fluxa_ui::SkinFrame)> = Vec::new();
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
+        mounted.skin.set_pane_offsets(&home.pane_scroll_offsets);
         mounted.scene.set_glass(
             !fluxa_ui::reduce_motion() && home.form_factor != fluxa_ui::UiFormFactorJson::Tv,
         );
