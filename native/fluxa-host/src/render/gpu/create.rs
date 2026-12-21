@@ -33,6 +33,7 @@ impl Gpu {
         artwork_cache_dir: Option<PathBuf>,
         opener: Option<DeviceOpener>,
     ) -> Result<Self, String> {
+        welcome::start_shaper();
         host_log(format!(
             "GPU init start: surface={}x{}, density={density:.2}",
             size[0], size[1]
@@ -334,6 +335,7 @@ impl Gpu {
             presenter: None,
             presented: None,
             mounted_welcome: None,
+            shaper: welcome::take_shaper(),
             under_modal: None,
             launch_warmed: false,
             launch_drawn_at: None,

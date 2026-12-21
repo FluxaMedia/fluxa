@@ -28,12 +28,47 @@ fn node_id(widget: u64, slot: u32) -> u64 {
     (widget << 24) | slot as u64
 }
 
+fn build_shaper() -> Shaper {
+    let mut shaper = Shaper::new();
+    for face in fluxa_ui::fonts::faces() {
+        match face.family {
+            Some(family) => shaper.register_as(face.data, family, face.weight),
+            None => shaper.register(face.data),
+        }
+    }
+    shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, system-ui, sans-serif");
+    shaper.warm();
+    shaper
+}
+
+static AHEAD: std::sync::Mutex<Option<std::thread::JoinHandle<Shaper>>> =
+    std::sync::Mutex::new(None);
+
+pub(super) fn start_shaper() {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut ahead = AHEAD.lock().unwrap();
+        if ahead.is_none() {
+            *ahead = Some(std::thread::spawn(build_shaper));
+        }
+    }
+}
+
+pub(super) fn take_shaper() -> fluxa_ui::SharedShaper {
+    let ahead = AHEAD.lock().unwrap().take();
+    let shaper = ahead
+        .and_then(|thread| thread.join().ok())
+        .unwrap_or_else(build_shaper);
+    std::sync::Arc::new(std::sync::Mutex::new(shaper))
+}
+
 impl MountedWelcome {
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         layout: &wgpu::BindGroupLayout,
+        shaper: fluxa_ui::SharedShaper,
     ) -> Self {
         let mut renderer = SceneRenderer::new(device, queue, format, layout);
         let wordmark = fluxa_renderer::svg_icons::LOGOS
@@ -50,19 +85,11 @@ impl MountedWelcome {
                 );
                 image.width() as f32 / image.height() as f32
             });
-        let mut shaper = Shaper::new();
-        for face in fluxa_ui::fonts::faces() {
-            match face.family {
-                Some(family) => shaper.register_as(face.data, family, face.weight),
-                None => shaper.register(face.data),
-            }
-        }
-        shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, system-ui, sans-serif");
         Self {
             skin: fluxa_ui::MountedSkin::default(),
             scene: Scene::new(),
             atlas: GlyphAtlas::new(),
-            shaper: std::sync::Arc::new(std::sync::Mutex::new(shaper)),
+            shaper,
             renderer,
             mounted: HashMap::new(),
             overlays: layers::Overlay::stack(),
@@ -103,6 +130,7 @@ impl Gpu {
                 &self.queue,
                 self.config.format.remove_srgb_suffix(),
                 backend.texture_layout(),
+                self.shaper.clone(),
             )
         });
         let scale = self.density;
@@ -180,13 +208,21 @@ impl Gpu {
                     .map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y))
             };
             mounted.skin.refresh_logos(&assets);
-            mounted.skin.arrange(
+            let arranging = web_time::Instant::now();
+            let arranged = mounted.skin.arrange(
                 &source,
                 viewport,
                 &mounted.shaper,
                 scale,
                 mounted.wordmark.unwrap_or(1.0),
             );
+            if arranged && scene_stats_enabled() {
+                host_log(format!(
+                    "Arrange: {:.2} ms",
+                    arranging.elapsed().as_secs_f64() * 1000.0
+                ));
+            }
+            let painting = web_time::Instant::now();
             painted = Some(mounted.skin.paint(
                 &mounted.shaper,
                 scale,
@@ -201,6 +237,12 @@ impl Gpu {
                 },
                 |id, nodes| updates.push((id, nodes)),
             ));
+            if scene_stats_enabled() && arranged {
+                host_log(format!(
+                    "Paint: {:.2} ms",
+                    painting.elapsed().as_secs_f64() * 1000.0
+                ));
+            }
             for (index, (spec, entry)) in specs.iter().zip(resolved).enumerate() {
                 let overlay = &mut mounted.overlays[spec.slot];
                 let Some((tree, opacity)) = entry else {

@@ -36,6 +36,7 @@ pub(crate) struct Gpu {
     presenter: Option<Presenter>,
     presented: Drawn,
     mounted_welcome: Option<welcome::MountedWelcome>,
+    shaper: fluxa_ui::SharedShaper,
     under_modal: Option<UnderModal>,
     launch_warmed: bool,
     launch_drawn_at: Option<web_time::Instant>,
