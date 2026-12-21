@@ -164,3 +164,9 @@ pub(super) fn specs(overlays: &Overlays<'_>, context: &fluxa_ui::gfx::Context) -
     });
     specs
 }
+
+pub(super) fn modal(tree: &[Resolved]) -> bool {
+    tree.iter().any(|node| {
+        node.props.get("modal").is_some_and(fluxa_skin::truthy) || modal(&node.children)
+    })
+}

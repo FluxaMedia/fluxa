@@ -801,6 +801,9 @@ impl MountedSkin {
                 Some(SkinTarget::Field(prop(node, "key").into_owned()))
             } else {
                 node.action.clone().map(SkinTarget::Action)
+            if node.props.get("modal").is_some_and(truthy) {
+                frame.layout.focusable.clear();
+            }
             };
             let focused = target.is_some() && focus == Some(id);
             if let Some(target) = target {

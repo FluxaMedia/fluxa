@@ -100,7 +100,7 @@ impl Gpu {
         let scale = self.density;
         let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
-        let mut stacked: Vec<fluxa_ui::SkinFrame> = Vec::new();
+        let mut stacked: Vec<(bool, fluxa_ui::SkinFrame)> = Vec::new();
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
         for event in &events {
             match event {
@@ -144,6 +144,24 @@ impl Gpu {
                 launch: &mut self.launch_clip,
                 context: self.egui_context.clone(),
             };
+            let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> = specs
+                .iter()
+                .map(|spec| mounted.overlays[spec.slot].resolve(&context, spec))
+                .collect();
+            let covering = resolved.iter().rposition(|entry| {
+                entry
+                    .as_ref()
+                    .is_some_and(|(tree, _)| layers::modal(tree))
+            });
+            let below = |index: Option<usize>| match covering {
+                Some(top) => index.is_none_or(|index| index < top),
+                None => false,
+            };
+            let pointer_for = |index: Option<usize>| {
+                pointer
+                    .filter(|_| !below(index))
+                    .map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y))
+            };
             mounted.skin.refresh_logos(&assets);
             mounted.skin.arrange(
                 &source,
@@ -160,18 +178,19 @@ impl Gpu {
                 &mut assets,
                 fluxa_ui::PaintInput {
                     context: &context,
-                    pointer: pointer.map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y)),
+                    pointer: pointer_for(None),
                     down,
                     opacity: 1.0,
                 },
                 |id, nodes| updates.push((id, nodes)),
             ));
-            for spec in &specs {
+            for (index, (spec, entry)) in specs.iter().zip(resolved).enumerate() {
                 let overlay = &mut mounted.overlays[spec.slot];
-                let Some((tree, opacity)) = overlay.resolve(&context, spec) else {
+                let Some((tree, opacity)) = entry else {
                     overlay.skin = fluxa_ui::MountedSkin::stacked(spec.slot + 1);
                     continue;
                 };
+                let blocks = layers::modal(&tree);
                 overlay.skin.refresh_logos(&assets);
                 overlay.skin.arrange(
                     &tree,
@@ -180,7 +199,7 @@ impl Gpu {
                     scale,
                     mounted.wordmark.unwrap_or(1.0),
                 );
-                stacked.push(overlay.skin.paint(
+                stacked.push((blocks, overlay.skin.paint(
                     &mounted.shaper,
                     scale,
                     focused,
@@ -188,12 +207,12 @@ impl Gpu {
                     &mut assets,
                     fluxa_ui::PaintInput {
                         context: &context,
-                        pointer: pointer.map(|at| fluxa_ui::gfx::Pos2::new(at.x, at.y)),
+                        pointer: pointer_for(Some(index)),
                         down,
                         opacity,
                     },
                     |id, nodes| updates.push((id, nodes)),
-                ));
+                )));
             }
         });
         {
@@ -221,7 +240,10 @@ impl Gpu {
         }
         let content = mounted.skin.content_height();
         let mut layout = crate::skins::remember(frame);
-        for frame in stacked {
+        for (blocks, frame) in stacked {
+            if blocks {
+                layout.focusable.clear();
+            }
             draw::merge(&mut layout, crate::skins::remember_more(frame));
         }
         layout.scroll_max = Some((content - viewport.height).max(0.0));
