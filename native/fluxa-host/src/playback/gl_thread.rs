@@ -44,6 +44,8 @@ struct Picture {
     /// What its drawing ends with.
     fence: Fence,
     drawn_at: Instant,
+    /// When mpv was done with it (the GPU may still be at it).
+    ready_at: Instant,
     /// When mpv wants it on screen (its target time).
     due: Option<Due>,
 }
@@ -77,8 +79,8 @@ pub(crate) static PRESENT_LEAD_US: AtomicI64 = AtomicI64::new(-1);
 /// Finished pictures that were replaced without being shown.
 static UNSEEN: AtomicU32 = AtomicU32::new(0);
 
-/// When the picture the UI last took was due, for the presenter's stats.
-pub(crate) static TAKEN_DUE_AT: Mutex<Option<Due>> = Mutex::new(None);
+/// The picture the UI last took, for the frame that shows it.
+pub(crate) static TAKEN: Mutex<Option<crate::render::refresh::Picture>> = Mutex::new(None);
 
 /// When a picture may be shown: at once, or shortly before it is due.
 fn time_of(due: Option<Due>, drawn_at: Instant, lead_us: i64) -> Instant {
@@ -121,10 +123,6 @@ impl Slots {
     }
 }
 
-/// When the picture the UI last took was drawn; the presenter reads it once
-/// the frame showing it is presented, to measure how late pictures (and the
-/// subtitles in them) reach the screen.
-pub(crate) static TAKEN_DRAWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub(super) struct RenderThread {
     slots: Arc<Mutex<Slots>>,
@@ -294,11 +292,15 @@ impl RenderThread {
             let picture = slots.ready.pop_front()?;
             let slot = picture.slot;
             slots.shown = [Some(slot), slots.shown[0], slots.shown[1], slots.shown[2]];
-            if let Ok(mut due) = TAKEN_DUE_AT.lock() {
-                *due = picture.due;
-            }
-            if let Ok(mut taken) = TAKEN_DRAWN_AT.lock() {
-                *taken = Some(picture.drawn_at);
+            if let Ok(mut taken) = TAKEN.lock() {
+                *taken = Some(crate::render::refresh::Picture {
+                    due: picture.due.map(|due| due.at),
+                    on_tv_plane: picture.due.is_some_and(|due| due.on_tv_plane),
+                    drawing_at: picture.drawn_at,
+                    ready_at: picture.ready_at,
+                    taken_at: Instant::now(),
+                    framed_at: Instant::now(),
+                });
             }
             (slot, picture.fence, passed)
         };
@@ -550,6 +552,7 @@ fn run(
                 slot,
                 fence: Fence(fence),
                 drawn_at: began,
+                ready_at: Instant::now(),
                 due,
             });
         }

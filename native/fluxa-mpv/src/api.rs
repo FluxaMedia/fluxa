@@ -21,6 +21,7 @@ pub(super) struct MpvApi {
     pub(super) mpv_render_context_report_swap: MpvRenderContextReportSwap,
     pub(super) mpv_render_context_get_info: Option<MpvRenderContextGetInfo>,
     pub(super) mpv_get_time_ns: Option<MpvGetTimeUs>,
+    pub(super) mpv_get_property_async: Option<MpvGetPropertyAsync>,
     pub(super) mpv_render_context_set_parameter: MpvRenderContextSetParameter,
     pub(super) mpv_render_context_free: MpvRenderContextFree,
     pub(super) mpv_wait_event: MpvWaitEvent,
@@ -101,6 +102,10 @@ impl MpvApi {
                 .get::<MpvRenderContextGetInfo>(b"mpv_render_context_get_info\0")
                 .ok()
                 .map(|symbol| *symbol);
+            let mpv_get_property_async = library
+                .get::<MpvGetPropertyAsync>(b"mpv_get_property_async\0")
+                .ok()
+                .map(|symbol| *symbol);
             let mpv_get_time_ns = library
                 .get::<MpvGetTimeUs>(b"mpv_get_time_ns\0")
                 .ok()
@@ -141,6 +146,7 @@ impl MpvApi {
                 mpv_render_context_report_swap,
                 mpv_render_context_get_info,
                 mpv_get_time_ns,
+                mpv_get_property_async,
                 mpv_render_context_set_parameter,
                 mpv_render_context_free,
                 mpv_wait_event,

@@ -13,6 +13,35 @@ use std::time::Duration;
 
 use web_time::Instant;
 
+/// A new video picture on its way to the screen.
+#[derive(Clone, Copy)]
+pub(crate) struct Picture {
+    pub(crate) due: Option<Instant>,
+    /// It only carries subtitles over the TV's own video.
+    pub(crate) on_tv_plane: bool,
+    /// When mpv started drawing it, and was done.
+    pub(crate) drawing_at: Instant,
+    pub(crate) ready_at: Instant,
+    /// When the UI thread took it, and handed over the frame showing it.
+    pub(crate) taken_at: Instant,
+    pub(crate) framed_at: Instant,
+}
+
+/// The new picture in the frame the UI thread is handing over, if it has one.
+pub(crate) fn taken_picture() -> Option<Picture> {
+    #[cfg(feature = "gl-video")]
+    return crate::playback::gl_thread::TAKEN
+        .lock()
+        .ok()
+        .and_then(|mut taken| taken.take())
+        .map(|picture| Picture {
+            framed_at: Instant::now(),
+            ..picture
+        });
+    #[cfg(not(feature = "gl-video"))]
+    None
+}
+
 /// The latest refresh of the screen.
 #[derive(Clone, Copy, Debug)]
 pub struct Refresh {
@@ -182,8 +211,90 @@ struct Log {
     since: Option<Instant>,
 }
 
-/// Notes that a new picture, due at `due`, was just handed to the display.
-pub(crate) fn note_picture(due: Instant) {
+/// Pictures this much later than usual are logged one by one.
+const HITCH_MS: f32 = 14.0;
+
+const STEPS: [&str; 6] = [
+    "mpv drawing",
+    "until the screen thread took it",
+    "that thread's frame",
+    "in the display queue",
+    "getting a buffer",
+    "drawing the screen",
+];
+
+/// Running averages of how late pictures are and where their time goes.
+struct Usual {
+    late: f32,
+    steps: [f32; STEPS.len()],
+    seen: u32,
+    before: Option<Instant>,
+}
+
+impl Usual {
+    /// The log line for a picture that is much later than usual.
+    fn note(&mut self, late: f32, steps: [f32; STEPS.len()]) -> Option<String> {
+        let settled = self.seen >= 48;
+        let extra = late - self.late;
+        let hitch = settled && extra > HITCH_MS;
+        let line = hitch.then(|| {
+            let mut line = format!("hitch: a picture came {extra:.0} ms late |");
+            for ((name, now), usual) in STEPS.iter().zip(steps).zip(self.steps) {
+                line += &format!(" {name} {now:.0} (usually {usual:.0}),");
+            }
+            line.pop();
+            line + " ms"
+        });
+        if !hitch {
+            let weight = if settled { 1.0 / 32.0 } else { 1.0 / (self.seen + 1) as f32 };
+            self.late += extra * weight;
+            for (usual, now) in self.steps.iter_mut().zip(steps) {
+                *usual += (now - *usual) * weight;
+            }
+        }
+        self.seen += 1;
+        line
+    }
+}
+
+fn note_hitch(picture: &Picture, due: Instant, started: Instant, buffer: Instant, now: Instant) {
+    static USUAL: Mutex<Usual> = Mutex::new(Usual {
+        late: 0.0,
+        steps: [0.0; STEPS.len()],
+        seen: 0,
+        before: None,
+    });
+    let ms = |from: Instant, to: Instant| (seconds_between(from, to) * 1000.0) as f32;
+    let mut usual = USUAL.lock().unwrap_or_else(PoisonError::into_inner);
+    // After a start, a seek or a pause everything is new.
+    let before = usual.before.replace(due);
+    if !before.is_some_and(|before| (0.0..=0.5).contains(&seconds_between(before, due))) {
+        usual.seen = 0;
+    }
+    let steps = [
+        ms(picture.drawing_at, picture.ready_at),
+        ms(picture.ready_at, picture.taken_at),
+        ms(picture.taken_at, picture.framed_at),
+        ms(picture.framed_at, started),
+        ms(started, buffer),
+        ms(buffer, now),
+    ];
+    if let Some(line) = usual.note(ms(due, now), steps) {
+        eprintln!("{line}");
+    }
+}
+
+/// Notes that a new picture was just handed to the display; `started` and
+/// `buffer` are when the display thread got to it and had a buffer for it.
+pub(crate) fn note_picture(picture: &Picture, started: Instant, buffer: Instant) {
+    let Some(due) = picture.due else {
+        return;
+    };
+    note_hitch(picture, due, started, buffer, Instant::now());
+    note_cadence(due);
+}
+
+fn note_cadence(due: Instant) {
     static LOG: Mutex<Option<Log>> = Mutex::new(None);
     let Some(refresh) = read() else {
         return;
@@ -285,6 +396,24 @@ mod tests {
         assert!(pacer.settled && pacer.bias == bias);
         pacer.place(at + 500.0, Some(500.0));
         assert!(!pacer.settled);
+    }
+
+    #[test]
+    fn a_late_picture_is_logged_with_the_step_that_took_long() {
+        let mut usual = Usual {
+            late: 0.0,
+            steps: [0.0; STEPS.len()],
+            seen: 0,
+            before: None,
+        };
+        let steps = [10.0, 3.0, 8.0, 0.0, 1.0, 5.0];
+        for n in 0..100 {
+            assert_eq!(usual.note(-14.0 + (n % 5) as f32, steps), None);
+        }
+        let line = usual.note(18.0, [10.0, 33.0, 8.0, 0.0, 1.0, 5.0]).unwrap();
+        assert!(line.starts_with("hitch: a picture came 30 ms late"), "{line}");
+        assert!(line.contains("until the screen thread took it 33 (usually 3)"), "{line}");
+        assert_eq!(usual.note(-12.0, steps), None);
     }
 
     #[test]

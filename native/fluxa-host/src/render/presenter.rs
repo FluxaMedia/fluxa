@@ -72,6 +72,8 @@ pub(crate) struct Frame {
     pub(crate) descriptor: ScreenDescriptor,
     pub(crate) clear: wgpu::Color,
     pub(crate) surface: Option<Arc<wgpu::Surface<'static>>>,
+    /// The new video picture this frame shows, if it has one.
+    pub(crate) picture: Option<crate::render::refresh::Picture>,
 }
 
 #[derive(Default)]
@@ -178,6 +180,7 @@ fn present(
     drawn: &Mutex<Drawn>,
     mut frame: Frame,
 ) -> Result<(), String> {
+    let started = web_time::Instant::now();
     let mesher = &mut frame.mesher;
     let jobs = Tessellator::new(
         frame.descriptor.pixels_per_point,
@@ -230,16 +233,18 @@ fn present(
     }
     let t3 = web_time::Instant::now();
     if let Some(texture) = texture {
-        let due = taken_due();
-        if let Some((due, on_tv_plane)) = due {
+        if let Some((due, on_tv_plane)) = frame
+            .picture
+            .and_then(|picture| Some((picture.due?, picture.on_tv_plane)))
+        {
             crate::render::refresh::hold(due, on_tv_plane);
         }
         let _queue = fluxa_renderer::queue_gate::guard();
         queue.present(texture);
-        if let Some((due, _)) = due {
-            crate::render::refresh::note_picture(due);
+        if let Some(picture) = frame.picture {
+            crate::render::refresh::note_picture(&picture, started, t1);
+            note_picture_latency(picture.due, picture.drawing_at);
         }
-        note_picture_latency(due.map(|(due, _)| due));
         if crate::render::frame::stats_enabled() {
             note_present();
             let t4 = web_time::Instant::now();
@@ -269,24 +274,12 @@ fn acquire(surface: &wgpu::Surface<'static>) -> Result<wgpu::SurfaceTexture, Str
     }
 }
 
-/// When the new picture in this frame is due, if it has one, and whether it
-/// only carries subtitles over the TV's own video.
-fn taken_due() -> Option<(web_time::Instant, bool)> {
-    #[cfg(feature = "gl-video")]
-    return crate::playback::gl_thread::TAKEN_DUE_AT
-        .lock()
-        .ok()
-        .and_then(|mut due| due.take())
-        .map(|due| (due.at, due.on_tv_plane));
-    #[cfg(not(feature = "gl-video"))]
-    None
-}
 
 /// How long after mpv drew a picture the frame showing it was handed to the
 /// display, logged every 10 s ("picture to screen"). Over the TV's own video
 /// plane this is most of how late subtitles are (plus the compositor's
 /// vsync); it sets the right "TV subtitle lead".
-fn note_picture_latency(due: Option<web_time::Instant>) {
+fn note_picture_latency(due: Option<web_time::Instant>, drawn: web_time::Instant) {
     static STATE: Mutex<(Vec<f32>, Option<web_time::Instant>)> = Mutex::new((Vec::new(), None));
     static DUE: Mutex<Vec<f32>> = Mutex::new(Vec::new());
     if let Some(due) = due {
@@ -294,18 +287,9 @@ fn note_picture_latency(due: Option<web_time::Instant>) {
         let ms = if now >= due { (now - due).as_secs_f32() } else { -(due - now).as_secs_f32() } * 1000.0;
         DUE.lock().unwrap_or_else(PoisonError::into_inner).push(ms);
     }
-    #[cfg(feature = "gl-video")]
-    let drawn = crate::playback::gl_thread::TAKEN_DRAWN_AT
-        .lock()
-        .ok()
-        .and_then(|mut taken| taken.take());
-    #[cfg(not(feature = "gl-video"))]
-    let drawn: Option<web_time::Instant> = None;
     let now = web_time::Instant::now();
     let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(drawn) = drawn {
-        state.0.push((now - drawn).as_secs_f32() * 1000.0);
-    }
+    state.0.push((now - drawn).as_secs_f32() * 1000.0);
     let since = *state.1.get_or_insert(now);
     if (now - since).as_secs() >= 10 {
         let values = &mut state.0;

@@ -105,6 +105,7 @@ impl Gpu {
                 descriptor: screen_descriptor,
                 clear,
                 surface: self.surface.clone(),
+                picture: crate::render::refresh::taken_picture(),
             });
             timer.mark("queue");
         } else {

@@ -224,7 +224,7 @@ impl Player {
         let client = self.session.client();
         let count = |name: &str| {
             client
-                .get_string_property(name)
+                .diagnostic(name)
                 .and_then(|value| value.trim().parse::<i64>().ok())
                 .unwrap_or(0)
         };
@@ -831,17 +831,19 @@ impl VideoBackend for GlVideo {
             Some(player) => {
                 if player.first_frame && player.cache_logged.elapsed().as_secs() >= 3 {
                     player.cache_logged = Instant::now();
-                    // The observed position and two reads, not the full status
-                    // (about 35 reads that each wait on mpv's core thread).
+                    // Nothing here may wait for mpv: this is the thread that
+                    // shows the pictures. The numbers are the answers to the
+                    // questions asked 3 s ago.
                     let client = player.session.client();
                     let cache = client.fast_position_status();
                     eprintln!(
                         "cache: ahead {:?}s, speed {:?} B/s, video {:?} b/s, audio {:?} b/s",
                         cache.demuxer_cache_duration,
                         cache.cache_speed,
-                        client.get_string_property("video-bitrate"),
-                        client.get_string_property("audio-bitrate")
+                        client.diagnostic("video-bitrate"),
+                        client.diagnostic("audio-bitrate")
                     );
+                    client.ask_diagnostics();
                 }
                 if player.first_frame && player.perf_logged.elapsed().as_secs() >= 10 {
                     player.perf_logged = Instant::now();

@@ -44,6 +44,7 @@ const MPV_RENDER_UPDATE_FRAME: u64 = 1 << 0;
 
 const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_LOG_MESSAGE: c_int = 2;
+const MPV_EVENT_GET_PROPERTY_REPLY: c_int = 3;
 const MPV_EVENT_COMMAND_REPLY: c_int = 5;
 const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_FILE_LOADED: c_int = 8;
@@ -57,6 +58,15 @@ const MPV_FORMAT_INT64: c_int = 4;
 const PAUSE_OBSERVE_ID: u64 = 1001;
 const TRACK_LIST_OBSERVE_ID: u64 = 1099;
 const STATIC_OBSERVE_BASE: u64 = 1100;
+const DIAGNOSTIC_REPLY_BASE: u64 = 1300;
+/// Read for the log only, without waiting (see `ask_diagnostics`).
+const DIAGNOSTIC_PROPERTIES: &[&str] = &[
+    "video-bitrate",
+    "audio-bitrate",
+    "frame-drop-count",
+    "decoder-frame-drop-count",
+    "vo-delayed-frame-count",
+];
 
 const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "path",
@@ -267,6 +277,8 @@ type MpvFreeNodeContents = unsafe extern "C" fn(*mut MpvNode);
 type MpvCommandAsync = unsafe extern "C" fn(*mut MpvHandle, u64, *const *const c_char) -> c_int;
 type MpvGetProperty =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
+type MpvGetPropertyAsync =
+    unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
 type MpvFree = unsafe extern "C" fn(*mut c_void);
 type MpvErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type MpvRenderContextCreate =
@@ -374,6 +386,7 @@ pub struct MpvClientHandle {
     pending_seek_seconds: Option<f64>,
     current_url: Option<String>,
     static_properties: HashMap<String, Option<String>>,
+    diagnostics: HashMap<&'static str, Option<String>>,
     track_list_cache: Mutex<Option<(bool, bool)>>,
     audio_policy: Mutex<MpvAudioPolicyState>,
     next_async_command_id: AtomicU64,

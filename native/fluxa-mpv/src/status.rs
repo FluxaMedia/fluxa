@@ -262,6 +262,22 @@ impl MpvClientHandle {
                             .insert(STATIC_OBSERVE_PROPERTIES[index].to_string(), value);
                     }
                 }
+                MPV_EVENT_GET_PROPERTY_REPLY if !event.data.is_null() => {
+                    let property = unsafe { &*(event.data as *const MpvEventProperty) };
+                    let name = event
+                        .reply_userdata
+                        .checked_sub(DIAGNOSTIC_REPLY_BASE)
+                        .and_then(|index| DIAGNOSTIC_PROPERTIES.get(index as usize));
+                    if let Some(name) = name {
+                        let text = (event.error >= 0
+                            && property.format == MPV_FORMAT_STRING
+                            && !property.data.is_null())
+                        .then(|| unsafe { *(property.data as *const *const c_char) })
+                        .filter(|text| !text.is_null())
+                        .map(|text| unsafe { CStr::from_ptr(text).to_string_lossy().into_owned() });
+                        self.diagnostics.insert(name, text);
+                    }
+                }
                 MPV_EVENT_COMMAND_REPLY if event.error < 0 => {
                     log::debug!(
                         "mpv async command failed: {}",
@@ -444,6 +460,27 @@ impl MpvClientHandle {
             Some(value) => value.clone(),
             None => self.get_string_property(name),
         }
+    }
+
+    /// Asks mpv for the log's numbers without waiting; the answers arrive with
+    /// the events. Reading them directly held the UI thread, and with it the
+    /// picture, until mpv's core had time.
+    pub fn ask_diagnostics(&self) {
+        let Some(ask) = self.api.mpv_get_property_async else {
+            return;
+        };
+        for (index, name) in DIAGNOSTIC_PROPERTIES.iter().enumerate() {
+            let Ok(name) = CString::new(*name) else {
+                continue;
+            };
+            let id = DIAGNOSTIC_REPLY_BASE + index as u64;
+            unsafe { ask(self.handle, id, name.as_ptr(), MPV_FORMAT_STRING) };
+        }
+    }
+
+    /// The last answer to `ask_diagnostics`.
+    pub fn diagnostic(&self, name: &str) -> Option<&str> {
+        self.diagnostics.get(name)?.as_deref()
     }
 
     pub fn fast_position_status(&self) -> PlayerPositionStatus {
@@ -713,7 +750,7 @@ impl MpvClientHandle {
             )
         };
         let took = began.elapsed().as_millis();
-        if took >= 40 {
+        if took >= 10 {
             log::warn!("mpv: reading {name} waited {took} ms");
         }
         if result < 0 || value.is_null() {

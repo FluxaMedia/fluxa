@@ -35,6 +35,7 @@ impl MpvClientHandle {
             pending_seek_seconds: None,
             current_url: None,
             static_properties: HashMap::new(),
+            diagnostics: HashMap::new(),
             track_list_cache: Mutex::new(None),
             audio_policy: Mutex::new(MpvAudioPolicyState::default()),
             next_async_command_id: AtomicU64::new(2000),
