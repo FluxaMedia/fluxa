@@ -245,10 +245,20 @@ impl Gpu {
                 over_welcome: welcome.is_some(),
                 window_fullscreen: self.window_fullscreen,
             };
+            let under = player
+                .filter(|model| fluxa_ui::is_sources_modal(viewport, model))
+                .and_then(|_| {
+                    crate::skins::tree(
+                        &screens,
+                        origin,
+                        crate::skins::Extra::for_route(origin, folder, folder_tab, guide),
+                    )
+                });
             let specs = layers::specs(
                 &overlays,
                 &fluxa_ui::gfx::Context::from_backend(&self.egui_context),
                 player,
+                under,
             );
             return self.render_mounted(
                 extra,

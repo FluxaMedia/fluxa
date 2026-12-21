@@ -197,7 +197,7 @@ impl Gpu {
             for (index, (spec, entry)) in specs.iter().zip(resolved).enumerate() {
                 let overlay = &mut mounted.overlays[spec.slot];
                 let Some((tree, opacity)) = entry else {
-                    overlay.skin = fluxa_ui::MountedSkin::stacked(spec.slot + 1);
+                    overlay.skin = layers::fresh(spec.slot);
                     continue;
                 };
                 let blocks = layers::modal(&tree);

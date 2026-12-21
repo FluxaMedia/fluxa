@@ -613,6 +613,14 @@ impl MountedSkin {
         }
     }
 
+    pub fn beneath() -> Self {
+        Self {
+            next_id: 63 * ID_STRIDE,
+            layer_base: -LAYER_STRIDE,
+            ..Self::default()
+        }
+    }
+
     pub fn refresh_logos(&mut self, assets: &impl HomeAssets) {
         let mut wanted = Vec::new();
         let mut stack: Vec<&Widget> = self.roots.iter().collect();
@@ -796,6 +804,19 @@ impl MountedSkin {
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
             let input = node.kind == "input";
+            if prop(node, "drag") == "seek"
+                && let Some(at) = input_state.pointer.filter(|at| rect.contains(*at))
+            {
+                let duration = prop(node, "max").parse::<f64>().unwrap_or(0.0);
+                if duration > 0.0 {
+                    let fraction = ((at.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+                    let time = duration * f64::from(fraction);
+                    frame.layout.seek_hover = Some(time);
+                    if input_state.down {
+                        frame.layout.seek_to = Some(time);
+                    }
+                }
+            }
             let search = input && prop(node, "kind") == "search";
             let kind = if prop(node, "kind") == "password" {
                 InputKind::Password

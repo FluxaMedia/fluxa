@@ -16,7 +16,8 @@ pub(super) const WINDOW: usize = 7;
 pub(super) const TIP: usize = 8;
 pub(super) const TOAST: usize = 9;
 pub(super) const PLAYER_TOAST: usize = 10;
-pub(super) const COUNT: usize = 11;
+pub(super) const UNDER: usize = 11;
+pub(super) const COUNT: usize = 12;
 
 #[derive(Clone, Copy)]
 pub(super) enum Fade {
@@ -40,7 +41,7 @@ impl Overlay {
     pub(super) fn stack() -> Vec<Self> {
         (0..COUNT)
             .map(|slot| Self {
-                skin: MountedSkin::stacked(slot + 1),
+                skin: fresh(slot),
                 last: None,
             })
             .collect()
@@ -69,10 +70,19 @@ impl Overlay {
     }
 }
 
+pub(super) fn fresh(slot: usize) -> MountedSkin {
+    if slot == UNDER {
+        MountedSkin::beneath()
+    } else {
+        MountedSkin::stacked(slot + 1)
+    }
+}
+
 pub(super) fn specs(
     overlays: &Overlays<'_>,
     context: &fluxa_ui::gfx::Context,
     player: Option<&PlayerModel>,
+    under: Option<Arc<Vec<Resolved>>>,
 ) -> Vec<Spec> {
     let screens = overlays.screens;
     let route = overlays.route;
@@ -177,6 +187,11 @@ pub(super) fn specs(
         slot: TOAST,
         tree: toast,
         fade: Fade::Opacity(opacity),
+    });
+    specs.push(Spec {
+        slot: UNDER,
+        tree: under,
+        fade: Fade::Plain,
     });
     let (player_toast, player_opacity) = player
         .and_then(|player| {
