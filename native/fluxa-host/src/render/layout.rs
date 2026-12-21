@@ -371,10 +371,17 @@ pub(crate) fn rebuild_ui_from_layout(
         .into_iter()
         .flatten()
         .find(|node| targets.iter().any(|(id, _)| id == node));
+    let screen = fluxa_ui::gfx::Rect::from_min_size(
+        fluxa_ui::gfx::Pos2::ZERO,
+        fluxa_ui::gfx::Vec2::new(width as f32, height as f32),
+    );
+    let candidate = |id: &u64| !fluxa_ui::is_text_node(*id) && !crate::skins::is_field(*id);
     let first_target = targets
         .iter()
+        .filter(|(_, bounds)| bounds.intersects(screen))
+        .chain(targets.iter())
         .map(|(id, _)| *id)
-        .find(|id| !fluxa_ui::is_text_node(*id) && !crate::skins::is_field(*id));
+        .find(candidate);
     let mut ui = UiTree::default();
     let root = ui.root();
     if let Some(node) = ui.node_mut(root) {

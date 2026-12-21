@@ -1065,6 +1065,14 @@ struct SeekMarks {
     dot: Option<f32>,
 }
 
+fn focus_target(node: &Resolved) -> Option<SkinTarget> {
+    if node.kind == "input" {
+        Some(SkinTarget::Field(prop(node, "key").into_owned()))
+    } else {
+        node.action.clone().map(SkinTarget::Action)
+    }
+}
+
 fn seek_marks(node: &Resolved, rect: Rect, pointer: Option<Pos2>, focused: bool) -> Option<SeekMarks> {
     if prop(node, "drag") != "seek" {
         return None;
@@ -1391,13 +1399,17 @@ impl MountedSkin {
             for child in widget.children.iter().rev() {
                 stack.push((child, child_offset, child_clip, Some(widget.id)));
             }
-            if !rect.intersects(inherited) && widget.skin.kind != "fixed" {
-                widget.painted.set(None);
-                continue;
-            }
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
             let input = node.kind == "input";
+            if !rect.intersects(inherited) && node.kind != "fixed" {
+                widget.painted.set(None);
+                if let Some(target) = focus_target(node) {
+                    frame.layout.focusable.push((id, rect));
+                    frame.targets.push((id, target));
+                }
+                continue;
+            }
             if prop(node, "drag") == "seek"
                 && let Some(at) = input_state.pointer.filter(|at| rect.contains(*at))
             {
@@ -1420,12 +1432,10 @@ impl MountedSkin {
             if node.props.get("modal").is_some_and(truthy) {
                 frame.layout.focusable.clear();
             }
-            let target = if input {
+            if input {
                 fields.push((id, kind));
-                Some(SkinTarget::Field(prop(node, "key").into_owned()))
-            } else {
-                node.action.clone().map(SkinTarget::Action)
-            };
+            }
+            let target = focus_target(node);
             let focused = target.is_some() && focus == Some(id);
             let seek = seek_marks(node, rect, input_state.pointer, focused);
             let video = (node.kind == "video").then(|| video_texture(node, input_state.context));
