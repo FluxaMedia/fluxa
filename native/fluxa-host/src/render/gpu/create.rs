@@ -234,29 +234,6 @@ impl Gpu {
             config.present_mode,
             capabilities.present_modes
         ));
-        let background = {
-            let [r, g, b, a] = fluxa_ui::background().to_srgba_unmultiplied();
-            Some(fluxa_theme::Color::rgba(
-                f32::from(r) / 255.0,
-                f32::from(g) / 255.0,
-                f32::from(b) / 255.0,
-                f32::from(a) / 255.0,
-            ))
-        };
-        let clear = background
-            .ok_or(())
-            .map(|color| wgpu::Color {
-                r: f64::from(color.r),
-                g: f64::from(color.g),
-                b: f64::from(color.b),
-                a: f64::from(color.a),
-            })
-            .unwrap_or(wgpu::Color {
-                r: 0.0235,
-                g: 0.0235,
-                b: 0.0235,
-                a: 1.0,
-            });
         let egui_context = egui::Context::default();
         egui_context.set_fonts(fluxa_ui::fonts::definitions());
         fluxa_ui::gfx::Context::from_backend(&egui_context).silence_layout_debug();
@@ -328,15 +305,9 @@ impl Gpu {
             device,
             queue,
             config,
-            clear_color: clear,
             egui_context,
             egui_renderer,
-            presenter: None,
-            presented: None,
             mounted_welcome: None,
-            under_modal: None,
-            launch_warmed: false,
-            launch_drawn_at: None,
             modifiers: Default::default(),
             icons,
             launch_clip: Default::default(),

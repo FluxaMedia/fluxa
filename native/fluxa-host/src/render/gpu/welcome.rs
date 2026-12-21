@@ -86,7 +86,7 @@ impl Gpu {
         route: Route,
         viewport: Viewport,
         focused: Option<u64>,
-        mut raw_input: egui::RawInput,
+        raw_input: egui::RawInput,
         events: Vec<fluxa_input::Event>,
         custom_background: Option<&str>,
         home: &HomeModel,
@@ -96,8 +96,6 @@ impl Gpu {
         picking: bool,
         pre_present: Option<&PrePresent>,
     ) -> Result<FrameOutput, String> {
-        self.flush();
-        self.presented = None;
         let tree = crate::skins::tree(screens, route, extra);
         let bare = tree.is_none() && player.is_some();
         fluxa_ui::set_skin_cue(player.is_some() && !bare);

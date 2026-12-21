@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fluxa_artwork::{BlockFormat, Packed};
 
-use crate::render::presenter::SharedBackend;
+use crate::render::backend::SharedBackend;
 
 #[derive(Clone)]
 pub(crate) enum Pixels {
