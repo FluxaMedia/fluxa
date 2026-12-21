@@ -645,7 +645,7 @@ impl Widget {
         let mut layout = match skin.kind.as_str() {
             "pager" => Spec::column(children),
             "row" => Spec::row(children),
-            "column" | "page" => Spec::column(children),
+            "column" | "page" => Spec::column(children).min_width(0.0),
             "grid" => {
                 let (cell, gap, _) = self.grid_cells(view);
                 Spec::row(
@@ -712,7 +712,8 @@ impl Widget {
                     wordmark.to_bits().hash(&mut hasher);
                     hasher.finish()
                 };
-                Spec::measured(key, move |width| {
+                let clamped = text_style.lines > 0;
+                let spec = Spec::measured(key, move |width| {
                     let (shaped_width, shaped_height) = shaper.lock().unwrap().measure(
                         &text,
                         text_style,
@@ -724,8 +725,8 @@ impl Widget {
                     } else {
                         size
                     }
-                })
-                .min_width(0.0)
+                });
+                if clamped { spec.min_width(0.0) } else { spec }
             }
             _ => Spec::leaf(size),
         }
