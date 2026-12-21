@@ -1,5 +1,5 @@
 use super::*;
-use crate::gfx::{Color32, Id, LayerId, Order, Pos2, Rect, Vec2};
+use crate::gfx::{Color32, Pos2, Rect, Vec2};
 
 const FADE_AT: f32 = 2.8;
 pub const LAUNCH_SECONDS: f32 = FADE_AT + 0.3;
@@ -89,36 +89,4 @@ pub fn launch_nodes(
             ),
         ),
     ]
-}
-
-pub fn draw_launch(
-    context: &crate::gfx::Context,
-    viewport: Viewport,
-    assets: &mut impl HomeAssets,
-    elapsed: f32,
-) -> bool {
-    if elapsed >= LAUNCH_SECONDS {
-        assets.release_launch();
-        return false;
-    }
-    let Some(frame) = assets.launch_frame(elapsed) else {
-        return false;
-    };
-    let painter = context.layer_painter(LayerId::new(Order::Tooltip, Id::new("fluxa-launch")));
-    let veil = 1.0 - ((elapsed - FADE_AT) / (LAUNCH_SECONDS - FADE_AT)).clamp(0.0, 1.0);
-    let screen = Vec2::new(viewport.width, viewport.height);
-    let mut backdrop = Rect::from_min_max(Pos2::ZERO, screen.to_pos2());
-    backdrop.min.x -= viewport.side_inset;
-    painter.rect_filled(backdrop, 0.0, BACKDROP.gamma_multiply(veil));
-    context.request_repaint();
-
-    let scale = (screen.x / CANVAS.x).min(screen.y / CANVAS.y);
-    let canvas = (screen - CANVAS * scale) * 0.5;
-    painter.image(
-        frame,
-        Rect::from_min_size((canvas + CLIP_ORIGIN * scale).to_pos2(), CLIP_SIZE * scale),
-        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        Color32::from_white_alpha((veil * 255.0) as u8),
-    );
-    true
 }

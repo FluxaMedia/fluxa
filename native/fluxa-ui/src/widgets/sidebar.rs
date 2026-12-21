@@ -54,15 +54,6 @@ pub(crate) fn rail_enabled() -> bool {
     MODE.load(Ordering::Relaxed) != OFF
 }
 
-pub(crate) fn gutter(context: &crate::gfx::Context) -> f32 {
-    (-context.content_rect().left()).max(0.0)
-}
-
-pub(crate) fn holds_focus(mut nodes: impl Iterator<Item = u64>) -> bool {
-    let focused = FOCUSED.load(Ordering::Relaxed);
-    focused != 0 && nodes.any(|node| node == focused)
-}
-
 pub fn set_nav_focus(node: Option<u64>) {
     FOCUSED.store(node.unwrap_or(0), Ordering::Relaxed);
 }
@@ -77,10 +68,6 @@ fn widths(form_factor: UiFormFactor) -> (f32, f32) {
         crate::vars::px(&format!("navigation-rail-width-{form}")),
         crate::vars::px(&format!("navigation-rail-expanded-width-{form}")),
     )
-}
-
-pub(crate) fn tv() -> bool {
-    TV.load(Ordering::Relaxed)
 }
 
 pub fn set_immersive(on: bool) {
@@ -100,16 +87,4 @@ pub(crate) fn side_inset(width: f32, form_factor: UiFormFactor) -> f32 {
     let (rail, expanded) = widths(form_factor);
     let inset = if mode == EXPANDED { expanded } else { rail };
     if width - inset < 600.0 { 0.0 } else { inset }
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    LIVE.load(Ordering::Relaxed).hash(hasher);
-    MODE.load(Ordering::Relaxed).hash(hasher);
-    overlays_content().hash(hasher);
-    IMMERSIVE.load(Ordering::Relaxed).hash(hasher);
-    FOCUSED.load(Ordering::Relaxed).hash(hasher);
-    if let Ok(query) = QUERY.read() {
-        query.hash(hasher);
-    }
 }

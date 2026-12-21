@@ -14,9 +14,7 @@ pub use egui;
 use egui::{Pos2, Rect as EguiRect, Vec2};
 use fluxa_artwork::{ArtworkFetcher, Priority as ArtworkFetchPriority};
 use fluxa_effects::{SessionHandle, Snapshot, Storage, core_value};
-use fluxa_renderer::egui_wgpu_backend::{
-    EguiWgpuBackend, Fingerprint, ScreenDescriptor, fingerprint,
-};
+use fluxa_renderer::egui_wgpu_backend::EguiWgpuBackend;
 use fluxa_renderer::platform::{GraphicsBackend, backends_for};
 use fluxa_renderer::svg_icons::{ICON_SIZE, ICONS, LOGO_SIZE, LOGOS, WORDMARK_SIZE, rasterize_svg};
 pub use fluxa_renderer::ui::{GamepadButton, Key};

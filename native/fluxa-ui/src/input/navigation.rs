@@ -13,18 +13,10 @@ pub(crate) fn set_top_labels(behavior: &str) {
 
 static NAV_BOTTOM: AtomicU32 = AtomicU32::new(0);
 
-pub(crate) fn set_nav_bottom(bottom: f32) {
-    NAV_BOTTOM.store(bottom.to_bits(), Ordering::Relaxed);
-}
-
 pub fn nav_bar_bottom() -> f32 {
     f32::from_bits(NAV_BOTTOM.load(Ordering::Relaxed))
 }
 static NAV_BAND: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn set_nav_band(height: f32) {
-    NAV_BAND.store(height.to_bits(), Ordering::Relaxed);
-}
 
 pub fn nav_band() -> f32 {
     f32::from_bits(NAV_BAND.load(Ordering::Relaxed))
@@ -92,16 +84,6 @@ pub fn nav_data(active: &str) -> serde_json::Value {
     })
 }
 
-static NAV_RESERVE: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn set_nav_reserve(height: f32) {
-    NAV_RESERVE.store(height.to_bits(), Ordering::Relaxed);
-}
-
-pub(crate) fn nav_reserve() -> f32 {
-    f32::from_bits(NAV_RESERVE.load(Ordering::Relaxed))
-}
-
 pub fn is_navigation_node(node: u64) -> bool {
     matches!(
         node,
@@ -115,13 +97,4 @@ pub fn is_navigation_node(node: u64) -> bool {
             | NODE_SIDEBAR_DOWNLOADS
             | NODE_UPDATE_OPEN
     )
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    TOP_LABELS.load(Ordering::Relaxed).hash(hasher);
-    NAV_BOTTOM.load(Ordering::Relaxed).hash(hasher);
-    if let Ok(language) = NAV_LANGUAGE.read() {
-        language.hash(hasher);
-    }
 }

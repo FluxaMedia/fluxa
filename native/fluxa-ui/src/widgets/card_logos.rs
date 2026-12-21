@@ -52,44 +52,6 @@ impl HomeCard {
     }
 }
 
-pub(crate) fn want(card: &HomeCard) {
-    if own_logo(card).is_some() {
-        return;
-    }
-    let (Some(id), Some(kind)) = (card.id.as_deref(), card.item_type.as_deref()) else {
-        return;
-    };
-    let mut logos = logos();
-    if !logos.enabled || logos.found.contains_key(id) || logos.queued.contains(id) {
-        return;
-    }
-    logos.queued.insert(id.to_owned());
-    logos.wanted.push((id.to_owned(), kind.to_owned()));
-}
-
-pub(crate) fn urgent(card: &HomeCard) {
-    want(card);
-    let Some(id) = card.id.as_deref() else {
-        return;
-    };
-    let mut logos = logos();
-    if let Some(at) = logos.wanted.iter().position(|(known, _)| known == id) {
-        let entry = logos.wanted.remove(at);
-        logos.wanted.push(entry);
-    }
-}
-
-pub(crate) fn awaiting(card: &HomeCard) -> bool {
-    if own_logo(card).is_some() {
-        return false;
-    }
-    let Some(id) = card.id.as_deref() else {
-        return false;
-    };
-    let logos = logos();
-    logos.enabled && !logos.found.contains_key(id)
-}
-
 pub fn enable_card_logos(known: HashMap<String, String>) {
     let mut logos = logos();
     logos.enabled = true;

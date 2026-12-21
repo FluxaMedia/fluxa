@@ -52,10 +52,6 @@ pub(super) fn inherited_font_size() -> f32 {
 }
 
 impl Length {
-    pub(super) fn px(self) -> f32 {
-        self.at(root_font_size())
-    }
-
     /// Resolve against `em`, the font size that `em` units refer to here.
     pub(super) fn at(self, em: f32) -> f32 {
         match self {

@@ -68,17 +68,6 @@ fn hug_id(node: u64) -> Id {
     Id::new(("fluxa-hug", node))
 }
 
-pub(crate) fn hug(context: &crate::gfx::Context, node: u64, shape: Hug) {
-    context.data_mut(|data| data.insert_temp::<Hug>(hug_id(node), shape));
-}
-
-pub(crate) fn hug_art(context: &crate::gfx::Context, node: u64, rect: Rect, radius: f32) {
-    context.data_mut(|data| {
-        let shape = data.get_temp_mut_or_default::<Hug>(hug_id(node));
-        shape.get_or_insert((rect, radius));
-    });
-}
-
 fn ring_style() -> Option<crate::theme::stylesheet::Style> {
     crate::theme::stylesheet::has_rule("focus-ring")
         .then(|| crate::theme::stylesheet::base("focus-ring"))

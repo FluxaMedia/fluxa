@@ -12,17 +12,13 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 pub mod egui_wgpu_backend;
-pub mod flatten;
 pub mod glass;
 pub mod hdr_compose;
 pub mod hole;
 mod mipmaps;
-pub mod mirror;
 pub mod platform;
 pub mod queue_gate;
-pub mod retained;
 pub mod scene;
-pub mod style;
 pub mod svg_icons;
 pub mod ui;
 pub use fluxa_theme::{Color, theme};

@@ -2,8 +2,6 @@ use crate::gfx::{Id, Vec2, emath::TSTransform};
 
 const PAGE_SECONDS: f32 = 0.26;
 
-pub(crate) const HALF_FRAME_RATE: std::time::Duration = std::time::Duration::from_millis(33);
-
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_reduce_motion(reduced: bool) {
@@ -167,10 +165,6 @@ pub(crate) fn appear(context: &crate::gfx::Context, id: Id, seconds: f32, curve:
     ease(context, id, 1.0, seconds, curve)
 }
 
-pub(crate) fn arrival(context: &crate::gfx::Context, id: Id, ready: bool) -> f32 {
-    arrival_over(context, id, ready, normal(), Ease::Out)
-}
-
 pub(crate) fn arrival_over(
     context: &crate::gfx::Context,
     id: Id,
@@ -212,16 +206,6 @@ pub(crate) fn hover(context: &crate::gfx::Context, response: &crate::gfx::Respon
         target,
         fast(),
         Ease::Token,
-    )
-}
-
-pub(crate) fn toggle(context: &crate::gfx::Context, id: Id, on: bool, seconds: f32) -> f32 {
-    ease(
-        context,
-        id,
-        if on { 1.0 } else { 0.0 },
-        seconds,
-        Ease::Linear,
     )
 }
 
@@ -296,90 +280,6 @@ pub(crate) fn press_scale(
     context.transform_layer_since(layer, start, scale);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Effect {
-    SlideUp,
-    SlideLeft,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Transition {
-    pub enter: Effect,
-    pub exit: Effect,
-}
-
-impl Transition {
-    pub const fn same(effect: Effect) -> Self {
-        Self {
-            enter: effect,
-            exit: effect,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Frame {
-    pub shown: f32,
-    pub closing: bool,
-    pub offset: Vec2,
-    pub alpha: f32,
-}
-
-impl Frame {
-    fn new(shown: f32, closing: bool, effect: Effect, extent: Vec2) -> Self {
-        let hidden = 1.0 - shown;
-        let (offset, alpha) = match effect {
-            Effect::SlideUp => (Vec2::new(0.0, hidden * extent.y), 1.0),
-            Effect::SlideLeft => (Vec2::new(hidden * extent.x, 0.0), 1.0),
-        };
-        Self {
-            shown,
-            closing,
-            offset,
-            alpha,
-        }
-    }
-}
-
-pub(crate) fn mount(
-    context: &crate::gfx::Context,
-    id: Id,
-    open: bool,
-    transition: Transition,
-    extent: Vec2,
-) -> Option<Frame> {
-    let live = context.data(|data| data.get_temp::<Tween>(id)).is_some();
-    if !live {
-        if !open {
-            return None;
-        }
-        let tween = Tween {
-            from: 0.0,
-            to: 1.0,
-            t: 0.0,
-            frame: context.cumulative_frame_nr(),
-        };
-        context.data_mut(|data| data.insert_temp(id, tween));
-    }
-    let shown = ease(
-        context,
-        id,
-        if open { 1.0 } else { 0.0 },
-        normal(),
-        Ease::Token,
-    );
-    if !open && shown <= 0.001 {
-        reset(context, id);
-        return None;
-    }
-    let effect = if open {
-        transition.enter
-    } else {
-        transition.exit
-    };
-    Some(Frame::new(shown, !open, effect, extent))
-}
-
 #[cfg(test)]
 mod mount_tests {
     use super::*;
@@ -397,69 +297,10 @@ mod mount_tests {
     }
 
     #[test]
-    fn panel_stays_mounted_until_the_exit_finishes() {
-        let context = crate::gfx::Context::default();
-        let id = Id::new("panel");
-        let transition = Transition::same(Effect::SlideUp);
-        let extent = Vec2::new(300.0, 200.0);
-        let mut tick = 0;
-        let mut shown = Vec::new();
-        for open in std::iter::repeat_n(true, 40).chain(std::iter::repeat_n(false, 60)) {
-            tick += 1;
-            frame(&context, tick, |context| {
-                shown.push((open, mount(context, id, open, transition, extent)));
-            });
-        }
-        let (_, first) = shown[0];
-        assert!(first.unwrap().shown < 0.2);
-        assert!(shown[39].1.unwrap().shown > 0.99);
-        let closing = shown[41].1.expect("still drawn right after close");
-        assert!(closing.closing && closing.offset.y > 0.0);
-        assert!(shown.last().unwrap().1.is_none());
-    }
-
-    #[test]
     fn token_curve_runs_from_zero_to_one_and_decelerates() {
         super::set_curve([0.2, 0.0, 0.0, 1.0]);
         assert!(super::bezier(0.0).abs() < 0.01);
         assert!((super::bezier(1.0) - 1.0).abs() < 0.01);
         assert!(super::bezier(0.5) > 0.5);
     }
-
-    #[test]
-    fn only_art_that_arrived_late_fades_in() {
-        let context = crate::gfx::Context::default();
-        let (cached, late) = (Id::new("cached"), Id::new("late"));
-        frame(&context, 1, |context| {
-            assert_eq!(super::arrival(context, cached, true), 1.0);
-            assert_eq!(super::arrival(context, late, false), 0.0);
-        });
-        frame(&context, 2, |context| {
-            assert!(super::arrival(context, late, true) < 1.0);
-        });
-    }
-
-    #[test]
-    fn closed_panel_never_mounts() {
-        let context = crate::gfx::Context::default();
-        frame(&context, 1, |context| {
-            assert!(
-                mount(
-                    context,
-                    Id::new("never"),
-                    false,
-                    Transition::same(Effect::SlideUp),
-                    Vec2::ZERO
-                )
-                .is_none()
-            );
-        });
-    }
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    REDUCED
-        .load(std::sync::atomic::Ordering::Relaxed)
-        .hash(hasher);
 }

@@ -24,7 +24,6 @@ pub(crate) fn surface_alpha_mode(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::Co
 
 impl Gpu {
     pub(crate) fn set_hdr_wanted(&mut self, wanted: bool) {
-        self.flush();
         let Some(surface) = self.surface.as_ref() else {
             return;
         };
@@ -67,7 +66,6 @@ impl Gpu {
     }
 
     pub(crate) fn resize(&mut self, size: [u32; 2]) {
-        self.flush();
         self.forget_presented();
         self.config.width = size[0].max(1);
         self.config.height = size[1].max(1);
@@ -83,23 +81,12 @@ impl Gpu {
     }
 
     pub(crate) fn forget_presented(&mut self) {
-        self.presented = None;
         if let Some(mounted) = self.mounted_welcome.as_mut() {
             mounted.stale = true;
-        }
-        if let Some(presenter) = self.presenter.as_ref() {
-            presenter.forget();
-        }
-    }
-
-    pub(crate) fn flush(&self) {
-        if let Some(presenter) = self.presenter.as_ref() {
-            presenter.flush();
         }
     }
 
     pub(crate) fn detach_surface(&mut self) {
-        self.flush();
         self.forget_presented();
         self.surface = None;
     }
@@ -109,7 +96,6 @@ impl Gpu {
         native_surface: NativeSurface,
         size: [u32; 2],
     ) -> Result<(), String> {
-        self.flush();
         let surface = unsafe {
             self.instance
                 .create_surface_unsafe((native_surface.target)()?)

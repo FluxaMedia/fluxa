@@ -253,12 +253,6 @@ pub(crate) fn guide_fixture() -> Option<(i64, serde_json::Value)> {
     Some((NOW, guide))
 }
 
-pub(crate) fn gallery() -> Option<String> {
-    let target = setting("FLUXA_PREVIEW")?;
-    let scene = target.strip_prefix("gallery")?;
-    Some(scene.trim_start_matches('/').to_owned())
-}
-
 pub(crate) fn seed_profiles(storage: &fluxa_effects::Storage) {
     let Some(target) = setting("FLUXA_PREVIEW") else {
         return;
@@ -614,10 +608,6 @@ fn sample_sources() -> Vec<fluxa_ui::PlayerSource> {
 
 pub(crate) fn watch_demo() -> bool {
     setting("FLUXA_PREVIEW_WATCH").is_some()
-}
-
-pub(crate) fn outlines() -> bool {
-    setting("FLUXA_PREVIEW_OUTLINE").is_some()
 }
 
 static NEXT_CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);

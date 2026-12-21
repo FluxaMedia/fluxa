@@ -243,13 +243,6 @@ impl Ui {
         self.0.add_space(amount);
     }
 
-    pub(crate) fn replay_widget(&mut self, widget: &crate::util::capture::Widget) {
-        let clip = self.0.clip_rect();
-        self.0.set_clip_rect(widget.clip);
-        self.0.interact(widget.rect, widget.id, widget.sense);
-        self.0.set_clip_rect(clip);
-    }
-
     pub fn interact(&self, rect: Rect, id: super::Id, sense: Sense) -> Response {
         let response = self.0.interact(rect, id, sense);
         self.tracked(response)

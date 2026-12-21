@@ -129,9 +129,7 @@ pub(crate) mod stroke {
     }
 }
 
-pub(crate) mod size {
-    pub const BUTTON_TEXT: f32 = 13.0;
-}
+pub(crate) mod size {}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Shade {

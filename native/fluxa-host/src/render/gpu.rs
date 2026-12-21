@@ -9,18 +9,15 @@ use probe::*;
 pub(crate) use probe::{ClickTarget, TextRun};
 mod create;
 mod draw;
-mod present;
 use draw::*;
-use present::*;
 mod surface;
 mod welcome;
 pub(crate) use surface::surface_alpha_mode;
 mod render;
 use render::*;
 
-use crate::render::presenter::{Drawn, Frame, Mesher, Presenter, SharedBackend};
+use crate::render::backend::SharedBackend;
 use crate::*;
-use fluxa_renderer::glass::GlassStyle;
 
 pub(crate) struct Gpu {
     pub(crate) instance: wgpu::Instance,
@@ -30,16 +27,10 @@ pub(crate) struct Gpu {
     pub(crate) device: wgpu::Device,
     queue: wgpu::Queue,
     pub(crate) config: wgpu::SurfaceConfiguration,
-    clear_color: wgpu::Color,
     pub(crate) egui_context: egui::Context,
     pub(crate) egui_renderer: SharedBackend,
-    presenter: Option<Presenter>,
-    presented: Drawn,
     mounted_welcome: Option<welcome::MountedWelcome>,
     shaper: fluxa_ui::SharedShaper,
-    under_modal: Option<UnderModal>,
-    launch_warmed: bool,
-    launch_drawn_at: Option<web_time::Instant>,
     modifiers: fluxa_input::Modifiers,
     icons: SvgIconRegistry,
     launch_clip: launch::LaunchClip,

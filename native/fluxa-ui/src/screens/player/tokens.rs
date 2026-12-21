@@ -25,15 +25,6 @@ impl PlayerTokens {
             stats_columns: number("stats-columns") as usize,
         }
     }
-
-    pub fn margin(form_factor: UiFormFactor, basis: f32) -> f32 {
-        let form = match form_factor {
-            UiFormFactor::Mobile => "mobile",
-            UiFormFactor::Desktop => "desktop",
-            UiFormFactor::Tv => "tv",
-        };
-        crate::vars::scaled(&format!("player-margin-{form}"), basis)
-    }
 }
 
 pub fn subtitle_lift(form_factor: UiFormFactor) -> f32 {

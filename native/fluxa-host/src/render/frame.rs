@@ -200,15 +200,6 @@ pub(crate) const SLOW_FRAME: Duration = Duration::from_millis(24);
 
 const STATS_WINDOW: Duration = Duration::from_secs(5);
 
-static EXTRA_PASSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-pub(crate) fn note_passes(passes: usize) {
-    EXTRA_PASSES.fetch_add(
-        passes.saturating_sub(1),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-}
-
 struct FrameStats {
     since: Instant,
     totals: Vec<f32>,
@@ -236,23 +227,6 @@ pub(crate) fn bench_enabled() -> bool {
 
 pub static ALLOCS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static ALLOC_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PAINT_JOBS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PAINT_VERTICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PAINT_INDICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub(crate) fn note_paint(jobs: &[egui::ClippedPrimitive]) {
-    use std::sync::atomic::Ordering::Relaxed;
-    let (mut vertices, mut indices) = (0, 0);
-    for job in jobs {
-        if let egui::epaint::Primitive::Mesh(mesh) = &job.primitive {
-            vertices += mesh.vertices.len() as u64;
-            indices += mesh.indices.len() as u64;
-        }
-    }
-    PAINT_JOBS.fetch_add(jobs.len() as u64, Relaxed);
-    PAINT_VERTICES.fetch_add(vertices, Relaxed);
-    PAINT_INDICES.fetch_add(indices, Relaxed);
-}
 
 pub(crate) fn stats_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -344,10 +318,7 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
                 .join(" ")
         });
         host_log(format!(
-            "Frame wake causes: {causes}; built {} nodes/frame, card cache hits={} misses={}",
-            fluxa_ui::BUILT_NODES.swap(0, std::sync::atomic::Ordering::Relaxed) / stats.totals.len().max(1) as u64,
-            fluxa_ui::CARD_HITS.swap(0, std::sync::atomic::Ordering::Relaxed),
-            fluxa_ui::CARD_MISSES.swap(0, std::sync::atomic::Ordering::Relaxed),
+            "Frame wake causes: {causes}"
         ));
         {
             use std::sync::atomic::Ordering::Relaxed;
@@ -365,43 +336,10 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
                 spans as f64 / frames,
                 outers as f64 / frames,
             ));
-            let (skipped, built, mismatched) = fluxa_ui::take_skips();
             host_log(format!(
-                "Skin frames: skipped={skipped} built={built} mismatches={mismatched}"
-            ));
-            host_log(format!(
-                "Draw per frame: jobs={:.0} vertices={:.0} indices={:.0} allocs={:.0} alloc-kb={:.0}",
-                PAINT_JOBS.swap(0, Relaxed) as f64 / frames,
-                PAINT_VERTICES.swap(0, Relaxed) as f64 / frames,
-                PAINT_INDICES.swap(0, Relaxed) as f64 / frames,
+                "Draw per frame: allocs={:.0} alloc-kb={:.0}",
                 ALLOCS.swap(0, Relaxed) as f64 / frames,
                 ALLOC_BYTES.swap(0, Relaxed) as f64 / frames / 1024.0,
-            ));
-        }
-        let mut gaps = crate::render::presenter::drain_intervals();
-        gaps.retain(|gap| *gap < 250.0);
-        let mut stages = crate::render::presenter::drain_stages();
-        if !stages.is_empty() {
-            let mut line = Vec::new();
-            for (index, name) in ["acquire", "encode", "submit", "present"].into_iter().enumerate() {
-                let mut column: Vec<f32> = stages.iter().map(|stage| stage[index]).collect();
-                column.sort_by(f32::total_cmp);
-                line.push(format!("{name} p50={:.1} p95={:.1}", percentile(&column, 0.5), percentile(&column, 0.95)));
-            }
-            stages.clear();
-            host_log(format!("Presenter stages: {}", line.join(" | ")));
-        }
-        if !gaps.is_empty() {
-            gaps.sort_by(f32::total_cmp);
-            let over = |limit: f32| gaps.iter().filter(|gap| **gap > limit).count();
-            host_log(format!(
-                "Present gaps: {} presents, p50={:.1}ms p95={:.1}ms max={:.1}ms, >20ms={}, >33ms={}",
-                gaps.len(),
-                percentile(&gaps, 0.5),
-                percentile(&gaps, 0.95),
-                percentile(&gaps, 1.0),
-                over(20.0),
-                over(33.0),
             ));
         }
         if !stats.hitches.is_empty() {
@@ -415,9 +353,8 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
             host_log(format!("Hitch culprits (frames >20ms, dominant phase): {culprits}"));
         }
         host_log(format!(
-            "Frame stats: {} frames, {} extra passes, tree {:.1}ms/frame, {} presented, total p50={:.1}ms p95={:.1}ms max={:.1}ms | work p50={:.1}ms p95={:.1}ms | p95 {phases}",
+            "Frame stats: {} frames, tree {:.1}ms/frame, {} presented, total p50={:.1}ms p95={:.1}ms max={:.1}ms | work p50={:.1}ms p95={:.1}ms | p95 {phases}",
             stats.totals.len(),
-            EXTRA_PASSES.swap(0, std::sync::atomic::Ordering::Relaxed),
             crate::skins::TREE_NANOS.swap(0, std::sync::atomic::Ordering::Relaxed) as f64
                 / 1e6
                 / stats.totals.len() as f64,
@@ -436,9 +373,6 @@ fn video_closing(state: &RendererState) -> bool {
 }
 
 fn reap_video(state: &mut RendererState) {
-    if let Some(gpu) = state.gpu.as_ref() {
-        gpu.flush();
-    }
     if let Some(video) = state.video.as_mut() {
         video.reap();
     }

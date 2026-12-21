@@ -1,6 +1,6 @@
 use crate::gfx::epaint::{Mesh, TextShape};
 use crate::gfx::{
-    Align2, Color32, FontId, Id, Painter, Pos2, Rect, Shape, Stroke, TextureId, Vec2,
+    Align2, Color32, Id, Painter, Pos2, Rect, Shape, Stroke, TextureId, Vec2,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -22,7 +22,6 @@ pub use meta::*;
 pub use personal::*;
 pub use sashes::*;
 use scores::*;
-pub(crate) use template::*;
 pub use top_numbers::*;
 
 const NEW_EPISODE_DAYS: i64 = 7;
@@ -814,27 +813,7 @@ mod tests {
 
     use serde_json::json;
 
-    #[test]
-    fn postersplus_template_uses_tmdb_prefix_and_skips_missing_optional() {
-        let template = "https://pp.example/poster?tmdb_id={tmdb_id}&type={type}&imdb={imdb_id?}";
-        assert_eq!(
-            fill_template(template, "tmdb:1399", "tv", "poster", &json!({})).as_deref(),
-            Some("https://pp.example/poster?tmdb_id=1399&type=series&imdb=")
-        );
-        assert_eq!(
-            fill_template(template, "tt0944947", "series", "poster", &json!({})),
-            None
-        );
-    }
 
-    #[test]
-    fn shape_placeholder_follows_card_shape() {
-        let template = "https://pp.example/{shape}/{id}.jpg";
-        assert_eq!(
-            fill_template(template, "tt1", "movie", "landscape", &json!({})).as_deref(),
-            Some("https://pp.example/landscape/tt1.jpg")
-        );
-    }
 
     #[test]
     fn day_number_matches_unix_epoch() {
@@ -1097,9 +1076,4 @@ mod tests {
             ]
         );
     }
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    landscape().hash(hasher);
 }

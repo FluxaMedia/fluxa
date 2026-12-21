@@ -276,18 +276,6 @@ pub(super) fn upload_mipmapped(
 
 pub(crate) const BRAND_MARK_BYTES: &[u8] = include_bytes!("../../../assets/fluxa.png");
 
-pub(super) fn glass_style(callback: &egui::epaint::PaintCallback) -> Option<GlassStyle> {
-    let glass = callback.callback.downcast_ref::<fluxa_ui::Glass>()?;
-    Some(GlassStyle {
-        radius: glass.radius,
-        tint: glass.tint,
-        refraction: glass.refraction,
-        bevel: glass.bevel,
-        rim: glass.rim,
-        frost: glass.frost,
-    })
-}
-
 pub(super) fn hex_color(hex: &str) -> fluxa_geom::Color32 {
     let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0xFFFFFF);
     fluxa_geom::Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)

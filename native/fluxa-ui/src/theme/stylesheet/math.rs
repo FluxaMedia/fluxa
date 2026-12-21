@@ -78,10 +78,6 @@ impl Expr {
         })
     }
 
-    pub(crate) fn uses_percent(&self) -> bool {
-        self.any(&|expr| matches!(expr, Expr::Percent(_)))
-    }
-
     fn any(&self, found: &dyn Fn(&Expr) -> bool) -> bool {
         if found(self) {
             return true;
@@ -331,14 +327,6 @@ mod tests {
         assert_eq!(eval("calc(50% + 1px)", bare), None);
         assert_eq!(eval("calc(10vw)", bare), None);
         assert_eq!(eval("calc(1rem + 1px)", bare), Some(17.0));
-    }
-
-    #[test]
-    fn static_expressions_need_no_context() {
-        assert!(!Expr::parse("calc(2px * 3)").unwrap().needs_env());
-        assert!(Expr::parse("calc(2rem * 3)").unwrap().needs_env());
-        assert!(Expr::parse("min(100%, 3px)").unwrap().uses_percent());
-        assert!(!Expr::parse("min(100vw, 3px)").unwrap().uses_percent());
     }
 
     #[test]

@@ -1,5 +1,3 @@
-use crate::Space;
-use crate::geometry::flex::{self, Insets};
 use crate::*;
 
 pub(crate) fn full_uv() -> Rect {
@@ -127,17 +125,6 @@ fn truncate_uncached(
     }
 }
 
-pub(crate) fn paint_ambient(painter: &crate::gfx::Painter, screen: Rect, assets: &impl HomeAssets) {
-    if let Some((texture, size)) = assets.background_image() {
-        painter.image(
-            texture,
-            screen,
-            cover_uv(size, screen),
-            Color32::from_gray(255 - crate::vars::byte("background-dim")),
-        );
-    }
-}
-
 pub(crate) fn paint_vertical_gradient(
     painter: &crate::gfx::Painter,
     rect: Rect,
@@ -166,33 +153,6 @@ pub(crate) fn paint_gradient(painter: &crate::gfx::Painter, rect: Rect, colors: 
     }
     mesh.indices.extend([0, 1, 2, 0, 2, 3]);
     painter.add(crate::gfx::Shape::mesh(mesh));
-}
-
-pub(crate) fn paint_trailer(
-    context: &crate::gfx::Context,
-    painter: &crate::gfx::Painter,
-    texture: crate::gfx::TextureId,
-    rect: Rect,
-    key: Option<&str>,
-    alpha: u8,
-    focus_y: f32,
-) {
-    let fade = crate::theme::motion::appear(
-        context,
-        Id::new(("fluxa-trailer-fade", key)),
-        crate::theme::motion::slow() * 2.0,
-        crate::theme::motion::Ease::Linear,
-    );
-    if texture == crate::DOM_TRAILER {
-        crate::widgets::components::dom_video(&painter.with_clip_rect(rect), rect);
-        return;
-    }
-    painter.with_clip_rect(rect).image(
-        texture,
-        rect,
-        cover_uv_focus([1920, 1080], rect, [0.5, focus_y]),
-        Color32::from_white_alpha((f32::from(alpha) * fade) as u8),
-    );
 }
 
 pub(crate) fn cover_uv(size: [u32; 2], destination: Rect) -> Rect {
@@ -246,72 +206,4 @@ pub(crate) fn rating_logo(source: &str, score: &str) -> Option<&'static str> {
         },
         _ => return None,
     })
-}
-
-pub(crate) fn paint_trailer_subtitle(context: &crate::gfx::Context, rect: Rect, text: &str) {
-    let painter = context.layer_painter(crate::gfx::LayerId::new(
-        crate::gfx::Order::Foreground,
-        Id::new("fluxa-trailer-subtitle"),
-    ));
-    let size = crate::vars::scaled("paint-text-width", rect.width());
-    let galley = painter.layout(
-        text.to_owned(),
-        crate::gfx::FontId::proportional(size),
-        text_primary(),
-        rect.width() * crate::vars::px("control-subtitle-wrap-ratio"),
-    );
-    let placed = flex::stack(
-        Align2::CENTER_BOTTOM,
-        [
-            flex::stack(Align2::CENTER_CENTER, [flex::leaf(galley.size()).id(1)])
-                .padding(Insets::xy(Space::S12.px(), Space::S6.px()))
-                .id(0),
-        ],
-    )
-    .padding(Insets {
-        bottom: rect.height() * crate::vars::px("control-subtitle-bottom-ratio"),
-        ..Insets::default()
-    })
-    .solve(rect);
-    let backdrop = placed.find(0).unwrap_or(rect);
-    painter.rect_filled(backdrop, radius::control(), shade(Shade::Veil));
-    painter.galley(
-        placed.find(1).unwrap_or(backdrop).min,
-        galley,
-        text_primary(),
-    );
-}
-
-pub(crate) fn paint_subtitle_cue(painter: &crate::gfx::Painter, rect: Rect, text: &str, lift: f32) {
-    let size = crate::vars::scaled("paint-text-height", rect.height());
-    let wrap = rect.width() * crate::vars::px("control-cue-wrap-ratio");
-    let galley = painter.layout(
-        text.to_owned(),
-        FontId::proportional(size),
-        Color32::WHITE,
-        wrap,
-    );
-    let pos = flex::stack(Align2::CENTER_BOTTOM, [flex::leaf(galley.size()).id(0)])
-        .padding(Insets {
-            bottom: lift,
-            ..Insets::default()
-        })
-        .solve(rect)
-        .find(0)
-        .unwrap_or(rect)
-        .min;
-    let shadow = painter.layout(
-        text.to_owned(),
-        FontId::proportional(size),
-        crate::vars::paint("paint-shade"),
-        wrap,
-    );
-    for offset in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0), (0.0, 3.0)] {
-        painter.galley(
-            pos + Vec2::new(offset.0, offset.1),
-            shadow.clone(),
-            Color32::BLACK,
-        );
-    }
-    painter.galley(pos, galley, Color32::WHITE);
 }
