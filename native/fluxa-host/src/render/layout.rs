@@ -356,11 +356,15 @@ pub(crate) fn rebuild_ui_from_layout(
     if menu_pick.is_some() && state.menu_return.is_none() {
         state.menu_return = previous_focus;
     }
-    let restored = if state.card_menu.is_none() {
-        state.menu_return.take()
-    } else {
-        None
-    };
+    if returning {
+        state.menu_return = None;
+    }
+    let restored = state.menu_return.filter(|node| {
+        state.card_menu.is_none() && targets.iter().any(|(id, _)| id == node)
+    });
+    if restored.is_some() {
+        state.menu_return = None;
+    }
     let claimed = targets
         .iter()
         .map(|(id, _)| *id)
