@@ -297,7 +297,7 @@ impl Widget {
                         text_style,
                         width.filter(|w| w.is_finite()),
                     );
-                    let size = Vec2::new(shaped.width, shaped.height);
+                    let size = Vec2::new(shaped.width.ceil(), shaped.height);
                     if logo {
                         Vec2::new(size.x * wordmark, size.y)
                     } else {
