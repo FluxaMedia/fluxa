@@ -98,6 +98,9 @@ impl Gpu {
         let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
+        mounted.scene.set_glass(
+            !fluxa_ui::reduce_motion() && home.form_factor != fluxa_ui::UiFormFactorJson::Tv,
+        );
         for event in &events {
             match event {
                 fluxa_input::Event::PointerMoved(at) => mounted.pointer = Some(*at),
