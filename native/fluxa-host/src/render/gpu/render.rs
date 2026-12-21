@@ -208,6 +208,7 @@ impl Gpu {
             ambient,
             welcome.is_some() || profiles.is_some(),
             pre_present,
+            timer,
         )
     }
 }
