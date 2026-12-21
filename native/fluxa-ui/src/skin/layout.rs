@@ -26,6 +26,7 @@ pub(super) struct Spec {
     margin: Insets,
     padding: Insets,
     gap: f32,
+    wrap: bool,
     align: Option<AlignItems>,
     justify: Option<JustifyContent>,
     align_self: Option<AlignSelf>,
@@ -47,6 +48,7 @@ impl Spec {
             margin: Insets::default(),
             padding: Insets::default(),
             gap: 0.0,
+            wrap: false,
             align: None,
             justify: None,
             align_self: None,
@@ -143,6 +145,11 @@ impl Spec {
         self
     }
 
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
+        self
+    }
+
     pub fn align(mut self, align: AlignItems) -> Self {
         self.align = Some(align);
         self
@@ -220,6 +227,9 @@ impl Spec {
                 } else {
                     FlexDirection::Column
                 };
+                if self.wrap {
+                    style.flex_wrap = FlexWrap::Wrap;
+                }
             }
             Kind::Stack => {
                 style.display = Display::Grid;

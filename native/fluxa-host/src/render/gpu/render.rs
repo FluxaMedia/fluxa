@@ -191,17 +191,27 @@ impl Gpu {
             detail,
         };
         if (welcome.is_some() && mounted_welcome_enabled())
-            || (welcome.is_none() && route == Route::Home && mounted_home_enabled())
+            || (welcome.is_none()
+                && profiles.is_some()
+                && mounted_enabled(Route::Profiles))
+            || (welcome.is_none()
+                && profiles.is_none()
+                && player.is_none()
+                && mounted_enabled(route))
         {
+            if let Some(model) = profiles.as_deref_mut() {
+                crate::screens::profiles::sync_skin_fields(model);
+            }
             let mut viewport =
                 Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
                     .with_platform(home.platform)
                     .with_safe_bottom(safe_bottom)
                     .with_scroll_y(scroll_y);
             viewport.height = (viewport.height - self.keyboard).max(0.0);
-            let extra = match welcome.as_deref() {
-                Some(model) => crate::skins::Extra::Welcome(model),
-                None => crate::skins::Extra::None,
+            let extra = match (welcome.as_deref(), profiles.as_deref()) {
+                (Some(model), _) => crate::skins::Extra::Welcome(model),
+                (None, Some(model)) => crate::skins::Extra::Profiles(model),
+                (None, None) => crate::skins::Extra::for_route(route, folder, folder_tab, guide),
             };
             return self.render_mounted(
                 extra,

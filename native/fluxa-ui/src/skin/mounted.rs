@@ -233,7 +233,22 @@ impl Widget {
         let mut layout = match skin.kind.as_str() {
             "pager" => Spec::column(children),
             "row" => Spec::row(children),
-            "column" => Spec::column(children),
+            "column" | "page" => Spec::column(children),
+            "grid" => {
+                let (cell, gap, _) = self.grid_cells(view);
+                Spec::row(
+                    self.children
+                        .iter()
+                        .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect))
+                        .map(|child| child.width(cell)),
+                )
+                .wrap()
+                .gap(gap)
+            }
+            "spacer" => match skin.width.or(skin.height) {
+                Some(px) if skin.grow.is_none() => Spec::leaf(Vec2::splat(px)),
+                _ => Spec::leaf(Vec2::ZERO).grow(1.0),
+            },
             "scroll" => {
                 let kept = children.map(|child| child.shrink(0.0));
                 if prop(skin, "axis") == "y" {
@@ -317,14 +332,26 @@ impl Widget {
             .padding
             .or(style.padding_box)
             .unwrap_or([style.padding; 4]);
+        let gutter = match skin.kind.as_str() {
+            "page" => crate::vars::px("gutter"),
+            "grid" => self.grid_cells(view).2,
+            _ => 0.0,
+        };
         layout = layout
             .padding(Insets {
                 top: padding[0],
-                right: padding[1],
+                right: padding[1] + gutter,
                 bottom: padding[2],
-                left: padding[3],
+                left: padding[3] + gutter,
             })
-            .gap(skin.gap.unwrap_or(style.gap));
+            .gap(if skin.kind == "grid" {
+                self.grid_cells(view).1
+            } else {
+                skin.gap.unwrap_or(style.gap)
+            });
+        if matches!(skin.kind.as_str(), "page" | "grid") {
+            layout = layout.align_self(AlignSelf::STRETCH);
+        }
         if let Some(place) = style.place {
             let map = |align: Alignment| match align {
                 Alignment::Start => AlignSelf::START,
@@ -395,6 +422,42 @@ impl Widget {
             });
         }
         Some(layout)
+    }
+
+    fn grid_cells(&self, view: Vec2) -> (f32, f32, f32) {
+        let skin = &self.skin;
+        let own = skin
+            .width
+            .or(self.style.width_vw.map(|share| share * view.x));
+        let margin = if own.is_some() {
+            0.0
+        } else {
+            crate::vars::px("gutter")
+        };
+        let inner = own.unwrap_or(view.x - margin * 2.0);
+        let columns = skin
+            .props
+            .get("columns")
+            .and_then(|value| match value {
+                serde_json::Value::String(text) => text.trim().parse::<u64>().ok(),
+                other => other.as_u64(),
+            })
+            .filter(|columns| *columns > 0)
+            .or(self.style.columns.map(u64::from));
+        let gap = skin.gap.unwrap_or(if self.style.gap > 0.0 {
+            self.style.gap
+        } else {
+            crate::vars::px("control-gap")
+        });
+        let cell = match (columns, self.style.column_width) {
+            (Some(columns), _) => (inner - gap * (columns - 1) as f32) / columns as f32,
+            (None, Some(target)) => {
+                let count = ((inner + gap) / (target + gap)).floor().max(1.0);
+                (inner - gap * (count - 1.0)) / count
+            }
+            (None, None) => inner,
+        };
+        (cell.floor().max(1.0), gap, margin)
     }
 
     fn text_style(&self, style: &Style) -> TextStyle {

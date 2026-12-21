@@ -21,9 +21,23 @@ use crate::render::presenter::{Drawn, Frame, Mesher, Presenter, SharedBackend};
 use crate::*;
 use fluxa_renderer::glass::GlassStyle;
 
-pub(crate) fn mounted_home_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("FLUXA_MOUNTED_HOME").is_some())
+pub(crate) fn mounted_enabled(route: Route) -> bool {
+    static SCREENS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let screens = SCREENS.get_or_init(|| {
+        let mut screens: Vec<String> = std::env::var("FLUXA_MOUNTED_SCREENS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|screen| screen.trim().to_owned())
+            .filter(|screen| !screen.is_empty())
+            .collect();
+        if std::env::var_os("FLUXA_MOUNTED_HOME").is_some() {
+            screens.push("home".to_owned());
+        }
+        screens
+    });
+    screens
+        .iter()
+        .any(|screen| screen == "all" || screen == route.as_str())
 }
 
 pub(crate) fn mounted_welcome_enabled() -> bool {
