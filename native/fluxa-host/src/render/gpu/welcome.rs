@@ -425,7 +425,7 @@ impl Gpu {
             layout,
             cursor: egui::CursorIcon::Default,
             copied: None,
-            wants_keyboard: false,
+            wants_keyboard: focused.is_some_and(crate::skins::is_field),
             text_runs: Vec::new(),
             click_targets: Vec::new(),
             field: None,

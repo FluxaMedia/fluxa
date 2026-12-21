@@ -348,11 +348,23 @@ impl App {
                     .as_mut()
                     .and_then(|clipboard| clipboard.get_text().ok())
                 {
-                    host.input_paste(&text);
+                    host.type_text(&text);
                 }
             }
-            "c" => host.input_event(fluxa_input::Event::Copy),
-            "x" => host.input_event(fluxa_input::Event::Cut),
+            "a" => {
+                host.ime_edit(7, "", 0, 0);
+            }
+            "c" | "x" => {
+                let selected = host.ime_text(2, 0);
+                if !selected.is_empty()
+                    && let Some(clipboard) = self.clipboard.as_mut()
+                {
+                    let _ = clipboard.set_text(selected);
+                }
+                if text.eq_ignore_ascii_case("x") {
+                    host.backspace();
+                }
+            }
             _ => return false,
         }
         true
@@ -373,7 +385,28 @@ impl App {
                         | NamedKey::ArrowRight
                 )
             );
-        if host.wants_keyboard() || navigating {
+        if host.text_input_focused() && host.ime_field_json().is_some() {
+            if !pressed {
+                return;
+            }
+            if self.edit_chord(host, key) {
+                return;
+            }
+            let held = self.modifiers.control_key() || self.modifiers.super_key();
+            if let Some(input_key) = input_key
+                && !held
+                && host.edit_key(input_key, self.modifiers.shift_key())
+            {
+                return;
+            }
+            if let Some(text) = text.filter(|text| !text.chars().any(char::is_control))
+                && !held
+            {
+                host.type_text(text);
+                return;
+            }
+        }
+        if navigating {
             if pressed && self.edit_chord(host, key) {
                 return;
             }
@@ -826,12 +859,11 @@ impl ApplicationHandler<AccessEvent> for App {
                     host.wheel(-(delta.x as f32 / scale), -(delta.y as f32 / scale));
                 }
             },
+            WindowEvent::Ime(Ime::Preedit(text, _)) => {
+                host.ime_edit(1, &text, 1, 0);
+            }
             WindowEvent::Ime(Ime::Commit(text)) => {
-                if host.wants_keyboard() {
-                    host.input_text(&text);
-                } else {
-                    host.text_input(&text);
-                }
+                host.type_text(&text);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state == ElementState::Pressed
