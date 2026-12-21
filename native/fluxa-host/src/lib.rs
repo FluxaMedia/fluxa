@@ -134,6 +134,10 @@ pub fn prewarm_gpu() {
     });
 }
 pub use render::preview::size as preview_size;
+
+pub fn prime_ui() {
+    fluxa_ui::prime();
+}
 mod controls;
 mod images;
 mod menus;

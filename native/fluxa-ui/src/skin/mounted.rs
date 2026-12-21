@@ -810,6 +810,22 @@ impl MountedSkin {
     }
 }
 
+pub fn prime() {
+    let mut node = Resolved::far("prime".to_owned());
+    node.class = Some("prime".to_owned());
+    let source = Arc::new(vec![node]);
+    let shaper: SharedShaper = Shared::new(Mutex::new(Shaper::new()));
+    let mut skin = MountedSkin::default();
+    skin.arrange(
+        &source,
+        Viewport::new(1, 1, crate::UiFormFactor::Desktop),
+        &shaper,
+        1.0,
+        1.0,
+    );
+    LOGOS.with(|logos| logos.borrow_mut().clear());
+}
+
 pub(crate) fn texture_key(texture: TextureId) -> TextureKey {
     match texture {
         TextureId::Managed(id) => fluxa_scene::external(true, id),

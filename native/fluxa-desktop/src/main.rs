@@ -1119,6 +1119,7 @@ static ALLOCATOR: CountingAlloc = CountingAlloc;
 fn main() -> Result<(), winit::error::EventLoopError> {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     limit_malloc_arenas();
+    fluxa_host::prime_ui();
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(cf_solver::ARG)
         && let Some(url) = args.next()

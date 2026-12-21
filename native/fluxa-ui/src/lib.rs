@@ -43,7 +43,7 @@ pub use skin::{
     draw_skin_pinned, draw_skin_transient, expanded_trailer, grid_windows, pager_swipe,
     reveal_shelf_card, row_strip, set_expanded_trailer, player_video, playing_video, set_player_video, set_playing_video,
     set_edit_view, set_realizer, skin_group_rect, take_skips, take_video_request, transient_opacity,
-    video_playing,
+    video_playing, prime,
 };
 use theme::style::*;
 pub(crate) use theme::stylesheet::vars;
