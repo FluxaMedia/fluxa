@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use fluxa_text::{GlyphAtlas, Shaped};
+use fluxa_text::{GlyphAtlas, SUBPIXELS, Shaped};
 
 mod damage;
 
@@ -643,8 +643,9 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                 .glyphs
                 .iter()
                 .filter_map(|glyph| {
-                    let slot = atlas.slot(glyph, scale)?;
-                    let x = ((origin[0] + glyph.x) * scale).round() + slot.left as f32;
+                    let steps = ((origin[0] + glyph.x) * scale * SUBPIXELS as f32).round() as i32;
+                    let slot = atlas.slot(glyph, scale, steps.rem_euclid(SUBPIXELS as i32) as u32)?;
+                    let x = (steps.div_euclid(SUBPIXELS as i32) + slot.left) as f32;
                     let y = ((origin[1] + glyph.y) * scale).round() - slot.top as f32;
                     Some(Instance {
                         rect: [x, y, slot.width as f32, slot.height as f32],

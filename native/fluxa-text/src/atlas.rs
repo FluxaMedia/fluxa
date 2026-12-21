@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Content};
-use swash::zeno::Format;
+use swash::zeno::{Format, Vector};
 
 use crate::Glyph;
 
@@ -12,7 +12,10 @@ struct Key {
     index: u32,
     glyph: u32,
     px: u32,
+    step: u32,
 }
+
+pub const SUBPIXELS: u32 = 4;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Slot {
@@ -72,13 +75,14 @@ impl GlyphAtlas {
         std::mem::take(&mut self.uploads)
     }
 
-    pub fn slot(&mut self, glyph: &Glyph, scale: f32) -> Option<Slot> {
+    pub fn slot(&mut self, glyph: &Glyph, scale: f32, step: u32) -> Option<Slot> {
         let px = (glyph.size * scale).round().max(1.0) as u32;
         let key = Key {
             blob: glyph.font.data.id(),
             index: glyph.font.index,
             glyph: glyph.id,
             px,
+            step,
         };
         if let Some(slot) = self.slots.get(&key) {
             return *slot;
@@ -102,6 +106,7 @@ impl GlyphAtlas {
             Source::Outline,
         ])
         .format(Format::Alpha)
+        .offset(Vector::new(key.step as f32 / SUBPIXELS as f32, 0.0))
         .render(&mut scaler, glyph.id as u16)?;
         if image.placement.width == 0 || image.placement.height == 0 {
             return None;
