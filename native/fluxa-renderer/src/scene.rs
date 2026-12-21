@@ -556,6 +556,14 @@ impl SceneRenderer {
                 }
                 pass.set_pipeline(&self.pipeline);
                 for batch in &batches[range.clone()] {
+                    let runs = if whole {
+                        vec![batch.range.clone()]
+                    } else {
+                        scene.runs(batch.range.clone(), [*x, *y, *w, *h])
+                    };
+                    if runs.is_empty() {
+                        continue;
+                    }
                     let bind = if batch.backdrop.is_some() {
                         backdrop.as_ref().map(backdrop::Backdrop::blurred)
                     } else if fluxa_scene::is_external(batch.texture) {
@@ -573,8 +581,10 @@ impl SceneRenderer {
                         continue;
                     };
                     pass.set_bind_group(1, bind, &[]);
-                    pass.draw(0..4, batch.range.clone());
-                    draws += 1;
+                    for run in runs {
+                        pass.draw(0..4, run);
+                        draws += 1;
+                    }
                 }
             }
         }

@@ -222,7 +222,18 @@ pub struct Ramp {
 
 pub const RAMP_TEXELS: u32 = 11;
 
+const RUN_GAP: u32 = 4;
+
 impl Instance {
+    fn touches(&self, [x, y, w, h]: [u32; 4]) -> bool {
+        let [left, top, width, height] = self.rect;
+        let [clip_left, clip_top, clip_right, clip_bottom] = self.clip;
+        (left - 1.0).max(clip_left) < (x + w) as f32
+            && (left + width + 1.0).min(clip_right) > x as f32
+            && (top - 1.0).max(clip_top) < (y + h) as f32
+            && (top + height + 1.0).min(clip_bottom) > y as f32
+    }
+
     pub fn solid(rect: [f32; 4], clip: [f32; 4], color: [f32; 4]) -> Self {
         Self {
             rect,
@@ -428,6 +439,20 @@ impl Scene {
 
     pub fn batches(&self) -> &[Batch] {
         &self.batches
+    }
+
+    pub fn runs(&self, range: Range<u32>, scissor: [u32; 4]) -> Vec<Range<u32>> {
+        let mut runs: Vec<Range<u32>> = Vec::new();
+        for at in range {
+            if !self.instances[at as usize].touches(scissor) {
+                continue;
+            }
+            match runs.last_mut() {
+                Some(last) if at - last.end <= RUN_GAP => last.end = at + 1,
+                _ => runs.push(at..at + 1),
+            }
+        }
+        runs
     }
 
     pub fn prepare(&mut self, scale: f32, atlas: &mut GlyphAtlas) -> bool {
