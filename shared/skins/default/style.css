@@ -180,7 +180,7 @@ input:focused, dropdown:selected { border-color: var(--color-input-border-focus)
 toggle, .switch { background: var(--ink-soft); border-radius: var(--radius-pill); transition: normal token; }
 toggle:selected, .switch:selected { background: var(--color-accent); }
 toggle.knob, .knob { background: var(--ink-full); transition: normal token; }
-toggle.knob:selected, .switch:selected .knob { background: theme.toggle.knob.on; }
+toggle.knob:selected { background: theme.toggle.knob.on; }
 
 scrim.backdrop { background: color-mix(in srgb, var(--color-background) 82%, transparent); }
 
@@ -586,6 +586,7 @@ hero-synopsis-size { font-size: 16; }
 
 
 .page, .skeleton, .tabs, .detail, .pick { gap: var(--gap-loose); }
+.tabs { gap: var(--step-8); }
 .section, .page-snug, .page-dense, .shelf-row, .shelf-skeleton, .ratings, .library,
 .discover, .filters, .toolbar, .picker, .topbar, .shelves, .modal-stack, .or,
 .trailer-actions { gap: var(--gap-base); }
@@ -863,6 +864,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .search { width: 20rem; }
 
 .download-row div { gap: var(--gap-tight); }
+.download-row .icon-btn { border-radius: var(--radius-pill); background: var(--color-surface-raised); }
+.download-row .icon-btn:hover { background: var(--ink-strong); }
 
 /* ==== Detail ============================================================ */
 
@@ -906,6 +909,10 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .gauge-track { width: var(--step-4); height: 40vh; justify-content: flex-end; }
 .gauge-fill { width: var(--step-4); }
 .tabs li, .panel-box li { padding: var(--space-2) var(--space-1); }
+.tabs li { height: 36px; padding: 0 var(--step-16); align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--color-surface-raised); }
+.tabs li:selected { background: var(--ink-full); }
+.tabs li h4, .tabs li span { font-size: 13px; font-weight: 700; }
+.tabs li:selected h4 { color: var(--color-background); }
 
 .modal { height: 90vh; }
 .sources-body header { height: 16rem; }
