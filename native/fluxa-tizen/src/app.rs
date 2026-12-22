@@ -48,7 +48,6 @@ fn target(display: usize, surface: usize) -> Result<wgpu::SurfaceTargetUnsafe, S
 fn start(app: App) -> Result<Tv, String> {
     let wl = Wl2::load()?;
     let ecore = Ecore::load()?;
-    unsafe { std::env::set_var("WGPU_GL_DIRECT_PRESENT", "1") };
     if option_env!("FLUXA_FRAME_STATS").is_some() {
         unsafe { std::env::set_var("FLUXA_FRAME_STATS", "1") };
     }

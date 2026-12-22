@@ -24,10 +24,10 @@ const EGL_GL_COLORSPACE_KHR: u32 = 0x309D;
 const EGL_GL_COLORSPACE_SRGB_KHR: u32 = 0x3089;
 
 #[cfg(not(Emscripten))]
-type EglInstance = khronos_egl::DynamicInstance<khronos_egl::EGL1_4>;
+pub(super) type EglInstance = khronos_egl::DynamicInstance<khronos_egl::EGL1_4>;
 
 #[cfg(Emscripten)]
-type EglInstance = khronos_egl::Instance<khronos_egl::Static>;
+pub(super) type EglInstance = khronos_egl::Instance<khronos_egl::Static>;
 
 type EglLabel = *const ffi::c_void;
 
@@ -421,6 +421,8 @@ struct Inner {
     config: khronos_egl::Config,
     /// Method by which the framebuffer should support srgb
     srgb_kind: SrgbFrameBufferKind,
+    api: khronos_egl::Enum,
+    context_attributes: Vec<khronos_egl::Int>,
 }
 
 #[cfg(send_sync)]
@@ -586,7 +588,7 @@ impl Inner {
         gl_context_attributes.extend(&context_attributes);
         gles_context_attributes.extend(&context_attributes);
 
-        let context = {
+        let (context, api, chosen_attributes) = {
             #[derive(Copy, Clone)]
             enum Robustness {
                 Core,
@@ -640,7 +642,7 @@ impl Inner {
                                     log::debug!("\tEGL context: -robust access");
                                 }
                             }
-                            return Ok(context);
+                            return Ok((context, api, context_attributes));
                         }
 
                         // Robust access context creation can fail with different error codes
@@ -724,6 +726,8 @@ impl Inner {
             supports_native_window,
             config,
             srgb_kind,
+            api,
+            context_attributes: chosen_attributes,
         })
     }
 }
@@ -1070,6 +1074,9 @@ impl crate::Instance for Instance {
             presentable: inner.supports_native_window,
             raw_window_handle: window_handle,
             swapchain: RwLock::new(None),
+            swapper: std::sync::OnceLock::new(),
+            api: inner.api,
+            context_attributes: inner.context_attributes.clone(),
             srgb_kind: inner.srgb_kind,
         })
     }
@@ -1194,17 +1201,79 @@ pub struct Surface {
     raw_window_handle: raw_window_handle::RawWindowHandle,
     swapchain: RwLock<Option<Swapchain>>,
     srgb_kind: SrgbFrameBufferKind,
+    swapper: std::sync::OnceLock<Option<super::swap::Swapper>>,
+    api: khronos_egl::Enum,
+    context_attributes: Vec<khronos_egl::Int>,
 }
 
 unsafe impl Send for Surface {}
 unsafe impl Sync for Surface {}
 
 impl Surface {
+    fn swapper(&self) -> Option<&super::swap::Swapper> {
+        self.swapper
+            .get_or_init(|| {
+                if cfg!(Emscripten) {
+                    return None;
+                }
+                self.egl.instance.bind_api(self.api).ok()?;
+                let context = self
+                    .egl
+                    .instance
+                    .create_context(
+                        self.egl.display,
+                        self.config,
+                        Some(self.egl.raw),
+                        &self.context_attributes,
+                    )
+                    .inspect_err(|error| log::warn!("no shared context for swapping: {error}"))
+                    .ok()?;
+                super::swap::Swapper::new(
+                    self.egl.instance.clone(),
+                    self.egl.display,
+                    context,
+                    self.api,
+                )
+            })
+            .as_ref()
+    }
+
     pub(super) unsafe fn present(
         &self,
         _suf_texture: super::Texture,
         context: &AdapterContext,
     ) -> Result<(), crate::SurfaceError> {
+        if !direct_present() {
+            if let Some(swapper) = self.swapper() {
+                swapper.settle();
+                let swapchain = self.swapchain.read();
+                let sc = swapchain.as_ref().ok_or(crate::SurfaceError::Other(
+                    "Surface has no swap-chain configured",
+                ))?;
+                let fence = {
+                    let gl = context.lock();
+                    let fence = unsafe { gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) }
+                        .map_err(|error| {
+                            log::error!("fence_sync failed: {error}");
+                            crate::SurfaceError::Lost
+                        })?;
+                    unsafe { gl.flush() };
+                    fence
+                };
+                let job = super::swap::Job {
+                    window: sc.surface,
+                    renderbuffer: sc.renderbuffer,
+                    width: sc.extent.width as i32,
+                    height: sc.extent.height as i32,
+                    fence,
+                };
+                return match swapper.swap(job) {
+                    true => Ok(()),
+                    false => Err(crate::SurfaceError::Lost),
+                };
+            }
+        }
+
         let gl = unsafe { context.get_without_egl_lock() };
         let swapchain = self.swapchain.read();
         let sc = swapchain.as_ref().ok_or(crate::SurfaceError::Other(
@@ -1288,6 +1357,9 @@ impl Surface {
         khronos_egl::Surface,
         Option<*mut wayland_sys::egl::wl_egl_window>,
     )> {
+        if let Some(Some(swapper)) = self.swapper.get() {
+            swapper.settle();
+        }
         DIRECT_SURFACE.store(ptr::null_mut(), core::sync::atomic::Ordering::Release);
         let gl = &device.shared.context.lock();
         match self.swapchain.write().take() {
@@ -1539,6 +1611,9 @@ impl crate::Surface for Surface {
         _timeout_ms: Option<Duration>, //TODO
         _fence: &super::Fence,
     ) -> Result<crate::AcquiredSurfaceTexture<super::Api>, crate::SurfaceError> {
+        if let Some(Some(swapper)) = self.swapper.get() {
+            swapper.settle();
+        }
         let swapchain = self.swapchain.read();
         let sc = swapchain.as_ref().ok_or(crate::SurfaceError::Other(
             "Surface has no swap-chain configured",

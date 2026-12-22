@@ -103,14 +103,14 @@ pub(super) struct Presenter {
 }
 
 impl Presenter {
-    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue, backend: wgpu::Backend) -> Self {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let state = Arc::new(State::default());
         let output = Output {
             device: device.clone(),
             queue: queue.clone(),
             presentation: Default::default(),
         };
-        if cfg!(target_arch = "wasm32") || backend == wgpu::Backend::Gl {
+        if cfg!(target_arch = "wasm32") {
             return Self {
                 state,
                 thread: None,
