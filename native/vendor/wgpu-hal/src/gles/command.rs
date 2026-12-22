@@ -527,6 +527,7 @@ impl crate::CommandEncoder for super::CommandEncoder {
                 super::TextureInner::ExternalFramebuffer { .. } => true,
                 #[cfg(native)]
                 super::TextureInner::ExternalNativeFramebuffer { .. } => true,
+                super::TextureInner::DefaultRenderbuffer => true,
                 _ => false,
             });
 
