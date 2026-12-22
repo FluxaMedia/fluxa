@@ -533,6 +533,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "hi10pQueue" => format!("{value}s"),
         "hi10pScreen" if value == "tv" => "TV video path".to_owned(),
         "hi10pScreen" if value == "tvplain" => "TV video path, rate not told".to_owned(),
+        "hi10pScreen" if value == "chip" => "Straight to the picture chip".to_owned(),
         "hi10pScreen" => "App window".to_owned(),
         "restartLead" if value == "0" => localized_or("settings.option.off", "Off", language),
         "restartLead" => format!("{value} frames"),

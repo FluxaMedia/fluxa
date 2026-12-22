@@ -754,13 +754,15 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
     set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("integer") { "0" } else { "1" });
     super::video_path::WANTED.store(
-        matches!(get("hi10pScreen"), Some("tv" | "tvplain")),
+        matches!(get("hi10pScreen"), Some("tv" | "tvplain" | "chip")),
         std::sync::atomic::Ordering::Relaxed,
     );
     super::video_path::ANNOUNCE.store(
         get("hi10pScreen") != Some("tvplain"),
         std::sync::atomic::Ordering::Relaxed,
     );
+    // Read by fluxa-tizen when it opens the path (chip.c).
+    set_env("FLUXA_VIDEO_CHIP", if get("hi10pScreen") == Some("chip") { "1" } else { "0" });
     set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
     // TV audio: Surround (lossless PCM, up to 7.1, the track's own rate; mpv
     // steps down when the TV refuses a format) or Stereo 16-bit 48 kHz.

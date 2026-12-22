@@ -9,8 +9,11 @@ fn main() {
         cc::Build::new()
             .file("src/video_path.c")
             .file("src/plane_watch.c")
+            .file("src/chip.c")
             .compile("video_path");
         println!("cargo:rerun-if-changed=src/video_path.c");
         println!("cargo:rerun-if-changed=src/plane_watch.c");
+        println!("cargo:rerun-if-changed=src/chip.c");
+        println!("cargo:rerun-if-changed=src/chip.h");
     }
 }

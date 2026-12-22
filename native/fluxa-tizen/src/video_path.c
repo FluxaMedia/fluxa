@@ -22,6 +22,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "chip.h"
+
 #define SAY(...) (fprintf(stderr, "video path: " __VA_ARGS__), fputc('\n', stderr))
 #define IMAGES 5
 #define FORMAT_AR24 0x34325241
@@ -428,6 +430,7 @@ static void *run(void *unused)
         show_pictures(gfx, egl);
         announce_end();
         finish();
+        fluxa_chip_close();
     }
     if (P.state >= 0)
         P.state = -1;
@@ -587,6 +590,12 @@ static void show_pictures(void *gfx, void *egl)
     crop(0, 0, P.w, P.h / 2);
     geometry(0, 0, P.w, P.h);
 #define busy(i) (*(volatile unsigned char *)(wayland + 88 + 12 * (i)))
+    /* The setting's value "chip": past the window system (chip.c). */
+    const char *straight = getenv("FLUXA_VIDEO_CHIP");
+    int chip = straight && *straight == '1' &&
+               fluxa_chip_open(wayland, count, P.fps_x100, (void (*)(int))release);
+    if (chip)
+        on_release(wayland, fluxa_chip_released);
 
     void *(*image)(void *, void *, unsigned, void *, const int *) = (void *)proc("eglCreateImageKHR");
     fn_i destroy_image = (fn_i)proc("eglDestroyImageKHR");
@@ -658,6 +667,8 @@ static void show_pictures(void *gfx, void *egl)
         int room = 0;
         for (int tries = 0; tries < 200 && !P.stop; tries++) {
             int used = 0;
+            if (chip)
+                fluxa_chip_free();
             for (int i = 0; i < count; i++)
                 used += busy(i) != 0;
             if (used < count - 1) {
@@ -735,14 +746,16 @@ static void show_pictures(void *gfx, void *egl)
         }
         void *screen_of = *(void **)(wayland + 40);
         busy(buffer) = 1;
-        send(screen_of, 1, *(void **)(wayland + 84 + 12 * buffer), 0, 0);
-        send(screen_of, 2, 0, 0, P.w, P.h);
-        void *callback = make(screen_of, 3, callback_interface, 1, 0, NULL);
-        int64_t *at = &given_at[number_of++ & 31];
-        *at = now_ns();
-        listen(callback, on_pick_up, at);
-        send(screen_of, 6);
-        W.flush(W.display);
+        if (!chip || !fluxa_chip_show(buffer, screen.period)) {
+            send(screen_of, 1, *(void **)(wayland + 84 + 12 * buffer), 0, 0);
+            send(screen_of, 2, 0, 0, P.w, P.h);
+            void *callback = make(screen_of, 3, callback_interface, 1, 0, NULL);
+            int64_t *at = &given_at[number_of++ & 31];
+            *at = now_ns();
+            listen(callback, on_pick_up, at);
+            send(screen_of, 6);
+            W.flush(W.display);
+        }
         if (first) {
             roundtrip(W.display);
             mute(0);
@@ -754,6 +767,13 @@ static void show_pictures(void *gfx, void *egl)
     }
     if (screen.card >= 0)
         close(screen.card);
+    int last = chip ? fluxa_chip_end() : -1;
+    if (last >= 0) {
+        void *screen_of = *(void **)(wayland + 40);
+        send(screen_of, 1, *(void **)(wayland + 84 + 12 * last), 0, 0);
+        send(screen_of, 2, 0, 0, P.w, P.h);
+        send(screen_of, 6);
+    }
     /* Let the last confirmations in, so none arrives for freed data. */
     if (!first)
         roundtrip(W.display);
