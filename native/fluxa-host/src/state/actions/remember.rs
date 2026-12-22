@@ -567,7 +567,9 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
         }
         if matches!(action, UiAction::Back) {
             let subpage = state.route == Route::Settings && state.settings.page_open;
-            if !subpage && state.ui.focus_pane().is_some() {
+            if state.welcome.is_some() {
+                crate::screens::welcome::back(state);
+            } else if !subpage && state.ui.focus_pane().is_some() {
                 ensure_focused_visible(state);
             } else if state.profiles.is_some() {
                 crate::screens::profiles::back(state);

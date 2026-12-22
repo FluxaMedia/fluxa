@@ -67,10 +67,26 @@ pub(crate) fn open(state: &mut RendererState) {
     state.welcome_flow = Some(Flow::default());
 }
 
+pub(crate) fn back(state: &mut RendererState) {
+    let Some(storage) = state.session.as_ref().map(|session| session.storage()) else {
+        return;
+    };
+    if required(storage) {
+        return;
+    }
+    state.welcome = None;
+    state.welcome_flow = None;
+    crate::reset_ui(state);
+}
+
 pub(crate) fn log_out(state: &mut RendererState) {
     let Some(session) = state.session.as_ref() else {
         return;
     };
+    if !signed_in(&session.active_profile()) {
+        open(state);
+        return;
+    }
     let storage = session.storage().clone();
     let local = profiles::stored_profiles(&storage)
         .into_iter()
