@@ -25,7 +25,8 @@
 #define FORMAT_AR24 0x34325241
 #define NATIVE_SURFACE_TIZEN 0x32A1
 /* How far into its refresh a picture is handed over. */
-#define INTO_REFRESH_NS 4000000
+/* How far into its refresh a picture is handed over; settable for tests. */
+static _Atomic int64_t into_refresh = 4000000;
 
 typedef void *(*fn_p)();
 typedef int (*fn_i)();
@@ -225,10 +226,10 @@ static void report(double step)
         return;
     SAY("10s: %d pictures, %d late | refreshes each, given 1/2/3/4/5+: %d/%d/%d/%d/%d, picked up "
         "0/1/2/3/4/5+: %d/%d/%d/%d/%d/%d | %d picked up over 12 ms late, worst %lld ms | %.3f refreshes "
-        "a picture, %.2f Hz",
+        "a picture, %.2f Hz | handed over %.1f ms into the refresh",
         S.pictures, S.late, S.given[1], S.given[2], S.given[3], S.given[4], S.given[5], S.taken[0],
         S.taken[1], S.taken[2], S.taken[3], S.taken[4], S.taken[5], S.slow, (long long)S.worst, step,
-        1000 / period_ms);
+        1000 / period_ms, into_refresh / 1e6);
     uint32_t taken_at = S.taken_at;
     memset(&S, 0, sizeof S);
     S.taken_at = taken_at;
@@ -490,7 +491,7 @@ static void show_pictures(void *gfx, void *egl)
                 ahead = 0;
             }
             if (ahead < 60) {
-                int64_t at = shown + (int64_t)(ahead * screen.period) + INTO_REFRESH_NS;
+                int64_t at = shown + (int64_t)(ahead * screen.period) + into_refresh;
                 planned = at;
                 pump(at, 0);
                 sleep_until(at);
@@ -681,4 +682,11 @@ int fluxa_video_path_delay(int fps_x100)
 double fluxa_video_path_refresh(void)
 {
     return measured;
+}
+
+/* Tests: hand pictures over this many microseconds into their refresh. */
+void fluxa_video_path_handover(int us)
+{
+    if (us >= 0 && us <= 16000)
+        into_refresh = us * 1000LL;
 }

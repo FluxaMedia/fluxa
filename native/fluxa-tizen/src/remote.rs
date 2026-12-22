@@ -73,7 +73,7 @@ pub extern "C" fn fluxa_busy_ms() -> c_int {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
     let (kind, value) = (text(kind), text(value));
-    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "exit"]
+    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "handover", "exit"]
         .contains(&kind.as_str());
     if !known || (kind == "play" && !value.contains("://")) {
         return -1;
@@ -113,6 +113,16 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
                 eprintln!("network command: mpv set {name} {setting}");
                 tv.host.mpv_set(name, setting);
             }
+            "handover" => match value.parse() {
+                Ok(ms) => {
+                    eprintln!("network command: video path handover {ms} ms");
+                    #[cfg(target_os = "linux")]
+                    crate::video_path::set_handover(ms);
+                    #[cfg(not(target_os = "linux"))]
+                    let _: f64 = ms;
+                }
+                Err(_) => eprintln!("network command: handover needs a number"),
+            },
             "key" => {
                 eprintln!("network command: key {value}");
                 let key = match value.as_str() {

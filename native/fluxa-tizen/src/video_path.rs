@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use fluxa_host::video_path::{IMAGES, Platform, set_platform};
 
-/// How long before they are due pictures go out. mpv starts drawing about 41 ms
-/// before; asking for more hands them over whenever they are done, at no fixed
-/// point of the refresh.
-const LEAD_MS: c_int = 0;
+/// How long after they are due pictures go out: one refresh. mpv starts drawing
+/// 41 ms before, and some were ready only a few ms before their refresh, or after
+/// it. The sound waits as much longer.
+const HOLD_MS: c_int = 17;
 
 unsafe extern "C" {
     fn fluxa_video_path_start(
@@ -24,6 +24,12 @@ unsafe extern "C" {
     fn fluxa_video_path_stop();
     fn fluxa_video_path_delay(fps_x100: c_int) -> c_int;
     fn fluxa_video_path_refresh() -> f64;
+    fn fluxa_video_path_handover(us: c_int);
+}
+
+/// For tests: how far into its refresh (ms) a picture is handed to the TV.
+pub fn set_handover(ms: f64) {
+    unsafe { fluxa_video_path_handover((ms * 1000.0).round() as c_int) }
 }
 
 pub fn register() {
@@ -36,7 +42,7 @@ pub fn register() {
                     window as *mut c_void,
                     width as c_int,
                     height as c_int,
-                    LEAD_MS,
+                    -HOLD_MS,
                     images.as_mut_ptr(),
                 )
             };
@@ -51,7 +57,9 @@ pub fn register() {
         stop: || unsafe { fluxa_video_path_stop() },
         delay: |fps| {
             let delay = unsafe { fluxa_video_path_delay((fps * 100.0).round() as c_int) };
-            u64::try_from(delay).ok().map(Duration::from_millis)
+            u64::try_from(delay)
+                .ok()
+                .map(|ms| Duration::from_millis(ms + HOLD_MS as u64))
         },
         refresh: || {
             let rate = unsafe { fluxa_video_path_refresh() };
