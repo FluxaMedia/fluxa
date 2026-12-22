@@ -37,6 +37,7 @@ static struct {
     int (*cap)(int, uint64_t, uint64_t);
 } D;
 static volatile int busy;
+extern _Atomic int fluxa_read_marks; /* in video_path.c */
 
 static void properties(int card, uint32_t id, uint32_t kind, const char *what)
 {
@@ -120,6 +121,7 @@ static void *watch(void *unused)
     }
     if (list)
         D.free_list(list);
+    fluxa_read_marks = 1;
     /* 30 s: at each refresh, the picture on each plane. */
     uint32_t start = 0, last = 0, missed = 0;
     for (;;) {
@@ -170,6 +172,7 @@ static void *watch(void *unused)
                 planes[i].gaps[5], planes[i].gaps[6], missed);
     SAY("done");
 end:
+    fluxa_read_marks = 0;
     if (card >= 0)
         close(card);
     busy = 0;

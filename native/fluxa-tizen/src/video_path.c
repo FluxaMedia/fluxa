@@ -443,6 +443,74 @@ static void *run(void *unused)
     return NULL;
 }
 
+static _Atomic int rate_wanted; /* x100, for tests; 0: the film's */
+
+/* For tests: a clip with a white box that moves one step (1/24 of the width)
+ * per picture along the bottom, and a second one above it that counts its
+ * rounds. Reading them from the pictures as mpv drew them shows whether one
+ * was sent twice or left out. Runs while /cmd/planes watches. */
+_Atomic int fluxa_read_marks;
+static struct { unsigned frame; int last, pictures, twice, jumped, told, unread; } M;
+
+static int box(int y)
+{
+    static uint8_t row[4096 * 4];
+    if (P.w > 4096)
+        return -1;
+    GL(void, ReadPixels, int, int, int, int, unsigned, unsigned, void *)(0, y, P.w, 1, 0x1908, 0x1401, row);
+    int from = -1, to = -1, lit = 0;
+    for (int x = 0; x < P.w; x++)
+        if (row[x * 4 + 1] > 150) {
+            from = from < 0 ? x : from;
+            to = x;
+            lit++;
+        }
+    int step = P.w / 24;
+    if (lit < step / 2 || lit > step * 3 / 2 || to - from > step * 3 / 2)
+        return -1;
+    return (from + to) / 2 / step;
+}
+
+static void read_marks(unsigned texture)
+{
+    if (!fluxa_read_marks) {
+        if (M.pictures)
+            SAY("marks: %d pictures read, %d sent twice, %d left out, %d unreadable", M.pictures, M.twice,
+                M.jumped, M.unread);
+        unsigned kept = M.frame;
+        memset(&M, 0, sizeof M);
+        M.frame = kept;
+        M.last = -1;
+        return;
+    }
+    if (!M.frame)
+        GL(void, GenFramebuffers, int, unsigned *)(1, &M.frame);
+    GL(void, BindFramebuffer, unsigned, unsigned)(0x8CA8, M.frame);
+    GL(void, FramebufferTexture2D, unsigned, unsigned, unsigned, unsigned, int)(0x8CA8, 0x8CE0, 0x0DE1, texture, 0);
+    /* The picture may be stored either way up. */
+    int one = box(60), round = box(180);
+    if (one < 0 && round < 0) {
+        one = box(P.h - 60);
+        round = box(P.h - 180);
+    }
+    GL(void, BindFramebuffer, unsigned, unsigned)(0x8CA8, 0);
+    if (one < 0 || round < 0) {
+        M.unread++; /* one box in 24 steps may stand outside the picture */
+        M.last = M.last < 0 ? -1 : (M.last + 1) % 336;
+        return;
+    }
+    int number = (round * 24 + one) % 336;
+    if (M.last >= 0) {
+        int by = (number - M.last + 336) % 336;
+        M.twice += by == 0;
+        M.jumped += by > 1 && by < 300 ? by - 1 : 0;
+        if (by != 1 && M.told++ < 12)
+            SAY("marks: picture %d after %d", number, M.last);
+    }
+    M.last = number;
+    M.pictures++;
+}
+
 /* The library attaches a block about the picture to each buffer (600 bytes,
  * the TV's video-mm-control writes it) and puts half the screen's rate in it:
  * the display took every film for 30 fps, where the TV's own player says
@@ -450,7 +518,7 @@ static void *run(void *unused)
 static void tell_buffers(char *wayland, int count, int fps_x100)
 {
     enum { WORDS = 150, KIND = 0, RATE = 7, BUFFER = 12, MAGIC = 149 };
-    if (fps_x100 < 2300 || fps_x100 > 3000)
+    if (fps_x100 < 2300 || (fps_x100 > 3000 && fps_x100 != rate_wanted))
         return;
     int told = 0, was = 0;
     for (int i = 0; i < count && i < 4; i++) {
@@ -568,6 +636,9 @@ static void show_pictures(void *gfx, void *egl)
     uint32_t last_slot = 0;
     int last_gap = 0;
     P.state = 1;
+    int rate_now = 0;
+    M.last = -1;
+    M.frame = 0;
     while (!P.stop) {
         pthread_mutex_lock(&P.lock);
         int index = -1;
@@ -596,6 +667,11 @@ static void show_pictures(void *gfx, void *egl)
             pump(now_ns() + 1600000, 0);
         }
         S.short_of += !room;
+        if (rate_wanted != rate_now) {
+            rate_now = rate_wanted;
+            tell_buffers(wayland, count, rate_now ? rate_now : P.fps_x100);
+        }
+        read_marks(texture[index]);
         bind(0x0DE1, texture[index]);
         draw(4, 0, 3);
         void *done = fence(0x9117, 0);
@@ -831,8 +907,14 @@ double fluxa_video_path_refresh(void)
 }
 
 /* Tests: hand pictures over this many microseconds into their refresh. */
+void fluxa_video_path_rate(int fps_x100)
+{
+    if (!fps_x100 || (fps_x100 >= 2300 && fps_x100 <= 12000))
+        rate_wanted = fps_x100;
+}
+
 void fluxa_video_path_handover(int us)
 {
-    if (us >= 0 && us <= 16000)
+    if (us >= 0 && us <= 100000)
         into_refresh = us * 1000LL;
 }
