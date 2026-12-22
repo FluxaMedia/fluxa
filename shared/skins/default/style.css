@@ -672,6 +672,8 @@ hero-synopsis-size { font-size: 16; }
     --poster-card: 130px;
     --continue-card: 229px;
     --horizontal-spacing: 11px;
+    --radius-md: 8px;
+    --radius-card: 8px;
     --screen-hero-pinned-height-ratio: 0.49;
     --navigation-rail-width-tv: 52px;
     --navigation-rail-expanded-width-tv: 248px;
@@ -692,8 +694,9 @@ hero-synopsis-size { font-size: 16; }
   .desktop-only { display: none; }
   .tv-only { display: flex; }
   .hero .synopsis, .pinned-hero .synopsis { width: min(25rem, 40vw); }
-  .pinned-hero .synopsis { font-size: var(--text-sm); }
-  .pinned-hero .title-logo { width: 380px; height: 132px; }
+  .pinned-hero .synopsis { font-size: 13px; width: 380px; }
+  .pinned-hero .title-logo { width: 280px; height: 105px; }
+  .home-feed .shelf h2 { font-size: 15px; }
   .poster-grid { column-width: poster-width; gap: s16; }
   .rail-strut { width: 36px; }
   .rail-strut.wide { width: 232px; }
