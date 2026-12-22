@@ -3,7 +3,9 @@ use super::*;
 impl MpvClientHandle {
     pub fn command_string(&self, command: &str) -> Result<(), String> {
         let c_command = CString::new(command).map_err(|error| error.to_string())?;
-        let result = unsafe { (self.api.mpv_command_string)(self.handle, c_command.as_ptr()) };
+        let result = blocking(|| unsafe {
+            (self.api.mpv_command_string)(self.handle, c_command.as_ptr())
+        });
         if result < 0 {
             Err(format!(
                 "mpv command failed: {}",
@@ -22,7 +24,9 @@ impl MpvClientHandle {
         let mut raw_args = c_args.iter().map(|arg| arg.as_ptr()).collect::<Vec<_>>();
         raw_args.push(ptr::null());
 
-        let result = unsafe { (self.api.mpv_command)(self.handle, raw_args.as_ptr()) };
+        let result = blocking(|| unsafe {
+            (self.api.mpv_command)(self.handle, raw_args.as_ptr())
+        });
         if result < 0 {
             Err(format!(
                 "mpv command failed: {}",
@@ -70,7 +74,9 @@ impl MpvClientHandle {
             data: MpvNodeData { int64: 0 },
             format: 0,
         };
-        let result = unsafe { (self.api.mpv_command_ret)(self.handle, args.as_ptr(), &mut node) };
+        let result = blocking(|| unsafe {
+            (self.api.mpv_command_ret)(self.handle, args.as_ptr(), &mut node)
+        });
         if result < 0 {
             return None;
         }
@@ -109,9 +115,9 @@ impl MpvClientHandle {
     pub fn set_option(&self, name: &str, value: &str) -> Result<(), String> {
         let c_name = CString::new(name).map_err(|error| error.to_string())?;
         let c_value = CString::new(value).map_err(|error| error.to_string())?;
-        let result = unsafe {
+        let result = blocking(|| unsafe {
             (self.api.mpv_set_option_string)(self.handle, c_name.as_ptr(), c_value.as_ptr())
-        };
+        });
         if result < 0 {
             Err(format!(
                 "mpv option '{name}' failed: {}",

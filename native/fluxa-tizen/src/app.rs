@@ -23,6 +23,7 @@ pub(crate) struct Tv {
 }
 
 const SOONEST_TICK: f64 = 0.004;
+static SERVE_CALLS: std::sync::OnceLock<unsafe extern "C" fn(f64)> = std::sync::OnceLock::new();
 const IDLE_TICK: f64 = 0.1;
 
 thread_local! {
@@ -48,6 +49,13 @@ fn target(display: usize, surface: usize) -> Result<wgpu::SurfaceTargetUnsafe, S
 fn start(app: App) -> Result<Tv, String> {
     let wl = Wl2::load()?;
     let ecore = Ecore::load()?;
+    // mpv may be opening or closing the TV's player, which needs this loop.
+    let _ = SERVE_CALLS.set(ecore.ecore_main_loop_thread_safe_call_wait);
+    fluxa_mpv::serve_main_loop_while_waiting(|wait| {
+        if let Some(serve) = SERVE_CALLS.get() {
+            unsafe { serve(wait.as_secs_f64()) };
+        }
+    });
     unsafe { std::env::set_var("WGPU_GL_DIRECT_PRESENT", "1") };
     if option_env!("FLUXA_FRAME_STATS").is_some() {
         unsafe { std::env::set_var("FLUXA_FRAME_STATS", "1") };

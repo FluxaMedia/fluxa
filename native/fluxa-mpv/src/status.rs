@@ -699,56 +699,56 @@ impl MpvClientHandle {
     pub(super) fn get_i64_property(&self, name: &str) -> Option<i64> {
         let c_name = CString::new(name).ok()?;
         let mut value = 0i64;
-        let result = unsafe {
+        let result = blocking(|| unsafe {
             (self.api.mpv_get_property)(
                 self.handle,
                 c_name.as_ptr(),
                 4,
                 (&mut value as *mut i64).cast(),
             )
-        };
+        });
         (result >= 0).then_some(value)
     }
 
     fn get_f64_property(&self, name: &str) -> Option<f64> {
         let c_name = CString::new(name).ok()?;
         let mut value = 0.0f64;
-        let result = unsafe {
+        let result = blocking(|| unsafe {
             (self.api.mpv_get_property)(
                 self.handle,
                 c_name.as_ptr(),
                 5,
                 (&mut value as *mut f64).cast(),
             )
-        };
+        });
         (result >= 0).then_some(value)
     }
 
     fn get_flag_property(&self, name: &str) -> Option<bool> {
         let c_name = CString::new(name).ok()?;
         let mut value = 0i32;
-        let result = unsafe {
+        let result = blocking(|| unsafe {
             (self.api.mpv_get_property)(
                 self.handle,
                 c_name.as_ptr(),
                 3,
                 (&mut value as *mut i32).cast(),
             )
-        };
+        });
         (result >= 0).then_some(value != 0)
     }
     pub fn get_string_property(&self, name: &str) -> Option<String> {
         let c_name = CString::new(name).ok()?;
         let mut value: *mut c_char = ptr::null_mut();
         let began = std::time::Instant::now();
-        let result = unsafe {
+        let result = blocking(|| unsafe {
             (self.api.mpv_get_property)(
                 self.handle,
                 c_name.as_ptr(),
                 1,
                 (&mut value as *mut *mut c_char).cast(),
             )
-        };
+        });
         let took = began.elapsed().as_millis();
         if took >= 10 {
             log::warn!("mpv: reading {name} waited {took} ms");

@@ -10,10 +10,13 @@ use std::sync::{Arc, Mutex};
 
 mod analysis;
 mod api;
+mod blocking;
 mod clip;
 mod remux;
 pub use analysis::{SpeechEnergy, analyze_speech};
 use api::MpvApi;
+pub use blocking::{ServeMainLoop, serve_main_loop_while_waiting};
+use blocking::blocking;
 pub use clip::{ClipFrame, MpvClip};
 pub use remux::{RemuxProgress, remux};
 
