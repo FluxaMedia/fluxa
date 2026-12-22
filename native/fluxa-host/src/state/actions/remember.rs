@@ -538,22 +538,6 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 state.route,
                 hero,
             ) {
-                let native_action = match native_action {
-                    NativeAction::Detail {
-                        id,
-                        item_type,
-                        preview,
-                    } if state.route != Route::Detail
-                        && state.home.form_factor == fluxa_ui::UiFormFactorJson::Desktop =>
-                    {
-                        NativeAction::DetailModal {
-                            id,
-                            item_type,
-                            preview,
-                        }
-                    }
-                    action => action,
-                };
                 if let NativeAction::Detail { preview, .. }
                 | NativeAction::DetailModal { preview, .. } = &native_action
                 {
