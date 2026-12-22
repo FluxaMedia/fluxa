@@ -1092,7 +1092,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 
 .pairing { gap: var(--gap-loose); padding: var(--space-7); }
 .code { width: 17.5rem; gap: var(--gap-base); align-items: center; }
-.steps { width: 27.5rem; gap: var(--gap-base); }
+.steps { width: 24rem; gap: var(--gap-base); }
 
 /* ==== Profiles ========================================================== */
 
