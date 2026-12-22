@@ -545,3 +545,17 @@ fn moving_focus_keeps_the_tree_of_a_screen_without_home_data() {
     home.focus_card = Some("second".to_owned());
     assert!(Arc::ptr_eq(&before, &window(&home)));
 }
+
+#[test]
+fn reprojecting_the_same_title_keeps_its_data_key() {
+    let project = || fluxa_ui::DetailModel {
+        id: "tt1".to_owned(),
+        title: "Harbor".to_owned(),
+        ..Default::default()
+    };
+    let first = project();
+    let mut again = project();
+    assert_eq!(keys::detail_key(&first), keys::detail_key(&again));
+    again.selected_season = Some(2);
+    assert_ne!(keys::detail_key(&first), keys::detail_key(&again));
+}

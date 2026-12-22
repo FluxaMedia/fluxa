@@ -67,6 +67,10 @@ fn slides_key(slides: &[fluxa_ui::HomeHero]) -> u64 {
     hasher.finish()
 }
 
+pub(super) fn slides_digest(home: &HomeModel) -> u64 {
+    home.hero_slides.digest(|slides| slides_key(slides))
+}
+
 pub(super) fn hero_key(home: &HomeModel) -> u64 {
     let mut hasher = fluxa_ui::FastHasher::default();
     (
@@ -75,9 +79,7 @@ pub(super) fn hero_key(home: &HomeModel) -> u64 {
         home.hero_slides.len(),
     )
         .hash(&mut hasher);
-    home.hero_slides
-        .digest(|slides| slides_key(slides))
-        .hash(&mut hasher);
+    slides_digest(home).hash(&mut hasher);
     for resume in fluxa_ui::hero_resumes(home)
         .into_iter()
         .take(home.hero_slides.len())

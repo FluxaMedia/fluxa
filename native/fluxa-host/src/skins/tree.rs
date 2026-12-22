@@ -212,15 +212,19 @@ pub(crate) fn tree(
         hasher.finish()
     } else if route == Route::Settings {
         json_key(&prefs)
+    } else if route == Route::Detail {
+        detail_key(detail)
+    } else if route == Route::Calendar {
+        calendar_key(calendar)
     } else {
-        json_key(&screen_data())
+        0
     };
     let screen_key = {
         let mut hasher = fluxa_ui::FastHasher::default();
         (screen_key, Arc::as_ptr(&library.personal) as usize).hash(&mut hasher);
         hasher.finish()
     };
-    let extra_data = match extra {
+    let build_extra = || match extra {
         Extra::Profiles(model) => fluxa_ui::profiles_data(model, home.form_factor.into()),
         Extra::Player(model) => {
             fluxa_ui::player_data_for(model, matches!(home.form_factor, UiFormFactorJson::Mobile))
@@ -254,6 +258,14 @@ pub(crate) fn tree(
         }),
         Extra::None => Value::Null,
     };
+    let (extra_key, built) = match extra {
+        Extra::Modal => (detail_key(detail), None),
+        Extra::Folder(model, tab) => (folder_key(model, tab), None),
+        _ => {
+            let data = build_extra();
+            (json_key(&data), Some(data))
+        }
+    };
     ext::start(&skin);
     let content = fingerprint(
         screen,
@@ -262,7 +274,7 @@ pub(crate) fn tree(
         settings,
         fields_key,
         &nav,
-        &(hero_key(home), screen_key, json_key(&extra_data)),
+        &(hero_key(home), screen_key, extra_key),
         ext::version(),
     );
     let base = if home.hero_pinned() && skin.reads(screen, "home") {
@@ -314,6 +326,7 @@ pub(crate) fn tree(
     let data = match cached {
         Some(data) => data,
         None => {
+            let extra_data = built.unwrap_or_else(build_extra);
             let active = match route {
                 Route::Calendar => 1,
                 Route::Library if library.downloads_open => 2,
@@ -506,6 +519,7 @@ pub(crate) fn prepare_home(
     personal: &Arc<fluxa_ui::PersonalIndex>,
     landscape: bool,
 ) {
+    slides_digest(home);
     let key = rows_identity(home, personal, landscape);
     let Some(rows) = build_rows(home, personal, landscape) else {
         return;
@@ -529,8 +543,17 @@ fn same_rows(a: RowsKey, b: RowsKey) -> bool {
 }
 
 fn redecorate(rows: &mut Value, home: &HomeModel, personal: &fluxa_ui::PersonalIndex) {
-    for (row, data) in home.rows.iter().zip(rows.as_array_mut().into_iter().flatten()) {
-        for (card, source) in data["cards"].as_array_mut().into_iter().flatten().zip(&row.cards) {
+    for (row, data) in home
+        .rows
+        .iter()
+        .zip(rows.as_array_mut().into_iter().flatten())
+    {
+        for (card, source) in data["cards"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .zip(&row.cards)
+        {
             decorate(card, source, personal);
         }
     }
@@ -558,7 +581,9 @@ fn home_rows(
         return Some(ready.rows);
     }
     let old = DATA.lock().ok().and_then(|mut cache| {
-        cache.get(screen).filter(|entry| same_rows(entry.rows, key))?;
+        cache
+            .get(screen)
+            .filter(|entry| same_rows(entry.rows, key))?;
         cache.remove(screen)
     });
     if let Some(mut old) = old {
