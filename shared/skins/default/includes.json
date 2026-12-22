@@ -2509,84 +2509,43 @@
   },
   "dropdown_setting": {
     "type": "column",
-    "class": "rows",
+    "class": "select",
+    "width": "{width}",
+    "action": {
+      "name": "setting_menu",
+      "args": {
+        "key": "{key}"
+      }
+    },
     "children": [
       {
-        "type": "column",
-        "class": "select pointer-only",
-        "width": "{width}",
-        "props": {
-          "popover": "{key}"
-        },
+        "type": "row",
+        "class": "select-field",
         "children": [
           {
-            "type": "row",
-            "class": "select-field",
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "text",
-                  "when": "opt.value == value",
-                  "text": "{opt.label}",
-                  "props": {
-                    "lines": 1
-                  },
-                  "class": "grow"
-                }
+            "each": "options",
+            "as": "opt",
+            "template": {
+              "type": "text",
+              "when": "opt.value == value",
+              "text": "{opt.label}",
+              "props": {
+                "lines": 1
               },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "icon",
-                "props": {
-                  "name": "ChevronDown",
-                  "size": 14
-                }
-              }
-            ]
+              "class": "grow"
+            }
           },
           {
-            "type": "column",
-            "class": "popover select-menu",
+            "type": "spacer",
+            "class": "grow"
+          },
+          {
+            "type": "icon",
+            "class": "focus-glyph",
             "props": {
-              "float": true
-            },
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "row",
-                  "class": "select-row",
-                  "action": {
-                    "name": "set_setting",
-                    "args": {
-                      "key": "{key}",
-                      "value": "{opt.value}"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "{opt.label}",
-                      "class": "grow"
-                    },
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "Check",
-                        "size": 14
-                      },
-                      "when": "opt.value == value"
-                    }
-                  ]
-                }
-              }
-            ]
+              "name": "ChevronDown",
+              "size": 14
+            }
           }
         ]
       }
@@ -2594,130 +2553,45 @@
   },
   "dropdown_filter": {
     "type": "column",
+    "class": "select",
+    "width": "{width}",
+    "action": {
+      "name": "filter_menu",
+      "args": {
+        "key": "{key}",
+        "value": "{value}",
+        "options": "{options}"
+      }
+    },
     "children": [
       {
-        "type": "column",
-        "class": "select pointer-only",
-        "width": "{width}",
-        "props": {
-          "popover": "{key}"
-        },
+        "type": "row",
+        "class": "select-field",
         "children": [
           {
-            "type": "row",
-            "class": "select-field",
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "text",
-                  "when": "opt.value == value",
-                  "text": "{opt.label}",
-                  "props": {
-                    "lines": 1
-                  },
-                  "class": "grow"
-                }
+            "each": "options",
+            "as": "opt",
+            "template": {
+              "type": "text",
+              "when": "opt.value == value",
+              "text": "{opt.label}",
+              "props": {
+                "lines": 1
               },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "icon",
-                "class": "focus-glyph",
-                "props": {
-                  "name": "ChevronDown",
-                  "size": 14
-                }
-              }
-            ]
+              "class": "grow"
+            }
           },
           {
-            "type": "column",
-            "class": "popover select-menu",
-            "props": {
-              "float": true
-            },
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "row",
-                  "class": "select-row",
-                  "action": {
-                    "name": "choose",
-                    "args": {
-                      "key": "{key}",
-                      "value": "{opt.value}"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "{opt.label}",
-                      "class": "grow"
-                    },
-                    {
-                      "type": "icon",
-                      "when": "opt.value == value",
-                      "props": {
-                        "name": "Check",
-                        "size": 14
-                      }
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "column",
-        "class": "select menu-only",
-        "width": "{width}",
-        "action": {
-          "name": "filter_menu",
-          "args": {
-            "key": "{key}",
-            "value": "{value}",
-            "options": "{options}"
-          }
-        },
-        "children": [
+            "type": "spacer",
+            "class": "grow"
+          },
           {
-            "type": "row",
-            "class": "select-field",
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "text",
-                  "when": "opt.value == value",
-                  "text": "{opt.label}",
-                  "props": {
-                    "lines": 1
-                  },
-                  "class": "grow"
-                }
-              },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "icon",
-                "class": "focus-glyph",
-                "props": {
-                  "name": "ChevronDown",
-                  "size": 14
-                }
-              }
-            ]
+            "type": "icon",
+            "class": "focus-glyph",
+            "props": {
+              "name": "ChevronDown",
+              "size": 14
+            }
           }
         ]
       }
