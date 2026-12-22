@@ -322,6 +322,8 @@ pub fn analyze_audio(url: &str, start: f64, length: f64) -> Receiver<Option<Spee
 }
 
 pub struct MpvSession {
+    /// Where to start, until mpv is given the file.
+    unopened: Option<Option<u64>>,
     client: fluxa_mpv::MpvClientHandle,
     url: String,
     preview: bool,
@@ -332,7 +334,22 @@ pub struct MpvSession {
 
 impl MpvSession {
     pub fn open(
-        mut client: fluxa_mpv::MpvClientHandle,
+        client: fluxa_mpv::MpvClientHandle,
+        url: &str,
+        start_at: Option<u64>,
+        preview: bool,
+        plan: &ThumbnailPlan,
+    ) -> Result<Self, String> {
+        let mut session = Self::prepare(client, url, start_at, preview, plan)?;
+        session.start()?;
+        Ok(session)
+    }
+
+    /// A session whose file mpv opens only at `start`, for a render context
+    /// that is still being made: a file that opens sooner gets no picture, and
+    /// on Tizen the two could block the main loop for good.
+    pub fn prepare(
+        client: fluxa_mpv::MpvClientHandle,
         url: &str,
         start_at: Option<u64>,
         preview: bool,
@@ -345,15 +362,23 @@ impl MpvSession {
                 let _ = client.reload_thumbnails();
             }
         }
-        client.load(url, start_at)?;
         Ok(Self {
             client,
             url: url.to_owned(),
+            unopened: Some(start_at),
             preview,
             plan: plan.clone(),
             chapters: Chapters::default(),
             seek_preview: SeekPreview::default(),
         })
+    }
+
+    /// Gives mpv the file. Only the first call does anything.
+    pub fn start(&mut self) -> Result<(), String> {
+        match self.unopened.take() {
+            Some(start_at) => self.client.load(&self.url, start_at),
+            None => Ok(()),
+        }
     }
 
     pub fn client(&self) -> &fluxa_mpv::MpvClientHandle {

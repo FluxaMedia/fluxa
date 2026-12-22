@@ -324,7 +324,11 @@ impl Player {
             Ok::<_, String>(framebuffer)
         })??;
         client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
-        let session = MpvSession::open(client, url, None, preview, plan)?;
+        let mut session = MpvSession::prepare(client, url, None, preview, plan)?;
+        // The drawing thread is still making its context: see draw.
+        if thread.is_none() {
+            session.start()?;
+        }
         Ok(Self {
             render,
             thread,
@@ -371,7 +375,10 @@ impl Player {
         if let Some(thread) = self.thread.as_mut() {
             match thread.poll_start() {
                 None => {}
-                Some(Ok(())) => eprintln!("video drawing thread: started"),
+                Some(Ok(())) => {
+                    eprintln!("video drawing thread: started");
+                    self.session.start()?;
+                }
                 Some(Err((error, render))) => {
                     eprintln!("video drawing thread: not used ({error})");
                     if let Some(thread) = self.thread.take() {
@@ -382,6 +389,7 @@ impl Player {
                     };
                     with_gl(device, |_| render.create_opengl_context(proc_address))??;
                     self.render = Some(render);
+                    self.session.start()?;
                     return Ok(None);
                 }
             }
