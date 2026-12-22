@@ -40,7 +40,10 @@ pub(crate) use self::nodes::{
 };
 use self::theme::*;
 pub(crate) use self::theme::{clear_custom_css, load};
-pub(crate) use self::tree::{Screens, TREE_NANOS, begin_frame, changed, touch, tree};
+use self::tree::RowsKey;
+pub(crate) use self::tree::{
+    Screens, TREE_NANOS, begin_frame, changed, prepare_home, touch, tree,
+};
 use self::watch::*;
 pub(crate) use self::watch::{next_watch, poll_dev};
 static DEFAULT: RwLock<Option<Arc<Skin>>> = RwLock::new(None);
@@ -54,6 +57,7 @@ static RESOLVE: LazyLock<Mutex<HashMap<String, (fluxa_skin::ResolveCache, u64)>>
 struct ScreenData {
     content: u64,
     base: u64,
+    rows: RowsKey,
     value: Arc<Value>,
 }
 
@@ -156,7 +160,7 @@ fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::Libra
         .collect();
     let card = view.card.as_ref().map(|source| {
         let mut card = serde_json::to_value(source).unwrap_or_default();
-        decorate(&mut card, source, library);
+        decorate(&mut card, source, &library.personal);
         card
     });
     json!({
@@ -183,11 +187,11 @@ pub(crate) fn canvas(form: UiFormFactorJson) -> Option<f32> {
     })
 }
 
-fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, library: &fluxa_ui::LibraryModel) {
+fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, personal: &fluxa_ui::PersonalIndex) {
     let personal = source
         .id
         .as_deref()
-        .and_then(|id| library.personal.get(id))
+        .and_then(|id| personal.get(id))
         .unwrap_or_default();
     let still = (source.row_kind == fluxa_ui::HomeRowKind::Continue)
         .then(|| {
@@ -211,7 +215,7 @@ fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, library: &fluxa_ui::L
 
 fn decorate_list(list: &mut Value, cards: &[fluxa_ui::HomeCard], library: &fluxa_ui::LibraryModel) {
     for (card, source) in list.as_array_mut().into_iter().flatten().zip(cards) {
-        decorate(card, source, library);
+        decorate(card, source, &library.personal);
     }
 }
 

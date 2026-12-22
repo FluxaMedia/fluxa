@@ -24,6 +24,8 @@ pub(crate) struct Request {
     pub library_download_group: Option<String>,
     pub hero_trailers: Arc<Value>,
     pub hero_page: u64,
+    pub personal: Arc<fluxa_ui::PersonalIndex>,
+    pub landscape: bool,
     pub generations: Option<Arc<fluxa_effects::SliceGenerations>>,
 }
 
@@ -274,6 +276,7 @@ fn project_home(
         hero_plan.as_ref().and_then(|plan| plan.get("slides")),
     );
     home_memo.0 = key;
+    crate::skins::prepare_home(&home, &request.personal, request.landscape);
     Some(HomeProjection {
         revision: request.revision,
         home,
@@ -552,6 +555,8 @@ mod tests {
             library_download_group: None,
             hero_trailers: Arc::new(json!({})),
             hero_page: 0,
+            personal: Arc::default(),
+            landscape: false,
             generations: Some(Arc::new(
                 generations
                     .iter()

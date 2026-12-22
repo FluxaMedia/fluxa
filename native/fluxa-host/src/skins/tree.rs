@@ -336,8 +336,12 @@ pub(crate) fn tree(
             })
             .collect();
             fluxa_ui::set_top_numbers(settings.top_numbers());
+            let mut rows_id = RowsKey::default();
             let home_data = if skin.reads(screen, "home") {
-                home_value(home, settings, library, screen == "home")?
+                let landscape = settings.poster_landscape();
+                rows_id = rows_identity(home, &library.personal, landscape);
+                let rows = home_rows(screen, home, &library.personal, landscape, rows_id)?;
+                home_value(home, library, screen == "home", rows)?
             } else {
                 Value::Null
             };
@@ -418,6 +422,7 @@ pub(crate) fn tree(
                     ScreenData {
                         content,
                         base,
+                        rows: rows_id,
                         value: data.clone(),
                     },
                 )
@@ -430,26 +435,40 @@ pub(crate) fn tree(
     resolve_screen(&skin, screen, home, settings, &data, base, windows, stamp)
 }
 
-fn home_value(
+pub(super) type RowsKey = (usize, u64, usize, bool, u64);
+
+struct Prepared {
+    key: RowsKey,
+    _personal: Arc<fluxa_ui::PersonalIndex>,
+    rows: Value,
+    cards: fluxa_ui::CardIndex,
+}
+
+static PREPARED: Mutex<Vec<Prepared>> = Mutex::new(Vec::new());
+
+const PREPARED_KEPT: usize = 2;
+
+fn rows_identity(
     home: &HomeModel,
-    settings: &SettingsModel,
-    library: &fluxa_ui::LibraryModel,
-    expandable: bool,
+    personal: &Arc<fluxa_ui::PersonalIndex>,
+    landscape: bool,
+) -> RowsKey {
+    (
+        home.rows.as_ptr() as usize,
+        home.rows.digest(|rows| rows_key(rows)),
+        Arc::as_ptr(personal) as usize,
+        landscape,
+        fluxa_ui::top_numbers_key(),
+    )
+}
+
+fn build_rows(
+    home: &HomeModel,
+    personal: &fluxa_ui::PersonalIndex,
+    landscape: bool,
 ) -> Option<Value> {
-    let mut home_data = serde_json::to_value(home).ok()?;
-    home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
-    home_data["pinned"] = json!(home.hero_pinned());
-    if home.hero_pinned() {
-        home_data["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
-    }
-    home_data["addonsPage"] = json!(fluxa_ui::addons_page());
-    let landscape = settings.poster_landscape();
-    for (row_index, (row, data)) in home
-        .rows
-        .iter()
-        .zip(home_data["rows"].as_array_mut()?)
-        .enumerate()
-    {
+    let mut rows = serde_json::to_value(&*home.rows).ok()?;
+    for (row_index, (row, data)) in home.rows.iter().zip(rows.as_array_mut()?).enumerate() {
         for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
             card["homeRow"] = json!(row_index + 1);
             card["homeColumn"] = json!(index);
@@ -464,9 +483,89 @@ fn home_value(
             if let Some(rank) = fluxa_ui::poster_rank(&row.title, row.kind, index) {
                 card["rank"] = json!(rank);
             }
-            decorate(card, &row.cards[index], library);
+            decorate(card, &row.cards[index], personal);
         }
     }
+    Some(rows)
+}
+
+fn index_home(home: &HomeModel) -> fluxa_ui::CardIndex {
+    fluxa_ui::index_cards(
+        home.cards
+            .iter()
+            .chain(home.rows.iter().flat_map(|row| row.cards.iter())),
+    )
+}
+
+pub(crate) fn prepare_home(
+    home: &HomeModel,
+    personal: &Arc<fluxa_ui::PersonalIndex>,
+    landscape: bool,
+) {
+    let key = rows_identity(home, personal, landscape);
+    let Some(rows) = build_rows(home, personal, landscape) else {
+        return;
+    };
+    let cards = index_home(home);
+    if let Ok(mut prepared) = PREPARED.lock() {
+        prepared.push(Prepared {
+            key,
+            _personal: personal.clone(),
+            rows,
+            cards,
+        });
+        if prepared.len() > PREPARED_KEPT {
+            crate::state::sync::retire(prepared.remove(0).rows);
+        }
+    }
+}
+
+fn home_rows(
+    screen: &str,
+    home: &HomeModel,
+    personal: &Arc<fluxa_ui::PersonalIndex>,
+    landscape: bool,
+    key: RowsKey,
+) -> Option<Value> {
+    let ready = PREPARED.lock().ok().and_then(|mut prepared| {
+        let at = prepared.iter().position(|entry| entry.key == key)?;
+        Some(prepared.remove(at))
+    });
+    if let Some(ready) = ready {
+        fluxa_ui::publish_cards(ready.cards);
+        return Some(ready.rows);
+    }
+    let old = DATA.lock().ok().and_then(|mut cache| {
+        cache.get(screen).filter(|entry| entry.rows == key)?;
+        cache.remove(screen)
+    });
+    if let Some(mut old) = old {
+        let rows = Arc::get_mut(&mut old.value)
+            .and_then(|data| data.get_mut("home")?.get_mut("rows").map(Value::take));
+        crate::state::sync::retire(old);
+        if let Some(rows) = rows.filter(Value::is_array) {
+            return Some(rows);
+        }
+    }
+    let rows = build_rows(home, personal, landscape)?;
+    fluxa_ui::publish_cards(index_home(home));
+    Some(rows)
+}
+
+fn home_value(
+    home: &HomeModel,
+    library: &fluxa_ui::LibraryModel,
+    expandable: bool,
+    rows: Value,
+) -> Option<Value> {
+    let mut home_data = serde_json::to_value(home).ok()?;
+    home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
+    home_data["pinned"] = json!(home.hero_pinned());
+    if home.hero_pinned() {
+        home_data["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
+    }
+    home_data["addonsPage"] = json!(fluxa_ui::addons_page());
+    home_data["rows"] = rows;
     for (index, (source, card)) in home
         .cards
         .iter()
@@ -476,7 +575,7 @@ fn home_value(
         card["homeRow"] = json!(0);
         card["homeColumn"] = json!(index);
         card["folder"] = json!("");
-        decorate(card, source, library);
+        decorate(card, source, &library.personal);
     }
     home_data["categories"] = json!(
         home.categories
@@ -500,11 +599,6 @@ fn home_value(
     } else {
         json!("")
     };
-    fluxa_ui::register_cards(
-        home.cards
-            .iter()
-            .chain(home.rows.iter().flat_map(|row| row.cards.iter())),
-    );
     Some(home_data)
 }
 

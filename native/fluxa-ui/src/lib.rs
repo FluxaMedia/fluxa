@@ -69,7 +69,9 @@ pub use screens::ambient::{
 };
 pub use screens::calendar::calendar_data;
 pub use theme::motion::{reduce_motion, set_reduce_motion};
-pub use widgets::card_registry::{card_preview, card_raw, register_cards};
+pub use widgets::card_registry::{
+    CardIndex, card_preview, card_raw, index_cards, publish_cards, register_cards,
+};
 pub use widgets::components::{
     ActionMenuItem, DOM_TRAILER, FocusedField, Glass, InputKind,
     LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook,
@@ -81,7 +83,7 @@ pub use widgets::components::{
 pub use widgets::poster_overlay::{
     Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, TopNumbers,
     poster_rank, set_poster_enrichment, set_poster_landscape, set_poster_overlays,
-    set_poster_personal, set_rating_logos, set_top_numbers,
+    set_poster_personal, set_rating_logos, set_top_numbers, top_numbers_key,
 };
 
 pub use screens::detail::detail_data;
