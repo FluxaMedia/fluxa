@@ -16,7 +16,7 @@ fn artwork_options(image: &fluxa_ui::gfx::ColorImage, animated: bool) -> fluxa_u
 // is still bounded, but avoids evicting visible cards while the remaining
 // shelves finish decoding.
 const MAX_WAITING_UPLOADS: usize = 8;
-const UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+const UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 const LOW_MEMORY_UPLOAD_BYTES: usize = 3 * 1024 * 1024 / 2;
 const MIN_ARTWORK_TEXTURES: usize = 128;
 const MAX_ARTWORK_TEXTURES: usize = 1024;
