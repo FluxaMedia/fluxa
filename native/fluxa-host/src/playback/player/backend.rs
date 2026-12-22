@@ -148,6 +148,8 @@ pub trait VideoBackend: Send {
     fn start_at(&mut self, _seconds: f64) -> bool {
         false
     }
+    /// The audio languages to open the next video with, best first.
+    fn audio_languages(&mut self, _languages: Vec<String>) {}
     fn thumbnail_progress(&mut self) -> Option<ThumbnailProgress> {
         None
     }

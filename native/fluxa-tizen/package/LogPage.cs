@@ -9,7 +9,8 @@ using System.Threading;
 
 /// Fluxa's log on the local network, read only: http://TV:8098/ (this run),
 /// /previous and /older (the two runs before), /storage (what Fluxa keeps on the
-/// TV), /threads (where every thread is, for a frozen app). Links are cut to their host,
+/// TV), /threads (where every thread is), /freeze (the same, saved while Fluxa was
+/// last frozen; kept after a restart). Links are cut to their host,
 /// because stream links can hold an account key.
 internal static class LogPage
 {
@@ -32,6 +33,44 @@ internal static class LogPage
             Console.Error.WriteLine(error);
         }
         new Thread(Serve) { IsBackground = true, Name = "log-page" }.Start();
+        new Thread(WatchForFreeze) { IsBackground = true, Name = "freeze-watch" }.Start();
+    }
+
+    [DllImport("fluxa")]
+    private static extern int fluxa_busy_ms();
+
+    // Saves where every thread is once the main loop has stood still for 5 s,
+    // and again after 15 s: a thread in the same place both times is stuck.
+    private static void WatchForFreeze()
+    {
+        try
+        {
+            var file = Path.Combine(data, "fluxa.freeze.txt");
+            var saved = 0;
+            while (true)
+            {
+                Thread.Sleep(1000);
+                var busy = fluxa_busy_ms();
+                if (busy < 5000)
+                {
+                    saved = 0;
+                    continue;
+                }
+                if (saved == 2 || (saved == 1 && busy < 15000))
+                    continue;
+                var text = "== main loop stuck for " + busy + " ms at " + DateTime.Now + "\n" + Threads() + "\n";
+                if (saved == 0)
+                    File.WriteAllText(file, text);
+                else
+                    File.AppendAllText(file, text);
+                saved++;
+                Console.Error.WriteLine("fluxa: frozen for " + busy + " ms, saved where every thread is to /freeze");
+            }
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+        }
     }
 
     private static void Serve()
@@ -71,7 +110,8 @@ internal static class LogPage
                     return;
                 }
                 var name = path.StartsWith("/previous") ? "fluxa.previous.log"
-                    : path.StartsWith("/older") ? "fluxa.older.log" : "fluxa.log";
+                    : path.StartsWith("/older") ? "fluxa.older.log"
+                    : path.StartsWith("/freeze") ? "fluxa.freeze.txt" : "fluxa.log";
                 var body = Encoding.UTF8.GetBytes(path.StartsWith("/storage") ? Storage()
                     : path.StartsWith("/threads") ? Threads()
                     : path.StartsWith("/top") ? Top() : Read(name));

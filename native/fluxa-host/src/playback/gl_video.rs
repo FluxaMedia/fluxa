@@ -437,6 +437,7 @@ pub struct GlVideo {
     plan: ThumbnailPlan,
     rect: Option<[f32; 4]>,
     start: Option<String>,
+    audio_languages: String,
     /// mpv's subtitle options from the settings, for the next video.
     subtitles: Vec<(&'static str, String)>,
     /// The "Video drawing thread" setting, for the next video.
@@ -464,6 +465,7 @@ impl GlVideo {
             redraw_on_pictures: false,
             rect: None,
             start: None,
+            audio_languages: String::new(),
         }
     }
 
@@ -721,13 +723,19 @@ impl VideoBackend for GlVideo {
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         let start = self.start.take();
         let subtitles = self.subtitles.clone();
+        let languages = std::mem::take(&mut self.audio_languages);
         let extra: Vec<(&str, &str)> = start
             .as_deref()
             .map(|at| ("start", at))
             .into_iter()
+            .chain((!languages.is_empty()).then_some(("alang", languages.as_str())))
             .chain(subtitles.iter().map(|(k, v)| (*k, v.as_str())))
             .collect();
         self.open(device, url, &extra, false);
+    }
+
+    fn audio_languages(&mut self, languages: Vec<String>) {
+        self.audio_languages = languages.join(",");
     }
 
     fn start_at(&mut self, seconds: f64) -> bool {

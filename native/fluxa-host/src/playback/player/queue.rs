@@ -169,6 +169,12 @@ pub(super) fn load_resolved(
                 {
                     player.resume_at = None;
                 }
+                video.audio_languages(super::overlay::wanted_audio_languages(
+                    &player.meta,
+                    snapshot
+                        .pointer("/profile/active")
+                        .unwrap_or(&Value::Null),
+                ));
                 video.load(&gpu.instance, &gpu.device, url);
                 video.command(VideoCommand::Shaders(shader_chain(settings)));
                 video.command(VideoCommand::Motion(motion_profile(settings)));

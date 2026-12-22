@@ -381,6 +381,39 @@ fn device_languages(profile: &Value) -> Vec<String> {
     languages
 }
 
+fn track_plan(meta: &Value, profile: &Value, audio: &[Value], subtitles: &[Value]) -> Option<Value> {
+    let field = |key: &str| profile.get(key).cloned().unwrap_or(Value::Null);
+    core_value(
+        "playerTrackPlan",
+        json!({
+            "audioTracks": audio,
+            "subtitleTracks": subtitles,
+            "prefs": {
+                "preferredAudioLanguage": field("preferredAudioLanguage"),
+                "secondaryAudioLanguage": field("secondaryAudioLanguage"),
+                "preferredSubtitleLanguage": field("preferredSubtitleLanguage"),
+                "secondarySubtitleLanguage": field("secondarySubtitleLanguage"),
+                "autoEnableSubtitles": field("autoEnableSubtitles"),
+            },
+            "lastAudioLanguage": meta.get("lastAudioLanguage"),
+            "lastSubtitleLanguage": meta.get("lastSubtitleLanguage"),
+            "originalLanguage": meta.get("originalLanguage"),
+            "language": meta.get("language"),
+            "country": meta.get("country"),
+            "deviceLanguages": device_languages(profile),
+        }),
+    )
+}
+
+/// The audio languages the track plan will look for, so the player can open the
+/// right track at once. Switching right after the start closes and reopens the
+/// TV's audio player.
+pub(super) fn wanted_audio_languages(meta: &Value, profile: &Value) -> Vec<String> {
+    track_plan(meta, profile, &[], &[])
+        .and_then(|plan| serde_json::from_value(plan["audioLanguages"].clone()).ok())
+        .unwrap_or_default()
+}
+
 fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profile: &Value) {
     let tracks = video.tracks();
     if !tracks.iter().any(|track| !track.subtitle) {
@@ -406,28 +439,7 @@ fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profil
             })
         })
         .collect();
-    let field = |key: &str| profile.get(key).cloned().unwrap_or(Value::Null);
-    let meta = &player.meta;
-    let Some(plan) = core_value(
-        "playerTrackPlan",
-        json!({
-            "audioTracks": audio,
-            "subtitleTracks": subtitles,
-            "prefs": {
-                "preferredAudioLanguage": field("preferredAudioLanguage"),
-                "secondaryAudioLanguage": field("secondaryAudioLanguage"),
-                "preferredSubtitleLanguage": field("preferredSubtitleLanguage"),
-                "secondarySubtitleLanguage": field("secondarySubtitleLanguage"),
-                "autoEnableSubtitles": field("autoEnableSubtitles"),
-            },
-            "lastAudioLanguage": meta.get("lastAudioLanguage"),
-            "lastSubtitleLanguage": meta.get("lastSubtitleLanguage"),
-            "originalLanguage": meta.get("originalLanguage"),
-            "language": meta.get("language"),
-            "country": meta.get("country"),
-            "deviceLanguages": device_languages(profile),
-        }),
-    ) else {
+    let Some(plan) = track_plan(&player.meta, profile, &audio, &subtitles) else {
         return;
     };
     let id = |key: &str| plan.get(key).and_then(Value::as_str).map(ToOwned::to_owned);

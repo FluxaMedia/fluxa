@@ -51,6 +51,7 @@ struct TrackPlan {
     audio_id: Option<String>,
     subtitle_id: Option<String>,
     disable_subtitles: bool,
+    audio_languages: Vec<String>,
 }
 
 pub(crate) fn player_track_plan_json(input: &str) -> Option<String> {
@@ -66,6 +67,7 @@ pub(crate) fn player_track_plan_json(input: &str) -> Option<String> {
         audio_id,
         subtitle_id: subtitle_index.and_then(track_id),
         disable_subtitles: subtitle_index.is_none(),
+        audio_languages: wanted_audio_languages(&input),
     })
     .ok()
 }
@@ -132,15 +134,8 @@ fn pick_subtitle(input: &TrackInput) -> Option<usize> {
     }
 }
 
-fn pick_audio(input: &TrackInput) -> Option<String> {
-    let tracks: Vec<AudioTrackIn> = input
-        .audio_tracks
-        .iter()
-        .filter_map(|value| serde_json::from_value(value.clone()).ok())
-        .collect();
-    if tracks.is_empty() {
-        return None;
-    }
+/// The audio languages to look for, best first; known before the file is open.
+fn wanted_audio_languages(input: &TrackInput) -> Vec<String> {
     let remembered = input
         .last_audio_language
         .as_deref()
@@ -175,6 +170,20 @@ fn pick_audio(input: &TrackInput) -> Option<String> {
         .into_iter()
         .chain([secondary])
         .filter(|language: &String| !language.is_empty() && language != "none")
+        .collect()
+}
+
+fn pick_audio(input: &TrackInput) -> Option<String> {
+    let tracks: Vec<AudioTrackIn> = input
+        .audio_tracks
+        .iter()
+        .filter_map(|value| serde_json::from_value(value.clone()).ok())
+        .collect();
+    if tracks.is_empty() {
+        return None;
+    }
+    wanted_audio_languages(input)
+        .into_iter()
         .find(|language| {
             tracks
                 .iter()
@@ -284,6 +293,21 @@ mod tests {
             "deviceLanguages": ["en-US"]
         }));
         assert_eq!(unknown["audioId"], "1");
+    }
+
+    #[test]
+    fn audio_languages_are_known_before_the_file_is_open() {
+        let result = plan(json!({
+            "prefs": {"preferredAudioLanguage": "eng", "secondaryAudioLanguage": "ja"}
+        }));
+        assert_eq!(result["audioLanguages"], json!(["en", "ja"]));
+        let remembered = plan(json!({
+            "lastAudioLanguage": "jpn",
+            "prefs": {"preferredAudioLanguage": "en"}
+        }));
+        assert_eq!(remembered["audioLanguages"], json!(["ja"]));
+        let file_default = plan(json!({"prefs": {"preferredAudioLanguage": "default"}}));
+        assert_eq!(file_default["audioLanguages"], json!([]));
     }
 
     #[test]

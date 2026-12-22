@@ -17,7 +17,9 @@
 use crate::app::Tv;
 use fluxa_host::{Key, KeyInput};
 use std::ffi::{CStr, c_char, c_int};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 static QUEUE: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
@@ -33,6 +35,38 @@ fn host_of(url: &str) -> &str {
         .nth(1)
         .and_then(|rest| rest.split(['/', '?']).next())
         .unwrap_or("?")
+}
+
+static CLOCK: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// When the main loop's current turn began, in ms on CLOCK plus one; 0 between turns.
+static BUSY_SINCE: AtomicU64 = AtomicU64::new(0);
+
+/// Marks one turn of the main loop for the freeze watch.
+pub(crate) struct Busy;
+
+impl Busy {
+    pub(crate) fn new() -> Self {
+        BUSY_SINCE.store(CLOCK.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY_SINCE.store(0, Ordering::Relaxed);
+    }
+}
+
+/// How long the main loop has been in its current turn, in ms. LogPage.cs saves
+/// where every thread is when this says Fluxa is frozen.
+#[unsafe(no_mangle)]
+pub extern "C" fn fluxa_busy_ms() -> c_int {
+    match BUSY_SINCE.load(Ordering::Relaxed) {
+        0 => 0,
+        since => (CLOCK.elapsed().as_millis() as u64 + 1)
+            .saturating_sub(since)
+            .min(c_int::MAX as u64) as c_int,
+    }
 }
 
 /// Called by LogPage.cs on its own thread: 0 queued, -1 refused.
