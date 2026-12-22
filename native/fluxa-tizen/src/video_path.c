@@ -36,7 +36,7 @@
 /* How far into its refresh a picture is handed over; settable for tests. The
  * window system takes a picture a refresh too early or too late when it comes
  * near the edge: of 721 pictures 11 went wrong at 1 ms, 4 to 6 at 4 ms, 0 to 1
- * at 8 ms and 5 to 6 at 12 ms. The TV's own player has none. */
+ * at 8 ms and 5 to 6 at 12 ms. */
 static _Atomic int64_t into_refresh = 8000000;
 
 typedef void *(*fn_p)();
@@ -711,16 +711,19 @@ static void show_pictures(void *gfx, void *egl)
     /* The setting's value "chip": past the window system (chip.c). */
     const char *straight = getenv("FLUXA_VIDEO_CHIP");
     int chip = straight && *straight == '1' &&
-               fluxa_chip_open(wayland, count, P.fps_x100, (void (*)(int))release);
+               fluxa_chip_open(wayland, count, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
+    /* Where the safest moment is depends on who takes the pictures (measured). */
+    into_refresh = chip ? 12000000 : 8000000;
     if (chip)
         on_release(wayland, fluxa_chip_released);
-    int direct = P.direct && !chip;
+    int direct = P.direct;
     if (direct) {
         if (!own_buffers(egl_data, wayland, count, dpy, surface, swap, buffer_index)) {
             disown_buffers();
             return;
         }
-        on_release(wayland, keep_buffer);
+        if (!chip)
+            on_release(wayland, keep_buffer);
     }
 
     void *(*image)(void *, void *, unsigned, void *, const int *) = (void *)proc("eglCreateImageKHR");
@@ -787,7 +790,10 @@ static void show_pictures(void *gfx, void *egl)
         }
         pthread_mutex_unlock(&P.lock);
         if (index < 0) {
-            pump(now_ns() + 100000000, 1);
+            /* With both, mpv waits for buffers that only the clock frees. */
+            pump(now_ns() + (chip && direct ? 3000000 : 100000000), 1);
+            if (chip)
+                fluxa_chip_free();
             continue;
         }
         if (rate_wanted != rate_now) {
@@ -855,6 +861,10 @@ static void show_pictures(void *gfx, void *egl)
             if (ahead < 60) {
                 int64_t at = shown + (int64_t)(ahead * screen.period) + into_refresh;
                 planned = at;
+                while (chip && direct && now_ns() < at - 3000000) {
+                    pump(now_ns() + 3000000, 0);
+                    fluxa_chip_free();
+                }
                 pump(at, 0);
                 sleep_until(at);
             }
