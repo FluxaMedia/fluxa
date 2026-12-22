@@ -349,7 +349,7 @@ impl MpvSession {
     /// that is still being made: a file that opens sooner gets no picture, and
     /// on Tizen the two could block the main loop for good.
     pub fn prepare(
-        client: fluxa_mpv::MpvClientHandle,
+        mut client: fluxa_mpv::MpvClientHandle,
         url: &str,
         start_at: Option<u64>,
         preview: bool,
