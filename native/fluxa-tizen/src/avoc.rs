@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fluxa_host::tv_look::{self, ColorSpace, TvLook};
+use fluxa_host::tv_look::{self, ColorSpace, TvLook, VideoTone};
 
 /// The panels' gamut tables, which the TV applies to its own video.
 const GAMUT_FILE: &str = "/usr/share/factory-data/WCR729.Bin";
@@ -98,14 +98,21 @@ pub fn start(playing: Arc<AtomicBool>) {
 }
 
 impl PictureSettings {
-    /// The display gamma of the TV's SDR video. None for the types whose curve
-    /// is not a plain exponent, or not known.
-    fn video_gamma(&self) -> Option<f64> {
-        match self.gamma_config? {
-            GAMMA_BT1886 => Some(2.4 * gamma_exponent(self.gamma?)?),
-            GAMMA_2_2 => Some(2.2),
-            _ => None,
-        }
+    /// How the TV shows SDR video. None for gamma types whose curve is not a
+    /// plain exponent, or not known. The two constants were matched by eye on
+    /// an S95C set to BT.1886, -1 and contrast 38.
+    fn video_tone(&self) -> Option<VideoTone> {
+        const BT1886: f64 = 2.3;
+        /// The contrast setting at which video and apps are equally bright.
+        const UI_CONTRAST: f64 = 43.7;
+        let gamma = match self.gamma_config? {
+            GAMMA_BT1886 => BT1886 * gamma_exponent(self.gamma?)?,
+            GAMMA_2_2 => 2.2,
+            _ => return None,
+        };
+        let contrast = f64::from(self.contrast?.clamp(0, 50));
+        let level = ((70.0 + contrast) / (70.0 + UI_CONTRAST)).min(1.0);
+        Some(VideoTone { gamma, level })
     }
 
     /// mpv options that repeat these settings for SDR video. Only values the
@@ -209,14 +216,14 @@ fn store(settings: PictureSettings, source: Option<&LookSource>) {
     let space = (settings.hdr_type == Some(0))
         .then(|| ColorSpace::reported(settings.color_space, settings.custom_colors))
         .flatten();
-    let look = match (source, space, settings.video_gamma()) {
-        (Some(source), Some(space), Some(gamma)) => TvLook::new(&source.gamut, space, gamma),
+    let look = match (source, space, settings.video_tone()) {
+        (Some(source), Some(space), Some(tone)) => TvLook::new(&source.gamut, space, tone),
         _ => None,
     };
     eprintln!(
         "avoc: colour table {}",
         match &look {
-            Some(look) => format!("ready, scale {:.6}, gamma {:?}", look.scale, settings.video_gamma()),
+            Some(look) => format!("ready, scale {:.6}, {:?}", look.scale, settings.video_tone()),
             None => "none: nothing to correct, or not known for this TV".to_owned(),
         }
     );

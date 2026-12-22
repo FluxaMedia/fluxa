@@ -45,6 +45,15 @@ const UI_CURVE: [(f64, f64); 14] = [
 
 type Rgb = [i32; 3];
 
+/// How the TV shows its SDR video.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoTone {
+    /// Its display gamma.
+    pub gamma: f64,
+    /// Its light beside the app layer's, 1 for the same.
+    pub level: f64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ColorSpace {
     Auto,
@@ -255,14 +264,14 @@ fn before_ui_curve(shown: f64) -> f64 {
 }
 
 /// What the app must draw for a picture colour (0..1) to look as it does on
-/// the TV's video plane, whose display gamma is `video_gamma`.
-fn look(table: &[Rgb], video_gamma: f64, color: [f64; 3]) -> [f64; 3] {
+/// the TV's video plane.
+fn look(table: &[Rgb], tone: VideoTone, color: [f64; 3]) -> [f64; 3] {
     let mut out = color;
     if color[0] != color[1] || color[0] != color[2] {
         out = through(table, color.map(|c| c.powf(EXPONENT)))
             .map(|c| c.clamp(0.0, 1.0).powf(1.0 / EXPONENT));
     }
-    out.map(|c| before_ui_curve(c.powf(video_gamma / UI_GAMMA)))
+    out.map(|c| before_ui_curve((tone.level * c.powf(tone.gamma)).powf(1.0 / UI_GAMMA)))
 }
 
 /// The change of every colour, for the shader: SIZE points per axis, red
@@ -276,14 +285,14 @@ pub struct TvLook {
 
 impl TvLook {
     /// None when the change is too small to see.
-    pub fn new(gamut: &[Rgb], space: ColorSpace, video_gamma: f64) -> Option<Self> {
+    pub fn new(gamut: &[Rgb], space: ColorSpace, tone: VideoTone) -> Option<Self> {
         let table = tv_table(gamut, space);
         let last = (SIZE - 1) as f64;
         let mut changes = Vec::with_capacity(SIZE * SIZE * SIZE);
         for index in 0..SIZE * SIZE * SIZE {
             let color =
                 [index % SIZE, index / SIZE % SIZE, index / SIZE / SIZE].map(|n| n as f64 / last);
-            let out = look(&table, video_gamma, color);
+            let out = look(&table, tone, color);
             changes.push([out[0] - color[0], out[1] - color[1], out[2] - color[2]]);
         }
         let largest = changes.iter().flatten().fold(0f64, |big, c| big.max(c.abs()));
@@ -416,23 +425,24 @@ mod tests {
         assert_eq!(at(&gamut, [512, 0, 0]), [367, 50, 21]);
         assert_eq!(at(&table, [512, 0, 0]), [393, 63, 25]);
         assert_eq!(at(&table, [320, 192, 160]), [287, 200, 167]);
-        let look = TvLook::new(&gamut, ColorSpace::Custom(COLORS), GAMMA).expect("a look");
+        let look = TvLook::new(&gamut, ColorSpace::Custom(COLORS), TONE).expect("a look");
         // Computed separately with the same formula. By eye on the TV, the
-        // best match was within 10 of 255 of these.
+        // best match was mostly within 10 of 255.
         for (color, wanted) in [
-            ([200, 150, 125], [177, 136, 110]),
-            ([60, 140, 70], [78, 116, 70]),
-            ([90, 120, 60], [85, 99, 63]),
-            ([110, 150, 200], [105, 131, 187]),
-            ([60, 80, 160], [63, 71, 138]),
-            ([255, 0, 0], [215, 69, 46]),
-            ([0, 255, 0], [119, 243, 72]),
-            ([255, 255, 0], [254, 255, 85]),
-            ([0, 255, 255], [142, 242, 251]),
-            ([255, 0, 255], [207, 84, 241]),
-            ([0, 0, 255], [37, 52, 248]),
+            ([200, 150, 125], [175, 137, 111]),
+            ([180, 60, 60], [142, 70, 62]),
+            ([60, 140, 70], [79, 117, 71]),
+            ([90, 120, 60], [86, 101, 65]),
+            ([110, 150, 200], [106, 131, 185]),
+            ([60, 80, 160], [64, 73, 138]),
+            ([255, 0, 0], [212, 71, 48]),
+            ([0, 255, 0], [120, 238, 74]),
+            ([255, 255, 0], [248, 249, 86]),
+            ([0, 255, 255], [142, 237, 245]),
+            ([255, 0, 255], [203, 86, 236]),
+            ([0, 0, 255], [39, 54, 243]),
             ([0, 0, 0], [0, 0, 0]),
-            ([255, 255, 255], [255, 255, 255]),
+            ([255, 255, 255], [249, 249, 249]),
         ] {
             let [r, g, b] = color.map(|c: i32| f64::from(c) / 255.0);
             let out = shade(&look, [r, g, b, 1.0]).map(|c| (c * 255.0).round() as i32);
@@ -450,18 +460,22 @@ mod tests {
         greys_follow_the_curve(&look);
     }
 
-    /// BT.1886 with the user's step of -1.
-    const GAMMA: f64 = 2.4 * 1.046;
+    /// BT.1886 with a step of -1, contrast 38.
+    const TONE: VideoTone = VideoTone {
+        gamma: 2.3 * 1.046,
+        level: 108.0 / 113.7,
+    };
 
     fn greys_follow_the_curve(look: &TvLook) {
         for (grey, wanted) in [
-            (16, 18),
-            (32, 33),
-            (64, 58),
-            (96, 80),
-            (128, 109),
+            (16, 20),
+            (32, 35),
+            (64, 60),
+            (96, 82),
+            (128, 110),
             (160, 144),
-            (208, 201),
+            (192, 180),
+            (224, 216),
         ] {
             let c = f64::from(grey) / 255.0;
             let out = shade(look, [c, c, c, 1.0]).map(|c| c * 255.0);
@@ -473,8 +487,8 @@ mod tests {
     #[test]
     fn neutral_settings_change_only_the_brightness_curve() {
         let neutral = ColorSpace::Custom([[50; 3]; 6]);
-        let look = TvLook::new(&unchanged(), neutral, GAMMA).expect("a look");
-        assert_eq!(TvLook::new(&unchanged(), ColorSpace::Auto, GAMMA).as_ref(), Some(&look));
+        let look = TvLook::new(&unchanged(), neutral, TONE).expect("a look");
+        assert_eq!(TvLook::new(&unchanged(), ColorSpace::Auto, TONE).as_ref(), Some(&look));
         greys_follow_the_curve(&look);
     }
 
@@ -497,7 +511,7 @@ mod tests {
 
     #[test]
     fn the_setting_picks_the_table() {
-        offer(TvLook::new(&unchanged(), ColorSpace::Custom(COLORS), GAMMA));
+        offer(TvLook::new(&unchanged(), ColorSpace::Custom(COLORS), TONE));
         let (on, table) = wanted(Some("on"), false);
         assert!(on != 0 && table.is_some());
         for (setting, hdr) in [(Some("on"), true), (Some("off"), false), (None, false)] {
