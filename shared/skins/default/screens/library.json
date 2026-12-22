@@ -67,16 +67,6 @@
               "when": "library.downloadsOpen"
             },
             {
-              "type": "input",
-              "props": {
-                "key": "librarySearch",
-                "placeholder": "Filter",
-                "value": "{fields.librarySearch}",
-                "kind": "search"
-              },
-              "class": "compact-only grow"
-            },
-            {
               "type": "row",
               "class": "choice-chips desktop-only",
               "when": "!library.downloadsOpen",
@@ -104,6 +94,16 @@
               ]
             }
           ]
+        },
+        {
+          "type": "input",
+          "props": {
+            "key": "librarySearch",
+            "placeholder": "Filter",
+            "value": "{fields.librarySearch}",
+            "kind": "search"
+          },
+          "class": "compact-only"
         },
         {
           "include": "section_tabs",
