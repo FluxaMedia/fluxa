@@ -558,6 +558,22 @@ impl UiTree {
         {
             best = Some((inside.bounds, inside.id));
         }
+        if direction == NavigationDirection::Right
+            && self.pane.contains(&current_id)
+            && best.is_some_and(|(_, id)| !self.pane.contains(&id))
+            && let Some(first) = self
+                .focusable_nodes()
+                .into_iter()
+                .filter(|node| !self.pane.contains(&node.id) && !docked(node.id) && allow(node.id))
+                .filter(|node| node.bounds.x >= focused.right())
+                .min_by(|a, b| {
+                    (a.bounds.y, a.bounds.x)
+                        .partial_cmp(&(b.bounds.y, b.bounds.x))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        {
+            best = Some((first.bounds, first.id));
+        }
         let (_, mut id) = best?;
         if !from_dock && docked(id) {
             let entry = self
