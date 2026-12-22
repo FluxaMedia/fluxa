@@ -1750,6 +1750,33 @@ fn card_art(context: &crate::gfx::Context, node: &Resolved) -> Option<String> {
     })
 }
 
+fn ready_logo(
+    context: &crate::gfx::Context,
+    node: &Resolved,
+    target: [u32; 2],
+    assets: &mut impl HomeAssets,
+) {
+    let lane = Id::new("title-logo-target");
+    if node.class.as_deref().is_some_and(|class| class.split_whitespace().any(|name| name == "title-logo")) {
+        context.data_mut(|data| data.insert_temp(lane, target));
+        return;
+    }
+    let card = prop(node, "overlayCard");
+    if card.is_empty() {
+        return;
+    }
+    let Some(target) = context.data(|data| data.get_temp::<[u32; 2]>(lane)) else {
+        return;
+    };
+    let Some(card) = crate::widgets::card_registry::card(&card) else {
+        return;
+    };
+    crate::widgets::card_logos::want(&card);
+    if let Some(url) = crate::widgets::card_logos::logo_of(&card) {
+        assets.prefetch_for(Some(&url), target, ArtworkPriority::Prefetch);
+    }
+}
+
 fn rank_lead(skin: &Resolved, width: f32) -> f32 {
     if skin.kind == "image" {
         return 0.0;
@@ -2580,6 +2607,9 @@ impl MountedSkin {
             } else {
                 (None, None, [0, 0])
             };
+            if node.kind == "image" {
+                ready_logo(input_state.context, node, art.2, assets);
+            }
             let motion = (node.kind == "image" && !prop(node, "motion").is_empty())
                 .then(|| {
                     let on_screen = {
