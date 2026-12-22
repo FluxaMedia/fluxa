@@ -48,8 +48,10 @@ type Rgb = [i32; 3];
 /// Below about 88 % the TV's video is this much dimmer than its gamma says; up to
 /// white the difference goes away. Matched by eye, like the next one.
 const VIDEO_LEVEL: f64 = 0.95;
-/// Red light that pure magenta still lacks; next to nothing in pinks and purples.
-const MAGENTA_RED: f64 = 0.09;
+/// Light that pure magenta and pure blue still need; next to nothing in pinks,
+/// purples and muted blues.
+const PURE_MAGENTA: [f64; 3] = [0.09, 0.0, -0.05];
+const PURE_BLUE: [f64; 3] = [-0.008, 0.0, 0.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ColorSpace {
@@ -274,8 +276,11 @@ fn look(table: &[Rgb], gamma: f64, color: [f64; 3]) -> [f64; 3] {
         (VIDEO_LEVEL + (1.0 - VIDEO_LEVEL) * near_white) * c.powf(gamma)
     });
     let magenta = (color[0].min(color[2]) - color[1]).max(0.0);
-    light[0] += MAGENTA_RED * magenta * magenta;
-    light.map(|l| before_ui_curve(l.powf(1.0 / UI_GAMMA)))
+    let blue = (color[2] - color[0].max(color[1])).max(0.0);
+    for (c, light) in light.iter_mut().enumerate() {
+        *light += PURE_MAGENTA[c] * magenta * magenta + PURE_BLUE[c] * blue * blue;
+    }
+    light.map(|l| before_ui_curve(l.max(0.0).powf(1.0 / UI_GAMMA)))
 }
 
 /// The change of every colour, for the shader: SIZE points per axis, red
@@ -443,11 +448,11 @@ mod tests {
             ([0, 255, 0], [120, 243, 74]),
             ([255, 255, 0], [254, 255, 86]),
             ([0, 255, 255], [142, 241, 251]),
-            ([255, 0, 255], [217, 86, 239]),
-            ([0, 0, 255], [39, 54, 248]),
-            ([230, 130, 190], [203, 122, 174]),
-            ([255, 80, 160], [220, 91, 138]),
-            ([140, 70, 170], [112, 73, 148]),
+            ([255, 0, 255], [217, 86, 233]),
+            ([0, 0, 255], [20, 54, 248]),
+            ([230, 130, 190], [203, 122, 173]),
+            ([255, 80, 160], [220, 91, 137]),
+            ([140, 70, 170], [112, 73, 147]),
             ([255, 255, 255], [255, 255, 255]),
             ([0, 0, 0], [0, 0, 0]),
         ] {
