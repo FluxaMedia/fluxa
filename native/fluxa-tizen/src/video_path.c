@@ -28,8 +28,11 @@
 #define IMAGES 5
 #define FORMAT_AR24 0x34325241
 #define NATIVE_SURFACE_TIZEN 0x32A1
-/* How far into its refresh a picture is handed over; settable for tests. */
-static _Atomic int64_t into_refresh = 4000000;
+/* How far into its refresh a picture is handed over; settable for tests. The
+ * window system takes a picture a refresh too early or too late when it comes
+ * near the edge: of 721 pictures 11 went wrong at 1 ms, 4 to 6 at 4 ms, 0 to 1
+ * at 8 ms and 5 to 6 at 12 ms. The TV's own player has none. */
+static _Atomic int64_t into_refresh = 8000000;
 
 typedef void *(*fn_p)();
 typedef int (*fn_i)();
