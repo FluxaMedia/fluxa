@@ -102,6 +102,7 @@ fn start(app: App) -> Result<Tv, String> {
         .ok_or("no data directory")?;
     redirect_stderr(&data.join("fluxa.log"));
     crate::vblank::start();
+    crate::video_path::register();
     crate::gpu::start();
     crate::cpu::start();
     unsafe { std::env::set_var("FLUXA_DATA_DIR", &data) };

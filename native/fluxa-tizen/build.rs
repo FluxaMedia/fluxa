@@ -5,4 +5,10 @@ fn main() {
             .file("../fluxa-webos/shim/getauxval.c")
             .compile("getauxval_shim");
     }
+    if target.starts_with("armv7") && target.contains("linux") {
+        cc::Build::new()
+            .file("src/video_path.c")
+            .compile("video_path");
+        println!("cargo:rerun-if-changed=src/video_path.c");
+    }
 }

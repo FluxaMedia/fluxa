@@ -272,7 +272,7 @@ impl RenderThread {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -375,6 +375,30 @@ impl Pace {
             since: Some(now),
             ..Self::default()
         };
+    }
+}
+
+/// Shows an empty picture in the window, so the video below it is seen.
+fn see_through(gl: &glow::Context, framebuffer: glow::NativeFramebuffer, slots: &Mutex<Slots>) {
+    let fence = unsafe {
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+        gl.disable(glow::SCISSOR_TEST);
+        gl.clear_color(0.0, 0.0, 0.0, 0.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        let fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        fence
+    };
+    if let (Ok(fence), Ok(mut slots)) = (fence, slots.lock()) {
+        let now = Instant::now();
+        slots.ready.push_back(Picture {
+            slot: 0,
+            fence: Fence(fence),
+            drawn_at: now,
+            ready_at: now,
+            due: None,
+        });
     }
 }
 
@@ -494,10 +518,59 @@ fn run(
     let _ = started.send(Ok(()));
     let mut update = false;
     let mut pace = Pace::default();
+    // Decided at the first picture: only then is it known who shows the video.
+    let mut path = None;
+    let mut path_tried = !super::video_path::wanted();
     while !stop.load(Ordering::Acquire) {
         update |= render.take_opengl_update();
         if !update {
             std::thread::park_timeout(Duration::from_millis(20));
+            continue;
+        }
+        if !path_tried
+            && let Some((_, on_tv_plane)) = render.next_frame_due_in()
+        {
+            path_tried = true;
+            if !on_tv_plane {
+                path = super::video_path::VideoPath::open(instance, display, &gl, size);
+            }
+            if path.is_some() {
+                see_through(&gl, framebuffers[0], &slots);
+            }
+        }
+        if path.as_ref().is_some_and(|path| !path.alive())
+            && let Some(lost) = path.take()
+        {
+            eprintln!("video drawing thread: the TV took its video path back");
+            lost.close(&gl);
+        }
+        if let Some(path) = path.as_ref() {
+            let Some(index) = path.take() else {
+                render.service_opengl_requests();
+                std::thread::park_timeout(Duration::from_millis(4));
+                continue;
+            };
+            update = false;
+            let began = Instant::now();
+            let due = render.next_frame_due_in().map(|(wait, _)| began + wait);
+            pace.note(due.map(|due| due - began), began);
+            match render.render_opengl_frame(path.framebuffer(index), size[0] as i32, size[1] as i32) {
+                Ok(true) => {}
+                Ok(false) => {
+                    path.give_back(index);
+                    continue;
+                }
+                Err(error) => {
+                    eprintln!("video drawing thread: {error}");
+                    path.give_back(index);
+                    continue;
+                }
+            }
+            if let Ok(mut cpu) = cpu_ns.lock() {
+                cpu.push(began.elapsed().as_nanos() as u64);
+            }
+            path.give(&gl, index, due);
+            render.report_swap();
             continue;
         }
         let (slot, passed) = {
@@ -556,6 +629,9 @@ fn run(
                 due,
             });
         }
+    }
+    if let Some(path) = path.take() {
+        path.close(&gl);
     }
     render.wake_on_update(None);
     drop(render);

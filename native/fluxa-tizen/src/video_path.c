@@ -1,0 +1,603 @@
+/* Pictures mpv decoded and drew itself (Hi10P), shown through the TV's own
+ * video path instead of the app layer: the way Samsung's photo viewer draws,
+ * with libgfx-video-output. The TV's motion processing sees them as video.
+ *
+ * mpv draws into shared surfaces (tbm); a thread here turns each into NV12
+ * and hands it over at a fixed point of the refresh it belongs to, so 24 fps
+ * keeps an even 2-3-2-3 rhythm on a 60 Hz screen. */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/eventfd.h>
+#include <sys/ioctl.h>
+#include <time.h>
+#include <unistd.h>
+
+#define SAY(...) (fprintf(stderr, "video path: " __VA_ARGS__), fputc('\n', stderr))
+#define IMAGES 5
+#define FORMAT_AR24 0x34325241
+#define NATIVE_SURFACE_TIZEN 0x32A1
+/* How far into its refresh a picture is handed over. */
+#define INTO_REFRESH_NS 4000000
+
+typedef void *(*fn_p)();
+typedef int (*fn_i)();
+enum { FREE, DRAWING, QUEUED, READING };
+
+static struct {
+    pthread_t thread;
+    pthread_mutex_t lock;
+    int running, wake, w, h;
+    volatile int stop, state; /* state: 0 opening, 1 open, -1 failed */
+    unsigned parent;
+    int64_t lead;
+    void *image[IMAGES];
+    int use[IMAGES];
+    int64_t due[IMAGES];
+    int queue[IMAGES], queued;
+    void *tbm;
+} P = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = -1 };
+
+static int64_t now_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+static void *open_lib(const char *name, int flags)
+{
+    void *lib = dlopen(name, RTLD_NOW | flags);
+    if (!lib)
+        SAY("%s", dlerror());
+    return lib;
+}
+
+static void *find(void *lib, const char *name, int *missing)
+{
+    void *function = lib ? dlsym(lib, name) : NULL;
+    if (!function) {
+        SAY("%s is missing", name);
+        *missing = 1;
+    }
+    return function;
+}
+
+/* The latest refresh of the screen, from the display driver. */
+struct screen { int card; uint32_t from; int64_t from_at; double period; };
+
+static int refresh(struct screen *s, uint32_t *number, int64_t *at)
+{
+    struct { uint32_t kind, sequence; long seconds, micros; } wait = { 1, 0, 0, 0 };
+    if (s->card < 0 ||
+        ioctl(s->card, (3u << 30) | (sizeof wait << 16) | ('d' << 8) | 0x3a, &wait))
+        return 0;
+    *number = wait.sequence;
+    *at = wait.seconds * 1000000000LL + wait.micros * 1000LL;
+    uint32_t passed = *number - s->from;
+    if (!s->from || passed > 1200) {
+        s->from = *number;
+        s->from_at = *at;
+    } else if (passed >= 30) {
+        double period = (double)(*at - s->from_at) / passed;
+        if (period > 6e6 && period < 45e6)
+            s->period = period;
+    }
+    return 1;
+}
+
+/* Which refresh each picture belongs to. The due times jitter by a few ms, so
+ * they only steer a steady count, and two and a half refreshes a picture keep
+ * both of their places in a refresh away from its edges. */
+struct pace { double at, step, bias; int64_t due; int settled; uint32_t slot; int began; };
+
+static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number, int64_t shown,
+                      double period)
+{
+    double ideal = (double)(due - lead - shown) / period; /* from `number` */
+    double step = p->began ? (double)(due - p->due) / period : 0;
+    double at = p->at - (double)number; /* where the last one was, from `number` */
+    if (!p->began || step < 0.3 || step > 20) {
+        memset(p, 0, sizeof *p);
+        at = ideal;
+    } else {
+        if (!p->step)
+            p->step = step;
+        if (fabs(step - p->step) < 0.5)
+            p->step += (step - p->step) / 32;
+        at += fabs(step - p->step) < 0.5 ? p->step : step;
+        if (fabs(ideal - at) > 0.75)
+            at = ideal;
+        else
+            at += (ideal - at) / 32;
+    }
+    p->began = 1;
+    p->due = due;
+    p->at = at + (double)number;
+    if (fabs(p->step - 2.5) < 0.05) {
+        double half = p->at + p->bias, room = (half - floor(half / 0.5) * 0.5);
+        if (!p->settled || fabs(room - 0.25) > 0.2) {
+            p->bias = 0.25 - (p->at - floor(p->at / 0.5) * 0.5);
+            p->settled = 1;
+        }
+    } else {
+        p->settled = 0;
+        p->bias = 0;
+    }
+    return (uint32_t)(int64_t)floor(p->at + p->bias);
+}
+
+/* Wayland messages. Those for the graphics driver come over the same
+ * connection, so reading must never wait for one of ours. */
+static struct {
+    void *display;
+    int fd;
+    int (*prepare)(void *), (*read)(void *), (*pending)(void *), (*flush)(void *);
+    void (*cancel)(void *);
+} W;
+
+/* Until `until`, or until a picture is queued if `wakes`. */
+static void pump(int64_t until, int wakes)
+{
+    for (;;) {
+        while (W.prepare(W.display))
+            W.pending(W.display);
+        W.flush(W.display);
+        int64_t left = until - now_ns();
+        struct pollfd wait[2] = { { W.fd, POLLIN, 0 }, { P.wake, POLLIN, 0 } };
+        poll(wait, wakes ? 2 : 1, left > 1500000 ? (int)((left - 500000) / 1000000) : 0);
+        if (wait[0].revents & POLLIN)
+            W.read(W.display);
+        else
+            W.cancel(W.display);
+        W.pending(W.display);
+        if (wakes && (wait[1].revents & POLLIN)) {
+            uint64_t count;
+            (void)!read(P.wake, &count, sizeof count);
+            return;
+        }
+        if (until - now_ns() <= 1500000)
+            break;
+    }
+}
+
+static void sleep_until(int64_t at)
+{
+    struct timespec until = { at / 1000000000LL, at % 1000000000LL };
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, NULL);
+}
+
+/* Ten seconds of pictures: refreshes from one to the next, as handed over and
+ * as the TV's window system picked them up. */
+static struct {
+    int pictures, late, given[6], taken[6], slow;
+    int64_t since, worst;
+    uint32_t taken_at;
+} S;
+static double period_ms = 16.68;
+static void (*destroy_proxy)(void *);
+static int64_t given_at[32];
+
+static void picked_up(void *data, void *callback, uint32_t time)
+{
+    destroy_proxy(callback);
+    int64_t after = (int32_t)(time - (uint32_t)(*(int64_t *)data / 1000000));
+    if (S.taken_at) {
+        int gap = (int)lround((uint32_t)(time - S.taken_at) / period_ms);
+        S.taken[gap < 0 ? 0 : gap > 5 ? 5 : gap]++;
+    }
+    S.taken_at = time;
+    S.slow += after > 12;
+    if (after > S.worst && after < 5000)
+        S.worst = after;
+}
+static void (*const on_pick_up[])(void *, void *, uint32_t) = { picked_up };
+
+static void report(double step)
+{
+    int64_t now = now_ns();
+    if (!S.since)
+        S.since = now;
+    if (now - S.since < 10000000000LL)
+        return;
+    SAY("10s: %d pictures, %d late | refreshes each, given 1/2/3/4/5+: %d/%d/%d/%d/%d, picked up "
+        "0/1/2/3/4/5+: %d/%d/%d/%d/%d/%d | %d picked up over 12 ms late, worst %lld ms | %.3f refreshes "
+        "a picture, %.2f Hz",
+        S.pictures, S.late, S.given[1], S.given[2], S.given[3], S.given[4], S.given[5], S.taken[0],
+        S.taken[1], S.taken[2], S.taken[3], S.taken[4], S.taken[5], S.slow, (long long)S.worst, step,
+        1000 / period_ms);
+    uint32_t taken_at = S.taken_at;
+    memset(&S, 0, sizeof S);
+    S.taken_at = taken_at;
+    S.since = now;
+}
+
+static const char VERTEX[] =
+    "#version 300 es\n"
+    "out vec2 at;\n"
+    "void main() {\n"
+    "  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
+    "  at = vec2(p.x, 1.0 - p.y);\n"
+    "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+    "}\n";
+/* The surface is NV12: red, green and blue of the output are Y, U and V. */
+static const char FRAGMENT[] =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "uniform sampler2D picture;\n"
+    "in vec2 at;\n"
+    "out vec4 yuv;\n"
+    "void main() {\n"
+    "  vec3 c = texture(picture, at).rgb;\n"
+    "  float y = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+    "  float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;\n"
+    "  vec3 o = vec3(16.0 + 219.0 * y, 128.0 + 224.0 * (c.b - y) / 1.8556, 128.0 + 224.0 * (c.r - y) / 1.5748);\n"
+    "  yuv = vec4((o + vec3(noise, 0.0, 0.0)) / 255.0, 1.0);\n"
+    "}\n";
+
+static fn_p proc;
+#define GL(result, name, ...) ((result (*)(__VA_ARGS__))proc("gl" #name))
+
+static unsigned shader(unsigned kind, const char *source)
+{
+    unsigned made = GL(unsigned, CreateShader, unsigned)(kind);
+    GL(void, ShaderSource, unsigned, int, const char **, const int *)(made, 1, &source, NULL);
+    GL(void, CompileShader, unsigned)(made);
+    int ok = 0;
+    GL(void, GetShaderiv, unsigned, unsigned, int *)(made, 0x8B81, &ok);
+    if (!ok) {
+        char text[300] = "";
+        GL(void, GetShaderInfoLog, unsigned, int, int *, char *)(made, sizeof text, NULL, text);
+        SAY("shader: %s", text);
+    }
+    return ok ? made : 0;
+}
+
+static int conflict(int handle, int type, void *request, void *data)
+{
+    SAY("the TV wants its video path back");
+    P.stop = 1;
+    return 1;
+}
+
+static void show_pictures(void *gfx, void *egl);
+
+static void *run(void *unused)
+{
+    pthread_setname_np(pthread_self(), "video-path");
+    /* libgfx-video-output uses this one without naming it. */
+    dlopen("libxdg-shell-unstable-v6-client.so.0", RTLD_NOW | RTLD_GLOBAL);
+    void *rm = open_lib("libtv-resource-manager.so.1", RTLD_LOCAL);
+    void *gfx = open_lib("libgfx-video-output.so.0", RTLD_LOCAL);
+    void *egl = open_lib("libEGL.so.1", RTLD_LOCAL);
+    int missing = 0, handle = 0, registered = -1, allocated = -1;
+    fn_i sign_up = find(rm, "rm_register", &missing), leave = find(rm, "rm_unregister", &missing);
+    fn_i take = find(rm, "rm_allocate_resources", &missing);
+    fn_i give = find(rm, "rm_deallocate_resources", &missing);
+    int (*init)(unsigned, int, unsigned, unsigned) = find(gfx, "Gfx_Videooutput_Initialize", &missing);
+    fn_i finish = find(gfx, "Gfx_Videooutput_Finalize", &missing);
+    static int32_t request[64], given[512];
+    memset(request, 0, sizeof request);
+    memset(given, 0, sizeof given);
+    if (!missing) {
+        registered = sign_up(conflict, NULL, &handle, NULL);
+        /* One main video scaler, as the photo viewer asks for it. */
+        request[0] = 1;
+        request[1] = 7;
+        request[21] = 2;
+        if (!registered)
+            allocated = take(handle, request, given);
+    }
+    int opened = -1;
+    if (!allocated) {
+        /* The library points EGL at its own platform for the whole process. */
+        const char *platform = getenv("EGL_PLATFORM");
+        char *before = platform ? strdup(platform) : NULL;
+        opened = init(P.parent, given[1], P.w, P.h);
+        if (before)
+            setenv("EGL_PLATFORM", before, 1);
+        else
+            unsetenv("EGL_PLATFORM");
+        free(before);
+    }
+    SAY("registered %d, scaler %d (id %d), opened %d on window %u", registered, allocated, given[1],
+        opened, P.parent);
+    if (!opened) {
+        show_pictures(gfx, egl);
+        finish();
+    }
+    if (P.state >= 0)
+        P.state = -1;
+    if (!allocated) {
+        memset(request, 0, sizeof request);
+        request[0] = 1;
+        request[1] = given[1];
+        give(handle, request);
+    }
+    if (!registered)
+        leave(handle);
+    SAY("closed");
+    return NULL;
+}
+
+static void show_pictures(void *gfx, void *egl)
+{
+    int missing = 0;
+    void *client = open_lib("libwayland-client.so.0", RTLD_LOCAL);
+    proc = find(egl, "eglGetProcAddress", &missing);
+    fn_i swap = find(egl, "eglSwapBuffers", &missing);
+    fn_i egl_data_of = find(gfx, "Gfx_Videooutput_Get_EGLData", &missing);
+    fn_i crop = find(gfx, "Gfx_Videooutput_Set_Crop_Size", &missing);
+    fn_i geometry = find(gfx, "Gfx_Videooutput_Set_Geometry", &missing);
+    fn_i mute = find(gfx, "Gfx_Videooutput_Set_Mute", &missing);
+    fn_p global = find(gfx, "get_videooutput_global_data", &missing);
+    fn_i buffers = find(gfx, "Gfx_Videooutput_Egl_Current_Number_of_Buffers", &missing);
+    fn_i buffer_index = find(gfx, "Gfx_Videooutput_Egl_Get_Index", &missing);
+    fn_i on_release = find(gfx, "Gfx_Videooutput_Wayland_Register_Release_Cb", &missing);
+    void *release = find(gfx, "Gfx_Videooutput_Release_Cb", &missing);
+    fn_i fd_of = find(client, "wl_display_get_fd", &missing);
+    fn_i roundtrip = find(client, "wl_display_roundtrip", &missing);
+    fn_i listen = find(client, "wl_proxy_add_listener", &missing);
+    void (*send)(void *, unsigned, ...) = find(client, "wl_proxy_marshal", &missing);
+    void *(*make)(void *, unsigned, const void *, unsigned, unsigned, ...) =
+        find(client, "wl_proxy_marshal_flags", &missing);
+    const void *callback_interface = find(client, "wl_callback_interface", &missing);
+    destroy_proxy = find(client, "wl_proxy_destroy", &missing);
+    W.prepare = find(client, "wl_display_prepare_read", &missing);
+    W.read = find(client, "wl_display_read_events", &missing);
+    W.pending = find(client, "wl_display_dispatch_pending", &missing);
+    W.flush = find(client, "wl_display_flush", &missing);
+    W.cancel = find(client, "wl_display_cancel_read", &missing);
+    if (missing)
+        return;
+    void *surface = NULL, *dpy = NULL, *context = NULL;
+    egl_data_of(&surface, &dpy, &context);
+    char **data = global();
+    char *egl_data = data[0], *wayland = data[1];
+    W.display = *(void **)wayland;
+    W.fd = fd_of(W.display);
+    int count = buffers(egl_data);
+    on_release(wayland, release);
+    crop(0, 0, P.w, P.h);
+    geometry(0, 0, P.w, P.h);
+#define busy(i) (*(volatile unsigned char *)(wayland + 88 + 12 * (i)))
+
+    void *(*image)(void *, void *, unsigned, void *, const int *) = (void *)proc("eglCreateImageKHR");
+    fn_i destroy_image = (fn_i)proc("eglDestroyImageKHR");
+    unsigned texture[IMAGES] = { 0 };
+    void *images[IMAGES] = { 0 };
+    GL(void, GenTextures, int, unsigned *)(IMAGES, texture);
+    int ok = image != NULL && destroy_image != NULL;
+    for (int i = 0; ok && i < IMAGES; i++) {
+        static const int kept[] = { 0x30D2, 1, 0x3038 };
+        images[i] = image(dpy, NULL, NATIVE_SURFACE_TIZEN, P.image[i], kept);
+        ok = images[i] != NULL;
+        if (!ok)
+            break;
+        GL(void, BindTexture, unsigned, unsigned)(0x0DE1, texture[i]);
+        GL(void, EGLImageTargetTexture2DOES, unsigned, void *)(0x0DE1, images[i]);
+        GL(void, TexParameteri, unsigned, unsigned, int)(0x0DE1, 0x2801, 0x2600);
+        GL(void, TexParameteri, unsigned, unsigned, int)(0x0DE1, 0x2800, 0x2600);
+        GL(void, TexParameteri, unsigned, unsigned, int)(0x0DE1, 0x2802, 0x812F);
+        GL(void, TexParameteri, unsigned, unsigned, int)(0x0DE1, 0x2803, 0x812F);
+    }
+    unsigned program = GL(unsigned, CreateProgram, void)();
+    unsigned v = shader(0x8B31, VERTEX), f = shader(0x8B30, FRAGMENT);
+    int linked = 0;
+    if (v && f) {
+        GL(void, AttachShader, unsigned, unsigned)(program, v);
+        GL(void, AttachShader, unsigned, unsigned)(program, f);
+        GL(void, LinkProgram, unsigned)(program);
+        GL(void, GetProgramiv, unsigned, unsigned, int *)(program, 0x8B82, &linked);
+    }
+    unsigned (*error)(void) = GL(unsigned, GetError, void);
+    SAY("%d buffers, pictures %s, shader %s, GL error %x", count, ok ? "shared" : "not shared",
+        linked ? "ready" : "failed", error());
+    if (!ok || !linked)
+        goto end;
+    GL(void, UseProgram, unsigned)(program);
+    GL(void, Viewport, int, int, int, int)(0, 0, P.w, P.h);
+    void (*bind)(unsigned, unsigned) = GL(void, BindTexture, unsigned, unsigned);
+    void (*draw)(unsigned, int, int) = GL(void, DrawArrays, unsigned, int, int);
+    void *(*fence)(unsigned, unsigned) = GL(void *, FenceSync, unsigned, unsigned);
+    unsigned (*wait_fence)(void *, unsigned, uint64_t) = GL(unsigned, ClientWaitSync, void *, unsigned, uint64_t);
+    void (*delete_fence)(void *) = GL(void, DeleteSync, void *);
+
+    struct screen screen = { open("/dev/dri/card0", O_RDWR | O_CLOEXEC), 0, 0, 16683333 };
+    struct pace pace = { 0 };
+    memset(&S, 0, sizeof S);
+    int first = 1, number_of = 0;
+    uint32_t last_slot = 0;
+    P.state = 1;
+    while (!P.stop) {
+        pthread_mutex_lock(&P.lock);
+        int index = -1;
+        int64_t due = 0;
+        if (P.queued) {
+            index = P.queue[0];
+            due = P.due[index];
+            memmove(P.queue, P.queue + 1, --P.queued * sizeof P.queue[0]);
+            P.use[index] = READING;
+        }
+        pthread_mutex_unlock(&P.lock);
+        if (index < 0) {
+            pump(now_ns() + 100000000, 1);
+            continue;
+        }
+        /* One buffer must be free to draw into, or the swap waits for it. */
+        for (int tries = 0; tries < 200 && !P.stop; tries++) {
+            int used = 0;
+            for (int i = 0; i < count; i++)
+                used += busy(i) != 0;
+            if (used < count - 1)
+                break;
+            pump(now_ns() + 1600000, 0);
+        }
+        bind(0x0DE1, texture[index]);
+        draw(4, 0, 3);
+        void *done = fence(0x9117, 0);
+        int swapped = swap(dpy, surface);
+        if (done) {
+            wait_fence(done, 1, 100000000);
+            delete_fence(done);
+        }
+        pthread_mutex_lock(&P.lock);
+        P.use[index] = FREE;
+        pthread_mutex_unlock(&P.lock);
+        int buffer = swapped ? buffer_index(egl_data) : -1;
+        if (buffer < 0 || buffer >= count) {
+            SAY("no buffer after the swap (%d, %d)", swapped, buffer);
+            break;
+        }
+
+        uint32_t number, slot = 0;
+        int64_t shown;
+        if (due && refresh(&screen, &number, &shown)) {
+            slot = place(&pace, due, P.lead, number, shown, screen.period);
+            if (last_slot && (int32_t)(slot - last_slot) <= 0 && (int32_t)(slot - last_slot) > -60)
+                slot = last_slot + 1;
+            int32_t ahead = (int32_t)(slot - number);
+            if (ahead < 0) {
+                S.late++;
+                slot = number;
+                ahead = 0;
+            }
+            if (ahead < 60) {
+                int64_t at = shown + (int64_t)(ahead * screen.period) + INTO_REFRESH_NS;
+                pump(at, 0);
+                sleep_until(at);
+            }
+            if (last_slot) {
+                int gap = (int)(slot - last_slot);
+                S.given[gap < 0 ? 0 : gap > 5 ? 5 : gap]++;
+            }
+            last_slot = slot;
+            period_ms = screen.period / 1e6;
+        }
+        void *screen_of = *(void **)(wayland + 40);
+        busy(buffer) = 1;
+        send(screen_of, 1, *(void **)(wayland + 84 + 12 * buffer), 0, 0);
+        send(screen_of, 2, 0, 0, P.w, P.h);
+        void *callback = make(screen_of, 3, callback_interface, 1, 0, NULL);
+        int64_t *at = &given_at[number_of++ & 31];
+        *at = now_ns();
+        listen(callback, on_pick_up, at);
+        send(screen_of, 6);
+        W.flush(W.display);
+        if (first) {
+            roundtrip(W.display);
+            mute(0);
+            SAY("first picture shown, buffer %d, GL error %x", buffer, error());
+            first = 0;
+        }
+        S.pictures++;
+        report(pace.step);
+    }
+    if (screen.card >= 0)
+        close(screen.card);
+    /* Let the last confirmations in, so none arrives for freed data. */
+    if (!first)
+        roundtrip(W.display);
+end:
+    for (int i = 0; i < IMAGES; i++)
+        if (images[i])
+            destroy_image(dpy, images[i]);
+    GL(void, DeleteTextures, int, const unsigned *)(IMAGES, texture);
+    GL(void, DeleteProgram, unsigned)(program);
+}
+
+/* Creates the surfaces mpv draws into and opens the video path below the
+ * window. Whether that worked shows in fluxa_video_path_state. */
+int fluxa_video_path_start(void *window, int w, int h, int lead_ms, void **images)
+{
+    if (P.running)
+        return 0;
+    int missing = 0;
+    void *wl2 = open_lib("libecore_wl2.so.1", RTLD_LOCAL);
+    unsigned (*id_of)(void *) = find(wl2, "ecore_wl2_window_resource_id_get", &missing);
+    P.tbm = open_lib("libtbm.so.1", RTLD_LOCAL);
+    void *(*create)(int, int, uint32_t) = find(P.tbm, "tbm_surface_create", &missing);
+    if (missing)
+        return 0;
+    P.parent = id_of(window);
+    P.w = w;
+    P.h = h;
+    P.lead = lead_ms * 1000000LL;
+    P.stop = P.state = P.queued = 0;
+    memset(P.use, 0, sizeof P.use);
+    for (int i = 0; i < IMAGES; i++) {
+        P.image[i] = create(w, h, FORMAT_AR24);
+        images[i] = P.image[i];
+        if (!P.image[i]) {
+            SAY("surface %d not created", i);
+            return 0;
+        }
+    }
+    if (P.wake < 0)
+        P.wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (!P.parent || pthread_create(&P.thread, NULL, run, NULL)) {
+        SAY("not started, window %u", P.parent);
+        return 0;
+    }
+    P.running = 1;
+    return 1;
+}
+
+int fluxa_video_path_state(void)
+{
+    return P.state;
+}
+
+/* A surface to draw the next picture into, or -1 while all are in use. */
+int fluxa_video_path_take(void)
+{
+    int found = -1;
+    pthread_mutex_lock(&P.lock);
+    for (int i = 0; i < IMAGES && found < 0 && P.queued < 3; i++)
+        if (P.use[i] == FREE)
+            found = i;
+    if (found >= 0)
+        P.use[found] = DRAWING;
+    pthread_mutex_unlock(&P.lock);
+    return found;
+}
+
+/* The picture is drawn (or, if not, given back). `due_in` ns from now, or
+ * below 0 to show it at once. */
+void fluxa_video_path_give(int index, int drawn, int64_t due_in)
+{
+    pthread_mutex_lock(&P.lock);
+    P.use[index] = drawn ? QUEUED : FREE;
+    if (drawn) {
+        P.due[index] = due_in < 0 ? 0 : now_ns() + due_in;
+        P.queue[P.queued++] = index;
+    }
+    pthread_mutex_unlock(&P.lock);
+    uint64_t one = 1;
+    (void)!write(P.wake, &one, sizeof one);
+}
+
+void fluxa_video_path_stop(void)
+{
+    P.stop = 1;
+    if (P.running) {
+        uint64_t one = 1;
+        (void)!write(P.wake, &one, sizeof one);
+        pthread_join(P.thread, NULL);
+        P.running = 0;
+    }
+    int missing = 0;
+    fn_i destroy = find(P.tbm, "tbm_surface_destroy", &missing);
+    for (int i = 0; i < IMAGES; i++) {
+        if (P.image[i] && destroy)
+            destroy(P.image[i]);
+        P.image[i] = NULL;
+    }
+}

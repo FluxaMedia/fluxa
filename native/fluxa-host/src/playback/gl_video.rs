@@ -668,6 +668,10 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     // which libmpv build loads after the next restart.
     set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
     set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("integer") { "0" } else { "1" });
+    super::video_path::WANTED.store(
+        get("hi10pScreen") == Some("tv"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
     // TV audio: Surround (lossless PCM, up to 7.1, the track's own rate; mpv
     // steps down when the TV refuses a format) or Stereo 16-bit 48 kHz.

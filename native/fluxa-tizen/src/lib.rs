@@ -16,6 +16,8 @@ mod prof;
 mod remote;
 #[cfg(target_os = "linux")]
 mod vblank;
+#[cfg(target_os = "linux")]
+mod video_path;
 
 #[cfg(target_os = "linux")]
 #[global_allocator]

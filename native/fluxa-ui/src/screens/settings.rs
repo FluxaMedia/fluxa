@@ -144,6 +144,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "hi10pThreads"
         | "videoDrawThread"
         | "hi10pQueue"
+        | "hi10pScreen"
         | "videoRedraw"
         | "restartLead"
         | "hi10pBoost"
@@ -530,6 +531,8 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "videoPresentLead" => format!("{value} ms before due"),
         "tvSubtitleLead" => format!("{value} ms"),
         "hi10pQueue" => format!("{value}s"),
+        "hi10pScreen" if value == "tv" => "TV video path".to_owned(),
+        "hi10pScreen" => "App window".to_owned(),
         "restartLead" if value == "0" => localized_or("settings.option.off", "Off", language),
         "restartLead" => format!("{value} frames"),
         "hi10pBoost" if value == "off" => localized_or("settings.option.off", "Off", language),

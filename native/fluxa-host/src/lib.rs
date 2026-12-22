@@ -146,6 +146,8 @@ mod system;
 pub use images::dom_images;
 #[cfg(feature = "gl-video")]
 pub use playback::gl_video;
+#[cfg(feature = "gl-video")]
+pub use playback::video_path;
 pub use playback::hdr;
 pub use playback::tv_look;
 #[cfg(not(target_arch = "wasm32"))]
