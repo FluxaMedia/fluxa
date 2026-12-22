@@ -2115,9 +2115,23 @@ impl MountedSkin {
         let Some((target, ancestors)) = path.split_last() else {
             return Vec::new();
         };
-        let Some(&target) = self.placed.get(&target.id) else {
+        let Some(&focused) = self.placed.get(&target.id) else {
             return Vec::new();
         };
+        let target = path
+            .windows(2)
+            .rev()
+            .find(|pair| {
+                let holder = &pair[0].skin;
+                holder.kind == "grid" || holder.kind == "scroll" && prop(holder, "axis") != "y"
+            })
+            .and_then(|pair| self.placed.get(&pair[1].id))
+            .map_or(focused, |card| {
+                Rect::from_min_max(
+                    Pos2::new(focused.left().min(card.left()), focused.top().min(card.top())),
+                    Pos2::new(focused.right().max(card.right()), focused.bottom().max(card.bottom())),
+                )
+            });
         let regions = self.scroll_regions();
         let mut steps: Vec<crate::Reveal> = ancestors
             .iter()
