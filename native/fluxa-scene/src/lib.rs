@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use fluxa_text::{GlyphAtlas, SUBPIXELS, Shaped};
+use fluxa_text::{COLOR_SIDE, GlyphAtlas, MASK_SIDE, SUBPIXELS, Shaped};
 
 mod damage;
 mod textures;
@@ -380,6 +380,7 @@ struct Built {
     instances: Vec<Instance>,
     ramp: Option<Ramp>,
     rounded: Option<Ramp>,
+    pages: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -607,6 +608,9 @@ impl Scene {
             return false;
         }
         atlas.begin_frame();
+        for built in self.entries.values().filter_map(|entry| entry.built.as_ref()) {
+            atlas.touch(built.pages);
+        }
         let mut rebuilt = Vec::new();
         loop {
             let generation = atlas.generation();
@@ -935,6 +939,7 @@ fn build_primitive(
                 }],
                 ramp,
                 rounded,
+                pages: 0,
             }
         }
         Primitive::Hole {
@@ -953,6 +958,7 @@ fn build_primitive(
                 instances,
                 ramp: None,
                 rounded,
+                pages: 0,
             }
         }
         Primitive::Shadow {
@@ -973,6 +979,7 @@ fn build_primitive(
             }],
             ramp: None,
             rounded,
+            pages: 0,
         },
         Primitive::Text {
             origin,
@@ -980,7 +987,7 @@ fn build_primitive(
             color,
         } => {
             let color = color.premultiplied();
-            let atlas_size = atlas.size() as f32;
+            let mut pages = 0;
             let instances = shaped
                 .glyphs
                 .iter()
@@ -989,6 +996,8 @@ fn build_primitive(
                     let slot = atlas.slot(glyph, scale, steps.rem_euclid(SUBPIXELS as i32) as u32)?;
                     let x = (steps.div_euclid(SUBPIXELS as i32) + slot.left) as f32;
                     let y = ((origin[1] + glyph.y) * scale).round() - slot.top as f32;
+                    pages |= 1 << slot.page;
+                    let side = if slot.color { COLOR_SIDE } else { MASK_SIDE } as f32;
                     Some(Instance {
                         rect: [x, y, slot.width as f32, slot.height as f32],
                         clip,
@@ -997,10 +1006,10 @@ fn build_primitive(
                         border: [0.0; 4],
                         params: [0.0, if slot.color { MODE_EMOJI } else { MODE_GLYPH }, 0.0, 0.0],
                         uv: [
-                            slot.x as f32 / atlas_size,
-                            slot.y as f32 / atlas_size,
-                            (slot.x + slot.width) as f32 / atlas_size,
-                            (slot.y + slot.height) as f32 / atlas_size,
+                            slot.x as f32 / side,
+                            slot.y as f32 / side,
+                            (slot.x + slot.width) as f32 / side,
+                            (slot.y + slot.height) as f32 / side,
                         ],
                         angle: 0.0,
                     })
@@ -1010,6 +1019,7 @@ fn build_primitive(
                 instances,
                 ramp: None,
                 rounded,
+                pages,
             }
         }
     }

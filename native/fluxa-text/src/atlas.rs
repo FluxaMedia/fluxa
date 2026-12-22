@@ -26,9 +26,11 @@ pub struct Slot {
     pub left: i32,
     pub top: i32,
     pub color: bool,
+    pub page: u32,
 }
 
 pub struct Upload {
+    pub color: bool,
     pub x: u32,
     pub y: u32,
     pub width: u32,
@@ -36,38 +38,62 @@ pub struct Upload {
     pub data: Vec<u8>,
 }
 
-pub struct GlyphAtlas {
-    size: u32,
-    slots: HashMap<Key, Option<Slot>>,
+#[derive(Clone, Copy, Default)]
+struct Page {
     shelf_y: u32,
     shelf_h: u32,
     cursor_x: u32,
+    used: u64,
+}
+
+impl Page {
+    fn place(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
+        if self.cursor_x + width > PAGE {
+            if self.shelf_y + self.shelf_h + height > PAGE {
+                return None;
+            }
+            self.shelf_y += self.shelf_h;
+            self.shelf_h = 0;
+            self.cursor_x = 0;
+        }
+        if self.shelf_y + height > PAGE {
+            return None;
+        }
+        let at = (self.cursor_x, self.shelf_y);
+        self.cursor_x += width;
+        self.shelf_h = self.shelf_h.max(height);
+        Some(at)
+    }
+}
+
+pub struct GlyphAtlas {
+    slots: HashMap<Key, Option<Slot>>,
+    pages: [Page; MASK_PAGES + COLOR_PAGES],
     uploads: Vec<Upload>,
+    frame: u64,
     generation: u64,
-    evicted: bool,
+    flushed: bool,
     scaler: ScaleContext,
 }
 
 const PAD: u32 = 1;
-const MAX_SIZE: u32 = 4096;
+const PAGE: u32 = 512;
+pub const MASK_SIDE: u32 = 2048;
+pub const COLOR_SIDE: u32 = 1024;
+const MASK_PAGES: usize = ((MASK_SIDE / PAGE) * (MASK_SIDE / PAGE)) as usize;
+const COLOR_PAGES: usize = ((COLOR_SIDE / PAGE) * (COLOR_SIDE / PAGE)) as usize;
 
 impl GlyphAtlas {
     pub fn new() -> Self {
         Self {
-            size: 1024,
             slots: HashMap::new(),
-            shelf_y: 0,
-            shelf_h: 0,
-            cursor_x: 0,
+            pages: [Page::default(); MASK_PAGES + COLOR_PAGES],
             uploads: Vec::new(),
+            frame: 1,
             generation: 0,
-            evicted: false,
+            flushed: false,
             scaler: ScaleContext::new(),
         }
-    }
-
-    pub fn size(&self) -> u32 {
-        self.size
     }
 
     pub fn generation(&self) -> u64 {
@@ -75,7 +101,15 @@ impl GlyphAtlas {
     }
 
     pub fn begin_frame(&mut self) {
-        self.evicted = false;
+        self.frame += 1;
+        self.flushed = false;
+    }
+
+    pub fn touch(&mut self, mut pages: u32) {
+        while pages != 0 {
+            self.pages[pages.trailing_zeros() as usize].used = self.frame;
+            pages &= pages - 1;
+        }
     }
 
     pub fn take_uploads(&mut self) -> Vec<Upload> {
@@ -91,8 +125,11 @@ impl GlyphAtlas {
             px,
             step,
         };
-        if let Some(slot) = self.slots.get(&key) {
-            return *slot;
+        if let Some(&slot) = self.slots.get(&key) {
+            if let Some(slot) = slot {
+                self.pages[slot.page as usize].used = self.frame;
+            }
+            return slot;
         }
         let slot = self.rasterize(glyph, key)?;
         self.slots.insert(key, slot);
@@ -124,7 +161,7 @@ impl GlyphAtlas {
         };
         let color = matches!(image.content, Content::Color);
         let pixels: Vec<u8> = match image.content {
-            Content::Mask => image.data.iter().flat_map(|a| [*a; 4]).collect(),
+            Content::Mask => image.data,
             Content::Color => image
                 .data
                 .chunks_exact(4)
@@ -134,11 +171,15 @@ impl GlyphAtlas {
                     [scaled(px[0]), scaled(px[1]), scaled(px[2]), px[3]]
                 })
                 .collect(),
-            Content::SubpixelMask => image.data.chunks_exact(4).flat_map(|px| [px[3]; 4]).collect(),
+            Content::SubpixelMask => image.data.chunks_exact(4).map(|px| px[3]).collect(),
         };
         let (width, height) = (image.placement.width, image.placement.height);
-        let (x, y) = self.allocate(width + PAD, height + PAD)?;
+        if width + PAD > PAGE || height + PAD > PAGE {
+            return Some(None);
+        }
+        let (page, x, y) = self.allocate(color, width + PAD, height + PAD)?;
         self.uploads.push(Upload {
+            color,
             x,
             y,
             width,
@@ -153,43 +194,105 @@ impl GlyphAtlas {
             left: image.placement.left,
             top: image.placement.top,
             color,
+            page,
         }))
     }
 
-    fn allocate(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
-        if width > MAX_SIZE || height > MAX_SIZE {
-            return None;
-        }
-        loop {
-            if self.cursor_x + width > self.size {
-                self.shelf_y += self.shelf_h;
-                self.shelf_h = 0;
-                self.cursor_x = 0;
+    fn allocate(&mut self, color: bool, width: u32, height: u32) -> Option<(u32, u32, u32)> {
+        let (first, count, side) = if color {
+            (MASK_PAGES, COLOR_PAGES, COLOR_SIDE)
+        } else {
+            (0, MASK_PAGES, MASK_SIDE)
+        };
+        let range = first..first + count;
+        let found = range.clone().find_map(|page| {
+            self.pages[page]
+                .place(width, height)
+                .map(|at| (page, at))
+        });
+        let (page, (x, y)) = match found {
+            Some(found) => found,
+            None => {
+                let oldest = range
+                    .clone()
+                    .filter(|&page| self.pages[page].used < self.frame)
+                    .min_by_key(|&page| self.pages[page].used);
+                let page = match oldest {
+                    Some(page) => {
+                        self.evict(page..page + 1, side, first);
+                        page
+                    }
+                    None => {
+                        if std::mem::replace(&mut self.flushed, true) {
+                            return None;
+                        }
+                        self.evict(range, side, first);
+                        self.generation += 1;
+                        first
+                    }
+                };
+                (page, self.pages[page].place(width, height)?)
             }
-            if width > self.size || self.shelf_y + height > self.size {
-                if self.size < MAX_SIZE {
-                    self.size *= 2;
-                } else if std::mem::replace(&mut self.evicted, true) {
-                    return None;
-                }
-                self.slots.clear();
-                self.uploads.clear();
-                self.shelf_y = 0;
-                self.shelf_h = 0;
-                self.cursor_x = 0;
-                self.generation += 1;
-                continue;
-            }
-            let at = (self.cursor_x, self.shelf_y);
-            self.cursor_x += width;
-            self.shelf_h = self.shelf_h.max(height);
-            return Some(at);
+        };
+        self.pages[page].used = self.frame;
+        let (column, row) = origin(page - first, side);
+        Some((page as u32, column + x, row + y))
+    }
+
+    fn evict(&mut self, pages: std::ops::Range<usize>, side: u32, first: usize) {
+        self.slots
+            .retain(|_, slot| slot.is_none_or(|slot| !pages.contains(&(slot.page as usize))));
+        let color = first != 0;
+        for page in pages {
+            self.pages[page] = Page::default();
+            let (x, y) = origin(page - first, side);
+            self.uploads.retain(|upload| {
+                upload.color != color
+                    || upload.x < x
+                    || upload.x >= x + PAGE
+                    || upload.y < y
+                    || upload.y >= y + PAGE
+            });
         }
     }
+}
+
+fn origin(index: usize, side: u32) -> (u32, u32) {
+    let index = index as u32;
+    let across = side / PAGE;
+    (index % across * PAGE, index / across * PAGE)
 }
 
 impl Default for GlyphAtlas {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_atlas_reuses_only_the_stalest_page() {
+        let mut atlas = GlyphAtlas::new();
+        for _ in 0..MASK_PAGES {
+            atlas.allocate(false, PAGE, PAGE).unwrap();
+        }
+        atlas.begin_frame();
+        atlas.touch(((1 << MASK_PAGES) - 1) & !(1 << 3));
+        let (page, x, y) = atlas.allocate(false, PAGE, PAGE).unwrap();
+        assert_eq!((page, x, y), (3, 3 * PAGE, 0));
+        assert_eq!(atlas.generation(), 0);
+    }
+
+    #[test]
+    fn flushes_once_when_every_page_is_in_use() {
+        let mut atlas = GlyphAtlas::new();
+        for _ in 0..COLOR_PAGES {
+            atlas.allocate(true, PAGE, PAGE).unwrap();
+        }
+        assert!(atlas.allocate(true, PAGE, PAGE).is_some());
+        assert_eq!(atlas.generation(), 1);
     }
 }

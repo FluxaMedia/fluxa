@@ -2,7 +2,7 @@ mod backdrop;
 
 use std::collections::HashMap;
 
-use fluxa_text::GlyphAtlas;
+use fluxa_text::{COLOR_SIDE, GlyphAtlas, MASK_SIDE};
 use wgpu::util::DeviceExt;
 
 use fluxa_scene::{Damage, GLYPH_TEXTURE, Instance, RAMP_TEXELS, Ramp, Rect, Scene, TextureKey};
@@ -13,11 +13,6 @@ struct Globals {
     size: [f32; 2],
     srgb: f32,
     pad: f32,
-}
-
-struct Image {
-    bind: wgpu::BindGroup,
-    texture: wgpu::Texture,
 }
 
 struct Retained {
@@ -49,14 +44,15 @@ pub struct SceneRenderer {
     globals_bind: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
     linear: wgpu::Sampler,
-    images: HashMap<TextureKey, Image>,
+    images: HashMap<TextureKey, wgpu::BindGroup>,
     instances: wgpu::Buffer,
     capacity: u64,
     ramp_layout: wgpu::BindGroupLayout,
     ramp_texture: wgpu::Texture,
     ramp_bind: wgpu::BindGroup,
     ramp_rows: u32,
-    glyph_size: u32,
+    glyphs: wgpu::Texture,
+    emoji: wgpu::Texture,
     uploaded: bool,
     pending: std::ops::Range<u32>,
     srgb: bool,
@@ -87,16 +83,28 @@ impl SceneRenderer {
         });
         let ramp_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fluxa-scene-ramps"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fluxa-scene"),
@@ -194,7 +202,9 @@ impl SceneRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let (ramp_texture, ramp_bind) = ramp_resources(device, &ramp_layout, 1);
+        let glyphs = atlas_texture(device, MASK_SIDE, wgpu::TextureFormat::R8Unorm);
+        let emoji = atlas_texture(device, COLOR_SIDE, wgpu::TextureFormat::Rgba8Unorm);
+        let (ramp_texture, ramp_bind) = ramp_resources(device, &ramp_layout, 1, &emoji);
         let mut renderer = Self {
             pipeline,
             replace,
@@ -216,7 +226,8 @@ impl SceneRenderer {
             ramp_texture,
             ramp_bind,
             ramp_rows: 1,
-            glyph_size: 0,
+            glyphs: glyphs.clone(),
+            emoji,
             uploaded: false,
             pending: 0..0,
             srgb: format.is_srgb(),
@@ -224,6 +235,7 @@ impl SceneRenderer {
             presentation: Default::default(),
         };
         renderer.upload_rgba(device, queue, 0, [1, 1], &[255; 4]);
+        renderer.adopt(device, GLYPH_TEXTURE, glyphs);
         renderer
     }
 
@@ -261,35 +273,19 @@ impl SceneRenderer {
                 },
             ],
         });
-        self.images.insert(key, Image { bind, texture });
+        self.images.insert(key, bind);
     }
 
-    fn sync_glyphs(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, atlas: &mut GlyphAtlas) {
-        if self.glyph_size != atlas.size() {
-            self.glyph_size = atlas.size();
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("fluxa-glyph-atlas"),
-                size: wgpu::Extent3d {
-                    width: self.glyph_size,
-                    height: self.glyph_size,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            self.adopt(device, GLYPH_TEXTURE, texture);
-        }
-        let Some(image) = self.images.get(&GLYPH_TEXTURE) else {
-            return;
-        };
+    fn sync_glyphs(&self, queue: &wgpu::Queue, atlas: &mut GlyphAtlas) {
         for upload in atlas.take_uploads() {
+            let (texture, bytes) = if upload.color {
+                (&self.emoji, 4)
+            } else {
+                (&self.glyphs, 1)
+            };
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &image.texture,
+                    texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d {
                         x: upload.x,
@@ -301,7 +297,7 @@ impl SceneRenderer {
                 &upload.data,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(upload.width * 4),
+                    bytes_per_row: Some(upload.width * bytes),
                     rows_per_image: Some(upload.height),
                 },
                 wgpu::Extent3d {
@@ -363,7 +359,7 @@ impl SceneRenderer {
             };
         }
         let mut damage = scene.take_damage();
-        self.sync_glyphs(device, queue, atlas);
+        self.sync_glyphs(queue, atlas);
         let batches = scene.batches();
         let mut backdrop = None;
         let mut chains = Vec::new();
@@ -451,7 +447,7 @@ impl SceneRenderer {
         if needed > self.ramp_rows {
             self.ramp_rows = needed.next_power_of_two();
             (self.ramp_texture, self.ramp_bind) =
-                ramp_resources(device, &self.ramp_layout, self.ramp_rows);
+                ramp_resources(device, &self.ramp_layout, self.ramp_rows, &self.emoji);
             upload = true;
         }
         if upload && !ramps.is_empty() {
@@ -540,7 +536,7 @@ impl SceneRenderer {
                 if !whole && index == 0 {
                     let at = first_clear + n as u32;
                     pass.set_pipeline(&self.replace);
-                    pass.set_bind_group(1, self.images.get(&0).map(|image| &image.bind), &[]);
+                    pass.set_bind_group(1, self.images.get(&0), &[]);
                     pass.draw(0..4, at..at + 1);
                     draws += 1;
                 }
@@ -563,7 +559,7 @@ impl SceneRenderer {
                     } else if fluxa_scene::is_external(batch.texture) {
                         external.bind_group(fluxa_scene::TextureId::from_key(batch.texture))
                     } else {
-                        self.images.get(&batch.texture).map(|image| &image.bind)
+                        self.images.get(&batch.texture)
                     };
                     let Some(bind) = bind else {
                         continue;
@@ -646,6 +642,7 @@ fn ramp_resources(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     rows: u32,
+    emoji: &wgpu::Texture,
 ) -> (wgpu::Texture, wgpu::BindGroup) {
     debug_assert_eq!(size_of::<Ramp>(), RAMP_TEXELS as usize * 16);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -666,12 +663,37 @@ fn ramp_resources(
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("fluxa-scene-ramps"),
         layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(
+                    &emoji.create_view(&Default::default()),
+                ),
+            },
+        ],
     });
     (texture, bind)
+}
+
+fn atlas_texture(device: &wgpu::Device, side: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("fluxa-glyph-atlas"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
 }
 
 #[cfg(all(test, feature = "desktop-demo"))]
