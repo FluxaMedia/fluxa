@@ -1219,7 +1219,7 @@ impl Widget {
             } else {
                 skin.gap.unwrap_or(style.gap)
             });
-        if matches!(skin.kind.as_str(), "page" | "grid") {
+        if matches!(skin.kind.as_str(), "page" | "grid") && skin.width.or(style.width).is_none() {
             layout = layout.align_self(AlignSelf::STRETCH);
         }
         if let Some(place) = style.place {
