@@ -14,6 +14,7 @@ use wgpu::util::DeviceExt;
 pub mod hdr_compose;
 mod mipmaps;
 pub mod platform;
+pub mod present;
 pub mod queue_gate;
 pub mod scene;
 pub mod svg_icons;

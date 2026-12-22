@@ -13,6 +13,7 @@ pub(super) struct Frame {
 struct Output {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    presentation: fluxa_renderer::present::Presentation,
 }
 
 impl Output {
@@ -22,19 +23,12 @@ impl Output {
             | wgpu::CurrentSurfaceTexture::Suboptimal(target) => target,
             _ => return false,
         };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("fluxa-scene-present"),
-            });
-        encoder.copy_texture_to_texture(
-            frame.source.as_image_copy(),
-            target.texture.as_image_copy(),
-            frame.source.size(),
-        );
+        let commands = self
+            .presentation
+            .encode(&self.device, &frame.source, &target.texture);
         {
             let _queue = fluxa_renderer::queue_gate::guard();
-            self.queue.submit([encoder.finish()]);
+            self.queue.submit([commands]);
         }
         if let Some(hook) = &frame.hook {
             hook();
@@ -114,6 +108,7 @@ impl Presenter {
         let output = Output {
             device: device.clone(),
             queue: queue.clone(),
+            presentation: Default::default(),
         };
         if cfg!(target_arch = "wasm32") || backend == wgpu::Backend::Gl {
             return Self {

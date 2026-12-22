@@ -61,6 +61,7 @@ pub struct SceneRenderer {
     pending: std::ops::Range<u32>,
     srgb: bool,
     backdrop: Option<backdrop::Backdrop>,
+    presentation: crate::present::Presentation,
 }
 
 impl SceneRenderer {
@@ -220,6 +221,7 @@ impl SceneRenderer {
             pending: 0..0,
             srgb: format.is_srgb(),
             backdrop: None,
+            presentation: Default::default(),
         };
         renderer.upload_rgba(device, queue, 0, [1, 1], &[255; 4]);
         renderer
@@ -325,19 +327,7 @@ impl SceneRenderer {
 
     pub fn present(&self, device: &wgpu::Device, target: &wgpu::Texture) -> Option<wgpu::CommandBuffer> {
         let frame = self.frame.as_ref()?;
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("fluxa-scene-present"),
-        });
-        encoder.copy_texture_to_texture(
-            frame.texture.as_image_copy(),
-            target.as_image_copy(),
-            wgpu::Extent3d {
-                width: frame.size[0],
-                height: frame.size[1],
-                depth_or_array_layers: 1,
-            },
-        );
-        Some(encoder.finish())
+        Some(self.presentation.encode(device, &frame.texture, target))
     }
 
     pub fn render(
@@ -615,7 +605,8 @@ impl SceneRenderer {
             format: self.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
