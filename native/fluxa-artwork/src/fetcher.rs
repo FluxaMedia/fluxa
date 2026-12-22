@@ -4,11 +4,12 @@ pub struct ArtworkFetcher {
     pub(super) client: reqwest::Client,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) runtime: tokio::runtime::Runtime,
-    pub(super) decode_slots: Arc<Semaphore>,
-    pub(super) hero_decode_slots: Arc<Semaphore>,
-    pub(super) animation_decode_slots: Arc<Semaphore>,
-    pub(super) prefetch_decode_slots: Arc<Semaphore>,
-    pub(super) read_slots: Arc<Semaphore>,
+    pub(super) download_slots: Gate,
+    pub(super) decode_slots: Gate,
+    pub(super) hero_decode_slots: Gate,
+    pub(super) animation_decode_slots: Gate,
+    pub(super) prefetch_decode_slots: Gate,
+    pub(super) read_slots: Gate,
     pub(super) sender: Sender<(
         String,
         [u32; 2],
@@ -23,7 +24,7 @@ pub struct ArtworkFetcher {
     )>,
     /// Covers both queued and active work, so repeated immediate-mode draws
     /// coalesce into one fetch instead of filling the queue with duplicates.
-    pub(super) pending: HashSet<String>,
+    pub(super) pending: HashMap<String, Arc<Ticket>>,
     pub(super) in_flight: HashSet<String>,
     pub(super) in_flight_prefetch: HashSet<String>,
     pub(super) queued: Vec<QueuedArtwork>,
@@ -75,14 +76,15 @@ impl ArtworkFetcher {
             client,
             #[cfg(not(target_arch = "wasm32"))]
             runtime,
-            decode_slots: Arc::new(Semaphore::new(decode_concurrency)),
-            hero_decode_slots: Arc::new(Semaphore::new(1)),
-            animation_decode_slots: Arc::new(Semaphore::new(MAX_ANIMATION_DECODE_IN_FLIGHT)),
-            prefetch_decode_slots: Arc::new(Semaphore::new(MAX_PREFETCH_DECODE_IN_FLIGHT)),
-            read_slots: Arc::new(Semaphore::new(MAX_CACHE_READS_IN_FLIGHT)),
+            download_slots: Gate::new(MAX_DOWNLOADS_IN_FLIGHT),
+            decode_slots: Gate::new(decode_concurrency),
+            hero_decode_slots: Gate::new(1),
+            animation_decode_slots: Gate::new(MAX_ANIMATION_DECODE_IN_FLIGHT),
+            prefetch_decode_slots: Gate::new(MAX_PREFETCH_DECODE_IN_FLIGHT),
+            read_slots: Gate::new(MAX_CACHE_READS_IN_FLIGHT),
             sender,
             receiver,
-            pending: HashSet::new(),
+            pending: HashMap::new(),
             in_flight: HashSet::new(),
             in_flight_prefetch: HashSet::new(),
             queued: Vec::new(),
@@ -143,7 +145,8 @@ impl ArtworkFetcher {
         }
         self.failed.remove(&key);
 
-        if self.pending.contains(&key) {
+        if let Some(ticket) = self.pending.get(&key) {
+            ticket.refresh(priority_rank(priority), self.epoch, self.next_sequence);
             if priority != Priority::Prefetch {
                 self.in_flight_prefetch.remove(&key);
             }
@@ -158,7 +161,9 @@ impl ArtworkFetcher {
             return Some(key);
         }
 
-        self.pending.insert(key.clone());
+        let ticket = Arc::new(Ticket::default());
+        ticket.refresh(priority_rank(priority), self.epoch, self.next_sequence);
+        self.pending.insert(key.clone(), ticket);
         let result_key = key.clone();
         let request = QueuedArtwork {
             key,
@@ -183,17 +188,19 @@ impl ArtworkFetcher {
             self.in_flight_prefetch.insert(request.key.clone());
         }
         self.in_flight.insert(request.key.clone());
+        let ticket = self.pending.get(&request.key).cloned().unwrap_or_default();
+        let download_slots = self.download_slots.clone();
         let sender = self.sender.clone();
         let client = self.client.clone();
         let cache_dir = self.cache_dir.clone();
-        let decode_slots = Arc::clone(if request.priority == Priority::Hero {
-            &self.hero_decode_slots
+        let decode_slots = if request.priority == Priority::Hero {
+            self.hero_decode_slots.clone()
         } else {
-            &self.decode_slots
-        });
-        let animation_decode_slots = Arc::clone(&self.animation_decode_slots);
-        let prefetch_decode_slots = Arc::clone(&self.prefetch_decode_slots);
-        let read_slots = Arc::clone(&self.read_slots);
+            self.decode_slots.clone()
+        };
+        let animation_decode_slots = self.animation_decode_slots.clone();
+        let prefetch_decode_slots = self.prefetch_decode_slots.clone();
+        let read_slots = self.read_slots.clone();
         let key_for_task = request.key;
         let source_url = request.source_url;
         let target_size = request.target_size;
@@ -209,7 +216,8 @@ impl ArtworkFetcher {
                     cache_path,
                     &source_url,
                     target_size,
-                    priority,
+                    &ticket,
+                    download_slots,
                     decode_slots,
                     animation_decode_slots,
                     prefetch_decode_slots,
@@ -222,7 +230,9 @@ impl ArtworkFetcher {
                     &source_url,
                     target_size,
                     priority,
+                    &ticket,
                     read_slots,
+                    download_slots,
                     decode_slots,
                     animation_decode_slots,
                     prefetch_decode_slots,

@@ -19,6 +19,8 @@ mod framing;
 use framing::*;
 pub use framing::{column_profile, framing_center};
 mod cache;
+mod gate;
+use gate::*;
 #[cfg(unix)]
 pub use cache::limit_disk_cache;
 use cache::*;
@@ -36,7 +38,6 @@ use std::{
     },
     time::{Duration, SystemTime},
 };
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use web_time::Instant;
 
 pub mod stream;
@@ -96,7 +97,8 @@ pub fn low_memory() -> bool {
 // prepare the initial document before the user scrolls, while still bounding
 // network and decode pressure. Decoding itself remains on the artwork worker
 // runtime, never on the UI thread.
-pub const MAX_IN_FLIGHT: usize = 32;
+pub const MAX_IN_FLIGHT: usize = 256;
+const MAX_DOWNLOADS_IN_FLIGHT: usize = 12;
 // Keep background warming from occupying every network/decode slot before
 // newly visible artwork gets a chance to start.
 const MAX_PREFETCH_IN_FLIGHT: usize = 4;

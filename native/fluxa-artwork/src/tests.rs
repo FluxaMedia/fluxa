@@ -226,3 +226,31 @@ fn opaque_artwork_is_cached_compressed_and_reads_back() {
     assert!(read.get_pixel(10, 10).0[2].abs_diff(160) <= 3);
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn freed_slot_goes_to_the_card_still_on_screen() {
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    runtime.block_on(async {
+        let gate = Gate::new(1);
+        let ticket = |rank, seen| {
+            let ticket = std::sync::Arc::new(Ticket::default());
+            ticket.refresh(rank, seen, 0);
+            ticket
+        };
+        let held = gate.acquire(&ticket(1, 1)).await;
+        let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let tasks = [("scrolled-past", 1), ("on-screen", 9)].map(|(name, seen)| {
+            let (gate, order, ticket) = (gate.clone(), order.clone(), ticket(1, seen));
+            tokio::spawn(async move {
+                let _permit = gate.acquire(&ticket).await;
+                order.lock().unwrap().push(name);
+            })
+        });
+        tokio::task::yield_now().await;
+        drop(held);
+        for task in tasks {
+            task.await.unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), ["on-screen", "scrolled-past"]);
+    });
+}

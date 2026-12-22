@@ -18,10 +18,12 @@ pub(super) async fn prepare_raster(
     source_url: &str,
     target_size: [u32; 2],
     priority: Priority,
-    read_slots: Arc<Semaphore>,
-    decode_slots: Arc<Semaphore>,
-    animation_decode_slots: Arc<Semaphore>,
-    prefetch_decode_slots: Arc<Semaphore>,
+    ticket: &Arc<Ticket>,
+    read_slots: Gate,
+    download_slots: Gate,
+    decode_slots: Gate,
+    animation_decode_slots: Gate,
+    prefetch_decode_slots: Gate,
 ) -> Result<PreparedImage, String> {
     let raster = |image| PreparedImage {
         image,
@@ -34,8 +36,9 @@ pub(super) async fn prepare_raster(
     if let Some(path) = cache_path.clone() {
         let (decode_permit, prefetch_permit, _) = acquire_decode_permits(
             read_slots,
-            animation_decode_slots,
-            Arc::clone(&prefetch_decode_slots),
+            animation_decode_slots.clone(),
+            prefetch_decode_slots.clone(),
+            ticket,
             priority,
             false,
         )
@@ -63,15 +66,18 @@ pub(super) async fn prepare_raster(
             return Ok(prepared);
         }
     }
+    let download_permit = download_slots.acquire(ticket).await;
     let bytes = fetch_bytes(client, &fetch_url(source_url, target_size)).await?;
     let (decode_permit, prefetch_permit, _) = acquire_decode_permits(
         decode_slots,
-        Arc::new(Semaphore::new(1)),
+        animation_decode_slots,
         prefetch_decode_slots,
+        ticket,
         priority,
         false,
     )
     .await;
+    drop(download_permit);
     blocking(move || {
         let _decode_permit = decode_permit;
         let _prefetch_permit = prefetch_permit;
@@ -98,17 +104,18 @@ pub(super) async fn prepare_animation(
     cache_path: Option<PathBuf>,
     source_url: &str,
     target_size: [u32; 2],
-    priority: Priority,
-    decode_slots: Arc<Semaphore>,
-    animation_decode_slots: Arc<Semaphore>,
-    prefetch_decode_slots: Arc<Semaphore>,
+    ticket: &Arc<Ticket>,
+    download_slots: Gate,
+    decode_slots: Gate,
+    animation_decode_slots: Gate,
+    prefetch_decode_slots: Gate,
 ) -> Result<PreparedImage, String> {
     if stream::is_video_url(source_url) {
         return Ok(PreparedImage {
             image: RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255])),
-            animation: (priority != Priority::Prefetch)
+            animation: (!ticket.is_prefetch())
                 .then(|| stream::MediaSource::Video(source_url.to_owned())),
-            warm_only: priority == Priority::Prefetch,
+            warm_only: ticket.is_prefetch(),
 ..Default::default()
 });
     }
@@ -125,6 +132,7 @@ pub(super) async fn prepare_animation(
     let bytes: Arc<[u8]> = match cached {
         Some(bytes) => bytes.into(),
         None => {
+            let _download_permit = download_slots.acquire(ticket).await;
             let bytes = fetch_bytes(client, source_url).await?;
             if let Some(path) = cache_path {
                 let copy = bytes.clone();
@@ -133,7 +141,7 @@ pub(super) async fn prepare_animation(
             bytes.into()
         }
     };
-    if priority == Priority::Prefetch {
+    if ticket.is_prefetch() {
         return Ok(PreparedImage {
             image: RgbaImage::new(1, 1),
             animation: None,
@@ -145,7 +153,8 @@ pub(super) async fn prepare_animation(
         decode_slots,
         animation_decode_slots,
         prefetch_decode_slots,
-        priority,
+        ticket,
+        Priority::Visible,
         true,
     )
     .await;
@@ -174,40 +183,24 @@ pub(super) async fn prepare_animation(
 }
 
 pub(super) async fn acquire_decode_permits(
-    decode_slots: Arc<Semaphore>,
-    animation_decode_slots: Arc<Semaphore>,
-    prefetch_decode_slots: Arc<Semaphore>,
+    decode_slots: Gate,
+    animation_decode_slots: Gate,
+    prefetch_decode_slots: Gate,
+    ticket: &Arc<Ticket>,
     priority: Priority,
     animated: bool,
-) -> (
-    OwnedSemaphorePermit,
-    Option<OwnedSemaphorePermit>,
-    Option<OwnedSemaphorePermit>,
-) {
+) -> (Permit, Option<Permit>, Option<Permit>) {
     let prefetch_permit = if priority == Priority::Prefetch {
-        Some(
-            prefetch_decode_slots
-                .acquire_owned()
-                .await
-                .expect("artwork prefetch semaphore remains open"),
-        )
+        Some(prefetch_decode_slots.acquire(ticket).await)
     } else {
         None
     };
     let animation_permit = if animated {
-        Some(
-            animation_decode_slots
-                .acquire_owned()
-                .await
-                .expect("animation decode semaphore remains open"),
-        )
+        Some(animation_decode_slots.acquire(ticket).await)
     } else {
         None
     };
-    let decode_permit = decode_slots
-        .acquire_owned()
-        .await
-        .expect("artwork decode semaphore remains open");
+    let decode_permit = decode_slots.acquire(ticket).await;
     (decode_permit, prefetch_permit, animation_permit)
 }
 
