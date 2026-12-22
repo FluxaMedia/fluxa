@@ -915,6 +915,11 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
             "progress".into(),
             resume.map_or(0.0, |card| card.progress).into(),
         );
+        let star = ratings
+            .first()
+            .and_then(|rating| rating["value"].as_str())
+            .map(|value| format!("★ {value}"));
+        fields.insert("star".into(), star.unwrap_or_default().into());
         fields.insert("ratings".into(), ratings.into());
         let trailing = home.trailer.as_ref().is_some_and(|trailer| {
             !trailer.finished

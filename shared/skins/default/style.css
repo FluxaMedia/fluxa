@@ -1214,7 +1214,20 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 }
 
 @media (form: desktop) {
-  .hero, .hero-skeleton { height: 76vh; }
+  .hero, .hero-skeleton { height: min(76vh, 720px); }
+  .hero .hero-media { width: 100%; height: 100%; }
+  .hero .scrim-side { background: linear-gradient(to right, color-mix(in srgb, var(--color-background) 90%, transparent) 0%, color-mix(in srgb, var(--color-background) 45%, transparent) 40%, color-mix(in srgb, var(--color-background) 0%, transparent) 68%); }
+  .hero .scrim-bottom { height: 100%; background: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 64%, var(--color-background) 100%); }
+  .hero-line { gap: 10px; align-items: center; }
+  .hero-tag { padding: 1px 7px; border: 1px solid #767B89; border-radius: 5px; font-size: 12px; font-weight: 600; color: #C3C6D0; }
+  .hero-facts { font-size: 14px; font-weight: 600; color: #C3C6D0; }
+  .no-desktop { display: none; }
+  .sidebar { justify-content: flex-start; padding: 20px 12px; gap: 4px; }
+  .sidebar .rail-strut { width: 52px; }
+  .sidebar .rail-strut.wide { width: 232px; }
+  .sidebar .rail-item { height: 46px; padding: 0 15px; }
+  .sidebar .rail-icon { width: 22px; height: 22px; }
+  .rail-account .rail-avatar, .rail-account .avatar-img, .rail-account .avatar-blank { width: 24px; height: 24px; }
   .feed { overlap: 0vh; padding-top: var(--space-4); }
   .hero-clear { height: 0; }
   .hero .hero-content { padding: 0 gutter var(--step-48); gap: var(--step-16); }
@@ -1222,7 +1235,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .hero-dot { width: 8px; height: 8px; border-radius: var(--radius-pill); background: #FFFFFF59; }
   .hero-dot.current { width: 28px; background: #FFFFFF; }
   .hero .title-logo { width: 420px; height: 170px; }
-  .hero .synopsis { font-size: var(--text-md); width: 38rem; }
+  .hero .synopsis { font-size: 16px; line-height: 1.5; width: 540px; color: #C3C6D0; }
+  .continue { width: 300px; }
+  .home-feed .shelf h2 { font-size: 20px; }
   .hero .actions button { height: 50px; padding: 0 var(--space-5); font-size: var(--text-md); }
   .hero .actions .icon-btn { width: 50px; height: 50px; background: #FFFFFF2E; }
 }

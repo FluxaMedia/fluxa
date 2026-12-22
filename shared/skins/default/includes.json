@@ -167,6 +167,44 @@
         "class": "rail-strut {nav.width}"
       },
       {
+        "type": "row",
+        "tag": "a",
+        "class": "rail-item rail-account",
+        "action": {
+          "name": "open_settings"
+        },
+        "children": [
+          {
+            "include": "avatar",
+            "class": "rail-avatar",
+            "with": {
+              "image": "home.profileAvatarUrl",
+              "name": "home.profileName",
+              "badge": "nav.update.icon",
+              "ring": "nav.update.ring"
+            }
+          },
+          {
+            "type": "text",
+            "class": "rail-label-open",
+            "text": "{home.profileName}",
+            "when": "nav.expanded"
+          },
+          {
+            "type": "text",
+            "class": "rail-label",
+            "text": "{home.profileName}",
+            "when": "!nav.expanded && !nav.collapsed",
+            "props": {
+              "follow": "sidebar"
+            }
+          }
+        ],
+        "props": {
+          "selected": "{nav.profile.active}"
+        }
+      },
+      {
         "each": "nav.items",
         "as": "item",
         "template": {
@@ -255,42 +293,41 @@
         }
       },
       {
+        "type": "spacer",
+        "class": "grow desktop-only"
+      },
+      {
         "type": "row",
         "tag": "a",
-        "class": "rail-item",
+        "class": "rail-item desktop-only",
         "action": {
           "name": "open_settings"
         },
         "children": [
           {
-            "include": "avatar",
-            "class": "rail-avatar",
-            "with": {
-              "image": "home.profileAvatarUrl",
-              "name": "home.profileName",
-              "badge": "nav.update.icon",
-              "ring": "nav.update.ring"
+            "type": "icon",
+            "class": "rail-icon",
+            "props": {
+              "name": "Sliders",
+              "size": 28
             }
           },
           {
             "type": "text",
             "class": "rail-label-open",
-            "text": "{home.profileName}",
+            "i18n": "nav.settings",
             "when": "nav.expanded"
           },
           {
             "type": "text",
             "class": "rail-label",
-            "text": "{home.profileName}",
+            "i18n": "nav.settings",
             "when": "!nav.expanded && !nav.collapsed",
             "props": {
               "follow": "sidebar"
             }
           }
-        ],
-        "props": {
-          "selected": "{nav.profile.active}"
-        }
+        ]
       }
     ]
   },
@@ -631,9 +668,34 @@
             }
           },
           {
+            "type": "row",
+            "class": "hero-line desktop-only",
+            "children": [
+              {
+                "type": "row",
+                "class": "hero-tag",
+                "when": "slide.star",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "{slide.star}"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "class": "hero-facts",
+                "text": "{slide.eyebrow}",
+                "props": {
+                  "lines": 1
+                }
+              }
+            ]
+          },
+          {
             "type": "text",
             "tag": "small",
-            "class": "hero-meta wide-only",
+            "class": "hero-meta wide-only no-desktop",
             "text": "{slide.eyebrow}"
           },
           {
@@ -649,7 +711,7 @@
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings",
+            "class": "ratings no-desktop",
             "children": [
               {
                 "each": "slide.ratings",
