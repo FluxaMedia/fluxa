@@ -174,7 +174,7 @@
                     "key": "\"discover:contentType\"",
                     "value": "discover.contentType",
                     "options": "discover.typeOptions",
-                    "width": "160"
+                    "width": "140"
                   }
                 },
                 {
@@ -183,7 +183,7 @@
                     "key": "\"discover:catalog\"",
                     "value": "discover.catalog",
                     "options": "discover.catalogOptions",
-                    "width": "240"
+                    "width": "200"
                   },
                   "when": "len(discover.catalogOptions) > 0"
                 },
@@ -193,7 +193,7 @@
                     "key": "\"discover:extra\"",
                     "value": "discover.extra",
                     "options": "discover.extraOptions",
-                    "width": "200"
+                    "width": "160"
                   },
                   "when": "discover.hasExtra"
                 }
