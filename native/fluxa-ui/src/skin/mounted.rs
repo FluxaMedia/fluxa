@@ -2778,7 +2778,11 @@ impl MountedSkin {
                 ));
             };
             let mut look = if input {
-                stylesheet::base_with("input", &[])
+                let mut look = stylesheet::base_with("input", &[]);
+                if style.fill != Color32::TRANSPARENT {
+                    look.fill = style.fill;
+                }
+                look
             } else {
                 style.clone()
             };
@@ -2806,7 +2810,7 @@ impl MountedSkin {
             } else {
                 None
             };
-            let search_fill = search.then(|| {
+            let search_fill = (search && style.fill == Color32::TRANSPARENT).then(|| {
                 Fill::Solid(rgba(crate::geometry::metrics::ink(
                     crate::theme::style::tone::faint(),
                 )))
