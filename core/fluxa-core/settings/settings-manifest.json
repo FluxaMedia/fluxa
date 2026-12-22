@@ -550,7 +550,7 @@
     {
       "key": "tvColors",
       "type": "string",
-      "default": "off",
+      "default": "on",
       "scope": "profile",
       "category": "playback"
     },
