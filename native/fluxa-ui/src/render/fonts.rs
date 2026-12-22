@@ -4,7 +4,7 @@ pub struct Face {
     pub data: Vec<u8>,
 }
 
-pub const FAMILY: &str = "Archivo";
+pub const FAMILY: &str = "Manrope";
 
 pub fn faces() -> Vec<Face> {
     let custom = fluxa_theme::user::active_fonts();
@@ -13,23 +13,22 @@ pub fn faces() -> Vec<Face> {
         (
             "regular",
             400.0,
-            &include_bytes!("../../../../apps/android/app/src/main/res/font/archivo_regular.ttf")[..],
+            &include_bytes!("../../fonts/manrope_regular.ttf")[..],
         ),
         (
             "medium",
             500.0,
-            &include_bytes!("../../../../apps/android/app/src/main/res/font/archivo_medium.ttf")[..],
+            &include_bytes!("../../fonts/manrope_medium.ttf")[..],
         ),
         (
             "semibold",
             600.0,
-            &include_bytes!("../../../../apps/android/app/src/main/res/font/archivo_semibold.ttf")
-                [..],
+            &include_bytes!("../../fonts/manrope_semibold.ttf")[..],
         ),
         (
             "bold",
             700.0,
-            &include_bytes!("../../../../apps/android/app/src/main/res/font/archivo_bold.ttf")[..],
+            &include_bytes!("../../fonts/manrope_bold.ttf")[..],
         ),
     ] {
         let data = custom
@@ -58,4 +57,3 @@ pub fn faces() -> Vec<Face> {
     }
     faces
 }
-

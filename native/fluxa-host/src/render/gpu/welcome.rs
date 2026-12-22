@@ -41,7 +41,7 @@ fn build_shaper() -> Shaper {
             None => shaper.register(face.data),
         }
     }
-    shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, emoji, system-ui, sans-serif");
+    shaper.set_stack("Manrope, Noto Sans Arabic, Noto Sans Hebrew, emoji, system-ui, sans-serif");
     shaper.warm();
     shaper
 }
