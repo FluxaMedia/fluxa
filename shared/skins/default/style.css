@@ -582,6 +582,7 @@ hero-synopsis-size { font-size: 16; }
 .fill-space { flex-fill: 1; }
 
 .poster-grid { column-width: poster-width; gap: var(--gap-loose); }
+.episode-grid { column-width: 19.5rem; gap: var(--gap-loose); }
 
 
 .page, .skeleton, .tabs, .detail, .pick { gap: var(--gap-loose); }
@@ -601,6 +602,7 @@ hero-synopsis-size { font-size: 16; }
   justify-content: flex-end;
 }
 
+.episode-grid,
 .compact-only,
 .mobile-only,
 .tv-only,
@@ -1173,6 +1175,12 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 @media (form: desktop) {
   .sidebar .rail-item.active, .sidebar .rail-item:selected { background: var(--ink-full); color: var(--color-background); }
   .sidebar .rail-item.active .rail-label, .sidebar .rail-item.active .rail-label-open, .sidebar .rail-item.active .rail-icon { color: var(--color-background); }
+  .episode-grid { display: flex; }
+  .episode-strip { display: none; }
+  .detail-hero .actions { gap: var(--step-12); }
+  .detail-hero .actions .primary { height: 50px; padding: 0 28px; }
+  .detail-hero .action-row { gap: var(--step-12); }
+  .detail-hero .action-row .icon-btn { width: 50px; height: 50px; border-radius: var(--radius-pill); background: #FFFFFF2E; }
 }
 
 @media (size: compact), (max-height: 479px) {

@@ -77,7 +77,20 @@
                       }
                     }
                   ],
-                  "class": "page-snug"
+                  "class": "page-snug episode-strip"
+                },
+                {
+                  "type": "grid",
+                  "class": "episode-grid",
+                  "children": [
+                    {
+                      "each": "detail.episodes",
+                      "as": "ep",
+                      "template": {
+                        "include": "episode_card"
+                      }
+                    }
+                  ]
                 }
               ]
             }
