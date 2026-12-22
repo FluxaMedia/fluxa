@@ -306,6 +306,7 @@ impl Gpu {
             instance: instance,
             _surface: native_surface.clone(),
             adapter,
+            presenter: presenter::Presenter::new(&device, &queue),
             surface: Some(Arc::new(surface)),
             device,
             queue,

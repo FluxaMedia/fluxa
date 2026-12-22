@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
 use super::*;
+use super::presenter;
 use fluxa_renderer::scene::SceneRenderer;
 use fluxa_scene::{Node, Scene};
 use fluxa_text::{GlyphAtlas, Shaper};
 
 const WORDMARK: u64 = 1;
+const PRESENT_WAIT: Duration = Duration::from_millis(4);
 
 pub(super) struct MountedWelcome {
     skin: fluxa_ui::MountedSkin,
@@ -455,7 +457,10 @@ impl Gpu {
         }
         timer.mark("scene");
         let started = web_time::Instant::now();
-        let drawn = {
+        let free = self.presenter.idle();
+        let drawn = if !free {
+            None
+        } else {
             let backend = self.textures.lock();
             mounted.renderer.render(
                 &self.device,
@@ -494,39 +499,50 @@ impl Gpu {
                     std::mem::take(&mut mounted.idle),
                 ));
             }
-        } else {
+        } else if free {
             mounted.idle += 1;
         }
         timer.mark("submit");
-        if mounted.stale {
+        mounted.stale |= self.presenter.take_failure();
+        let repaint = if free { repaint } else { PRESENT_WAIT };
+        if free && mounted.stale {
             let surface = self.surface.as_ref().ok_or("surface detached")?;
-            let frame = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(frame)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-                _ => return Err("Welcome surface frame unavailable".to_owned()),
-            };
-            let target = match self.hdr.as_mut() {
-                Some(hdr) => hdr.ui_target(&self.device, [self.config.width, self.config.height]),
-                None => frame.texture.clone(),
-            };
-            let copy = mounted
-                .renderer
-                .present(&self.device, &target)
-                .ok_or("Welcome frame is missing")?;
-            let composed = self.hdr.as_ref().and_then(|hdr| {
-                let view = frame.texture.create_view(&Default::default());
-                hdr.compose(&self.device, &self.queue, &view)
-            });
-            {
-                let _guard = fluxa_renderer::queue_gate::guard();
-                self.queue.submit(std::iter::once(copy).chain(composed));
-            }
-            if let Some(pre_present) = pre_present {
-                pre_present();
-            }
-            {
-                let _guard = fluxa_renderer::queue_gate::guard();
-                self.queue.present(frame);
+            if let Some(hdr) = self.hdr.as_mut() {
+                self.presenter.exclusive(|| {
+                    let frame = match surface.get_current_texture() {
+                        wgpu::CurrentSurfaceTexture::Success(frame)
+                        | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                        _ => return Err("Welcome surface frame unavailable".to_owned()),
+                    };
+                    let target =
+                        hdr.ui_target(&self.device, [self.config.width, self.config.height]);
+                    let copy = mounted
+                        .renderer
+                        .present(&self.device, &target)
+                        .ok_or("Welcome frame is missing")?;
+                    let view = frame.texture.create_view(&Default::default());
+                    let composed = hdr.compose(&self.device, &self.queue, &view);
+                    {
+                        let _guard = fluxa_renderer::queue_gate::guard();
+                        self.queue.submit(std::iter::once(copy).chain(composed));
+                    }
+                    if let Some(pre_present) = pre_present {
+                        pre_present();
+                    }
+                    let _guard = fluxa_renderer::queue_gate::guard();
+                    self.queue.present(frame);
+                    Ok(())
+                })?;
+            } else {
+                self.presenter.show(presenter::Frame {
+                    surface: surface.clone(),
+                    source: mounted
+                        .renderer
+                        .frame()
+                        .ok_or("Welcome frame is missing")?
+                        .clone(),
+                    hook: pre_present.cloned(),
+                });
             }
             timer.mark("present");
             mounted.stale = false;

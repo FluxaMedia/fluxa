@@ -594,7 +594,7 @@ impl ApplicationHandler<AccessEvent> for App {
         host.set_image_picker(Box::new(pick_image));
         host.set_folder_picker(Box::new(pick_folder));
         let notified = window.clone();
-        host.set_pre_present(Box::new(move || notified.pre_present_notify()));
+        host.set_pre_present(std::sync::Arc::new(move || notified.pre_present_notify()));
         #[cfg(target_os = "linux")]
         mpris::start(host.clone());
         #[cfg(any(target_os = "linux", target_os = "windows"))]

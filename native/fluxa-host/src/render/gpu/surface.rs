@@ -37,10 +37,10 @@ impl Gpu {
         self.config.format = output.map_or(self.sdr_format, |output| output.format);
         self.config.color_space =
             output.map_or(wgpu::SurfaceColorSpace::Auto, |output| output.color_space);
-        {
+        self.presenter.exclusive(|| {
             let _queue = fluxa_renderer::queue_gate::guard();
             surface.configure(&self.device, &self.config);
-        }
+        });
         self.hdr = output.map(|output| {
             crate::playback::hdr::HdrState::new(&self.device, output, self.sdr_format, &display)
         });
@@ -70,10 +70,10 @@ impl Gpu {
         self.config.width = size[0].max(1);
         self.config.height = size[1].max(1);
         if let Some(surface) = self.surface.as_ref() {
-            {
+            self.presenter.exclusive(|| {
                 let _queue = fluxa_renderer::queue_gate::guard();
                 surface.configure(&self.device, &self.config);
-            }
+            });
             if let Some(hdr) = self.hdr.as_mut() {
                 hdr.refresh(&surface.display_hdr_info(&self.adapter));
             }
@@ -88,7 +88,8 @@ impl Gpu {
 
     pub(crate) fn detach_surface(&mut self) {
         self.forget_presented();
-        self.surface = None;
+        let surface = &mut self.surface;
+        self.presenter.exclusive(|| *surface = None);
     }
 
     pub(crate) fn attach_surface(
@@ -113,10 +114,10 @@ impl Gpu {
         }
         self.config.width = size[0].max(1);
         self.config.height = size[1].max(1);
-        {
+        self.presenter.exclusive(|| {
             let _queue = fluxa_renderer::queue_gate::guard();
             surface.configure(&self.device, &self.config);
-        }
+        });
         self.surface = Some(Arc::new(surface));
         self.forget_presented();
         self._surface = native_surface;

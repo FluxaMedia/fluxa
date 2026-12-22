@@ -9,6 +9,7 @@ pub(crate) use probe::{ClickTarget, TextRun};
 mod create;
 mod draw;
 use draw::*;
+mod presenter;
 mod surface;
 mod welcome;
 pub(crate) use surface::surface_alpha_mode;
@@ -22,6 +23,7 @@ pub(crate) struct Gpu {
     pub(crate) instance: wgpu::Instance,
     _surface: NativeSurface,
     adapter: wgpu::Adapter,
+    presenter: presenter::Presenter,
     surface: Option<Arc<wgpu::Surface<'static>>>,
     pub(crate) device: wgpu::Device,
     queue: wgpu::Queue,

@@ -172,7 +172,7 @@ use state::actions::*;
 use state::route::*;
 use state::sync::*;
 
-pub type PrePresent = Box<dyn Fn() + Send>;
+pub type PrePresent = Arc<dyn Fn() + Send + Sync>;
 
 pub use controls::semantics::{AccessNode, AccessTree, Role};
 pub use playback::player::{
