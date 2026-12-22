@@ -345,6 +345,7 @@ struct Pass<'a> {
 
 const WINDOW_MIN: usize = 24;
 const LIST_BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
+const CARDS_PER_FRAME: usize = 24;
 const WINDOW_REACH: usize = 6;
 const WINDOW_SLACK: usize = 2;
 
@@ -555,18 +556,30 @@ impl Widget {
                 _ => None,
             };
             let windowed_here = windowed.is_some();
-            let full;
+            let grown;
             let skin = match windowed {
                 Some(ref node) => node,
-                None if windowable => {
-                    full = super::lazy::realize_all(skin);
-                    &full
-                }
-                None => skin,
+                None => match super::lazy::windowable(skin).filter(|_| !style.hidden) {
+                    Some(handle) => {
+                        let count = if pass.restoring && children.is_empty() {
+                            handle.count()
+                        } else {
+                            handle.count().min(children.len() + CARDS_PER_FRAME)
+                        };
+                        pass.deferred += usize::from(count < handle.count());
+                        grown = super::lazy::windowed(skin, super::lazy::realize_range(handle, 0..count));
+                        &grown
+                    }
+                    None => skin,
+                },
             };
             let hosts_before = pass.hosts.len();
             pass.sliced = list.is_some();
-            let children = Self::reconcile(children, &skin.children, pass, ancestors, links, inner, here);
+            let children = if style.hidden {
+                Vec::new()
+            } else {
+                Self::reconcile(children, &skin.children, pass, ancestors, links, inner, here)
+            };
             let hosts = pass.hosts[hosts_before - usize::from(windowed_here)..].to_vec();
             ancestors.truncate(depth);
             links.truncate(link_depth);
