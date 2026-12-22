@@ -5866,5 +5866,22 @@
         ]
       }
     ]
+  },
+  "tab_dock": {
+    "type": "fixed",
+    "props": {
+      "anchor": "bottom"
+    },
+    "children": [
+      {
+        "type": "column",
+        "class": "compact-only nav-dock",
+        "children": [
+          {
+            "include": "navbar"
+          }
+        ]
+      }
+    ]
   }
 }

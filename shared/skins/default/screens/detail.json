@@ -252,6 +252,9 @@
       "class": "page"
     },
     {
+      "include": "tab_dock"
+    },
+    {
       "type": "fixed",
       "children": [
         {
@@ -263,15 +266,6 @@
           "include": "sidebar",
           "class": "wide-only detail-nav",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }
