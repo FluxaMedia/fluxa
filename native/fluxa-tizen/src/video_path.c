@@ -95,7 +95,8 @@ static int refresh(struct screen *s, uint32_t *number, int64_t *at)
 
 /* Which refresh each picture belongs to. The due times jitter by a few ms, so
  * they only steer a steady count, kept away from the edges of a refresh. */
-struct pace { double at, step, bias; int64_t due; int settled, odd; uint32_t slot; int began; };
+struct pace { double at, step, bias; int64_t due; int settled, odd; uint32_t slot; int began;
+              double raw, off; /* the last step, and how far the due time was from the count */ };
 
 static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number, int64_t shown,
                       double period)
@@ -117,6 +118,8 @@ static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number
             p->odd = 0;
         }
         at += usual ? p->step : step;
+        p->raw = step;
+        p->off = ideal - at;
         if (fabs(ideal - at) > 0.75)
             at = ideal;
         else
@@ -184,7 +187,7 @@ static void sleep_until(int64_t at)
 /* Ten seconds of pictures: refreshes from one to the next, as handed over and
  * as the TV's window system picked them up. */
 static struct {
-    int pictures, late, given[6], taken[6], slow;
+    int pictures, late, given[6], taken[6], slow, told;
     int64_t since, worst;
     uint32_t taken_at;
 } S;
@@ -202,6 +205,8 @@ static void picked_up(void *data, void *callback, uint32_t time)
     }
     S.taken_at = time;
     S.slow += after > 12;
+    if (after > 12 && S.told++ < 12)
+        SAY("a picture was picked up %lld ms after it was handed over", (long long)after);
     if (after > S.worst && after < 5000)
         S.worst = after;
 }
@@ -424,6 +429,7 @@ static void show_pictures(void *gfx, void *egl)
     memset(&S, 0, sizeof S);
     int first = 1, number_of = 0;
     uint32_t last_slot = 0;
+    int last_gap = 0;
     P.state = 1;
     while (!P.stop) {
         pthread_mutex_lock(&P.lock);
@@ -468,6 +474,7 @@ static void show_pictures(void *gfx, void *egl)
 
         uint32_t number, slot = 0;
         int64_t shown;
+        int64_t drawn = now_ns(), planned = 0;
         if (due && refresh(&screen, &number, &shown)) {
             slot = place(&pace, due, P.lead, number, shown, screen.period);
             if (last_slot && (int32_t)(slot - last_slot) <= 0 && (int32_t)(slot - last_slot) > -60)
@@ -480,12 +487,22 @@ static void show_pictures(void *gfx, void *egl)
             }
             if (ahead < 60) {
                 int64_t at = shown + (int64_t)(ahead * screen.period) + INTO_REFRESH_NS;
+                planned = at;
                 pump(at, 0);
                 sleep_until(at);
             }
             if (last_slot) {
                 int gap = (int)(slot - last_slot);
                 S.given[gap < 0 ? 0 : gap > 5 ? 5 : gap]++;
+                int three_two = fabs(pace.step - 2.5) < 0.05;
+                int broken = three_two && (gap < 2 || gap > 3 || gap == last_gap);
+                double moved = pace.off * screen.period / 1e6;
+                if ((broken || fabs(moved) > 6) && S.told++ < 12)
+                    SAY("%s: on screen %d refreshes after %d | due time %+.1f ms off the count, %.2f refreshes "
+                        "after the last | drawn %.1f ms before its time | %d waiting",
+                        broken ? "rhythm broken" : "due time moved", gap, last_gap, moved, pace.raw,
+                        planned ? (planned - drawn) / 1e6 : -1.0, P.queued);
+                last_gap = gap;
             }
             last_slot = slot;
             period_ms = screen.period / 1e6;
@@ -609,4 +626,48 @@ void fluxa_video_path_stop(void)
             destroy(P.image[i]);
         P.image[i] = NULL;
     }
+}
+
+/* How much later than the app's window the TV shows this path (ms), from its
+ * display driver: the picture processing takes time that depends on the frame
+ * rate and the picture mode. -1 if the driver does not say. The same question
+ * mpv asks for subtitles over the TV's own video (tizen_esplus.c). */
+int fluxa_video_path_delay(int fps_x100)
+{
+    struct { uint32_t plane, a[3]; uint16_t fps_x100; uint8_t progressive, b[5], select, c[7]; } in;
+    struct { uint32_t type, pad; uint64_t in, out; } ask;
+    static const int rates[] = { 2397, 2400, 2500, 2997, 3000, 5000, 5994, 6000 };
+    for (int i = 0; i < 8; i++)
+        if (abs(fps_x100 - rates[i]) <= 2)
+            fps_x100 = rates[i];
+    int card = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+    if (card < 0 || fps_x100 < 1000 || fps_x100 > 12000)
+        return -1;
+    uint64_t all_planes[2] = { 2, 1 }, model = 0;
+    ioctl(card, 0x4010640du, all_planes);
+    uint32_t planes[64], gap[2] = { 0 };
+    struct { uint64_t list; uint32_t count, pad; } found = { (uintptr_t)planes, 64, 0 };
+    int count = ioctl(card, 0xC01064B5u, &found) ? 0 : found.count < 64 ? (int)found.count : 64;
+    int known = 0;
+    for (int i = 0; i < count && !known; i++) {
+        memset(&in, 0, sizeof in);
+        in.plane = planes[i];
+        in.fps_x100 = fps_x100;
+        in.progressive = in.select = 1;
+        ask.type = 5;
+        ask.pad = 0;
+        ask.in = (uintptr_t)&in;
+        ask.out = (uintptr_t)&model;
+        known = !ioctl(card, 0xC0186459u, &ask) && model > 0 && model < 1000;
+    }
+    ask.type = 22;
+    ask.pad = 0;
+    ask.in = 0;
+    ask.out = (uintptr_t)gap;
+    if (ioctl(card, 0xC0186459u, &ask) || gap[0] > 4)
+        gap[0] = 0;
+    close(card);
+    int delay = known ? (int)model + (int)lrint(gap[0] * 1000.0 / 60) : -1;
+    SAY("the TV shows it %d ms after the window at %.2f fps", delay, fps_x100 / 100.0);
+    return delay;
 }

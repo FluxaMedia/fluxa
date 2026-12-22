@@ -127,6 +127,10 @@ impl Slots {
 pub(super) struct RenderThread {
     slots: Arc<Mutex<Slots>>,
     stop: Arc<AtomicBool>,
+    /// The pictures go out through the TV's video path, none come here.
+    outside: Arc<AtomicBool>,
+    /// When the UI last drew the player.
+    looked: Mutex<Instant>,
     cpu_ns: Arc<Mutex<Vec<u64>>>,
     handle: Option<JoinHandle<()>>,
     /// Until the thread reports in: whether mpv's render context was made.
@@ -200,11 +204,13 @@ impl RenderThread {
         }
         let slots = Arc::new(Mutex::new(Slots::default()));
         let stop = Arc::new(AtomicBool::new(false));
+        let outside = Arc::new(AtomicBool::new(false));
         let cpu_ns = Arc::new(Mutex::new(Vec::new()));
         let (started, result) = mpsc::channel();
         let keep = device.clone();
         let thread_slots = slots.clone();
         let thread_stop = stop.clone();
+        let thread_outside = outside.clone();
         let thread_cpu = cpu_ns.clone();
         let handle = std::thread::Builder::new()
             .name("mpv-draw".into())
@@ -218,6 +224,7 @@ impl RenderThread {
                     size,
                     thread_slots,
                     thread_stop,
+                    thread_outside,
                     thread_cpu,
                     started,
                 );
@@ -230,6 +237,8 @@ impl RenderThread {
         Ok(Self {
             slots,
             stop,
+            outside,
+            looked: Mutex::new(Instant::now()),
             cpu_ns,
             waker: handle.thread().clone(),
             handle: Some(handle),
@@ -285,6 +294,9 @@ impl RenderThread {
     /// The newest picture, once its drawing is done on the GPU (the UI
     /// context waits for the fence before it draws with it).
     pub(super) fn take(&self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
+        if let Ok(mut looked) = self.looked.lock() {
+            *looked = Instant::now();
+        }
         let (slot, fence, passed) = {
             let mut slots = self.slots.lock().ok()?;
             let next = slots.next()?;
@@ -315,8 +327,17 @@ impl RenderThread {
         Some(self.views[slot].clone())
     }
 
-    /// Whether a finished picture is waiting to be shown.
+    pub(super) fn outside(&self) -> bool {
+        self.outside.load(Ordering::Relaxed)
+    }
+
+    /// Whether a finished picture is waiting to be shown. With the pictures
+    /// going elsewhere, the window still needs a look now and then.
     pub(super) fn has_ready(&self) -> bool {
+        const LOOK: Duration = Duration::from_millis(500);
+        if self.outside() && self.looked.lock().is_ok_and(|looked| looked.elapsed() >= LOOK) {
+            return true;
+        }
         self.slots.lock().is_ok_and(|slots| slots.next().is_some())
     }
 
@@ -413,6 +434,7 @@ fn run(
     size: [u32; 2],
     slots: Arc<Mutex<Slots>>,
     stop: Arc<AtomicBool>,
+    outside: Arc<AtomicBool>,
     cpu_ns: Arc<Mutex<Vec<u64>>>,
     started: Started,
 ) {
@@ -535,6 +557,7 @@ fn run(
                 path = super::video_path::VideoPath::open(instance, display, &gl, size);
             }
             if path.is_some() {
+                outside.store(true, Ordering::Relaxed);
                 see_through(&gl, framebuffers[0], &slots);
             }
         }
@@ -542,6 +565,7 @@ fn run(
             && let Some(lost) = path.take()
         {
             eprintln!("video drawing thread: the TV took its video path back");
+            outside.store(false, Ordering::Relaxed);
             lost.close(&gl);
         }
         if let Some(path) = path.as_ref() {

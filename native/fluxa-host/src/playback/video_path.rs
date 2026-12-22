@@ -24,6 +24,9 @@ pub struct Platform {
     /// Shows a surface when due (None: at once), or gives it back undrawn.
     pub give: fn(usize, bool, Option<Duration>),
     pub stop: fn(),
+    /// How much later than Fluxa's window the TV shows this path, at this
+    /// frame rate.
+    pub delay: fn(f64) -> Option<Duration>,
 }
 
 static PLATFORM: OnceLock<Platform> = OnceLock::new();
@@ -36,6 +39,10 @@ pub fn set_platform(platform: Platform) {
 
 pub(crate) fn wanted() -> bool {
     WANTED.load(Ordering::Relaxed) && PLATFORM.get().is_some()
+}
+
+pub(crate) fn delay(fps: f64) -> Option<Duration> {
+    PLATFORM.get().and_then(|platform| (platform.delay)(fps))
 }
 
 const NATIVE_SURFACE_TIZEN: u32 = 0x32A1;

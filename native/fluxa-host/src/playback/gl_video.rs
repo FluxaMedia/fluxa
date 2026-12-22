@@ -123,6 +123,9 @@ struct Player {
     drops: [i64; 3],
     /// GPU and CPU time of each new mpv frame, for the 10 s log line.
     timer: GpuTimer,
+    /// How much later the sound plays (s), while the TV's video path shows the
+    /// pictures.
+    sound_shift: Option<f64>,
 }
 
 /// GPU time of mpv's drawing, with GL_EXT_disjoint_timer_query: each new
@@ -343,6 +346,7 @@ impl Player {
             perf_logged: Instant::now(),
             drops: [0; 3],
             timer: GpuTimer::default(),
+            sound_shift: None,
         })
     }
 
@@ -453,9 +457,40 @@ pub struct GlVideo {
     queue: Option<wgpu::Queue>,
     /// The "Video redraw" setting: redraw only when a new picture is ready.
     redraw_on_pictures: bool,
+    /// The audio delay chosen in the player menu (s).
+    audio_delay: f64,
 }
 
 impl GlVideo {
+    /// The TV shows its video path later than the window: the sound waits as
+    /// long, on top of the delay the user chose.
+    fn match_sound(&mut self) {
+        let Some(player) = self.player.as_mut() else {
+            return;
+        };
+        let outside = player.thread.as_ref().is_some_and(|thread| thread.outside());
+        if outside == player.sound_shift.is_some() {
+            return;
+        }
+        player.sound_shift = outside.then(|| {
+            let fps = player.session.client().query_property("container-fps");
+            let fps = fps.and_then(|fps| fps.parse().ok()).unwrap_or(23.976);
+            super::video_path::delay(fps).map_or(0.2, |delay| delay.as_secs_f64())
+        });
+        let total = self.audio_delay + player.sound_shift.unwrap_or(0.0);
+        eprintln!("video path: sound {total:.3} s later");
+        self.set_audio_delay(total);
+    }
+
+    fn set_audio_delay(&mut self, seconds: f64) {
+        if let Some(player) = self.player.as_mut() {
+            let args = ["set", "audio-delay", &format!("{seconds:.3}")].map(str::to_owned);
+            if let Err(error) = player.session.command(VideoCommand::Mpv(args.to_vec())) {
+                eprintln!("fluxa: audio delay not set: {error}");
+            }
+        }
+    }
+
     pub fn new(size: [u32; 2], options: Vec<(&'static str, String)>) -> Self {
         Self {
             options,
@@ -471,6 +506,7 @@ impl GlVideo {
             threaded: false,
             queue: None,
             redraw_on_pictures: false,
+            audio_delay: 0.0,
             rect: None,
             start: None,
             audio_languages: String::new(),
@@ -486,6 +522,7 @@ impl GlVideo {
         self.close();
         self.reap();
         self.error = None;
+        self.audio_delay = 0.0;
         if let Some(reason) = self.blocked.clone() {
             return self.fail(reason);
         }
@@ -802,6 +839,14 @@ impl VideoBackend for GlVideo {
     }
 
     fn command(&mut self, command: VideoCommand) {
+        if let VideoCommand::Mpv(args) = &command
+            && let [set, name, value] = args.as_slice()
+            && (set.as_str(), name.as_str()) == ("set", "audio-delay")
+        {
+            self.audio_delay = value.parse().unwrap_or(0.0);
+            let shift = self.player.as_ref().and_then(|player| player.sound_shift);
+            return self.set_audio_delay(self.audio_delay + shift.unwrap_or(0.0));
+        }
         let Some(player) = self.player.as_mut() else {
             return;
         };
@@ -836,6 +881,7 @@ impl VideoBackend for GlVideo {
     }
 
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
+        self.match_sound();
         match self.player.as_mut()?.draw(device) {
             Ok(view) => view,
             Err(error) => {
