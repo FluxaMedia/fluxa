@@ -94,9 +94,8 @@ static int refresh(struct screen *s, uint32_t *number, int64_t *at)
 }
 
 /* Which refresh each picture belongs to. The due times jitter by a few ms, so
- * they only steer a steady count, and two and a half refreshes a picture keep
- * both of their places in a refresh away from its edges. */
-struct pace { double at, step, bias; int64_t due; int settled; uint32_t slot; int began; };
+ * they only steer a steady count, kept away from the edges of a refresh. */
+struct pace { double at, step, bias; int64_t due; int settled, odd; uint32_t slot; int began; };
 
 static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number, int64_t shown,
                       double period)
@@ -108,11 +107,16 @@ static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number
         memset(p, 0, sizeof *p);
         at = ideal;
     } else {
-        if (!p->step)
-            p->step = step;
-        if (fabs(step - p->step) < 0.5)
+        int usual = p->step && fabs(step - p->step) < 0.5;
+        if (usual) {
             p->step += (step - p->step) / 32;
-        at += fabs(step - p->step) < 0.5 ? p->step : step;
+            p->odd = 0;
+        } else if (!p->step || ++p->odd == 4) {
+            /* The first step after a start can span lost pictures. */
+            p->step = step;
+            p->odd = 0;
+        }
+        at += usual ? p->step : step;
         if (fabs(ideal - at) > 0.75)
             at = ideal;
         else
@@ -121,10 +125,13 @@ static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number
     p->began = 1;
     p->due = due;
     p->at = at + (double)number;
-    if (fabs(p->step - 2.5) < 0.05) {
-        double half = p->at + p->bias, room = (half - floor(half / 0.5) * 0.5);
-        if (!p->settled || fabs(room - 0.25) > 0.2) {
-            p->bias = 0.25 - (p->at - floor(p->at / 0.5) * 0.5);
+    /* Two and a half refreshes fall on two places half a refresh apart, a whole
+     * number of them on one. */
+    double grid = fabs(p->step - 2.5) < 0.05 ? 0.5 : fabs(p->step - round(p->step)) < 0.02 ? 1 : 0;
+    if (grid > 0) {
+        double where = p->at + p->bias, room = where - floor(where / grid) * grid;
+        if (!p->settled || fabs(room - grid / 2) > grid * 0.4) {
+            p->bias = grid / 2 - (p->at - floor(p->at / grid) * grid);
             p->settled = 1;
         }
     } else {
@@ -365,7 +372,9 @@ static void show_pictures(void *gfx, void *egl)
     W.fd = fd_of(W.display);
     int count = buffers(egl_data);
     on_release(wayland, release);
-    crop(0, 0, P.w, P.h);
+    /* The library counts the lines of NV12 in pairs: with the full height the
+     * picture filled only the upper half of the screen. */
+    crop(0, 0, P.w, P.h / 2);
     geometry(0, 0, P.w, P.h);
 #define busy(i) (*(volatile unsigned char *)(wayland + 88 + 12 * (i)))
 

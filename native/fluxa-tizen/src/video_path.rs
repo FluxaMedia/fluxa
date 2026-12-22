@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use fluxa_host::video_path::{IMAGES, Platform, set_platform};
 
-/// How long before they are due pictures go out, as in Fluxa's window.
-const LEAD_MS: c_int = 55;
+/// How long before they are due pictures go out. mpv starts drawing about 41 ms
+/// before; asking for more hands them over whenever they are done, at no fixed
+/// point of the refresh.
+const LEAD_MS: c_int = 0;
 
 unsafe extern "C" {
     fn fluxa_video_path_start(
