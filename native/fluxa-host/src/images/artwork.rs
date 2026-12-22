@@ -505,7 +505,6 @@ impl ArtworkLoader {
                             fluxa_ui::gfx::TextureOptions::LINEAR,
                         );
                     }
-                    context.request_repaint();
                 }
             }
             let wait = if now >= stream.next_frame_at {
