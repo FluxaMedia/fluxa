@@ -2028,39 +2028,38 @@ impl MountedSkin {
         frames
     }
 
-    fn look_key(&self, widget: &Widget, pointer: Option<Pos2>, own: u8, enabled: bool, passive: bool) -> u64 {
+    fn scope_key(&self, chain: &[Link], pointer: Option<Pos2>, memo: &mut IdMap<u64>) -> u64 {
         use std::hash::{Hash, Hasher};
-        let states = self.states.borrow();
-        let focused = self.focused_styles.borrow();
-        let mut hasher = crate::util::fast::Fx::default();
-        (
-            stylesheet::generation(),
-            crate::geometry::metrics::active_key(),
-            own,
-            enabled,
-            passive,
-        )
-            .hash(&mut hasher);
-        for link in &widget.chain {
-            let recorded = states.get(&link.id).copied();
-            let mut flags = recorded.map_or(0, |(_, flags)| flags);
-            if let Some((rect, _)) = recorded
-                && pointer.is_some_and(|at| rect.contains(at))
-            {
-                flags |= stylesheet::HOVERED;
-            }
-            let style = focused.get(&link.id).unwrap_or(&link.inherited);
-            flags.hash(&mut hasher);
-            for class in &link.classes {
-                (Shared::as_ptr(class) as *const u8 as usize).hash(&mut hasher);
-            }
-            link.classes.len().hash(&mut hasher);
-            style.text_declared.then(|| style.text.to_array()).hash(&mut hasher);
-            style.font_size.map(f32::to_bits).hash(&mut hasher);
-            style.weight.map(f32::to_bits).hash(&mut hasher);
-            style.vars.hash(&mut hasher);
+        let Some((link, above)) = chain.split_last() else {
+            return 0;
+        };
+        if let Some(&kept) = memo.get(&link.id) {
+            return kept;
         }
-        hasher.finish()
+        let parent = self.scope_key(above, pointer, memo);
+        let recorded = self.states.borrow().get(&link.id).copied();
+        let mut flags = recorded.map_or(0, |(_, flags)| flags);
+        if let Some((rect, _)) = recorded
+            && pointer.is_some_and(|at| rect.contains(at))
+        {
+            flags |= stylesheet::HOVERED;
+        }
+        let focused = self.focused_styles.borrow();
+        let style = focused.get(&link.id).unwrap_or(&link.inherited);
+        let mut hasher = crate::util::fast::Fx::default();
+        parent.hash(&mut hasher);
+        flags.hash(&mut hasher);
+        for class in &link.classes {
+            (Shared::as_ptr(class) as *const u8 as usize).hash(&mut hasher);
+        }
+        link.classes.len().hash(&mut hasher);
+        style.text_declared.then(|| style.text.to_array()).hash(&mut hasher);
+        style.font_size.map(f32::to_bits).hash(&mut hasher);
+        style.weight.map(f32::to_bits).hash(&mut hasher);
+        style.vars.hash(&mut hasher);
+        let key = hasher.finish();
+        memo.insert(link.id, key);
+        key
     }
 
     fn panes<'a>(&'a self) -> Vec<&'a Widget> {
@@ -2272,6 +2271,8 @@ impl MountedSkin {
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
         let mut rail_hot: Option<bool> = None;
         let mut railed: IdMap<()> = IdMap::default();
+        let mut scopes: IdMap<u64> = IdMap::default();
+        let metrics = crate::geometry::metrics::active_key();
         let mut paned: IdMap<()> = IdMap::default();
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
@@ -2288,7 +2289,7 @@ impl MountedSkin {
                 stack.reverse();
                 continue;
             };
-            if widget.skin.kind == "fixed" && !overlay {
+            if widget.role & FIXED != 0 && !overlay {
                 deferred.push((widget, Vec2::ZERO, clip, parent));
                 continue;
             }
@@ -2545,7 +2546,14 @@ impl MountedSkin {
             let resolved = match widget.parts {
                 Some((rule, modifiers)) => {
                     let enabled = !node.props.get("disabled").is_some_and(truthy);
-                    let key = self.look_key(widget, input_state.pointer, flags, enabled, !interactive);
+                    let key = crate::util::fast::hash((
+                        self.scope_key(&widget.chain, input_state.pointer, &mut scopes),
+                        stylesheet::generation(),
+                        metrics,
+                        flags,
+                        enabled,
+                        interactive,
+                    ));
                     match widget.look.get().filter(|(kept, _)| *kept == key) {
                         Some((_, style)) => style,
                         None => {
