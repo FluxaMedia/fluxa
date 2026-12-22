@@ -737,6 +737,10 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
             - pending_y
             - viewport.height * fluxa_ui::metric("screen-hero-pinned-height-ratio")
             - fluxa_ui::metric("screen-hero-pinned-heading")
+    } else if state.route != Route::Home
+        && node_bottom + state.scroll_get(ScrollKey::Screen(active_route(state))) <= visible_bottom
+    {
+        -state.scroll_get(ScrollKey::Screen(active_route(state)))
     } else if node_top < visible_top {
         node_top - visible_top
     } else if node_bottom > visible_bottom {

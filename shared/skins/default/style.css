@@ -316,13 +316,12 @@ hero-synopsis-size { font-size: 16; }
 
 .nav-label:hover { max-width: 120; opacity: 1; }
 
-.episode { width: 17.5rem; border-radius: var(--radius-lg); }
+.episode { width: 19.5rem; border-radius: var(--radius-lg); }
 
 .episode:hover { scale: 1.02; }
 
 .episode:focus { scale: 1.06; }
 
-.episode.current { border: 2px solid #ffffff; }
 .watched .thumb { opacity: 0.55; }
 
 .surface { background: var(--ink-faint); border-radius: var(--radius-md); }
@@ -651,8 +650,8 @@ hero-synopsis-size { font-size: 16; }
 @media (platform: tv) {
   :root {
     --page-padding: 48px;
-    --continue-visible-cards: 4.5;
-    --continue-card: clamp(150px, 100%, 190px);
+    --continue-visible-cards: 3.5;
+    --continue-card: clamp(200px, 100%, 260px);
     --screen-hero-pinned-height-ratio: 0.49;
     --navigation-rail-width-tv: 52px;
     --navigation-rail-expanded-width-tv: 248px;
@@ -670,6 +669,7 @@ hero-synopsis-size { font-size: 16; }
   hero-synopsis-size { font-size: 18; }
   .poster:focus { scale: 1.04; transition: 0.12s; }
   .poster .card-title { font-size: var(--text-xs); }
+  .continue .card-title { font-size: var(--text-md); }
   .desktop-only { display: none; }
   .tv-only { display: flex; }
   .hero .synopsis, .pinned-hero .synopsis { width: min(25rem, 40vw); }
@@ -1129,7 +1129,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .trailer-buttons { width: 100%; align-items: center; }
 .trailer-gap { flex-grow: 1; }
 .episode footer, .mini-tile footer, .sheet-layer { justify-content: flex-end; }
-.continue .layer { gap: var(--gap-tight); }
+.continue .layer { gap: var(--gap-tight); padding: var(--space-3); }
 .entry, .panel-list { gap: var(--gap-tight); padding: var(--space-4); }
 
 .panel-sheet { gap: var(--gap-base); padding: var(--space-4) 0 var(--space-5); }
