@@ -3,6 +3,7 @@ use super::*;
 pub(crate) fn remember(frame: SkinFrame) -> HomeLayout {
     if let Ok(mut slot) = TARGETS.lock() {
         *slot = frame.targets;
+        slot.sort_by_key(|(id, _)| *id);
     }
     frame.layout
 }
@@ -10,13 +11,19 @@ pub(crate) fn remember(frame: SkinFrame) -> HomeLayout {
 pub(crate) fn remember_more(frame: SkinFrame) -> HomeLayout {
     if let Ok(mut slot) = TARGETS.lock() {
         slot.extend(frame.targets);
+        slot.sort_by_key(|(id, _)| *id);
     }
     frame.layout
 }
 
+fn find(targets: &[(u64, SkinTarget)], node: u64) -> Option<&SkinTarget> {
+    let at = targets.partition_point(|(id, _)| *id < node);
+    targets.get(at).filter(|(id, _)| *id == node).map(|(_, target)| target)
+}
+
 pub(crate) fn skin_action(node: u64) -> Option<fluxa_skin::ResolvedAction> {
     let targets = TARGETS.lock().ok()?;
-    match &targets.iter().find(|(id, _)| *id == node)?.1 {
+    match find(&targets, node)? {
         SkinTarget::Action(action) => Some((**action).clone()),
         SkinTarget::Field(_) | SkinTarget::Control => None,
     }
@@ -24,7 +31,7 @@ pub(crate) fn skin_action(node: u64) -> Option<fluxa_skin::ResolvedAction> {
 
 pub(crate) fn action_for_node(node: u64) -> Option<NativeAction> {
     let targets = TARGETS.lock().ok()?;
-    let (_, target) = targets.iter().find(|(id, _)| *id == node)?;
+    let target = find(&targets, node)?;
     match target {
         SkinTarget::Action(action) => native_action(action),
         SkinTarget::Field(_) | SkinTarget::Control => None,
@@ -62,7 +69,7 @@ pub(crate) enum Local {
 
 pub(crate) fn local_for_node(node: u64) -> Option<Local> {
     let targets = TARGETS.lock().ok()?;
-    let (_, target) = targets.iter().find(|(id, _)| *id == node)?;
+    let target = find(&targets, node)?;
     let SkinTarget::Action(action) = target else {
         return None;
     };
@@ -268,7 +275,7 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
 
 pub(crate) fn item_for_node(node: u64) -> Option<String> {
     let targets = TARGETS.lock().ok()?;
-    let (_, target) = targets.iter().find(|(id, _)| *id == node)?;
+    let target = find(&targets, node)?;
     match target {
         SkinTarget::Action(action) if matches!(action.name.as_str(), "open_detail" | "play") => {
             text(action, "id")
@@ -279,7 +286,7 @@ pub(crate) fn item_for_node(node: u64) -> Option<String> {
 
 pub(crate) fn home_card_position(node: u64) -> Option<crate::controls::home_focus::Position> {
     let targets = TARGETS.lock().ok()?;
-    let (_, target) = targets.iter().find(|(id, _)| *id == node)?;
+    let target = find(&targets, node)?;
     home_card_target(target)
 }
 
