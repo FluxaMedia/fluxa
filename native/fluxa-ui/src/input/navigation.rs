@@ -31,15 +31,16 @@ pub fn set_nav_language(language: &str) {
     }
 }
 
-const NAV_KEYS: [&str; 3] = ["home", "discover", "library"];
+const NAV_KEYS: [&str; 4] = ["home", "discover", "library", "downloads"];
 pub(crate) fn nav_text(key: &str) -> String {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
     localized(key, &language)
 }
 
-pub(crate) fn nav_labels() -> [String; 3] {
+pub(crate) fn nav_labels() -> [String; 4] {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
-    ["nav.home", "nav.discover", "nav.library"].map(|key| localized(key, &language))
+    ["nav.home", "nav.discover", "nav.library", "library.downloads"]
+        .map(|key| localized(key, &language))
 }
 
 pub(crate) fn nav_entries() -> Vec<(usize, String)> {
@@ -54,8 +55,8 @@ pub(crate) fn nav_entries() -> Vec<(usize, String)> {
 }
 
 pub fn nav_data(active: &str) -> serde_json::Value {
-    let screens = ["home", "discover", "library"];
-    let icons = ["NavHome", "NavSearch", "NavLibrary"];
+    let screens = NAV_KEYS;
+    let icons = ["NavHome", "NavSearch", "NavLibrary", "Downloads"];
     let items: Vec<_> = nav_entries()
         .into_iter()
         .map(|(index, label)| {
