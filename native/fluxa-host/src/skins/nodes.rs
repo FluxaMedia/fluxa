@@ -322,10 +322,14 @@ fn home_card_target(target: &SkinTarget) -> Option<crate::controls::home_focus::
 
 pub(super) fn field_name(node: u64) -> Option<String> {
     let targets = TARGETS.lock().ok()?;
-    targets.iter().find_map(|(id, target)| match target {
-        SkinTarget::Field(name) if *id == node => Some(name.clone()),
-        _ => None,
-    })
+    let from = targets.partition_point(|(id, _)| *id < node);
+    targets[from..]
+        .iter()
+        .take_while(|(id, _)| *id == node)
+        .find_map(|(_, target)| match target {
+            SkinTarget::Field(name) => Some(name.clone()),
+            _ => None,
+        })
 }
 
 pub(crate) fn field_value(name: &str) -> Option<String> {
