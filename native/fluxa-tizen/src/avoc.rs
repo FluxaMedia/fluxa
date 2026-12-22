@@ -99,11 +99,13 @@ pub fn start(playing: Arc<AtomicBool>) {
 
 impl PictureSettings {
     /// The display gamma of the TV's SDR video. None for the types whose curve
-    /// is not a plain exponent, or not known. The base of BT.1886 was matched
-    /// by eye on an S95C set to -1.
+    /// is not a plain exponent, or not known. BT.1886 was matched by eye on
+    /// an S95C set to -1, so its other steps are relative to that.
     fn video_gamma(&self) -> Option<f64> {
         match self.gamma_config? {
-            GAMMA_BT1886 => Some(2.3 * gamma_exponent(self.gamma?)?),
+            GAMMA_BT1886 => {
+                Some(tv_look::TUNED_GAMMA * gamma_exponent(self.gamma?)? / gamma_exponent(-1)?)
+            }
             GAMMA_2_2 => Some(2.2),
             _ => None,
         }

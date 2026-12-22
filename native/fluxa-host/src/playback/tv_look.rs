@@ -18,7 +18,7 @@ const GRID: [i32; NODES] = [
     0, 16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512,
 ];
 /// Points per axis of the table the shader reads.
-const SIZE: usize = 17;
+const SIZE: usize = 33;
 const FULL: f64 = 512.0;
 /// Between picture code and the light the TV's colour table works in. Found by
 /// matching patches by eye on an S95C; 1.6 and 2.0 fit clearly worse.
@@ -45,17 +45,11 @@ const UI_CURVE: [(f64, f64); 14] = [
 
 type Rgb = [i32; 3];
 
-/// Below about 88 % the TV's video is this much dimmer than its gamma says; up to
-/// white the difference goes away. Matched by eye, like the next one.
-const VIDEO_LEVEL: f64 = 0.95;
-/// Light that pure magenta and pure blue still need; next to nothing in pinks,
-/// purples and muted blues.
-const PURE_MAGENTA: [f64; 3] = [0.09, 0.0, -0.05];
-const PURE_BLUE: [f64; 3] = [-0.008, 0.0, 0.0];
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ColorSpace {
     Auto,
+    /// No colour table at all.
+    Native,
     /// Red, green and blue (0..=100, neutral 50) for red, green, blue, yellow,
     /// cyan and magenta.
     Custom([Rgb; 6]),
@@ -63,10 +57,11 @@ pub enum ColorSpace {
 
 impl ColorSpace {
     /// From the TV's settings service. None for the modes whose processing is
-    /// absent (Native) or unknown.
+    /// unknown.
     pub fn reported(mode: Option<i32>, custom: Option<[Rgb; 6]>) -> Option<Self> {
         match mode? {
             0 => Some(Self::Auto),
+            1 => Some(Self::Native),
             4 => custom
                 .filter(|colors| colors.iter().flatten().all(|v| (0..=100).contains(v)))
                 .map(Self::Custom),
@@ -209,6 +204,9 @@ fn between_corners(corners: &[Rgb; 8], low: i32, high: i32, point: Rgb) -> Rgb {
 fn tv_table(gamut: &[Rgb], space: ColorSpace) -> Vec<Rgb> {
     match space {
         ColorSpace::Auto => gamut.to_vec(),
+        ColorSpace::Native => (0..NODES * NODES * NODES)
+            .map(|n| [GRID[n / 289], GRID[n / 17 % 17], GRID[n % 17]])
+            .collect(),
         ColorSpace::Custom(colors) => gamut
             .iter()
             .zip(custom_delta(&colors))
@@ -262,25 +260,342 @@ fn before_ui_curve(shown: f64) -> f64 {
         })
 }
 
-/// What the app must draw for a picture colour (0..1) to look as it does on
-/// the TV's video plane.
-fn look(table: &[Rgb], gamma: f64, color: [f64; 3]) -> [f64; 3] {
-    let mut out = color;
-    if color[0] != color[1] || color[0] != color[2] {
-        out = through(table, color.map(|c| c.powf(EXPONENT)))
-            .map(|c| c.clamp(0.0, 1.0).powf(1.0 / EXPONENT));
+/// The share of a colour's light that red, green and blue carry.
+const LUMA: [f64; 3] = [0.23, 0.70, 0.07];
+
+fn luma(light: [f64; 3]) -> f64 {
+    light[0] * LUMA[0] + light[1] * LUMA[1] + light[2] * LUMA[2]
+}
+
+/// How far `value` is from `from` to `to`, 0..1.
+fn ramp(value: f64, from: f64, to: f64) -> f64 {
+    ((value - from) / (to - from)).clamp(0.0, 1.0)
+}
+
+fn smooth(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn largest(color: [f64; 3]) -> f64 {
+    color[0].max(color[1]).max(color[2])
+}
+
+fn smallest(color: [f64; 3]) -> f64 {
+    color[0].min(color[1]).min(color[2])
+}
+
+/// How close a colour is to each full-strength one: red, green, blue, yellow,
+/// cyan, magenta. 1 at that colour, next to nothing in muted ones.
+fn corner_weights([r, g, b]: [f64; 3]) -> [f64; 6] {
+    [
+        r - g.max(b),
+        g - r.max(b),
+        b - r.max(g),
+        r.min(g) - b,
+        g.min(b) - r,
+        r.min(b) - g,
+    ]
+    .map(|weight| weight.max(0.0).powi(4))
+}
+
+const CORNERS: [[f64; 3]; 6] = [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [1.0, 1.0, 0.0],
+    [0.0, 1.0, 1.0],
+    [1.0, 0.0, 1.0],
+];
+/// The app light that matches the full-strength colours, before the last
+/// steps of `Tuned::light`.
+const CORNER_LIGHT: [[f64; 3]; 6] = [
+    [0.7229855, 0.0593696, 0.0133068],
+    [0.2160395, 0.8404516, 0.0693084],
+    [0.0022163, 0.0198287, 0.9062834],
+    [0.9797078, 0.9898934, 0.0783786],
+    [0.2236782, 0.8647796, 0.9594790],
+    [0.7019948, 0.0860083, 0.8031819],
+];
+/// The settings the curve below was matched at, by eye, on an S95C: these
+/// Custom colours and BT.1886 with a step of -1.
+const TUNED_COLORS: [Rgb; 6] = [
+    [81, 65, 55],
+    [65, 65, 58],
+    [50, 54, 84],
+    [57, 68, 52],
+    [50, 50, 50],
+    [76, 58, 70],
+];
+pub const TUNED_GAMMA: f64 = 2.44;
+
+/// What the app draws to match the TV's video at the settings it was tuned at.
+struct Tuned {
+    table: Vec<Rgb>,
+    corners: [[f64; 3]; 6],
+}
+
+impl Tuned {
+    fn new(gamut: &[Rgb]) -> Self {
+        let mut tuned = Self {
+            table: tv_table(gamut, ColorSpace::Custom(TUNED_COLORS)),
+            corners: [[0.0; 3]; 6],
+        };
+        tuned.corners = std::array::from_fn(|n| {
+            let light = tuned.calculated(CORNERS[n]);
+            std::array::from_fn(|c| CORNER_LIGHT[n][c] - light[c])
+        });
+        tuned
     }
-    let mut light = out.map(|c| {
-        let near_white = ((c - 0.88) / 0.12).clamp(0.0, 1.0);
-        let near_white = near_white * near_white * (3.0 - 2.0 * near_white);
-        (VIDEO_LEVEL + (1.0 - VIDEO_LEVEL) * near_white) * c.powf(gamma)
-    });
-    let magenta = (color[0].min(color[2]) - color[1]).max(0.0);
-    let blue = (color[2] - color[0].max(color[1])).max(0.0);
-    for (c, light) in light.iter_mut().enumerate() {
-        *light += PURE_MAGENTA[c] * magenta * magenta + PURE_BLUE[c] * blue * blue;
+
+    /// The light the TV's arithmetic gives, with the small changes that hold
+    /// for whole groups of colours.
+    fn calculated(&self, color: [f64; 3]) -> [f64; 3] {
+        let [r, g, b] = color;
+        let mut light = shown(&self.table, color)
+            .map(|c| (0.96 + 0.04 * smooth(ramp(c, 0.84, 1.0))) * c.powf(TUNED_GAMMA));
+        let level = luma(light);
+        light = light.map(|l| level + (l - level) * 0.97);
+
+        let red = ramp(r - g.max(b), 0.0, 0.45);
+        let green = ramp(g - r.max(b), 0.25, 0.45);
+        let cyan = ramp(g.min(b) - r, 0.0, 0.45);
+        let brighter =
+            0.0654877 * (b - g) + 0.031152 * red + 0.0102644 * green - 0.0068451 * cyan;
+        light = light.map(|l| l * (1.0 + brighter.clamp(-0.06, 0.06)));
+
+        let pink = ramp(r.min(b) - g, 0.0, 0.25);
+        let coral = ramp(b - g, -0.12, -0.04) * ramp(r, 0.7, 1.0);
+        let warm = ramp(r - g.max(b), 0.0, 0.2) * pink.max(coral);
+        let cool = (b - r.min(g)).clamp(0.0, 0.5);
+        let paler = (0.0371872 * warm + 0.0582895 * cool).clamp(-0.08, 0.08);
+        let level = luma(light);
+        light = light.map(|l| level + (l - level) * (1.0 - paler));
+        light[0] *=
+            1.0 + 0.0006959 * ramp(r - g.max(b), 0.0, 0.19) * (1.0 - ramp(b - g, 0.0, 0.2));
+        light
     }
-    light.map(|l| before_ui_curve(l.max(0.0).powf(1.0 / UI_GAMMA)))
+
+    /// The app's code for a picture colour.
+    fn code(&self, color: [f64; 3]) -> [f64; 3] {
+        let [r, g, b] = color;
+        let (high, low) = (largest(color), smallest(color));
+        let weights = corner_weights(color);
+        let mut light = self.calculated(color);
+        for (weight, corner) in weights.iter().zip(&self.corners) {
+            for (light, change) in light.iter_mut().zip(corner) {
+                *light += weight * change;
+            }
+        }
+        light = light.map(|l| l.clamp(0.0, 1.0));
+
+        // Any colour, but no grey, gets a little less red and green light.
+        let colored = ramp(high - low, 0.0, 0.15);
+        light[0] *= 1.0 - 0.02 * colored;
+        let before = luma(light);
+        light[1] *= 1.0 - 0.013 * colored;
+        let after = luma(light);
+        let level = if after > 0.0 { 1.0 + 0.6 * (before / after - 1.0) } else { 1.0 };
+        let dark = ramp(high - low, 0.15, 0.39)
+            * ramp(r.max(b) - g, 0.0, 0.40)
+            * ramp(1.0 - high, 0.0, 0.2);
+        light = light.map(|l| (l * level * (1.0 + 0.018 * dark)).clamp(0.0, 1.0));
+
+        let red = ramp(r - low, 0.0, 0.5) * ramp(r - g.max(b), 0.0, 0.15);
+        let skin = ramp((r - g).min(g - b), 0.05, 0.10);
+        let level = (1.0 + (0.45 * (high - 0.77)).min(0.0) * red) * (1.0 - 0.008 * skin);
+        light = light.map(|l| l * level);
+        light[1] *= 1.0 - 0.018 * skin;
+        light.map(|l| before_ui_curve(l.clamp(0.0, 1.0).powf(1.0 / UI_GAMMA)))
+    }
+
+    /// The picture colour that looks at the tuned settings as `wanted` does,
+    /// starting from `color` and staying near it where none does exactly.
+    fn counterpart(&self, color: [f64; 3], wanted: [f64; 3]) -> [f64; 3] {
+        const STEP: f64 = 1e-3;
+        const HOLD: f64 = 0.08;
+        let mut found = color;
+        for _ in 0..50 {
+            let now = shown(&self.table, found);
+            let slope: [[f64; 3]; 3] = std::array::from_fn(|axis| {
+                let mut near = found;
+                near[axis] = (near[axis] + STEP).min(1.001);
+                let near = shown(&self.table, near);
+                std::array::from_fn(|c| (near[c] - now[c]) / STEP)
+            });
+            let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let left = std::array::from_fn(|c| wanted[c] - now[c]);
+            let matrix: [[f64; 3]; 3] = std::array::from_fn(|row| {
+                std::array::from_fn(|column| {
+                    dot(slope[row], slope[column]) + if row == column { HOLD } else { 0.0 }
+                })
+            });
+            let side =
+                std::array::from_fn(|row| dot(slope[row], left) - HOLD * (found[row] - color[row]));
+            let step = solve(matrix, side);
+            let next: [f64; 3] = std::array::from_fn(|c| (found[c] + 0.7 * step[c]).clamp(0.0, 1.0));
+            let moved = largest(std::array::from_fn(|c| (next[c] - found[c]).abs()));
+            found = next;
+            if moved < 1e-6 {
+                break;
+            }
+        }
+        found
+    }
+}
+
+fn solve(m: [[f64; 3]; 3], side: [f64; 3]) -> [f64; 3] {
+    let determinant = |m: [[f64; 3]; 3]| {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    };
+    let whole = determinant(m);
+    std::array::from_fn(|column| {
+        let mut with = m;
+        for row in 0..3 {
+            with[row][column] = side[row];
+        }
+        determinant(with) / whole
+    })
+}
+
+/// What the TV's table makes of a picture code. Greys stay as they are.
+fn shown(table: &[Rgb], color: [f64; 3]) -> [f64; 3] {
+    if color[0] == color[1] && color[0] == color[2] {
+        return color;
+    }
+    through(table, color.map(|c| c.clamp(0.0, 1.0).powf(EXPONENT)))
+        .map(|c| c.clamp(0.0, 1.0).powf(1.0 / EXPONENT))
+}
+
+/// How a gamma other than the tuned one changes a code: measured on greys at
+/// steps of +2 and -3, where it moves light tones more than an exponent would,
+/// and white too. Natural logarithm per share of change of the gamma.
+const GAMMA_CODES: [f64; 9] = [
+    0.1254902, 0.2509804, 0.3764706, 0.5019608, 0.6274510, 0.7529412, 0.8784314, 0.9411765, 1.0,
+];
+const LOWER_GAMMA: [f64; 9] = [
+    -2.0331749, -1.6670466, -1.1468882, -0.8957691, -0.6884711, -0.5177576, -0.2912627, -0.1762206,
+    -0.0910751,
+];
+const HIGHER_GAMMA: [f64; 9] = [
+    -2.0399611, -1.2976399, -1.0209792, -0.8138050, -0.5390699, -0.3655707, -0.1995866, -0.2950946,
+    -0.2382640,
+];
+
+/// `change` is the TV's gamma over the tuned one, minus 1.
+fn with_gamma(code: f64, change: f64) -> f64 {
+    let table = if change < 0.0 { &LOWER_GAMMA } else { &HIGHER_GAMMA };
+    let strength = if code < GAMMA_CODES[0] {
+        table[0] / GAMMA_CODES[0].ln() * code.max(1e-5).ln()
+    } else {
+        let at = GAMMA_CODES[1..8].partition_point(|known| *known <= code);
+        let part = ramp(code, GAMMA_CODES[at], GAMMA_CODES[at + 1]);
+        table[at] + part * (table[at + 1] - table[at])
+    };
+    (code * (change * strength).exp()).clamp(0.0, 1.0)
+}
+
+/// The gamma steps the full-strength colours were matched at, as `change`.
+const STEP_PLUS_2: f64 = 0.909 / 1.046 - 1.0;
+const STEP_MINUS_3: f64 = 1.137 / 1.046 - 1.0;
+/// What full-strength colours still need there, in steps of 255.
+const PURE_PLUS_2: [[f64; 3]; 6] = [
+    [5.0395, -8.8430, -14.1606],
+    [0.0; 3],
+    [-11.6510, -3.3073, -9.5132],
+    [2.8913, 1.7232, 5.2243],
+    [7.8321, 11.0003, 0.3824],
+    [0.0; 3],
+];
+const PURE_MINUS_3: [[f64; 3]; 6] = [
+    [-5.8348, 0.6592, 4.4681],
+    [0.0; 3],
+    [0.0; 3],
+    [-0.6493, -11.6976, -0.7803],
+    [0.0; 3],
+    [0.0; 3],
+];
+/// And reds of medium strength at -3.
+const MEDIUM_RED: [f64; 3] = [-1.0, 3.0, 4.0];
+
+/// Everything the table is computed from.
+struct Match {
+    tuned: Tuned,
+    table: Vec<Rgb>,
+    native: bool,
+    change: f64,
+}
+
+impl Match {
+    fn new(gamut: &[Rgb], space: ColorSpace, video_gamma: f64) -> Self {
+        let change = video_gamma / TUNED_GAMMA - 1.0;
+        Self {
+            tuned: Tuned::new(gamut),
+            table: tv_table(gamut, space),
+            native: space == ColorSpace::Native,
+            change: if change.abs() < 1e-6 { 0.0 } else { change },
+        }
+    }
+
+    /// What the app must draw for a picture colour (0..1) to look as it does
+    /// on the TV's video plane: find the colour that looks the same at the
+    /// tuned settings, and take what was matched for that one.
+    fn look(&self, color: [f64; 3]) -> [f64; 3] {
+        let mut code = self.at_gamma(color, self.change);
+        if self.native {
+            // Without a colour table strong colours look right untouched from
+            // a gamma step of 0 up, but not yet at -1.
+            const STEP_0: f64 = 1.0 / 1.046 - 1.0;
+            let strong = smooth(ramp(largest(color) - smallest(color), 0.30, 0.45))
+                * (self.change / STEP_0).clamp(0.0, 1.0);
+            if strong > 0.0 {
+                let there = self.at_gamma(color, STEP_0);
+                for c in 0..3 {
+                    code[c] += strong * (color[c] - there[c]);
+                }
+            }
+        }
+        code.map(|c| c.clamp(0.0, 1.0))
+    }
+
+    fn at_gamma(&self, color: [f64; 3], change: f64) -> [f64; 3] {
+        let mut wanted = shown(&self.table, color);
+        if change != 0.0 {
+            wanted = wanted.map(|c| with_gamma(c, change));
+        }
+        if color[0] == color[1] && color[0] == color[2] {
+            return self.tuned.code(wanted);
+        }
+        let found = self.tuned.counterpart(color, wanted);
+        let reached = shown(&self.tuned.table, found);
+        let mut code = self.tuned.code(found);
+        for c in 0..3 {
+            code[c] += wanted[c] - reached[c];
+        }
+        if change == 0.0 {
+            return code;
+        }
+        let (pure, share) = if change < 0.0 {
+            (&PURE_PLUS_2, change / STEP_PLUS_2)
+        } else {
+            (&PURE_MINUS_3, change / STEP_MINUS_3)
+        };
+        for (weight, extra) in corner_weights(color).iter().zip(pure) {
+            for c in 0..3 {
+                code[c] += share * weight * extra[c] / 255.0;
+            }
+        }
+        if change > 0.0 {
+            let [r, g, b] = color;
+            let red = (r - g.max(b)).clamp(0.0, 1.0);
+            let medium = 4.0 * red * (1.0 - red) * (1.0 - ramp((g - b).abs(), 0.0, 0.09));
+            for c in 0..3 {
+                code[c] += share * medium * MEDIUM_RED[c] / 255.0;
+            }
+        }
+        code
+    }
 }
 
 /// The change of every colour, for the shader: SIZE points per axis, red
@@ -295,13 +610,13 @@ pub struct TvLook {
 impl TvLook {
     /// None when the change is too small to see.
     pub fn new(gamut: &[Rgb], space: ColorSpace, video_gamma: f64) -> Option<Self> {
-        let table = tv_table(gamut, space);
+        let matching = Match::new(gamut, space, video_gamma);
         let last = (SIZE - 1) as f64;
         let mut changes = Vec::with_capacity(SIZE * SIZE * SIZE);
         for index in 0..SIZE * SIZE * SIZE {
             let color =
                 [index % SIZE, index / SIZE % SIZE, index / SIZE / SIZE].map(|n| n as f64 / last);
-            let out = look(&table, video_gamma, color);
+            let out = matching.look(color);
             changes.push([out[0] - color[0], out[1] - color[1], out[2] - color[2]]);
         }
         let largest = changes.iter().flatten().fold(0f64, |big, c| big.max(c.abs()));
@@ -350,14 +665,7 @@ pub(crate) fn wanted(setting: Option<&str>, hdr: bool) -> (u32, Option<Arc<TvLoo
 mod tests {
     use super::*;
 
-    const COLORS: [Rgb; 6] = [
-        [81, 65, 55],
-        [65, 65, 58],
-        [50, 54, 84],
-        [57, 68, 52],
-        [50, 50, 50],
-        [76, 58, 70],
-    ];
+    const COLORS: [Rgb; 6] = TUNED_COLORS;
 
     fn unchanged() -> Vec<Rgb> {
         (0..NODES * NODES * NODES)
@@ -434,63 +742,335 @@ mod tests {
         assert_eq!(at(&gamut, [512, 0, 0]), [367, 50, 21]);
         assert_eq!(at(&table, [512, 0, 0]), [393, 63, 25]);
         assert_eq!(at(&table, [320, 192, 160]), [287, 200, 167]);
-        let look = TvLook::new(&gamut, ColorSpace::Custom(COLORS), GAMMA).expect("a look");
-        // Computed separately with the same formula. By eye on the TV, the
-        // best match was mostly within 10 of 255.
-        for (color, wanted) in [
-            ([200, 150, 125], [175, 137, 111]),
-            ([180, 60, 60], [142, 70, 62]),
-            ([60, 140, 70], [79, 117, 71]),
-            ([90, 120, 60], [86, 101, 65]),
-            ([110, 150, 200], [106, 131, 185]),
-            ([60, 80, 160], [64, 73, 138]),
-            ([255, 0, 0], [212, 71, 48]),
-            ([0, 255, 0], [120, 243, 74]),
-            ([255, 255, 0], [254, 255, 86]),
-            ([0, 255, 255], [142, 241, 251]),
-            ([255, 0, 255], [217, 86, 233]),
-            ([0, 0, 255], [20, 54, 248]),
-            ([230, 130, 190], [203, 122, 173]),
-            ([255, 80, 160], [220, 91, 137]),
-            ([140, 70, 170], [112, 73, 147]),
-            ([255, 255, 255], [255, 255, 255]),
-            ([0, 0, 0], [0, 0, 0]),
-        ] {
-            let [r, g, b] = color.map(|c: i32| f64::from(c) / 255.0);
-            let out = shade(&look, [r, g, b, 1.0]).map(|c| (c * 255.0).round() as i32);
-            for c in 0..3 {
-                assert!((out[c] - wanted[c]).abs() <= 2, "{color:?} -> {out:?}");
+        // Computed separately with the same formula, in planes2/refs.py.
+        let cases: [(ColorSpace, i32, &[(Rgb, Rgb)]); 8] = [
+            (ColorSpace::Custom(TUNED_COLORS), -1, &TUNED),
+            (ColorSpace::Custom(TUNED_COLORS), 2, &P2),
+            (ColorSpace::Custom(TUNED_COLORS), -3, &M3),
+            (ColorSpace::Custom(TUNED_COLORS), 0, &Z),
+            (ColorSpace::Auto, -1, &AUTO),
+            (ColorSpace::Auto, 2, &AUTO2),
+            (ColorSpace::Native, 0, &NAT0),
+            (ColorSpace::Native, -1, &NATM),
+        ];
+        for (space, step, colors) in cases {
+            let look = TvLook::new(&gamut, space, gamma(step)).expect("a look");
+            let matching = Match::new(&gamut, space, gamma(step));
+            for (color, wanted) in colors {
+                let [r, g, b] = color.map(|c| f64::from(c) / 255.0);
+                let exact = matching.look([r, g, b]).map(|c| c * 255.0);
+                let out = shade(&look, [r, g, b, 1.0]).map(|c| c * 255.0);
+                for c in 0..3 {
+                    let wanted = f64::from(wanted[c]);
+                    assert!((exact[c] - wanted).abs() <= 0.6, "{space:?} {step}: {color:?} -> {exact:?}");
+                    assert!((out[c] - wanted).abs() <= 1.5, "{space:?} {step}: {color:?} -> {out:?}");
+                }
+                // Half-transparent: the same colour, premultiplied.
+                let half = shade(&look, [r / 2.0, g / 2.0, b / 2.0, 0.5]);
+                for c in 0..3 {
+                    assert!((half[c] / half[3] * 255.0 - out[c]).abs() <= 0.1, "{color:?} -> {half:?}");
+                }
             }
-            // Half-transparent: the same colour, premultiplied.
-            let half = shade(&look, [r / 2.0, g / 2.0, b / 2.0, 0.5]);
-            for c in 0..3 {
-                let full = (half[c] / half[3] * 255.0).round() as i32;
-                assert!((full - out[c]).abs() <= 1, "{color:?} -> {half:?}");
-            }
+            assert_eq!(shade(&look, [0.0; 4]), [0.0; 4]);
+            assert_eq!(matching.look([0.0; 3]), [0.0; 3]);
+            greys_follow_the_curve(&look, greys(step));
         }
-        assert_eq!(shade(&look, [0.0; 4]), [0.0; 4]);
-        greys_follow_the_curve(&look);
     }
 
-    /// BT.1886 with a step of -1.
-    const GAMMA: f64 = 2.3 * 1.046;
+    /// Approved by eye on the TV.
+    const TUNED: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [174, 135, 112]),
+        ([180, 60, 60], [141, 70, 63]),
+        ([60, 140, 70], [78, 115, 71]),
+        ([90, 120, 60], [85, 99, 65]),
+        ([110, 150, 200], [107, 131, 185]),
+        ([60, 80, 160], [65, 73, 138]),
+        ([255, 0, 0], [218, 71, 44]),
+        ([0, 255, 0], [119, 235, 75]),
+        ([0, 0, 255], [24, 50, 244]),
+        ([255, 255, 0], [251, 253, 78]),
+        ([0, 255, 255], [121, 238, 251]),
+        ([255, 0, 255], [215, 80, 231]),
+        ([196, 80, 80], [159, 82, 75]),
+        ([196, 196, 80], [179, 180, 85]),
+        ([80, 196, 80], [105, 173, 84]),
+        ([80, 196, 196], [106, 175, 181]),
+        ([80, 80, 196], [73, 76, 179]),
+        ([196, 80, 196], [161, 85, 179]),
+        ([173, 118, 118], [141, 103, 101]),
+        ([173, 173, 118], [153, 153, 107]),
+        ([118, 173, 118], [115, 150, 106]),
+        ([118, 173, 173], [116, 151, 155]),
+        ([118, 118, 173], [100, 101, 153]),
+        ([173, 118, 173], [143, 106, 153]),
+        ([255, 150, 50], [230, 139, 72]),
+        ([250, 235, 200], [246, 228, 193]),
+        ([255, 110, 100], [223, 110, 95]),
+        ([255, 80, 160], [217, 95, 141]),
+        ([150, 210, 255], [160, 195, 251]),
+        ([20, 40, 30], [34, 40, 35]),
+    ];
+    /// Gamma +2.
+    const P2: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [190, 152, 129]),
+        ([180, 60, 60], [160, 82, 74]),
+        ([60, 140, 70], [92, 131, 83]),
+        ([90, 120, 60], [98, 114, 77]),
+        ([110, 150, 200], [122, 148, 200]),
+        ([60, 80, 160], [76, 85, 155]),
+        ([255, 0, 0], [229, 80, 48]),
+        ([0, 255, 0], [135, 240, 91]),
+        ([0, 0, 255], [36, 63, 241]),
+        ([255, 255, 0], [255, 255, 99]),
+        ([0, 255, 255], [144, 254, 255]),
+        ([255, 0, 255], [226, 96, 236]),
+        ([196, 80, 80], [176, 95, 87]),
+        ([196, 196, 80], [194, 195, 99]),
+        ([80, 196, 80], [120, 189, 97]),
+        ([80, 196, 196], [122, 192, 196]),
+        ([80, 80, 196], [85, 89, 195]),
+        ([196, 80, 196], [178, 98, 195]),
+        ([173, 118, 118], [158, 120, 118]),
+        ([173, 173, 118], [170, 170, 123]),
+        ([118, 173, 118], [131, 167, 122]),
+        ([118, 173, 173], [133, 168, 172]),
+        ([118, 118, 173], [116, 117, 170]),
+        ([173, 118, 173], [160, 122, 170]),
+        ([255, 150, 50], [237, 155, 84]),
+        ([250, 235, 200], [251, 237, 206]),
+        ([255, 110, 100], [232, 125, 109]),
+        ([255, 80, 160], [226, 109, 157]),
+        ([150, 210, 255], [176, 208, 254]),
+        ([20, 40, 30], [42, 50, 44]),
+    ];
+    /// Gamma -3.
+    const M3: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [166, 126, 104]),
+        ([180, 60, 60], [131, 67, 61]),
+        ([60, 140, 70], [73, 106, 66]),
+        ([90, 120, 60], [78, 91, 60]),
+        ([110, 150, 200], [98, 123, 178]),
+        ([60, 80, 160], [59, 67, 129]),
+        ([255, 0, 0], [208, 64, 42]),
+        ([0, 255, 0], [111, 229, 67]),
+        ([0, 0, 255], [18, 43, 238]),
+        ([255, 255, 0], [245, 236, 69]),
+        ([0, 255, 255], [114, 232, 246]),
+        ([255, 0, 255], [210, 72, 225]),
+        ([196, 80, 80], [149, 78, 73]),
+        ([196, 196, 80], [172, 172, 78]),
+        ([80, 196, 80], [96, 165, 77]),
+        ([80, 196, 196], [97, 168, 174]),
+        ([80, 80, 196], [68, 71, 172]),
+        ([196, 80, 196], [153, 78, 171]),
+        ([173, 118, 118], [132, 97, 96]),
+        ([173, 173, 118], [146, 146, 98]),
+        ([118, 173, 118], [106, 142, 98]),
+        ([118, 173, 173], [108, 144, 147]),
+        ([118, 118, 173], [92, 93, 145]),
+        ([173, 118, 173], [135, 98, 145]),
+        ([255, 150, 50], [224, 131, 67]),
+        ([250, 235, 200], [240, 222, 187]),
+        ([255, 110, 100], [216, 103, 91]),
+        ([255, 80, 160], [213, 88, 133]),
+        ([150, 210, 255], [152, 189, 245]),
+        ([20, 40, 30], [29, 36, 31]),
+    ];
+    /// Gamma 0, never matched by eye.
+    const Z: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [179, 140, 118]),
+        ([180, 60, 60], [147, 74, 67]),
+        ([60, 140, 70], [82, 120, 75]),
+        ([90, 120, 60], [89, 104, 69]),
+        ([110, 150, 200], [112, 137, 190]),
+        ([60, 80, 160], [68, 76, 143]),
+        ([255, 0, 0], [223, 73, 44]),
+        ([0, 255, 0], [124, 237, 80]),
+        ([0, 0, 255], [26, 54, 243]),
+        ([255, 255, 0], [253, 254, 85]),
+        ([0, 255, 255], [129, 243, 252]),
+        ([255, 0, 255], [219, 85, 233]),
+        ([196, 80, 80], [165, 86, 79]),
+        ([196, 196, 80], [184, 185, 89]),
+        ([80, 196, 80], [109, 178, 88]),
+        ([80, 196, 196], [111, 181, 186]),
+        ([80, 80, 196], [77, 80, 184]),
+        ([196, 80, 196], [167, 89, 184]),
+        ([173, 118, 118], [147, 108, 106]),
+        ([173, 173, 118], [158, 159, 111]),
+        ([118, 173, 118], [120, 155, 111]),
+        ([118, 173, 173], [122, 157, 160]),
+        ([118, 118, 173], [105, 106, 158]),
+        ([173, 118, 173], [148, 111, 159]),
+        ([255, 150, 50], [232, 144, 76]),
+        ([250, 235, 200], [248, 231, 197]),
+        ([255, 110, 100], [226, 115, 100]),
+        ([255, 80, 160], [220, 99, 146]),
+        ([150, 210, 255], [165, 199, 252]),
+        ([20, 40, 30], [36, 43, 38]),
+    ];
+    /// Colour space Auto.
+    const AUTO: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [170, 132, 111]),
+        ([180, 60, 60], [135, 66, 61]),
+        ([60, 140, 70], [76, 113, 70]),
+        ([90, 120, 60], [82, 96, 64]),
+        ([110, 150, 200], [106, 131, 182]),
+        ([60, 80, 160], [63, 72, 133]),
+        ([255, 0, 0], [210, 61, 40]),
+        ([0, 255, 0], [113, 231, 71]),
+        ([0, 0, 255], [24, 46, 236]),
+        ([255, 255, 0], [249, 247, 77]),
+        ([0, 255, 255], [121, 238, 251]),
+        ([255, 0, 255], [206, 75, 225]),
+        ([196, 80, 80], [153, 79, 74]),
+        ([196, 196, 80], [178, 177, 85]),
+        ([80, 196, 80], [102, 170, 82]),
+        ([80, 196, 196], [106, 175, 181]),
+        ([80, 80, 196], [73, 75, 173]),
+        ([196, 80, 196], [156, 83, 175]),
+        ([173, 118, 118], [138, 102, 101]),
+        ([173, 173, 118], [153, 152, 107]),
+        ([118, 173, 118], [113, 148, 105]),
+        ([118, 173, 173], [116, 151, 154]),
+        ([118, 118, 173], [100, 101, 150]),
+        ([173, 118, 173], [141, 105, 151]),
+        ([255, 150, 50], [225, 133, 71]),
+        ([250, 235, 200], [246, 228, 193]),
+        ([255, 110, 100], [216, 104, 93]),
+        ([255, 80, 160], [211, 91, 137]),
+        ([150, 210, 255], [160, 195, 250]),
+        ([20, 40, 30], [34, 40, 35]),
+    ];
+    /// Auto and gamma +2.
+    const AUTO2: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [187, 149, 127]),
+        ([180, 60, 60], [154, 78, 72]),
+        ([60, 140, 70], [89, 129, 81]),
+        ([90, 120, 60], [95, 111, 75]),
+        ([110, 150, 200], [122, 148, 197]),
+        ([60, 80, 160], [75, 84, 150]),
+        ([255, 0, 0], [224, 69, 41]),
+        ([0, 255, 0], [129, 237, 87]),
+        ([0, 0, 255], [33, 59, 233]),
+        ([255, 255, 0], [255, 253, 98]),
+        ([0, 255, 255], [144, 254, 255]),
+        ([255, 0, 255], [218, 91, 231]),
+        ([196, 80, 80], [171, 92, 86]),
+        ([196, 196, 80], [193, 192, 98]),
+        ([80, 196, 80], [117, 187, 95]),
+        ([80, 196, 196], [122, 192, 196]),
+        ([80, 80, 196], [85, 87, 189]),
+        ([196, 80, 196], [173, 97, 192]),
+        ([173, 118, 118], [155, 118, 117]),
+        ([173, 173, 118], [170, 169, 122]),
+        ([118, 173, 118], [130, 165, 121]),
+        ([118, 173, 173], [133, 168, 172]),
+        ([118, 118, 173], [115, 116, 167]),
+        ([173, 118, 173], [157, 121, 169]),
+        ([255, 150, 50], [233, 149, 83]),
+        ([250, 235, 200], [251, 237, 206]),
+        ([255, 110, 100], [226, 119, 106]),
+        ([255, 80, 160], [221, 104, 153]),
+        ([150, 210, 255], [176, 208, 254]),
+        ([20, 40, 30], [42, 50, 44]),
+    ];
+    /// Native, gamma 0.
+    const NAT0: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [193, 137, 114]),
+        ([180, 60, 60], [180, 60, 60]),
+        ([60, 140, 70], [55, 125, 68]),
+        ([90, 120, 60], [80, 105, 61]),
+        ([110, 150, 200], [102, 141, 196]),
+        ([60, 80, 160], [60, 78, 156]),
+        ([255, 0, 0], [255, 0, 0]),
+        ([0, 255, 0], [0, 255, 0]),
+        ([0, 0, 255], [0, 0, 255]),
+        ([255, 255, 0], [255, 255, 0]),
+        ([0, 255, 255], [0, 255, 255]),
+        ([255, 0, 255], [255, 0, 255]),
+        ([196, 80, 80], [196, 80, 80]),
+        ([196, 196, 80], [196, 196, 80]),
+        ([80, 196, 80], [80, 196, 80]),
+        ([80, 196, 196], [80, 196, 196]),
+        ([80, 80, 196], [80, 80, 196]),
+        ([196, 80, 196], [196, 80, 196]),
+        ([173, 118, 118], [162, 106, 107]),
+        ([173, 173, 118], [160, 161, 106]),
+        ([118, 173, 118], [104, 160, 106]),
+        ([118, 173, 173], [106, 161, 163]),
+        ([118, 118, 173], [105, 105, 163]),
+        ([173, 118, 173], [162, 106, 164]),
+        ([255, 150, 50], [255, 150, 50]),
+        ([250, 235, 200], [248, 232, 196]),
+        ([255, 110, 100], [255, 110, 100]),
+        ([255, 80, 160], [255, 80, 160]),
+        ([150, 210, 255], [148, 209, 255]),
+        ([20, 40, 30], [25, 44, 35]),
+    ];
+    /// Native.
+    const NATM: [(Rgb, Rgb); 30] = [
+        ([200, 150, 125], [188, 132, 109]),
+        ([180, 60, 60], [167, 56, 58]),
+        ([60, 140, 70], [51, 119, 65]),
+        ([90, 120, 60], [76, 100, 57]),
+        ([110, 150, 200], [94, 133, 189]),
+        ([60, 80, 160], [57, 71, 143]),
+        ([255, 0, 0], [253, 0, 0]),
+        ([0, 255, 0], [0, 245, 0]),
+        ([0, 0, 255], [0, 0, 250]),
+        ([255, 255, 0], [250, 251, 0]),
+        ([0, 255, 255], [0, 249, 255]),
+        ([255, 0, 255], [255, 0, 243]),
+        ([196, 80, 80], [185, 71, 73]),
+        ([196, 196, 80], [181, 182, 71]),
+        ([80, 196, 80], [64, 179, 72]),
+        ([80, 196, 196], [63, 181, 184]),
+        ([80, 80, 196], [71, 71, 185]),
+        ([196, 80, 196], [185, 72, 184]),
+        ([173, 118, 118], [157, 101, 101]),
+        ([173, 173, 118], [155, 156, 101]),
+        ([118, 173, 118], [100, 155, 101]),
+        ([118, 173, 173], [101, 156, 157]),
+        ([118, 118, 173], [100, 101, 158]),
+        ([173, 118, 173], [157, 102, 158]),
+        ([255, 150, 50], [248, 131, 47]),
+        ([250, 235, 200], [246, 229, 191]),
+        ([255, 110, 100], [247, 95, 89]),
+        ([255, 80, 160], [246, 73, 144]),
+        ([150, 210, 255], [135, 200, 253]),
+        ([20, 40, 30], [23, 41, 32]),
+    ];
 
-    fn greys_follow_the_curve(look: &TvLook) {
-        for (grey, wanted) in [
-            (16, 20),
-            (32, 35),
-            (64, 60),
-            (96, 82),
-            (128, 110),
-            (160, 144),
-            (192, 180),
-            (224, 216),
-            (240, 236),
-            (255, 255),
-        ] {
+
+    /// BT.1886 with a step of -1.
+    const GAMMA: f64 = TUNED_GAMMA;
+
+    fn gamma(step: i32) -> f64 {
+        TUNED_GAMMA / 1.046
+            * match step {
+                -3 => 1.137,
+                -1 => 1.046,
+                0 => 1.0,
+                _ => 0.909,
+            }
+    }
+
+    /// The app's grey for 32, 64, 96, 128, 160, 192, 224, 240 and 255.
+    fn greys(step: i32) -> [i32; 9] {
+        match step {
+            -3 => [30, 54, 76, 101, 135, 173, 212, 230, 249],
+            -1 => [34, 59, 81, 109, 143, 180, 217, 237, 255],
+            0 => [36, 63, 85, 114, 149, 186, 221, 239, 255],
+            _ => [42, 70, 94, 126, 160, 196, 228, 244, 255],
+        }
+    }
+
+    fn greys_follow_the_curve(look: &TvLook, wanted: [i32; 9]) {
+        for (grey, wanted) in [32, 64, 96, 128, 160, 192, 224, 240, 255].into_iter().zip(wanted) {
             let c = f64::from(grey) / 255.0;
             let out = shade(look, [c, c, c, 1.0]).map(|c| c * 255.0);
-            assert!((out[0] - f64::from(wanted)).abs() <= 2.5, "{grey} -> {out:?}");
+            assert!((out[0] - f64::from(wanted)).abs() <= 1.5, "{grey} -> {out:?}");
             assert!((out[0] - out[1]).abs() < 1.0 && (out[0] - out[2]).abs() < 1.0);
         }
     }
@@ -500,13 +1080,14 @@ mod tests {
         let neutral = ColorSpace::Custom([[50; 3]; 6]);
         let look = TvLook::new(&unchanged(), neutral, GAMMA).expect("a look");
         assert_eq!(TvLook::new(&unchanged(), ColorSpace::Auto, GAMMA).as_ref(), Some(&look));
-        greys_follow_the_curve(&look);
+        greys_follow_the_curve(&look, greys(-1));
     }
 
     #[test]
     fn unknown_reports_give_no_correction() {
         assert_eq!(ColorSpace::reported(None, None), None);
-        assert_eq!(ColorSpace::reported(Some(1), None), None);
+        assert_eq!(ColorSpace::reported(Some(5), None), None);
+        assert_eq!(ColorSpace::reported(Some(1), None), Some(ColorSpace::Native));
         assert_eq!(ColorSpace::reported(Some(4), None), None);
         let mut wrong = COLORS;
         wrong[2][1] = 101;
