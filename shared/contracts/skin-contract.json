@@ -85,7 +85,8 @@
     ],
     "grid": [
       "columns",
-      "more"
+      "more",
+      "gutter"
     ]
   },
   "actions": {

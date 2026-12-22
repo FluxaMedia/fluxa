@@ -668,29 +668,11 @@
             }
           },
           {
-            "type": "row",
-            "class": "hero-line desktop-only",
-            "children": [
-              {
-                "type": "row",
-                "class": "hero-tag",
-                "when": "slide.star",
-                "children": [
-                  {
-                    "type": "text",
-                    "text": "{slide.star}"
-                  }
-                ]
-              },
-              {
-                "type": "text",
-                "class": "hero-facts",
-                "text": "{slide.eyebrow}",
-                "props": {
-                  "lines": 1
-                }
-              }
-            ]
+            "include": "info_line",
+            "with": {
+              "star": "slide.star",
+              "facts": "slide.eyebrow"
+            }
           },
           {
             "type": "text",
@@ -1758,6 +1740,31 @@
       }
     ]
   },
+  "info_line": {
+    "type": "row",
+    "class": "info-line desktop-only",
+    "children": [
+      {
+        "type": "row",
+        "class": "info-tag",
+        "when": "star",
+        "children": [
+          {
+            "type": "text",
+            "text": "{star}"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "class": "info-facts",
+        "text": "{facts}",
+        "props": {
+          "lines": 1
+        }
+      }
+    ]
+  },
   "cast_card": {
     "type": "column",
     "tag": "section",
@@ -1939,18 +1946,25 @@
             "type": "text",
             "text": "{detail.facts}",
             "style": "meta",
-            "class": "wide-only"
+            "class": "wide-only no-desktop"
+          },
+          {
+            "include": "info_line",
+            "with": {
+              "star": "detail.star",
+              "facts": "detail.line"
+            }
           },
           {
             "type": "text",
             "tag": "small",
-            "class": "wide-only",
+            "class": "wide-only no-desktop",
             "text": "{detail.genres}"
           },
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings",
+            "class": "ratings no-desktop",
             "children": [
               {
                 "each": "detail.ratings",

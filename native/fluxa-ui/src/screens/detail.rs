@@ -148,6 +148,14 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "facts": detail.facts.join("  ·  "),
         "director": director,
         "genres": detail.genres.join("  ·  "),
+        "star": detail.ratings.first().map(|(_, value)| format!("★ {value}")),
+        "line": detail
+            .facts
+            .iter()
+            .cloned()
+            .chain(Some(detail.genres.join(" · ")).filter(|genres| !genres.is_empty()))
+            .collect::<Vec<_>>()
+            .join("   "),
         "infoLines": detail.info_lines,
         "description": detail.description,
         "playLabel": play_label,

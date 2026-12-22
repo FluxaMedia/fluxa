@@ -82,6 +82,9 @@
                 {
                   "type": "grid",
                   "class": "episode-grid",
+                  "props": {
+                    "gutter": "none"
+                  },
                   "children": [
                     {
                       "each": "detail.episodes",

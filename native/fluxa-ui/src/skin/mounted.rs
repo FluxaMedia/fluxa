@@ -510,7 +510,7 @@ struct Listed {
     items: Vec<Vec<usize>>,
 }
 
-fn grid_cells(skin: &Resolved, style: &Style, view: Vec2) -> (f32, f32, f32) {
+fn grid_cells(skin: &Resolved, style: &Style, view: Vec2) -> (f32, f32, f32, f32) {
     let own = skin
         .width
         .or(style.width_vw.map(|share| share * view.x));
@@ -542,7 +542,12 @@ fn grid_cells(skin: &Resolved, style: &Style, view: Vec2) -> (f32, f32, f32) {
         }
         (None, None) => inner,
     };
-    (cell.floor().max(1.0), gap, margin)
+    let padding = if prop(skin, "gutter") == "none" {
+        0.0
+    } else {
+        margin
+    };
+    (cell.floor().max(1.0), gap, padding, inner)
 }
 
 impl Pass<'_> {
@@ -555,11 +560,7 @@ impl Pass<'_> {
         let horizontal = skin.kind == "scroll" && prop(skin, "axis") != "y";
         let axis = if horizontal { Axis::X } else { Axis::Y };
         let (per_line, gap) = if skin.kind == "grid" {
-            let (cell, gap, margin) = grid_cells(skin, style, self.view.size);
-            let inner = skin
-                .width
-                .or(style.width_vw.map(|share| share * self.view.size.x))
-                .unwrap_or(self.view.size.x - margin * 2.0);
+            let (cell, gap, _, inner) = grid_cells(skin, style, self.view.size);
             ((((inner + gap) / (cell + gap)).floor() as usize).max(1), gap)
         } else {
             (1, skin.gap.unwrap_or(style.gap))
@@ -1065,7 +1066,7 @@ impl Widget {
                 }
             }
             "grid" => {
-                let (cell, gap, _) = grid_cells(skin, style, view);
+                let (cell, gap, _, _) = grid_cells(skin, style, view);
                 Spec::row(self.children.iter().filter_map(|child| {
                     let spec = child.layout(view, shaper, scale, wordmark_aspect, safe)?;
                     Some(if child.skin.props.contains_key("spacer") {
