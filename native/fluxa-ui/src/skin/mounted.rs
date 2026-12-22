@@ -1054,8 +1054,16 @@ impl Widget {
             .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect, safe));
         let mut layout = match skin.kind.as_str() {
             "pager" => Spec::column(children),
-            "row" => Spec::row(children),
-            "column" | "page" => Spec::column(children),
+            "row" | "column" | "page" => {
+                let row = style.direction.map_or(skin.kind == "row", |direction| {
+                    direction == crate::theme::stylesheet::Direction::Row
+                });
+                if row {
+                    Spec::row(children)
+                } else {
+                    Spec::column(children)
+                }
+            }
             "grid" => {
                 let (cell, gap, _) = grid_cells(skin, style, view);
                 Spec::row(self.children.iter().filter_map(|child| {
