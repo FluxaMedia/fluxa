@@ -1228,6 +1228,38 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .info-tag { padding: 1px 7px; border: 1px solid #767B89; border-radius: 5px; font-size: 12px; font-weight: 600; color: #C3C6D0; }
   .info-facts { font-size: 14px; font-weight: 600; color: #C3C6D0; }
   .no-desktop { display: none; }
+  .settings-wide { justify-content: center; gap: 40px; }
+  .settings-wide .settings-rail { width: 240px; }
+  .settings-wide .settings-pane { width: 640px; flex-grow: 0; }
+  .settings-wide nav { width: 240px; padding: 72px 0 24px; gap: 4px; background: transparent; border-color: transparent; border-width: 0; }
+  .settings-wide nav h1 { padding: 0 16px 8px; }
+  .settings-wide nav h2 { display: none; }
+  .settings-wide nav .focus-glyph { display: none; }
+  .settings-wide nav a { height: 44px; padding: 0 16px; border-radius: var(--radius-pill); font-weight: 600; color: #C3C6D0; }
+  .settings-wide nav a:selected { background: #FFFFFF; color: var(--color-background); }
+  .settings-wide nav a:selected span { color: var(--color-background); }
+  .settings-wide .settings-body { padding: 72px 0 40px; }
+  .downloads-true { align-items: center; }
+  .downloads-true .listing { width: 900px; }
+  .downloads-true .listing header { justify-content: space-between; }
+  .storage-bar { height: 8px; width: 100%; }
+  .downloads-true .download-row { background: transparent; border: none; padding: 0; gap: 14px; align-items: center; }
+  .downloads-true .download-row div { flex-grow: 1; }
+  .download-thumb { width: 168px; height: 94px; border-radius: 10px; }
+  .discover .search { width: 640px; height: 48px; border-radius: var(--radius-pill); background: #1D2029; }
+  .library .search { width: 12rem; }
+  .library header { justify-content: flex-start; align-items: center; gap: 16px; }
+  .page-count { font-size: 15px; font-weight: 700; color: var(--ink-subtle); }
+  .choice-chips { gap: 8px; align-items: center; }
+  .chip-filters { gap: 8px; align-items: center; margin-bottom: 8px; }
+  .chip-sep { width: 1px; height: 22px; background: #353A48; margin: 0 4px; }
+  .choice-chips .chip, .choice-chips .chip-active { height: 36px; }
+  .choice-chips .chip { background: #1D2029; }
+  .discover .poster-grid, .library .poster-grid { column-width: 160px; gap: 16px; }
+  .discover .poster-grid .poster, .discover .poster-grid .poster-art,
+  .library .poster-grid .poster, .library .poster-grid .poster-art { width: 100%; }
+  .discover .poster-grid .card-title, .discover .poster-grid .card-subtitle,
+  .library .poster-grid .card-title, .library .poster-grid .card-subtitle { display: none; }
   .sidebar { justify-content: flex-start; padding: 20px 12px; gap: 4px; }
   .sidebar .rail-strut { width: 52px; }
   .sidebar .rail-strut.wide { width: 232px; }

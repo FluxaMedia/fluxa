@@ -804,6 +804,9 @@ pub fn downloads_data(library: &LibraryModel) -> serde_json::Value {
             .map(|(_, group)| group.rows.iter().map(row_json).collect::<Vec<_>>())
             .unwrap_or_default(),
         "speed": format!("{}/s", format_bytes(summary.speed_bps as u64)),
+        "used": summary.location.as_ref().map(|info| {
+            1.0 - info.free_bytes as f64 / info.total_bytes.max(1) as f64
+        }),
         "location": summary.location.as_ref().map(|info| {
             localized("downloads.free_of", language)
                 .replacen("%s", &format_bytes(info.free_bytes), 1)
