@@ -3103,7 +3103,10 @@ impl MountedSkin {
                     let (dest, uv) = if contain {
                         let mut fitted = crate::widgets::kit::fit_inside(rect, size);
                         if prop(node, "position") == "start" {
-                            fitted = fitted.translate(Vec2::new(rect.left() - fitted.left(), 0.0));
+                            fitted = fitted.translate(Vec2::new(
+                                rect.left() - fitted.left(),
+                                rect.bottom() - fitted.bottom(),
+                            ));
                         }
                         (fitted, crate::render::paint::full_uv())
                     } else if cover {
@@ -3150,7 +3153,7 @@ impl MountedSkin {
                 } else if let Some(url) = plane {
                     let contain = matches!(prop(node, "fit").as_ref(), "contain" | "intrinsic");
                     let anchor = if prop(node, "position") == "start" {
-                        [0.0, 0.5]
+                        [0.0, 1.0]
                     } else {
                         [0.5, 0.5]
                     };

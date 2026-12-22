@@ -673,7 +673,7 @@ hero-synopsis-size { font-size: 16; }
   .desktop-only { display: none; }
   .tv-only { display: flex; }
   .hero .synopsis, .pinned-hero .synopsis { width: min(25rem, 40vw); }
-  .pinned-hero .synopsis { font-size: var(--text-xs); }
+  .pinned-hero .synopsis { font-size: var(--text-sm); }
   .pinned-hero .title-logo { width: 380px; height: 132px; }
   .poster-grid { column-width: poster-width; gap: s16; }
   .rail-strut { width: 36px; }
