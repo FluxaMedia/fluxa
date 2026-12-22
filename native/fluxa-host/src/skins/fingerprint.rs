@@ -30,7 +30,7 @@ pub(super) fn json_key(value: &Value) -> u64 {
     hasher.finish()
 }
 
-fn rows_key(rows: &[fluxa_ui::HomeRow]) -> u64 {
+pub(super) fn rows_key(rows: &[fluxa_ui::HomeRow]) -> u64 {
     let mut hasher = fluxa_ui::FastHasher::default();
     for row in rows {
         (&row.id, &row.title, row.cards.len()).hash(&mut hasher);

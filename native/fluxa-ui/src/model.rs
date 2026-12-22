@@ -249,6 +249,7 @@ pub struct HomeModel {
     pub cards: Vec<HomeCard>,
     #[serde(skip)]
     pub resume_ids: std::sync::Arc<std::collections::HashMap<String, usize>>,
+    #[serde(skip_serializing)]
     pub rows: crate::Memo<Vec<HomeRow>>,
     #[serde(rename = "formFactor")]
     pub form_factor: UiFormFactorJson,

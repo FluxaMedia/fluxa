@@ -19,9 +19,18 @@ pub fn set_realizer(
 }
 
 pub(super) fn realize_all(node: &Resolved) -> Resolved {
+    realize_first(node, usize::MAX).0
+}
+
+pub(super) fn reusable(node: &Resolved) -> bool {
+    node.lazy.as_ref().is_none_or(|handle| handle.carries_data()) && node.children.iter().all(reusable)
+}
+
+pub(super) fn realize_first(node: &Resolved, rows: usize) -> (Resolved, bool) {
     let mut node = node.clone();
+    let mut deferred = false;
     let Some(realize) = REALIZER.get() else {
-        return node;
+        return (node, deferred);
     };
     let mut children = Vec::new();
     for child in node.children.iter() {
@@ -29,12 +38,18 @@ pub(super) fn realize_all(node: &Resolved) -> Resolved {
             children.push(child.clone());
             continue;
         };
-        if let Some(realized) = realize(handle, 0..handle.count()) {
+        let count = if handle.flow() {
+            handle.count().min(rows)
+        } else {
+            handle.count()
+        };
+        deferred |= count < handle.count();
+        if let Some(realized) = realize(handle, 0..count) {
             children.extend(realized.into_iter().flatten());
         }
     }
     node.children = Arc::new(children);
-    node
+    (node, deferred)
 }
 
 pub(super) fn windowable(node: &Resolved) -> Option<&Arc<LazyList>> {

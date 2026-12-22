@@ -41,6 +41,12 @@ pub fn poster_rank(title: &str, kind: HomeRowKind, index: usize) -> Option<usize
     rank_for(title, kind, index)
 }
 
+pub fn top_numbers_key() -> u64 {
+    let mut hasher = crate::FastHasher::default();
+    top_numbers_revision(&mut hasher);
+    std::hash::Hasher::finish(&hasher)
+}
+
 pub(super) fn top_numbers_revision(hasher: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
     current_numbers()
