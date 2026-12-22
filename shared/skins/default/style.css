@@ -568,7 +568,7 @@ hero-synopsis-size { font-size: 16; }
 
 .fill-space { flex-fill: 1; }
 
-.poster-grid { column-width: 10rem; gap: var(--gap-loose); }
+.poster-grid { column-width: poster-width; gap: var(--gap-loose); }
 
 
 .page, .skeleton, .tabs, .detail, .pick { gap: var(--gap-loose); }
