@@ -390,6 +390,13 @@ impl MpvSession {
         command(&self.client, request)
     }
 
+    pub fn track_count(&self) -> usize {
+        self.client
+            .get_string_property("track-list/count")
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(0)
+    }
+
     pub fn tracks(&self) -> Vec<VideoTrack> {
         list_tracks(&self.client)
     }

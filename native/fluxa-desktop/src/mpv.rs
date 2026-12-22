@@ -130,6 +130,16 @@ impl VideoBackend for MpvBackend {
         true
     }
 
+    fn extracts_subtitles(&self) -> bool {
+        true
+    }
+
+    fn track_count(&mut self) -> usize {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.track_count())
+    }
+
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
         if let Some(receiver) = self.pending.as_ref() {
             match receiver.try_recv() {

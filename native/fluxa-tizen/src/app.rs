@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use fluxa_host::gl_video::{self, GlVideo};
-use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface};
+use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface, ThreadedVideo};
 use fluxa_renderer::platform::GraphicsBackend;
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
@@ -114,7 +114,7 @@ fn start(app: App) -> Result<Tv, String> {
             ("deband", "no".into()),
         ],
     );
-    host.set_video_backend(Box::new(video.on_plane()));
+    host.set_video_backend(Box::new(ThreadedVideo::new(video.on_plane(), None)));
     let call = ecore.ecore_main_loop_thread_safe_call_async;
     host.on_presentable(Arc::new(move || unsafe { call(on_presentable, null()) }));
     host.start_session(data)?;

@@ -601,17 +601,23 @@ impl ApplicationHandler<AccessEvent> for App {
         {
             let window = window.clone();
             let asked = self.redraw_asked.clone();
-            host.set_video_backend(Box::new(mpv::MpvBackend::new(Arc::new(move || {
+            let wake: fluxa_host::Wake = Arc::new(move || {
                 asked.store(true, Ordering::Relaxed);
                 window.request_redraw();
-            }))));
+            });
+            host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(
+                mpv::MpvBackend::new(wake.clone()),
+                Some(wake),
+            )));
         }
         #[cfg(target_os = "macos")]
         {
             self.video_layer = apple_video::VideoLayer::attach(&window);
             match self.video_layer.as_ref() {
-                Some(layer) => host
-                    .set_video_backend(Box::new(apple_video::AppleBackend::new(layer.pointer()))),
+                Some(layer) => host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(
+                    apple_video::AppleBackend::new(layer.pointer()),
+                    None,
+                ))),
                 None => eprintln!("[fluxa-desktop] could not attach the video layer"),
             }
         }
