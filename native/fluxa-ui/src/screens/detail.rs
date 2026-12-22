@@ -126,6 +126,12 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         .iter()
         .map(|(label, value)| serde_json::json!({"label": label, "value": value}))
         .collect();
+    let director_label = t("detail.director");
+    let director = detail
+        .show_info
+        .iter()
+        .find(|(label, _)| *label == director_label)
+        .map(|(label, names)| format!("{label} {names}"));
     let shown = |section: DetailSection| {
         detail.section_order().contains(&section) && detail.has_content(section)
     };
@@ -140,6 +146,7 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "poster": detail.poster_url,
         "meta": detail.meta_line,
         "facts": detail.facts.join("  ·  "),
+        "director": director,
         "genres": detail.genres.join("  ·  "),
         "infoLines": detail.info_lines,
         "description": detail.description,

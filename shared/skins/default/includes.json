@@ -1932,6 +1932,16 @@
             }
           },
           {
+            "type": "text",
+            "tag": "small",
+            "class": "byline desktop-only",
+            "when": "detail.director",
+            "text": "{detail.director}",
+            "props": {
+              "lines": 1
+            }
+          },
+          {
             "type": "row",
             "tag": "section",
             "class": "actions",

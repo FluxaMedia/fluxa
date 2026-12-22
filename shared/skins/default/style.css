@@ -1190,6 +1190,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .hero .actions button:hover, .detail-hero .actions .primary:hover, .detail-hero .action-row .icon-btn:hover { scale: 1.06; }
   .player .icon-btn:hover { scale: 1.14; }
   .episode-grid { display: flex; }
+  .episode-grid .episode { width: 100%; }
+  .episode-grid .thumb { width: 100%; }
+  .episode-grid .episode-text { width: 100%; }
   .episode-strip { display: none; }
   .detail-hero .actions { gap: var(--step-12); }
   .detail-hero .actions .primary { height: 50px; padding: 0 28px; }
