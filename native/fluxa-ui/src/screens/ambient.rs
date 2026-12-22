@@ -126,8 +126,7 @@ pub fn ambient_nodes(
     use fluxa_scene::{Fill, Node, Primitive, Rgba};
     use fluxa_text::{Align, Style};
     let layer = 1 << 29;
-    let mut screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    screen.min.x -= viewport.side_inset;
+    let screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width + viewport.side_inset, viewport.height));
     let overlay = view.overlay.clamp(0.0, 1.0);
     let stage = timeline(view.elapsed);
     let fade = ease(stage.backdrop) * overlay;
