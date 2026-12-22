@@ -109,16 +109,15 @@ fn rounded_clip(pixel: vec2<f32>, row: i32) -> f32 {
 fn ramp_color(row: i32, t: f32) -> vec4<f32> {
     let first = textureLoad(ramps, vec2<i32>(8, row), 0);
     let second = textureLoad(ramps, vec2<i32>(9, row), 0);
-    var stops = array<f32, 8>(first.x, first.y, first.z, first.w, second.x, second.y, second.z, second.w);
     var segment = 0;
-    for (var k = 1; k < 7; k++) {
-        if (t >= stops[k]) {
-            segment = k;
-        }
-    }
-    let from_at = stops[segment];
-    let to_at = stops[segment + 1];
-    let fraction = clamp((t - from_at) / max(to_at - from_at, 0.00001), 0.0, 1.0);
+    var span = first.xy;
+    if (t >= first.y) { segment = 1; span = first.yz; }
+    if (t >= first.z) { segment = 2; span = first.zw; }
+    if (t >= first.w) { segment = 3; span = vec2<f32>(first.w, second.x); }
+    if (t >= second.x) { segment = 4; span = second.xy; }
+    if (t >= second.y) { segment = 5; span = second.yz; }
+    if (t >= second.z) { segment = 6; span = second.zw; }
+    let fraction = clamp((t - span.x) / max(span.y - span.x, 0.00001), 0.0, 1.0);
     let low = textureLoad(ramps, vec2<i32>(segment, row), 0);
     let high = textureLoad(ramps, vec2<i32>(segment + 1, row), 0);
     return mix(low, high, fraction);
