@@ -12,13 +12,15 @@ out="$root/dist-web/fluxa-$version-tizen-armv7.tpk"
 update="${out%.tpk}.tar.gz"
 
 "$root/scripts/build-tizen-native.sh"
+profile=release
+[[ "${TIZEN_BUILD:-ship}" == debug ]] && profile=debug
 target="$(cargo metadata --manifest-path "$root/native/Cargo.toml" --no-deps --format-version 1 | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")"
 
 rm -rf "$app" "$out" "$update"
 libmpv="${TIZEN_LIBMPV:-$HOME/projects-i-made/mpv-fork/tizen-build/out/libmpv.so}"
 mkdir -p "$app/native" "$app/shared/res"
 install -m 755 "$libmpv" "$app/native/libmpv.so"
-install -m 755 "$target/armv7-unknown-linux-gnueabi/release/libfluxa.so" "$app/native/libfluxa.so"
+install -m 755 "$target/armv7-unknown-linux-gnueabi/$profile/libfluxa.so" "$app/native/libfluxa.so"
 if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
     SENTRY_ORG=fluxamedia SENTRY_PROJECT=rust npx --yes @sentry/cli@2 debug-files upload "$app/native/libfluxa.so"
 fi
