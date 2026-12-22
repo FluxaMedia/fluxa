@@ -710,159 +710,81 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         state.scroll_reset(ScrollKey::Screen(active_route(state)));
         return;
     }
+    let chain = state
+        .gpu
+        .as_ref()
+        .map_or_else(Vec::new, |gpu| gpu.reveal_chain(focused));
+    let grow = |height: f32| {
+        if viewport.is_tv() {
+            height * (fluxa_ui::metric("focused-scale") - 1.0) * 0.5
+                + fluxa_ui::metric("focus-ring-expand")
+        } else {
+            0.0
+        }
+    };
+    let mut pane_shift = 0.0;
+    for step in chain {
+        if step.id == fluxa_ui::ScrollId::Screen {
+            reveal_screen(state, step, pane_shift, grow(step.target.height()), viewport);
+            continue;
+        }
+        let key = scroll_key(state, step.id);
+        let visible = step.view.intersect(fluxa_ui::gfx::Rect::from_min_size(
+            fluxa_ui::gfx::Pos2::new(0.0, step.view.top()),
+            fluxa_ui::gfx::Vec2::new(viewport.width, step.view.height()),
+        ));
+        let next = step.offset(state.scroll_get(key), visible, grow(step.target.height()));
+        state.scroll_set(key, next);
+        if step.axis == fluxa_ui::ScrollAxis::Vertical {
+            pane_shift += next;
+        }
+    }
+}
+
+fn reveal_screen(
+    state: &mut RendererState,
+    step: fluxa_ui::Reveal,
+    pane_shift: f32,
+    grow: f32,
+    viewport: Viewport,
+) {
+    let route = active_route(state);
+    let key = ScrollKey::Screen(route);
+    let offset = state.scroll_get(key);
     let top_inset = if viewport.is_tv() {
         fluxa_ui::nav_band() + 12.0
     } else {
         12.0
     };
     let bottom_inset = 12.0 + viewport.safe_bottom;
-    let visible_top = top_inset;
-    let visible_bottom = (viewport.height - bottom_inset).max(visible_top + 1.0);
-    let pending_y = state.gpu.as_ref().map_or(0.0, |gpu| {
-        fluxa_ui::screen_scroll_pending(&gpu.ui)
-    });
-    let grow = if viewport.is_tv() {
-        bounds.height * (fluxa_ui::metric("focused-scale") - 1.0) * 0.5
-            + fluxa_ui::metric("focus-ring-expand")
-    } else {
-        0.0
-    };
+    let visible_bottom = (viewport.height - bottom_inset).max(top_inset + 1.0);
+    let top = step.target.top() - pane_shift;
+    let bottom = step.target.bottom() - pane_shift;
     let pinned_card = state.route == Route::Home
         && state.home.hero_pinned()
-        && crate::skins::item_for_node(focused).is_some();
-    let node_top = bounds.y - pending_y - grow;
-    let node_bottom = bounds.y + bounds.height - pending_y + grow;
+        && state
+            .ui
+            .focused()
+            .is_some_and(|focused| crate::skins::item_for_node(focused).is_some());
+    let node_top = top - offset - grow;
+    let node_bottom = bottom - offset + grow;
     let delta = if pinned_card {
-        bounds.y
-            - pending_y
+        top - offset
             - viewport.height * fluxa_ui::metric("screen-hero-pinned-height-ratio")
             - fluxa_ui::metric("screen-hero-pinned-heading")
-    } else if state.route != Route::Home
-        && node_bottom + state.scroll_get(ScrollKey::Screen(active_route(state))) <= visible_bottom
-    {
-        -state.scroll_get(ScrollKey::Screen(active_route(state)))
-    } else if node_top < visible_top {
-        node_top - visible_top
+    } else if state.route != Route::Home && bottom + grow <= visible_bottom {
+        -offset
+    } else if node_top < top_inset {
+        node_top - top_inset
     } else if node_bottom > visible_bottom {
         node_bottom - visible_bottom
     } else {
         0.0
     };
-    if state.route == Route::Home
-        && focused >= NODE_CARD_BASE
-        && let Some(row) =
-            fluxa_ui::home_row_of_card(&state.home, (focused - NODE_CARD_BASE) as usize)
-    {
-        let inset = 24.0;
-        let pending_x = state.gpu.as_ref().map_or(0.0, |gpu| {
-            fluxa_ui::row_scroll_pending(
-                &gpu.ui,
-                row,
-            )
-        });
-        let node_left = bounds.x - pending_x;
-        let width = if state.home.expanded_node == Some(focused) {
-            bounds.width.max(bounds.height * 16.0 / 9.0)
-        } else {
-            bounds.width
-        };
-        let node_right = bounds.x + width - pending_x;
-        let dx = if node_left < inset {
-            node_left - inset
-        } else if node_right > viewport.width - inset {
-            node_right - (viewport.width - inset)
-        } else {
-            0.0
-        };
-        let leading = state.home.form_factor != UiFormFactorJson::Mobile;
-        let mut leading_target = None;
-        if leading {
-            let card = (focused - NODE_CARD_BASE) as usize;
-            let mut first = card;
-            while first > 0 && fluxa_ui::home_row_of_card(&state.home, first - 1) == Some(row) {
-                first -= 1;
-            }
-            let anchor = if card > first { card - 1 } else { card };
-            let anchor_left = state
-                .ui
-                .node(NODE_CARD_BASE + anchor as u64)
-                .map(|node| bounds.x);
-            let first_left = state
-                .ui
-                .node(NODE_CARD_BASE + first as u64)
-                .map(|node| bounds.x);
-            if let (Some(anchor_left), Some(first_left)) = (anchor_left, first_left) {
-                leading_target = Some((anchor_left - first_left).max(0.0));
-            }
-        }
-        let max = region_max(state, fluxa_ui::ScrollId::Row(row));
-        let base = state.scroll_get(ScrollKey::Row(Route::Home, row));
-        let next = match leading_target {
-            Some(target) => target.clamp(0.0, max),
-            None => (base + dx).clamp(0.0, max),
-        };
-        state.scroll_set(ScrollKey::Row(Route::Home, row), next);
-        request_home_row_load_more_at(state, row, viewport, next);
-    } else {
-        reveal_in_row(state, bounds, grow, viewport);
-    }
     if delta.abs() < 0.5 {
         return;
     }
-    if active_route(state) == Route::Home {
-        let max_offset = region_max(state, fluxa_ui::ScrollId::Screen);
-        let offset =
-            (state.scroll_get(ScrollKey::Screen(Route::Home)) + delta).clamp(0.0, max_offset);
-        state.scroll_set(ScrollKey::Screen(Route::Home), offset);
-    } else {
-        let route = active_route(state);
-        let max_offset = screen_scroll_max(state);
-        let key = ScrollKey::Screen(route);
-        let offset = (state.scroll_get(key) + delta).clamp(0.0, max_offset);
-        state.scroll_set(key, offset);
-    }
-    // The next frame will draw the newly revealed target at its scrolled
-    // position and rebuild the same UiTree with the updated geometry.
-}
-
-fn reveal_in_row(
-    state: &mut RendererState,
-    bounds: fluxa_renderer::Rect,
-    grow: f32,
-    viewport: Viewport,
-) {
-    let (route, regions) = &state.scroll_regions;
-    if *route != active_route(state) && *route != state.route {
-        return;
-    }
-    let center = bounds.y + bounds.height * 0.5;
-    let Some(region) = regions.iter().find(|region| {
-        region.axis == fluxa_ui::ScrollAxis::Horizontal
-            && region.max > 0.0
-            && region.rect.min.y <= center
-            && center <= region.rect.max.y
-    }) else {
-        return;
-    };
-    let (id, max, rect) = (region.id, region.max, region.rect);
-    let pending = state.gpu.as_ref().map_or(0.0, |gpu| {
-        fluxa_ui::scroll_pending(&gpu.ui, id)
-    });
-    let inset = 24.0;
-    let left_edge = rect.min.x.max(0.0) + inset;
-    let right_edge = rect.max.x.min(viewport.width) - inset;
-    let left = bounds.x - pending - grow;
-    let right = bounds.x + bounds.width - pending + grow;
-    let dx = if left < left_edge {
-        left - left_edge
-    } else if right > right_edge {
-        right - right_edge
-    } else {
-        return;
-    };
-    let key = scroll_key(state, id);
-    let next = (state.scroll_get(key) + dx).clamp(0.0, max);
-    state.scroll_set(key, next);
+    state.scroll_set(key, (offset + delta).clamp(0.0, step.max));
 }
 
 pub(crate) fn follow_focus(state: &mut RendererState) {

@@ -2075,44 +2075,95 @@ impl MountedSkin {
     }
 
     pub fn reveal(&mut self, node: u64) {
-        fn find<'a>(
-            widgets: &'a [Widget],
-            id: usize,
-            pane: Option<&'a Widget>,
-        ) -> Option<(&'a Widget, &'a Widget)> {
-            widgets.iter().find_map(|widget| {
-                if widget.id == id {
-                    return pane.map(|pane| (pane, widget));
+        for step in self.reveal_chain(node) {
+            let horizontal = step.axis == crate::ScrollAxis::Horizontal;
+            let Some(key) = self.scroll_key(step.id) else {
+                continue;
+            };
+            let shift = self.scrolled.get(&key).copied().unwrap_or(Vec2::ZERO);
+            let offset = if horizontal { shift.x } else { shift.y };
+            let next = step.offset(offset, step.view, 0.0);
+            if next != offset {
+                let shift = if horizontal {
+                    Vec2::new(next, 0.0)
+                } else {
+                    Vec2::new(0.0, next)
+                };
+                self.scrolled.insert(key, shift);
+            }
+        }
+    }
+
+    pub fn reveal_chain(&self, node: u64) -> Vec<crate::Reveal> {
+        fn find<'a>(widgets: &'a [Widget], id: usize, path: &mut Vec<&'a Widget>) -> bool {
+            widgets.iter().any(|widget| {
+                path.push(widget);
+                if widget.id == id || find(&widget.children, id, path) {
+                    return true;
                 }
-                let scrolls = widget.skin.kind == "scroll" && prop(&widget.skin, "axis") == "y";
-                find(
-                    &widget.children,
-                    id,
-                    if scrolls { Some(widget) } else { pane },
-                )
+                path.pop();
+                false
             })
         }
-        let Some(id) = node.checked_sub(NODE_SKIN_BASE) else {
-            return;
+        let mut path = Vec::new();
+        let (Some(viewport), Some(id)) = (self.viewport, node.checked_sub(NODE_SKIN_BASE)) else {
+            return Vec::new();
         };
-        let Some((pane, target)) = find(&self.roots, id as usize, None) else {
-            return;
-        };
-        let (Some(&view), Some(&at)) = (self.placed.get(&pane.id), self.placed.get(&target.id))
-        else {
-            return;
-        };
-        let offset = self
-            .scrolled
-            .get(&pane.skin.key)
-            .map_or(0.0, |shift| shift.y);
-        let next = offset
-            .max(at.bottom() - view.bottom())
-            .min(at.top() - view.top());
-        if next != offset {
-            let key = pane.skin.key.clone();
-            self.scrolled.insert(key, Vec2::new(0.0, next));
+        if !find(&self.roots, id as usize, &mut path) {
+            return Vec::new();
         }
+        let Some((target, ancestors)) = path.split_last() else {
+            return Vec::new();
+        };
+        let Some(&target) = self.placed.get(&target.id) else {
+            return Vec::new();
+        };
+        let regions = self.scroll_regions();
+        let mut steps: Vec<crate::Reveal> = ancestors
+            .iter()
+            .rev()
+            .filter(|widget| widget.skin.kind == "scroll")
+            .filter_map(|widget| {
+                let id = if prop(&widget.skin, "axis") == "y" {
+                    let index = self.panes().iter().position(|pane| pane.id == widget.id)?;
+                    crate::ScrollId::Pane(index)
+                } else {
+                    let (ordinal, _) = self.rows().into_iter().find(|(_, row)| row.id == widget.id)?;
+                    crate::ScrollId::Row(ordinal)
+                };
+                let region = regions.iter().find(|region| region.id == id)?;
+                Some(crate::Reveal {
+                    id,
+                    axis: region.axis,
+                    view: *self.placed.get(&widget.id)?,
+                    target,
+                    max: region.max,
+                })
+            })
+            .collect();
+        if ancestors.iter().all(|widget| widget.skin.kind != "fixed") {
+            steps.push(crate::Reveal {
+                id: crate::ScrollId::Screen,
+                axis: crate::ScrollAxis::Vertical,
+                view: Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height)),
+                target,
+                max: (self.content_height() - viewport.height).max(0.0),
+            });
+        }
+        steps
+    }
+
+    fn scroll_key(&self, id: crate::ScrollId) -> Option<String> {
+        let widget = match id {
+            crate::ScrollId::Pane(index) => self.panes().get(index).copied(),
+            crate::ScrollId::Row(ordinal) => self
+                .rows()
+                .into_iter()
+                .find(|(known, _)| *known == ordinal)
+                .map(|(_, widget)| widget),
+            _ => None,
+        }?;
+        Some(widget.skin.key.clone())
     }
 
     pub fn scroll_regions(&self) -> Vec<crate::ScrollRegion> {

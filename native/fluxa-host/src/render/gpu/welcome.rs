@@ -67,6 +67,14 @@ pub(super) fn take_shaper() -> fluxa_ui::SharedShaper {
     std::sync::Arc::new(std::sync::Mutex::new(shaper))
 }
 
+impl super::Gpu {
+    pub(crate) fn reveal_chain(&self, node: u64) -> Vec<fluxa_ui::Reveal> {
+        self.mounted_welcome
+            .as_ref()
+            .map_or_else(Vec::new, |mounted| mounted.skin.reveal_chain(node))
+    }
+}
+
 impl MountedWelcome {
     pub(super) fn new(
         device: &wgpu::Device,
