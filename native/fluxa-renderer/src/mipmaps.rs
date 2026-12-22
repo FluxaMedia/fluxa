@@ -1,4 +1,4 @@
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 fn halve(size: [u32; 2], rgba: &[u8]) -> ([u32; 2], Vec<u8>) {
     let [width, height] = size.map(|side| side as usize);
@@ -21,15 +21,18 @@ fn halve(size: [u32; 2], rgba: &[u8]) -> ([u32; 2], Vec<u8>) {
     (half, out)
 }
 
-pub(crate) fn texture(
+pub(crate) fn levels(size: [u32; 2]) -> u32 {
+    size[0].max(size[1]).max(1).ilog2() + 1
+}
+
+pub(crate) fn create(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
     size: [u32; 2],
-    rgba: &[u8],
+    format: wgpu::TextureFormat,
+    levels: u32,
 ) -> wgpu::Texture {
-    let levels = size[0].max(size[1]).max(1).ilog2() + 1;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("fluxa-mipmapped-artwork"),
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("fluxa-artwork"),
         size: wgpu::Extent3d {
             width: size[0],
             height: size[1],
@@ -38,14 +41,18 @@ pub(crate) fn texture(
         mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
-    });
-    let write = |level: u32, size: [u32; 2], rgba: &[u8]| {
+    })
+}
+
+pub(crate) fn write(queue: &wgpu::Queue, texture: &wgpu::Texture, rgba: &[u8]) {
+    let size = [texture.width(), texture.height()];
+    let level = |level: u32, size: [u32; 2], rgba: &[u8]| {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
+                texture,
                 mip_level: level,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -63,16 +70,26 @@ pub(crate) fn texture(
             },
         );
     };
-    write(0, size, rgba);
+    level(0, size, rgba);
     let mut above: Option<([u32; 2], Vec<u8>)> = None;
-    for level in 1..levels {
+    for index in 1..texture.mip_level_count() {
         let next = match &above {
             Some((size, rgba)) => halve(*size, rgba),
             None => halve(size, rgba),
         };
-        write(level, next.0, &next.1);
+        level(index, next.0, &next.1);
         above = Some(next);
     }
+}
+
+pub(crate) fn texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: [u32; 2],
+    rgba: &[u8],
+) -> wgpu::Texture {
+    let texture = create(device, size, FORMAT, levels(size));
+    write(queue, &texture, rgba);
     texture
 }
 

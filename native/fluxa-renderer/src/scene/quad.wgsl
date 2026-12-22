@@ -8,6 +8,7 @@ struct Globals {
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 @group(2) @binding(0) var ramps: texture_2d<f32>;
+@group(2) @binding(1) var emoji: texture_2d<f32>;
 
 struct Instance {
     @location(0) rect: vec4<f32>,
@@ -138,10 +139,11 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let quad_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
     let sample_uv = select(quad_uv, in.screen / globals.size, mode > 2.5 && mode < 3.5);
     let sampled = textureSample(tex, samp, sample_uv);
+    let glyph_color = textureSampleLevel(emoji, samp, quad_uv, 0.0);
     if (mode > 4.5) {
         let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
             * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
-        return to_linear(sampled) * (in.color.a * inside * clipped);
+        return to_linear(glyph_color) * (in.color.a * inside * clipped);
     }
     if (mode > 3.5) {
         let soft = max(in.params.x * 0.5, 0.5);

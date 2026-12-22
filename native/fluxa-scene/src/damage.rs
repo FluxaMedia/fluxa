@@ -1,6 +1,7 @@
 use crate::Rect;
 
 const MAX_RECTS: usize = 8;
+const MERGE_WASTE: f32 = 256.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Damage {
@@ -28,10 +29,20 @@ impl Damage {
         if self.full || rect.w <= 0.0 || rect.h <= 0.0 {
             return;
         }
-        let mut merged = rect;
+        self.absorb(snap(rect));
+        while self.rects.len() > MAX_RECTS {
+            let (first, second) = cheapest_pair(&self.rects);
+            let b = self.rects.swap_remove(second);
+            let a = self.rects.swap_remove(first);
+            self.absorb(union(a, b));
+        }
+    }
+
+    fn absorb(&mut self, mut merged: Rect) {
         let mut index = 0;
         while index < self.rects.len() {
-            if touches(self.rects[index], merged) {
+            let other = self.rects[index];
+            if overlaps(other, merged) || waste(other, merged) <= MERGE_WASTE {
                 merged = union(self.rects.swap_remove(index), merged);
                 index = 0;
             } else {
@@ -39,10 +50,6 @@ impl Damage {
             }
         }
         self.rects.push(merged);
-        if self.rects.len() > MAX_RECTS {
-            let all = self.rects.drain(..).reduce(union).unwrap_or_default();
-            self.rects.push(all);
-        }
     }
 
     pub fn add_all(&mut self) {
@@ -72,8 +79,34 @@ pub fn area(scissors: &[[u32; 4]]) -> u64 {
     scissors.iter().map(|s| s[2] as u64 * s[3] as u64).sum()
 }
 
-fn touches(a: Rect, b: Rect) -> bool {
-    a.x <= b.right() && b.x <= a.right() && a.y <= b.bottom() && b.y <= a.bottom()
+fn snap(rect: Rect) -> Rect {
+    let x = rect.x.floor();
+    let y = rect.y.floor();
+    Rect::new(x, y, rect.right().ceil() - x, rect.bottom().ceil() - y)
+}
+
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+fn waste(a: Rect, b: Rect) -> f32 {
+    let both = union(a, b);
+    both.w * both.h - a.w * a.h - b.w * b.h
+}
+
+fn cheapest_pair(rects: &[Rect]) -> (usize, usize) {
+    let mut best = (0, 1);
+    let mut least = f32::INFINITY;
+    for first in 0..rects.len() {
+        for second in first + 1..rects.len() {
+            let cost = waste(rects[first], rects[second]);
+            if cost < least {
+                least = cost;
+                best = (first, second);
+            }
+        }
+    }
+    best
 }
 
 fn union(a: Rect, b: Rect) -> Rect {
@@ -127,11 +160,14 @@ mod tests {
     }
 
     #[test]
-    fn too_many_rects_collapse() {
+    fn overflow_merges_only_the_closest_pair() {
         let mut damage = Damage::default();
-        for i in 0..9 {
-            damage.add(Rect::new(i as f32 * 20.0, 0.0, 5.0, 5.0));
+        for i in 0..8 {
+            damage.add(Rect::new(i as f32 * 100.0, 0.0, 5.0, 5.0));
         }
-        assert_eq!(damage.scissors([1000, 100]).len(), 1);
+        damage.add(Rect::new(0.0, 60.0, 5.0, 5.0));
+        let scissors = damage.scissors([1000, 100]);
+        assert_eq!(scissors.len(), 8);
+        assert_eq!(area(&scissors), 7 * 25 + 5 * 65);
     }
 }

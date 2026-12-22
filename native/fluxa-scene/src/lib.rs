@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use fluxa_text::{GlyphAtlas, SUBPIXELS, Shaped};
+use fluxa_text::{COLOR_SIDE, GlyphAtlas, MASK_SIDE, SUBPIXELS, Shaped};
 
 mod damage;
 mod textures;
@@ -380,6 +380,7 @@ struct Built {
     instances: Vec<Instance>,
     ramp: Option<Ramp>,
     rounded: Option<Ramp>,
+    pages: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -438,14 +439,22 @@ impl Scene {
         match self.entries.get_mut(&id) {
             Some(entry) if entry.node == node => return,
             Some(entry) => {
-                if entry.node.layer != node.layer || entry.texture != texture {
+                let repaint = entry.node.clip != node.clip
+                    || entry.node.rounded != node.rounded
+                    || entry.node.primitive != node.primitive;
+                if entry.node.layer != node.layer {
                     self.order.remove(&(entry.node.layer, id));
                     self.order.insert((node.layer, id));
                     self.restructure = true;
                 }
+                if entry.texture != texture {
+                    self.restructure = true;
+                }
                 entry.node = node;
                 entry.texture = texture;
-                entry.built = None;
+                if repaint {
+                    entry.built = None;
+                }
             }
             None => {
                 self.order.insert((node.layer, id));
@@ -599,6 +608,9 @@ impl Scene {
             return false;
         }
         atlas.begin_frame();
+        for built in self.entries.values().filter_map(|entry| entry.built.as_ref()) {
+            atlas.touch(built.pages);
+        }
         let mut rebuilt = Vec::new();
         loop {
             let generation = atlas.generation();
@@ -677,7 +689,44 @@ impl Scene {
         true
     }
 
+    fn damage_reordered(&mut self) {
+        let drawn: Vec<(u32, Rect)> = self
+            .order
+            .iter()
+            .filter_map(|(_, id)| {
+                let entry = self.entries.get(id).filter(|entry| entry.visible)?;
+                let slot = entry.slot.filter(|slot| slot.len > 0)?;
+                Some((slot.start, entry.bounds?))
+            })
+            .collect();
+        if drawn.is_sorted_by_key(|(start, _)| *start) {
+            return;
+        }
+        let mut tails: Vec<usize> = Vec::new();
+        let mut before = vec![None; drawn.len()];
+        for (index, (start, _)) in drawn.iter().enumerate() {
+            let at = tails.partition_point(|&tail| drawn[tail].0 < *start);
+            before[index] = at.checked_sub(1).map(|previous| tails[previous]);
+            match tails.get_mut(at) {
+                Some(tail) => *tail = index,
+                None => tails.push(index),
+            }
+        }
+        let mut kept = vec![false; drawn.len()];
+        let mut next = tails.last().copied();
+        while let Some(index) = next {
+            kept[index] = true;
+            next = before[index];
+        }
+        for ((_, bounds), kept) in drawn.iter().zip(kept) {
+            if !kept {
+                self.damage.add(*bounds);
+            }
+        }
+    }
+
     fn assemble(&mut self) {
+        self.damage_reordered();
         self.instances.clear();
         self.ramps.clear();
         self.batches.clear();
@@ -890,6 +939,7 @@ fn build_primitive(
                 }],
                 ramp,
                 rounded,
+                pages: 0,
             }
         }
         Primitive::Hole {
@@ -908,6 +958,7 @@ fn build_primitive(
                 instances,
                 ramp: None,
                 rounded,
+                pages: 0,
             }
         }
         Primitive::Shadow {
@@ -928,6 +979,7 @@ fn build_primitive(
             }],
             ramp: None,
             rounded,
+            pages: 0,
         },
         Primitive::Text {
             origin,
@@ -935,7 +987,7 @@ fn build_primitive(
             color,
         } => {
             let color = color.premultiplied();
-            let atlas_size = atlas.size() as f32;
+            let mut pages = 0;
             let instances = shaped
                 .glyphs
                 .iter()
@@ -944,6 +996,8 @@ fn build_primitive(
                     let slot = atlas.slot(glyph, scale, steps.rem_euclid(SUBPIXELS as i32) as u32)?;
                     let x = (steps.div_euclid(SUBPIXELS as i32) + slot.left) as f32;
                     let y = ((origin[1] + glyph.y) * scale).round() - slot.top as f32;
+                    pages |= 1 << slot.page;
+                    let side = if slot.color { COLOR_SIDE } else { MASK_SIDE } as f32;
                     Some(Instance {
                         rect: [x, y, slot.width as f32, slot.height as f32],
                         clip,
@@ -952,10 +1006,10 @@ fn build_primitive(
                         border: [0.0; 4],
                         params: [0.0, if slot.color { MODE_EMOJI } else { MODE_GLYPH }, 0.0, 0.0],
                         uv: [
-                            slot.x as f32 / atlas_size,
-                            slot.y as f32 / atlas_size,
-                            (slot.x + slot.width) as f32 / atlas_size,
-                            (slot.y + slot.height) as f32 / atlas_size,
+                            slot.x as f32 / side,
+                            slot.y as f32 / side,
+                            (slot.x + slot.width) as f32 / side,
+                            (slot.y + slot.height) as f32 / side,
                         ],
                         angle: 0.0,
                     })
@@ -965,6 +1019,7 @@ fn build_primitive(
                 instances,
                 ramp: None,
                 rounded,
+                pages,
             }
         }
     }
@@ -1076,6 +1131,23 @@ mod tests {
         scene.set(1, quad(40.0, 1));
         scene.prepare(1.0, &mut atlas);
         assert_eq!(scene.take_damage().scissors([200, 100]), vec![[0, 9, 21, 22], [39, 9, 22, 22]]);
+    }
+
+    #[test]
+    fn shifting_every_layer_damages_nothing() {
+        let (mut scene, mut atlas) = settled();
+        scene.set(1, Node { layer: 5, ..quad(0.0, 1) });
+        scene.set(2, Node { layer: 5, ..quad(100.0, 1) });
+        scene.prepare(1.0, &mut atlas);
+        assert!(scene.take_damage().is_empty());
+    }
+
+    #[test]
+    fn raising_one_node_damages_only_that_node() {
+        let (mut scene, mut atlas) = settled();
+        scene.set(1, Node { layer: 3, ..quad(0.0, 1) });
+        scene.prepare(1.0, &mut atlas);
+        assert_eq!(scene.take_damage().scissors([200, 100]).len(), 1);
     }
 
     #[test]

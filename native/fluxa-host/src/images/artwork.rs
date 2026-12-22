@@ -15,7 +15,7 @@ fn artwork_options(image: &fluxa_ui::gfx::ColorImage, animated: bool) -> fluxa_u
 // Android uses the same initial-document prefetch contract as desktop. This
 // is still bounded, but avoids evicting visible cards while the remaining
 // shelves finish decoding.
-const MAX_CONVERTING: usize = 8;
+const MAX_WAITING_UPLOADS: usize = 8;
 const UPLOAD_BYTES: usize = 8 * 1024 * 1024;
 const LOW_MEMORY_UPLOAD_BYTES: usize = 3 * 1024 * 1024 / 2;
 const MIN_ARTWORK_TEXTURES: usize = 128;
@@ -79,9 +79,7 @@ struct ConvertedArtwork {
 }
 
 pub(crate) struct ArtworkLoader {
-    converted_tx: std::sync::mpsc::Sender<ConvertedArtwork>,
-    converted_rx: std::sync::mpsc::Receiver<ConvertedArtwork>,
-    converting: Arc<std::sync::atomic::AtomicUsize>,
+    converted: std::collections::VecDeque<ConvertedArtwork>,
     pub(crate) fetcher: ArtworkFetcher,
     textures: HashMap<String, ArtworkTexture>,
     pub(crate) uploader: Option<Uploader>,
@@ -202,7 +200,6 @@ impl ArtworkLoader {
         let workers = std::thread::available_parallelism()
             .map_or(2, |cores| cores.get() / 2)
             .clamp(2, 4);
-        let (converted_tx, converted_rx) = std::sync::mpsc::channel();
         Self {
             fetcher: ArtworkFetcher::new(cache_dir, workers),
             textures: HashMap::new(),
@@ -211,9 +208,7 @@ impl ArtworkLoader {
             emoji_pending: Vec::new(),
             animations: HashMap::new(),
             animation_checked: HashSet::new(),
-            converted_tx,
-            converted_rx,
-            converting: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            converted: std::collections::VecDeque::new(),
             active_animations: HashSet::new(),
             animation_slots: HashSet::new(),
             animation_inflight: HashSet::new(),
@@ -290,8 +285,7 @@ impl ArtworkLoader {
         } else {
             UPLOAD_BYTES
         };
-        let room = MAX_CONVERTING
-            .saturating_sub(self.converting.load(std::sync::atomic::Ordering::Relaxed));
+        let room = MAX_WAITING_UPLOADS.saturating_sub(self.converted.len());
         for mut prepared in self.fetcher.poll(room) {
             let animation_source = prepared.animation_source.take();
             let packed = prepared.packed.take();
@@ -301,42 +295,30 @@ impl ArtworkLoader {
             );
             let raw =
                 std::mem::replace(&mut prepared.image, image::RgbaImage::new(0, 0)).into_raw();
-            let sender = self.converted_tx.clone();
-            self.converting
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let job = move || {
-                fluxa_artwork::lower_thread_priority();
-                let image = match packed {
-                    Some(packed) => Pixels::Packed(packed),
-                    None => Pixels::Color(Arc::new(color_image(
-                        [width as usize, height as usize],
-                        raw,
-                    ))),
-                };
-                let _ = sender.send(ConvertedArtwork {
-                    source_url: prepared.source_url,
-                    target_size: prepared.target_size,
-                    animation_requested: prepared.animation_requested,
-                    animation_source,
-                    width,
-                    height,
-                    image,
-                    transparent_ratio: prepared.transparent_ratio,
-                    tones: prepared.tones,
-                    focus: prepared.focus,
-                });
+            let image = match packed {
+                Some(packed) => Pixels::Packed(packed),
+                None => Pixels::Color(Arc::new(color_image(
+                    [width as usize, height as usize],
+                    raw,
+                ))),
             };
-            #[cfg(not(target_arch = "wasm32"))]
-            let _ = std::thread::Builder::new()
-                .name("fluxa-convert".into())
-                .spawn(job);
-            #[cfg(target_arch = "wasm32")]
-            job();
+            self.converted.push_back(ConvertedArtwork {
+                source_url: prepared.source_url,
+                target_size: prepared.target_size,
+                animation_requested: prepared.animation_requested,
+                animation_source,
+                width,
+                height,
+                image,
+                transparent_ratio: prepared.transparent_ratio,
+                tones: prepared.tones,
+                focus: prepared.focus,
+            });
         }
         let mut ready = Vec::new();
         let mut uploading = 0;
         while uploading < budget {
-            let Ok(converted) = self.converted_rx.try_recv() else {
+            let Some(converted) = self.converted.pop_front() else {
                 break;
             };
             let key = fluxa_artwork::request_key(&converted.source_url, converted.target_size);
@@ -347,8 +329,6 @@ impl ArtworkLoader {
         }
         let arrived = !ready.is_empty();
         for converted in ready {
-            self.converting
-                .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
             let url = converted.source_url;
             let target_size = converted.target_size;
             let animation_requested = converted.animation_requested;
@@ -573,7 +553,7 @@ impl ArtworkLoader {
     }
 
     pub(crate) fn converting(&self) -> bool {
-        self.converting.load(std::sync::atomic::Ordering::Relaxed) > 0
+        !self.converted.is_empty()
     }
 
     pub(crate) fn next_animation_frame(&self) -> Option<Instant> {

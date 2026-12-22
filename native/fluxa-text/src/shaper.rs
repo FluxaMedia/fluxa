@@ -217,17 +217,28 @@ impl Shaper {
         let Some(end) = end else {
             return size;
         };
-        let mut kept = text[..end.min(text.len())].trim_end();
-        loop {
-            let clipped = format!("{kept}…");
-            let probe = self.layout_once(&clipped, style, max_width, false);
-            if probe.lines <= style.lines || kept.is_empty() {
-                return (probe.width, probe.height);
-            }
-            let mut chars = kept.chars();
-            chars.next_back();
-            kept = chars.as_str().trim_end();
+        let chars: Vec<char> = text[..end.min(text.len())].chars().collect();
+        let mut length = chars.len();
+        let mut probe = self.layout_once(&clipped(&chars, length), style, max_width, false);
+        if probe.lines > style.lines {
+            length = self.longest_fit(&chars, style, max_width);
+            probe = self.layout_once(&clipped(&chars, length), style, max_width, false);
         }
+        (probe.width, probe.height)
+    }
+
+    fn longest_fit(&mut self, chars: &[char], style: Style, max_width: Option<f32>) -> usize {
+        let (mut fits, mut over) = (0, chars.len());
+        while over - fits > 1 {
+            let middle = (fits + over) / 2;
+            let probe = self.layout_once(&clipped(chars, middle), style, max_width, false);
+            if probe.lines <= style.lines {
+                fits = middle;
+            } else {
+                over = middle;
+            }
+        }
+        fits
     }
 
     fn build(&mut self, text: &str, style: Style) -> Layout<()> {
@@ -248,24 +259,8 @@ impl Shaper {
             return shaped;
         }
         let chars: Vec<char> = text.chars().collect();
-        let clip = |length: usize| {
-            let mut kept = &chars[..length];
-            while kept.last().is_some_and(|c| c.is_whitespace()) {
-                kept = &kept[..kept.len() - 1];
-            }
-            kept.iter().collect::<String>() + "…"
-        };
-        let (mut fits, mut over) = (0, chars.len());
-        while over - fits > 1 {
-            let middle = (fits + over) / 2;
-            let probe = self.layout_once(&clip(middle), style, max_width, false);
-            if probe.lines <= style.lines {
-                fits = middle;
-            } else {
-                over = middle;
-            }
-        }
-        self.layout_once(&clip(fits), style, max_width, glyphs)
+        let length = self.longest_fit(&chars, style, max_width);
+        self.layout_once(&clipped(&chars, length), style, max_width, glyphs)
     }
 
     fn layout_once(
@@ -325,6 +320,14 @@ impl Shaper {
             glyphs: placed,
         }
     }
+}
+
+fn clipped(chars: &[char], length: usize) -> String {
+    let mut kept = &chars[..length];
+    while kept.last().is_some_and(|c| c.is_whitespace()) {
+        kept = &kept[..kept.len() - 1];
+    }
+    kept.iter().collect::<String>() + "…"
 }
 
 impl Default for Shaper {
