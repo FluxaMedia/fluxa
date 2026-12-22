@@ -105,51 +105,48 @@ impl State {
 pub(super) struct Presenter {
     state: Arc<State>,
     thread: Option<std::thread::JoinHandle<()>>,
-    #[cfg(target_arch = "wasm32")]
-    output: Output,
+    inline: Option<Output>,
 }
 
 impl Presenter {
-    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue, backend: wgpu::Backend) -> Self {
         let state = Arc::new(State::default());
         let output = Output {
             device: device.clone(),
             queue: queue.clone(),
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let thread = {
-            let state = state.clone();
-            std::thread::Builder::new()
-                .name("fluxa-present".into())
-                .spawn(move || state.run(output))
-                .ok()
-        };
+        if cfg!(target_arch = "wasm32") || backend == wgpu::Backend::Gl {
+            return Self {
+                state,
+                thread: None,
+                inline: Some(output),
+            };
+        }
+        let shared = state.clone();
+        let thread = std::thread::Builder::new()
+            .name("fluxa-present".into())
+            .spawn(move || shared.run(output))
+            .ok();
         Self {
             state,
-            #[cfg(not(target_arch = "wasm32"))]
             thread,
-            #[cfg(target_arch = "wasm32")]
-            thread: None,
-            #[cfg(target_arch = "wasm32")]
-            output,
+            inline: None,
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn show(&self, frame: Frame) {
+        if let Some(output) = &self.inline {
+            if !output.show(&frame) {
+                self.state.failed.store(true, Ordering::Release);
+            }
+            return;
+        }
         self.state
             .slot
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .next = Some(frame);
         self.state.wake.notify_one();
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn show(&self, frame: Frame) {
-        if !self.output.show(&frame) {
-            self.state.failed.store(true, Ordering::Release);
-        }
     }
 
     pub(super) fn idle(&self) -> bool {

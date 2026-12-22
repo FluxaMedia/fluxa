@@ -302,11 +302,12 @@ impl Gpu {
             textures.lock().layout(),
             shaper.clone(),
         );
+        let presenter = presenter::Presenter::new(&device, &queue, adapter.get_info().backend);
         Ok(Self {
             instance: instance,
             _surface: native_surface.clone(),
             adapter,
-            presenter: presenter::Presenter::new(&device, &queue),
+            presenter,
             surface: Some(Arc::new(surface)),
             device,
             queue,
