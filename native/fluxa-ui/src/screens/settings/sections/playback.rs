@@ -115,7 +115,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 59] = [
     row("Hi10P textures", "hi10pTextures", &["bytes", "integer"]),
     row("Hi10P catch-up", "hi10pCatchup", &["off", "on"]),
     row("TV audio", "tvAudio", &["surround", "stereo"]),
-    row("Match TV colors", "tvColors", &["off", "on", "calmer"]),
+    row("Match TV colors", "tvColors", &["off", "on"]),
     row(
         "Subtitle switch look-back",
         "subtitleSwitchLookback",

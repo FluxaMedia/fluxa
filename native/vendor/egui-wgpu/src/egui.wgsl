@@ -230,10 +230,7 @@ fn with_look(pixel: vec4<f32>) -> vec4<f32> {
     }
     let color = clamp(pixel.rgb / pixel.a, vec3<f32>(0.0), vec3<f32>(1.0));
     let stored = textureSampleLevel(look_table, look_sampler, color * look.spread + look.start, 0.0).rgb;
-    // Greys stay untouched between table points.
-    let high = max(color.r, max(color.g, color.b));
-    let low = min(color.r, min(color.g, color.b));
-    let change = (stored - 512.0 / 1023.0) * look.scale * clamp((high - low) * 64.0, 0.0, 1.0);
+    let change = (stored - 512.0 / 1023.0) * look.scale;
     return vec4<f32>(clamp(color + change, vec3<f32>(0.0), vec3<f32>(1.0)) * pixel.a, pixel.a);
 }
 

@@ -589,11 +589,10 @@ mod tests {
         let looked = draw(&mut backend, &device, &queue, marked);
         for (pixel, out) in pixels.iter().zip(&looked) {
             let [r, g, b, a] = pixel.map(f32::from);
-            let grey = r == g && g == b;
-            let wanted = if grey || a == 0.0 {
+            let wanted = if a == 0.0 {
                 [r, g, b, a]
             } else {
-                [r * 0.75, g + r / 8.0, b, a]
+                [r * 0.75, (g + r / 8.0).min(a), b, a]
             };
             for (value, wanted) in out.iter().zip(wanted) {
                 assert!(

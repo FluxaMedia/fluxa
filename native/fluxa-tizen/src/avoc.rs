@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fluxa_host::tv_look::{self, ColorSpace, TvLook, TvLooks};
+use fluxa_host::tv_look::{self, ColorSpace, TvLook};
 
 /// The panels' gamut tables, which the TV applies to its own video.
 const GAMUT_FILE: &str = "/usr/share/factory-data/WCR729.Bin";
@@ -35,6 +35,7 @@ const HOME_TRIES: u32 = 12;
 const MODE_HOME: i32 = 0x50019;
 /// Values from GetGammaConfig.
 const GAMMA_BT1886: i32 = 2;
+const GAMMA_2_2: i32 = 4;
 
 const NOW: i32 = 0;
 const SAVED: i32 = 1;
@@ -97,6 +98,16 @@ pub fn start(playing: Arc<AtomicBool>) {
 }
 
 impl PictureSettings {
+    /// The display gamma of the TV's SDR video. None for the types whose curve
+    /// is not a plain exponent, or not known.
+    fn video_gamma(&self) -> Option<f64> {
+        match self.gamma_config? {
+            GAMMA_BT1886 => Some(2.4 * gamma_exponent(self.gamma?)?),
+            GAMMA_2_2 => Some(2.2),
+            _ => None,
+        }
+    }
+
     /// mpv options that repeat these settings for SDR video. Only values the
     /// TV reported are used. Shadow detail, white balance and tint are left
     /// out: the first two need a shader, and tint's direction is unproven.
@@ -198,24 +209,18 @@ fn store(settings: PictureSettings, source: Option<&LookSource>) {
     let space = (settings.hdr_type == Some(0))
         .then(|| ColorSpace::reported(settings.color_space, settings.custom_colors))
         .flatten();
-    let looks = match (source, space) {
-        (Some(source), Some(space)) => {
-            let look = |undo_boost| TvLook::new(&source.gamut, space, undo_boost).map(Arc::new);
-            TvLooks {
-                plain: look(false),
-                calmer: look(true),
-            }
-        }
-        _ => TvLooks::default(),
+    let look = match (source, space, settings.video_gamma()) {
+        (Some(source), Some(space), Some(gamma)) => TvLook::new(&source.gamut, space, gamma),
+        _ => None,
     };
     eprintln!(
         "avoc: colour table {}",
-        match &looks.plain {
-            Some(look) => format!("ready, scale {:.6}", look.scale),
+        match &look {
+            Some(look) => format!("ready, scale {:.6}, gamma {:?}", look.scale, settings.video_gamma()),
             None => "none: nothing to correct, or not known for this TV".to_owned(),
         }
     );
-    tv_look::offer(looks);
+    tv_look::offer(look);
 }
 
 /// What the colour table needs besides the settings: this panel's own gamut
