@@ -226,6 +226,10 @@ impl LazyList {
         self.flow
     }
 
+    pub fn carries_data(&self) -> bool {
+        !self.vars.is_empty()
+    }
+
     pub fn initial(&self) -> usize {
         self.node.initial.unwrap_or(FLOW_INITIAL).min(self.count)
     }

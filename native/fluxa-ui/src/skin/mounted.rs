@@ -44,7 +44,9 @@ struct Widget {
     >,
     page: Cell<usize>,
     context: u64,
-    hosted: bool,
+    hosts: Vec<Host>,
+    rows: usize,
+    growing: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -309,6 +311,7 @@ impl Drop for SolverSlot {
     }
 }
 
+#[derive(Clone)]
 struct Host {
     scroll: String,
     count: usize,
@@ -316,16 +319,30 @@ struct Host {
     range: std::ops::Range<usize>,
 }
 
+impl Host {
+    fn covers(&self, scrolled: &HashMap<String, Vec2>, view_width: f32) -> bool {
+        let offset = scrolled.get(&self.scroll).map_or(0.0, |at| at.x);
+        let need = demand(offset, view_width, self.pitch, self.count);
+        let need = need.start.saturating_sub(WINDOW_SLACK)..(need.end + WINDOW_SLACK).min(self.count);
+        need.is_empty() || (need.start >= self.range.start && need.end <= self.range.end)
+    }
+}
+
 struct Pass<'a> {
     next_id: &'a mut usize,
     scrolled: &'a HashMap<String, Vec2>,
     view_width: f32,
+    reach: f32,
+    deferred: usize,
     restyle: bool,
     hosts: &'a mut Vec<Host>,
     tweening: bool,
 }
 
 const WINDOW_MIN: usize = 24;
+const FIRST_ROWS: usize = 4;
+const ROWS_PER_FRAME: usize = 1;
+const SHORTEST_ROW: f32 = 120.0;
 const WINDOW_REACH: usize = 6;
 const WINDOW_SLACK: usize = 2;
 
@@ -356,6 +373,8 @@ impl Widget {
             next_id: &mut scratch,
             scrolled: pass.scrolled,
             view_width: pass.view_width,
+            reach: 0.0,
+            deferred: 0,
             restyle: true,
             hosts: &mut spare,
             tweening: false,
@@ -409,23 +428,39 @@ impl Widget {
         let mut built = Vec::with_capacity(len);
         for (index, skin) in nodes.iter().enumerate() {
             let windowable = super::lazy::windowable(skin).is_some();
+            let old = previous.remove(&skin.key);
+            let deferred_before = pass.deferred;
+            let mut rows = 0;
             let realized;
             let skin = if !windowable && skin.children.iter().any(|child| child.lazy.is_some()) {
-                realized = super::lazy::realize_all(skin);
+                rows = match old.as_ref() {
+                    Some(old) if old.rows > 0 => old.rows + if old.growing { ROWS_PER_FRAME } else { 0 },
+                    _ => FIRST_ROWS.max((pass.reach / SHORTEST_ROW) as usize),
+                };
+                let (node, deferred) = super::lazy::realize_first(skin, rows);
+                pass.deferred += usize::from(deferred);
+                realized = node;
                 &realized
             } else {
                 skin
             };
-            let context = crate::util::fast::hash((signature, index, len));
-            let old = previous.remove(&skin.key);
+            let context = crate::util::fast::hash((signature, index, index + 1 == len));
             let natural = old.as_ref().map_or(0.0, |old| old.natural.get());
             let carried = old
                 .as_ref()
                 .map(|old| (old.target, old.tween.as_ref().map(|t| (t.from, t.start, t.secs)), Anim::of(&old.style)));
             let unchanged = old.as_ref().is_some_and(|old| {
-                !pass.restyle && !old.hosted && !windowable && old.context == context && old.skin == *skin
+                !pass.restyle
+                    && !old.growing
+                    && !windowable
+                    && old.context == context
+                    && old.skin == *skin
+                    && (old.hosts.is_empty()
+                        || super::lazy::reusable(&old.skin)
+                            && old.hosts.iter().all(|host| host.covers(pass.scrolled, pass.view_width)))
             });
             if unchanged && let Some(old) = old {
+                pass.hosts.extend(old.hosts.iter().cloned());
                 built.push(old);
                 continue;
             }
@@ -508,7 +543,7 @@ impl Widget {
             };
             let hosts_before = pass.hosts.len();
             let children = Self::reconcile(children, &skin.children, pass, ancestors, links, inner, here);
-            let hosted = windowed_here || pass.hosts.len() > hosts_before;
+            let hosts = pass.hosts[hosts_before - usize::from(windowed_here)..].to_vec();
             ancestors.truncate(depth);
             links.truncate(link_depth);
             let mut style = style;
@@ -548,7 +583,9 @@ impl Widget {
                 painted,
                 page: Cell::new(0),
                 context,
-                hosted,
+                hosts,
+                rows,
+                growing: pass.deferred > deferred_before,
             });
         }
         built
@@ -987,12 +1024,10 @@ impl MountedSkin {
         let restyle = self.style_generation != style_generation
             || !same_layout
             || self.scale != scale;
-        let windows_stale = self.hosts.iter().any(|host| {
-            let offset = self.scrolled.get(&host.scroll).map_or(0.0, |at| at.x);
-            let need = demand(offset, viewport.width, host.pitch, host.count);
-            let need = need.start.saturating_sub(WINDOW_SLACK)..(need.end + WINDOW_SLACK).min(host.count);
-            !need.is_empty() && (need.start < host.range.start || need.end > host.range.end)
-        });
+        let windows_stale = self
+            .hosts
+            .iter()
+            .any(|host| !host.covers(&self.scrolled, viewport.width));
         let source_changed = self
             .source
             .as_ref()
@@ -1018,6 +1053,8 @@ impl MountedSkin {
             next_id: &mut self.next_id,
             scrolled: &self.scrolled,
             view_width: viewport.width,
+            reach: viewport.scroll_y + viewport.height,
+            deferred: 0,
             restyle,
             hosts: &mut hosts,
             tweening: false,
@@ -1032,6 +1069,9 @@ impl MountedSkin {
             None,
         );
         self.animating |= pass.tweening;
+        if pass.deferred > 0 {
+            self.relayout.set(true);
+        }
         self.hosts = hosts;
         self.catalog = Catalog::of(&self.roots);
         self.source = Some(source.clone());
@@ -2759,7 +2799,7 @@ impl MountedSkin {
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;
         }
-        if self.animating {
+        if self.animating || self.relayout.get() {
             input_state.context.request_repaint();
         }
         if let Some(hot) = rail_hot {
