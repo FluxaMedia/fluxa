@@ -45,8 +45,9 @@ struct Widget {
     page: Cell<usize>,
     context: u64,
     hosts: Vec<Host>,
-    rows: usize,
+    list: Option<Box<str>>,
     growing: bool,
+    stale: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -333,7 +334,9 @@ struct Pass<'a> {
     next_id: &'a mut usize,
     scrolled: &'a HashMap<String, Vec2>,
     view_width: f32,
-    reach: f32,
+    deadline: Option<web_time::Instant>,
+    restoring: bool,
+    sliced: bool,
     deferred: usize,
     restyle: bool,
     hosts: &'a mut Vec<Host>,
@@ -341,9 +344,7 @@ struct Pass<'a> {
 }
 
 const WINDOW_MIN: usize = 24;
-const FIRST_ROWS: usize = 4;
-const ROWS_PER_FRAME: usize = 1;
-const SHORTEST_ROW: f32 = 120.0;
+const LIST_BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
 const WINDOW_REACH: usize = 6;
 const WINDOW_SLACK: usize = 2;
 
@@ -374,7 +375,9 @@ impl Widget {
             next_id: &mut scratch,
             scrolled: pass.scrolled,
             view_width: pass.view_width,
-            reach: 0.0,
+            deadline: None,
+            restoring: false,
+            sliced: false,
             deferred: 0,
             restyle: true,
             hosts: &mut spare,
@@ -427,20 +430,23 @@ impl Widget {
             .collect();
         let len = nodes.len();
         let mut built = Vec::with_capacity(len);
+        let sliced = std::mem::take(&mut pass.sliced);
+        let mut worked = false;
+        let restore = pass.restoring && previous.is_empty();
         for (index, skin) in nodes.iter().enumerate() {
             let windowable = super::lazy::windowable(skin).is_some();
-            let old = previous.remove(&skin.key);
+            let mut old = previous.remove(&skin.key);
             let deferred_before = pass.deferred;
-            let mut rows = 0;
+            let mut list = None;
             let realized;
             let skin = if !windowable && skin.children.iter().any(|child| child.lazy.is_some()) {
-                rows = match old.as_ref() {
-                    Some(old) if old.rows > 0 => old.rows + if old.growing { ROWS_PER_FRAME } else { 0 },
-                    _ => FIRST_ROWS.max((pass.reach / SHORTEST_ROW) as usize),
-                };
-                let (node, deferred) = super::lazy::realize_first(skin, rows);
-                pass.deferred += usize::from(deferred);
-                realized = node;
+                list = super::lazy::sliced_tag(skin).map(Box::from);
+                if let Some(old) = old.as_mut()
+                    && old.list != list
+                {
+                    old.children.clear();
+                }
+                realized = super::lazy::realize_all(skin);
                 &realized
             } else {
                 skin
@@ -453,6 +459,8 @@ impl Widget {
             let unchanged = old.as_ref().is_some_and(|old| {
                 !pass.restyle
                     && !old.growing
+                    && !old.stale
+                    && old.list == list
                     && !windowable
                     && old.context == context
                     && old.skin == *skin
@@ -465,6 +473,20 @@ impl Widget {
                 built.push(old);
                 continue;
             }
+            if sliced
+                && worked
+                && !restore
+                && pass.deadline.is_some_and(|deadline| web_time::Instant::now() >= deadline)
+            {
+                pass.deferred += 1;
+                if let Some(mut old) = old {
+                    old.stale = true;
+                    pass.hosts.extend(old.hosts.iter().cloned());
+                    built.push(old);
+                }
+                continue;
+            }
+            worked = true;
             let (id, children, painted) = old
                 .map(|old| {
                     let painted = if old.skin.kind == skin.kind
@@ -543,6 +565,7 @@ impl Widget {
                 None => skin,
             };
             let hosts_before = pass.hosts.len();
+            pass.sliced = list.is_some();
             let children = Self::reconcile(children, &skin.children, pass, ancestors, links, inner, here);
             let hosts = pass.hosts[hosts_before - usize::from(windowed_here)..].to_vec();
             ancestors.truncate(depth);
@@ -585,8 +608,9 @@ impl Widget {
                 page: Cell::new(0),
                 context,
                 hosts,
-                rows,
+                list,
                 growing: pass.deferred > deferred_before,
+                stale: false,
             });
         }
         built
@@ -1054,7 +1078,9 @@ impl MountedSkin {
             next_id: &mut self.next_id,
             scrolled: &self.scrolled,
             view_width: viewport.width,
-            reach: viewport.scroll_y + viewport.height,
+            deadline: Some(web_time::Instant::now() + LIST_BUDGET),
+            restoring: viewport.scroll_y > 0.0,
+            sliced: false,
             deferred: 0,
             restyle,
             hosts: &mut hosts,
