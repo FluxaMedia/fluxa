@@ -650,8 +650,8 @@ hero-synopsis-size { font-size: 16; }
 @media (platform: tv) {
   :root {
     --page-padding: 48px;
-    --continue-visible-cards: 3.5;
-    --continue-card: clamp(200px, 100%, 260px);
+    --continue-visible-cards: 3;
+    --continue-card: clamp(260px, 100%, 320px);
     --screen-hero-pinned-height-ratio: 0.49;
     --navigation-rail-width-tv: 52px;
     --navigation-rail-expanded-width-tv: 248px;
