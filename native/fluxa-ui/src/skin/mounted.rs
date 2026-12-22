@@ -35,6 +35,7 @@ struct Widget {
     tracks: Vec<String>,
     strips: usize,
     list: Option<Box<str>>,
+    room: f32,
 }
 
 type PaintKey = (
@@ -510,7 +511,17 @@ struct Listed {
     items: Vec<Vec<usize>>,
 }
 
-fn grid_cells(skin: &Resolved, style: &Style, view: Vec2) -> (f32, f32, f32) {
+fn proportional(skin: &Resolved, style: &Style) -> bool {
+    !skin.fill
+        && !style.fill_space
+        && skin.width.or(style.width).is_none()
+        && style.width_pct.is_some()
+        && skin.height.or(style.height).or(style.height_pct).or(style.height_vh).is_none()
+        && style.height_calc == 0
+        && style.aspect.is_some_and(|ratio| ratio > 0.0)
+}
+
+fn grid_cells(skin: &Resolved, style: &Style, view: Vec2, room: f32) -> (f32, f32, f32, f32) {
     let own = skin
         .width
         .or(style.width_vw.map(|share| share * view.x));
@@ -519,7 +530,8 @@ fn grid_cells(skin: &Resolved, style: &Style, view: Vec2) -> (f32, f32, f32) {
     } else {
         crate::vars::px("gutter")
     };
-    let inner = own.unwrap_or(view.x - margin * 2.0);
+    let room = if room > 0.0 { room } else { view.x };
+    let inner = own.unwrap_or(room - margin * 2.0);
     let columns = skin
         .props
         .get("columns")
@@ -542,7 +554,7 @@ fn grid_cells(skin: &Resolved, style: &Style, view: Vec2) -> (f32, f32, f32) {
         }
         (None, None) => inner,
     };
-    (cell.floor().max(1.0), gap, margin)
+    (cell.floor().max(1.0), gap, margin, inner)
 }
 
 impl Pass<'_> {
@@ -555,11 +567,8 @@ impl Pass<'_> {
         let horizontal = skin.kind == "scroll" && prop(skin, "axis") != "y";
         let axis = if horizontal { Axis::X } else { Axis::Y };
         let (per_line, gap) = if skin.kind == "grid" {
-            let (cell, gap, margin) = grid_cells(skin, style, self.view.size);
-            let inner = skin
-                .width
-                .or(style.width_vw.map(|share| share * self.view.size.x))
-                .unwrap_or(self.view.size.x - margin * 2.0);
+            let room = self.view.placed.get(&id).map_or(0.0, |rect| rect.width());
+            let (cell, gap, _, inner) = grid_cells(skin, style, self.view.size, room);
             ((((inner + gap) / (cell + gap)).floor() as usize).max(1), gap)
         } else {
             (1, skin.gap.unwrap_or(style.gap))
@@ -880,8 +889,10 @@ impl Widget {
             pass.changed |= pass.restyle || was_laid.is_none_or(|(same, was)| !same || was != style);
             let spec = kept.filter(|_| !pass.changed);
             pass.changed |= changed_before;
+            let room = pass.view.placed.get(&id).map_or(0.0, |rect| rect.width());
             built.push(Self {
                 spec: RefCell::new(spec),
+                room,
                 id,
                 skin: skin.clone(),
                 style,
@@ -1057,7 +1068,7 @@ impl Widget {
             "row" => Spec::row(children),
             "column" | "page" => Spec::column(children),
             "grid" => {
-                let (cell, gap, _) = grid_cells(skin, style, view);
+                let (cell, gap, ..) = grid_cells(skin, style, view, self.room);
                 Spec::row(self.children.iter().filter_map(|child| {
                     let spec = child.layout(view, shaper, scale, wordmark_aspect, safe)?;
                     Some(if child.skin.props.contains_key("spacer") {
@@ -1140,6 +1151,13 @@ impl Widget {
                 });
                 if clamped { spec.min_width(0.0) } else { spec }
             }
+            "image" if proportional(skin, style) => {
+                let ratio = style.aspect.unwrap_or(1.0);
+                Spec::measured(u64::from(ratio.to_bits()), move |width| {
+                    let width = width.filter(|width| width.is_finite()).unwrap_or(size.x);
+                    Vec2::new(width, width / ratio)
+                })
+            }
             _ => Spec::leaf(size),
         }
         .id(self.id);
@@ -1191,7 +1209,7 @@ impl Widget {
             .unwrap_or([style.padding; 4]);
         let gutter = match skin.kind.as_str() {
             "page" => crate::vars::px("gutter"),
-            "grid" => grid_cells(skin, style, view).2,
+            "grid" => grid_cells(skin, style, view, self.room).2,
             _ => 0.0,
         };
         let inset = bled(style.inset, safe);
@@ -1203,7 +1221,7 @@ impl Widget {
                 left: padding[3] + inset.left + gutter + lead,
             })
             .gap(if skin.kind == "grid" {
-                grid_cells(skin, style, view).1
+                grid_cells(skin, style, view, self.room).1
             } else {
                 skin.gap.unwrap_or(style.gap)
             });
@@ -1347,6 +1365,18 @@ fn step(widgets: &mut [Widget]) -> (bool, bool) {
     (active, moved)
 }
 
+fn misfit_grids(widgets: &[Widget], placed: &Placed, into: &mut Vec<usize>) {
+    for widget in widgets {
+        if widget.skin.kind == "grid"
+            && let Some(rect) = placed.get(&widget.id)
+            && (rect.width() - widget.room).abs() > 0.5
+        {
+            into.push(widget.id);
+        }
+        misfit_grids(&widget.children, placed, into);
+    }
+}
+
 fn invalidate(widgets: &[Widget], id: usize) -> bool {
     widgets.iter().any(|widget| {
         let found = widget.id == id || invalidate(&widget.children, id);
@@ -1447,7 +1477,7 @@ impl MountedSkin {
         };
         let stepped = self.animating;
         self.animating = animating;
-        let invalid = std::mem::take(&mut *self.invalid.borrow_mut());
+        let mut invalid = std::mem::take(&mut *self.invalid.borrow_mut());
         for &id in &invalid {
             invalidate(&self.roots, id);
         }
@@ -1518,7 +1548,13 @@ impl MountedSkin {
             }
             measure_tracks(&mut self.tracks, &seen, &self.placed);
             self.viewport = Some(viewport);
-            if self.settled(viewport) {
+            invalid.clear();
+            misfit_grids(&self.roots, &self.placed, &mut invalid);
+            for &id in &invalid {
+                invalidate(&self.roots, id);
+            }
+            unsolved = !invalid.is_empty();
+            if !unsolved && self.settled(viewport) {
                 break;
             }
         }
