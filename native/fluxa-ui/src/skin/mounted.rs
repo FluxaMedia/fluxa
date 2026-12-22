@@ -1176,6 +1176,9 @@ impl Widget {
             layout = layout.width(share * view.x + spread + lead);
         } else if let Some(width) = style.width_pct.filter(|width| spread == 0.0 || *width < 1.0) {
             layout = layout.width_pct(width);
+            if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
+                layout = layout.aspect(ratio);
+            }
         } else if skin.kind == "input" {
             layout = layout.width_pct(1.0);
         }
