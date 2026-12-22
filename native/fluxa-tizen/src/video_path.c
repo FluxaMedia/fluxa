@@ -443,6 +443,38 @@ static void *run(void *unused)
     return NULL;
 }
 
+/* The library attaches a block about the picture to each buffer (600 bytes,
+ * the TV's video-mm-control writes it) and puts half the screen's rate in it:
+ * the display took every film for 30 fps, where the TV's own player says
+ * 23.97. Put the video's rate there before the first picture goes out. */
+static void tell_buffers(char *wayland, int count, int fps_x100)
+{
+    enum { WORDS = 150, KIND = 0, RATE = 7, BUFFER = 12, MAGIC = 149 };
+    if (fps_x100 < 2300 || fps_x100 > 3000)
+        return;
+    int told = 0, was = 0;
+    for (int i = 0; i < count && i < 4; i++) {
+        volatile int32_t *about = *(volatile int32_t **)(wayland + 160 + 24 * i);
+        if (!about || about[KIND] != 9 || about[MAGIC] != 0x1234abcd || about[BUFFER] != i) {
+            SAY("buffer %d: its block looks different, left alone", i);
+            continue;
+        }
+        was = about[RATE];
+        about[RATE] = fps_x100;
+        told++;
+    }
+    /* The block may sit in the CPU's cache while the display reads memory:
+     * push it out by filling the cache with something else. */
+    size_t size = 8 << 20;
+    char *fill = malloc(size);
+    if (fill) {
+        memset(fill, 1, size);
+        __asm__ volatile("" : : "r"(fill) : "memory");
+        free(fill);
+    }
+    SAY("%d buffers now say %.2f fps, said %.2f", told, fps_x100 / 100.0, was / 100.0);
+}
+
 static void show_pictures(void *gfx, void *egl)
 {
     int missing = 0;
@@ -480,6 +512,7 @@ static void show_pictures(void *gfx, void *egl)
     W.display = *(void **)wayland;
     W.fd = fd_of(W.display);
     int count = buffers(egl_data);
+    tell_buffers(wayland, count, P.fps_x100);
     on_release(wayland, release);
     /* The library counts the lines of NV12 in pairs: with the full height the
      * picture filled only the upper half of the screen. */
