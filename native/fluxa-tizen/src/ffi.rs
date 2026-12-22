@@ -4,6 +4,7 @@ use libloading::Library;
 
 pub type Task = unsafe extern "C" fn(*mut c_void) -> u8;
 pub type Handler = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> u8;
+pub type MainCall = unsafe extern "C" fn(*mut c_void);
 
 #[repr(C)]
 pub struct KeyEvent {
@@ -84,6 +85,7 @@ library!(Imf, "libecore_imf.so.1", {
 library!(Ecore, "libecore.so.1", {
     ecore_timer_add: unsafe extern "C" fn(f64, Task, *const c_void) -> *mut c_void,
     ecore_timer_del: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    ecore_main_loop_thread_safe_call_async: unsafe extern "C" fn(MainCall, *const c_void),
     ecore_event_handler_add: unsafe extern "C" fn(c_int, Handler, *const c_void) -> *mut c_void,
 });
 

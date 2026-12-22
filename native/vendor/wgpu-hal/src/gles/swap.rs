@@ -2,6 +2,8 @@ use alloc::sync::Arc;
 use glow::HasContext;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
+const BLIT_TIMEOUT_NS: i32 = 1_000_000_000;
+
 pub(super) struct Job {
     pub(super) window: khronos_egl::Surface,
     pub(super) renderbuffer: glow::Renderbuffer,
@@ -93,6 +95,7 @@ impl Worker {
                 Err(error) => log::error!("swap framebuffer creation failed: {error}"),
             }
         }
+        let mut blit = None;
         if let Some((gl, framebuffer)) = gl {
             unsafe {
                 gl.wait_sync(job.fence, 0, glow::TIMEOUT_IGNORED);
@@ -123,9 +126,16 @@ impl Worker {
                     glow::RENDERBUFFER,
                     None,
                 );
+                blit = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0).ok();
             }
         }
         let swapped = self.egl.swap_buffers(self.display, job.window);
+        if let (Some((gl, _)), Some(fence)) = (gl.as_ref(), blit) {
+            unsafe {
+                gl.client_wait_sync(fence, glow::SYNC_FLUSH_COMMANDS_BIT, BLIT_TIMEOUT_NS);
+                gl.delete_sync(fence);
+            }
+        }
         let released = self.egl.make_current(self.display, None, None, None);
         if let Err(error) = swapped.and(released) {
             log::error!("swap_buffers failed: {error}");

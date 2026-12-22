@@ -3,6 +3,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null, null_mut};
+use std::sync::Arc;
 use std::time::Instant;
 
 use fluxa_host::gl_video::{self, GlVideo};
@@ -114,6 +115,8 @@ fn start(app: App) -> Result<Tv, String> {
         ],
     );
     host.set_video_backend(Box::new(video.on_plane()));
+    let call = ecore.ecore_main_loop_thread_safe_call_async;
+    host.on_presentable(Arc::new(move || unsafe { call(on_presentable, null()) }));
     host.start_session(data)?;
     let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
     host.surface_created(native, width as u32, height as u32);
@@ -208,6 +211,10 @@ unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 
     1
 }
 
+unsafe extern "C" fn on_presentable(_: *mut c_void) {
+    with(wake);
+}
+
 pub(crate) fn wake(tv: &Tv) {
     let pending = TICK.replace(null_mut());
     if !pending.is_null() {
@@ -224,7 +231,7 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
     TICK.set(null_mut());
     with(|tv| {
         let due = |at: Instant| at <= Instant::now();
-        if tv.host.next_redraw().is_some_and(due) {
+        if tv.host.presentable() && tv.host.next_redraw().is_some_and(due) {
             crate::prof::frame(true);
             tv.host.render();
             crate::prof::frame(false);
@@ -233,7 +240,12 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
         if tv.host.take_exit_request() {
             unsafe { (tv.app.ui_app_exit)() };
         }
-        let delay = tv.host.next_redraw().map_or(IDLE_TICK, |at| {
+        let next = tv
+            .host
+            .presentable()
+            .then(|| tv.host.next_redraw())
+            .flatten();
+        let delay = next.map_or(IDLE_TICK, |at| {
             at.saturating_duration_since(Instant::now())
                 .as_secs_f64()
                 .clamp(SOONEST_TICK, IDLE_TICK)

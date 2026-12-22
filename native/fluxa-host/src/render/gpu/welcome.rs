@@ -504,7 +504,11 @@ impl Gpu {
         }
         timer.mark("submit");
         mounted.stale |= self.presenter.take_failure();
-        let repaint = if free { repaint } else { PRESENT_WAIT };
+        let repaint = match free {
+            true => repaint,
+            false if presenter::woken() => Duration::ZERO,
+            false => PRESENT_WAIT,
+        };
         if free && mounted.stale {
             let surface = self.surface.as_ref().ok_or("surface detached")?;
             if let Some(hdr) = self.hdr.as_mut() {

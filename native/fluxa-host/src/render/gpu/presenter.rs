@@ -1,8 +1,31 @@
 use crate::*;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 const ATTEMPTS: usize = 8;
+
+static WAKER: OnceLock<PrePresent> = OnceLock::new();
+
+pub(super) fn woken() -> bool {
+    WAKER.get().is_some()
+}
+
+fn wake() {
+    if let Some(waker) = WAKER.get() {
+        waker();
+    }
+}
+
+impl crate::FluxaHost {
+    pub fn on_presentable(&self, waker: PrePresent) {
+        let _ = WAKER.set(waker);
+    }
+
+    pub fn presentable(&self) -> bool {
+        self.peek(|state| state.gpu.as_ref().is_none_or(|gpu| gpu.presenter.idle()))
+            .unwrap_or(true)
+    }
+}
 
 pub(super) struct Frame {
     pub(super) surface: Arc<wgpu::Surface<'static>>,
@@ -17,7 +40,7 @@ struct Output {
 }
 
 impl Output {
-    fn show(&self, frame: &Frame) -> bool {
+    fn show(&self, frame: &Frame, copied: impl FnOnce()) -> bool {
         let target = match frame.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(target)
             | wgpu::CurrentSurfaceTexture::Suboptimal(target) => target,
@@ -30,6 +53,7 @@ impl Output {
             let _queue = fluxa_renderer::queue_gate::guard();
             self.queue.submit([commands]);
         }
+        copied();
         if let Some(hook) = &frame.hook {
             hook();
         }
@@ -42,6 +66,7 @@ impl Output {
 #[derive(Default)]
 struct Slot {
     next: Option<Frame>,
+    copying: bool,
     closed: bool,
 }
 
@@ -71,28 +96,40 @@ impl State {
                 let Some(frame) = self.take() else {
                     break;
                 };
-                if output.show(&frame) {
+                let copied = || {
+                    self.lock().copying = false;
+                    wake();
+                };
+                if output.show(&frame, copied) {
                     break;
                 }
-                let mut slot = self.slot.lock().unwrap_or_else(|error| error.into_inner());
-                if attempt == ATTEMPTS {
+                let mut slot = self.lock();
+                slot.copying = false;
+                let abandoned = attempt == ATTEMPTS;
+                if abandoned {
                     self.failed.store(true, Ordering::Release);
                 } else {
                     slot.next.get_or_insert(frame);
                 }
                 drop(slot);
                 drop(busy);
+                if abandoned {
+                    wake();
+                }
                 std::thread::sleep(Duration::from_millis(16));
             }
         }
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
     fn take(&self) -> Option<Frame> {
-        self.slot
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .next
-            .take()
+        let mut slot = self.lock();
+        let next = slot.next.take();
+        slot.copying = next.is_some();
+        next
     }
 }
 
@@ -131,28 +168,19 @@ impl Presenter {
 
     pub(super) fn show(&self, frame: Frame) {
         if let Some(output) = &self.inline {
-            if !output.show(&frame) {
+            if !output.show(&frame, || {}) {
                 self.state.failed.store(true, Ordering::Release);
             }
             return;
         }
-        self.state
-            .slot
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .next = Some(frame);
+        self.state.lock().next = Some(frame);
         self.state.wake.notify_one();
     }
 
     pub(super) fn idle(&self) -> bool {
-        self.state.busy.try_lock().is_ok()
-            && self
-                .state
-                .slot
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .next
-                .is_none()
+        let settled = woken() || self.state.busy.try_lock().is_ok();
+        let slot = self.state.lock();
+        settled && slot.next.is_none() && !slot.copying
     }
 
     pub(super) fn exclusive<R>(&self, work: impl FnOnce() -> R) -> R {
@@ -161,7 +189,7 @@ impl Presenter {
             .busy
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        self.state.take();
+        self.state.lock().next = None;
         work()
     }
 
@@ -173,11 +201,7 @@ impl Presenter {
 impl Drop for Presenter {
     fn drop(&mut self) {
         {
-            let mut slot = self
-                .state
-                .slot
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut slot = self.state.lock();
             slot.closed = true;
             slot.next = None;
         }
