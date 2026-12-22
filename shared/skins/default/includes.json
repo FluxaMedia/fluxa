@@ -46,6 +46,11 @@
               "props": {
                 "follow": "navbar"
               }
+            },
+            {
+              "type": "text",
+              "class": "tab-label compact-only",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -91,6 +96,11 @@
               "props": {
                 "follow": "navbar"
               }
+            },
+            {
+              "type": "text",
+              "class": "tab-label compact-only",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -132,6 +142,11 @@
             "props": {
               "follow": "navbar"
             }
+          },
+          {
+            "type": "text",
+            "class": "tab-label compact-only",
+            "text": "{home.profileName}"
           }
         ],
         "props": {
@@ -587,6 +602,16 @@
         }
       },
       {
+        "type": "image",
+        "when": "slide.posterUrl",
+        "src": "{slide.posterUrl}",
+        "class": "hero-poster mobile-only fill-space",
+        "props": {
+          "fit": "cover",
+          "focus": 0.0
+        }
+      },
+      {
         "type": "column",
         "class": "scrim-side fill-space"
       },
@@ -751,7 +776,35 @@
               },
               {
                 "type": "row",
-                "class": "icon-btn",
+                "tag": "button",
+                "class": "desktop-only",
+                "when": "!slide.blocked",
+                "action": {
+                  "name": "open_detail",
+                  "args": {
+                    "id": "{slide.itemId}",
+                    "type": "{slide.itemType}"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "tag": "i",
+                    "props": {
+                      "name": "Info",
+                      "size": 18
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "tag": "span",
+                    "i18n": "hero.more_info"
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "class": "icon-btn hero-add wide-only",
                 "children": [
                   {
                     "type": "icon",
@@ -767,6 +820,33 @@
                     "type": "{slide.itemType}"
                   }
                 }
+              },
+              {
+                "type": "row",
+                "tag": "button",
+                "class": "compact-only hero-list",
+                "action": {
+                  "name": "watchlist_toggle",
+                  "args": {
+                    "id": "{slide.itemId}",
+                    "type": "{slide.itemType}"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "tag": "i",
+                    "props": {
+                      "name": "Plus",
+                      "size": 16
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "tag": "span",
+                    "i18n": "auto.my_list"
+                  }
+                ]
               }
             ]
           },
@@ -2230,7 +2310,7 @@
     "class": "title-slot"
   },
   "continue_card": {
-    "type": "stack",
+    "type": "column",
     "class": "continue",
     "action": {
       "name": "play",
@@ -2243,53 +2323,119 @@
     },
     "children": [
       {
-        "type": "image",
-        "src": "{card.artworkUrl}",
-        "class": "continue-img fill-space"
-      },
-      {
-        "type": "column",
-        "class": "continue-scrim fill-space"
-      },
-      {
-        "type": "row",
-        "tag": "header",
-        "class": "badges fill-space",
+        "type": "stack",
+        "class": "continue-art",
         "children": [
           {
+            "type": "image",
+            "src": "{card.artworkUrl}",
+            "class": "continue-img fill-space"
+          },
+          {
+            "type": "column",
+            "class": "continue-scrim fill-space"
+          },
+          {
             "type": "row",
-            "when": "card.episodes",
-            "class": "card-badge",
+            "tag": "header",
+            "class": "badges fill-space",
             "children": [
               {
-                "type": "text",
-                "class": "badge-text",
-                "text": "{card.episodes}"
+                "type": "row",
+                "when": "card.episodes",
+                "class": "card-badge",
+                "children": [
+                  {
+                    "type": "text",
+                    "class": "badge-text",
+                    "text": "{card.episodes}"
+                  }
+                ]
+              },
+              {
+                "type": "spacer",
+                "class": "grow"
               }
             ]
           },
           {
-            "type": "spacer",
-            "class": "grow"
-          },
-          {
-            "type": "row",
-            "when": "card.detail",
-            "class": "card-badge",
+            "type": "column",
+            "class": "layer bottom-left fill-space tv-only",
             "children": [
               {
-                "type": "text",
-                "class": "badge-text",
-                "text": "{card.detail}"
+                "type": "image",
+                "props": {
+                  "fit": "contain",
+                  "position": "corner",
+                  "logoOf": "{card.id}",
+                  "share": 0.45
+                },
+                "class": "continue-mark"
               }
             ]
+          },
+          {
+            "type": "column",
+            "tag": "footer",
+            "class": "layer bottom continue-foot fill-space",
+            "children": [
+              {
+                "type": "row",
+                "class": "continue-row",
+                "children": [
+                  {
+                    "type": "row",
+                    "class": "continue-go no-tv",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "PlayFilled",
+                          "size": 16
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "spacer",
+                    "class": "grow"
+                  },
+                  {
+                    "type": "text",
+                    "class": "continue-left no-tv",
+                    "when": "card.detail",
+                    "text": "{card.detail}"
+                  }
+                ]
+              },
+              {
+                "type": "stack",
+                "tag": "span",
+                "class": "bar",
+                "children": [
+                  {
+                    "type": "column",
+                    "class": "progress-track fill-space"
+                  },
+                  {
+                    "type": "column",
+                    "class": "progress-bar fill-space",
+                    "props": {
+                      "span": "{card.progress}"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "include": "card_preview"
           }
         ]
       },
       {
         "type": "column",
-        "tag": "footer",
-        "class": "layer bottom fill-space",
+        "class": "continue-meta no-tv",
         "children": [
           {
             "type": "text",
@@ -2307,29 +2453,8 @@
             "props": {
               "lines": 1
             }
-          },
-          {
-            "type": "stack",
-            "tag": "span",
-            "class": "bar",
-            "children": [
-              {
-                "type": "column",
-                "class": "progress-track fill-space"
-              },
-              {
-                "type": "column",
-                "class": "progress-bar fill-space",
-                "props": {
-                  "span": "{card.progress}"
-                }
-              }
-            ]
           }
         ]
-      },
-      {
-        "include": "card_preview"
       }
     ],
     "props": {

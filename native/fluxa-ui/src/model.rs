@@ -904,6 +904,8 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
             .collect();
     if let Some(fields) = slide.as_object_mut() {
         fields.insert("playLabel".into(), label.into());
+        let poster = crate::model::cards::first_value_string(&hero.raw, &["poster", "posterUrl"]);
+        fields.insert("posterUrl".into(), poster.unwrap_or_default().into());
         fields.insert("blocked".into(), home.playback_unavailable.is_some().into());
         fields.insert(
             "progress".into(),
