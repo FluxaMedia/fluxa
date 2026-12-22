@@ -212,6 +212,8 @@ static struct {
     int64_t since, worst;
     uint32_t taken_at;
     int held, short_of; /* drawn into a buffer the TV still had; none was free in time */
+    int overslept; /* handed over more than 1.5 ms after the planned moment */
+    int64_t woke; /* the worst of them */
 } S;
 static double period_ms = 16.68;
 static void (*destroy_proxy)(void *);
@@ -244,10 +246,10 @@ static void report(double step)
     SAY("10s: %d pictures, %d late | refreshes each, given 1/2/3/4/5+: %d/%d/%d/%d/%d, picked up "
         "0/1/2/3/4/5+: %d/%d/%d/%d/%d/%d | %d picked up over 12 ms late, worst %lld ms | %.3f refreshes "
         "a picture, %.2f Hz | handed over %.1f ms into the refresh | %d drawn over a buffer in use, "
-        "%d times none free",
+        "%d times none free | handed over up to %.1f ms after the planned moment, %d times over 1.5 ms",
         S.pictures, S.late, S.given[1], S.given[2], S.given[3], S.given[4], S.given[5], S.taken[0],
         S.taken[1], S.taken[2], S.taken[3], S.taken[4], S.taken[5], S.slow, (long long)S.worst, step,
-        1000 / period_ms, into_refresh / 1e6, S.held, S.short_of);
+        1000 / period_ms, into_refresh / 1e6, S.held, S.short_of, S.woke / 1e6, S.overslept);
     int refused = atomic_exchange(&P.refused, 0);
     if (P.direct)
         SAY("one pass: mpv found no free buffer %d times (it asks again after 4 ms)", refused);
@@ -883,6 +885,16 @@ static void show_pictures(void *gfx, void *egl)
             }
             last_slot = slot;
             period_ms = screen.period / 1e6;
+        }
+        if (planned) {
+            /* Past the end of its refresh the picture comes one refresh late. */
+            int64_t over = now_ns() - planned;
+            S.overslept += over > 1500000;
+            if (over > S.woke)
+                S.woke = over;
+            if (over > 1500000 && S.told++ < 12)
+                SAY("handed over %.1f ms after the planned moment | drawn %.1f ms before it", over / 1e6,
+                    (planned - drawn) / 1e6);
         }
         void *screen_of = *(void **)(wayland + 40);
         busy(buffer) = 1;
