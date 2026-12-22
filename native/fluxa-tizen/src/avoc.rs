@@ -10,14 +10,15 @@
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Limit for one answer from the service.
 const CALL_TIMEOUT_MS: c_int = 500;
 const RETRY: Duration = Duration::from_secs(5);
-/// How often the settings are read again, to follow changes in the TV's menu.
-const FOLLOW: Duration = Duration::from_secs(3);
+/// How often to look whether the first video plays; costs one flag, no call.
+const LOOK: Duration = Duration::from_millis(500);
 /// Tries before the settings are read even though the TV still reports its
 /// home screen's picture mode.
 const HOME_TRIES: u32 = 12;
@@ -75,14 +76,16 @@ pub fn settings() -> Option<PictureSettings> {
     SETTINGS.lock().ok().and_then(|settings| *settings)
 }
 
-pub fn start() {
+/// Reads the settings now and once more when the first video plays, because
+/// the TV may still report its home screen's mode at the start.
+pub fn start(playing: Arc<AtomicBool>) {
     // Read and logged only; nothing uses the values yet.
     if std::env::var_os("FLUXA_AVOC").is_some_and(|value| value == "0") {
         return;
     }
     let _ = std::thread::Builder::new()
         .name("fluxa-avoc".into())
-        .spawn(run);
+        .spawn(move || run(&playing));
 }
 
 impl PictureSettings {
@@ -142,7 +145,7 @@ fn color_gain(color: i32) -> f64 {
     value / 50.0
 }
 
-fn run() {
+fn run(playing: &AtomicBool) {
     let service = match Service::connect() {
         Ok(service) => service,
         Err(error) => {
@@ -160,22 +163,19 @@ fn run() {
             }
         }
     }
-    let mut last = service.read_all(true);
-    eprintln!("avoc: {last:?}");
-    eprintln!("avoc: mpv options {:?}", last.mpv_options());
-    store(last);
-    loop {
-        std::thread::sleep(FOLLOW);
-        // The TV's home screen has its own mode, which is not the user's.
-        if !matches!(service.get("GetPictureMode", NOW), Ok(mode) if mode != MODE_HOME) {
-            continue;
-        }
-        let now = service.read_all(false);
-        if now != last {
-            eprintln!("avoc: changed: {}", changes(&last, &now));
-            last = now;
-            store(now);
-        }
+    let first = service.read_all(true);
+    eprintln!("avoc: {first:?}");
+    eprintln!("avoc: mpv options {:?}", first.mpv_options());
+    store(first);
+    while !playing.load(Ordering::Relaxed) {
+        std::thread::sleep(LOOK);
+    }
+    let now = service.read_all(false);
+    if now == first {
+        eprintln!("avoc: unchanged at the first video");
+    } else {
+        eprintln!("avoc: changed by the first video: {}", changes(&first, &now));
+        store(now);
     }
 }
 

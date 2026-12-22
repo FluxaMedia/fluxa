@@ -96,7 +96,6 @@ fn start(app: App) -> Result<Tv, String> {
     crate::vblank::start();
     crate::gpu::start();
     crate::cpu::start();
-    crate::avoc::start();
     unsafe { std::env::set_var("FLUXA_DATA_DIR", &data) };
     crate::gpu::write_load_shaders(&data);
     fluxa_host::set_logger(|message| eprintln!("{message}"));
@@ -145,6 +144,7 @@ fn start(app: App) -> Result<Tv, String> {
             ("background-color", "#00000000".into()),
         ],
     );
+    crate::avoc::start(video.playing());
     host.set_video_backend(Box::new(video.on_plane()));
     host.start_session(data)?;
     let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
