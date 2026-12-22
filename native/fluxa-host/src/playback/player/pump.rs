@@ -177,6 +177,9 @@ pub(crate) fn pump(state: &mut RendererState) {
             }
         }
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
+        if matches!(player.panel, Some(Panel::Menu(menu::Menu::Tracks))) {
+            player.tracks = video.tracks();
+        }
         refresh_stats(player, video.as_mut(), &snapshot);
         let thumbnail = player
             .trickplay

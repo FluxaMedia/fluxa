@@ -119,6 +119,9 @@ pub trait VideoBackend: Send {
     fn tracks(&mut self) -> Vec<VideoTrack> {
         Vec::new()
     }
+    fn track_count(&mut self) -> usize {
+        0
+    }
     fn analyze_audio(
         &mut self,
         _url: &str,
@@ -126,6 +129,9 @@ pub trait VideoBackend: Send {
         _length: f64,
     ) -> Option<Receiver<Option<SpeechEnergy>>> {
         None
+    }
+    fn extracts_subtitles(&self) -> bool {
+        false
     }
     fn extract_subtitle(
         &mut self,
@@ -137,6 +143,9 @@ pub trait VideoBackend: Send {
         None
     }
     fn thumbnails(&mut self, _plan: &ThumbnailPlan) {}
+    fn starts_at(&self) -> bool {
+        false
+    }
     fn start_at(&mut self, _seconds: f64) -> bool {
         false
     }

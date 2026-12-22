@@ -217,6 +217,12 @@ impl VideoBackend for AppleBackend {
             .unwrap_or_default()
     }
 
+    fn track_count(&mut self) -> usize {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.track_count())
+    }
+
     fn status(&mut self) -> VideoStatus {
         self.poll();
         let Some(player) = self.player.as_mut() else {

@@ -147,6 +147,8 @@ mod system;
 pub use images::dom_images;
 #[cfg(feature = "gl-video")]
 pub use playback::gl_video;
+#[cfg(not(target_arch = "wasm32"))]
+pub use playback::threaded::{ThreadedVideo, Wake};
 pub use playback::hdr;
 #[cfg(not(target_arch = "wasm32"))]
 pub use playback::mpv;
