@@ -52,6 +52,9 @@ pub struct PictureSettings {
     pub sharpness: Option<i32>,
     /// 0 Auto, 1 Native, 4 Custom.
     pub color_space: Option<i32>,
+    /// The Custom colour space: red, green and blue for each of the menu's six
+    /// colours, in the service's order. The TV builds a colour cube from them.
+    pub custom_colors: Option<[[i32; 3]; 6]>,
     /// 0 Off, 1 Cool, 2 Standard, 3 Warm1, 4 Warm2, 9 Natural.
     pub color_tone: Option<i32>,
     /// 0..3, "Contrast Enhancer" in the menu.
@@ -266,6 +269,10 @@ impl Service {
             backlight: get("GetBacklight", NOW),
             sharpness: get("GetSharpness", NOW),
             color_space: get("GetColorSpace", NOW),
+            custom_colors: self
+                .custom_colors()
+                .map_err(|error| eprintln!("avoc: GetColorSpaceCustomRgb: {error}"))
+                .ok(),
             color_tone: get("GetColorToneMode", NOW),
             contrast_enhancer: get("GetDynamicContrast", NOW),
             peak_brightness: get("GetPeakBrightness", NOW),
@@ -276,6 +283,18 @@ impl Service {
                 .ok()
                 .and_then(|values| values.try_into().ok()),
         }
+    }
+
+    /// This method's argument is the colour, not where the value is saved.
+    fn custom_colors(&self) -> Result<[[i32; 3]; 6], String> {
+        let mut colors = [[0; 3]; 6];
+        for (index, color) in colors.iter_mut().enumerate() {
+            *color = self
+                .call("GetColorSpaceCustomRgb", Some(index as i32))?
+                .try_into()
+                .map_err(|_| "unexpected answer".to_owned())?;
+        }
+        Ok(colors)
     }
 
     fn get(&self, method: &str, save_type: i32) -> Result<i32, String> {
