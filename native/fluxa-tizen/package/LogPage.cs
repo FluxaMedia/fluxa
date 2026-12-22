@@ -175,6 +175,7 @@ internal static class LogPage
             case "/cmd/mpv": kind = "mpv"; value = Param(query, "name") + " " + Param(query, "value"); break;
             case "/cmd/surface": kind = "surface"; value = Param(query, "op"); break;
             case "/cmd/handover": kind = "handover"; value = Param(query, "ms"); break;
+            case "/cmd/planes": kind = "planes"; value = ""; break;
             case "/cmd/exit": kind = "exit"; value = ""; break;
             default: return "commands: /cmd/play /cmd/profile /cmd/mpv /cmd/surface /cmd/key /cmd/media /cmd/action /cmd/exit";
         }

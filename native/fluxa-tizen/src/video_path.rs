@@ -26,11 +26,17 @@ unsafe extern "C" {
     fn fluxa_video_path_delay(fps_x100: c_int) -> c_int;
     fn fluxa_video_path_refresh() -> f64;
     fn fluxa_video_path_handover(us: c_int);
+    fn fluxa_plane_watch();
 }
 
 /// For tests: how far into its refresh (ms) a picture is handed to the TV.
 pub fn set_handover(ms: f64) {
     unsafe { fluxa_video_path_handover((ms * 1000.0).round() as c_int) }
+}
+
+/// For tests: logs for 30 s which picture the display has on each plane.
+pub fn watch_planes() {
+    unsafe { fluxa_plane_watch() }
 }
 
 pub fn register() {

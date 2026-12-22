@@ -8,7 +8,9 @@ fn main() {
     if target.starts_with("armv7") && target.contains("linux") {
         cc::Build::new()
             .file("src/video_path.c")
+            .file("src/plane_watch.c")
             .compile("video_path");
         println!("cargo:rerun-if-changed=src/video_path.c");
+        println!("cargo:rerun-if-changed=src/plane_watch.c");
     }
 }
