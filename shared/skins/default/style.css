@@ -973,6 +973,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .rows li:focus { background: var(--ink-full); color: var(--color-background); }
   .rows li:focus label, .rows li:focus small, .rows li:focus .focus-glyph { color: var(--color-background); }
   .rows li:focus .switch { background: color-mix(in srgb, var(--color-background) 35%, transparent); }
+  button:focus { background: var(--ink-full); color: var(--color-background); outline: none; }
+  button:focus span, button:focus label, button:focus icon { color: var(--color-background); }
   .rows li:focus .switch:selected { background: var(--color-accent); }
   .lead { display: none; }
   .no-tv { display: none; }
