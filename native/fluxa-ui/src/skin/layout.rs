@@ -41,6 +41,7 @@ enum Kind {
     Stack,
 }
 
+#[derive(Clone)]
 pub(super) struct Spec {
     kind: Kind,
     id: Option<usize>,
@@ -58,7 +59,7 @@ pub(super) struct Spec {
     justify: Option<JustifyContent>,
     align_self: Option<AlignSelf>,
     placement: (Option<AlignSelf>, Option<AlignSelf>),
-    children: Vec<Spec>,
+    children: Arc<Vec<Spec>>,
 }
 
 impl Spec {
@@ -80,13 +81,13 @@ impl Spec {
             justify: None,
             align_self: None,
             placement: (None, None),
-            children: Vec::new(),
+            children: Arc::default(),
         }
     }
 
     fn container(kind: Kind, children: impl IntoIterator<Item = Spec>) -> Self {
         let mut spec = Self::new(kind);
-        spec.children = children.into_iter().collect();
+        spec.children = Arc::new(children.into_iter().collect());
         spec
     }
 
@@ -273,6 +274,7 @@ pub(super) struct Solver {
     tree: TaffyTree<Measure>,
     root: Option<NodeId>,
     ids: HashMap<NodeId, usize>,
+    synced: HashMap<NodeId, Arc<Vec<Spec>>>,
 }
 
 impl Default for Solver {
@@ -283,13 +285,14 @@ impl Default for Solver {
             tree,
             root: None,
             ids: HashMap::new(),
+            synced: HashMap::new(),
         }
     }
 }
 
 impl Solver {
     pub fn solve(&mut self, spec: Spec, bounds: Rect) -> Placed {
-        let root = self.sync(self.root, spec, None);
+        let root = self.sync(self.root, &spec, None);
         self.root = Some(root);
         let _ = self.tree.compute_layout_with_measure(
             root,
@@ -311,7 +314,7 @@ impl Solver {
         rects
     }
 
-    fn sync(&mut self, existing: Option<NodeId>, spec: Spec, parent: Option<Kind>) -> NodeId {
+    fn sync(&mut self, existing: Option<NodeId>, spec: &Spec, parent: Option<Kind>) -> NodeId {
         let style = spec.style(parent);
         let leaf = spec.measure.is_some();
         let kept = existing.filter(|node| self.tree.get_node_context(*node).is_some() == leaf);
@@ -322,7 +325,7 @@ impl Solver {
         }
         let kind = spec.kind;
         let id = spec.id;
-        let node = match (kept, spec.measure) {
+        let node = match (kept, spec.measure.clone()) {
             (Some(node), measure) => {
                 if self.tree.style(node).ok() != Some(&style) {
                     let _ = self.tree.set_style(node, style);
@@ -337,7 +340,7 @@ impl Solver {
                             let _ = self.tree.set_node_context(node, Some(measure));
                         }
                     }
-                    None => self.sync_children(node, spec.children, kind),
+                    None => self.sync_children(node, &spec.children, kind),
                 }
                 node
             }
@@ -347,7 +350,7 @@ impl Solver {
                 .expect("taffy node"),
             (None, None) => {
                 let node = self.tree.new_with_children(style, &[]).expect("taffy node");
-                self.sync_children(node, spec.children, kind);
+                self.sync_children(node, &spec.children, kind);
                 node
             }
         };
@@ -362,7 +365,11 @@ impl Solver {
         node
     }
 
-    fn sync_children(&mut self, node: NodeId, children: Vec<Spec>, kind: Kind) {
+    fn sync_children(&mut self, node: NodeId, children: &Arc<Vec<Spec>>, kind: Kind) {
+        if self.synced.get(&node).is_some_and(|old| Arc::ptr_eq(old, children)) {
+            return;
+        }
+        self.synced.insert(node, children.clone());
         let old = self.tree.children(node).expect("taffy children");
         let mut pool: Vec<Option<NodeId>> = old.iter().copied().map(Some).collect();
         let mut by_id: HashMap<usize, usize> = HashMap::new();
@@ -373,7 +380,7 @@ impl Solver {
         }
         let mut cursor = 0;
         let mut next = Vec::with_capacity(children.len());
-        for child in children {
+        for child in children.iter() {
             let slot = match child.id {
                 Some(id) => by_id.get(&id).copied().filter(|index| pool[*index].is_some()),
                 None => {
@@ -400,6 +407,7 @@ impl Solver {
         let children = self.tree.children(node).unwrap_or_default();
         let _ = self.tree.remove(node);
         self.ids.remove(&node);
+        self.synced.remove(&node);
         for child in children {
             self.discard(child);
         }

@@ -23,6 +23,7 @@ struct Widget {
     parts: Option<ClassParts>,
     chain: Vec<Link>,
     children: Vec<Widget>,
+    stamp: u64,
     target: Anim,
     tween: Option<Tween>,
     natural: Cell<f32>,
@@ -105,6 +106,7 @@ pub struct MountedSkin {
     rail_open: Cell<bool>,
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
     relayout: Cell<bool>,
+    epoch: Epoch,
 }
 
 #[derive(Default)]
@@ -313,6 +315,43 @@ impl Drop for SolverSlot {
     }
 }
 
+struct Cached {
+    stamp: u64,
+    frame: [u32; 6],
+    spec: Option<Spec>,
+}
+
+thread_local! {
+    static EPOCH: Cell<u64> = const { Cell::new(0) };
+    static SPECS: RefCell<HashMap<u64, HashMap<usize, Cached>>> = RefCell::new(HashMap::new());
+}
+
+static NEXT_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn stamp() -> u64 {
+    NEXT_STAMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[derive(Default)]
+struct Epoch(u64);
+
+impl Epoch {
+    fn renew(&mut self) {
+        self.forget();
+        self.0 = stamp();
+    }
+
+    fn forget(&self) {
+        let _ = SPECS.try_with(|specs| specs.borrow_mut().remove(&self.0));
+    }
+}
+
+impl Drop for Epoch {
+    fn drop(&mut self) {
+        self.forget();
+    }
+}
+
 #[derive(Clone)]
 struct Host {
     scroll: String,
@@ -341,6 +380,7 @@ struct Pass<'a> {
     restyle: bool,
     hosts: &'a mut Vec<Host>,
     tweening: bool,
+    changed: bool,
 }
 
 const WINDOW_MIN: usize = 24;
@@ -383,6 +423,7 @@ impl Widget {
             restyle: true,
             hosts: &mut spare,
             tweening: false,
+            changed: false,
         };
         let built = Self::reconcile(Vec::new(), &probe, &mut scratch_pass, ancestors, links, 0, None);
         let first = built.first()?;
@@ -425,6 +466,7 @@ impl Widget {
         signature: u64,
         scroll: Option<&str>,
     ) -> Vec<Self> {
+        let order: Vec<usize> = previous.iter().map(|widget| widget.id).collect();
         let mut previous: HashMap<_, _> = previous
             .into_iter()
             .map(|widget| (widget.skin.key.clone(), widget))
@@ -488,6 +530,10 @@ impl Widget {
                 continue;
             }
             worked = true;
+            let was_laid = old
+                .as_ref()
+                .map(|old| (same_box(&old.skin, skin) && !old.stale, old.style));
+            let kept = old.as_ref().map(|old| old.stamp);
             let (id, children, painted) = old
                 .map(|old| {
                     let painted = if old.skin.kind == skin.kind
@@ -574,6 +620,7 @@ impl Widget {
                 },
             };
             let hosts_before = pass.hosts.len();
+            let changed_before = std::mem::take(&mut pass.changed);
             pass.sliced = list.is_some();
             let children = if style.hidden {
                 Vec::new()
@@ -607,7 +654,11 @@ impl Widget {
                 style.height = shown.height;
             }
             pass.tweening |= tween.is_some();
+            pass.changed |= was_laid.is_none_or(|(same, was)| !same || was != style);
+            let stamp = kept.filter(|_| !pass.changed).unwrap_or_else(stamp);
+            pass.changed |= changed_before;
             built.push(Self {
+                stamp,
                 id,
                 skin: skin.clone(),
                 style,
@@ -626,6 +677,7 @@ impl Widget {
                 stale: false,
             });
         }
+        pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
         built
     }
 
@@ -637,7 +689,31 @@ impl Widget {
         wordmark_aspect: f32,
         safe: Insets,
     ) -> Option<Spec> {
-        self.lay(view, shaper, scale, wordmark_aspect, safe, None)
+        let epoch = EPOCH.get();
+        let frame = [view.x, view.y, safe.top, safe.right, safe.bottom, safe.left].map(f32::to_bits);
+        let kept = SPECS.with(|specs| {
+            specs
+                .borrow()
+                .get(&epoch)
+                .and_then(|specs| specs.get(&self.id))
+                .filter(|cached| cached.stamp == self.stamp && cached.frame == frame)
+                .map(|cached| cached.spec.clone())
+        });
+        if let Some(spec) = kept {
+            return spec;
+        }
+        let spec = self.lay(view, shaper, scale, wordmark_aspect, safe, None);
+        SPECS.with(|specs| {
+            specs.borrow_mut().entry(epoch).or_default().insert(
+                self.id,
+                Cached {
+                    stamp: self.stamp,
+                    frame,
+                    spec: spec.clone(),
+                },
+            )
+        });
+        spec
     }
 
     fn lay(
@@ -1072,9 +1148,10 @@ impl MountedSkin {
             .is_none_or(|old| !Arc::ptr_eq(old, source));
         let animating = self.animating && Self::step(&mut self.roots);
         self.animating = animating;
+        let relayout = self.relayout.replace(false);
         if !source_changed
             && !animating
-            && !self.relayout.replace(false)
+            && !relayout
             && same_layout
             && self.style_generation == style_generation
             && self.scale == scale
@@ -1084,6 +1161,11 @@ impl MountedSkin {
             self.viewport = Some(viewport);
             return false;
         }
+        let reuse = !restyle && !animating && !relayout && self.wordmark_aspect == wordmark_aspect;
+        if !reuse {
+            self.epoch.renew();
+        }
+        EPOCH.set(self.epoch.0);
         self.scale = scale;
         self.wordmark_aspect = wordmark_aspect;
         let mut hosts = Vec::new();
@@ -1098,6 +1180,7 @@ impl MountedSkin {
             restyle,
             hosts: &mut hosts,
             tweening: false,
+            changed: false,
         };
         self.roots = Widget::reconcile(
             std::mem::take(&mut self.roots),
@@ -1108,15 +1191,19 @@ impl MountedSkin {
             0,
             None,
         );
+        let changed = pass.changed;
         self.animating |= pass.tweening;
         if pass.deferred > 0 {
             self.relayout.set(true);
         }
         self.hosts = hosts;
-        self.catalog = Catalog::of(&self.roots);
         self.source = Some(source.clone());
         self.viewport = Some(viewport);
         self.style_generation = style_generation;
+        if reuse && !changed {
+            return false;
+        }
+        self.catalog = Catalog::of(&self.roots);
         let view = Vec2::new(viewport.width, viewport.height);
         let safe = viewport.safe_area();
         let side = viewport.side_inset;
@@ -1257,6 +1344,28 @@ pub fn prime() {
         1.0,
     );
     LOGOS.with(|logos| logos.borrow_mut().clear());
+}
+
+fn same_box(a: &Resolved, b: &Resolved) -> bool {
+    let unsized_by = |name: &str| name == "item" || name == "urls";
+    a.kind == b.kind
+        && a.width == b.width
+        && a.height == b.height
+        && a.width_vw == b.width_vw
+        && a.height_vh == b.height_vh
+        && a.grow == b.grow
+        && a.fill == b.fill
+        && a.gap == b.gap
+        && a.padding == b.padding
+        && a.align == b.align
+        && a.justify == b.justify
+        && a.text == b.text
+        && a.class == b.class
+        && a.style == b.style
+        && a.props
+            .iter()
+            .filter(|(name, _)| !unsized_by(name))
+            .eq(b.props.iter().filter(|(name, _)| !unsized_by(name)))
 }
 
 fn card_art(context: &crate::gfx::Context, node: &Resolved) -> Option<String> {
