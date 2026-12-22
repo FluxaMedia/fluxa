@@ -713,7 +713,7 @@ static void show_pictures(void *gfx, void *egl)
     int chip = straight && *straight == '1' &&
                fluxa_chip_open(wayland, count, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
     /* Where the safest moment is depends on who takes the pictures (measured). */
-    into_refresh = chip ? 12000000 : 8000000;
+    into_refresh = chip ? 14000000 : 8000000;
     if (chip)
         on_release(wayland, fluxa_chip_released);
     int direct = P.direct;

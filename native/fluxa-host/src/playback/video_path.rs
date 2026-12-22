@@ -4,7 +4,7 @@
 //!
 //! Those surfaces are RGB and the platform converts them for the TV, a second
 //! drawing of every picture. With "onepass" mpv draws Y, U and V straight into
-//! the TV's buffers (GL_EXT_YUV_target); whatever does not allow that leads
+//! the TV's buffers (GL_EXT_YUV_target), subtitles included; whatever does not allow that leads
 //! back to the usual way.
 
 use std::ffi::c_void;
