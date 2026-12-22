@@ -1272,6 +1272,47 @@ impl MountedSkin {
         }
     }
 
+    pub fn reveal(&mut self, node: u64) {
+        fn find<'a>(
+            widgets: &'a [Widget],
+            id: usize,
+            pane: Option<&'a Widget>,
+        ) -> Option<(&'a Widget, &'a Widget)> {
+            widgets.iter().find_map(|widget| {
+                if widget.id == id {
+                    return pane.map(|pane| (pane, widget));
+                }
+                let scrolls = widget.skin.kind == "scroll" && prop(&widget.skin, "axis") == "y";
+                find(
+                    &widget.children,
+                    id,
+                    if scrolls { Some(widget) } else { pane },
+                )
+            })
+        }
+        let Some(id) = node.checked_sub(NODE_SKIN_BASE) else {
+            return;
+        };
+        let Some((pane, target)) = find(&self.roots, id as usize, None) else {
+            return;
+        };
+        let (Some(&view), Some(&at)) = (self.placed.get(&pane.id), self.placed.get(&target.id))
+        else {
+            return;
+        };
+        let offset = self
+            .scrolled
+            .get(&pane.skin.key)
+            .map_or(0.0, |shift| shift.y);
+        let next = offset
+            .max(at.bottom() - view.bottom())
+            .min(at.top() - view.top());
+        if next != offset {
+            let key = pane.skin.key.clone();
+            self.scrolled.insert(key, Vec2::new(0.0, next));
+        }
+    }
+
     pub fn scroll_regions(&self) -> Vec<crate::ScrollRegion> {
         let Some(viewport) = self.viewport else {
             return Vec::new();

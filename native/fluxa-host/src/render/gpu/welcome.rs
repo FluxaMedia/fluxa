@@ -302,6 +302,9 @@ impl Gpu {
                     scale,
                     mounted.wordmark.unwrap_or(1.0),
                 );
+                if let Some(node) = focused {
+                    overlay.skin.reveal(node);
+                }
                 stacked.push((blocks, overlay.skin.paint(
                     &mounted.shaper,
                     scale,

@@ -5109,6 +5109,46 @@
       }
     ]
   },
+  "menu_rows": {
+    "type": "column",
+    "class": "menu-items",
+    "children": [
+      {
+        "each": "menu.items",
+        "as": "item",
+        "template": {
+          "type": "row",
+          "class": "select-row",
+          "props": {
+            "selected": "{item.selected}"
+          },
+          "action": {
+            "name": "menu_pick",
+            "args": {
+              "index": "{item.index}"
+            }
+          },
+          "children": [
+            {
+              "type": "icon",
+              "when": "item.icon",
+              "props": {
+                "name": "{item.icon}",
+                "size": 18
+              }
+            },
+            {
+              "type": "text",
+              "text": "{item.label}",
+              "props": {
+                "lines": 1
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
   "menu_sheet_items": {
     "type": "column",
     "tag": "section",
