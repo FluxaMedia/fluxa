@@ -270,7 +270,7 @@ fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
             settings
                 .value("navLayout")
                 .and_then(serde_json::Value::as_str)
-                == Some("sidebar")
+                != Some("topbar")
         }
         "trickplayMode" | "trickplayInterval" => !settings.bool_value("trickplayKeyframesOnly"),
         "homeSeasonPostersOnHero" => {

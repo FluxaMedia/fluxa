@@ -789,8 +789,9 @@ fn apply_nav_layout(state: &RendererState) {
     let immersive = state.route == Route::Detail && state.home.form_factor == UiFormFactorJson::Tv;
     let hosts_nav =
         !immersive && !state.player_full() && state.profiles.is_none() && state.welcome.is_none();
-    let layout = if hosts_nav && !state.mirrored() {
-        setting("navLayout", "topbar")
+    let mobile = state.home.form_factor == UiFormFactorJson::Mobile;
+    let layout = if hosts_nav && !mobile && !state.mirrored() {
+        setting("navLayout", "sidebar")
     } else {
         "topbar".to_owned()
     };

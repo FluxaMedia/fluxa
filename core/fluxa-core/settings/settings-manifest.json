@@ -648,7 +648,7 @@
     {
       "key": "navLayout",
       "type": "string",
-      "default": "topbar",
+      "default": "sidebar",
       "scope": "profile",
       "category": "appearance"
     },

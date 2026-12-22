@@ -374,7 +374,7 @@ pub fn home_model_with_rows(
     let sidebar = snapshot
         .pointer("/settings/values/navLayout")
         .and_then(serde_json::Value::as_str)
-        == Some("sidebar");
+        != Some("topbar");
     crate::screens::home_category::apply(
         &mut model,
         setting("homeCategoryBar") && sidebar && form_factor != UiFormFactorJson::Mobile,
