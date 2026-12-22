@@ -12,6 +12,7 @@ mod consent;
 mod ext;
 mod fingerprint;
 mod install;
+mod keys;
 mod nodes;
 mod store;
 #[cfg(test)]
@@ -32,6 +33,8 @@ use self::fingerprint::*;
 use self::install::*;
 pub use self::install::{activate, install};
 pub(crate) use self::install::{install_from, set_scripts, use_skin};
+pub(crate) use self::keys::prepare_light;
+use self::keys::*;
 use self::nodes::*;
 pub(crate) use self::nodes::{
     Local, action_for_node, canonical, detail_node, edit_field, field_text, field_value,
@@ -41,9 +44,7 @@ pub(crate) use self::nodes::{
 use self::theme::*;
 pub(crate) use self::theme::{clear_custom_css, load};
 use self::tree::RowsKey;
-pub(crate) use self::tree::{
-    Screens, TREE_NANOS, begin_frame, changed, prepare_home, touch, tree,
-};
+pub(crate) use self::tree::{Screens, TREE_NANOS, begin_frame, changed, prepare_home, touch, tree};
 use self::watch::*;
 pub(crate) use self::watch::{next_watch, poll_dev};
 static DEFAULT: RwLock<Option<Arc<Skin>>> = RwLock::new(None);

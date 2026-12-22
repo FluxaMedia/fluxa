@@ -360,6 +360,12 @@ fn project_light(
         stream_providers: provider_cache.has_stream_providers(&request.snapshot),
         live_tv: provider_cache.has_guide(&request.snapshot),
     };
+    crate::skins::prepare_light(
+        &projection.detail,
+        &projection.calendar,
+        &projection.folder,
+        &projection.settings,
+    );
     projection
 }
 
