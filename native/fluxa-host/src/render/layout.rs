@@ -371,6 +371,26 @@ pub(crate) fn rebuild_ui_from_layout(
     if restored.is_some() {
         state.menu_return = None;
     }
+    let searched = state
+        .restore_search
+        .as_ref()
+        .filter(|back| route == Route::Detail && state.detail.id == back.id)
+        .and_then(|back| {
+            let index = state
+                .detail
+                .cast
+                .iter()
+                .chain(&state.detail.crew)
+                .position(|member| member.name == back.query)?;
+            let member = fluxa_ui::NODE_DETAIL_CAST_BASE + index as u64;
+            targets
+                .iter()
+                .map(|(id, _)| *id)
+                .find(|id| crate::skins::canonical(*id) == member)
+        });
+    if searched.is_some() {
+        state.restore_search = None;
+    }
     let claimed = targets
         .iter()
         .map(|(id, _)| *id)
@@ -619,7 +639,7 @@ pub(crate) fn rebuild_ui_from_layout(
         find(&|node| node == fallback)
     };
     let untouched = state.auto_focus.is_some() && state.auto_focus == previous_focus;
-    let kept = claimed.or(retained_focus.filter(|_| !untouched || preferred.is_none()));
+    let kept = searched.or(claimed).or(retained_focus.filter(|_| !untouched || preferred.is_none()));
     let focus = kept.or(preferred).or(first_target).unwrap_or(fallback);
     if kept.is_none() {
         state.auto_focus = Some(focus);
@@ -630,7 +650,7 @@ pub(crate) fn rebuild_ui_from_layout(
     } else {
         state.ui = ui;
     }
-    if returning && kept.is_some() {
+    if searched.is_some() || returning && kept.is_some() {
         ensure_focused_visible(state);
     }
 }

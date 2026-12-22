@@ -581,6 +581,15 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                     || state.settings.section_open && !state.ui.has_pane())
             {
                 close_settings_section(state);
+            } else if state.route == Route::Discover
+                && let Some(back) = state.search_returns.pop()
+            {
+                state.pending_native_actions.push(NativeAction::Detail {
+                    id: back.id.clone(),
+                    item_type: back.content_type.clone(),
+                    preview: Value::Null,
+                });
+                state.restore_search = Some(back);
             } else if state.route == Route::Detail && state.detail_origin != Route::Home {
                 crate::skins::close_page();
                 state.pending_native_actions.push(NativeAction::CoreCommand {

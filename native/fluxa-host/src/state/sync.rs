@@ -20,7 +20,15 @@ fn apply_route(state: &mut RendererState, snapshot: &Snapshot) {
     state.active_scroll = None;
     state.scroll_motion.stop();
     if route == Route::Detail {
-        state.detail_origin = state.route;
+        state.detail_origin = state
+            .restore_search
+            .as_ref()
+            .map_or(state.route, |back| back.origin);
+    } else {
+        state.restore_search = None;
+    }
+    if !matches!(route, Route::Detail | Route::Discover) {
+        state.search_returns.clear();
     }
     state.route = route;
 }

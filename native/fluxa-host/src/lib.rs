@@ -183,6 +183,14 @@ pub use playback::player::{
 static GPU_WAIT_LOGS: AtomicU32 = AtomicU32::new(0);
 static HOME_SYNC_LOGS: AtomicU32 = AtomicU32::new(0);
 
+#[derive(Clone)]
+struct SearchReturn {
+    id: String,
+    content_type: String,
+    origin: Route,
+    query: String,
+}
+
 struct RendererState {
     generation: u64,
     size: [u32; 2],
@@ -290,6 +298,8 @@ struct RendererState {
     left_focus: Vec<(Route, u64, Option<fluxa_skin::ResolvedAction>)>,
     pressed_tab: Option<(String, String)>,
     detail_origin: Route,
+    search_returns: Vec<SearchReturn>,
+    restore_search: Option<SearchReturn>,
     menu_return: Option<u64>,
     player: Option<playback::player::PlayerSession>,
     shuffle: Option<playback::player::Shuffle>,
@@ -586,6 +596,8 @@ impl FluxaHost {
             left_focus: Vec::new(),
             pressed_tab: None,
             detail_origin: Route::Home,
+            search_returns: Vec::new(),
+            restore_search: None,
             menu_return: None,
             player: None,
             shuffle: None,

@@ -510,6 +510,9 @@ pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, posi
         PointerPhase::Down => {
             state.keyboard_focus_visible = false;
             state.auto_focus = None;
+            if state.route == Route::Detail {
+                state.restore_search = None;
+            }
             state.touch_down_at = Some(Instant::now());
             state.field_touch = input_node_at(state, position) || state.access.field.is_some();
             if state.field_touch {
