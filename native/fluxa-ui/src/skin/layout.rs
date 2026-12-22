@@ -41,13 +41,34 @@ enum Kind {
     Stack,
 }
 
+#[derive(Clone, Copy)]
+enum Length {
+    Auto,
+    Px(f32),
+    Share(f32),
+}
+
+impl From<Length> for Dimension {
+    fn from(length: Length) -> Self {
+        match length {
+            Length::Auto => Dimension::auto(),
+            Length::Px(px) => Dimension::length(px),
+            Length::Share(share) => Dimension::percent(share),
+        }
+    }
+}
+
+fn bound(px: Option<f32>) -> LengthPercentageAuto {
+    px.map_or(LengthPercentageAuto::auto(), LengthPercentageAuto::length)
+}
+
 #[derive(Clone)]
 pub(super) struct Spec {
     kind: Kind,
     id: Option<usize>,
-    size: Size<Dimension>,
-    min_size: Size<LengthPercentageAuto>,
-    max_size: Size<LengthPercentageAuto>,
+    size: Size<Length>,
+    min_size: Size<Option<f32>>,
+    max_size: Size<Option<f32>>,
     measure: Option<Measure>,
     grow: f32,
     shrink: f32,
@@ -67,9 +88,18 @@ impl Spec {
         Self {
             kind,
             id: None,
-            size: Size::AUTO,
-            min_size: Size::AUTO,
-            max_size: Size::AUTO,
+            size: Size {
+                width: Length::Auto,
+                height: Length::Auto,
+            },
+            min_size: Size {
+                width: None,
+                height: None,
+            },
+            max_size: Size {
+                width: None,
+                height: None,
+            },
             measure: None,
             grow: 0.0,
             shrink: 1.0,
@@ -123,37 +153,37 @@ impl Spec {
     }
 
     pub fn width(mut self, width: f32) -> Self {
-        self.size.width = Dimension::length(width);
+        self.size.width = Length::Px(width);
         self
     }
 
     pub fn height(mut self, height: f32) -> Self {
-        self.size.height = Dimension::length(height);
+        self.size.height = Length::Px(height);
         self
     }
 
     pub fn width_pct(mut self, share: f32) -> Self {
-        self.size.width = Dimension::percent(share.max(0.0));
+        self.size.width = Length::Share(share.max(0.0));
         self
     }
 
     pub fn height_pct(mut self, share: f32) -> Self {
-        self.size.height = Dimension::percent(share.max(0.0));
+        self.size.height = Length::Share(share.max(0.0));
         self
     }
 
     pub fn min_width(mut self, width: f32) -> Self {
-        self.min_size.width = LengthPercentageAuto::length(width);
+        self.min_size.width = Some(width);
         self
     }
 
     pub fn min_height(mut self, height: f32) -> Self {
-        self.min_size.height = LengthPercentageAuto::length(height);
+        self.min_size.height = Some(height);
         self
     }
 
     pub fn max_width(mut self, width: f32) -> Self {
-        self.max_size.width = LengthPercentageAuto::length(width);
+        self.max_size.width = Some(width);
         self
     }
 
@@ -214,9 +244,18 @@ impl Spec {
     fn style(&self, parent: Option<Kind>) -> Style {
         let kind = self.kind;
         let mut style = Style {
-            size: self.size,
-            min_size: self.min_size,
-            max_size: self.max_size,
+            size: Size {
+                width: self.size.width.into(),
+                height: self.size.height.into(),
+            },
+            min_size: Size {
+                width: bound(self.min_size.width),
+                height: bound(self.min_size.height),
+            },
+            max_size: Size {
+                width: bound(self.max_size.width),
+                height: bound(self.max_size.height),
+            },
             flex_grow: self.grow,
             flex_shrink: self.shrink,
             margin: rect_of(self.margin, |value| LengthPercentageAuto::length(value)),
