@@ -219,6 +219,11 @@ pub(crate) fn back(state: &mut RendererState) -> bool {
     };
     let leaving_settings = model.mode == ProfilesMode::Settings;
     let went_back = model.back();
+    if !went_back && model.mode == ProfilesMode::Select && model.dismissable {
+        state.profiles = None;
+        crate::reset_ui(state);
+        return true;
+    }
     if went_back && leaving_settings {
         handle(state, ProfilesRequest::SaveBackground);
     }

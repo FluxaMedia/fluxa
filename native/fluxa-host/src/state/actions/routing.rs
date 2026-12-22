@@ -244,6 +244,9 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     if open_profiles {
         reset_ui(state);
         crate::screens::profiles::open(state);
+        if let Some(model) = state.profiles.as_mut() {
+            model.dismissable = true;
+        }
     }
     if log_out {
         reset_ui(state);
