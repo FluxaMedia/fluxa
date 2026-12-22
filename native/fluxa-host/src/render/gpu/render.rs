@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn clear_value(color: fluxa_geom::Color32, srgb: bool) -> wgpu::Color {
     let [r, g, b, a] = if srgb {
-        fluxa_geom::Rgba::from(color).to_array()
+        color.to_linear_f32()
     } else {
         color.to_normalized_gamma_f32()
     };
@@ -47,7 +47,7 @@ impl Gpu {
     ) -> Result<FrameOutput, String> {
         let mini = player.filter(|player| player.minimized);
         let player = player.filter(|player| !player.minimized);
-        self.artwork.poll(&self.egui_context);
+        self.artwork.poll(&self.ui);
         self.artwork.begin_frame();
         timer.mark("artwork");
         let screen_size = [self.config.width, self.config.height];
@@ -56,60 +56,36 @@ impl Gpu {
             (screen_size[1] as f32 / self.density).round().max(1.0) as u32,
         ];
         let input_events = events.clone();
-        let raw_input = egui::RawInput {
-            max_texture_side: Some(self.device.limits().max_texture_dimension_2d as usize),
-            viewports: std::iter::once((
-                egui::ViewportId::ROOT,
-                egui::ViewportInfo {
-                    native_pixels_per_point: Some(self.density),
-                    ..Default::default()
-                },
-            ))
-            .collect(),
-            screen_rect: Some(EguiRect::from_min_size(
-                Pos2::ZERO,
-                Vec2::new(logical_size[0] as f32, logical_size[1] as f32),
-            )),
-            time: Some(self.started_at.elapsed().as_secs_f64()),
-            events: (modifiers != self.modifiers)
-                .then_some(egui::Event::ModifiersChanged(
-                    crate::render::egui_input::egui_modifiers(modifiers),
-                ))
-                .into_iter()
-                .chain(
-                    events
-                        .into_iter()
-                        .map(crate::render::egui_input::egui_event),
-                )
-                .collect(),
-            focused: true,
-            ..Default::default()
+        let raw_input = fluxa_ui::gfx::FrameInput {
+            time: self.started_at.elapsed().as_secs_f64(),
+            screen: Vec2::new(logical_size[0] as f32, logical_size[1] as f32),
+            pixels_per_point: self.density,
+            max_texture_side: self.device.limits().max_texture_dimension_2d as usize,
+            modifiers,
+            events,
         };
-        self.modifiers = modifiers;
         let brand_icon = fluxa_core::app_icon::resolve_app_icon(settings.app_icon());
         if brand_icon.id != self.brand_icon.id {
             self.brand_icon = brand_icon;
             if let Some(image) = crate::app_icon_rgba(&brand_icon.id, 512) {
-                self.brand_mark = Some(self.egui_context.load_texture(
-                    "fluxa-brand-mark",
-                    egui::ColorImage::from_rgba_premultiplied(
+                self.brand_mark = Some(self.ui.load_texture(
+                    fluxa_ui::gfx::ColorImage::from_rgba_premultiplied(
                         [image.width() as usize, image.height() as usize],
                         image.as_raw(),
                     ),
-                    egui::TextureOptions::LINEAR,
+                    fluxa_ui::gfx::TextureOptions::LINEAR,
                 ));
             }
         }
         if route == Route::Settings && self.app_icons.is_empty() {
             for icon in fluxa_core::app_icon::app_icons() {
                 if let Some(image) = crate::app_icon_rgba(&icon.id, 128) {
-                    let texture = self.egui_context.load_texture(
-                        format!("fluxa-app-icon-{}", icon.id),
-                        egui::ColorImage::from_rgba_premultiplied(
+                    let texture = self.ui.load_texture(
+                        fluxa_ui::gfx::ColorImage::from_rgba_premultiplied(
                             [image.width() as usize, image.height() as usize],
                             image.as_raw(),
                         ),
-                        egui::TextureOptions::LINEAR,
+                        fluxa_ui::gfx::TextureOptions::LINEAR,
                     );
                     self.app_icons.push((icon.id.to_string(), texture));
                 }
@@ -126,12 +102,12 @@ impl Gpu {
         fluxa_ui::set_poster_landscape(settings.poster_landscape());
         fluxa_ui::set_nav_language(&home.language);
         fluxa_ui::set_poster_overlays(
-            fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+            &self.ui,
             settings.poster_overlays(),
         );
         fluxa_ui::set_top_numbers(settings.top_numbers());
         fluxa_ui::set_poster_personal(
-            fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+            &self.ui,
             library.personal.clone(),
         );
         let screens = Screens {
@@ -189,7 +165,7 @@ impl Gpu {
             });
         let specs = layers::specs(
             &overlays,
-            &fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+            &&self.ui,
             player,
             under,
         );
@@ -208,6 +184,7 @@ impl Gpu {
             ambient,
             welcome.is_some() || profiles.is_some(),
             pre_present,
+            timer,
         )
     }
 }

@@ -1,8 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use egui::epaint::ClippedShape;
-use fluxa_ui::{ImageHole, VideoHole};
+use fluxa_scene::Scene;
 use serde::Serialize;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -58,30 +57,22 @@ pub(crate) fn take_hole() -> Option<Option<[f32; 4]>> {
     std::mem::take(&mut hole.dirty).then_some(hole.rect)
 }
 
-pub(crate) fn lift_plane(shapes: &mut [ClippedShape], scale: f32) {
-    let mut found = None;
-    for clipped in shapes.iter_mut() {
-        let egui::Shape::Callback(callback) = &clipped.shape else {
-            continue;
-        };
-        if !callback.callback.is::<VideoHole>() {
-            continue;
-        }
-        let rect = callback.rect;
-        clipped.shape = egui::Shape::Callback(fluxa_renderer::hole::shape(rect, 0.0));
-        found = Some([
-            rect.min.x * scale,
-            rect.min.y * scale,
-            rect.width() * scale,
-            rect.height() * scale,
-        ]);
-    }
+pub(crate) fn lift_plane(scene: &Scene, scale: f32) {
+    let found = video_rect(scene, scale);
     if let Ok(mut hole) = HOLE.lock()
         && hole.rect != found
     {
         hole.rect = found;
         hole.dirty = true;
     }
+}
+
+pub(crate) fn video_rect(scene: &Scene, scale: f32) -> Option<[f32; 4]> {
+    scene
+        .holes()
+        .filter(|(_, _, _, plane)| plane.video)
+        .last()
+        .map(|(rect, ..)| [rect.x, rect.y, rect.w, rect.h].map(|value| value * scale))
 }
 
 pub fn take() -> Option<String> {
@@ -92,44 +83,17 @@ pub fn take() -> Option<String> {
     Some(latest.json.clone())
 }
 
-pub(crate) fn lift(shapes: &mut [ClippedShape]) {
-    let mut images = Vec::new();
-    for clipped in shapes.iter_mut() {
-        let egui::Shape::Callback(callback) = &clipped.shape else {
-            continue;
-        };
-        let (rect, clip) = (callback.rect, clipped.clip_rect);
-        if callback.callback.is::<VideoHole>() {
-            let hole = ImageHole {
-                url: String::new(),
-                radius: 0.0,
-                fit: fluxa_ui::ImageFit::Cover,
-                anchor: [0.5, 0.5],
-            };
-            clipped.shape = egui::Shape::Callback(fluxa_renderer::hole::shape(rect, 0.0));
-            images.push((String::new(), rect, clip, hole, true));
-            continue;
-        }
-        let Some(hole) = callback.callback.downcast_ref::<ImageHole>() else {
-            continue;
-        };
-        images.push((hole.url.clone(), rect, clip, hole.clone(), false));
-        clipped.shape = if hole.fit == fluxa_ui::ImageFit::Contain {
-            egui::Shape::Noop
-        } else {
-            egui::Shape::Callback(fluxa_renderer::hole::shape(rect, hole.radius))
-        };
-    }
-    let list: Vec<DomImage> = images
-        .iter()
-        .map(|(url, rect, clip, hole, video)| DomImage {
-            url,
-            rect: [rect.min.x, rect.min.y, rect.width(), rect.height()],
-            clip: [clip.min.x, clip.min.y, clip.width(), clip.height()],
-            radius: hole.radius,
-            contain: hole.fit == fluxa_ui::ImageFit::Contain,
-            anchor: hole.anchor,
-            video: *video,
+pub(crate) fn lift(scene: &Scene) {
+    let list: Vec<DomImage> = scene
+        .holes()
+        .map(|(rect, radius, clip, plane)| DomImage {
+            url: &plane.url,
+            rect: [rect.x, rect.y, rect.w, rect.h],
+            clip: [clip.x, clip.y, clip.w, clip.h],
+            radius,
+            contain: plane.contain,
+            anchor: plane.anchor,
+            video: plane.video,
         })
         .collect();
     let Ok(json) = serde_json::to_string(&list) else {

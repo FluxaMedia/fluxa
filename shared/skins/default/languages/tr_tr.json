@@ -3506,7 +3506,6 @@
   "settings.about.credit.phosphor": "Phosphor Icons ikonları, MIT Lisansı, © Phosphor Icons.",
   "settings.about.credit.fonts": "Archivo, Noto Sans Arabic ve Noto Sans Hebrew, SIL Open Font License 1.1.",
   "settings.about.credit.anime4k": "Anime4K shader'ları, bloc97, MIT Lisansı.",
-  "settings.about.credit.epaint": "epaint, Emil Ernerfeldt, MIT veya Apache-2.0 Lisansı.",
   "settings.about.credit.librqbit": "librqbit-dualstack-sockets, Igor Katson, Apache-2.0 Lisansı.",
   "settings.about.credit.rust_crates": "Diğer açık kaynak Rust crate'leri, her biri kendi lisansı altında (MIT, Apache-2.0, BSD ve diğerleri).",
   "settings.updates.version": "Sürüm",

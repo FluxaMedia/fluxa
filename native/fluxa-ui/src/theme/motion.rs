@@ -1,6 +1,5 @@
-use crate::gfx::{Id, Vec2, emath::TSTransform};
+use crate::gfx::Id;
 
-const PAGE_SECONDS: f32 = 0.26;
 
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -105,11 +104,15 @@ impl Tween {
     fn value(&self, ease: Ease) -> f32 {
         let t = match ease {
             Ease::Linear => self.t,
-            Ease::Out => crate::gfx::emath::easing::cubic_out(self.t),
+            Ease::Out => cubic_out(self.t),
             Ease::Token => bezier(self.t),
         };
         self.from + (self.to - self.from) * t
     }
+}
+
+pub(crate) fn cubic_out(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
 }
 
 pub(crate) fn ease(
@@ -192,23 +195,6 @@ pub(crate) fn reset(context: &crate::gfx::Context, id: Id) {
     context.data_mut(|data| data.remove::<Tween>(id));
 }
 
-pub(crate) fn hover(context: &crate::gfx::Context, response: &crate::gfx::Response) -> f32 {
-    let target = if response.is_pointer_button_down_on() {
-        1.0
-    } else if response.hovered() {
-        0.6
-    } else {
-        0.0
-    };
-    ease(
-        context,
-        response.id.with("hover"),
-        target,
-        fast(),
-        Ease::Token,
-    )
-}
-
 pub(crate) fn presence(context: &crate::gfx::Context, id: Id, shown: bool, seconds: f32) -> f32 {
     ease(
         context,
@@ -219,83 +205,8 @@ pub(crate) fn presence(context: &crate::gfx::Context, id: Id, shown: bool, secon
     )
 }
 
-pub fn page_transition(context: &crate::gfx::Context, key: u64, keep: &[Id]) -> f32 {
-    if reduced() {
-        return 1.0;
-    }
-    let state = Id::new("fluxa-page-transition");
-    let dt = context.input(|input| input.stable_dt()).min(1.0 / 30.0);
-    let (last, progress) = context
-        .data(|data| data.get_temp::<(u64, f32)>(state))
-        .unwrap_or((key, 1.0));
-    let linear = if last == key {
-        (progress + dt / PAGE_SECONDS).min(1.0)
-    } else {
-        dt / PAGE_SECONDS
-    };
-    context.data_mut(|data| data.insert_temp(state, (key, linear)));
-    if linear >= 1.0 {
-        return linear;
-    }
-    let t = crate::gfx::emath::easing::cubic_out(linear);
-    let alpha = t;
-    let shift = TSTransform::from_translation(Vec2::new(0.0, (1.0 - t) * 14.0));
-    context.fade_and_shift_layers(keep, alpha, shift);
-    linear
-}
-
-pub(crate) fn press_scale(
-    painter: &crate::gfx::Painter,
-    rect: crate::gfx::Rect,
-    draw: impl FnOnce(),
-) {
-    let context = painter.ctx();
-    let layer = painter.layer_id();
-    let start = context.layer_cursor(layer);
-    draw();
-    let held = context.input(|input| {
-        input.pointer().primary_down()
-            && input.pointer().press_origin().is_some_and(|origin| {
-                rect.contains(origin)
-                    && input
-                        .pointer()
-                        .interact_pos()
-                        .is_some_and(|pos| pos.distance(origin) < 12.0)
-            })
-    });
-    let id = Id::new((
-        "fluxa-press",
-        rect.min.x as i32,
-        rect.min.y as i32,
-        layer.id,
-    ));
-    let t = presence(context, id, held, fast());
-    if t <= 0.0 {
-        return;
-    }
-    let center = rect.center().to_vec2();
-    let scale = TSTransform::from_translation(center)
-        * TSTransform::from_scaling(1.0 - 0.045 * t)
-        * TSTransform::from_translation(-center);
-    context.transform_layer_since(layer, start, scale);
-}
-
 #[cfg(test)]
 mod mount_tests {
-    use super::*;
-
-    fn frame(context: &crate::gfx::Context, tick: usize, run: impl FnOnce(&crate::gfx::Context)) {
-        let input = crate::gfx::RawInput {
-            time: Some(tick as f64 / 60.0),
-            predicted_dt: 1.0 / 60.0,
-            ..Default::default()
-        };
-        let mut run = Some(run);
-        context
-            .run_pass(input, |context| (run.take().unwrap())(context))
-            .drop_without_applying_deltas();
-    }
-
     #[test]
     fn token_curve_runs_from_zero_to_one_and_decelerates() {
         super::set_curve([0.2, 0.0, 0.0, 1.0]);

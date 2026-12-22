@@ -8,7 +8,7 @@ pub fn set_scroll_direct(context: &crate::gfx::Context, direct: bool) {
 }
 
 pub fn scroll_blocked(context: &crate::gfx::Context) -> bool {
-    crate::gfx::Popup::is_any_open(context) || crate::widgets::components::screen_covered(context)
+    crate::widgets::components::screen_covered(context)
 }
 
 pub fn pointer_over_mini_player(context: &crate::gfx::Context, pos: Pos2) -> bool {

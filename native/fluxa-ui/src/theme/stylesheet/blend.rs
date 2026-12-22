@@ -58,6 +58,7 @@ pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
         rotate: from.rotate + (to.rotate - from.rotate) * t,
         transition: to.transition,
         clip: to.clip,
+        clips_children: to.clips_children,
     }
 }
 

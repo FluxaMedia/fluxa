@@ -1,5 +1,5 @@
 #![recursion_limit = "256"]
-use crate::gfx::{Align2, Color32, FontId, Id, Pos2, Rect, RichText, TextureId, Vec2};
+use crate::gfx::{Align2, Color32, Id, Pos2, Rect, TextureId, Vec2};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::Hash, sync::OnceLock, time::Duration};
 
@@ -21,9 +21,8 @@ mod skin;
 use geometry::flex::*;
 pub use geometry::layout::*;
 pub use geometry::metrics::*;
-use input::interact::FocusNode;
 pub use input::interact::{
-    Dir, Neighbors, Pinch, begin_focus_frame, is_auto_node, pinch, set_auto_focus,
+    Dir, Neighbors, begin_focus_frame, is_auto_node, set_auto_focus,
     take_focus_barrier, take_focus_neighbors, take_focus_targets,
 };
 pub use input::navigation::*;
@@ -69,11 +68,11 @@ pub use screens::ambient::{
     SLIDE_SECONDS as AMBIENT_SLIDE_SECONDS, ambient_nodes, next_motion as next_ambient_motion,
 };
 pub use screens::calendar::calendar_data;
-pub use theme::motion::{page_transition, reduce_motion, set_reduce_motion};
+pub use theme::motion::{reduce_motion, set_reduce_motion};
 pub use widgets::card_registry::{card_preview, card_raw, register_cards};
 pub use widgets::components::{
-    ActionMenuItem, DOM_TRAILER, FocusedField, Glass, ImageFit, ImageHole, InputKind,
-    LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, VideoHole,
+    ActionMenuItem, DOM_TRAILER, FocusedField, Glass, InputKind,
+    LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook,
     caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, launch_nodes,
     focused_field, input_kind, is_text_node, keyboard_inset, launch_elapsed, launch_holds,
     launch_waiting, request_field_focus, set_input_caret, set_keyboard_inset, set_liquid_glass,
@@ -87,7 +86,6 @@ pub use widgets::poster_overlay::{
 
 pub use screens::detail::detail_data;
 pub use screens::folder::folder_data;
-pub use screens::gallery::draw_gallery;
 pub use screens::guide::guide_data;
 pub use screens::guide::{
     GuideChannel, GuideModel, GuideProgramme, NODE_GUIDE_CELL_SPAN, NODE_GUIDE_ROW_STRIDE,
@@ -125,50 +123,6 @@ pub use screens::watch_together::{
     waiting_member, watch_data,
 };
 pub use screens::welcome::{WelcomeModel, WelcomeQr, WelcomeRequest, welcome_data};
-
-pub fn draw_target_outlines(context: &crate::gfx::Context, layout: &HomeLayout) {
-    let painter = context.layer_painter(crate::gfx::LayerId::new(
-        crate::gfx::Order::Debug,
-        crate::gfx::Id::new("fluxa-target-outlines"),
-    ));
-    for (node, rect) in &layout.focusable {
-        painter.rect_stroke(
-            *rect,
-            0.0,
-            crate::gfx::Stroke::new(1.0, crate::vars::paint("debug-outline")),
-            crate::gfx::StrokeKind::Inside,
-        );
-        painter.text(
-            rect.left_top(),
-            crate::gfx::Align2::LEFT_TOP,
-            node.to_string(),
-            crate::gfx::FontId::monospace(9.0),
-            crate::vars::paint("debug-outline"),
-        );
-    }
-}
-
-pub fn draw_focus(
-    context: &crate::gfx::Context,
-    viewport: Viewport,
-    layout: &HomeLayout,
-    focused: Option<u64>,
-    in_player: bool,
-    scope: u64,
-) {
-    let painter = context.layer_painter(crate::gfx::LayerId::new(
-        crate::gfx::Order::Debug,
-        crate::gfx::Id::new("fluxa-focus"),
-    ));
-    widgets::components::focus_ring(
-        &painter,
-        &layout.focusable,
-        focused,
-        viewport,
-        in_player,
-        scope,
-    );
-}
 
 static SKIN_STRINGS: std::sync::RwLock<Vec<(String, std::sync::Arc<HashMap<String, String>>)>> =
     std::sync::RwLock::new(Vec::new());

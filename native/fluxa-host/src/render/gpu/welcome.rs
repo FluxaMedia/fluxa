@@ -39,7 +39,7 @@ fn build_shaper() -> Shaper {
             None => shaper.register(face.data),
         }
     }
-    shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, system-ui, sans-serif");
+    shaper.set_stack("Archivo, Noto Sans Arabic, Noto Sans Hebrew, emoji, system-ui, sans-serif");
     shaper.warm();
     shaper
 }
@@ -113,7 +113,7 @@ impl Gpu {
         route: Route,
         viewport: Viewport,
         focused: Option<u64>,
-        raw_input: egui::RawInput,
+        raw_input: fluxa_ui::gfx::FrameInput,
         events: Vec<fluxa_input::Event>,
         custom_background: Option<&str>,
         home: &HomeModel,
@@ -122,7 +122,9 @@ impl Gpu {
         ambient: Option<&fluxa_ui::AmbientView>,
         picking: bool,
         pre_present: Option<&PrePresent>,
+        timer: &mut FrameTimer,
     ) -> Result<FrameOutput, String> {
+        timer.mark("specs");
         let tree = crate::skins::tree(screens, route, extra);
         let bare = tree.is_none() && player.is_some();
         fluxa_ui::set_skin_cue(player.is_some() && !bare);
@@ -131,16 +133,17 @@ impl Gpu {
             None if bare => Arc::new(Vec::new()),
             None => return Err("Mounted skin is unavailable".to_owned()),
         };
+        timer.mark("tree");
         let artwork_ready =
             !self.artwork.fetcher.has_foreground_pending() && !self.artwork.converting();
         let mut launching = false;
         let mounted = self.mounted_welcome.get_or_insert_with(|| {
-            let backend = self.egui_renderer.lock();
+            let backend = self.textures.lock();
             MountedWelcome::new(
                 &self.device,
                 &self.queue,
-                self.config.format.remove_srgb_suffix(),
-                backend.texture_layout(),
+                self.sdr_format.remove_srgb_suffix(),
+                backend.layout(),
                 self.shaper.clone(),
             )
         });
@@ -171,14 +174,13 @@ impl Gpu {
         }
         let pointer = mounted.pointer;
         let down = mounted.down;
-        let mut output = self.egui_context.run_ui(raw_input, |ui| {
-            let context = fluxa_ui::gfx::Context::from_backend(ui.ctx());
+        let ((), output) = self.ui.run(raw_input, |context| {
             let mut assets = HostAssets {
                 background: self
                     .theme_background
                     .as_ref()
                     .map(|(texture, size)| (texture.id(), *size)),
-                brand_mark: self.brand_mark.as_ref().map(egui::TextureHandle::id),
+                brand_mark: self.brand_mark.as_ref().map(fluxa_ui::gfx::TextureHandle::id),
                 brand_colors: Some([
                     hex_color(&self.brand_icon.from),
                     hex_color(&self.brand_icon.to),
@@ -193,7 +195,7 @@ impl Gpu {
                 playback_unavailable: home.playback_unavailable.as_deref(),
                 mirror: self.mirror,
                 launch: &mut self.launch_clip,
-                context: self.egui_context.clone(),
+                context: self.ui.clone(),
             };
             if let Some(player) = player {
                 updates.push((
@@ -266,6 +268,7 @@ impl Gpu {
                     arranging.elapsed().as_secs_f64() * 1000.0
                 ));
             }
+            timer.mark("arrange");
             let painting = web_time::Instant::now();
             painted = Some(mounted.skin.paint(
                 &mounted.shaper,
@@ -287,6 +290,7 @@ impl Gpu {
                     painting.elapsed().as_secs_f64() * 1000.0
                 ));
             }
+            timer.mark("paint");
             for (index, (spec, entry)) in specs.iter().zip(resolved).enumerate() {
                 let overlay = &mut mounted.overlays[spec.slot];
                 let Some((tree, opacity)) = entry else {
@@ -321,40 +325,31 @@ impl Gpu {
                 )));
             }
         });
+        timer.mark("overlays");
         {
-            let mut backend = self.egui_renderer.lock();
-            for (id, deltas) in &output.textures_delta.set {
-                for delta in deltas {
-                    backend.update_texture(&self.device, &self.queue, *id, delta);
-                }
+            let mut backend = self.textures.lock();
+            backend.apply(&self.device, &self.queue, &output.textures);
+            for (id, _) in &output.textures.set {
+                mounted.scene.invalidate_texture(id.key());
             }
-            for (id, _) in &output.textures_delta.set {
-                mounted.scene.invalidate_texture(texture_key(*id));
+            for id in &output.textures.free {
+                mounted.scene.invalidate_texture(id.key());
             }
-            for id in &output.textures_delta.free {
-                mounted.scene.invalidate_texture(texture_key(*id));
-                backend.free_texture(id);
-            }
-            let context = fluxa_ui::gfx::Context::from_backend(&self.egui_context);
             let live = player
                 .and_then(|model| model.video)
                 .into_iter()
                 .chain(ambient.and_then(|view| view.video))
-                .chain(fluxa_ui::player_video(&context))
-                .chain(fluxa_ui::playing_video(&context).map(|playing| playing.texture));
+                .chain(fluxa_ui::player_video(&self.ui))
+                .chain(fluxa_ui::playing_video(&self.ui).map(|playing| playing.texture));
             for id in live {
-                mounted.scene.invalidate_texture(texture_key(id));
+                mounted.scene.invalidate_texture(id.key());
             }
         }
-        output.textures_delta.clear();
-        let repaint = output
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+        let repaint = output.repaint_after;
         let frame = painted.ok_or_else(|| "Mounted skin did not paint".to_owned())?;
         for region in mounted.skin.scroll_regions() {
             fluxa_ui::report_scroll_region(
-                fluxa_ui::gfx::Context::from_backend(&self.egui_context),
+                &self.ui,
                 region,
             );
         }
@@ -448,9 +443,20 @@ impl Gpu {
                 layout.text_input = Some(text);
             }
         }
+        if crate::images::dom_images::enabled() {
+            crate::images::dom_images::lift(&mounted.scene);
+        } else if crate::images::dom_images::plane() {
+            crate::images::dom_images::lift_plane(&mounted.scene, scale);
+        }
+        if let Some(hdr) = self.hdr.as_mut() {
+            hdr.set_video_rect(crate::images::dom_images::video_rect(&mounted.scene, scale));
+            hdr.report_first_video(&self.adapter.get_info());
+            mounted.stale |= std::mem::take(&mut hdr.dirty);
+        }
+        timer.mark("scene");
         let started = web_time::Instant::now();
         let drawn = {
-            let backend = self.egui_renderer.lock();
+            let backend = self.textures.lock();
             mounted.renderer.render(
                 &self.device,
                 &self.queue,
@@ -466,6 +472,7 @@ impl Gpu {
                 &backend,
             )
         };
+        timer.mark("encode");
         mounted.stale |= drawn.is_some();
         if let Some(commands) = drawn {
             {
@@ -490,6 +497,7 @@ impl Gpu {
         } else {
             mounted.idle += 1;
         }
+        timer.mark("submit");
         if mounted.stale {
             let surface = self.surface.as_ref().ok_or("surface detached")?;
             let frame = match surface.get_current_texture() {
@@ -497,13 +505,21 @@ impl Gpu {
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
                 _ => return Err("Welcome surface frame unavailable".to_owned()),
             };
+            let target = match self.hdr.as_mut() {
+                Some(hdr) => hdr.ui_target(&self.device, [self.config.width, self.config.height]),
+                None => frame.texture.clone(),
+            };
             let copy = mounted
                 .renderer
-                .present(&self.device, &frame.texture)
+                .present(&self.device, &target)
                 .ok_or("Welcome frame is missing")?;
+            let composed = self.hdr.as_ref().and_then(|hdr| {
+                let view = frame.texture.create_view(&Default::default());
+                hdr.compose(&self.device, &self.queue, &view)
+            });
             {
                 let _guard = fluxa_renderer::queue_gate::guard();
-                self.queue.submit([copy]);
+                self.queue.submit(std::iter::once(copy).chain(composed));
             }
             if let Some(pre_present) = pre_present {
                 pre_present();
@@ -512,11 +528,12 @@ impl Gpu {
                 let _guard = fluxa_renderer::queue_gate::guard();
                 self.queue.present(frame);
             }
+            timer.mark("present");
             mounted.stale = false;
         }
         Ok(FrameOutput {
             layout,
-            cursor: egui::CursorIcon::Default,
+            cursor: fluxa_ui::gfx::CursorIcon::Default,
             copied: None,
             wants_keyboard: focused.is_some_and(crate::skins::is_field),
             text_runs: Vec::new(),
@@ -528,10 +545,10 @@ impl Gpu {
     }
 }
 
-fn texture_key(id: egui::TextureId) -> fluxa_scene::TextureKey {
+fn texture_key(id: fluxa_ui::gfx::TextureId) -> fluxa_scene::TextureKey {
     match id {
-        egui::TextureId::Managed(id) => fluxa_scene::external(true, id),
-        egui::TextureId::User(id) => fluxa_scene::external(false, id),
+        fluxa_ui::gfx::TextureId::Managed(id) => fluxa_scene::external(true, id),
+        fluxa_ui::gfx::TextureId::User(id) => fluxa_scene::external(false, id),
     }
 }
 

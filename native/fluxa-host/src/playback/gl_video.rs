@@ -64,10 +64,8 @@ pub fn prepare_config(directory: &Path, system_fonts: &[&str]) {
         let copied = system_fonts
             .iter()
             .any(|font| std::fs::copy(font, &target).is_ok());
-        let bundled = egui::FontDefinitions::default();
         if !copied
-            && let Some(font) = bundled.font_data.get("Ubuntu-Light")
-            && let Err(error) = std::fs::write(&target, (*font.font).as_ref())
+            && let Err(error) = std::fs::write(&target, epaint_default_fonts::UBUNTU_LIGHT)
         {
             eprintln!("fluxa: no subtitle font: {error}");
         }

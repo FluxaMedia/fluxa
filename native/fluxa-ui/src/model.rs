@@ -588,6 +588,19 @@ impl HomeCard {
 
 }
 
+impl HomeCard {
+    pub(crate) fn is_landscape(&self) -> bool {
+        crate::widgets::poster_overlay::landscape() && self.row_kind != HomeRowKind::Collection
+    }
+
+    pub(crate) fn poster_art(&self) -> Option<&str> {
+        match self.is_landscape() {
+            true => self.backdrop_url.as_deref().or(self.artwork_url.as_deref()),
+            false => self.artwork_url.as_deref(),
+        }
+    }
+}
+
 impl HomeModel {
     pub fn resume_for(&self, id: &str) -> Option<&HomeCard> {
         self.cards

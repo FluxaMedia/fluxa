@@ -38,6 +38,7 @@ pub struct Stats {
 pub struct SceneRenderer {
     pipeline: wgpu::RenderPipeline,
     replace: wgpu::RenderPipeline,
+    erase: wgpu::RenderPipeline,
     format: wgpu::TextureFormat,
     frame: Option<Retained>,
     last_clear: Option<[f64; 4]>,
@@ -47,7 +48,6 @@ pub struct SceneRenderer {
     globals: wgpu::Buffer,
     globals_bind: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
-    flags: wgpu::Buffer,
     linear: wgpu::Sampler,
     images: HashMap<TextureKey, Image>,
     instances: wgpu::Buffer,
@@ -58,6 +58,7 @@ pub struct SceneRenderer {
     ramp_rows: u32,
     glyph_size: u32,
     uploaded: bool,
+    pending: std::ops::Range<u32>,
     srgb: bool,
     backdrop: Option<backdrop::Backdrop>,
 }
@@ -107,7 +108,7 @@ impl SceneRenderer {
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32
         ];
         let build = |blend: Option<wgpu::BlendState>| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fluxa-scene"),
@@ -151,6 +152,15 @@ impl SceneRenderer {
             alpha: over,
         }));
         let replace = build(None);
+        let cut = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let erase = build(Some(wgpu::BlendState {
+            color: cut,
+            alpha: cut,
+        }));
         let globals = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fluxa-scene-globals"),
             contents: bytemuck::bytes_of(&Globals {
@@ -187,6 +197,7 @@ impl SceneRenderer {
         let mut renderer = Self {
             pipeline,
             replace,
+            erase,
             format,
             frame: None,
             last_clear: None,
@@ -196,11 +207,6 @@ impl SceneRenderer {
             globals,
             globals_bind,
             texture_layout: texture_layout.clone(),
-            flags: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fluxa-scene-flags"),
-                contents: &[0u8; 16],
-                usage: wgpu::BufferUsages::UNIFORM,
-            }),
             linear,
             images: HashMap::new(),
             instances,
@@ -211,6 +217,7 @@ impl SceneRenderer {
             ramp_rows: 1,
             glyph_size: 0,
             uploaded: false,
+            pending: 0..0,
             srgb: format.is_srgb(),
             backdrop: None,
         };
@@ -250,10 +257,6 @@ impl SceneRenderer {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.linear),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.flags.as_entire_binding(),
-                },
             ],
         });
         self.images.insert(key, Image { bind, texture });
@@ -272,7 +275,7 @@ impl SceneRenderer {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R8Unorm,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
@@ -296,7 +299,7 @@ impl SceneRenderer {
                 &upload.data,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(upload.width),
+                    bytes_per_row: Some(upload.width * 4),
                     rows_per_image: Some(upload.height),
                 },
                 wgpu::Extent3d {
@@ -346,7 +349,7 @@ impl SceneRenderer {
         scale: f32,
         clear: wgpu::Color,
         size_px: [u32; 2],
-        external: &crate::egui_wgpu_backend::EguiWgpuBackend,
+        external: &crate::textures::Textures,
     ) -> Option<wgpu::CommandBuffer> {
         for key in self.touched.drain(..) {
             scene.invalidate_texture(key);
@@ -360,7 +363,15 @@ impl SceneRenderer {
             self.last_clear = Some(clear_key);
             scene.invalidate_all();
         }
-        let changed = scene.prepare(scale, atlas);
+        scene.prepare(scale, atlas);
+        let fresh = scene.take_upload();
+        if !fresh.is_empty() {
+            self.pending = if self.pending.is_empty() {
+                fresh
+            } else {
+                self.pending.start.min(fresh.start)..self.pending.end.max(fresh.end)
+            };
+        }
         let mut damage = scene.take_damage();
         self.sync_glyphs(device, queue, atlas);
         let batches = scene.batches();
@@ -373,7 +384,6 @@ impl SceneRenderer {
                     self.format,
                     &self.texture_layout,
                     &self.linear,
-                    &self.flags,
                 )
             });
             chains = pass.prepare(device, queue, size_px, batches);
@@ -418,7 +428,7 @@ impl SceneRenderer {
                 .collect()
         };
         let clear_bytes: &[u8] = bytemuck::cast_slice(&cleared);
-        let mut upload = changed || !self.uploaded;
+        let mut upload = !self.uploaded;
         let total = (scene_bytes.len() + clear_bytes.len()) as u64;
         if total > self.capacity {
             self.capacity = total.next_power_of_two();
@@ -430,8 +440,17 @@ impl SceneRenderer {
             });
             upload = true;
         }
-        if upload && !scene_bytes.is_empty() {
-            queue.write_buffer(&self.instances, 0, scene_bytes);
+        let stride = size_of::<Instance>();
+        let stale = if upload {
+            0..scene_bytes.len()
+        } else {
+            let end = scene_bytes.len().min(self.pending.end as usize * stride);
+            end.min(self.pending.start as usize * stride)..end
+        };
+        upload |= !stale.is_empty();
+        self.pending = 0..0;
+        if !stale.is_empty() {
+            queue.write_buffer(&self.instances, stale.start as u64, &scene_bytes[stale]);
             self.uploaded = true;
         }
         if !clear_bytes.is_empty() {
@@ -535,18 +554,24 @@ impl SceneRenderer {
                     pass.draw(0..4, at..at + 1);
                     draws += 1;
                 }
-                pass.set_pipeline(&self.pipeline);
                 for batch in &batches[range.clone()] {
+                    let runs = if whole {
+                        vec![batch.range.clone()]
+                    } else {
+                        scene.runs(batch.range.clone(), [*x, *y, *w, *h])
+                    };
+                    if runs.is_empty() {
+                        continue;
+                    }
+                    pass.set_pipeline(if batch.erase {
+                        &self.erase
+                    } else {
+                        &self.pipeline
+                    });
                     let bind = if batch.backdrop.is_some() {
                         backdrop.as_ref().map(backdrop::Backdrop::blurred)
                     } else if fluxa_scene::is_external(batch.texture) {
-                        let id = batch.texture & !fluxa_scene::EXTERNAL;
-                        let texture = if id & 1 == 0 {
-                            egui::TextureId::Managed(id >> 1)
-                        } else {
-                            egui::TextureId::User(id >> 1)
-                        };
-                        external.texture_bind_group(texture)
+                        external.bind_group(fluxa_scene::TextureId::from_key(batch.texture))
                     } else {
                         self.images.get(&batch.texture).map(|image| &image.bind)
                     };
@@ -554,8 +579,10 @@ impl SceneRenderer {
                         continue;
                     };
                     pass.set_bind_group(1, bind, &[]);
-                    pass.draw(0..4, batch.range.clone());
-                    draws += 1;
+                    for run in runs {
+                        pass.draw(0..4, run);
+                        draws += 1;
+                    }
                 }
             }
         }
@@ -670,7 +697,7 @@ mod tests {
     struct Rig {
         device: wgpu::Device,
         queue: wgpu::Queue,
-        backend: crate::egui_wgpu_backend::EguiWgpuBackend,
+        backend: crate::textures::Textures,
         renderer: SceneRenderer,
         atlas: GlyphAtlas,
         scene: Scene,
@@ -678,8 +705,8 @@ mod tests {
 
     impl Rig {
         fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-            let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(device, FORMAT);
-            let renderer = SceneRenderer::new(device, queue, FORMAT, backend.texture_layout());
+            let backend = crate::textures::Textures::new(device);
+            let renderer = SceneRenderer::new(device, queue, FORMAT, backend.layout());
             Self {
                 device: device.clone(),
                 queue: queue.clone(),
@@ -755,6 +782,7 @@ mod tests {
         Node {
             layer: 1,
             clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(x, y, w, 40.0),
                 radii: [radius; 4],
@@ -776,6 +804,7 @@ mod tests {
         Node {
             layer: 2,
             clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
             primitive: Primitive::Text {
                 origin: [x, y],
                 shaped: shaped.clone(),
@@ -790,6 +819,7 @@ mod tests {
             Node {
                 layer: 0,
                 clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+                rounded: None,
                 primitive: Primitive::Quad {
                     rect: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
                     radii: [0.0; 4],
@@ -840,6 +870,7 @@ mod tests {
         Node {
             layer: 5,
             clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(60.0, 20.0, 120.0, 60.0),
                 radii: [8.0; 4],
@@ -1036,6 +1067,7 @@ mod tests {
             Node {
                 layer: 0,
                 clip: Rect::new(0.0, 0.0, 64.0, 256.0),
+                rounded: None,
                 primitive: Primitive::Quad {
                     rect: Rect::new(0.0, 0.0, 64.0, 256.0),
                     radii: [0.0; 4],
@@ -1047,8 +1079,8 @@ mod tests {
             },
         );
         let mut atlas = GlyphAtlas::new();
-        let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(&device, format);
-        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.texture_layout());
+        let backend = crate::textures::Textures::new(&device);
+        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.layout());
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 256 * 256,
@@ -1135,6 +1167,7 @@ mod tests {
                 Node {
                     layer: 0,
                     clip,
+                    rounded: None,
                     primitive: Primitive::Quad {
                         rect: Rect::new(index as f32 * 20.0, 0.0, 20.0, height as f32),
                         radii: [0.0; 4],
@@ -1151,6 +1184,7 @@ mod tests {
             Node {
                 layer: 1,
                 clip,
+                rounded: None,
                 primitive: Primitive::Quad {
                     rect: Rect::new(400.0, 200.0, 400.0, 300.0),
                     radii: [24.0; 4],
@@ -1162,8 +1196,8 @@ mod tests {
             },
         );
         let mut atlas = GlyphAtlas::new();
-        let backend = crate::egui_wgpu_backend::EguiWgpuBackend::new(&device, format);
-        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.texture_layout());
+        let backend = crate::textures::Textures::new(&device);
+        let mut renderer = SceneRenderer::new(&device, &queue, format, backend.layout());
         let view = texture.create_view(&Default::default());
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

@@ -3472,7 +3472,6 @@
   "settings.about.credit.playback": "מנוע ההפעלה: mpv, FFmpeg ו-libass, מורשים לפי GPL ו-LGPL. מקור: github.com/KhooLy/mpv",
   "settings.about.credit.fonts": "Archivo, Noto Sans Arabic ו-Noto Sans Hebrew, רישיון SIL Open Font License 1.1.",
   "settings.about.credit.anime4k": "מקטעי צללים (shaders) של Anime4K מאת bloc97, רישיון MIT.",
-  "settings.about.credit.epaint": "epaint מאת Emil Ernerfeldt, רישיון MIT או Apache-2.0.",
   "settings.about.credit.librqbit": "librqbit-dualstack-sockets מאת Igor Katson, רישיון Apache-2.0.",
   "settings.about.credit.rust_crates": "ספריות Rust נוספות בקוד פתוח, כל אחת תחת הרישיון שלה (MIT, Apache-2.0, BSD ואחרים).",
   "settings.updates.version": "גרסה",

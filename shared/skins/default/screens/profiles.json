@@ -226,7 +226,7 @@
                       "type": "row",
                       "class": "switch",
                       "props": {
-                        "selected": "profiles.form.addons"
+                        "selected": "{profiles.form.addons}"
                       },
                       "action": {
                         "name": "profiles",
@@ -266,7 +266,7 @@
                       "type": "row",
                       "class": "switch",
                       "props": {
-                        "selected": "profiles.form.plugins"
+                        "selected": "{profiles.form.plugins}"
                       },
                       "action": {
                         "name": "profiles",

@@ -7,13 +7,13 @@ const CLIP: &[u8] = include_bytes!("../../../assets/launch.webp");
 
 struct Decoded {
     millis: u32,
-    image: egui::ColorImage,
+    image: fluxa_ui::gfx::ColorImage,
 }
 
 #[derive(Default)]
 pub(crate) struct LaunchClip {
     frames: Option<Receiver<Decoded>>,
-    texture: Option<egui::TextureHandle>,
+    texture: Option<fluxa_ui::gfx::TextureHandle>,
     shown_until: f32,
     last: f32,
 }
@@ -35,9 +35,9 @@ fn decode_ahead() -> Receiver<Decoded> {
                 break;
             };
             let image = if decoder.has_alpha() {
-                egui::ColorImage::from_rgba_premultiplied(size, &pixels)
+                fluxa_ui::gfx::ColorImage::from_rgba_premultiplied(size, &pixels)
             } else {
-                egui::ColorImage::from_rgb(size, &pixels)
+                fluxa_ui::gfx::ColorImage::from_rgb(size, &pixels)
             };
             if sender.send(Decoded { millis, image }).is_err() {
                 break;
@@ -57,9 +57,9 @@ impl LaunchClip {
 
     pub(super) fn frame(
         &mut self,
-        context: &egui::Context,
+        context: &fluxa_ui::gfx::Context,
         elapsed: f32,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<fluxa_ui::gfx::TextureId> {
         if elapsed < self.last || self.frames.is_none() {
             self.frames = Some(decode_ahead());
             self.shown_until = 0.0;
@@ -67,20 +67,19 @@ impl LaunchClip {
         self.last = elapsed;
         if let Some(image) = self.advance(elapsed) {
             match &mut self.texture {
-                Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+                Some(texture) => texture.set(image, fluxa_ui::gfx::TextureOptions::LINEAR),
                 None => {
                     self.texture = Some(context.load_texture(
-                        "fluxa-launch",
                         image,
-                        egui::TextureOptions::LINEAR,
+                        fluxa_ui::gfx::TextureOptions::LINEAR,
                     ));
                 }
             }
         }
-        self.texture.as_ref().map(egui::TextureHandle::id)
+        self.texture.as_ref().map(fluxa_ui::gfx::TextureHandle::id)
     }
 
-    fn advance(&mut self, elapsed: f32) -> Option<egui::ColorImage> {
+    fn advance(&mut self, elapsed: f32) -> Option<fluxa_ui::gfx::ColorImage> {
         let frames = self.frames.as_ref()?;
         let mut latest = None;
         while self.shown_until <= elapsed {
@@ -121,7 +120,7 @@ mod tests {
         let image = image.expect("frames decode");
         assert_eq!(image.size, [602, 256]);
         assert!((clip.shown_until - 2.8).abs() < 0.001);
-        assert!(image.pixels.iter().any(|pixel| pixel.r() > 240));
-        assert_eq!(image.pixels[0], fluxa_geom::Color32::from_rgb(6, 6, 6));
+        assert!(image.pixels.iter().any(|pixel| pixel[0] > 240));
+        assert_eq!(image.pixels[0], [6, 6, 6, 255]);
     }
 }

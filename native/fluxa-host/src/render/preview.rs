@@ -655,7 +655,6 @@ pub(crate) fn enter_offline_profile(state: &mut RendererState) {
         return;
     };
     if target == "profiles"
-        || target.starts_with("gallery")
         || state.session.is_none()
         || (state.welcome.is_none() && state.profiles.is_none())
         || DONE.swap(true, Ordering::Relaxed)

@@ -41,6 +41,20 @@ pub fn poster_rank(title: &str, kind: HomeRowKind, index: usize) -> Option<usize
     rank_for(title, kind, index)
 }
 
+pub(super) fn top_numbers_revision(hasher: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    current_numbers()
+        .map(|numbers| {
+            (
+                numbers.style as u8,
+                numbers.color as u8,
+                numbers.scale.to_bits(),
+                numbers.beside,
+            )
+        })
+        .hash(hasher);
+}
+
 pub(crate) fn rank_for(title: &str, kind: HomeRowKind, index: usize) -> Option<usize> {
     let numbers = current_numbers()?;
     if kind != HomeRowKind::Poster || index >= numbers.count {
@@ -80,4 +94,58 @@ impl crate::SettingsModel {
             beside: self.str_value("posterTopNumbersPosition") != Some("overlay"),
         })
     }
+}
+
+fn beside_size(card_height: f32, scale: f32) -> f32 {
+    card_height * 0.8 * scale
+}
+
+pub(crate) fn lead_width(card_height: f32, rank: usize) -> f32 {
+    let Some(numbers) = current_numbers().filter(|numbers| numbers.beside) else {
+        return 0.0;
+    };
+    rank.to_string().len() as f32 * beside_size(card_height, numbers.scale) * 0.5
+}
+
+fn number(canvas: &mut Canvas, rank: usize, size: f32, anchor: Pos2, numbers: TopNumbers) {
+    let tone = match numbers.color {
+        NumberColor::White => text_primary(),
+        NumberColor::Gray => crate::vars::paint("top-number-gray"),
+        NumberColor::Accent => crate::geometry::metrics::theme().accent,
+    };
+    let label = canvas.regular(&rank.to_string(), size);
+    let pos = anchor - Vec2::new(label.size().x, label.size().y * 0.92);
+    match numbers.style {
+        NumberStyle::Outline => {
+            let reach = (size * 0.03).max(1.5);
+            for step in 0..12 {
+                let angle = step as f32 * std::f32::consts::TAU / 12.0;
+                canvas.text(&label, pos + Vec2::angled(angle) * reach, tone);
+            }
+            canvas.text(&label, pos, crate::geometry::metrics::theme().background);
+        }
+        NumberStyle::Solid => canvas.text(&label, pos, tone),
+        NumberStyle::Ghost => canvas.text(&label, pos, tone.gamma_multiply(0.35)),
+    }
+}
+
+pub(crate) fn number_beside(canvas: &mut Canvas, poster: Rect, rank: usize) {
+    let Some(numbers) = current_numbers().filter(|numbers| numbers.beside) else {
+        return;
+    };
+    let size = beside_size(poster.height(), numbers.scale);
+    let anchor = Pos2::new(poster.left() + size * 0.06, poster.bottom());
+    number(canvas, rank, size, anchor, numbers);
+}
+
+pub(crate) fn number_over(canvas: &mut Canvas, poster: Rect, rank: usize) {
+    let Some(numbers) = current_numbers().filter(|numbers| !numbers.beside) else {
+        return;
+    };
+    let size = poster.height() * 0.34 * numbers.scale;
+    let anchor = Pos2::new(
+        poster.left() + size * 0.2 + size * 0.5 * rank.to_string().len() as f32,
+        poster.bottom() - size * 0.05,
+    );
+    number(canvas, rank, size, anchor, numbers);
 }

@@ -1,13 +1,17 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use fluxa_text::{GlyphAtlas, Shaped};
+use fluxa_text::{GlyphAtlas, SUBPIXELS, Shaped};
 
 mod damage;
+mod textures;
 
 pub use damage::{Damage, area};
+pub use textures::{
+    ColorImage, TextureHandle, TextureId, TextureManager, TextureOptions, TexturesDelta, Upload,
+};
 
 pub type NodeId = u64;
 pub type TextureKey = u64;
@@ -149,11 +153,46 @@ pub enum Primitive {
         picture: Option<Picture>,
         backdrop: f32,
     },
+    Shadow {
+        rect: Rect,
+        radius: f32,
+        blur: f32,
+        color: Rgba,
+    },
     Text {
         origin: [f32; 2],
         shaped: Arc<Shaped>,
         color: Rgba,
     },
+    Turned {
+        pivot: [f32; 2],
+        angle: f32,
+        inner: Box<Primitive>,
+    },
+    Hole {
+        rect: Rect,
+        radius: f32,
+        plane: Arc<Plane>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plane {
+    pub url: String,
+    pub contain: bool,
+    pub anchor: [f32; 2],
+    pub video: bool,
+}
+
+impl Plane {
+    pub fn video() -> Self {
+        Self {
+            url: String::new(),
+            contain: false,
+            anchor: [0.5, 0.5],
+            video: true,
+        }
+    }
 }
 
 impl Primitive {
@@ -180,6 +219,17 @@ impl Primitive {
                 picture,
                 backdrop,
             },
+            Self::Shadow {
+                rect,
+                radius,
+                blur,
+                color,
+            } => Self::Shadow {
+                rect,
+                radius,
+                blur,
+                color: color.faded(opacity),
+            },
             Self::Text {
                 origin,
                 shaped,
@@ -189,14 +239,53 @@ impl Primitive {
                 shaped,
                 color: color.faded(opacity),
             },
+            Self::Turned {
+                pivot,
+                angle,
+                inner,
+            } => Self::Turned {
+                pivot,
+                angle,
+                inner: Box::new(inner.faded(opacity)),
+            },
+            hole @ Self::Hole { .. } => hole,
+        }
+    }
+
+    pub fn turned(self, pivot: [f32; 2], angle: f32) -> Self {
+        Self::Turned {
+            pivot,
+            angle,
+            inner: Box::new(self),
+        }
+    }
+
+    fn texture(&self) -> TextureKey {
+        match self {
+            Self::Quad {
+                picture: Some(picture),
+                ..
+            } => picture.texture,
+            Self::Text { .. } => GLYPH_TEXTURE,
+            Self::Turned { inner, .. } => inner.texture(),
+            Self::Quad { .. } | Self::Shadow { .. } | Self::Hole { .. } => 0,
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rounded {
+    pub rect: Rect,
+    pub radii: [f32; 4],
+}
+
+pub const MAX_ROUNDED: usize = 4;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub layer: i32,
     pub clip: Rect,
+    pub rounded: Option<Arc<[Rounded]>>,
     pub primitive: Primitive,
 }
 
@@ -210,6 +299,7 @@ pub struct Instance {
     border: [f32; 4],
     params: [f32; 4],
     uv: [f32; 4],
+    angle: f32,
 }
 
 #[repr(C)]
@@ -222,7 +312,33 @@ pub struct Ramp {
 
 pub const RAMP_TEXELS: u32 = 11;
 
+const RUN_GAP: u32 = 4;
+
 impl Instance {
+    fn extent(&self) -> [f32; 4] {
+        let [x, y, w, h] = self.rect;
+        let (sin, cos) = self.angle.sin_cos();
+        let wide = (w * cos).abs() + (h * sin).abs();
+        let tall = (w * sin).abs() + (h * cos).abs();
+        let reach = if self.params[1] == MODE_SHADOW {
+            self.params[0] + 1.0
+        } else {
+            1.0
+        };
+        let left = x + (w - wide) * 0.5 - reach;
+        let top = y + (h - tall) * 0.5 - reach;
+        [left, top, left + wide + reach * 2.0, top + tall + reach * 2.0]
+    }
+
+    fn touches(&self, [x, y, w, h]: [u32; 4]) -> bool {
+        let [left, top, right, bottom] = self.extent();
+        let [clip_left, clip_top, clip_right, clip_bottom] = self.clip;
+        left.max(clip_left) < (x + w) as f32
+            && right.min(clip_right) > x as f32
+            && top.max(clip_top) < (y + h) as f32
+            && bottom.min(clip_bottom) > y as f32
+    }
+
     pub fn solid(rect: [f32; 4], clip: [f32; 4], color: [f32; 4]) -> Self {
         Self {
             rect,
@@ -238,6 +354,8 @@ const MODE_FILL: f32 = 0.0;
 const MODE_PICTURE: f32 = 1.0;
 const MODE_GLYPH: f32 = 2.0;
 const MODE_BACKDROP: f32 = 3.0;
+const MODE_SHADOW: f32 = 4.0;
+const MODE_EMOJI: f32 = 5.0;
 
 struct Entry {
     node: Node,
@@ -245,11 +363,23 @@ struct Entry {
     texture: TextureKey,
     built: Option<Built>,
     bounds: Option<Rect>,
+    slot: Option<Slot>,
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    start: u32,
+    len: u32,
+    ramp: Option<u32>,
+    rounded: Option<u32>,
+    backdrop: Option<Backdrop>,
+    erase: bool,
 }
 
 struct Built {
     instances: Vec<Instance>,
     ramp: Option<Ramp>,
+    rounded: Option<Ramp>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -262,6 +392,7 @@ pub struct Batch {
     pub texture: TextureKey,
     pub range: Range<u32>,
     pub backdrop: Option<Backdrop>,
+    pub erase: bool,
 }
 
 #[derive(Default)]
@@ -276,6 +407,9 @@ pub struct Scene {
     instances: Vec<Instance>,
     ramps: Vec<Ramp>,
     batches: Vec<Batch>,
+    order: BTreeSet<(i32, NodeId)>,
+    restructure: bool,
+    pending: Range<u32>,
 }
 
 impl Scene {
@@ -295,26 +429,27 @@ impl Scene {
                 entry.built = None;
             }
             self.dirty = true;
+            self.restructure = true;
         }
     }
 
     pub fn set(&mut self, id: NodeId, node: Node) {
-        let texture = match &node.primitive {
-            Primitive::Quad {
-                picture: Some(picture),
-                ..
-            } => picture.texture,
-            Primitive::Text { .. } => GLYPH_TEXTURE,
-            _ => 0,
-        };
+        let texture = node.primitive.texture();
         match self.entries.get_mut(&id) {
             Some(entry) if entry.node == node => return,
             Some(entry) => {
+                if entry.node.layer != node.layer || entry.texture != texture {
+                    self.order.remove(&(entry.node.layer, id));
+                    self.order.insert((node.layer, id));
+                    self.restructure = true;
+                }
                 entry.node = node;
                 entry.texture = texture;
                 entry.built = None;
             }
             None => {
+                self.order.insert((node.layer, id));
+                self.restructure = true;
                 self.entries.insert(
                     id,
                     Entry {
@@ -323,6 +458,7 @@ impl Scene {
                         texture,
                         built: None,
                         bounds: None,
+                        slot: None,
                     },
                 );
             }
@@ -340,6 +476,7 @@ impl Scene {
                 self.damage.add(bounds);
             }
             self.dirty = true;
+            self.restructure = true;
         }
     }
 
@@ -348,14 +485,18 @@ impl Scene {
             if let Some(bounds) = entry.bounds {
                 self.damage.add(bounds);
             }
+            self.order.remove(&(entry.node.layer, id));
             self.dirty = true;
+            self.restructure = true;
         }
     }
 
     pub fn clear(&mut self) {
         self.dirty |= !self.entries.is_empty();
+        self.restructure |= !self.entries.is_empty();
         self.damage.add_all();
         self.entries.clear();
+        self.order.clear();
     }
 
     pub fn invalidate(&mut self, logical: Rect) {
@@ -388,8 +529,30 @@ impl Scene {
         self.entries.is_empty()
     }
 
+    pub fn holes(&self) -> impl Iterator<Item = (Rect, f32, Rect, &Plane)> {
+        let mut holes: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.visible)
+            .filter_map(|(id, entry)| match &entry.node.primitive {
+                Primitive::Hole {
+                    rect,
+                    radius,
+                    plane,
+                } => Some(((entry.node.layer, *id), (*rect, *radius, entry.node.clip, &**plane))),
+                _ => None,
+            })
+            .collect();
+        holes.sort_by_key(|(order, _)| *order);
+        holes.into_iter().map(|(_, hole)| hole)
+    }
+
     pub fn instances(&self) -> &[Instance] {
         &self.instances
+    }
+
+    pub fn take_upload(&mut self) -> Range<u32> {
+        std::mem::take(&mut self.pending)
     }
 
     pub fn ramps(&self) -> &[Ramp] {
@@ -400,27 +563,18 @@ impl Scene {
         &self.batches
     }
 
-    fn backdrop(&self, node: &Node) -> Option<Backdrop> {
-        let Primitive::Quad {
-            rect,
-            picture: None,
-            backdrop,
-            ..
-        } = &node.primitive
-        else {
-            return None;
-        };
-        if !self.glass || *backdrop <= 0.0 {
-            return None;
+    pub fn runs(&self, range: Range<u32>, scissor: [u32; 4]) -> Vec<Range<u32>> {
+        let mut runs: Vec<Range<u32>> = Vec::new();
+        for at in range {
+            if !self.instances[at as usize].touches(scissor) {
+                continue;
+            }
+            match runs.last_mut() {
+                Some(last) if at - last.end <= RUN_GAP => last.end = at + 1,
+                _ => runs.push(at..at + 1),
+            }
         }
-        let x0 = rect.x.max(node.clip.x) * self.scale;
-        let y0 = rect.y.max(node.clip.y) * self.scale;
-        let x1 = rect.right().min(node.clip.right()) * self.scale;
-        let y1 = rect.bottom().min(node.clip.bottom()) * self.scale;
-        (x1 > x0 && y1 > y0).then_some(Backdrop {
-            region: [x0, y0, x1, y1],
-            radius: backdrop * self.scale,
-        })
+        runs
     }
 
     pub fn prepare(&mut self, scale: f32, atlas: &mut GlyphAtlas) -> bool {
@@ -431,6 +585,7 @@ impl Scene {
             }
             self.damage.add_all();
             self.dirty = true;
+            self.restructure = true;
         }
         for rect in std::mem::take(&mut self.outside) {
             self.damage.add(Rect::new(
@@ -443,6 +598,8 @@ impl Scene {
         if !self.dirty && self.generation == atlas.generation() {
             return false;
         }
+        atlas.begin_frame();
+        let mut rebuilt = Vec::new();
         loop {
             let generation = atlas.generation();
             if self.generation != generation {
@@ -452,8 +609,9 @@ impl Scene {
                 }
                 self.damage.add_all();
             }
-            for entry in self.entries.values_mut() {
+            for (id, entry) in &mut self.entries {
                 if entry.visible && entry.built.is_none() {
+                    rebuilt.push(*id);
                     let built = build(&entry.node, scale, self.glass, atlas);
                     let bounds = bounds_of(&built.instances);
                     if entry.bounds != bounds {
@@ -472,37 +630,108 @@ impl Scene {
                 break;
             }
         }
-        let mut order: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.visible)
-            .collect();
-        order.sort_by_key(|(id, entry)| (entry.node.layer, **id));
+        self.restructure = self.restructure || !rebuilt.into_iter().all(|id| self.patch(id));
+        if self.restructure {
+            self.assemble();
+            self.restructure = false;
+        }
+        self.dirty = false;
+        true
+    }
+
+    fn patch(&mut self, id: NodeId) -> bool {
+        let Some(entry) = self.entries.get(&id) else {
+            return false;
+        };
+        let (Some(slot), Some(built)) = (entry.slot, entry.built.as_ref()) else {
+            return false;
+        };
+        if built.instances.len() != slot.len as usize
+            || built.ramp.is_some() != slot.ramp.is_some()
+            || built.rounded != slot.rounded.map(|at| self.ramps[at as usize])
+            || backdrop(&entry.node, self.glass, self.scale) != slot.backdrop
+            || matches!(entry.node.primitive, Primitive::Hole { .. }) != slot.erase
+        {
+            return false;
+        }
+        if slot.len == 0 {
+            return true;
+        }
+        let range = slot.start..slot.start + slot.len;
+        self.instances[range.start as usize..range.end as usize]
+            .copy_from_slice(&built.instances);
+        if let Some(at) = slot.rounded {
+            for instance in &mut self.instances[range.start as usize..range.end as usize] {
+                instance.params[3] = (at + 1) as f32;
+            }
+        }
+        if let (Some(at), Some(ramp)) = (slot.ramp, built.ramp) {
+            self.ramps[at as usize] = ramp;
+            self.instances[range.end as usize - 1].params[2] = (at + 1) as f32;
+        }
+        self.pending = if self.pending.is_empty() {
+            range
+        } else {
+            self.pending.start.min(range.start)..self.pending.end.max(range.end)
+        };
+        true
+    }
+
+    fn assemble(&mut self) {
         self.instances.clear();
         self.ramps.clear();
         self.batches.clear();
-        for (_, entry) in order {
-            let Some(built) = entry.built.as_ref() else {
+        let mut rounded_row: Option<usize> = None;
+        for (_, id) in &self.order {
+            let Some(entry) = self.entries.get_mut(id) else {
                 continue;
             };
-            if built.instances.is_empty() {
+            entry.slot = None;
+            let Some(built) = entry.built.as_ref().filter(|_| entry.visible) else {
                 continue;
-            }
+            };
             let start = self.instances.len() as u32;
             self.instances.extend_from_slice(&built.instances);
-            if let Some(ramp) = built.ramp {
-                self.ramps.push(ramp);
-                if let Some(instance) = self.instances.last_mut() {
-                    instance.params[2] = self.ramps.len() as f32;
+            let mut row_at = None;
+            if let Some(rounded) = built.rounded {
+                if rounded_row.is_none_or(|row| self.ramps[row] != rounded) {
+                    rounded_row = Some(self.ramps.len());
+                    self.ramps.push(rounded);
+                }
+                row_at = rounded_row.map(|row| row as u32);
+                let row = row_at.map_or(0.0, |row| (row + 1) as f32);
+                for instance in &mut self.instances[start as usize..] {
+                    instance.params[3] = row;
                 }
             }
+            let mut ramp = None;
+            if let Some(colors) = built.ramp
+                && let Some(instance) = self.instances[start as usize..].last_mut()
+            {
+                ramp = Some(self.ramps.len() as u32);
+                self.ramps.push(colors);
+                instance.params[2] = self.ramps.len() as f32;
+            }
             let end = self.instances.len() as u32;
-            let backdrop = self.backdrop(&entry.node);
+            let backdrop = backdrop(&entry.node, self.glass, self.scale);
+            let erase = matches!(entry.node.primitive, Primitive::Hole { .. });
+            entry.slot = Some(Slot {
+                start,
+                len: end - start,
+                ramp,
+                rounded: row_at,
+                backdrop,
+                erase,
+            });
+            if start == end {
+                continue;
+            }
             match self.batches.last_mut() {
                 Some(last)
                     if backdrop.is_none()
                         && last.backdrop.is_none()
-                        && last.texture == entry.texture =>
+                        && last.texture == entry.texture
+                        && last.erase == erase =>
                 {
                     last.range.end = end
                 }
@@ -510,22 +739,45 @@ impl Scene {
                     texture: entry.texture,
                     range: start..end,
                     backdrop,
+                    erase,
                 }),
             }
         }
-        self.dirty = false;
-        true
+        self.pending = 0..self.instances.len() as u32;
     }
+}
+
+fn backdrop(node: &Node, glass: bool, scale: f32) -> Option<Backdrop> {
+    let Primitive::Quad {
+        rect,
+        picture: None,
+        backdrop,
+        ..
+    } = &node.primitive
+    else {
+        return None;
+    };
+    if !glass || *backdrop <= 0.0 {
+        return None;
+    }
+    let x0 = rect.x.max(node.clip.x) * scale;
+    let y0 = rect.y.max(node.clip.y) * scale;
+    let x1 = rect.right().min(node.clip.right()) * scale;
+    let y1 = rect.bottom().min(node.clip.bottom()) * scale;
+    (x1 > x0 && y1 > y0).then_some(Backdrop {
+        region: [x0, y0, x1, y1],
+        radius: backdrop * scale,
+    })
 }
 
 fn bounds_of(instances: &[Instance]) -> Option<Rect> {
     instances
         .iter()
         .filter_map(|instance| {
-            let [x, y, w, h] = instance.rect;
+            let [x0, y0, x1, y1] = instance.extent();
             let [left, top, right, bottom] = instance.clip;
             damage::intersect(
-                Rect::new(x - 1.0, y - 1.0, w + 2.0, h + 2.0),
+                Rect::new(x0, y0, x1 - x0, y1 - y0),
                 Rect::new(left, top, right - left, bottom - top),
             )
         })
@@ -541,6 +793,17 @@ fn physical(rect: Rect, scale: f32) -> [f32; 4] {
     ]
 }
 
+fn rounded_row(shapes: &[Rounded], scale: f32) -> Ramp {
+    let mut row = Ramp::zeroed();
+    let shapes = &shapes[shapes.len().saturating_sub(MAX_ROUNDED)..];
+    for (slot, shape) in shapes.iter().enumerate() {
+        row.colors[slot * 2] = physical(shape.rect, scale);
+        row.colors[slot * 2 + 1] = shape.radii.map(|radius| radius * scale);
+    }
+    row.stops[0][0] = shapes.len() as f32;
+    row
+}
+
 fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built {
     let clip = [
         node.clip.x * scale,
@@ -548,7 +811,36 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
         node.clip.right() * scale,
         node.clip.bottom() * scale,
     ];
-    match &node.primitive {
+    let rounded = node.rounded.as_deref().map(|shapes| rounded_row(shapes, scale));
+    build_primitive(&node.primitive, clip, rounded, scale, glass, atlas)
+}
+
+fn build_primitive(
+    primitive: &Primitive,
+    clip: [f32; 4],
+    rounded: Option<Ramp>,
+    scale: f32,
+    glass: bool,
+    atlas: &mut GlyphAtlas,
+) -> Built {
+    match primitive {
+        Primitive::Turned {
+            pivot,
+            angle,
+            inner,
+        } => {
+            let mut built = build_primitive(inner, clip, rounded, scale, glass, atlas);
+            let (sin, cos) = angle.sin_cos();
+            for instance in &mut built.instances {
+                let [x, y, w, h] = instance.rect;
+                let dx = x + w * 0.5 - pivot[0] * scale;
+                let dy = y + h * 0.5 - pivot[1] * scale;
+                instance.rect[0] = pivot[0] * scale + dx * cos - dy * sin - w * 0.5;
+                instance.rect[1] = pivot[1] * scale + dx * sin + dy * cos - h * 0.5;
+                instance.angle += angle;
+            }
+            built
+        }
         Primitive::Quad {
             rect,
             radii,
@@ -594,10 +886,49 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                     border: border.map_or([0.0; 4], |b| b.color.premultiplied()),
                     params: [border.map_or(0.0, |b| b.width * scale), mode, 0.0, 0.0],
                     uv,
+                    angle: 0.0,
                 }],
                 ramp,
+                rounded,
             }
         }
+        Primitive::Hole {
+            rect,
+            radius,
+            plane,
+        } => {
+            let instances = (!plane.contain)
+                .then(|| Instance {
+                    radii: [radius * scale; 4],
+                    ..Instance::solid(physical(*rect, scale), clip, [0.0, 0.0, 0.0, 1.0])
+                })
+                .into_iter()
+                .collect();
+            Built {
+                instances,
+                ramp: None,
+                rounded,
+            }
+        }
+        Primitive::Shadow {
+            rect,
+            radius,
+            blur,
+            color,
+        } => Built {
+            instances: vec![Instance {
+                rect: physical(*rect, scale),
+                clip,
+                radii: [radius * scale; 4],
+                color: color.premultiplied(),
+                border: [0.0; 4],
+                params: [blur * scale, MODE_SHADOW, 0.0, 0.0],
+                uv: [0.0; 4],
+                angle: 0.0,
+            }],
+            ramp: None,
+            rounded,
+        },
         Primitive::Text {
             origin,
             shaped,
@@ -609,8 +940,9 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                 .glyphs
                 .iter()
                 .filter_map(|glyph| {
-                    let slot = atlas.slot(glyph, scale)?;
-                    let x = ((origin[0] + glyph.x) * scale).round() + slot.left as f32;
+                    let steps = ((origin[0] + glyph.x) * scale * SUBPIXELS as f32).round() as i32;
+                    let slot = atlas.slot(glyph, scale, steps.rem_euclid(SUBPIXELS as i32) as u32)?;
+                    let x = (steps.div_euclid(SUBPIXELS as i32) + slot.left) as f32;
                     let y = ((origin[1] + glyph.y) * scale).round() - slot.top as f32;
                     Some(Instance {
                         rect: [x, y, slot.width as f32, slot.height as f32],
@@ -618,19 +950,21 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
                         radii: [0.0; 4],
                         color,
                         border: [0.0; 4],
-                        params: [0.0, MODE_GLYPH, 0.0, 0.0],
+                        params: [0.0, if slot.color { MODE_EMOJI } else { MODE_GLYPH }, 0.0, 0.0],
                         uv: [
                             slot.x as f32 / atlas_size,
                             slot.y as f32 / atlas_size,
                             (slot.x + slot.width) as f32 / atlas_size,
                             (slot.y + slot.height) as f32 / atlas_size,
                         ],
+                        angle: 0.0,
                     })
                 })
                 .collect();
             Built {
                 instances,
                 ramp: None,
+                rounded,
             }
         }
     }
@@ -682,6 +1016,7 @@ mod tests {
         Node {
             layer: 0,
             clip: Rect::new(0.0, 0.0, 200.0, 100.0),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(x, 10.0, 20.0, 20.0),
                 radii: [0.0; 4],
@@ -697,6 +1032,7 @@ mod tests {
         Node {
             layer: 1,
             clip: Rect::new(0.0, 0.0, 200.0, 200.0),
+            rounded: None,
             primitive: Primitive::Quad {
                 rect: Rect::new(10.0, 10.0, 100.0, 50.0),
                 radii: [8.0; 4],

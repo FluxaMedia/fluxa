@@ -187,4 +187,7 @@ pub(super) fn apply(style: &mut Style, patch: &Patch) {
     if let Some(clip) = patch.clip {
         style.clip = Some(clip);
     }
+    if let Some(clips) = patch.clips_children {
+        style.clips_children = clips;
+    }
 }

@@ -25,6 +25,21 @@ fn own_logo(card: &HomeCard) -> Option<&str> {
         .filter(|url| !url.trim().is_empty())
 }
 
+pub(crate) fn want(card: &HomeCard) {
+    if own_logo(card).is_some() {
+        return;
+    }
+    let (Some(id), Some(kind)) = (card.id.as_deref(), card.item_type.as_deref()) else {
+        return;
+    };
+    let mut logos = logos();
+    if !logos.enabled || logos.found.contains_key(id) || logos.queued.contains(id) {
+        return;
+    }
+    logos.queued.insert(id.to_owned());
+    logos.wanted.push((id.to_owned(), kind.to_owned()));
+}
+
 pub(crate) fn logo_of(card: &HomeCard) -> Option<String> {
     if let Some(url) = own_logo(card) {
         return Some(url.to_owned());

@@ -1,7 +1,7 @@
 mod atlas;
 mod shaper;
 
-pub use atlas::{GlyphAtlas, Slot, Upload};
+pub use atlas::{GlyphAtlas, SUBPIXELS, Slot, Upload};
 
 pub use shaper::{Align, Glyph, Shaped, Shaper, Style};
 

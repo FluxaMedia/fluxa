@@ -535,23 +535,19 @@ fn keyframes_interpolate_between_stops() {
     assert_eq!(animation.duration, 2.0);
     let context = crate::gfx::Context::default();
     let mut half = None;
-    context
-        .run_ui(
-            crate::gfx::RawInput {
-                time: Some(1.0),
-                ..Default::default()
-            },
-            |_| {
-                half = Some(animate(
-                    &context,
-                    &sheet,
-                    Id::NULL,
-                    animation,
-                    Style::blank(),
-                ))
-            },
-        )
-        .drop_without_applying_deltas();
+    let input = crate::gfx::FrameInput {
+        time: 1.0,
+        ..Default::default()
+    };
+    context.run(input, |context| {
+        half = Some(animate(
+            context,
+            &sheet,
+            Id::new("root"),
+            animation,
+            Style::blank(),
+        ))
+    });
     assert!((half.expect("ran").opacity - 0.5).abs() < 0.01);
 }
 
@@ -567,20 +563,15 @@ fn one_shot_animation_restarts_when_a_node_comes_back() {
     let id = Id::new("menu");
     let at = |time: f64, draw: bool| {
         let mut opacity = None;
-        context
-            .run_ui(
-                crate::gfx::RawInput {
-                    time: Some(time),
-                    ..Default::default()
-                },
-                |_| {
-                    if draw {
-                        opacity =
-                            Some(animate(&context, &sheet, id, animation, Style::blank()).opacity);
-                    }
-                },
-            )
-            .drop_without_applying_deltas();
+        let input = crate::gfx::FrameInput {
+            time,
+            ..Default::default()
+        };
+        context.run(input, |context| {
+            if draw {
+                opacity = Some(animate(context, &sheet, id, animation, Style::blank()).opacity);
+            }
+        });
         opacity
     };
     assert_eq!(at(30.0, true), Some(0.0));

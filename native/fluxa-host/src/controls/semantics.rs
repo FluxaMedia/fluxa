@@ -510,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn egui_click_targets_become_buttons_and_activate() {
+    fn click_targets_become_buttons_and_activate() {
         let host = FluxaHost::new(1.0, None);
         host.set_form_factor("desktop");
         host.surface_changed(1280, 800);

@@ -114,10 +114,10 @@ pub(crate) fn tick(state: &mut RendererState) {
         && let Some(gpu) = state.gpu.as_ref()
     {
         fluxa_ui::set_poster_enrichment(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             data.enrichment.clone(),
         );
-        gpu.egui_context.request_repaint();
+        gpu.ui.request_repaint();
         data.dirty = false;
     }
 

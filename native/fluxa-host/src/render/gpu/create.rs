@@ -235,37 +235,33 @@ impl Gpu {
             config.present_mode,
             capabilities.present_modes
         ));
-        let egui_context = egui::Context::default();
-        egui_context.set_fonts(fluxa_ui::fonts::definitions());
-        fluxa_ui::gfx::Context::from_backend(&egui_context).silence_layout_debug();
+        let ui = fluxa_ui::gfx::Context::default();
         let brand_mark = image::load_from_memory(BRAND_MARK_BYTES).ok().map(|image| {
             let image = image.to_rgba8();
-            egui_context.load_texture(
-                "fluxa-brand-mark",
-                egui::ColorImage::from_rgba_unmultiplied(
+            ui.load_texture(
+                fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(
                     [image.width() as usize, image.height() as usize],
                     image.as_raw(),
                 ),
-                egui::TextureOptions::LINEAR,
+                fluxa_ui::gfx::TextureOptions::LINEAR,
             )
         });
         let ambient_glow = {
             let image = fluxa_renderer::ambient_glow();
-            egui_context.load_texture(
-                "fluxa-ambient-glow",
-                egui::ColorImage::from_rgba_unmultiplied(
+            ui.load_texture(
+                fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(
                     [image.width() as usize, image.height() as usize],
                     image.as_raw(),
                 ),
-                egui::TextureOptions::LINEAR,
+                fluxa_ui::gfx::TextureOptions::LINEAR,
             )
         };
         host_log(format!("HDR output available: {}", hdr_output.is_some()));
-        let mut egui_renderer = EguiWgpuBackend::new(&device, format);
-        host_log("egui renderer created");
-        let icons = SvgIconRegistry::new(&egui_context, &device, &queue, &mut egui_renderer);
+        let mut textures = Textures::new(&device);
+        host_log("texture store created");
+        let icons = SvgIconRegistry::new(&ui, &device, &queue, &mut textures);
         fluxa_ui::set_rating_logos(
-            fluxa_ui::gfx::Context::from_backend(&egui_context),
+            &ui,
             [
                 "imdb",
                 "mdblist",
@@ -291,19 +287,19 @@ impl Gpu {
             "Shared SVG icons uploaded: {}",
             icons.textures.len()
         ));
-        let egui_renderer = SharedBackend::new(egui_renderer);
+        let textures = SharedTextures::new(textures);
         let mut artwork = ArtworkLoader::new(artwork_cache_dir);
         artwork.uploader = Some(crate::images::texture::Uploader {
             device: device.clone(),
             queue: queue.clone(),
-            renderer: egui_renderer.clone(),
+            renderer: textures.clone(),
         });
         let shaper = welcome::take_shaper();
         let mounted_welcome = welcome::MountedWelcome::new(
             &device,
             &queue,
             config.format.remove_srgb_suffix(),
-            egui_renderer.lock().texture_layout(),
+            textures.lock().layout(),
             shaper.clone(),
         );
         Ok(Self {
@@ -314,8 +310,8 @@ impl Gpu {
             device,
             queue,
             config,
-            egui_context,
-            egui_renderer,
+            ui,
+            textures,
             mounted_welcome: Some(mounted_welcome),
             shaper,
             modifiers: Default::default(),

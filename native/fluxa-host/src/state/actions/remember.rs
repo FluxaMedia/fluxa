@@ -143,7 +143,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                         };
                         if let Some(gpu) = state.gpu.as_ref() {
                             fluxa_ui::push_detail_modal_outcome(
-                                fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                                &gpu.ui,
                                 outcome,
                             );
                         }
@@ -520,7 +520,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
             }
             let hero = state.gpu.as_ref().and_then(|gpu| {
                 fluxa_ui::active_home_hero(
-                    fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                    &gpu.ui,
                     &state.home,
                 )
             });

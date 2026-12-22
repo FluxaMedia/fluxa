@@ -1,16 +1,16 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use fluxa_renderer::egui_wgpu_backend::EguiWgpuBackend;
+use fluxa_renderer::textures::Textures;
 
 #[derive(Clone)]
-pub(crate) struct SharedBackend(Arc<Mutex<EguiWgpuBackend>>);
+pub(crate) struct SharedTextures(Arc<Mutex<Textures>>);
 
-impl SharedBackend {
-    pub(crate) fn new(renderer: EguiWgpuBackend) -> Self {
+impl SharedTextures {
+    pub(crate) fn new(renderer: Textures) -> Self {
         Self(Arc::new(Mutex::new(renderer)))
     }
 
-    pub(crate) fn lock(&self) -> MutexGuard<'_, EguiWgpuBackend> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Textures> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

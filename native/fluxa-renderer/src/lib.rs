@@ -11,15 +11,13 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-pub mod egui_wgpu_backend;
-pub mod glass;
 pub mod hdr_compose;
-pub mod hole;
 mod mipmaps;
 pub mod platform;
 pub mod queue_gate;
 pub mod scene;
 pub mod svg_icons;
+pub mod textures;
 pub mod ui;
 pub use fluxa_theme::{Color, theme};
 

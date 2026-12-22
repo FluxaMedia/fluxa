@@ -6,7 +6,7 @@
       "type": "stack",
       "when": "player.loadingMounted",
       "props": {
-        "selected": "player.loading"
+        "selected": "{player.loading}"
       },
       "children": [
         {
@@ -190,7 +190,7 @@
       "class": "overlay-fade scrim-top fullscreen fill-space",
       "when": "player.mounted",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       }
     },
     {
@@ -198,7 +198,7 @@
       "class": "overlay-fade scrim-bottom fullscreen fill-space",
       "when": "player.mounted",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       }
     },
     {
@@ -283,7 +283,7 @@
       ],
       "when": "player.mounted && !player.trailer",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       },
       "class": "overlay-fade fullscreen layer"
     },
@@ -473,7 +473,7 @@
       ],
       "when": "player.mounted && player.hasVideo && !player.trailer",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       },
       "class": "overlay-fade fullscreen layer bottom"
     },
@@ -526,7 +526,7 @@
       ],
       "when": "player.trailer && player.mounted && player.hasVideo",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       },
       "class": "overlay-fade fullscreen layer bottom-center"
     },

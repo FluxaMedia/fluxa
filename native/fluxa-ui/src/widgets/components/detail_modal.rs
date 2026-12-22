@@ -48,7 +48,6 @@ pub(crate) fn ui_settled(context: &crate::gfx::Context) -> bool {
 
 pub(crate) fn screen_covered(context: &crate::gfx::Context) -> bool {
     detail_modal_is_open(context)
-        || crate::gfx::Popup::is_any_open(context)
         || context
             .data(|data| data.get_temp::<bool>(covered_id()))
             .unwrap_or(false)

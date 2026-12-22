@@ -324,7 +324,7 @@ fn swipe_pager(state: &RendererState, end: [f32; 2]) -> bool {
     let Some(gpu) = state.gpu.as_ref() else {
         return false;
     };
-    let context = fluxa_ui::gfx::Context::from_backend(&gpu.egui_context);
+    let context = &gpu.ui;
     fluxa_ui::pager_swipe(&context, Pos2::new(start[0], start[1]), dx < 0.0)
 }
 
@@ -400,10 +400,8 @@ pub(crate) fn mouse_pan(state: &mut RendererState, phase: PointerPhase, position
             let on_strip = input_layer(state) == InputLayer::Player && strip_at(state, at);
             let blocked = !on_strip
                 && state.gpu.as_ref().is_some_and(|gpu| {
-                    fluxa_ui::scroll_blocked(fluxa_ui::gfx::Context::from_backend(
-                        &gpu.egui_context,
-                    )) || fluxa_ui::pointer_over_mini_player(
-                        fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                    fluxa_ui::scroll_blocked(&gpu.ui) || fluxa_ui::pointer_over_mini_player(
+                        &gpu.ui,
                         position,
                     )
                 });
@@ -416,15 +414,6 @@ pub(crate) fn mouse_pan(state: &mut RendererState, phase: PointerPhase, position
         }
         PointerPhase::Move => {
             if !state.mouse_pan {
-                return false;
-            }
-            let dragging = state
-                .gpu
-                .as_ref()
-                .is_some_and(|gpu| gpu.egui_context.dragged_id().is_some());
-            if dragging && !state.touch_scrolled {
-                state.mouse_pan = false;
-                pan(state, PointerPhase::Up, at);
                 return false;
             }
             let was_scrolling = state.touch_scrolled;
@@ -485,7 +474,7 @@ fn grip_pointer(state: &mut RendererState, phase: PointerPhase, position: [f32; 
     let pos = Pos2::new(position[0], position[1]);
     if phase == PointerPhase::Down {
         let over = state.gpu.as_ref().is_some_and(|gpu| {
-            fluxa_ui::text_grip_hit(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context), pos)
+            fluxa_ui::text_grip_hit(&gpu.ui, pos)
         });
         if !over {
             return false;
@@ -575,7 +564,7 @@ fn nav_drag(state: &mut RendererState, phase: PointerPhase, position: [f32; 2]) 
             && state.welcome.is_none()
             && state.gpu.as_ref().is_some_and(|gpu| {
                 fluxa_ui::skin_group_rect(
-                    &fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                    &&gpu.ui,
                     "navbar",
                 )
                 .is_some_and(|bar| bar.contains(at))

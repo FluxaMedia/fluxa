@@ -2,16 +2,8 @@ use crate::*;
 
 mod dialog;
 mod image;
-mod items;
 mod page;
 pub(crate) use image::fit_inside;
-pub(crate) use items::{
-    Item, item, lay,
-    probing, widget};
-pub(crate) mod layout_items {
-    pub(crate) use super::items::{column, gap, row};
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Type {
     Headline,

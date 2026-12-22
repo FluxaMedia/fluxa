@@ -22,7 +22,7 @@ pub(super) fn merge(layout: &mut HomeLayout, skin: HomeLayout) {
     layout.focusable.extend(skin.focusable);
 }
 
-pub(super) fn skin_video(texture: Option<egui::TextureId>) -> Option<egui::TextureId> {
+pub(super) fn skin_video(texture: Option<fluxa_ui::gfx::TextureId>) -> Option<fluxa_ui::gfx::TextureId> {
     if crate::images::dom_images::plane() {
         texture.map(|_| fluxa_ui::DOM_TRAILER)
     } else {

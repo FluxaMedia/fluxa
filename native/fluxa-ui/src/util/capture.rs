@@ -12,34 +12,14 @@ pub(crate) struct Touch {
     pub id: Option<crate::gfx::TextureId>,
 }
 
-#[derive(Clone)]
-pub(crate) struct Widget {
-    pub rect: Rect,
-    pub id: crate::gfx::Id,
-    pub sense: crate::gfx::Sense,
-    pub clip: Rect,
-}
-
-#[derive(Clone)]
-pub(crate) struct Focus {
-    pub node: u64,
-    pub rect: Rect,
-    pub clicked: bool,
-    pub auto: bool,
-}
-
 #[derive(Default)]
 pub(crate) struct Log {
     pub dirty: bool,
     pub strict: bool,
     pub touches: Vec<Touch>,
-    pub registers: Vec<(u64, Rect)>,
     pub states: Vec<(Arc<str>, Rect, u8)>,
     pub claims: Vec<(Arc<str>, crate::skin::SkinTarget)>,
     pub regions: Vec<crate::ScrollRegion>,
-    pub widgets: Vec<Widget>,
-    pub focus: Vec<Focus>,
-    pub cursors: Vec<crate::gfx::CursorIcon>,
 }
 
 thread_local! {
@@ -78,10 +58,6 @@ pub fn note_texture(
     });
 }
 
-pub(crate) fn note_register(node: u64, rect: Rect) {
-    with(|log| log.registers.push((node, rect)));
-}
-
 pub fn bump_epoch() {
     EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
 }
@@ -90,28 +66,3 @@ pub(crate) fn note_region(region: crate::ScrollRegion) {
     with(|log| log.regions.push(region));
 }
 
-pub(crate) fn note_widget(rect: Rect, id: crate::gfx::Id, sense: crate::gfx::Sense, clip: Rect) {
-    with(|log| {
-        log.widgets.push(Widget {
-            rect,
-            id,
-            sense,
-            clip,
-        })
-    });
-}
-
-pub(crate) fn note_focus(node: u64, rect: Rect, clicked: bool, auto: bool) {
-    with(|log| {
-        log.focus.push(Focus {
-            node,
-            rect,
-            clicked,
-            auto,
-        })
-    });
-}
-
-pub(crate) fn note_cursor(icon: crate::gfx::CursorIcon) {
-    with(|log| log.cursors.push(icon));
-}
