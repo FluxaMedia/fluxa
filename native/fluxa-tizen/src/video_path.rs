@@ -17,9 +17,11 @@ unsafe extern "C" {
         height: c_int,
         fps_x100: c_int,
         lead_ms: c_int,
+        direct: c_int,
         images: *mut *mut c_void,
     ) -> c_int;
     fn fluxa_video_path_state() -> c_int;
+    fn fluxa_video_path_buffers(buffers: *mut *mut c_void, pattern: *mut c_int) -> c_int;
     fn fluxa_video_path_take() -> c_int;
     fn fluxa_video_path_give(index: c_int, drawn: c_int, due_in: i64);
     fn fluxa_video_path_stop();
@@ -47,7 +49,7 @@ pub fn watch_planes() {
 
 pub fn register() {
     set_platform(Platform {
-        start: |width, height, fps| {
+        start: |width, height, fps, direct| {
             let window = crate::ffi::WINDOW.load(std::sync::atomic::Ordering::Relaxed);
             let mut images = [std::ptr::null_mut(); IMAGES];
             let started = unsafe {
@@ -58,12 +60,20 @@ pub fn register() {
                     // Cut off, not rounded, as the TV's player has it: 2397.
                     (fps * 100.0 + 0.001) as c_int,
                     -HOLD_MS,
+                    direct.into(),
                     images.as_mut_ptr(),
                 )
             };
             (started != 0).then_some(images)
         },
         state: || unsafe { fluxa_video_path_state() },
+        buffers: || {
+            let mut buffers = [std::ptr::null_mut(); IMAGES];
+            let mut pattern = -1;
+            let count = unsafe { fluxa_video_path_buffers(buffers.as_mut_ptr(), &mut pattern) };
+            let count = usize::try_from(count).unwrap_or(0);
+            (buffers[..count].to_vec(), usize::try_from(pattern).unwrap_or(0))
+        },
         take: || usize::try_from(unsafe { fluxa_video_path_take() }).ok(),
         give: |index, drawn, due_in: Option<Duration>| unsafe {
             let due_in = due_in.map_or(-1, |due| due.as_nanos() as i64);

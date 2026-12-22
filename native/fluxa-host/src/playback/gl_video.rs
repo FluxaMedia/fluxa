@@ -754,11 +754,15 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
     set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("integer") { "0" } else { "1" });
     super::video_path::WANTED.store(
-        matches!(get("hi10pScreen"), Some("tv" | "tvplain" | "chip")),
+        matches!(get("hi10pScreen"), Some("tv" | "tvplain" | "chip" | "onepass")),
         std::sync::atomic::Ordering::Relaxed,
     );
     super::video_path::ANNOUNCE.store(
         get("hi10pScreen") != Some("tvplain"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    super::video_path::ONE_PASS.store(
+        get("hi10pScreen") == Some("onepass"),
         std::sync::atomic::Ordering::Relaxed,
     );
     // Read by fluxa-tizen when it opens the path (chip.c).

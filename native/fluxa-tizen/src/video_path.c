@@ -4,7 +4,10 @@
  *
  * mpv draws into shared surfaces (tbm); a thread here turns each into NV12
  * and hands it over at a fixed point of the refresh it belongs to, so 24 fps
- * keeps an even 2-3-2-3 rhythm on a 60 Hz screen. */
+ * keeps an even 2-3-2-3 rhythm on a 60 Hz screen.
+ *
+ * The setting's value "onepass" saves the second drawing: mpv draws into the
+ * NV12 buffers of the library itself, and the thread only hands them over. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -13,6 +16,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +30,7 @@
 
 #define SAY(...) (fprintf(stderr, "video path: " __VA_ARGS__), fputc('\n', stderr))
 #define IMAGES 5
+#define BUFFERS 4
 #define FORMAT_AR24 0x34325241
 #define NATIVE_SURFACE_TIZEN 0x32A1
 /* How far into its refresh a picture is handed over; settable for tests. The
@@ -50,6 +55,11 @@ static struct {
     int64_t due[IMAGES];
     int queue[IMAGES], queued;
     void *tbm;
+    /* One pass: `use`, `due` and `queue` are about these instead. */
+    int direct, count, next, pattern;
+    void *buffer[BUFFERS];
+    volatile unsigned char *held; /* every 12 bytes: the TV still has it */
+    _Atomic int refused;          /* times mpv found none free */
 } P = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = -1 };
 
 static int64_t now_ns(void)
@@ -238,6 +248,9 @@ static void report(double step)
         S.pictures, S.late, S.given[1], S.given[2], S.given[3], S.given[4], S.given[5], S.taken[0],
         S.taken[1], S.taken[2], S.taken[3], S.taken[4], S.taken[5], S.slow, (long long)S.worst, step,
         1000 / period_ms, into_refresh / 1e6, S.held, S.short_of);
+    int refused = atomic_exchange(&P.refused, 0);
+    if (P.direct)
+        SAY("one pass: mpv found no free buffer %d times (it asks again after 4 ms)", refused);
     uint32_t taken_at = S.taken_at;
     memset(&S, 0, sizeof S);
     S.taken_at = taken_at;
@@ -549,6 +562,108 @@ static void tell_buffers(char *wayland, int count, int fps_x100)
     SAY("%d buffers now say %.2f fps, said %.2f", told, fps_x100 / 100.0, was / 100.0);
 }
 
+/* One pass: gives mpv the buffers the library made for its window (a tbm
+ * surface queue: +4 of its EGL data, the surfaces from +24, by buffer number).
+ * EGL draws one picture before, a test pattern: it shows that mpv sees the
+ * buffers as EGL does, and how the two average the colour of 2x2 pixels. EGL
+ * is not used after that. */
+static const char PATTERN[] =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "out vec4 yuv;\n"
+    "void main() {\n"
+    "  vec2 odd = mod(floor(gl_FragCoord.xy), 2.0);\n"
+    "  yuv = vec4(100.0, 64.0 + 128.0 * odd.x, 64.0 + 128.0 * odd.y, 255.0) / 255.0;\n"
+    "}\n";
+
+static void keep_buffer(int buffer)
+{
+    (void)buffer; /* the library would put it back into its queue */
+}
+
+static int own_buffers(char *egl_data, char *wayland, int count, void *dpy, void *surface, fn_i swap,
+                       fn_i buffer_index)
+{
+    int missing = 0;
+    int (*can_dequeue)(void *, int) = find(P.tbm, "tbm_surface_queue_can_dequeue", &missing);
+    int (*dequeue)(void *, void **) = find(P.tbm, "tbm_surface_queue_dequeue", &missing);
+    int (*width)(void *) = find(P.tbm, "tbm_surface_get_width", &missing);
+    int (*height)(void *) = find(P.tbm, "tbm_surface_get_height", &missing);
+    void (*ref)(void *) = find(P.tbm, "tbm_surface_internal_ref", &missing);
+    if (missing || count < 3 || count > BUFFERS) {
+        SAY("one pass: not possible, %d buffers", count);
+        return 0;
+    }
+    unsigned program = GL(unsigned, CreateProgram, void)();
+    unsigned v = shader(0x8B31, VERTEX), f = shader(0x8B30, PATTERN);
+    P.pattern = -1;
+    if (v && f) {
+        GL(void, AttachShader, unsigned, unsigned)(program, v);
+        GL(void, AttachShader, unsigned, unsigned)(program, f);
+        GL(void, LinkProgram, unsigned)(program);
+        GL(void, UseProgram, unsigned)(program);
+        GL(void, Viewport, int, int, int, int)(0, 0, P.w, P.h);
+        GL(void, DrawArrays, unsigned, int, int)(4, 0, 3);
+        if (swap(dpy, surface)) {
+            GL(void, Finish, void)();
+            P.pattern = buffer_index(egl_data);
+        }
+        GL(void, UseProgram, unsigned)(0);
+    }
+    GL(void, DeleteProgram, unsigned)(program);
+    if (P.pattern < 0 || P.pattern >= count) {
+        SAY("one pass: no test picture (%d)", P.pattern);
+        return 0;
+    }
+    /* A buffer is made the first time it is taken from the queue. */
+    void *queue = *(void **)(egl_data + 4), **made = (void **)(egl_data + 24);
+    for (int tries = 0; tries < count; tries++) {
+        int all = 1;
+        for (int i = 0; i < count; i++)
+            all &= made[i] != NULL;
+        void *one = NULL;
+        if (all || !can_dequeue(queue, 0) || dequeue(queue, &one) || !one)
+            break;
+    }
+    for (int i = 0; i < count; i++) {
+        int w = made[i] ? width(made[i]) : 0, h = made[i] ? height(made[i]) : 0;
+        if (w < P.w || h < P.h || !*(void **)(wayland + 84 + 12 * i)) {
+            SAY("one pass: buffer %d not usable (%dx%d)", i, w, h);
+            return 0;
+        }
+    }
+    pthread_mutex_lock(&P.lock);
+    for (int i = 0; i < count; i++) {
+        /* Past the library's end: mpv may still be drawing into it. */
+        ref(made[i]);
+        P.buffer[i] = made[i];
+    }
+    P.held = (volatile unsigned char *)wayland + 88;
+    P.count = count;
+    pthread_mutex_unlock(&P.lock);
+    SAY("one pass: mpv draws into the TV's %d buffers, %dx%d", count, width(made[0]), height(made[0]));
+    return 1;
+}
+
+/* The library is about to free them: no more for mpv, and wait for the one it
+ * is drawing. */
+static void disown_buffers(void)
+{
+    for (int tries = 0; tries < 150; tries++) {
+        int drawing = 0;
+        pthread_mutex_lock(&P.lock);
+        P.count = 0;
+        P.held = NULL;
+        for (int i = 0; i < BUFFERS; i++)
+            drawing |= P.use[i] == DRAWING;
+        pthread_mutex_unlock(&P.lock);
+        if (!drawing)
+            return;
+        usleep(2000);
+    }
+    SAY("one pass: mpv still draws");
+}
+
 static void show_pictures(void *gfx, void *egl)
 {
     int missing = 0;
@@ -599,6 +714,14 @@ static void show_pictures(void *gfx, void *egl)
                fluxa_chip_open(wayland, count, P.fps_x100, (void (*)(int))release);
     if (chip)
         on_release(wayland, fluxa_chip_released);
+    int direct = P.direct && !chip;
+    if (direct) {
+        if (!own_buffers(egl_data, wayland, count, dpy, surface, swap, buffer_index)) {
+            disown_buffers();
+            return;
+        }
+        on_release(wayland, keep_buffer);
+    }
 
     void *(*image)(void *, void *, unsigned, void *, const int *) = (void *)proc("eglCreateImageKHR");
     fn_i destroy_image = (fn_i)proc("eglDestroyImageKHR");
@@ -606,7 +729,7 @@ static void show_pictures(void *gfx, void *egl)
     void *images[IMAGES] = { 0 };
     GL(void, GenTextures, int, unsigned *)(IMAGES, texture);
     int ok = image != NULL && destroy_image != NULL;
-    for (int i = 0; ok && i < IMAGES; i++) {
+    for (int i = 0; ok && !direct && i < IMAGES; i++) {
         static const int kept[] = { 0x30D2, 1, 0x3038 };
         images[i] = image(dpy, NULL, NATIVE_SURFACE_TIZEN, P.image[i], kept);
         ok = images[i] != NULL;
@@ -629,7 +752,8 @@ static void show_pictures(void *gfx, void *egl)
         GL(void, GetProgramiv, unsigned, unsigned, int *)(program, 0x8B82, &linked);
     }
     unsigned (*error)(void) = GL(unsigned, GetError, void);
-    SAY("%d buffers, pictures %s, shader %s, GL error %x", count, ok ? "shared" : "not shared",
+    SAY("%d buffers, pictures %s, shader %s, GL error %x", count,
+        direct ? "drawn once" : ok ? "shared" : "not shared",
         linked ? "ready" : "failed", error());
     if (!ok || !linked)
         goto end;
@@ -666,50 +790,53 @@ static void show_pictures(void *gfx, void *egl)
             pump(now_ns() + 100000000, 1);
             continue;
         }
-        /* One buffer must be free to draw into, or the swap waits for it. */
-        int room = 0;
-        for (int tries = 0; tries < 200 && !P.stop; tries++) {
-            int used = 0;
-            if (chip)
-                fluxa_chip_free();
-            for (int i = 0; i < count; i++)
-                used += busy(i) != 0;
-            if (used < count - 1) {
-                room = 1;
-                break;
-            }
-            pump(now_ns() + 1600000, 0);
-        }
-        S.short_of += !room;
         if (rate_wanted != rate_now) {
             rate_now = rate_wanted;
             tell_buffers(wayland, count, rate_now ? rate_now : P.fps_x100);
         }
-        read_marks(texture[index]);
-        bind(0x0DE1, texture[index]);
-        draw(4, 0, 3);
-        void *done = fence(0x9117, 0);
-        /* EGL picks the buffer, not us: see whether the TV had given it back. */
-        unsigned in_use = 0;
-        for (int i = 0; i < count; i++)
-            in_use |= (unsigned)(busy(i) != 0) << i;
-        int swapped = swap(dpy, surface);
-        if (done) {
-            wait_fence(done, 1, 100000000);
-            delete_fence(done);
-        }
-        pthread_mutex_lock(&P.lock);
-        P.use[index] = FREE;
-        pthread_mutex_unlock(&P.lock);
-        int buffer = swapped ? buffer_index(egl_data) : -1;
-        if (buffer < 0 || buffer >= count) {
-            SAY("no buffer after the swap (%d, %d)", swapped, buffer);
-            break;
-        }
-        if (in_use >> buffer & 1) {
-            S.held++;
-            if (S.told++ < 12)
-                SAY("buffer %d drawn over while the TV still had it (in use: %x)", buffer, in_use);
+        int buffer = index;
+        if (!direct) {
+            /* One buffer must be free to draw into, or the swap waits for it. */
+            int room = 0;
+            for (int tries = 0; tries < 200 && !P.stop; tries++) {
+                int used = 0;
+                if (chip)
+                    fluxa_chip_free();
+                for (int i = 0; i < count; i++)
+                    used += busy(i) != 0;
+                if (used < count - 1) {
+                    room = 1;
+                    break;
+                }
+                pump(now_ns() + 1600000, 0);
+            }
+            S.short_of += !room;
+            read_marks(texture[index]);
+            bind(0x0DE1, texture[index]);
+            draw(4, 0, 3);
+            void *done = fence(0x9117, 0);
+            /* EGL picks the buffer, not us: see whether the TV had given it back. */
+            unsigned in_use = 0;
+            for (int i = 0; i < count; i++)
+                in_use |= (unsigned)(busy(i) != 0) << i;
+            int swapped = swap(dpy, surface);
+            if (done) {
+                wait_fence(done, 1, 100000000);
+                delete_fence(done);
+            }
+            pthread_mutex_lock(&P.lock);
+            P.use[index] = FREE;
+            pthread_mutex_unlock(&P.lock);
+            buffer = swapped ? buffer_index(egl_data) : -1;
+            if (buffer < 0 || buffer >= count) {
+                SAY("no buffer after the swap (%d, %d)", swapped, buffer);
+                break;
+            }
+            if (in_use >> buffer & 1) {
+                S.held++;
+                if (S.told++ < 12)
+                    SAY("buffer %d drawn over while the TV still had it (in use: %x)", buffer, in_use);
+            }
         }
 
         uint32_t number, slot = 0;
@@ -759,6 +886,12 @@ static void show_pictures(void *gfx, void *egl)
             send(screen_of, 6);
             W.flush(W.display);
         }
+        if (direct) {
+            /* From here on `held` says whether it is free. */
+            pthread_mutex_lock(&P.lock);
+            P.use[buffer] = FREE;
+            pthread_mutex_unlock(&P.lock);
+        }
         if (first) {
             roundtrip(W.display);
             mute(0);
@@ -781,6 +914,8 @@ static void show_pictures(void *gfx, void *egl)
     if (!first)
         roundtrip(W.display);
 end:
+    if (direct)
+        disown_buffers();
     for (int i = 0; i < IMAGES; i++)
         if (images[i])
             destroy_image(dpy, images[i]);
@@ -789,8 +924,10 @@ end:
 }
 
 /* Creates the surfaces mpv draws into and opens the video path below the
- * window. Whether that worked shows in fluxa_video_path_state. */
-int fluxa_video_path_start(void *window, int w, int h, int fps_x100, int lead_ms, void **images)
+ * window. Whether that worked shows in fluxa_video_path_state. With `direct`
+ * mpv draws into the TV's own buffers (fluxa_video_path_buffers, once open). */
+int fluxa_video_path_start(void *window, int w, int h, int fps_x100, int lead_ms, int direct,
+                           void **images)
 {
     if (P.running)
         return 0;
@@ -809,7 +946,9 @@ int fluxa_video_path_start(void *window, int w, int h, int fps_x100, int lead_ms
     P.stop = P.state = P.queued = 0;
     measured = 0;
     memset(P.use, 0, sizeof P.use);
-    for (int i = 0; i < IMAGES; i++) {
+    P.direct = direct;
+    P.count = P.next = P.refused = 0;
+    for (int i = 0; i < IMAGES && !direct; i++) {
         P.image[i] = create(w, h, FORMAT_AR24);
         images[i] = P.image[i];
         if (!P.image[i]) {
@@ -832,14 +971,38 @@ int fluxa_video_path_state(void)
     return P.state;
 }
 
+/* The TV's own buffers for mpv to draw into; how many. EGL's test pattern is in
+ * one of them. */
+int fluxa_video_path_buffers(void **buffers, int *pattern)
+{
+    pthread_mutex_lock(&P.lock);
+    int count = P.count;
+    memcpy(buffers, P.buffer, count * sizeof *buffers);
+    *pattern = P.pattern;
+    pthread_mutex_unlock(&P.lock);
+    return count;
+}
+
 /* A surface to draw the next picture into, or -1 while all are in use. */
 int fluxa_video_path_take(void)
 {
     int found = -1;
     pthread_mutex_lock(&P.lock);
-    for (int i = 0; i < IMAGES && found < 0 && P.queued < 3; i++)
-        if (P.use[i] == FREE)
-            found = i;
+    if (P.direct) {
+        for (int i = 0; i < P.count && found < 0; i++) {
+            int each = (P.next + i) % P.count;
+            if (P.use[each] == FREE && !P.held[12 * each])
+                found = each;
+        }
+        if (found >= 0)
+            P.next = found + 1;
+        else if (P.count)
+            P.refused++;
+    } else {
+        for (int i = 0; i < IMAGES && found < 0 && P.queued < 3; i++)
+            if (P.use[i] == FREE)
+                found = i;
+    }
     if (found >= 0)
         P.use[found] = DRAWING;
     pthread_mutex_unlock(&P.lock);
@@ -876,6 +1039,12 @@ void fluxa_video_path_stop(void)
         if (P.image[i] && destroy)
             destroy(P.image[i]);
         P.image[i] = NULL;
+    }
+    fn_i let_go = find(P.tbm, "tbm_surface_internal_unref", &missing);
+    for (int i = 0; i < BUFFERS; i++) {
+        if (P.buffer[i] && let_go)
+            let_go(P.buffer[i]);
+        P.buffer[i] = NULL;
     }
 }
 

@@ -458,6 +458,12 @@ fn run(
         // Share groups need matching robust access; wgpu tries EGL 1.5 robust
         // access, then the EXT one, then none, so try them in that order.
         const ROBUST_ACCESS_EXT: egl::Int = 0x30BF;
+        // The video goes before the menus: with a menu open, pictures were late.
+        const PRIORITY_LEVEL: egl::Int = 0x3100;
+        const PRIORITY_HIGH: egl::Int = 0x3101;
+        let first = instance
+            .query_string(Some(display), egl::EXTENSIONS)
+            .is_ok_and(|names| names.to_string_lossy().contains("EGL_IMG_context_priority"));
         step("context");
         let mut failure = None;
         let mut context = None;
@@ -469,6 +475,9 @@ fn run(
             let mut attributes = vec![egl::CONTEXT_MAJOR_VERSION, 3];
             if let Some(robust) = robust {
                 attributes.extend([robust, egl::TRUE as egl::Int]);
+            }
+            if first {
+                attributes.extend([PRIORITY_LEVEL, PRIORITY_HIGH]);
             }
             attributes.push(egl::NONE);
             match instance.create_context(display, config, Some(found.share), &attributes) {
@@ -482,6 +491,8 @@ fn run(
         let context = context.ok_or_else(|| {
             format!("create shared context: {}", failure.map_or(String::new(), |e| e.to_string()))
         })?;
+        let level = instance.query_context(display, context, PRIORITY_LEVEL).ok();
+        eprintln!("video drawing thread: high priority {}", if level == Some(PRIORITY_HIGH) { "given" } else { "not given" });
         step("current");
         if instance
             .make_current(display, None, None, Some(context))
@@ -543,6 +554,7 @@ fn run(
     // Decided at the first picture: only then is it known who shows the video.
     let mut path = None;
     let mut path_tried = !super::video_path::wanted();
+    let mut one_pass_failed = false;
     while !stop.load(Ordering::Acquire) {
         update |= render.take_opengl_update();
         if !update {
@@ -561,6 +573,13 @@ fn run(
                 see_through(&gl, framebuffers[0], &slots);
             }
         }
+        if std::mem::take(&mut one_pass_failed)
+            && let Some(old) = path.take()
+        {
+            old.close(&gl);
+            path = super::video_path::VideoPath::open_two_pass(instance, display, &gl, size);
+            outside.store(path.is_some(), Ordering::Relaxed);
+        }
         if path.as_ref().is_some_and(|path| !path.alive())
             && let Some(lost) = path.take()
         {
@@ -578,7 +597,14 @@ fn run(
             let began = Instant::now();
             let due = render.next_frame_due_in().map(|(wait, _)| began + wait);
             pace.note(due.map(|due| due - began), began);
-            match render.render_opengl_frame(path.framebuffer(index), size[0] as i32, size[1] as i32) {
+            let framebuffer = path.framebuffer(index);
+            let (width, height) = (size[0] as i32, size[1] as i32);
+            let drawn = if path.one_pass() {
+                render.render_opengl_yuv_frame(framebuffer, width, height)
+            } else {
+                render.render_opengl_frame(framebuffer, width, height)
+            };
+            match drawn {
                 Ok(true) => {}
                 Ok(false) => {
                     path.give_back(index);
@@ -587,6 +613,7 @@ fn run(
                 Err(error) => {
                     eprintln!("video drawing thread: {error}");
                     path.give_back(index);
+                    one_pass_failed = path.one_pass();
                     continue;
                 }
             }

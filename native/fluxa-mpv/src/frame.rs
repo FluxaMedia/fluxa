@@ -244,6 +244,27 @@ impl MpvRenderState {
         width: i32,
         height: i32,
     ) -> Result<bool, String> {
+        self.render_opengl_target(fbo, width, height, 0)
+    }
+
+    /// Into a framebuffer that stores Y, U and V (GL_EXT_YUV_target). Fluxa's
+    /// libmpv sets the format to 0 once it did; any other leaves it.
+    pub fn render_opengl_yuv_frame(
+        &mut self,
+        fbo: u32,
+        width: i32,
+        height: i32,
+    ) -> Result<bool, String> {
+        self.render_opengl_target(fbo, width, height, c_int::from_le_bytes(*b"NV12"))
+    }
+
+    fn render_opengl_target(
+        &mut self,
+        fbo: u32,
+        width: i32,
+        height: i32,
+        internal_format: c_int,
+    ) -> Result<bool, String> {
         if self.render_context.is_null() {
             return Err("OpenGL render context not created".to_string());
         }
@@ -255,7 +276,7 @@ impl MpvRenderState {
             fbo: fbo as c_int,
             w: width,
             h: height,
-            internal_format: 0,
+            internal_format,
         };
         let mut block: c_int = 0;
         let mut params = [
@@ -280,6 +301,9 @@ impl MpvRenderState {
                 "mpv_render_context_render (OpenGL) failed: {}",
                 self.api.error_string(result)
             ));
+        }
+        if target.internal_format != 0 {
+            return Err("mpv did not draw into the YUV picture".to_string());
         }
         self.frame_state
             .frames_rendered
