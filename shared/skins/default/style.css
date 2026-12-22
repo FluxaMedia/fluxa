@@ -1154,7 +1154,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 .layer.expanded-layer { padding: var(--space-3); }
 .layer.bottom-center { place: bottom center; }
 .layer.bottom-right { place: bottom right; }
-.panel-layer, .skip-layer { padding-bottom: var(--space-9); }
+.panel-layer { padding-bottom: var(--space-9); }
+.skip-layer { padding-bottom: 150px; }
+.player .slider-track { background: #FFFFFF4D; }
 .window-strip { width: 100%; }
 .trailer-progress, .trailer-progress .progress-bar { height: var(--step-4); }
 .trailer-progress { width: 100%; }
@@ -1182,6 +1184,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 @media (form: desktop) {
   .sidebar .rail-item.active, .sidebar .rail-item:selected { background: var(--ink-full); color: var(--color-background); }
   .sidebar .rail-item.active .rail-label, .sidebar .rail-item.active .rail-label-open, .sidebar .rail-item.active .rail-icon { color: var(--color-background); }
+  .hero .actions button, .detail-hero .actions .primary, .detail-hero .action-row .icon-btn, .player .icon-btn { transition: 0.14s; }
+  .hero .actions button:hover, .detail-hero .actions .primary:hover, .detail-hero .action-row .icon-btn:hover { scale: 1.06; }
+  .player .icon-btn:hover { scale: 1.14; }
   .episode-grid { display: flex; }
   .episode-strip { display: none; }
   .detail-hero .actions { gap: var(--step-12); }

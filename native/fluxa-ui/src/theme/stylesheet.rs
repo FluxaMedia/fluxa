@@ -285,6 +285,7 @@ struct Patch {
     fill_space: Option<bool>,
     order: Option<i32>,
     padding_box: Option<[Length; 4]>,
+    padding_sides: [Option<Length>; 4],
     vars: u32,
     auto_states: Option<bool>,
     rotate: Option<f32>,

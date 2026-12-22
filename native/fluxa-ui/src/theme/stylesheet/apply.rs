@@ -132,6 +132,11 @@ pub(super) fn apply(style: &mut Style, patch: &Patch) {
     if let Some(sides) = patch.padding_box {
         style.padding_box = Some(sides.map(|length| length.at(em)));
     }
+    for (side, length) in patch.padding_sides.iter().enumerate() {
+        if let Some(length) = length {
+            style.padding_box.get_or_insert([style.padding; 4])[side] = length.at(em);
+        }
+    }
     if let Some(gap) = patch.gap {
         style.gap = gap.at(em);
         style.gap_set = Some(style.gap);
