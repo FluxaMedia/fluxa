@@ -483,6 +483,15 @@ impl MpvClientHandle {
         self.diagnostics.get(name)?.as_deref()
     }
 
+    /// The file's frame rate, once mpv has told it; does not wait.
+    pub fn frame_rate(&self) -> Option<f64> {
+        self.static_properties
+            .get("container-fps")?
+            .as_deref()?
+            .parse()
+            .ok()
+    }
+
     pub fn fast_position_status(&self) -> PlayerPositionStatus {
         PlayerPositionStatus {
             time_pos: self.observed("time-pos"),

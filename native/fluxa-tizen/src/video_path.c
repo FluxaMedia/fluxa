@@ -7,10 +7,12 @@
  * keeps an even 2-3-2-3 rhythm on a 60 Hz screen. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +26,6 @@
 #define IMAGES 5
 #define FORMAT_AR24 0x34325241
 #define NATIVE_SURFACE_TIZEN 0x32A1
-/* How far into its refresh a picture is handed over. */
 /* How far into its refresh a picture is handed over; settable for tests. */
 static _Atomic int64_t into_refresh = 4000000;
 
@@ -35,7 +36,7 @@ enum { FREE, DRAWING, QUEUED, READING };
 static struct {
     pthread_t thread;
     pthread_mutex_t lock;
-    int running, wake, w, h;
+    int running, wake, w, h, fps_x100;
     volatile int stop, state; /* state: 0 opening, 1 open, -1 failed */
     unsigned parent;
     int64_t lead;
@@ -286,6 +287,100 @@ static int conflict(int handle, int type, void *request, void *data)
 
 static void show_pictures(void *gfx, void *egl);
 
+/* Tells the TV's picture chip what is coming, size and frame rate, as the TV's
+ * own player does for each video, and that it ended. Without it the chip has
+ * to guess that 60 refreshes a second carry film. The values are those its
+ * player sends for a 1080p H.264 file (recorded on an S95C, 22 December 2026).
+ * On a thread of its own: the TV's service can take seconds to answer. */
+static struct {
+    pthread_t thread;
+    sem_t said, end;
+    int running, fps_x100;
+} A;
+
+static void *announce(void *unused)
+{
+    enum { SOURCE = 0xc0000, SCALER = 0 };
+    pthread_setname_np(pthread_self(), "video-announce");
+    int missing = 0;
+    void *avoc = open_lib("libavoc.so", RTLD_LOCAL);
+    int (*start)(int, int, int) = find(avoc, "avoc_video_start", &missing);
+    int (*before)(int, const void *, int) = find(avoc, "avoc_set_pre_resolution_v21", &missing);
+    int (*set)(int, const void *, int) = find(avoc, "avoc_set_resolution_v21", &missing);
+    int (*stop)(int, int, int) = find(avoc, "avoc_video_stop", &missing);
+    int started = -1;
+    if (!missing) {
+        int32_t about[34] = { 0 }; /* avoc_tpt_resolution_s */
+        about[0] = P.w;
+        about[1] = P.h;
+        about[3] = A.fps_x100;
+        about[4] = 1; /* progressive */
+        about[8] = 9000;
+        about[10] = 0x10008;
+        about[11] = 3;
+        about[12] = 1;
+        about[20] = P.w;
+        about[21] = P.h;
+        about[24] = 0xc0007;
+        about[29] = (int32_t)P.parent;
+        int64_t from = now_ns();
+        started = start(0, SOURCE, SCALER);
+        int first = before(SOURCE, about, SCALER), second = set(SOURCE, about, SCALER);
+        SAY("told the TV %dx%d at %.2f fps (%d, %d, %d) in %lld ms", P.w, P.h, A.fps_x100 / 100.0,
+            started, first, second, (long long)(now_ns() - from) / 1000000);
+    }
+    sem_post(&A.said);
+    while (sem_wait(&A.end) && errno == EINTR)
+        ;
+    if (!started)
+        SAY("told the TV it ended (%d)", stop(0, SOURCE, SCALER));
+    sem_post(&A.said);
+    return NULL;
+}
+
+/* Waits a moment for the announcement's answer; 0 if it is still out. */
+static int answered(void)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 1;
+    int late;
+    while ((late = sem_timedwait(&A.said, &until)) && errno == EINTR)
+        ;
+    return !late;
+}
+
+static void announce_start(int fps_x100)
+{
+    if (fps_x100 < 1000 || fps_x100 > 6100 || A.running) {
+        SAY("frame rate not told to the TV (%d%s)", fps_x100, A.running ? ", last one still out" : "");
+        return;
+    }
+    A.fps_x100 = fps_x100;
+    sem_init(&A.said, 0, 0);
+    sem_init(&A.end, 0, 0);
+    if (pthread_create(&A.thread, NULL, announce, NULL))
+        return;
+    A.running = 1;
+    if (!answered())
+        SAY("the TV has not answered yet");
+}
+
+static void announce_end(void)
+{
+    if (!A.running)
+        return;
+    sem_post(&A.end);
+    /* If the first answer was late, its post is still there: wait again. */
+    if (answered() && !pthread_tryjoin_np(A.thread, NULL)) {
+        A.running = 0;
+        return;
+    }
+    answered();
+    if (!pthread_tryjoin_np(A.thread, NULL))
+        A.running = 0;
+}
+
 static void *run(void *unused)
 {
     pthread_setname_np(pthread_self(), "video-path");
@@ -327,7 +422,9 @@ static void *run(void *unused)
     SAY("registered %d, scaler %d (id %d), opened %d on window %u", registered, allocated, given[1],
         opened, P.parent);
     if (!opened) {
+        announce_start(P.fps_x100);
         show_pictures(gfx, egl);
+        announce_end();
         finish();
     }
     if (P.state >= 0)
@@ -546,7 +643,7 @@ end:
 
 /* Creates the surfaces mpv draws into and opens the video path below the
  * window. Whether that worked shows in fluxa_video_path_state. */
-int fluxa_video_path_start(void *window, int w, int h, int lead_ms, void **images)
+int fluxa_video_path_start(void *window, int w, int h, int fps_x100, int lead_ms, void **images)
 {
     if (P.running)
         return 0;
@@ -560,6 +657,7 @@ int fluxa_video_path_start(void *window, int w, int h, int lead_ms, void **image
     P.parent = id_of(window);
     P.w = w;
     P.h = h;
+    P.fps_x100 = fps_x100;
     P.lead = lead_ms * 1000000LL;
     P.stop = P.state = P.queued = 0;
     measured = 0;

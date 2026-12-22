@@ -570,6 +570,7 @@ impl GlVideo {
         self.error = None;
         self.audio_delay = 0.0;
         self.speed = 1.0;
+        super::video_path::set_frame_rate(0.0);
         if let Some(reason) = self.blocked.clone() {
             return self.fail(reason);
         }
@@ -753,7 +754,11 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
     set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("integer") { "0" } else { "1" });
     super::video_path::WANTED.store(
-        get("hi10pScreen") == Some("tv"),
+        matches!(get("hi10pScreen"), Some("tv" | "tvplain")),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    super::video_path::ANNOUNCE.store(
+        get("hi10pScreen") != Some("tvplain"),
         std::sync::atomic::Ordering::Relaxed,
     );
     set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
@@ -972,7 +977,13 @@ impl VideoBackend for GlVideo {
                     eprintln!("{}", player.perf_line());
                 }
                 let has_frame = player.presented(on_plane);
-                player.session.status(has_frame, self.error.clone())
+                let status = player.session.status(has_frame, self.error.clone());
+                if !player.first_frame
+                    && let Some(fps) = player.session.client().frame_rate()
+                {
+                    super::video_path::set_frame_rate(fps);
+                }
+                status
             }
             None => VideoStatus {
                 error: self.error.clone(),

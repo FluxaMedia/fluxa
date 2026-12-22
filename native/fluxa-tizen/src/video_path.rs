@@ -15,6 +15,7 @@ unsafe extern "C" {
         window: *mut c_void,
         width: c_int,
         height: c_int,
+        fps_x100: c_int,
         lead_ms: c_int,
         images: *mut *mut c_void,
     ) -> c_int;
@@ -34,7 +35,7 @@ pub fn set_handover(ms: f64) {
 
 pub fn register() {
     set_platform(Platform {
-        start: |width, height| {
+        start: |width, height, fps| {
             let window = crate::ffi::WINDOW.load(std::sync::atomic::Ordering::Relaxed);
             let mut images = [std::ptr::null_mut(); IMAGES];
             let started = unsafe {
@@ -42,6 +43,8 @@ pub fn register() {
                     window as *mut c_void,
                     width as c_int,
                     height as c_int,
+                    // Cut off, not rounded, as the TV's player has it: 2397.
+                    (fps * 100.0 + 0.001) as c_int,
                     -HOLD_MS,
                     images.as_mut_ptr(),
                 )

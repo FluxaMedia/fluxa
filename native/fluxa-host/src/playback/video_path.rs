@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use glow::HasContext;
@@ -15,8 +15,9 @@ pub const IMAGES: usize = 5;
 
 /// What the platform provides.
 pub struct Platform {
-    /// Opens the path for pictures of this size; the surfaces to draw into.
-    pub start: fn(u32, u32) -> Option<[*mut c_void; IMAGES]>,
+    /// Opens the path for pictures of this size and tells the TV their frame
+    /// rate (0: does not); the surfaces to draw into.
+    pub start: fn(u32, u32, f64) -> Option<[*mut c_void; IMAGES]>,
     /// 0 while it opens, 1 once open, below 0 if that failed.
     pub state: fn() -> i32,
     /// A free surface.
@@ -34,6 +35,10 @@ pub struct Platform {
 static PLATFORM: OnceLock<Platform> = OnceLock::new();
 /// The setting, for the next video.
 pub(crate) static WANTED: AtomicBool = AtomicBool::new(false);
+/// Whether the TV is told the frame rate, for the next video.
+pub(crate) static ANNOUNCE: AtomicBool = AtomicBool::new(true);
+/// The open video's frames in 1000 s, 0 until known.
+static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
 
 pub fn set_platform(platform: Platform) {
     let _ = PLATFORM.set(platform);
@@ -41,6 +46,25 @@ pub fn set_platform(platform: Platform) {
 
 pub(crate) fn wanted() -> bool {
     WANTED.load(Ordering::Relaxed) && PLATFORM.get().is_some()
+}
+
+pub(crate) fn set_frame_rate(fps: f64) {
+    FRAME_RATE.store((fps * 1000.0).round() as u32, Ordering::Relaxed);
+}
+
+/// The frame rate to announce; waits a moment for mpv to tell it.
+fn announced_rate() -> f64 {
+    if !ANNOUNCE.load(Ordering::Relaxed) {
+        return 0.0;
+    }
+    for _ in 0..60 {
+        let rate = FRAME_RATE.load(Ordering::Relaxed);
+        if rate > 0 {
+            return f64::from(rate) / 1000.0;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    0.0
 }
 
 pub(crate) fn delay(fps: f64) -> Option<Duration> {
@@ -100,7 +124,7 @@ impl VideoPath {
         );
         let create: CreateImage = unsafe { std::mem::transmute(create) };
         let target: TargetTexture = unsafe { std::mem::transmute(target) };
-        let Some(surfaces) = (platform.start)(size[0], size[1]) else {
+        let Some(surfaces) = (platform.start)(size[0], size[1], announced_rate()) else {
             (platform.stop)();
             return None;
         };
@@ -119,7 +143,7 @@ impl VideoPath {
             }
         }
         let began = Instant::now();
-        while (platform.state)() == 0 && began.elapsed() < Duration::from_secs(2) {
+        while (platform.state)() == 0 && began.elapsed() < Duration::from_secs(4) {
             std::thread::sleep(Duration::from_millis(5));
         }
         if (platform.state)() <= 0 {
