@@ -6,10 +6,11 @@ license = "GPL-3.0-only"
 description = "Platform-neutral host for the Fluxa renderer: screen state, input, artwork, frame loop and core session."
 
 [features]
-gl-video = ["dep:glow", "wgpu/gles"]
+gl-video = ["dep:glow", "dep:khronos-egl", "wgpu/gles"]
 
 [dependencies]
 glow = { version = "0.17", optional = true }
+khronos-egl = { version = "6", features = ["dynamic"], optional = true }
 raw-window-handle = "0.6"
 epaint_default_fonts = "0.37"
 fluxa-artwork = { path = "../fluxa-artwork" }

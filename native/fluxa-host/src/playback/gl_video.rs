@@ -6,6 +6,7 @@ use std::sync::mpsc::Receiver;
 
 use fluxa_mpv::{MpvClientHandle, MpvRenderState};
 use glow::HasContext;
+use khronos_egl as egl;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
@@ -25,6 +26,8 @@ const OPTIONS: [(&str, &str); 8] = [
     ("cache-secs", "20"),
     ("demuxer-max-bytes", "48MiB"),
 ];
+
+const FRAMES: usize = 3;
 
 const PREVIEW_OPTIONS: [(&str, &str); 2] = [("mute", "yes"), ("loop-file", "inf")];
 
@@ -81,34 +84,178 @@ unsafe extern "C" fn proc_address(_: *mut c_void, name: *const c_char) -> *mut c
         })
 }
 
-fn with_gl<R>(device: &wgpu::Device, f: impl FnOnce(&glow::Context) -> R) -> Result<R, String> {
-    let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not a GLES device")?;
-    let gl = hal.context().lock();
-    let vertex_array = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
-    unsafe {
-        for unit in 0..gl.get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS) as u32 {
-            gl.bind_sampler(unit, None);
+struct Gl {
+    device: wgpu::Device,
+    display: egl::Display,
+    context: egl::Context,
+    surface: Option<egl::Surface>,
+    api: glow::Context,
+}
+
+unsafe impl Send for Gl {}
+
+impl Gl {
+    fn new(device: &wgpu::Device) -> Result<Self, String> {
+        let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not a GLES device")?;
+        let adapter = hal.context();
+        let instance = adapter.egl_instance().ok_or("no EGL instance")?;
+        let display = *adapter.raw_display().ok_or("no EGL display")?;
+        let shared = unsafe { egl::Context::from_ptr(adapter.raw_context()) };
+        let query = |attribute| {
+            instance
+                .query_context(display, shared, attribute)
+                .map_err(|error| format!("EGL context query failed: {error}"))
+        };
+        let config = instance
+            .choose_first_config(display, &[egl::CONFIG_ID, query(egl::CONFIG_ID)?, egl::NONE])
+            .ok()
+            .flatten()
+            .ok_or("no EGL config for the video context")?;
+        instance
+            .bind_api(query(egl::CONTEXT_CLIENT_TYPE)? as egl::Enum)
+            .map_err(|error| format!("EGL API unavailable: {error}"))?;
+        let context = instance
+            .create_context(
+                display,
+                config,
+                Some(shared),
+                &[egl::CONTEXT_CLIENT_VERSION, 3, egl::NONE],
+            )
+            .map_err(|error| format!("no shared video context: {error}"))?;
+        let surface = instance
+            .create_pbuffer_surface(display, config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE])
+            .ok();
+        instance
+            .make_current(display, surface, surface, Some(context))
+            .map_err(|error| format!("video context unusable: {error}"))?;
+        let api = unsafe {
+            glow::Context::from_loader_function(|name| wgpu::hal::gles::gl_address(name))
+        };
+        Ok(Self {
+            device: device.clone(),
+            display,
+            context,
+            surface,
+            api,
+        })
+    }
+
+    fn with_instance(&self, f: impl FnOnce(&egl::DynamicInstance<egl::EGL1_4>)) {
+        if let Some(hal) = unsafe { self.device.as_hal::<Gles>() }
+            && let Some(instance) = hal.context().egl_instance()
+        {
+            f(instance);
         }
     }
-    let result = f(&gl);
-    unsafe {
-        gl.bind_vertex_array(
-            std::num::NonZeroU32::new(vertex_array as u32).map(glow::NativeVertexArray),
-        );
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-        gl.active_texture(glow::TEXTURE0);
-        gl.disable(glow::SCISSOR_TEST);
-        gl.disable(glow::BLEND);
+
+    fn enter(&self) {
+        self.with_instance(|instance| {
+            if let Err(error) = instance.make_current(
+                self.display,
+                self.surface,
+                self.surface,
+                Some(self.context),
+            ) {
+                eprintln!("fluxa: video context lost: {error}");
+            }
+        });
     }
-    Ok(result)
+
+    fn frame(&self, size: [u32; 2]) -> Result<Frame, String> {
+        let gl = &self.api;
+        let (name, framebuffer) = unsafe {
+            let name = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(name));
+            gl.tex_storage_2d(
+                glow::TEXTURE_2D,
+                1,
+                glow::RGBA8,
+                size[0] as i32,
+                size[1] as i32,
+            );
+            let framebuffer = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(name),
+                0,
+            );
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.finish();
+            (name, framebuffer)
+        };
+        let extent = wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        };
+        let texture = unsafe {
+            let hal = self.device.as_hal::<Gles>().ok_or("not a GLES device")?;
+            hal.texture_from_raw(
+                name.0,
+                &wgpu::hal::TextureDescriptor {
+                    label: Some("mpv overlay"),
+                    size: extent,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUses::RESOURCE | wgpu::TextureUses::COLOR_TARGET,
+                    memory_flags: wgpu::hal::MemoryFlags::empty(),
+                    view_formats: Vec::new(),
+                },
+                None,
+            )
+        };
+        let texture = unsafe {
+            self.device.create_texture_from_hal::<Gles>(
+                texture,
+                &wgpu::TextureDescriptor {
+                    label: Some("mpv overlay"),
+                    size: extent,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::TextureUses::RESOURCE,
+            )
+        };
+        Ok(Frame {
+            texture,
+            framebuffer,
+        })
+    }
+}
+
+impl Drop for Gl {
+    fn drop(&mut self) {
+        self.with_instance(|instance| {
+            let _ = instance.make_current(self.display, None, None, None);
+            let _ = instance.destroy_context(self.display, self.context);
+            if let Some(surface) = self.surface {
+                let _ = instance.destroy_surface(self.display, surface);
+            }
+        });
+    }
+}
+
+struct Frame {
+    texture: wgpu::Texture,
+    framebuffer: glow::NativeFramebuffer,
 }
 
 struct Player {
     render: MpvRenderState,
     session: MpvSession,
-    texture: wgpu::Texture,
-    framebuffer: glow::NativeFramebuffer,
-    device: wgpu::Device,
+    frames: Vec<Frame>,
+    next: usize,
     first_frame: bool,
     started_at: Option<f64>,
     advanced: bool,
@@ -136,7 +283,7 @@ impl Player {
     }
 
     fn open(
-        device: &wgpu::Device,
+        gl: &Gl,
         platform: &[(&str, String)],
         size: [u32; 2],
         url: &str,
@@ -150,46 +297,19 @@ impl Player {
             .chain(platform.iter().map(|(name, value)| (*name, value.as_str())))
             .chain(extra.iter().copied())
             .collect();
+        let frames = (0..FRAMES)
+            .map(|_| gl.frame(size))
+            .collect::<Result<Vec<_>, _>>()?;
+        gl.enter();
         let (client, mut render) = MpvClientHandle::new_embedded(&options)?;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("mpv overlay"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let name = match unsafe { texture.as_hal::<Gles>() }.map(|hal| hal.inner.clone()) {
-            Some(wgpu::hal::gles::TextureInner::Texture { raw, .. }) => raw,
-            _ => return Err("mpv overlay is not a GL texture".into()),
-        };
-        let framebuffer = with_gl(device, |gl| unsafe {
-            let framebuffer = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-            gl.framebuffer_texture_2d(
-                glow::FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(name),
-                0,
-            );
-            render.create_opengl_context(proc_address)?;
-            Ok::<_, String>(framebuffer)
-        })??;
+        render.create_opengl_context(proc_address)?;
         client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
         let session = MpvSession::open(client, url, None, preview, plan)?;
         Ok(Self {
             render,
             session,
-            texture,
-            framebuffer,
-            device: device.clone(),
+            frames,
+            next: 0,
             first_frame: false,
             started_at: None,
             advanced: false,
@@ -197,42 +317,45 @@ impl Player {
         })
     }
 
-    fn close(self) {
+    fn close(self, gl: &Gl) {
         let Self {
             render,
             mut session,
-            framebuffer,
-            device,
+            frames,
             ..
         } = self;
+        gl.enter();
         session.stop();
-        let _ = with_gl(&device, |gl| unsafe {
-            drop(render);
-            gl.delete_framebuffer(framebuffer);
-        });
+        drop(render);
+        for frame in &frames {
+            unsafe { gl.api.delete_framebuffer(frame.framebuffer) };
+        }
         drop(session);
     }
 
-    fn draw(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
+    fn draw(&mut self, gl: &Gl) -> Result<Option<wgpu::TextureView>, String> {
         self.session.events()?;
         if !self.render.take_opengl_update() {
             return Ok(None);
         }
-        let size = [self.texture.width() as i32, self.texture.height() as i32];
-        let framebuffer = self.framebuffer.0.get();
-        let render = &mut self.render;
-        let drawn = with_gl(device, |_| {
-            let drawn = render.render_opengl_frame(framebuffer, size[0], size[1]);
-            if matches!(drawn, Ok(true)) {
-                render.report_swap();
-            }
-            drawn
-        })??;
-        if !drawn {
+        let frame = &self.frames[self.next];
+        let size = [
+            frame.texture.width() as i32,
+            frame.texture.height() as i32,
+        ];
+        gl.enter();
+        if !self
+            .render
+            .render_opengl_frame(frame.framebuffer.0.get(), size[0], size[1])?
+        {
             return Ok(None);
         }
+        self.render.report_swap();
+        unsafe { gl.api.finish() };
+        let view = frame.texture.create_view(&Default::default());
+        self.next = (self.next + 1) % self.frames.len();
         self.first_frame = true;
-        Ok(Some(self.texture.create_view(&Default::default())))
+        Ok(Some(view))
     }
 }
 
@@ -241,6 +364,7 @@ pub struct GlVideo {
     size: [u32; 2],
     player: Option<Player>,
     retired: Option<Player>,
+    gl: Option<Gl>,
     error: Option<String>,
     blocked: Option<String>,
     playing: Arc<AtomicBool>,
@@ -257,6 +381,7 @@ impl GlVideo {
             size,
             player: None,
             retired: None,
+            gl: None,
             error: None,
             blocked: None,
             playing: Arc::default(),
@@ -279,8 +404,19 @@ impl GlVideo {
         if let Some(reason) = self.blocked.clone() {
             return self.fail(reason);
         }
+        if self.gl.as_ref().is_none_or(|gl| gl.device != *device) {
+            self.gl = None;
+            match Gl::new(device) {
+                Ok(gl) => self.gl = Some(gl),
+                Err(error) => return self.fail(error),
+            }
+        }
+        let Some(gl) = self.gl.as_ref() else {
+            return;
+        };
+        gl.enter();
         match Player::open(
-            device,
+            gl,
             &self.options,
             self.size,
             url,
@@ -319,7 +455,10 @@ impl GlVideo {
             return;
         };
         if !self.plane {
-            return player.close();
+            if let Some(gl) = self.gl.as_ref() {
+                player.close(gl);
+            }
+            return;
         }
         if let Err(error) = player
             .session
@@ -355,6 +494,10 @@ impl VideoBackend for GlVideo {
         self.plane
     }
 
+    fn starts_at(&self) -> bool {
+        self.plane
+    }
+
     fn load_preview(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         self.open(device, url, &PREVIEW_OPTIONS, true);
     }
@@ -382,10 +525,10 @@ impl VideoBackend for GlVideo {
     }
 
     fn reap(&mut self) {
-        if let Some(player) = self.retired.take() {
-            let started = Instant::now();
-            player.close();
-            eprintln!("fluxa: player torn down in {:?}", started.elapsed());
+        if let Some(player) = self.retired.take()
+            && let Some(gl) = self.gl.as_ref()
+        {
+            player.close(gl);
         }
     }
 
@@ -399,8 +542,8 @@ impl VideoBackend for GlVideo {
         }
     }
 
-    fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
-        match self.player.as_mut()?.draw(device) {
+    fn render(&mut self, _device: &wgpu::Device) -> Option<wgpu::TextureView> {
+        match self.player.as_mut()?.draw(self.gl.as_ref()?) {
             Ok(view) => view,
             Err(error) => {
                 self.fail(error);
@@ -436,6 +579,12 @@ impl VideoBackend for GlVideo {
         self.playing
             .store(status.duration > 0.0 && !status.paused, Ordering::Relaxed);
         status
+    }
+
+    fn track_count(&mut self) -> usize {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.track_count())
     }
 
     fn tracks(&mut self) -> Vec<VideoTrack> {

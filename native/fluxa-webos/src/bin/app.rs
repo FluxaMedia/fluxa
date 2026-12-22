@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use fluxa_host::gl_video::{self, GlVideo};
-use fluxa_host::{FluxaHost, KeyInput, MouseButton, NativeSurface};
+use fluxa_host::{FluxaHost, KeyInput, MouseButton, NativeSurface, ThreadedVideo};
 use fluxa_renderer::platform::GraphicsBackend;
 use fluxa_webos::capabilities;
 use fluxa_webos::crash;
@@ -158,7 +158,7 @@ fn main() {
     let (width, height) = sdl.size();
     let video = GlVideo::new([width, height], video_options()).blocked(jail::refusal());
     let playing = video.playing();
-    host.set_video_backend(Box::new(video));
+    host.set_video_backend(Box::new(ThreadedVideo::new(video, None)));
     if let Err(error) = host.start_session(data) {
         eprintln!("session: {error}");
     }

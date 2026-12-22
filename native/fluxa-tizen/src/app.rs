@@ -6,7 +6,7 @@ use std::ptr::{NonNull, null, null_mut};
 use std::time::Instant;
 
 use fluxa_host::gl_video::{self, GlVideo};
-use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface};
+use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface, ThreadedVideo};
 use fluxa_renderer::platform::GraphicsBackend;
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
@@ -113,7 +113,7 @@ fn start(app: App) -> Result<Tv, String> {
             ("deband", "no".into()),
         ],
     );
-    host.set_video_backend(Box::new(video.on_plane()));
+    host.set_video_backend(Box::new(ThreadedVideo::new(video.on_plane(), None)));
     host.start_session(data)?;
     let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
     host.surface_created(native, width as u32, height as u32);
