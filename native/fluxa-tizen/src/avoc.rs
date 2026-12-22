@@ -1,4 +1,4 @@
-//! The TV's picture settings, read once from its AV output service (avocd)
+//! The TV's picture settings, read from its AV output service (avocd)
 //! so video drawn by the app can get the look the TV gives its own video
 //! plane. Only Get methods are called.
 //!
@@ -10,12 +10,14 @@
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// Limit for one answer from the service.
 const CALL_TIMEOUT_MS: c_int = 500;
 const RETRY: Duration = Duration::from_secs(5);
+/// How often the settings are read again, to follow changes in the TV's menu.
+const FOLLOW: Duration = Duration::from_secs(3);
 /// Tries before the settings are read even though the TV still reports its
 /// home screen's picture mode.
 const HOME_TRIES: u32 = 12;
@@ -66,11 +68,11 @@ pub struct PictureSettings {
     pub white_balance: Option<[i32; 6]>,
 }
 
-static SETTINGS: OnceLock<PictureSettings> = OnceLock::new();
+static SETTINGS: Mutex<Option<PictureSettings>> = Mutex::new(None);
 
-/// The settings, once they have been read.
-pub fn settings() -> Option<&'static PictureSettings> {
-    SETTINGS.get()
+/// The settings as last read; None until the TV has answered.
+pub fn settings() -> Option<PictureSettings> {
+    SETTINGS.lock().ok().and_then(|settings| *settings)
 }
 
 pub fn start() {
@@ -158,10 +160,56 @@ fn run() {
             }
         }
     }
-    let settings = service.read_all();
-    eprintln!("avoc: {settings:?}");
-    eprintln!("avoc: mpv options {:?}", settings.mpv_options());
-    let _ = SETTINGS.set(settings);
+    let mut last = service.read_all(true);
+    eprintln!("avoc: {last:?}");
+    eprintln!("avoc: mpv options {:?}", last.mpv_options());
+    store(last);
+    loop {
+        std::thread::sleep(FOLLOW);
+        // The TV's home screen has its own mode, which is not the user's.
+        if !matches!(service.get("GetPictureMode", NOW), Ok(mode) if mode != MODE_HOME) {
+            continue;
+        }
+        let now = service.read_all(false);
+        if now != last {
+            eprintln!("avoc: changed: {}", changes(&last, &now));
+            last = now;
+            store(now);
+        }
+    }
+}
+
+fn store(settings: PictureSettings) {
+    if let Ok(mut slot) = SETTINGS.lock() {
+        *slot = Some(settings);
+    }
+}
+
+/// The settings that differ, one "name: old -> new" each.
+fn changes(old: &PictureSettings, new: &PictureSettings) -> String {
+    let (old, new) = (format!("{old:#?}"), format!("{new:#?}"));
+    let fields = |text: &str| -> Vec<String> {
+        let mut fields: Vec<String> = Vec::new();
+        for line in text.lines().skip(1) {
+            // A field starts at the first indent level; its value may go on below.
+            if line.starts_with("    ") && !line.starts_with("     ") && line.contains(": ") {
+                fields.push(line.trim().to_owned());
+            } else if let Some(field) = fields.last_mut() {
+                field.push_str(line.trim());
+            }
+        }
+        fields
+    };
+    fields(&old)
+        .iter()
+        .zip(fields(&new))
+        .filter(|(old, new)| *old != new)
+        .map(|(old, new)| {
+            let value = new.split_once(": ").map_or(new.as_str(), |(_, value)| value);
+            format!("{old} -> {value}")
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 type Pointer = *mut c_void;
@@ -246,10 +294,16 @@ impl Service {
         }
     }
 
-    fn read_all(&self) -> PictureSettings {
+    /// Errors are logged only on the first reading, not on every one after it.
+    fn read_all(&self, log: bool) -> PictureSettings {
+        let report = |method: &str, error: String| {
+            if log {
+                eprintln!("avoc: {method}: {error}");
+            }
+        };
         let get = |method, save_type| {
             self.get(method, save_type)
-                .map_err(|error| eprintln!("avoc: {method}: {error}"))
+                .map_err(|error| report(method, error))
                 .ok()
         };
         PictureSettings {
@@ -257,7 +311,7 @@ impl Service {
             saved_picture_mode: get("GetPictureMode", SAVED),
             hdr_type: self
                 .call("GetHdrType", None)
-                .map_err(|error| eprintln!("avoc: GetHdrType: {error}"))
+                .map_err(|error| report("GetHdrType", error))
                 .ok()
                 .map(|values| values[0]),
             gamma_config: get("GetGammaConfig", NOW),
@@ -271,7 +325,7 @@ impl Service {
             color_space: get("GetColorSpace", NOW),
             custom_colors: self
                 .custom_colors()
-                .map_err(|error| eprintln!("avoc: GetColorSpaceCustomRgb: {error}"))
+                .map_err(|error| report("GetColorSpaceCustomRgb", error))
                 .ok(),
             color_tone: get("GetColorToneMode", NOW),
             contrast_enhancer: get("GetDynamicContrast", NOW),
@@ -279,7 +333,7 @@ impl Service {
             white_balance_20p: get("Get20pWhiteBalance", NOW),
             white_balance: self
                 .call("GetWhiteBalance", None)
-                .map_err(|error| eprintln!("avoc: GetWhiteBalance: {error}"))
+                .map_err(|error| report("GetWhiteBalance", error))
                 .ok()
                 .and_then(|values| values.try_into().ok()),
         }
