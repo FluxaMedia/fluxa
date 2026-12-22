@@ -855,6 +855,32 @@
             "class": "hero-clear"
           }
         ]
+      },
+      {
+        "type": "row",
+        "class": "hero-dots desktop-only fill-space",
+        "when": "len(slide.dots) > 1",
+        "children": [
+          {
+            "each": "slide.dots",
+            "as": "dot",
+            "template": {
+              "type": "row",
+              "children": [
+                {
+                  "type": "column",
+                  "class": "hero-dot current",
+                  "when": "dot.active"
+                },
+                {
+                  "type": "column",
+                  "class": "hero-dot",
+                  "when": "!dot.active"
+                }
+              ]
+            }
+          }
+        ]
       }
     ]
   },

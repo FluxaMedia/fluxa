@@ -868,11 +868,15 @@ pub fn hero_resumes(home: &HomeModel) -> Vec<Option<&HomeCard>> {
 
 pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
     let resumes = hero_resumes(home);
-    let slides = home
-        .hero_slides
-        .iter()
-        .zip(resumes)
-        .map(|(hero, resume)| slide_data(home, hero, resume));
+    let count = home.hero_slides.len();
+    let slides = home.hero_slides.iter().zip(resumes).enumerate().map(|(index, (hero, resume))| {
+        let mut slide = slide_data(home, hero, resume);
+        let dots: Vec<_> = (0..count)
+            .map(|dot| serde_json::json!({ "active": dot == index }))
+            .collect();
+        slide["dots"] = dots.into();
+        slide
+    });
     serde_json::Value::Array(slides.collect())
 }
 

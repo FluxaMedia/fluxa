@@ -1213,6 +1213,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .feed { overlap: 0vh; padding-top: var(--space-4); }
   .hero-clear { height: 0; }
   .hero .hero-content { padding: 0 gutter var(--step-48); gap: var(--step-16); }
+  .hero-dots { justify-content: flex-end; align-items: flex-end; gap: 8px; padding: 0 48px 48px 0; }
+  .hero-dot { width: 8px; height: 8px; border-radius: var(--radius-pill); background: #FFFFFF59; }
+  .hero-dot.current { width: 28px; background: #FFFFFF; }
   .hero .title-logo { width: 420px; height: 170px; }
   .hero .synopsis { font-size: var(--text-md); width: 38rem; }
   .hero .actions button { height: 50px; padding: 0 var(--space-5); font-size: var(--text-md); }
