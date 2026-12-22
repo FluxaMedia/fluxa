@@ -2521,7 +2521,10 @@ impl MountedSkin {
                     } else {
                         (rect, crate::render::paint::cover_uv(size, rect))
                     };
-                    let rounded = if contain {
+                    let inset = contain
+                        && (rect.width() - dest.width() > 1.0
+                            || rect.height() - dest.height() > 1.0);
+                    let rounded = if inset {
                         0.0
                     } else {
                         radius.min(dest.width().min(dest.height()) * 0.5)
@@ -2609,11 +2612,13 @@ impl MountedSkin {
             }
             if let Some(frame) = motion {
                 let dest = crate::widgets::kit::fit_inside(rect, frame.image_size);
+                let corner = radius.min(rect.width().min(rect.height()) * 0.5);
+                let inset = rect.width() - dest.width() > 1.0 || rect.height() - dest.height() > 1.0;
                 push(
                     2,
                     Primitive::Quad {
                         rect: scene_rect(rect),
-                        radii: [0.0; 4],
+                        radii: [corner; 4],
                         fill: Fill::Solid(rgba(crate::theme::stylesheet::color("well"))),
                         border: None,
                         picture: None,
@@ -2624,7 +2629,7 @@ impl MountedSkin {
                     3,
                     Primitive::Quad {
                         rect: scene_rect(dest),
-                        radii: [0.0; 4],
+                        radii: [if inset { 0.0 } else { corner }; 4],
                         fill: Fill::Solid(Rgba([255, 255, 255, 255])),
                         border: None,
                         picture: Some(Picture {
