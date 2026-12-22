@@ -150,7 +150,8 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "decoderBuild"
         | "hi10pTextures"
         | "hi10pCatchup"
-        | "tvAudio" => {
+        | "tvAudio"
+        | "tvColors" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "automaticUpdates" => matches!(

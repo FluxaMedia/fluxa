@@ -49,6 +49,10 @@ library!(App, "libcapi-appfw-application.so.0", {
     app_get_data_path: unsafe extern "C" fn() -> *mut c_char,
 });
 
+library!(SystemInfo, "libcapi-system-info.so.0", {
+    system_info_get_platform_string: unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> c_int,
+});
+
 library!(Wl2, "libecore_wl2.so.1", {
     ecore_wl2_init: unsafe extern "C" fn() -> c_int,
     ecore_wl2_display_connect: unsafe extern "C" fn(*const c_char) -> *mut c_void,

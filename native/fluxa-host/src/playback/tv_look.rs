@@ -1,0 +1,482 @@
+//! The colours a TV gives its own video plane, as a table for what mpv draws.
+//!
+//! The TV turns BT.709 video into its panel's colours and adds the user's
+//! Custom colour space. The app's layer gets neither, so mpv's video looks too
+//! saturated there, and subtitles do not match the TV's video beneath them.
+//! The table is computed from what this TV reports and from the panel table in
+//! its own files. With anything missing or unknown there is no table, and the
+//! picture stays as it is.
+//!
+//! The arithmetic repeats the TV's own (17 points per axis, 512 = full light).
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Points per axis of the TV's tables.
+const NODES: usize = 17;
+const GRID: [i32; NODES] = [
+    0, 16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512,
+];
+/// Points per axis of the table the shader reads.
+const SIZE: usize = 17;
+const FULL: f64 = 512.0;
+/// Between picture code and light.
+const EXPONENT: f64 = 2.2;
+/// The app layer's fixed saturation boost.
+const UI_BOOST: f64 = 1.098;
+
+type Rgb = [i32; 3];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ColorSpace {
+    Auto,
+    /// Red, green and blue (0..=100, neutral 50) for red, green, blue, yellow,
+    /// cyan and magenta.
+    Custom([Rgb; 6]),
+}
+
+impl ColorSpace {
+    /// From the TV's settings service. None for the modes whose processing is
+    /// absent (Native) or unknown.
+    pub fn reported(mode: Option<i32>, custom: Option<[Rgb; 6]>) -> Option<Self> {
+        match mode? {
+            0 => Some(Self::Auto),
+            4 => custom
+                .filter(|colors| colors.iter().flatten().all(|v| (0..=100).contains(v)))
+                .map(Self::Custom),
+            _ => None,
+        }
+    }
+}
+
+/// The number of a TV's panel in its gamut file, from its model name, such as
+/// QE65S95CATXXH. Only models whose processing is known.
+pub fn panel_of(model: &str) -> Option<usize> {
+    let size = model
+        .split_once("S95C")
+        .map(|(front, _)| front.trim_start_matches(|c: char| !c.is_ascii_digit()))?;
+    match size {
+        "55" => Some(16),
+        "65" | "77" => Some(17),
+        _ => None,
+    }
+}
+
+/// Where the BT.709 table of a panel starts in WCR729.Bin, and its length.
+pub fn gamut_range(panel: usize) -> (u64, usize) {
+    ((GAMUT_HEADER + panel * 3 * GAMUT_BLOCK) as u64, GAMUT_BLOCK)
+}
+
+pub const GAMUT_HEADER: usize = 24;
+const GAMUT_BLOCK: usize = (NODES * NODES * NODES + 1) * 4;
+const GAMUT_MAGIC: u32 = 0xbab0_bab0;
+
+/// The panel's gamut table out of the file's header and that panel's block.
+/// None unless both look exactly as expected.
+pub fn gamut_table(panel: usize, header: &[u8], block: &[u8]) -> Option<Vec<Rgb>> {
+    let word = |bytes: &[u8]| Some(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?));
+    if word(header)? != GAMUT_MAGIC
+        || block.len() != GAMUT_BLOCK
+        || word(block)? != (panel as u32) << 16
+    {
+        return None;
+    }
+    let part = |word: u32, shift: u32| ((word >> shift) & 1023) as i32 - 128;
+    let table: Vec<Rgb> = block[4..]
+        .chunks_exact(4)
+        .filter_map(|bytes| word(bytes))
+        .map(|word| [part(word, 20), part(word, 10), part(word, 0)])
+        .collect();
+    // Greys must stay grey, or this is not the table it should be.
+    (0..NODES)
+        .map(|at| table[at * (NODES * NODES + NODES + 1)])
+        .all(|[r, g, b]| (g - r).abs() <= 2 && (b - r).abs() <= 2)
+        .then_some(table)
+}
+
+/// What the six Custom colours add at every point of the TV's table: a blend
+/// between eight corners (black, the six, white) on three nested cubes.
+fn custom_delta(colors: &[Rgb; 6]) -> Vec<Rgb> {
+    /// The corner of each colour: red 1, green 2, blue 4.
+    const CORNER: [usize; 6] = [1, 2, 4, 3, 6, 5];
+    const SHELLS: [(i32, i32, f64); 3] = [(0, 384, 1.0), (64, 320, 0.67), (128, 256, 0.33)];
+    let corners = SHELLS.map(|(low, high, weight)| {
+        let mut shell: [Rgb; 8] = std::array::from_fn(|corner| {
+            std::array::from_fn(|axis| if corner >> axis & 1 == 1 { high } else { low })
+        });
+        for (color, corner) in colors.iter().zip(CORNER) {
+            for (value, setting) in shell[corner].iter_mut().zip(color) {
+                *value += (64.0 * weight * f64::from(4 * setting - 200) / 400.0).round() as i32;
+            }
+        }
+        shell
+    });
+    let mut cube: Vec<Rgb> = Vec::with_capacity(NODES * NODES * NODES);
+    let mut deltas = Vec::with_capacity(NODES * NODES * NODES);
+    for index in 0..NODES * NODES * NODES {
+        let node = [index / 289, index / 17 % 17, index % 17];
+        let point: Rgb = node.map(|n| GRID[n]);
+        let low = *node.iter().min().unwrap_or(&0);
+        let high = *node.iter().max().unwrap_or(&0);
+        let color: Rgb = if low == high {
+            point
+        } else if high <= 14 {
+            let shell = if low >= 8 && high <= 12 {
+                2
+            } else if low >= 4 && high <= 13 {
+                1
+            } else {
+                0
+            };
+            between_corners(&corners[shell], SHELLS[shell].0, SHELLS[shell].1, point)
+        } else {
+            // Beyond the outer cube the change grows with the brightest channel.
+            let axis = if node[0] > 14 {
+                0
+            } else if node[1] > 14 {
+                1
+            } else {
+                2
+            };
+            let scale = GRID[node[axis]];
+            let mut edge = node;
+            edge[axis] = 14;
+            let mut from = point;
+            from[axis] = 384;
+            let edge = cube[edge[0] * 289 + edge[1] * 17 + edge[2]];
+            std::array::from_fn(|c| point[c] + (edge[c] - from[c]) * scale / 384)
+        }
+        .map(|value| value.clamp(-128, 895));
+        cube.push(color);
+        deltas.push(std::array::from_fn(|c| color[c] - point[c]));
+    }
+    deltas
+}
+
+fn between_corners(corners: &[Rgb; 8], low: i32, high: i32, point: Rgb) -> Rgb {
+    let span = i64::from(high - low);
+    let mut upper = 0;
+    let t: [i64; 3] = std::array::from_fn(|axis| {
+        let t = i64::from(point[axis] - low);
+        if t == span {
+            upper |= 1 << axis;
+            0
+        } else {
+            t
+        }
+    });
+    std::array::from_fn(|c| {
+        let p: [i64; 8] = std::array::from_fn(|corner| i64::from(corners[corner | upper][c]));
+        let value = p[0]
+            + (p[1] - p[0]) * t[0] / span
+            + (p[2] - p[0]) * t[1] / span
+            + (p[4] - p[0]) * t[2] / span
+            + (p[3] - p[1] - p[2] + p[0]) * t[0] * t[1] / span.pow(2)
+            + (p[6] - p[2] - p[4] + p[0]) * t[1] * t[2] / span.pow(2)
+            + (p[5] - p[1] - p[4] + p[0]) * t[0] * t[2] / span.pow(2)
+            + (p[7] - p[3] - p[5] - p[6] + p[1] + p[2] + p[4] - p[0]) * t[0] * t[1] * t[2]
+                / span.pow(3);
+        value as i32
+    })
+}
+
+fn tv_table(gamut: &[Rgb], space: ColorSpace) -> Vec<Rgb> {
+    match space {
+        ColorSpace::Auto => gamut.to_vec(),
+        ColorSpace::Custom(colors) => gamut
+            .iter()
+            .zip(custom_delta(&colors))
+            .map(|(base, delta)| std::array::from_fn(|c| base[c] + delta[c]))
+            .collect(),
+    }
+}
+
+/// One colour (0..1, light) through the TV's table, blended between four
+/// points, which keeps greys grey.
+fn through(table: &[Rgb], light: [f64; 3]) -> [f64; 3] {
+    let mut node = [0; 3];
+    let mut part = [0.0; 3];
+    for axis in 0..3 {
+        let at = light[axis] * FULL;
+        let mut index = 0;
+        while index < NODES - 2 && f64::from(GRID[index + 1]) <= at {
+            index += 1;
+        }
+        node[axis] = index;
+        part[axis] = (at - f64::from(GRID[index])) / f64::from(GRID[index + 1] - GRID[index]);
+    }
+    let mut order = [0, 1, 2];
+    order.sort_by(|a, b| part[*b].total_cmp(&part[*a]).then(a.cmp(b)));
+    let [first, second, third] = order.map(|axis| part[axis]);
+    let mut color = [0.0; 3];
+    for (step, weight) in [1.0 - first, first - second, second - third, third]
+        .into_iter()
+        .enumerate()
+    {
+        let point = table[node[0] * 289 + node[1] * 17 + node[2]];
+        for c in 0..3 {
+            color[c] += weight * f64::from(point[c]) / FULL;
+        }
+        if step < 3 {
+            node[order[step]] += 1;
+        }
+    }
+    color
+}
+
+/// A picture colour (0..1) as the TV's video plane would show it.
+fn look(table: &[Rgb], undo_boost: bool, color: [f64; 3]) -> [f64; 3] {
+    let mut out = color;
+    if color[0] != color[1] || color[0] != color[2] {
+        out = through(table, color.map(|c| c.powf(EXPONENT)))
+            .map(|c| c.clamp(0.0, 1.0).powf(1.0 / EXPONENT));
+    }
+    if undo_boost {
+        let low = out[0].min(out[1]).min(out[2]);
+        out = out.map(|c| low + (c - low) / UI_BOOST);
+    }
+    out
+}
+
+/// The change of every colour, for the shader: SIZE points per axis, red
+/// fastest, 10 bits per channel around 512.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TvLook {
+    pub size: u32,
+    pub scale: f32,
+    pub texels: Vec<u32>,
+}
+
+impl TvLook {
+    /// None when the change is too small to see.
+    pub fn new(gamut: &[Rgb], space: ColorSpace, undo_boost: bool) -> Option<Self> {
+        let table = tv_table(gamut, space);
+        let last = (SIZE - 1) as f64;
+        let mut changes = Vec::with_capacity(SIZE * SIZE * SIZE);
+        for index in 0..SIZE * SIZE * SIZE {
+            let color =
+                [index % SIZE, index / SIZE % SIZE, index / SIZE / SIZE].map(|n| n as f64 / last);
+            let out = look(&table, undo_boost, color);
+            changes.push([out[0] - color[0], out[1] - color[1], out[2] - color[2]]);
+        }
+        let largest = changes.iter().flatten().fold(0f64, |big, c| big.max(c.abs()));
+        if largest < 1.0 / 2048.0 {
+            return None;
+        }
+        let scale = largest * 1023.0 / 511.0;
+        let texels = changes
+            .iter()
+            .map(|change| {
+                let [r, g, b] = change.map(|c| ((c / scale * 1023.0).round() + 512.0) as u32);
+                r | g << 10 | b << 20 | 3 << 30
+            })
+            .collect();
+        Some(Self {
+            size: SIZE as u32,
+            scale: scale as f32,
+            texels,
+        })
+    }
+}
+
+/// The two forms of the correction for the "Match TV colours" setting.
+#[derive(Clone, Default)]
+pub struct TvLooks {
+    pub plain: Option<Arc<TvLook>>,
+    /// Also undoes the app layer's fixed saturation boost.
+    pub calmer: Option<Arc<TvLook>>,
+}
+
+static LOOKS: Mutex<(u32, TvLooks)> = Mutex::new((0, TvLooks {
+    plain: None,
+    calmer: None,
+}));
+
+/// Hands the tables over; a running video takes them at its next picture.
+pub fn offer(looks: TvLooks) {
+    let mut slot = LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    slot.0 += 1;
+    slot.1 = looks;
+}
+
+/// The table for the setting, with a key that differs whenever it does. HDR
+/// video goes through other processing on the TV, so it gets none.
+pub(crate) fn wanted(setting: Option<&str>, hdr: bool) -> (u32, Option<Arc<TvLook>>) {
+    let form = match setting {
+        Some("on") if !hdr => 1,
+        Some("calmer") if !hdr => 2,
+        _ => return (0, None),
+    };
+    let slot = LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    let look = if form == 1 { &slot.1.plain } else { &slot.1.calmer };
+    match look {
+        Some(look) => (slot.0 * 4 + form, Some(look.clone())),
+        None => (0, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const COLORS: [Rgb; 6] = [
+        [81, 65, 55],
+        [65, 65, 58],
+        [50, 54, 84],
+        [57, 68, 52],
+        [50, 50, 50],
+        [76, 58, 70],
+    ];
+
+    fn unchanged() -> Vec<Rgb> {
+        (0..NODES * NODES * NODES)
+            .map(|n| [GRID[n / 289], GRID[n / 17 % 17], GRID[n % 17]])
+            .collect()
+    }
+
+    fn at(table: &[Rgb], point: Rgb) -> Rgb {
+        let [r, g, b] = point.map(|v| GRID.iter().position(|g| *g == v).unwrap());
+        table[r * 289 + g * 17 + b]
+    }
+
+    /// The shader's arithmetic, for one premultiplied 8-bit pixel.
+    fn shade(look: &TvLook, pixel: [f64; 4]) -> [f64; 4] {
+        let [r, g, b, a] = pixel;
+        if a <= 0.0 {
+            return pixel;
+        }
+        let color = [r, g, b].map(|c| (c / a).clamp(0.0, 1.0));
+        let last = f64::from(look.size - 1);
+        let size = look.size as usize;
+        let place = color.map(|c| ((c * last) as usize).min(size - 2));
+        let part: [f64; 3] = std::array::from_fn(|n| color[n] * last - place[n] as f64);
+        let mut stored = [0.0; 3];
+        for corner in 0..8 {
+            let mut weight = 1.0;
+            let mut node = place;
+            for axis in 0..3 {
+                let up = corner >> axis & 1;
+                weight *= if up == 1 { part[axis] } else { 1.0 - part[axis] };
+                node[axis] += up;
+            }
+            let texel = look.texels[(node[2] * size + node[1]) * size + node[0]];
+            for (c, value) in stored.iter_mut().enumerate() {
+                *value += weight * f64::from(texel >> (10 * c) & 1023) / 1023.0;
+            }
+        }
+        let high = color.iter().fold(0f64, |x, c| x.max(*c));
+        let low = color.iter().fold(1f64, |x, c| x.min(*c));
+        let keep = ((high - low) * 64.0).clamp(0.0, 1.0);
+        let out: [f64; 3] = std::array::from_fn(|c| {
+            let change = (stored[c] - 512.0 / 1023.0) * f64::from(look.scale) * keep;
+            (color[c] + change).clamp(0.0, 1.0) * a
+        });
+        [out[0], out[1], out[2], a]
+    }
+
+    #[test]
+    fn custom_colours_match_the_tv_library() {
+        let table = tv_table(&unchanged(), ColorSpace::Custom(COLORS));
+        for (point, wanted) in [
+            ([512, 0, 0], [538, 13, 4]),
+            ([0, 512, 0], [13, 525, 6]),
+            ([0, 0, 512], [0, 4, 541]),
+            ([384, 384, 0], [388, 396, 1]),
+            ([256, 128, 64], [263, 133, 65]),
+            ([320, 192, 160], [328, 198, 163]),
+            ([32, 0, 160], [33, 1, 169]),
+            ([448, 320, 256], [453, 325, 258]),
+        ] {
+            assert_eq!(at(&table, point), wanted, "{point:?}");
+        }
+    }
+
+    /// Needs a copy of the TV's WCR729.Bin, which is Samsung's and not here.
+    #[test]
+    fn whole_look_matches_the_reference() {
+        let Some(file) = std::env::var_os("FLUXA_WCR").and_then(|path| std::fs::read(path).ok())
+        else {
+            return;
+        };
+        let (from, length) = gamut_range(17);
+        let from = from as usize;
+        let gamut =
+            gamut_table(17, &file[..GAMUT_HEADER], &file[from..from + length]).expect("a table");
+        let table = tv_table(&gamut, ColorSpace::Custom(COLORS));
+        assert_eq!(at(&gamut, [512, 0, 0]), [367, 50, 21]);
+        assert_eq!(at(&table, [512, 0, 0]), [393, 63, 25]);
+        assert_eq!(at(&table, [320, 192, 160]), [287, 200, 167]);
+        let look = TvLook::new(&gamut, ColorSpace::Custom(COLORS), false).expect("a look");
+        assert!((look.scale - 1.358011).abs() < 1e-5, "{}", look.scale);
+        for (point, wanted) in [
+            ([0, 0, 0], [512, 512, 512]),
+            ([16, 0, 0], [427, 803, 703]),
+            ([0, 16, 0], [967, 487, 817]),
+            ([0, 0, 16], [668, 732, 498]),
+            ([12, 9, 8], [479, 523, 522]),
+            ([16, 8, 0], [448, 554, 751]),
+        ] {
+            let [r, g, b]: [usize; 3] = point;
+            let texel = look.texels[(b * SIZE + g) * SIZE + r];
+            let parts = [texel & 1023, texel >> 10 & 1023, texel >> 20 & 1023];
+            assert_eq!(parts, wanted, "{point:?}");
+        }
+        for (pixel, wanted) in [
+            ([0, 0, 0, 0], [0, 0, 0, 0]),
+            ([200, 150, 125, 255], [189, 154, 130, 255]),
+            ([100, 75, 63, 128], [94, 77, 65, 128]),
+            ([64, 0, 0, 64], [57, 25, 16, 64]),
+            ([30, 40, 20, 85], [34, 39, 24, 85]),
+            ([128, 40, 20, 128], [115, 56, 37, 128]),
+            ([128, 128, 128, 128], [128, 128, 128, 128]),
+            ([1, 0, 0, 1], [1, 0, 0, 1]),
+        ] {
+            let out = shade(&look, pixel.map(|c: i32| f64::from(c) / 255.0))
+                .map(|c| (c * 255.0).round() as i32);
+            for c in 0..4 {
+                assert!((out[c] - wanted[c]).abs() <= 1, "{pixel:?} -> {out:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn neutral_settings_change_nothing() {
+        let neutral = ColorSpace::Custom([[50; 3]; 6]);
+        assert_eq!(TvLook::new(&unchanged(), neutral, false), None);
+        assert_eq!(TvLook::new(&unchanged(), ColorSpace::Auto, false), None);
+    }
+
+    #[test]
+    fn unknown_reports_give_no_correction() {
+        assert_eq!(ColorSpace::reported(None, None), None);
+        assert_eq!(ColorSpace::reported(Some(1), None), None);
+        assert_eq!(ColorSpace::reported(Some(4), None), None);
+        let mut wrong = COLORS;
+        wrong[2][1] = 101;
+        assert_eq!(ColorSpace::reported(Some(4), Some(wrong)), None);
+        assert_eq!(ColorSpace::reported(Some(0), None), Some(ColorSpace::Auto));
+        assert_eq!(panel_of("QE65S95CATXXH"), Some(17));
+        assert_eq!(panel_of("QN55S95CAFXZA"), Some(16));
+        assert_eq!(panel_of("QE65S95DATXXH"), None);
+        assert_eq!(panel_of("QE83S95CATXXH"), None);
+        assert_eq!(gamut_table(17, &[0; GAMUT_HEADER], &[0; GAMUT_BLOCK]), None);
+        assert_eq!(gamut_table(17, &[], &[]), None);
+    }
+
+    #[test]
+    fn the_setting_picks_the_table() {
+        let look = |undo| {
+            TvLook::new(&unchanged(), ColorSpace::Custom(COLORS), undo).map(Arc::new)
+        };
+        offer(TvLooks {
+            plain: look(false),
+            calmer: look(true),
+        });
+        let (on, table) = wanted(Some("on"), false);
+        let (calmer, other) = wanted(Some("calmer"), false);
+        assert!(table.is_some() && other.is_some() && table != other);
+        assert!(on != 0 && calmer != 0 && on != calmer);
+        for (setting, hdr) in [(Some("on"), true), (Some("off"), false), (None, false)] {
+            assert_eq!(wanted(setting, hdr), (0, None));
+        }
+    }
+}

@@ -11,3 +11,4 @@ pub mod hdr;
 pub mod mpv;
 pub(crate) mod player;
 pub(crate) mod trailer;
+pub mod tv_look;

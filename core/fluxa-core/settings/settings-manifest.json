@@ -548,6 +548,13 @@
       "category": "playback"
     },
     {
+      "key": "tvColors",
+      "type": "string",
+      "default": "off",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "hi10pQueue",
       "type": "string",
       "default": "1",

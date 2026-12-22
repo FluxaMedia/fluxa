@@ -10,9 +10,17 @@
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use fluxa_host::tv_look::{self, ColorSpace, TvLook, TvLooks};
+
+/// The panels' gamut tables, which the TV applies to its own video.
+const GAMUT_FILE: &str = "/usr/share/factory-data/WCR729.Bin";
+const PAGE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Limit for one answer from the service.
 const CALL_TIMEOUT_MS: c_int = 500;
@@ -77,9 +85,9 @@ pub fn settings() -> Option<PictureSettings> {
 }
 
 /// Reads the settings now and once more when the first video plays, because
-/// the TV may still report its home screen's mode at the start.
+/// the TV may still report its home screen's mode at the start, and offers the
+/// colour table made from them ("Match TV colors").
 pub fn start(playing: Arc<AtomicBool>) {
-    // Read and logged only; nothing uses the values yet.
     if std::env::var_os("FLUXA_AVOC").is_some_and(|value| value == "0") {
         return;
     }
@@ -166,7 +174,8 @@ fn run(playing: &AtomicBool) {
     let first = service.read_all(true);
     eprintln!("avoc: {first:?}");
     eprintln!("avoc: mpv options {:?}", first.mpv_options());
-    store(first);
+    let source = LookSource::find();
+    store(first, source.as_ref());
     while !playing.load(Ordering::Relaxed) {
         std::thread::sleep(LOOK);
     }
@@ -175,14 +184,123 @@ fn run(playing: &AtomicBool) {
         eprintln!("avoc: unchanged at the first video");
     } else {
         eprintln!("avoc: changed by the first video: {}", changes(&first, &now));
-        store(now);
+        // During HDR the TV reports its HDR settings, which are not SDR's.
+        if now.hdr_type == Some(0) {
+            store(now, source.as_ref());
+        }
     }
 }
 
-fn store(settings: PictureSettings) {
+fn store(settings: PictureSettings, source: Option<&LookSource>) {
     if let Ok(mut slot) = SETTINGS.lock() {
         *slot = Some(settings);
     }
+    let space = (settings.hdr_type == Some(0))
+        .then(|| ColorSpace::reported(settings.color_space, settings.custom_colors))
+        .flatten();
+    let looks = match (source, space) {
+        (Some(source), Some(space)) => {
+            let look = |undo_boost| TvLook::new(&source.gamut, space, undo_boost).map(Arc::new);
+            TvLooks {
+                plain: look(false),
+                calmer: look(true),
+            }
+        }
+        _ => TvLooks::default(),
+    };
+    eprintln!(
+        "avoc: colour table {}",
+        match &looks.plain {
+            Some(look) => format!("ready, scale {:.6}", look.scale),
+            None => "none: nothing to correct, or not known for this TV".to_owned(),
+        }
+    );
+    tv_look::offer(looks);
+}
+
+/// What the colour table needs besides the settings: this panel's own gamut
+/// table, out of the TV's files.
+struct LookSource {
+    gamut: Vec<[i32; 3]>,
+}
+
+impl LookSource {
+    fn find() -> Option<Self> {
+        let model = model_name()?;
+        let Some(panel) = tv_look::panel_of(&model) else {
+            eprintln!("avoc: no colour table known for model {model}");
+            return None;
+        };
+        match read_gamut(panel) {
+            Ok(gamut) => {
+                eprintln!("avoc: gamut table {panel} read for model {model}");
+                Some(Self { gamut })
+            }
+            Err(error) => {
+                eprintln!("avoc: gamut table {panel} for model {model}: {error}");
+                None
+            }
+        }
+    }
+}
+
+fn read_gamut(panel: usize) -> Result<Vec<[i32; 3]>, String> {
+    let (start, length) = tv_look::gamut_range(panel);
+    let mut file = std::fs::File::open(GAMUT_FILE).map_err(|error| error.to_string())?;
+    let mut header = [0; tv_look::GAMUT_HEADER];
+    let mut block = vec![0; length];
+    file.read_exact(&mut header)
+        .and_then(|()| file.seek(SeekFrom::Start(start)))
+        .and_then(|_| file.read_exact(&mut block))
+        .map_err(|error| error.to_string())?;
+    tv_look::gamut_table(panel, &header, &block).ok_or_else(|| "unexpected contents".to_owned())
+}
+
+/// Such as QE65S95CATXXH: from Tizen, or else from the TV's own information page.
+fn model_name() -> Option<String> {
+    let system = system_model();
+    if let Some(name) = system.as_deref().filter(|name| tv_look::panel_of(name).is_some()) {
+        return Some(name.to_owned());
+    }
+    match page_model() {
+        Ok(name) => Some(name),
+        Err(error) => {
+            eprintln!("avoc: model name: Tizen says {system:?}, information page: {error}");
+            system
+        }
+    }
+}
+
+fn system_model() -> Option<String> {
+    let info = crate::ffi::SystemInfo::load()
+        .map_err(|error| eprintln!("avoc: {error}"))
+        .ok()?;
+    let mut text = null_mut();
+    unsafe {
+        (info.system_info_get_platform_string)(
+            c"http://tizen.org/system/model_name".as_ptr(),
+            &mut text,
+        );
+        crate::ffi::owned(text)
+    }
+}
+
+fn page_model() -> Result<String, String> {
+    let page = || -> std::io::Result<String> {
+        let mut stream =
+            TcpStream::connect_timeout(&([127, 0, 0, 1], 8001).into(), PAGE_TIMEOUT)?;
+        stream.set_read_timeout(Some(PAGE_TIMEOUT))?;
+        stream.write_all(b"GET /api/v2/ HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")?;
+        let mut answer = Vec::new();
+        stream.take(1 << 16).read_to_end(&mut answer)?;
+        Ok(String::from_utf8_lossy(&answer).into_owned())
+    };
+    let answer = page().map_err(|error| error.to_string())?;
+    answer
+        .split_once("\"modelName\"")
+        .and_then(|(_, rest)| rest.split('"').nth(1))
+        .map(str::to_owned)
+        .ok_or_else(|| "no model name".to_owned())
 }
 
 /// The settings that differ, one "name: old -> new" each.

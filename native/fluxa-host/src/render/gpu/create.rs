@@ -326,6 +326,7 @@ impl Gpu {
             clear_color: clear,
             egui_context,
             egui_renderer,
+            look: 0,
             presenter: None,
             presented: None,
             under_modal: None,

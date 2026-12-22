@@ -1,14 +1,29 @@
 use super::*;
 use crate::Snapshot;
+use fluxa_renderer::egui_wgpu_backend::LookTable;
 
 pub(crate) fn upload_frame(state: &mut RendererState) {
     let RendererState {
-        player, video, gpu, ..
+        player,
+        video,
+        gpu,
+        settings,
+        ..
     } = state;
     let (Some(player), Some(video), Some(gpu)) = (player.as_mut(), video.as_mut(), gpu.as_mut())
     else {
         return;
     };
+    let hdr = player
+        .last_stats
+        .as_ref()
+        .and_then(|stats| stats.gamma.as_deref())
+        .is_some_and(|gamma| matches!(gamma, "pq" | "hlg"));
+    use_look(
+        gpu,
+        settings.values.get("tvColors").and_then(Value::as_str),
+        hdr,
+    );
     video.set_queue(gpu.queue());
     if let Some(view) = video.render(&gpu.device) {
         gpu.set_hdr_video(Some(view.clone()));
@@ -24,12 +39,37 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
                 renderer.free_texture(&player.retired_textures.remove(0));
             }
         }
-        player.texture = Some(renderer.register_native_texture(
+        let texture = renderer.register_native_texture(
             &gpu.device,
             &view,
             wgpu::FilterMode::Linear,
-        ));
+        );
+        renderer.draw_with_look(texture);
+        player.texture = Some(texture);
     }
+}
+
+/// Draws mpv's pictures in the TV's own colours, or as they are.
+fn use_look(gpu: &mut crate::render::gpu::Gpu, setting: Option<&str>, hdr: bool) {
+    let (key, look) = crate::playback::tv_look::wanted(setting, hdr);
+    if key == gpu.look {
+        return;
+    }
+    gpu.look = key;
+    let table = look.as_ref().map(|look| LookTable {
+        size: look.size,
+        scale: look.scale,
+        texels: &look.texels,
+    });
+    gpu.egui_renderer
+        .lock()
+        .set_look(&gpu.device, gpu.queue(), table.as_ref());
+    // The picture's id is the same: without this a paused video keeps its look.
+    gpu.forget_presented();
+    crate::host_log(format!(
+        "TV colours: {}",
+        if table.is_some() { setting.unwrap_or("on") } else { "off" }
+    ));
 }
 
 /// Earlier pictures kept registered: the presenter's queue holds one frame

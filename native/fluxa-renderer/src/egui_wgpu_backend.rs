@@ -13,7 +13,7 @@ use egui_wgpu::{Renderer, RendererOptions};
 use crate::glass::{GlassPane, GlassPass, GlassStyle};
 use crate::mipmaps;
 
-pub use egui_wgpu::ScreenDescriptor;
+pub use egui_wgpu::{LookTable, ScreenDescriptor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fingerprint {
@@ -308,6 +308,20 @@ impl EguiWgpuBackend {
         encoder.finish()
     }
 
+    /// The colour table for textures given to `draw_with_look`; `None` for off.
+    pub fn set_look(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        table: Option<&LookTable<'_>>,
+    ) {
+        self.renderer.set_look(device, queue, table);
+    }
+
+    pub fn draw_with_look(&mut self, id: TextureId) {
+        self.renderer.draw_with_look(id);
+    }
+
     pub fn free_texture(&mut self, id: &TextureId) {
         self.renderer.free_texture(id);
     }
@@ -410,4 +424,186 @@ fn scissor(clip: Rect, descriptor: &ScreenDescriptor) -> Option<[u32; 4]> {
     let x1 = ((clip.max.x * ppp).round().max(0.0) as u32).clamp(x0, width);
     let y1 = ((clip.max.y * ppp).round().max(0.0) as u32).clamp(y0, height);
     (x1 > x0 && y1 > y0).then(|| [x0, y0, x1 - x0, y1 - y0])
+}
+
+#[cfg(all(test, feature = "desktop-demo"))]
+mod tests {
+    use super::*;
+
+    const WIDTH: u32 = 8;
+
+    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        if let Some(backends) = wgpu::Backends::from_env() {
+            descriptor.backends = backends;
+        }
+        let instance = wgpu::Instance::new(descriptor);
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .ok()?;
+        eprintln!("look test on {:?}", adapter.get_info());
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .ok()
+    }
+
+    fn target(device: &wgpu::Device, usage: wgpu::TextureUsages) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: WIDTH,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    fn draw(
+        backend: &mut EguiWgpuBackend,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        picture: TextureId,
+    ) -> Vec<[u8; 4]> {
+        let output = target(
+            device,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH as f32, 1.0));
+        let mut mesh = egui::Mesh::with_texture(picture);
+        mesh.add_rect_with_uv(
+            rect,
+            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+        let jobs = [ClippedPrimitive {
+            clip_rect: rect,
+            primitive: Primitive::Mesh(mesh),
+        }];
+        let commands = backend.render_frame(
+            device,
+            queue,
+            &output.create_view(&wgpu::TextureViewDescriptor::default()),
+            wgpu::Color::TRANSPARENT,
+            &jobs,
+            &ScreenDescriptor {
+                size_in_pixels: [WIDTH, 1],
+                pixels_per_point: 1.0,
+            },
+            |_| None,
+        );
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            output.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: None,
+                },
+            },
+            output.size(),
+        );
+        queue.submit([commands, encoder.finish()]);
+        readback.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = readback.slice(..).get_mapped_range().unwrap();
+        data[..WIDTH as usize * 4]
+            .chunks_exact(4)
+            .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
+            .collect()
+    }
+
+    /// A table that takes a quarter off red and gives an eighth of it to green.
+    #[test]
+    fn the_look_changes_only_marked_textures() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no graphics device: look test skipped");
+            return;
+        };
+        let pixels: [[u8; 4]; WIDTH as usize] = [
+            [0, 0, 0, 0],
+            [200, 100, 40, 255],
+            [100, 50, 20, 128],
+            [255, 0, 0, 255],
+            [0, 0, 255, 255],
+            [128, 128, 128, 255],
+            [255, 255, 255, 255],
+            [1, 0, 0, 1],
+        ];
+        let picture = target(
+            &device,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
+        queue.write_texture(
+            picture.as_image_copy(),
+            pixels.as_flattened(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(WIDTH * 4),
+                rows_per_image: None,
+            },
+            picture.size(),
+        );
+        let view = picture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut backend = EguiWgpuBackend::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let plain =
+            backend.register_native_texture(&device, &view, wgpu::FilterMode::Nearest);
+        let marked =
+            backend.register_native_texture(&device, &view, wgpu::FilterMode::Nearest);
+        backend.draw_with_look(marked);
+
+        const SIZE: u32 = 5;
+        let scale = 0.25 * 1023.0 / 511.0;
+        let stored = |change: f32| (change / scale * 1023.0).round() as i32 + 512;
+        let texels: Vec<u32> = (0..SIZE.pow(3))
+            .map(|index| {
+                let red = (index % SIZE) as f32 / (SIZE - 1) as f32;
+                let [r, g] = [stored(-red / 4.0), stored(red / 8.0)];
+                r as u32 | (g as u32) << 10 | 512 << 20 | 3 << 30
+            })
+            .collect();
+        let table = LookTable {
+            size: SIZE,
+            scale,
+            texels: &texels,
+        };
+
+        assert_eq!(draw(&mut backend, &device, &queue, marked), pixels);
+        backend.set_look(&device, &queue, Some(&table));
+        assert_eq!(draw(&mut backend, &device, &queue, plain), pixels);
+        let looked = draw(&mut backend, &device, &queue, marked);
+        for (pixel, out) in pixels.iter().zip(&looked) {
+            let [r, g, b, a] = pixel.map(f32::from);
+            let grey = r == g && g == b;
+            let wanted = if grey || a == 0.0 {
+                [r, g, b, a]
+            } else {
+                [r * 0.75, g + r / 8.0, b, a]
+            };
+            for (value, wanted) in out.iter().zip(wanted) {
+                assert!(
+                    (f32::from(*value) - wanted).abs() <= 1.2,
+                    "{pixel:?} -> {out:?}"
+                );
+            }
+        }
+        assert_eq!(looked[0], [0; 4]);
+        backend.set_look(&device, &queue, None);
+        assert_eq!(draw(&mut backend, &device, &queue, marked), pixels);
+    }
 }

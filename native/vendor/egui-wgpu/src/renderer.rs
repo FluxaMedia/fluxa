@@ -238,6 +238,175 @@ struct Shaders {
     dithered: Option<wgpu::RenderPipeline>,
 }
 
+/// What a pipeline is built from, kept to build the look's when it is wanted.
+struct PipelineKit {
+    module: wgpu::ShaderModule,
+    uniform_bind_group_layout: wgpu::BindGroupLayout,
+    depth_stencil: Option<wgpu::DepthStencilState>,
+    output_color_format: wgpu::TextureFormat,
+    options: RendererOptions,
+}
+
+/// A colour table for some textures: `size` points per axis, red fastest, the
+/// change of each channel in 10 bits around 512, in units of `scale` / 1023.
+pub struct LookTable<'a> {
+    pub size: u32,
+    pub scale: f32,
+    pub texels: &'a [u32],
+}
+
+struct Look {
+    upright: wgpu::RenderPipeline,
+    mirrored: wgpu::RenderPipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+    /// None while the look is switched off.
+    bind_group: Option<wgpu::BindGroup>,
+}
+
+impl PipelineKit {
+    fn look(&self, device: &wgpu::Device, texture_layout: &wgpu::BindGroupLayout) -> Look {
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("egui_look_bind_group_layout"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Texture {
+                        multisampled: false,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    2,
+                    wgpu::BindingType::Buffer {
+                        has_dynamic_offset: false,
+                        min_binding_size: NonZeroU64::new(16),
+                        ty: wgpu::BufferBindingType::Uniform,
+                    },
+                ),
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("egui_look_pipeline_layout"),
+            bind_group_layouts: &[
+                Some(&self.uniform_bind_group_layout),
+                Some(texture_layout),
+                Some(&bind_group_layout),
+            ],
+            immediate_size: 0,
+        });
+        let entry = if self.output_color_format.is_srgb() {
+            "fs_look_linear_framebuffer"
+        } else {
+            "fs_look_gamma_framebuffer"
+        };
+        Look {
+            upright: self.pipeline(device, &layout, entry, false, false),
+            mirrored: self.pipeline(device, &layout, entry, false, true),
+            bind_group_layout,
+            bind_group: None,
+        }
+    }
+
+    fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        entry: &str,
+        dither: bool,
+        flip: bool,
+    ) -> wgpu::RenderPipeline {
+        let constants = [
+            ("FLIP", f64::from(u8::from(flip))),
+            ("DITHER", f64::from(u8::from(dither))),
+            (
+                "PREDICTABLE",
+                f64::from(u8::from(self.options.predictable_texture_filtering)),
+            ),
+        ];
+        profiling::scope!("create_render_pipeline");
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("egui_pipeline"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                entry_point: Some("vs_main"),
+                module: &self.module,
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 5 * 4,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    // 0: vec2 position
+                    // 1: vec2 texture coordinates
+                    // 2: uint color
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32],
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants[..1],
+                    ..Default::default()
+                },
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                unclipped_depth: false,
+                conservative: false,
+                cull_mode: None,
+                front_face: wgpu::FrontFace::default(),
+                polygon_mode: wgpu::PolygonMode::default(),
+                strip_index_format: None,
+            },
+            depth_stencil: self.depth_stencil.clone(),
+            multisample: wgpu::MultisampleState {
+                alpha_to_coverage_enabled: false,
+                count: self.options.msaa_samples.max(1),
+                mask: !0,
+            },
+
+            fragment: Some(wgpu::FragmentState {
+                module: &self.module,
+                entry_point: Some(entry),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: self.output_color_format,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants[1..],
+                    ..Default::default()
+                },
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shading {
+    Plain,
+    Dithered,
+    Look,
+}
+
 pub struct Flipped(pub bool);
 
 /// Renderer for a egui based GUI.
@@ -245,6 +414,11 @@ pub struct Renderer {
     upright: Shaders,
     mirrored: Shaders,
     gradients: Vec<bool>,
+
+    kit: PipelineKit,
+    look: Option<Look>,
+    /// User textures drawn with the look.
+    looked: Vec<epaint::TextureId>,
 
     index_buffer: SlicedBuffer,
     vertex_buffer: SlicedBuffer,
@@ -405,89 +579,24 @@ impl Renderer {
                 bias: wgpu::DepthBiasState::default(),
             });
 
-        let pipeline_for = |dither: bool, flip: bool| {
-            let constants = [
-                ("FLIP", f64::from(u8::from(flip))),
-                ("DITHER", f64::from(u8::from(dither))),
-                (
-                    "PREDICTABLE",
-                    f64::from(u8::from(options.predictable_texture_filtering)),
-                ),
-            ];
-            profiling::scope!("create_render_pipeline");
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("egui_pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    entry_point: Some("vs_main"),
-                    module: &module,
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 5 * 4,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        // 0: vec2 position
-                        // 1: vec2 texture coordinates
-                        // 2: uint color
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32],
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &constants[..1],
-                        ..Default::default()
-                    },
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    unclipped_depth: false,
-                    conservative: false,
-                    cull_mode: None,
-                    front_face: wgpu::FrontFace::default(),
-                    polygon_mode: wgpu::PolygonMode::default(),
-                    strip_index_format: None,
-                },
-                depth_stencil: depth_stencil.clone(),
-                multisample: wgpu::MultisampleState {
-                    alpha_to_coverage_enabled: false,
-                    count: options.msaa_samples.max(1),
-                    mask: !0,
-                },
-
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(if output_color_format.is_srgb() {
-                        log::warn!("Detected a linear (sRGBA aware) framebuffer {output_color_format:?}. egui prefers Rgba8Unorm or Bgra8Unorm");
-                        "fs_main_linear_framebuffer"
-                    } else {
-                        "fs_main_gamma_framebuffer" // this is what we prefer
-                    }),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: output_color_format,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
-                                dst_factor: wgpu::BlendFactor::One,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &constants[1..],
-                        ..Default::default()
-                    },
-                }),
-                multiview_mask: None,
-                cache: None,
-            }
-        )
+        let kit = PipelineKit {
+            module,
+            uniform_bind_group_layout,
+            depth_stencil,
+            output_color_format,
+            options,
         };
-
+        let entry = if output_color_format.is_srgb() {
+            log::warn!("Detected a linear (sRGBA aware) framebuffer {output_color_format:?}. egui prefers Rgba8Unorm or Bgra8Unorm");
+            "fs_main_linear_framebuffer"
+        } else {
+            "fs_main_gamma_framebuffer" // this is what we prefer
+        };
         let shaders = |flip| Shaders {
-            plain: pipeline_for(false, flip),
-            dithered: options.dithering.then(|| pipeline_for(true, flip)),
+            plain: kit.pipeline(device, &pipeline_layout, entry, false, flip),
+            dithered: options
+                .dithering
+                .then(|| kit.pipeline(device, &pipeline_layout, entry, true, flip)),
         };
         let upright = shaders(false);
         let mirrored = shaders(true);
@@ -501,6 +610,9 @@ impl Renderer {
             upright,
             mirrored,
             gradients: Vec::new(),
+            kit,
+            look: None,
+            looked: Vec::new(),
             vertex_buffer: SlicedBuffer {
                 buffer: create_vertex_buffer(device, VERTEX_BUFFER_START_CAPACITY),
                 slices: Vec::with_capacity(64),
@@ -542,6 +654,94 @@ impl Renderer {
         screen_descriptor: &ScreenDescriptor,
     ) {
         self.render_from(render_pass, paint_jobs, 0, screen_descriptor);
+    }
+
+    /// Draws the textures given to [`Self::draw_with_look`] through a colour
+    /// table from now on; `None` draws them as they are again.
+    pub fn set_look(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        table: Option<&LookTable<'_>>,
+    ) {
+        let Some(table) = table else {
+            if let Some(look) = &mut self.look {
+                look.bind_group = None;
+            }
+            return;
+        };
+        let size = wgpu::Extent3d {
+            width: table.size,
+            height: table.size,
+            depth_or_array_layers: table.size,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("egui_look_table"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgb10a2Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            bytemuck::cast_slice(table.texels),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * table.size),
+                rows_per_image: Some(table.size),
+            },
+            size,
+        );
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("egui_look_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let points = table.size as f32;
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("egui_look_uniform"),
+            contents: bytemuck::cast_slice(&[
+                table.scale,
+                (points - 1.0) / points,
+                0.5 / points,
+                0.0,
+            ]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let kit = &self.kit;
+        let texture_layout = &self.texture_bind_group_layout;
+        let look = self
+            .look
+            .get_or_insert_with(|| kit.look(device, texture_layout));
+        look.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("egui_look_bind_group"),
+            layout: &look.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        }));
+    }
+
+    /// Marks a texture for [`Self::set_look`], until it is freed.
+    pub fn draw_with_look(&mut self, id: epaint::TextureId) {
+        self.looked.push(id);
     }
 
     pub fn set_flipped(&mut self, flipped: bool) {
@@ -586,7 +786,15 @@ impl Renderer {
         // Whether or not we need to reset the render pass because a paint callback has just
         // run.
         let mut needs_reset = true;
-        let mut shading = false;
+        let mut shading = Shading::Plain;
+        let look = self.look.as_ref().and_then(|look| {
+            let pipeline = if self.flipped() {
+                &look.mirrored
+            } else {
+                &look.upright
+            };
+            Some((pipeline, look.bind_group.as_ref()?))
+        });
         let flipped = self.flipped();
         let shaders = if flipped {
             &self.mirrored
@@ -616,7 +824,7 @@ impl Renderer {
                     1.0,
                 );
                 render_pass.set_pipeline(&shaders.plain);
-                shading = false;
+                shading = Shading::Plain;
                 render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                 needs_reset = false;
             }
@@ -662,15 +870,25 @@ impl Renderer {
                     let gradient = gradients.next().copied().unwrap_or_default();
 
                     if let Some(Texture { bind_group, .. }) = self.textures.get(&mesh.texture_id) {
-                        if let Some(dithered) = &shaders.dithered
-                            && gradient != shading
-                        {
-                            shading = gradient;
-                            render_pass.set_pipeline(if gradient {
-                                dithered
-                            } else {
-                                &shaders.plain
-                            });
+                        let wanted = if look.is_some() && self.looked.contains(&mesh.texture_id) {
+                            Shading::Look
+                        } else if gradient && shaders.dithered.is_some() {
+                            Shading::Dithered
+                        } else {
+                            Shading::Plain
+                        };
+                        if wanted != shading {
+                            shading = wanted;
+                            match (wanted, look, &shaders.dithered) {
+                                (Shading::Look, Some((pipeline, bind_group)), _) => {
+                                    render_pass.set_pipeline(pipeline);
+                                    render_pass.set_bind_group(2, bind_group, &[]);
+                                }
+                                (Shading::Dithered, _, Some(dithered)) => {
+                                    render_pass.set_pipeline(dithered);
+                                }
+                                _ => render_pass.set_pipeline(&shaders.plain),
+                            }
                         }
                         render_pass.set_bind_group(1, bind_group, &[]);
                         render_pass.set_index_buffer(
@@ -920,6 +1138,7 @@ impl Renderer {
     }
 
     pub fn free_texture(&mut self, id: &epaint::TextureId) {
+        self.looked.retain(|looked| looked != id);
         if let Some(texture) = self.textures.remove(id).and_then(|t| t.texture) {
             texture.destroy();
         }

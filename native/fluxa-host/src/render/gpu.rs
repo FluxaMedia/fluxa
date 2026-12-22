@@ -31,6 +31,8 @@ pub(crate) struct Gpu {
     clear_color: wgpu::Color,
     pub(crate) egui_context: egui::Context,
     pub(crate) egui_renderer: SharedBackend,
+    /// Which colour table mpv's pictures are drawn with (`tv_look::wanted`).
+    pub(crate) look: u32,
     presenter: Option<Presenter>,
     presented: Drawn,
     under_modal: Option<UnderModal>,

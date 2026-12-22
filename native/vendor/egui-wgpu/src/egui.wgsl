@@ -207,3 +207,43 @@ fn fs_main_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     return out_color_gamma;
 }
+
+// -----------------------------------------------
+// The look: a colour table for video pictures, on top of egui's own shaders.
+
+struct Look {
+    /// Range of the table's changes.
+    scale: f32,
+    /// (size - 1) / size and 0.5 / size of the table.
+    spread: f32,
+    start: f32,
+    padding: f32,
+};
+@group(2) @binding(0) var look_table: texture_3d<f32>;
+@group(2) @binding(1) var look_sampler: sampler;
+@group(2) @binding(2) var<uniform> look: Look;
+
+fn with_look(pixel: vec4<f32>) -> vec4<f32> {
+    // Most of a subtitle picture is empty: no table read, and it stays exactly 0.
+    if pixel.a <= 0.0 {
+        return pixel;
+    }
+    let color = clamp(pixel.rgb / pixel.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    let stored = textureSampleLevel(look_table, look_sampler, color * look.spread + look.start, 0.0).rgb;
+    // Greys stay untouched between table points.
+    let high = max(color.r, max(color.g, color.b));
+    let low = min(color.r, min(color.g, color.b));
+    let change = (stored - 512.0 / 1023.0) * look.scale * clamp((high - low) * 64.0, 0.0, 1.0);
+    return vec4<f32>(clamp(color + change, vec3<f32>(0.0), vec3<f32>(1.0)) * pixel.a, pixel.a);
+}
+
+@fragment
+fn fs_look_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
+    return in.color * with_look(sample_texture(in));
+}
+
+@fragment
+fn fs_look_linear_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
+    let color = in.color * with_look(sample_texture(in));
+    return vec4<f32>(linear_from_gamma_rgb(color.rgb), color.a);
+}

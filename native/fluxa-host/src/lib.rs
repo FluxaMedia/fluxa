@@ -147,6 +147,7 @@ pub use images::dom_images;
 #[cfg(feature = "gl-video")]
 pub use playback::gl_video;
 pub use playback::hdr;
+pub use playback::tv_look;
 #[cfg(not(target_arch = "wasm32"))]
 pub use playback::mpv;
 pub mod skins;
