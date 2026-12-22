@@ -1228,6 +1228,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 }
 
 @media (form: mobile) {
+  .panel-layer { padding-bottom: var(--space-4); }
   .layer.sheet-on-mobile { place: bottom center; padding: 0; }
   .sheet-on-mobile .player-panel, .sync-panel { width: min(100vw, 480px); }
 }
