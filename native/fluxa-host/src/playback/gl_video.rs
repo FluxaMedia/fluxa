@@ -114,13 +114,9 @@ impl Gl {
         instance
             .bind_api(query(egl::CONTEXT_CLIENT_TYPE)? as egl::Enum)
             .map_err(|error| format!("EGL API unavailable: {error}"))?;
+        let attributes = adapter.context_attributes().ok_or("no EGL context attributes")?;
         let context = instance
-            .create_context(
-                display,
-                config,
-                Some(shared),
-                &[egl::CONTEXT_CLIENT_VERSION, 3, egl::NONE],
-            )
+            .create_context(display, config, Some(shared), attributes)
             .map_err(|error| format!("no shared video context: {error}"))?;
         let surface = instance
             .create_pbuffer_surface(display, config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE])

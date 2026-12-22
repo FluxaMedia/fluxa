@@ -175,6 +175,7 @@ struct EglContext {
     display: khronos_egl::Display,
     raw: khronos_egl::Context,
     pbuffer: Option<khronos_egl::Surface>,
+    attributes: Arc<[khronos_egl::Int]>,
 }
 
 static DIRECT_SURFACE: core::sync::atomic::AtomicPtr<ffi::c_void> =
@@ -289,6 +290,10 @@ impl AdapterContext {
     /// This provides access to EGL functions and the ability to load GL and EGL extension functions.
     pub fn egl_instance(&self) -> Option<&EglInstance> {
         self.egl.as_ref().map(|egl| &*egl.instance)
+    }
+
+    pub fn context_attributes(&self) -> Option<&[khronos_egl::Int]> {
+        self.egl.as_ref().map(|egl| &*egl.attributes)
     }
 
     /// Returns the EGLDisplay corresponding to the adapter context.
@@ -721,6 +726,7 @@ impl Inner {
                 raw: context,
                 pbuffer,
                 version,
+                attributes: chosen_attributes.as_slice().into(),
             },
             version,
             supports_native_window,
