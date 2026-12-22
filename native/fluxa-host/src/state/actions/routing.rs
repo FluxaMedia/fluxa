@@ -43,6 +43,14 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
                 }
             }
             NativeAction::Search { query } => {
+                if state.route == Route::Detail {
+                    state.search_returns.push(crate::SearchReturn {
+                        id: state.detail.id.clone(),
+                        content_type: state.detail.content_type.clone(),
+                        origin: state.detail_origin,
+                        query: query.clone(),
+                    });
+                }
                 let command = json!({
                     "type": "searchRequested",
                     "query": query.trim(),

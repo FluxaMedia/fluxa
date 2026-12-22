@@ -312,6 +312,10 @@ impl PlayerSession {
             || self.last_activity.elapsed() < CONTROLS_TIMEOUT
     }
 
+    pub(crate) fn panel_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
     pub(super) fn hide(&mut self) {
         self.scrub = None;
         if let Some(past) = Instant::now().checked_sub(CONTROLS_TIMEOUT) {

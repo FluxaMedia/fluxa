@@ -419,6 +419,7 @@ hero-synopsis-size { font-size: 16; }
 .poster.square { width: square-size; }
 
 .poster-art, .mini-poster-art { aspect-ratio: 2 / 3; }
+.poster-art { border-radius: var(--radius-md); }
 
 .poster-art.wide,
 .poster-art.landscape { aspect-ratio: 210 / 119; width: wide-width; }
