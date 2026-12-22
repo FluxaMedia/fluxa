@@ -186,6 +186,30 @@ pub fn ambient_nodes(
     let title_bottom = genres_y - genres_size * 1.6;
     let title_alpha = ease(stage.title) * overlay;
     let title_rise = (1.0 - ease_out(stage.title)) * TITLE_RISE;
+    let logo = view.logo.as_deref().filter(|url| !url.trim().is_empty());
+    let logo_bounds = Vec2::new(viewport.width * 0.36, viewport.height * 0.2);
+    let logo_target = crate::artwork_target_size(logo_bounds, context.pixels_per_point());
+    let logo_texture = assets.texture_for(logo, logo_target, ArtworkPriority::Hero);
+    if let Some((texture, [width, height])) = logo_texture.zip(assets.texture_size(logo)) {
+        let aspect = width as f32 / height.max(1) as f32;
+        let size = if logo_bounds.y * aspect > logo_bounds.x {
+            Vec2::new(logo_bounds.x, logo_bounds.x / aspect)
+        } else {
+            Vec2::new(logo_bounds.y * aspect, logo_bounds.y)
+        };
+        let rect = crate::gfx::rect_at(Pos2::new(margin, title_bottom + title_rise - size.y), size);
+        add(
+            3,
+            crate::skin::scene_quad(
+                layer + 3,
+                screen,
+                rect,
+                Fill::Solid(white(title_alpha)),
+                Some((texture, fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0))),
+            ),
+        );
+    }
+    let titled = logo.is_none_or(|url| assets.artwork_failed(Some(url), logo_target));
     let mut text = |slot: u32, content: &str, size: f32, weight: f32, bottom: f32, color: Rgba| {
         let shaped = shaper.lock().unwrap().shape(
             content,
@@ -209,7 +233,7 @@ pub fn ambient_nodes(
                     color}},
         );
     };
-    if !view.title.is_empty() {
+    if titled && !view.title.is_empty() {
         text(3, &view.title, title_size, 700.0, title_bottom + title_rise, white(title_alpha));
     }
     let genres = view.genres.join("  •  ");
