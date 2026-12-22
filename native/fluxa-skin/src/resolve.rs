@@ -229,6 +229,10 @@ impl LazyList {
         self.flow
     }
 
+    pub fn source(&self) -> &str {
+        self.node.each.as_deref().unwrap_or_default()
+    }
+
     pub fn carries_data(&self) -> bool {
         !self.vars.is_empty()
     }

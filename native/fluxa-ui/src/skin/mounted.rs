@@ -1,4 +1,5 @@
 use super::layout::{IdMap, Placed, Solver, Spec};
+use super::window::{self, Axis, Scroller, Track};
 use super::*;
 use crate::theme::stylesheet::{self, Style};
 use crate::widgets::poster_overlay::Canvas;
@@ -23,32 +24,116 @@ struct Widget {
     parts: Option<ClassParts>,
     chain: Vec<Link>,
     children: Vec<Widget>,
-    stamp: u64,
     target: Anim,
     tween: Option<Tween>,
     natural: Cell<f32>,
-    painted: Cell<
-        Option<(
-            Rect,
-            Rect,
-            bool,
-            i32,
-            u64,
-            u32,
-            Style,
-            u8,
-            Option<(u8, u64)>,
-            u32,
-            u64,
-            ((u64, u64), Option<Color32>),
-        )>,
-    >,
+    painted: RefCell<Option<Painted>>,
+    order: Cell<i32>,
+    spec: RefCell<Option<([u32; 6], Option<Spec>)>>,
     page: Cell<usize>,
     context: u64,
-    hosts: Vec<Host>,
+    tracks: Vec<String>,
+    strips: usize,
     list: Option<Box<str>>,
-    growing: bool,
-    stale: bool,
+}
+
+type PaintKey = (
+    bool,
+    u64,
+    u32,
+    Style,
+    u8,
+    Option<(u8, u64)>,
+    u32,
+    u64,
+    (u64, Option<Color32>),
+);
+
+struct Painted {
+    key: PaintKey,
+    order: i32,
+    rect: Rect,
+    clip: Rect,
+    rounded: Option<Shared<[Rounded]>>,
+    parts: Vec<(u32, Node)>,
+    frame: u64,
+}
+
+impl Painted {
+    fn relayered(&mut self, order: i32) {
+        for (_, node) in &mut self.parts {
+            node.layer += order - self.order;
+        }
+        self.order = order;
+    }
+
+    fn moved(&self, rect: Rect, clip: Rect, rounded: Option<&Shared<[Rounded]>>) -> Option<Vec<(u32, Node)>> {
+        let grown = rect.size() - self.rect.size();
+        if grown.x.abs() > 0.01 || grown.y.abs() > 0.01 {
+            return None;
+        }
+        let by = rect.min - self.rect.min;
+        let was_clip = scene_rect(self.clip);
+        let was_inside = scene_rect(self.clip.intersect(self.rect));
+        let own = |shape: &Rounded| {
+            shape.rect == scene_rect(self.rect)
+        };
+        self.parts
+            .iter()
+            .map(|(slot, node)| {
+                let clip = if node.clip == was_clip {
+                    scene_rect(clip)
+                } else if node.clip == was_inside {
+                    scene_rect(clip.intersect(rect))
+                } else {
+                    return None;
+                };
+                let rounded = match node.rounded.as_deref() {
+                    shapes if shapes == self.rounded.as_deref() => rounded.cloned(),
+                    Some([outer @ .., last])
+                        if own(last) && outer == self.rounded.as_deref().unwrap_or_default() =>
+                    {
+                        let mut shapes = rounded.map_or_else(Vec::new, |shapes| shapes.to_vec());
+                        shapes.push(Rounded {
+                            rect: scene_rect(rect),
+                            radii: last.radii,
+                        });
+                        Some(Shared::from(shapes))
+                    }
+                    _ => return None,
+                };
+                Some((
+                    *slot,
+                    Node {
+                        layer: node.layer,
+                        clip,
+                        rounded,
+                        primitive: translated(&node.primitive, by),
+                    },
+                ))
+            })
+            .collect()
+    }
+}
+
+fn translated(primitive: &Primitive, by: Vec2) -> Primitive {
+    let mut moved = primitive.clone();
+    match &mut moved {
+        Primitive::Quad { rect, .. } | Primitive::Shadow { rect, .. } | Primitive::Hole { rect, .. } => {
+            rect.x += by.x;
+            rect.y += by.y;
+        }
+        Primitive::Text { origin, .. } => {
+            origin[0] += by.x;
+            origin[1] += by.y;
+        }
+        Primitive::Turned { pivot, inner, .. } => {
+            pivot[0] += by.x;
+            pivot[1] += by.y;
+            **inner = translated(inner, by);
+        }
+    }
+    moved
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -97,7 +182,15 @@ pub struct MountedSkin {
     placed: Placed,
     solver: SolverSlot,
     catalog: Catalog,
-    hosts: Vec<Host>,
+    ids: HashMap<String, usize>,
+    tracks: HashMap<String, Track>,
+    members: IdMap<(String, usize)>,
+    pins: RefCell<Vec<(String, usize)>>,
+    revealed: Vec<(String, usize)>,
+    row_offsets: Vec<f32>,
+    float: Cell<Option<usize>>,
+    invalid: RefCell<Vec<usize>>,
+    frame: Cell<u64>,
     scrolled: HashMap<String, Vec2>,
     states: std::cell::RefCell<IdMap<(Rect, u8)>>,
     focused_styles: std::cell::RefCell<IdMap<Style>>,
@@ -105,8 +198,6 @@ pub struct MountedSkin {
     float_solver: SolverSlot,
     rail_open: Cell<bool>,
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
-    relayout: Cell<bool>,
-    epoch: Epoch,
 }
 
 #[derive(Default)]
@@ -123,7 +214,7 @@ struct OpenFloat {
 }
 
 fn forget(widget: &Widget) {
-    widget.painted.set(None);
+    widget.painted.take();
     for child in &widget.children {
         forget(child);
     }
@@ -132,13 +223,13 @@ fn forget(widget: &Widget) {
 #[derive(Default)]
 struct Catalog {
     logos: Vec<String>,
-    rows: Vec<Vec<usize>>,
+    rows: Vec<(usize, Vec<usize>)>,
     panes: Vec<Vec<usize>>,
 }
 
 impl Catalog {
     fn of(roots: &[Widget]) -> Self {
-        fn walk(nodes: &[Widget], path: &mut Vec<usize>, into: &mut Catalog) {
+        fn walk(nodes: &[Widget], path: &mut Vec<usize>, ordinal: &mut usize, into: &mut Catalog) {
             for (index, widget) in nodes.iter().enumerate() {
                 path.push(index);
                 let name = prop(&widget.skin, "logo");
@@ -149,19 +240,21 @@ impl Catalog {
                 {
                     into.logos.push(name.into_owned());
                 }
+                *ordinal += number(&widget.skin, "strips").unwrap_or(0.0) as usize;
                 if widget.skin.kind == "scroll" {
                     if prop(&widget.skin, "axis") != "y" {
-                        into.rows.push(path.clone());
+                        into.rows.push((*ordinal, path.clone()));
+                        *ordinal += 1;
                     } else {
                         into.panes.push(path.clone());
                     }
                 }
-                walk(&widget.children, path, into);
+                walk(&widget.children, path, ordinal, into);
                 path.pop();
             }
         }
         let mut catalog = Self::default();
-        walk(roots, &mut Vec::new(), &mut catalog);
+        walk(roots, &mut Vec::new(), &mut 0, &mut catalog);
         catalog
     }
 }
@@ -315,185 +408,329 @@ impl Drop for SolverSlot {
     }
 }
 
-struct Cached {
-    stamp: u64,
-    frame: [u32; 6],
-    spec: Option<Spec>,
+struct View<'a> {
+    scrolled: &'a HashMap<String, Vec2>,
+    fresh: HashMap<String, Vec2>,
+    placed: &'a Placed,
+    size: Vec2,
+    scroll_y: f32,
 }
 
-thread_local! {
-    static EPOCH: Cell<u64> = const { Cell::new(0) };
-    static SPECS: RefCell<HashMap<u64, HashMap<usize, Cached>>> = RefCell::new(HashMap::new());
-}
-
-static NEXT_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-fn stamp() -> u64 {
-    NEXT_STAMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-#[derive(Default)]
-struct Epoch(u64);
-
-impl Epoch {
-    fn renew(&mut self) {
-        self.forget();
-        self.0 = stamp();
+impl View<'_> {
+    fn offset(&self, track: &Track) -> f32 {
+        match &track.scroller {
+            Some(Scroller::Strip(key)) => self.at(key).x,
+            Some(Scroller::Pane(key)) => self.at(key).y,
+            _ => self.scroll_y,
+        }
     }
 
-    fn forget(&self) {
-        let _ = SPECS.try_with(|specs| specs.borrow_mut().remove(&self.0));
+    fn at(&self, key: &str) -> Vec2 {
+        self.fresh
+            .get(key)
+            .or_else(|| self.scrolled.get(key))
+            .copied()
+            .unwrap_or(Vec2::ZERO)
+    }
+
+    fn extent(&self, track: &Track) -> f32 {
+        let horizontal = track.axis == Some(Axis::X);
+        let full = if horizontal { self.size.x } else { self.size.y };
+        track
+            .scroller_id
+            .and_then(|id| self.placed.get(&id))
+            .map(|rect| if horizontal { rect.width() } else { rect.height() })
+            .filter(|extent| *extent > 0.0)
+            .map_or(full, |extent| extent.min(full))
+    }
+
+    fn covers(&self, track: &Track, pins: &[usize]) -> bool {
+        let offset = self.offset(track);
+        let extent = self.extent(track);
+        let need = track.demand(offset, extent, track.overscan(extent) * 0.5, pins);
+        track.holds(&need)
     }
 }
 
-impl Drop for Epoch {
-    fn drop(&mut self) {
-        self.forget();
-    }
-}
-
-#[derive(Clone)]
-struct Host {
-    scroll: String,
-    count: usize,
-    pitch: f32,
-    range: std::ops::Range<usize>,
-}
-
-impl Host {
-    fn covers(&self, scrolled: &HashMap<String, Vec2>, view_width: f32) -> bool {
-        let offset = scrolled.get(&self.scroll).map_or(0.0, |at| at.x);
-        let need = demand(offset, view_width, self.pitch, self.count);
-        let need = need.start.saturating_sub(WINDOW_SLACK)..(need.end + WINDOW_SLACK).min(self.count);
-        need.is_empty() || (need.start >= self.range.start && need.end <= self.range.end)
-    }
+fn pinned(
+    pins: &[(String, usize)],
+    revealed: &[(String, usize)],
+    key: &str,
+    track: &Track,
+) -> Vec<usize> {
+    let mut lines: Vec<usize> = pins
+        .iter()
+        .filter(|(list, _)| list == key)
+        .map(|(_, line)| *line)
+        .collect();
+    let per = track.per_line.max(1);
+    let asked = match (&track.parent, revealed) {
+        (None, [(source, index), ..]) if *source == track.source => Some(*index),
+        (Some((owner, item)), [(outer, at), (source, index)])
+            if owner == outer && item == at && *source == track.source =>
+        {
+            Some(*index)
+        }
+        _ => None,
+    };
+    lines.extend(asked.map(|index| index / per));
+    lines
 }
 
 struct Pass<'a> {
     next_id: &'a mut usize,
-    scrolled: &'a HashMap<String, Vec2>,
-    view_width: f32,
-    deadline: Option<web_time::Instant>,
-    restoring: bool,
-    sliced: bool,
-    deferred: usize,
+    ids: &'a mut HashMap<String, usize>,
+    tracks: &'a mut HashMap<String, Track>,
+    members: &'a mut IdMap<(String, usize)>,
+    pins: &'a [(String, usize)],
+    revealed: &'a [(String, usize)],
+    view: View<'a>,
+    row_offsets: &'a [f32],
+    float: Option<usize>,
+    stale: &'a [usize],
     restyle: bool,
-    hosts: &'a mut Vec<Host>,
+    ordinal: usize,
+    scroller: (Scroller, Option<usize>),
+    item: Option<(String, usize)>,
+    seen: Vec<String>,
     tweening: bool,
     changed: bool,
 }
 
-const WINDOW_MIN: usize = 24;
-const LIST_BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
-const CARDS_PER_FRAME: usize = 24;
-const WINDOW_REACH: usize = 6;
-const WINDOW_SLACK: usize = 2;
+#[derive(Clone, Copy)]
+struct Mark {
+    index: usize,
+    len: usize,
+    item: Option<(usize, usize)>,
+}
 
-fn demand(offset: f32, view_width: f32, pitch: f32, count: usize) -> std::ops::Range<usize> {
-    let first = (offset / pitch).floor().max(0.0) as usize;
-    let last = ((offset + view_width) / pitch).ceil().max(0.0) as usize;
-    first.min(count)..last.min(count)
+struct Listed {
+    key: String,
+    source: String,
+    items: Vec<Vec<usize>>,
+}
+
+fn grid_cells(skin: &Resolved, style: &Style, view: Vec2) -> (f32, f32, f32) {
+    let own = skin
+        .width
+        .or(style.width_vw.map(|share| share * view.x));
+    let margin = if own.is_some() {
+        0.0
+    } else {
+        crate::vars::px("gutter")
+    };
+    let inner = own.unwrap_or(view.x - margin * 2.0);
+    let columns = skin
+        .props
+        .get("columns")
+        .and_then(|value| match value {
+            serde_json::Value::String(text) => text.trim().parse::<u64>().ok(),
+            other => other.as_u64(),
+        })
+        .filter(|columns| *columns > 0)
+        .or(style.columns.map(u64::from));
+    let gap = skin.gap.unwrap_or(if style.gap > 0.0 {
+        style.gap
+    } else {
+        crate::vars::px("control-gap")
+    });
+    let cell = match (columns, style.column_width) {
+        (Some(columns), _) => (inner - gap * (columns - 1) as f32) / columns as f32,
+        (None, Some(target)) => {
+            let count = ((inner + gap) / (target + gap)).floor().max(1.0);
+            (inner - gap * (count - 1.0)) / count
+        }
+        (None, None) => inner,
+    };
+    (cell.floor().max(1.0), gap, margin)
+}
+
+impl Pass<'_> {
+    fn expand(
+        &mut self,
+        skin: &Resolved,
+        style: &Style,
+        id: usize,
+    ) -> (Vec<Resolved>, Vec<Mark>, Vec<Listed>) {
+        let horizontal = skin.kind == "scroll" && prop(skin, "axis") != "y";
+        let axis = if horizontal { Axis::X } else { Axis::Y };
+        let (per_line, gap) = if skin.kind == "grid" {
+            let (cell, gap, margin) = grid_cells(skin, style, self.view.size);
+            let inner = skin
+                .width
+                .or(style.width_vw.map(|share| share * self.view.size.x))
+                .unwrap_or(self.view.size.x - margin * 2.0);
+            ((((inner + gap) / (cell + gap)).floor() as usize).max(1), gap)
+        } else {
+            (1, skin.gap.unwrap_or(style.gap))
+        };
+        let len: usize = skin
+            .children
+            .iter()
+            .map(|child| child.lazy.as_ref().map_or(1, |handle| handle.count()))
+            .sum();
+        let mut nodes = Vec::new();
+        let mut marks = Vec::new();
+        let mut listed = Vec::new();
+        let mut base = 0;
+        for child in skin.children.iter() {
+            let Some(handle) = &child.lazy else {
+                nodes.push(child.clone());
+                marks.push(Mark { index: base, len, item: None });
+                base += 1;
+                continue;
+            };
+            let key = child.key.clone();
+            let mut track = self.tracks.remove(&key).unwrap_or_default();
+            let count = handle.count();
+            track.axis = Some(axis);
+            track.count = count;
+            track.per_line = per_line;
+            track.gap = gap;
+            track.source = window::source(handle);
+            track.parent = self.item.clone();
+            let (scroller, scroller_id) = if horizontal {
+                (Scroller::Strip(skin.key.clone()), Some(id))
+            } else {
+                self.scroller.clone()
+            };
+            track.scroller = Some(scroller);
+            track.scroller_id = scroller_id;
+            let pins = pinned(self.pins, self.revealed, &key, &track);
+            let offset = self.view.offset(&track);
+            let extent = self.view.extent(&track);
+            let spans = track.demand(offset, extent, track.overscan(extent), &pins);
+            let fallback = window::guess(axis, per_line, extent);
+            let lines = track.lines();
+            let mut lead = None;
+            let mut done = 0;
+            let slot = listed.len();
+            let mut spaces = 0;
+            let mut space = |nodes: &mut Vec<Resolved>, marks: &mut Vec<Mark>, from: usize, to: usize, track: &Track| {
+                let skipped = (to * per_line).min(count) - (from * per_line).min(count);
+                nodes.push(window::spacer(
+                    format!("{key}.gap{spaces}"),
+                    axis,
+                    track.length(from..to, fallback),
+                    skipped * track.strips,
+                ));
+                marks.push(Mark { index: base + from * per_line, len, item: None });
+                spaces += 1;
+            };
+            for span in &spans {
+                if span.start > done {
+                    lead.get_or_insert(nodes.len());
+                    space(&mut nodes, &mut marks, done, span.start, &track);
+                }
+                let range = (span.start * per_line).min(count)..(span.end * per_line).min(count);
+                for (at, item) in super::lazy::realize_items(handle, range.clone()).into_iter().enumerate() {
+                    for node in item {
+                        lead.get_or_insert(nodes.len());
+                        nodes.push(node);
+                        marks.push(Mark {
+                            index: base + range.start + at,
+                            len,
+                            item: Some((slot, range.start + at)),
+                        });
+                    }
+                }
+                done = span.end;
+            }
+            if done < lines {
+                lead.get_or_insert(nodes.len());
+                space(&mut nodes, &mut marks, done, lines, &track);
+            }
+            track.spans = spans;
+            track.lead = lead;
+            track.items.clear();
+            listed.push(Listed {
+                key: key.clone(),
+                source: track.source.clone(),
+                items: vec![Vec::new(); count],
+            });
+            self.tracks.insert(key, track);
+            base += count;
+        }
+        (nodes, marks, listed)
+    }
+
+    fn covered(&self, key: &str) -> bool {
+        self.tracks.get(key).is_some_and(|track| {
+            self.view
+                .covers(track, &pinned(self.pins, self.revealed, key, track))
+        })
+    }
+
+    fn id(&mut self, key: &str) -> usize {
+        if let Some(&id) = self.ids.get(key) {
+            return id;
+        }
+        *self.next_id += 1;
+        self.ids.insert(key.to_owned(), *self.next_id);
+        *self.next_id
+    }
+}
+
+fn holds(widget: &Widget, id: usize) -> bool {
+    widget.id == id || widget.children.iter().any(|child| holds(child, id))
+}
+
+fn carry_members(widget: &Widget, members: &IdMap<(String, usize)>, into: &mut IdMap<(String, usize)>) {
+    if let Some(member) = members.get(&widget.id) {
+        into.entry(widget.id).or_insert_with(|| member.clone());
+    }
+    for child in &widget.children {
+        carry_members(child, members, into);
+    }
+}
+
+fn in_paint_order<'a>(widgets: &'a [Widget], into: &mut Vec<&'a Widget>, fixed: &mut Vec<&'a Widget>, floats: &mut Vec<&'a Widget>) {
+    for widget in widgets {
+        if widget.skin.kind == "fixed" {
+            fixed.push(widget);
+        } else if prop(&widget.skin, "float") == "true" {
+            floats.push(widget);
+        } else {
+            into.push(widget);
+            in_paint_order(&widget.children, into, fixed, floats);
+        }
+    }
+}
+
+fn subtree<'a>(widget: &'a Widget, into: &mut Vec<&'a Widget>) {
+    into.push(widget);
+    for child in &widget.children {
+        subtree(child, into);
+    }
 }
 
 impl Widget {
-    fn window(
-        pass: &mut Pass<'_>,
-        skin: &Resolved,
-        scroll: &str,
-        style: &Style,
-        ancestors: &mut Vec<stylesheet::Frame>,
-        links: &mut Vec<Link>,
-    ) -> Option<Resolved> {
-        let handle = super::lazy::windowable(skin)?;
-        let count = handle.count();
-        if count < WINDOW_MIN {
-            return None;
-        }
-        let probe = super::lazy::realize_range(handle, 0..1);
-        let mut scratch = usize::MAX / 2;
-        let mut spare = Vec::new();
-        let mut scratch_pass = Pass {
-            next_id: &mut scratch,
-            scrolled: pass.scrolled,
-            view_width: pass.view_width,
-            deadline: None,
-            restoring: false,
-            sliced: false,
-            deferred: 0,
-            restyle: true,
-            hosts: &mut spare,
-            tweening: false,
-            changed: false,
-        };
-        let built = Self::reconcile(Vec::new(), &probe, &mut scratch_pass, ancestors, links, 0, None);
-        let first = built.first()?;
-        let width = first.skin.width.or(first.style.width)?;
-        let gap = skin.gap.unwrap_or(style.gap);
-        let pitch = width + rank_lead(&first.skin, width) + gap;
-        if pitch <= 0.0 {
-            return None;
-        }
-        let offset = pass.scrolled.get(scroll).map_or(0.0, |at| at.x);
-        let wanted = demand(offset, pass.view_width, pitch, count);
-        let range = wanted.start.saturating_sub(WINDOW_REACH)..(wanted.end + WINDOW_REACH).min(count);
-        let mut children = Vec::new();
-        if range.start > 0 {
-            let mut far = Resolved::far_run(format!("{}.lo", skin.key), range.start);
-            far.width = Some((range.start as f32 * pitch - gap).max(0.0));
-            children.push(far);
-        }
-        children.extend(super::lazy::realize_range(handle, range.clone()));
-        if range.end < count {
-            let mut far = Resolved::far_run(format!("{}.hi", skin.key), count - range.end);
-            far.width = Some(((count - range.end) as f32 * pitch - gap).max(0.0));
-            children.push(far);
-        }
-        pass.hosts.push(Host {
-            scroll: scroll.to_owned(),
-            count,
-            pitch,
-            range,
-        });
-        Some(super::lazy::windowed(skin, children))
-    }
-
     fn reconcile(
         previous: Vec<Self>,
         nodes: &[Resolved],
+        marks: &[Mark],
         pass: &mut Pass<'_>,
         ancestors: &mut Vec<stylesheet::Frame>,
         links: &mut Vec<Link>,
         signature: u64,
-        scroll: Option<&str>,
     ) -> Vec<Self> {
         let order: Vec<usize> = previous.iter().map(|widget| widget.id).collect();
         let mut previous: HashMap<_, _> = previous
             .into_iter()
             .map(|widget| (widget.skin.key.clone(), widget))
             .collect();
-        let len = nodes.len();
-        let mut built = Vec::with_capacity(len);
-        let sliced = std::mem::take(&mut pass.sliced);
-        let mut worked = false;
-        let restore = pass.restoring && previous.is_empty();
-        for (index, skin) in nodes.iter().enumerate() {
-            let windowable = super::lazy::windowable(skin).is_some();
+        let mut built = Vec::with_capacity(nodes.len());
+        for (position, skin) in nodes.iter().enumerate() {
+            let (index, len) = marks
+                .get(position)
+                .map_or((position, nodes.len()), |mark| (mark.index, mark.len));
             let mut old = previous.remove(&skin.key);
-            let deferred_before = pass.deferred;
-            let mut list = None;
-            let realized;
-            let skin = if !windowable && skin.children.iter().any(|child| child.lazy.is_some()) {
-                list = super::lazy::sliced_tag(skin).map(Box::from);
-                if let Some(old) = old.as_mut()
-                    && old.list != list
-                {
-                    old.children.clear();
-                }
-                realized = super::lazy::realize_all(skin);
-                &realized
-            } else {
-                skin
-            };
+            let list: Option<Box<str>> = super::lazy::tag(skin).map(Box::from);
+            if let Some(old) = old.as_mut()
+                && old.list != list
+            {
+                old.children.clear();
+            }
             let context = crate::util::fast::hash((signature, index, index + 1 == len));
             let natural = old.as_ref().map_or(0.0, |old| old.natural.get());
             let carried = old
@@ -501,56 +738,34 @@ impl Widget {
                 .map(|old| (old.target, old.tween.as_ref().map(|t| (t.from, t.start, t.secs)), Anim::of(&old.style)));
             let unchanged = old.as_ref().is_some_and(|old| {
                 !pass.restyle
-                    && !old.growing
-                    && !old.stale
-                    && old.list == list
-                    && !windowable
                     && old.context == context
                     && old.skin == *skin
-                    && (old.hosts.is_empty()
+                    && !pass.stale.iter().any(|&id| holds(old, id))
+                    && (old.tracks.is_empty()
                         || super::lazy::reusable(&old.skin)
-                            && old.hosts.iter().all(|host| host.covers(pass.scrolled, pass.view_width)))
+                            && old.tracks.iter().all(|key| pass.covered(key)))
             });
             if unchanged && let Some(old) = old {
-                pass.hosts.extend(old.hosts.iter().cloned());
+                pass.ordinal += old.strips;
+                pass.seen.extend(old.tracks.iter().cloned());
                 built.push(old);
                 continue;
             }
-            if sliced
-                && worked
-                && !restore
-                && pass.deadline.is_some_and(|deadline| web_time::Instant::now() >= deadline)
-            {
-                pass.deferred += 1;
-                if let Some(mut old) = old {
-                    old.stale = true;
-                    pass.hosts.extend(old.hosts.iter().cloned());
-                    built.push(old);
-                }
-                continue;
-            }
-            worked = true;
             let was_laid = old
                 .as_ref()
-                .map(|old| (same_box(&old.skin, skin) && !old.stale, old.style));
-            let kept = old.as_ref().map(|old| old.stamp);
-            let (id, children, painted) = old
+                .map(|old| (same_box(&old.skin, skin), old.style));
+            let kept = old.as_ref().and_then(|old| old.spec.borrow_mut().take());
+            let id = pass.id(&skin.key);
+            let (children, painted, order, page) = old
                 .map(|old| {
-                    let painted = if old.skin.kind == skin.kind
+                    let same_paint = old.skin.kind == skin.kind
                         && old.skin.props == skin.props
                         && old.skin.text == skin.text
-                        && old.skin.class == skin.class
-                    {
-                        old.painted
-                    } else {
-                        Cell::new(None)
-                    };
-                    (old.id, old.children, painted)
+                        && old.skin.class == skin.class;
+                    let painted = if same_paint { old.painted } else { Default::default() };
+                    (old.children, painted, old.order, old.page)
                 })
-                .unwrap_or_else(|| {
-                    *pass.next_id += 1;
-                    (*pass.next_id, Vec::new(), Cell::new(None))
-                });
+                .unwrap_or_default();
             let parts = class_parts(skin, Some((index, len)));
             let chain = links.clone();
             let style = stylesheet::within(ancestors, || {
@@ -592,42 +807,50 @@ impl Widget {
                 inner = stylesheet::chain_signature(inner, &frame);
                 ancestors.push(frame);
             }
-            let here = if skin.kind == "scroll" && prop(skin, "axis") != "y" {
-                Some(skin.key.as_str())
-            } else {
-                scroll
-            };
-            let windowed = match (windowable, here) {
-                (true, Some(here)) => Self::window(pass, skin, here, &style, ancestors, links),
-                _ => None,
-            };
-            let windowed_here = windowed.is_some();
-            let grown;
-            let skin = match windowed {
-                Some(ref node) => node,
-                None => match super::lazy::windowable(skin).filter(|_| !style.hidden) {
-                    Some(handle) => {
-                        let count = if pass.restoring && children.is_empty() {
-                            handle.count()
-                        } else {
-                            handle.count().min(children.len() + CARDS_PER_FRAME)
-                        };
-                        pass.deferred += usize::from(count < handle.count());
-                        grown = super::lazy::windowed(skin, super::lazy::realize_range(handle, 0..count));
-                        &grown
+            let tracks_before = pass.seen.len();
+            let ordinal_before = pass.ordinal;
+            pass.ordinal += number(skin, "strips").unwrap_or(0.0) as usize;
+            let scroller = pass.scroller.clone();
+            if skin.kind == "scroll" {
+                if prop(skin, "axis") == "y" {
+                    pass.scroller = (Scroller::Pane(skin.key.clone()), Some(id));
+                } else {
+                    if let Some(&offset) = pass.row_offsets.get(pass.ordinal) {
+                        pass.view.fresh.insert(skin.key.clone(), Vec2::new(offset, 0.0));
                     }
-                    None => skin,
-                },
-            };
-            let hosts_before = pass.hosts.len();
+                    pass.ordinal += 1;
+                }
+            } else if skin.kind == "fixed" {
+                pass.scroller = (Scroller::Pane(String::new()), None);
+            }
             let changed_before = std::mem::take(&mut pass.changed);
-            pass.sliced = list.is_some();
-            let children = if style.hidden {
+            let float = prop(skin, "float") == "true" && pass.float != Some(id);
+            let children = if style.hidden || float {
                 Vec::new()
+            } else if list.is_some() {
+                let (nodes, marks, mut listed) = pass.expand(skin, &style, id);
+                let children = Self::reconcile_listed(
+                    children, &nodes, &marks, &mut listed, pass, ancestors, links, inner,
+                );
+                for list in listed {
+                    pass.seen.push(list.key.clone());
+                    let Some(track) = pass.tracks.get_mut(&list.key) else {
+                        continue;
+                    };
+                    track.lead = track.lead.and_then(|at| children.get(at)).map(|widget| widget.id);
+                    for (item, ids) in list.items.into_iter().enumerate().filter(|(_, ids)| !ids.is_empty()) {
+                        let line = item / track.per_line.max(1);
+                        for &id in &ids {
+                            pass.members.insert(id, (list.key.clone(), line));
+                        }
+                        track.items.push((line, ids));
+                    }
+                }
+                children
             } else {
-                Self::reconcile(children, &skin.children, pass, ancestors, links, inner, here)
+                Self::reconcile(children, &skin.children, &[], pass, ancestors, links, inner)
             };
-            let hosts = pass.hosts[hosts_before - usize::from(windowed_here)..].to_vec();
+            pass.scroller = scroller;
             ancestors.truncate(depth);
             links.truncate(link_depth);
             let mut style = style;
@@ -654,11 +877,11 @@ impl Widget {
                 style.height = shown.height;
             }
             pass.tweening |= tween.is_some();
-            pass.changed |= was_laid.is_none_or(|(same, was)| !same || was != style);
-            let stamp = kept.filter(|_| !pass.changed).unwrap_or_else(stamp);
+            pass.changed |= pass.restyle || was_laid.is_none_or(|(same, was)| !same || was != style);
+            let spec = kept.filter(|_| !pass.changed);
             pass.changed |= changed_before;
             built.push(Self {
-                stamp,
+                spec: RefCell::new(spec),
                 id,
                 skin: skin.clone(),
                 style,
@@ -669,13 +892,60 @@ impl Widget {
                 chain,
                 children,
                 painted,
-                page: Cell::new(0),
+                order,
+                page,
                 context,
-                hosts,
+                tracks: pass.seen[tracks_before..].to_vec(),
+                strips: pass.ordinal - ordinal_before,
                 list,
-                growing: pass.deferred > deferred_before,
-                stale: false,
             });
+        }
+        pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
+        built
+    }
+
+    fn reconcile_listed(
+        previous: Vec<Self>,
+        nodes: &[Resolved],
+        marks: &[Mark],
+        listed: &mut [Listed],
+        pass: &mut Pass<'_>,
+        ancestors: &mut Vec<stylesheet::Frame>,
+        links: &mut Vec<Link>,
+        signature: u64,
+    ) -> Vec<Self> {
+        let order: Vec<usize> = previous.iter().map(|widget| widget.id).collect();
+        let mut previous: HashMap<String, Self> = previous
+            .into_iter()
+            .map(|widget| (widget.skin.key.clone(), widget))
+            .collect();
+        let outer = pass.item.clone();
+        let mut built = Vec::with_capacity(nodes.len());
+        let mut start = 0;
+        while start < nodes.len() {
+            let item = marks[start].item;
+            let mut end = start + 1;
+            while end < nodes.len() && item.is_some() && marks[end].item == item {
+                end += 1;
+            }
+            let kept: Vec<Self> = nodes[start..end]
+                .iter()
+                .filter_map(|node| previous.remove(&node.key))
+                .collect();
+            if let Some((slot, at)) = item {
+                pass.item = Some((listed[slot].source.clone(), at));
+            }
+            let ordinal = pass.ordinal;
+            let widgets = Self::reconcile(kept, &nodes[start..end], &marks[start..end], pass, ancestors, links, signature);
+            if let Some((slot, at)) = item {
+                listed[slot].items[at] = widgets.iter().map(|widget| widget.id).collect();
+                if let Some(track) = pass.tracks.get_mut(&listed[slot].key) {
+                    track.strips = pass.ordinal - ordinal;
+                }
+            }
+            pass.item = outer.clone();
+            built.extend(widgets);
+            start = end;
         }
         pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
         built
@@ -689,30 +959,14 @@ impl Widget {
         wordmark_aspect: f32,
         safe: Insets,
     ) -> Option<Spec> {
-        let epoch = EPOCH.get();
         let frame = [view.x, view.y, safe.top, safe.right, safe.bottom, safe.left].map(f32::to_bits);
-        let kept = SPECS.with(|specs| {
-            specs
-                .borrow()
-                .get(&epoch)
-                .and_then(|specs| specs.get(&self.id))
-                .filter(|cached| cached.stamp == self.stamp && cached.frame == frame)
-                .map(|cached| cached.spec.clone())
-        });
-        if let Some(spec) = kept {
-            return spec;
+        if let Some((kept, spec)) = self.spec.borrow().as_ref()
+            && *kept == frame
+        {
+            return spec.clone();
         }
         let spec = self.lay(view, shaper, scale, wordmark_aspect, safe, None);
-        SPECS.with(|specs| {
-            specs.borrow_mut().entry(epoch).or_default().insert(
-                self.id,
-                Cached {
-                    stamp: self.stamp,
-                    frame,
-                    spec: spec.clone(),
-                },
-            )
-        });
+        *self.spec.borrow_mut() = Some((frame, spec.clone()));
         spec
     }
 
@@ -803,13 +1057,15 @@ impl Widget {
             "row" => Spec::row(children),
             "column" | "page" => Spec::column(children),
             "grid" => {
-                let (cell, gap, _) = self.grid_cells(view);
-                Spec::row(
-                    self.children
-                        .iter()
-                        .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect, safe))
-                        .map(|child| child.width(cell)),
-                )
+                let (cell, gap, _) = grid_cells(skin, style, view);
+                Spec::row(self.children.iter().filter_map(|child| {
+                    let spec = child.layout(view, shaper, scale, wordmark_aspect, safe)?;
+                    Some(if child.skin.props.contains_key("spacer") {
+                        spec.width_pct(1.0)
+                    } else {
+                        spec.width(cell)
+                    })
+                }))
                 .wrap()
                 .gap(gap)
             }
@@ -935,7 +1191,7 @@ impl Widget {
             .unwrap_or([style.padding; 4]);
         let gutter = match skin.kind.as_str() {
             "page" => crate::vars::px("gutter"),
-            "grid" => self.grid_cells(view).2,
+            "grid" => grid_cells(skin, style, view).2,
             _ => 0.0,
         };
         let inset = bled(style.inset, safe);
@@ -947,7 +1203,7 @@ impl Widget {
                 left: padding[3] + inset.left + gutter + lead,
             })
             .gap(if skin.kind == "grid" {
-                self.grid_cells(view).1
+                grid_cells(skin, style, view).1
             } else {
                 skin.gap.unwrap_or(style.gap)
             });
@@ -1035,42 +1291,6 @@ impl Widget {
         Some(layout)
     }
 
-    fn grid_cells(&self, view: Vec2) -> (f32, f32, f32) {
-        let skin = &self.skin;
-        let own = skin
-            .width
-            .or(self.style.width_vw.map(|share| share * view.x));
-        let margin = if own.is_some() {
-            0.0
-        } else {
-            crate::vars::px("gutter")
-        };
-        let inner = own.unwrap_or(view.x - margin * 2.0);
-        let columns = skin
-            .props
-            .get("columns")
-            .and_then(|value| match value {
-                serde_json::Value::String(text) => text.trim().parse::<u64>().ok(),
-                other => other.as_u64(),
-            })
-            .filter(|columns| *columns > 0)
-            .or(self.style.columns.map(u64::from));
-        let gap = skin.gap.unwrap_or(if self.style.gap > 0.0 {
-            self.style.gap
-        } else {
-            crate::vars::px("control-gap")
-        });
-        let cell = match (columns, self.style.column_width) {
-            (Some(columns), _) => (inner - gap * (columns - 1) as f32) / columns as f32,
-            (None, Some(target)) => {
-                let count = ((inner + gap) / (target + gap)).floor().max(1.0);
-                (inner - gap * (count - 1.0)) / count
-            }
-            (None, None) => inner,
-        };
-        (cell.floor().max(1.0), gap, margin)
-    }
-
     fn text_style(&self, style: &Style) -> TextStyle {
         let (kind, _) = super::typography::text_style(self.skin.style.as_deref());
         let section = self
@@ -1100,26 +1320,98 @@ impl Widget {
     }
 }
 
-impl MountedSkin {
-    /// Returns true when the mounted layout changed.
-    fn step(widgets: &mut [Widget]) -> bool {
-        let mut active = false;
-        for widget in widgets {
-            if let Some(tween) = widget.tween.as_ref() {
-                let t = (tween.start.elapsed().as_secs_f32() / tween.secs).clamp(0.0, 1.0);
-                let shown = tween.from.mix(widget.target, t * t * (3.0 - 2.0 * t));
-                widget.style.opacity = shown.opacity;
-                widget.style.width = shown.width;
-                widget.style.height = shown.height;
-                if t >= 1.0 {
-                    widget.tween = None;
-                } else {
-                    active = true;
-                }
+fn step(widgets: &mut [Widget]) -> (bool, bool) {
+    let mut active = false;
+    let mut moved = false;
+    for widget in widgets {
+        let (running, mut changed) = step(&mut widget.children);
+        active |= running;
+        if let Some(tween) = widget.tween.as_ref() {
+            let t = (tween.start.elapsed().as_secs_f32() / tween.secs).clamp(0.0, 1.0);
+            let shown = tween.from.mix(widget.target, t * t * (3.0 - 2.0 * t));
+            widget.style.opacity = shown.opacity;
+            widget.style.width = shown.width;
+            widget.style.height = shown.height;
+            if t >= 1.0 {
+                widget.tween = None;
+            } else {
+                active = true;
             }
-            active |= Self::step(&mut widget.children);
+            changed = true;
         }
-        active
+        if changed {
+            widget.spec.take();
+        }
+        moved |= changed;
+    }
+    (active, moved)
+}
+
+fn invalidate(widgets: &[Widget], id: usize) -> bool {
+    widgets.iter().any(|widget| {
+        let found = widget.id == id || invalidate(&widget.children, id);
+        if found {
+            widget.spec.take();
+        }
+        found
+    })
+}
+
+fn measure_tracks(
+    tracks: &mut HashMap<String, Track>,
+    seen: &[String],
+    placed: &Placed,
+) {
+    for key in seen {
+        let Some(track) = tracks.get_mut(key) else {
+            continue;
+        };
+        let horizontal = track.axis == Some(Axis::X);
+        let near = |rect: &Rect| if horizontal { rect.min.x } else { rect.min.y };
+        let base = track
+            .scroller_id
+            .and_then(|id| placed.get(&id))
+            .map_or(0.0, near);
+        if let Some(lead) = track.lead.and_then(|id| placed.get(&id)) {
+            track.origin = near(lead) - base;
+        }
+        let mut lines: HashMap<usize, Rect> = HashMap::new();
+        for (line, ids) in &track.items {
+            for rect in ids.iter().filter_map(|id| placed.get(id)) {
+                lines
+                    .entry(*line)
+                    .and_modify(|all| *all = all.union(*rect))
+                    .or_insert(*rect);
+            }
+        }
+        for (line, rect) in lines {
+            let size = if horizontal { rect.width() } else { rect.height() };
+            track.sizes.insert(line, size);
+        }
+    }
+}
+
+const SETTLE_PASSES: usize = 4;
+
+impl MountedSkin {
+    fn view(&self, viewport: Viewport) -> View<'_> {
+        View {
+            scrolled: &self.scrolled,
+            fresh: HashMap::new(),
+            placed: &self.placed,
+            size: Vec2::new(viewport.width, viewport.height),
+            scroll_y: viewport.scroll_y,
+        }
+    }
+
+    fn settled(&self, viewport: Viewport) -> bool {
+        let view = self.view(viewport);
+        let pins = self.pins.borrow();
+        self.roots.iter().flat_map(|root| &root.tracks).all(|key| {
+            self.tracks.get(key).is_some_and(|track| {
+                view.covers(track, &pinned(&pins, &self.revealed, key, track))
+            })
+        })
     }
 
     pub fn arrange(
@@ -1131,79 +1423,155 @@ impl MountedSkin {
         wordmark_aspect: f32,
     ) -> bool {
         crate::geometry::metrics::enter(viewport);
+        if self.layer_base == 0
+            && let Some(asked) = super::reveal::take()
+        {
+            self.revealed = asked;
+        }
         let style_generation = stylesheet::generation();
         let same_layout = self
             .viewport
             .is_some_and(|old| Viewport { scroll_y: viewport.scroll_y, ..old } == viewport);
-        let restyle = self.style_generation != style_generation
+        let mut restyle = self.style_generation != style_generation
             || !same_layout
-            || self.scale != scale;
-        let windows_stale = self
-            .hosts
-            .iter()
-            .any(|host| !host.covers(&self.scrolled, viewport.width));
+            || self.scale != scale
+            || self.wordmark_aspect != wordmark_aspect;
         let source_changed = self
             .source
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(old, source));
-        let animating = self.animating && Self::step(&mut self.roots);
+        let (animating, _) = if self.animating {
+            step(&mut self.roots)
+        } else {
+            (false, false)
+        };
+        let stepped = self.animating;
         self.animating = animating;
-        let relayout = self.relayout.replace(false);
+        let invalid = std::mem::take(&mut *self.invalid.borrow_mut());
+        for &id in &invalid {
+            invalidate(&self.roots, id);
+        }
         if !source_changed
-            && !animating
-            && !relayout
-            && same_layout
-            && self.style_generation == style_generation
-            && self.scale == scale
-            && self.wordmark_aspect == wordmark_aspect
-            && !windows_stale
+            && !stepped
+            && !restyle
+            && invalid.is_empty()
+            && self.settled(viewport)
         {
             self.viewport = Some(viewport);
             return false;
         }
-        let reuse = !restyle && !animating && !relayout && self.wordmark_aspect == wordmark_aspect;
-        if !reuse {
-            self.epoch.renew();
+        if restyle {
+            self.tracks.clear();
         }
-        EPOCH.set(self.epoch.0);
-        self.scale = scale;
-        self.wordmark_aspect = wordmark_aspect;
-        let mut hosts = Vec::new();
-        let mut pass = Pass {
-            next_id: &mut self.next_id,
-            scrolled: &self.scrolled,
-            view_width: viewport.width,
-            deadline: Some(web_time::Instant::now() + LIST_BUDGET),
-            restoring: viewport.scroll_y > 0.0,
-            sliced: false,
-            deferred: 0,
-            restyle,
-            hosts: &mut hosts,
-            tweening: false,
-            changed: false,
-        };
-        self.roots = Widget::reconcile(
-            std::mem::take(&mut self.roots),
-            source,
-            &mut pass,
-            &mut Vec::new(),
-            &mut Vec::new(),
-            0,
-            None,
-        );
-        let changed = pass.changed;
-        self.animating |= pass.tweening;
-        if pass.deferred > 0 {
-            self.relayout.set(true);
+        let mut moved = stepped || !invalid.is_empty() || restyle;
+        let mut unsolved = moved;
+        for _ in 0..SETTLE_PASSES {
+            let pins = self.pins.borrow().clone();
+            let mut members = IdMap::default();
+            let mut pass = Pass {
+                next_id: &mut self.next_id,
+                ids: &mut self.ids,
+                tracks: &mut self.tracks,
+                members: &mut members,
+                pins: &pins,
+                revealed: &self.revealed,
+                view: View {
+                    scrolled: &self.scrolled,
+                    fresh: HashMap::new(),
+                    placed: &self.placed,
+                    size: Vec2::new(viewport.width, viewport.height),
+                    scroll_y: viewport.scroll_y,
+                },
+                row_offsets: &self.row_offsets,
+                float: self.float.get(),
+                stale: &invalid,
+                restyle,
+                ordinal: 0,
+                scroller: (Scroller::Screen, None),
+                item: None,
+                seen: Vec::new(),
+                tweening: false,
+                changed: false,
+            };
+            self.roots = Widget::reconcile(
+                std::mem::take(&mut self.roots),
+                source,
+                &[],
+                &mut pass,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                0,
+            );
+            let changed = pass.changed;
+            let seen = std::mem::take(&mut pass.seen);
+            self.animating |= pass.tweening;
+            for root in &self.roots {
+                carry_members(root, &self.members, &mut members);
+            }
+            self.members = members;
+            restyle = false;
+            moved |= changed;
+            if changed || std::mem::take(&mut unsolved) || self.viewport.is_none() {
+                self.catalog = Catalog::of(&self.roots);
+                self.apply_row_offsets();
+                self.solve(viewport, shaper, scale, wordmark_aspect);
+            }
+            measure_tracks(&mut self.tracks, &seen, &self.placed);
+            self.viewport = Some(viewport);
+            if self.settled(viewport) {
+                break;
+            }
         }
-        self.hosts = hosts;
         self.source = Some(source.clone());
         self.viewport = Some(viewport);
         self.style_generation = style_generation;
-        if reuse && !changed {
-            return false;
+        self.scale = scale;
+        self.wordmark_aspect = wordmark_aspect;
+        if moved {
+            self.label();
         }
-        self.catalog = Catalog::of(&self.roots);
+        moved
+    }
+
+    fn label(&self) {
+        const STEP: i32 = 64;
+        let (mut ordered, mut fixed, mut floats) = (Vec::new(), Vec::new(), Vec::new());
+        in_paint_order(&self.roots, &mut ordered, &mut fixed, &mut floats);
+        for widget in fixed.into_iter().chain(floats) {
+            subtree(widget, &mut ordered);
+        }
+        let count = ordered.len();
+        let mut last = 0;
+        let mut at = 0;
+        while at < count {
+            let kept = ordered[at].order.get();
+            if kept > last + 1 {
+                last = kept;
+                at += 1;
+                continue;
+            }
+            let mut end = at + 1;
+            while end < count && ordered[end].order.get() <= last + 2 * (end - at + 1) as i32 {
+                end += 1;
+            }
+            let slots = (end - at + 1) as i32;
+            let room = ordered.get(end).map_or(last + slots * STEP, |next| next.order.get());
+            let step = (room - last) / slots;
+            for widget in &ordered[at..end] {
+                last += step;
+                widget.order.set(last);
+            }
+            at = end;
+        }
+        if last >= LAYER_STRIDE - 8 {
+            let step = ((LAYER_STRIDE - 8) / (count as i32 + 1)).clamp(2, STEP);
+            for (index, widget) in ordered.iter().enumerate() {
+                widget.order.set((index as i32 + 1) * step);
+            }
+        }
+    }
+
+    fn solve(&mut self, viewport: Viewport, shaper: &SharedShaper, scale: f32, wordmark_aspect: f32) {
         let view = Vec2::new(viewport.width, viewport.height);
         let safe = viewport.safe_area();
         let side = viewport.side_inset;
@@ -1326,7 +1694,6 @@ impl MountedSkin {
             }
         }
         measure(&self.roots, &self.placed);
-        true
     }
 }
 
@@ -1426,19 +1793,6 @@ pub(crate) fn scene_quad(
             backdrop: 0.0,
         },
     }
-}
-
-fn clip_key(shapes: Option<&[Rounded]>) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for shape in shapes.unwrap_or_default() {
-        let rect = shape.rect;
-        [rect.x, rect.y, rect.w, rect.h]
-            .iter()
-            .chain(&shape.radii)
-            .for_each(|value| value.to_bits().hash(&mut hasher));
-    }
-    hasher.finish()
 }
 
 pub(crate) fn scene_rect(rect: Rect) -> fluxa_scene::Rect {
@@ -1627,27 +1981,43 @@ impl MountedSkin {
     }
 
     fn panes<'a>(&'a self) -> Vec<&'a Widget> {
-        self.widgets_at(&self.catalog.panes)
-    }
-
-    fn rows<'a>(&'a self) -> Vec<&'a Widget> {
-        self.widgets_at(&self.catalog.rows)
-    }
-
-    fn widgets_at<'a>(&'a self, paths: &[Vec<usize>]) -> Vec<&'a Widget> {
-        paths
+        self.catalog
+            .panes
             .iter()
-            .filter_map(|path| {
-                let mut level = &self.roots;
-                let mut found = None;
-                for &index in path {
-                    let widget = level.get(index)?;
-                    level = &widget.children;
-                    found = Some(widget);
-                }
-                found
-            })
+            .filter_map(|path| self.widget_at(path))
             .collect()
+    }
+
+    fn rows<'a>(&'a self) -> Vec<(usize, &'a Widget)> {
+        self.catalog
+            .rows
+            .iter()
+            .filter_map(|(ordinal, path)| Some((*ordinal, self.widget_at(path)?)))
+            .collect()
+    }
+
+    fn widget_at(&self, path: &[usize]) -> Option<&Widget> {
+        let mut level = &self.roots;
+        let mut found = None;
+        for &index in path {
+            let widget = level.get(index)?;
+            level = &widget.children;
+            found = Some(widget);
+        }
+        found
+    }
+
+    fn apply_row_offsets(&mut self) {
+        let offsets: Vec<(String, f32)> = self
+            .rows()
+            .into_iter()
+            .filter_map(|(ordinal, widget)| {
+                Some((widget.skin.key.clone(), *self.row_offsets.get(ordinal)?))
+            })
+            .collect();
+        for (key, offset) in offsets {
+            self.scrolled.insert(key, Vec2::new(offset, 0.0));
+        }
     }
 
     pub fn set_pane_offsets(&mut self, offsets: &[f32]) {
@@ -1663,13 +2033,16 @@ impl MountedSkin {
     }
 
     pub fn set_row_offsets(&mut self, offsets: &[f32]) {
-        let keys: Vec<String> = self
+        self.row_offsets.clear();
+        self.row_offsets.extend_from_slice(offsets);
+        let rows: Vec<(String, f32)> = self
             .rows()
-            .iter()
-            .map(|widget| widget.skin.key.clone())
+            .into_iter()
+            .map(|(ordinal, widget)| {
+                (widget.skin.key.clone(), offsets.get(ordinal).copied().unwrap_or(0.0))
+            })
             .collect();
-        for (index, key) in keys.into_iter().enumerate() {
-            let offset = offsets.get(index).copied().unwrap_or(0.0);
+        for (key, offset) in rows {
             self.scrolled.insert(key, Vec2::new(offset, 0.0));
         }
     }
@@ -1743,7 +2116,7 @@ impl MountedSkin {
                 max: (content - laid.bottom()).max(0.0),
             });
         }
-        for (index, widget) in self.rows().into_iter().enumerate() {
+        for (ordinal, widget) in self.rows() {
             let Some(&laid) = self.placed.get(&widget.id) else {
                 continue;
             };
@@ -1754,7 +2127,7 @@ impl MountedSkin {
                 .map(|rect| rect.right())
                 .fold(laid.left(), f32::max);
             regions.push(crate::ScrollRegion {
-                id: crate::ScrollId::Row(index),
+                id: crate::ScrollId::Row(ordinal),
                 axis: crate::ScrollAxis::Horizontal,
                 rect: laid.translate(page),
                 max: (content - laid.right()).max(0.0),
@@ -1795,7 +2168,8 @@ impl MountedSkin {
         };
         let mut fields = Vec::new();
         let edit = EDIT_VIEW.lock().ok().and_then(|slot| *slot);
-        let mut layer = self.layer_base;
+        let drawn = self.frame.get() + 1;
+        self.frame.set(drawn);
         let page = Vec2::new(0.0, -viewport.scroll_y);
         let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
             .roots
@@ -1890,8 +2264,22 @@ impl MountedSkin {
                     frame.layout.rail.push(id);
                 }
             }
+            if focus == Some(id) {
+                let pins: Vec<(String, usize)> = widget
+                    .chain
+                    .iter()
+                    .map(|link| link.id)
+                    .chain([widget.id])
+                    .filter_map(|id| self.members.get(&id).cloned())
+                    .collect();
+                if *self.pins.borrow() != pins {
+                    *self.pins.borrow_mut() = pins;
+                    if !self.settled(viewport) {
+                        input_state.context.request_repaint();
+                    }
+                }
+            }
             if !rect.intersects(inherited) && node.kind != "fixed" {
-                widget.painted.set(None);
                 if let Some(target) = focus_target(node) {
                     frame.layout.focusable.push((id, rect));
                     frame.targets.push((id, target));
@@ -1960,7 +2348,7 @@ impl MountedSkin {
                 if advance {
                     *since = now;
                     widget.page.set((widget.page.get() + 1) % count);
-                    self.relayout.set(true);
+                    self.invalid.borrow_mut().push(widget.id);
                     input_state.context.request_repaint();
                 } else {
                     input_state
@@ -1991,7 +2379,22 @@ impl MountedSkin {
                 let inside = state.open.as_ref().is_some_and(|open| {
                     open.card == widget.id && input_state.pointer.is_some_and(|at| open.rect.contains(at))
                 });
-                if hovered || inside {
+                if (hovered || inside)
+                    && float.children.is_empty()
+                    && !float.skin.children.is_empty()
+                    && !float.style.hidden
+                {
+                    let since = *state.since.entry(widget.id).or_insert_with(web_time::Instant::now);
+                    let wait = delay - since.elapsed().as_secs_f64();
+                    if wait > 0.0 {
+                        input_state
+                            .context
+                            .request_repaint_after(std::time::Duration::from_secs_f64(wait));
+                    } else {
+                        self.float.set(Some(float.id));
+                        self.invalid.borrow_mut().push(float.id);
+                    }
+                } else if hovered || inside {
                     let now = web_time::Instant::now();
                     let since = *state.since.entry(widget.id).or_insert(now);
                     let wait = delay - now.duration_since(since).as_secs_f64();
@@ -2039,6 +2442,10 @@ impl MountedSkin {
                     }
                 } else {
                     state.since.remove(&widget.id);
+                    if self.float.get() == Some(float.id) {
+                        self.float.set(None);
+                        self.invalid.borrow_mut().push(float.id);
+                    }
                     if state.open.as_ref().is_some_and(|open| open.card == widget.id) {
                         state.open = None;
                         forget(float);
@@ -2280,11 +2687,9 @@ impl MountedSkin {
                     *rank,
                 )
             });
-            let paint_key = (
-                rect,
-                paint_clip,
+            let layer = self.layer_base + widget.order.get();
+            let paint_key: PaintKey = (
                 focused,
-                layer,
                 self.style_generation,
                 scale.to_bits(),
                 resolved,
@@ -2292,12 +2697,28 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
-                ((clip_key(rounded.as_deref()), dressing_key), tint),
+                (dressing_key, tint),
             );
-            if widget.painted.replace(Some(paint_key)) == Some(paint_key) {
-                submit(id, None);
-                layer += 1;
-                continue;
+            if let Some(was) = widget.painted.borrow_mut().as_mut()
+                && was.key == paint_key
+            {
+                let still = was.rect == rect && was.clip == paint_clip && was.rounded == rounded;
+                let moved = (!still && node.kind != "video")
+                    .then(|| was.moved(rect, paint_clip, rounded.as_ref()))
+                    .flatten();
+                if still || moved.is_some() {
+                    let untouched = still && was.order == layer && was.frame + 1 == drawn;
+                    if let Some(parts) = moved {
+                        was.parts = parts;
+                        was.rect = rect;
+                        was.clip = paint_clip;
+                        was.rounded = rounded.clone();
+                    }
+                    was.relayered(layer);
+                    was.frame = drawn;
+                    submit(id, (!untouched).then(|| was.parts.clone()));
+                    continue;
+                }
             }
             let clip_rect = scene_rect(paint_clip);
             let mut parts: Vec<(u32, Node)> = Vec::new();
@@ -3001,8 +3422,16 @@ impl MountedSkin {
             }
             parts.append(&mut dressed);
             parts.extend(cast_shadow);
+            *widget.painted.borrow_mut() = Some(Painted {
+                key: paint_key,
+                order: layer,
+                rect,
+                clip: paint_clip,
+                rounded: rounded.clone(),
+                parts: parts.clone(),
+                frame: drawn,
+            });
             submit(id, Some(parts));
-            layer += 1;
         }
         if let Some((node, rect, radius)) = ring
             && !viewport.is_compact()
@@ -3020,7 +3449,7 @@ impl MountedSkin {
                 Some(vec![(
                     0,
                     Node {
-                        layer: layer + 1,
+                        layer: self.layer_base + LAYER_STRIDE - 2,
                         clip: scene_rect(clip),
                         rounded: None,
                         primitive: Primitive::Quad {
@@ -3041,7 +3470,7 @@ impl MountedSkin {
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;
         }
-        if self.animating || self.relayout.get() {
+        if self.animating || !self.invalid.borrow().is_empty() {
             input_state.context.request_repaint();
         }
         if let Some(hot) = rail_hot {

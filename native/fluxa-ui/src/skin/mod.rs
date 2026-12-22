@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 mod boxed;
-mod flow;
+mod reveal;
 mod layout;
 mod lazy;
 mod media;
@@ -18,10 +18,11 @@ mod mounted;
 pub use mounted::{EditView, MountedSkin, PaintInput, SharedShaper, prime, set_edit_view};
 pub(crate) use mounted::{rgba, scene_quad, scene_rect, texture_key};
 mod style;
+mod window;
 mod typography;
 
 pub use self::boxed::skin_group_rect;
-pub use self::flow::{grid_windows, reveal_shelf_card, row_strip};
+pub use self::reveal::{grid_windows, reveal_shelf_card};
 pub use self::lazy::set_realizer;
 pub use self::media::pager_swipe;
 use self::media::*;
