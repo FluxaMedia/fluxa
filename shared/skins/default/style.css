@@ -481,6 +481,8 @@ hero-synopsis-size { font-size: 16; }
 .modal-scrim { background: rgba(0, 0, 0, 0.72); }
 
 .menu-sheet { width: 100vw; }
+.sheet-head { gap: 12px; align-items: center; padding: 0 var(--space-2) var(--space-3); }
+.sheet-art { width: 85px; height: 48px; border-radius: var(--radius-sm); }
 
 .select-row { gap: var(--gap-base); padding: var(--space-2) var(--space-4); }
 
@@ -1231,6 +1233,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 }
 
 @media (form: mobile) {
+  .menu-blur { backdrop-filter: none; background: rgba(0, 0, 0, 0.62); }
+  .menu-sheet { border-radius: 22px; }
+  .continue-more { justify-content: center; align-items: center; width: 30px; height: 30px; margin: 6px; border-radius: var(--radius-pill); background: #0A0B0FB8; }
   .panel-layer { padding-bottom: var(--space-4); }
   .layer.sheet-on-mobile { place: bottom center; padding: 0; }
   .sheet-on-mobile .player-panel, .sync-panel { width: min(100vw, 480px); }

@@ -196,6 +196,10 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                     }
                     Local::MenuPick(index) => crate::menus::card_menu::pick(state, index),
                     Local::MenuDismiss => crate::menus::card_menu::dismiss(state),
+                    Local::CardMenu => {
+                        crate::menus::card_menu::open(state, node, Default::default(), false);
+                        crate::menus::card_menu::drop_under(state, node);
+                    }
                     Local::SettingMenu(key) => {
                         crate::menus::card_menu::open_setting_key(state, &key);
                         crate::menus::card_menu::drop_under(state, node);
