@@ -353,14 +353,20 @@ pub(crate) fn rebuild_ui_from_layout(
         .filter(|(node, input)| *input || !crate::skins::is_field(*node))
         .map(|(node, _)| node);
     let menu_pick = state.card_menu.as_ref().and_then(|menu| menu.selected);
-    if menu_pick.is_some() && state.menu_return.is_none() {
+    let panel_open = state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.panel_open());
+    if (menu_pick.is_some() || panel_open) && state.menu_return.is_none() {
         state.menu_return = previous_focus;
     }
     if returning {
         state.menu_return = None;
     }
     let restored = state.menu_return.filter(|node| {
-        state.card_menu.is_none() && targets.iter().any(|(id, _)| id == node)
+        state.card_menu.is_none()
+            && !panel_open
+            && targets.iter().any(|(id, _)| id == node)
     });
     if restored.is_some() {
         state.menu_return = None;
@@ -569,6 +575,20 @@ pub(crate) fn rebuild_ui_from_layout(
         find(&|node| sources.contains(&node))
             .or_else(|| find(&|node| node == fluxa_ui::NODE_PLAYER_CHANGE_SOURCE))
             .or_else(|| find(&|node| Some(node) == card))
+            .or_else(|| {
+                layout
+                    .chosen
+                    .iter()
+                    .copied()
+                    .find(|id| panel_open && ui.node(*id).is_some())
+            })
+            .or_else(|| {
+                find(&|node| {
+                    state.home.form_factor == UiFormFactorJson::Tv
+                        && !panel_open
+                        && node == fluxa_ui::NODE_PLAYER_SEEK
+                })
+            })
     } else if route == Route::Discover && state.home.form_factor == UiFormFactorJson::Tv {
         layout
             .focusable
