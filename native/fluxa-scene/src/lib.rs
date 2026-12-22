@@ -438,14 +438,22 @@ impl Scene {
         match self.entries.get_mut(&id) {
             Some(entry) if entry.node == node => return,
             Some(entry) => {
-                if entry.node.layer != node.layer || entry.texture != texture {
+                let repaint = entry.node.clip != node.clip
+                    || entry.node.rounded != node.rounded
+                    || entry.node.primitive != node.primitive;
+                if entry.node.layer != node.layer {
                     self.order.remove(&(entry.node.layer, id));
                     self.order.insert((node.layer, id));
                     self.restructure = true;
                 }
+                if entry.texture != texture {
+                    self.restructure = true;
+                }
                 entry.node = node;
                 entry.texture = texture;
-                entry.built = None;
+                if repaint {
+                    entry.built = None;
+                }
             }
             None => {
                 self.order.insert((node.layer, id));
@@ -677,7 +685,44 @@ impl Scene {
         true
     }
 
+    fn damage_reordered(&mut self) {
+        let drawn: Vec<(u32, Rect)> = self
+            .order
+            .iter()
+            .filter_map(|(_, id)| {
+                let entry = self.entries.get(id).filter(|entry| entry.visible)?;
+                let slot = entry.slot.filter(|slot| slot.len > 0)?;
+                Some((slot.start, entry.bounds?))
+            })
+            .collect();
+        if drawn.is_sorted_by_key(|(start, _)| *start) {
+            return;
+        }
+        let mut tails: Vec<usize> = Vec::new();
+        let mut before = vec![None; drawn.len()];
+        for (index, (start, _)) in drawn.iter().enumerate() {
+            let at = tails.partition_point(|&tail| drawn[tail].0 < *start);
+            before[index] = at.checked_sub(1).map(|previous| tails[previous]);
+            match tails.get_mut(at) {
+                Some(tail) => *tail = index,
+                None => tails.push(index),
+            }
+        }
+        let mut kept = vec![false; drawn.len()];
+        let mut next = tails.last().copied();
+        while let Some(index) = next {
+            kept[index] = true;
+            next = before[index];
+        }
+        for ((_, bounds), kept) in drawn.iter().zip(kept) {
+            if !kept {
+                self.damage.add(*bounds);
+            }
+        }
+    }
+
     fn assemble(&mut self) {
+        self.damage_reordered();
         self.instances.clear();
         self.ramps.clear();
         self.batches.clear();
@@ -1076,6 +1121,23 @@ mod tests {
         scene.set(1, quad(40.0, 1));
         scene.prepare(1.0, &mut atlas);
         assert_eq!(scene.take_damage().scissors([200, 100]), vec![[0, 9, 21, 22], [39, 9, 22, 22]]);
+    }
+
+    #[test]
+    fn shifting_every_layer_damages_nothing() {
+        let (mut scene, mut atlas) = settled();
+        scene.set(1, Node { layer: 5, ..quad(0.0, 1) });
+        scene.set(2, Node { layer: 5, ..quad(100.0, 1) });
+        scene.prepare(1.0, &mut atlas);
+        assert!(scene.take_damage().is_empty());
+    }
+
+    #[test]
+    fn raising_one_node_damages_only_that_node() {
+        let (mut scene, mut atlas) = settled();
+        scene.set(1, Node { layer: 3, ..quad(0.0, 1) });
+        scene.prepare(1.0, &mut atlas);
+        assert_eq!(scene.take_damage().scissors([200, 100]).len(), 1);
     }
 
     #[test]
