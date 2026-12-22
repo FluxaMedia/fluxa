@@ -338,9 +338,13 @@ pub(crate) fn tree(
             fluxa_ui::set_top_numbers(settings.top_numbers());
             let mut rows_id = RowsKey::default();
             let home_data = if skin.reads(screen, "home") {
-                let landscape = settings.poster_landscape();
-                rows_id = rows_identity(home, &library.personal, landscape);
-                let rows = home_rows(screen, home, &library.personal, landscape, rows_id)?;
+                let rows = if skin.reads(screen, "home.rows") {
+                    let landscape = settings.poster_landscape();
+                    rows_id = rows_identity(home, &library.personal, landscape);
+                    home_rows(screen, home, &library.personal, landscape, rows_id)?
+                } else {
+                    json!([])
+                };
                 home_value(home, library, screen == "home", rows)?
             } else {
                 Value::Null
@@ -520,6 +524,18 @@ pub(crate) fn prepare_home(
     }
 }
 
+fn same_rows(a: RowsKey, b: RowsKey) -> bool {
+    (a.0, a.1, a.3, a.4) == (b.0, b.1, b.3, b.4)
+}
+
+fn redecorate(rows: &mut Value, home: &HomeModel, personal: &fluxa_ui::PersonalIndex) {
+    for (row, data) in home.rows.iter().zip(rows.as_array_mut().into_iter().flatten()) {
+        for (card, source) in data["cards"].as_array_mut().into_iter().flatten().zip(&row.cards) {
+            decorate(card, source, personal);
+        }
+    }
+}
+
 fn home_rows(
     screen: &str,
     home: &HomeModel,
@@ -528,22 +544,32 @@ fn home_rows(
     key: RowsKey,
 ) -> Option<Value> {
     let ready = PREPARED.lock().ok().and_then(|mut prepared| {
-        let at = prepared.iter().position(|entry| entry.key == key)?;
+        let at = prepared
+            .iter()
+            .position(|entry| entry.key == key)
+            .or_else(|| prepared.iter().position(|entry| same_rows(entry.key, key)))?;
         Some(prepared.remove(at))
     });
-    if let Some(ready) = ready {
+    if let Some(mut ready) = ready {
+        if ready.key != key {
+            redecorate(&mut ready.rows, home, personal);
+        }
         fluxa_ui::publish_cards(ready.cards);
         return Some(ready.rows);
     }
     let old = DATA.lock().ok().and_then(|mut cache| {
-        cache.get(screen).filter(|entry| entry.rows == key)?;
+        cache.get(screen).filter(|entry| same_rows(entry.rows, key))?;
         cache.remove(screen)
     });
     if let Some(mut old) = old {
+        let kept = old.rows;
         let rows = Arc::get_mut(&mut old.value)
             .and_then(|data| data.get_mut("home")?.get_mut("rows").map(Value::take));
         crate::state::sync::retire(old);
-        if let Some(rows) = rows.filter(Value::is_array) {
+        if let Some(mut rows) = rows.filter(Value::is_array) {
+            if kept != key {
+                redecorate(&mut rows, home, personal);
+            }
             return Some(rows);
         }
     }

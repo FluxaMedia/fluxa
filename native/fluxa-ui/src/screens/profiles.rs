@@ -31,8 +31,10 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
         let selected = model.draft.avatar_url.as_deref();
         let mut index = 0;
         model
-            .all_packs()
-            .into_iter()
+            .catalog
+            .iter()
+            .chain(model.picker.avatar_packs.iter())
+            .filter(|_| model.mode == ProfilesMode::Avatars)
             .map(|pack| {
                 let items: Vec<_> = pack
                     .avatars
