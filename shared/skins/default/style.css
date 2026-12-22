@@ -676,6 +676,7 @@ hero-synopsis-size { font-size: 16; }
   .pinned-hero .synopsis { font-size: var(--text-sm); }
   .pinned-hero .title-logo { width: 380px; height: 132px; }
   .poster-grid { column-width: poster-width; gap: s16; }
+  .poster-grid, .shelves { padding: 0 0 var(--space-5); }
   .rail-strut { width: 36px; }
   .rail-strut.wide { width: 232px; }
   .rail-icon, .rail-avatar, .rail-avatar .avatar-img, .rail-avatar .avatar-blank,
