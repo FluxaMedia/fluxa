@@ -196,6 +196,7 @@ static struct {
     int pictures, late, given[6], taken[6], slow, told;
     int64_t since, worst;
     uint32_t taken_at;
+    int held, short_of; /* drawn into a buffer the TV still had; none was free in time */
 } S;
 static double period_ms = 16.68;
 static void (*destroy_proxy)(void *);
@@ -227,10 +228,11 @@ static void report(double step)
         return;
     SAY("10s: %d pictures, %d late | refreshes each, given 1/2/3/4/5+: %d/%d/%d/%d/%d, picked up "
         "0/1/2/3/4/5+: %d/%d/%d/%d/%d/%d | %d picked up over 12 ms late, worst %lld ms | %.3f refreshes "
-        "a picture, %.2f Hz | handed over %.1f ms into the refresh",
+        "a picture, %.2f Hz | handed over %.1f ms into the refresh | %d drawn over a buffer in use, "
+        "%d times none free",
         S.pictures, S.late, S.given[1], S.given[2], S.given[3], S.given[4], S.given[5], S.taken[0],
         S.taken[1], S.taken[2], S.taken[3], S.taken[4], S.taken[5], S.slow, (long long)S.worst, step,
-        1000 / period_ms, into_refresh / 1e6);
+        1000 / period_ms, into_refresh / 1e6, S.held, S.short_of);
     uint32_t taken_at = S.taken_at;
     memset(&S, 0, sizeof S);
     S.taken_at = taken_at;
@@ -549,17 +551,25 @@ static void show_pictures(void *gfx, void *egl)
             continue;
         }
         /* One buffer must be free to draw into, or the swap waits for it. */
+        int room = 0;
         for (int tries = 0; tries < 200 && !P.stop; tries++) {
             int used = 0;
             for (int i = 0; i < count; i++)
                 used += busy(i) != 0;
-            if (used < count - 1)
+            if (used < count - 1) {
+                room = 1;
                 break;
+            }
             pump(now_ns() + 1600000, 0);
         }
+        S.short_of += !room;
         bind(0x0DE1, texture[index]);
         draw(4, 0, 3);
         void *done = fence(0x9117, 0);
+        /* EGL picks the buffer, not us: see whether the TV had given it back. */
+        unsigned in_use = 0;
+        for (int i = 0; i < count; i++)
+            in_use |= (unsigned)(busy(i) != 0) << i;
         int swapped = swap(dpy, surface);
         if (done) {
             wait_fence(done, 1, 100000000);
@@ -572,6 +582,11 @@ static void show_pictures(void *gfx, void *egl)
         if (buffer < 0 || buffer >= count) {
             SAY("no buffer after the swap (%d, %d)", swapped, buffer);
             break;
+        }
+        if (in_use >> buffer & 1) {
+            S.held++;
+            if (S.told++ < 12)
+                SAY("buffer %d drawn over while the TV still had it (in use: %x)", buffer, in_use);
         }
 
         uint32_t number, slot = 0;
