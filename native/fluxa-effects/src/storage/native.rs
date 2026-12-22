@@ -3,11 +3,23 @@ use aes_gcm::aead::{Aead, Generate, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, mpsc};
 
 const MAGIC: &[u8] = b"FXE1";
 const DATABASE_FILE: &str = "fluxa-storage.sqlite3";
+
+type Slot = (PathBuf, String);
+
+static QUEUED: LazyLock<Mutex<HashMap<Slot, Value>>> = LazyLock::new(Default::default);
+static WRITING: Mutex<()> = Mutex::new(());
+static WRITER: OnceLock<mpsc::Sender<(Storage, String)>> = OnceLock::new();
+
+fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[derive(Clone)]
 pub struct Storage {
@@ -34,6 +46,9 @@ impl Storage {
     }
 
     pub fn read_json(&self, key: &str) -> Result<Option<Value>, String> {
+        if let Some(value) = held(&QUEUED).get(&self.slot(key)) {
+            return Ok(Some(value.clone()));
+        }
         let connection = self.connection()?;
         let storage_key = sanitize_key(key);
         let bytes: Option<Vec<u8>> = connection
@@ -54,6 +69,47 @@ impl Storage {
     }
 
     pub fn write_json(&self, key: &str, value: &Value) -> Result<(), String> {
+        let _writing = held(&WRITING);
+        held(&QUEUED).remove(&self.slot(key));
+        self.commit(key, value)
+    }
+
+    pub fn write_json_later(&self, key: &str, value: Value) {
+        held(&QUEUED).insert(self.slot(key), value);
+        let writer = WRITER.get_or_init(|| {
+            let (sender, receiver) = mpsc::channel::<(Storage, String)>();
+            let _ = std::thread::Builder::new()
+                .name("fluxa-storage".to_owned())
+                .spawn(move || {
+                    for (storage, key) in receiver {
+                        storage.settle(&key);
+                    }
+                });
+            sender
+        });
+        let _ = writer.send((self.clone(), key.to_owned()));
+    }
+
+    fn settle(&self, key: &str) {
+        let _writing = held(&WRITING);
+        let slot = self.slot(key);
+        let Some(value) = held(&QUEUED).get(&slot).cloned() else {
+            return;
+        };
+        if let Err(error) = self.commit(key, &value) {
+            crate::log!("[fluxa-storage] write {key} failed: {error}");
+        }
+        let mut queued = held(&QUEUED);
+        if queued.get(&slot) == Some(&value) {
+            queued.remove(&slot);
+        }
+    }
+
+    fn slot(&self, key: &str) -> Slot {
+        (self.dir.clone(), sanitize_key(key))
+    }
+
+    fn commit(&self, key: &str, value: &Value) -> Result<(), String> {
         let connection = self.connection()?;
         let encrypted = self.encrypt(value.to_string().as_bytes())?;
         connection

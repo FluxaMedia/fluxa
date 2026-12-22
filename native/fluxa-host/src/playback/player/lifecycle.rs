@@ -176,9 +176,7 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
         stream,
     );
     if let Some(marker) = marker {
-        if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &marker) {
-            host_log(format!("interrupted playback save failed: {error}"));
-        }
+        session.storage().write_json_later(INTERRUPTED_KEY, marker);
     }
     let command = json!({
         "type": "savePlaybackProgressRequested",
