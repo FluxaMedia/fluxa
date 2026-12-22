@@ -861,6 +861,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
 
 .sources-body footer section { padding: 0 var(--space-5); align-items: flex-start; }
 .detail-hero header { padding: 0 gutter; align-items: flex-start; }
+.action-row { gap: var(--gap-base); flex-grow: 0; }
 .detail-hero .below-bar { padding: var(--space-8) gutter 0; }
 .episode header { padding: var(--space-2); align-items: flex-end; }
 .episode footer section { padding: 0 var(--space-2) var(--space-4); align-items: flex-end; justify-content: space-between; }
@@ -1174,7 +1175,12 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .nav-dock .navbar a { flex-grow: 1; flex-direction: column; justify-content: center; align-items: center; gap: var(--step-4); padding: var(--step-4) 0; height: 3.2rem; border-radius: 0; color: var(--color-text-muted); }
   .nav-dock .navbar a:selected, .nav-dock .navbar-item-active { background: transparent; color: var(--ink-full); }
   .nav-dock .tab-label { font-size: 11px; font-weight: 700; }
-  .nav-dock .nav-pill { background: transparent; }
+  .nav-pill { background: transparent; }
+  .detail-hero .actions { direction: column; width: 100%; align-items: stretch; gap: var(--step-14); }
+  .detail-hero .actions .primary { height: 48px; width: 100%; }
+  .detail-hero .action-row { gap: 0; }
+  .detail-hero .action-row .icon-btn { direction: column; flex-grow: 1; height: 52px; gap: var(--step-6); }
+  .detail-hero .action-label { font-size: 11px; font-weight: 700; color: var(--color-text-secondary); }
 }
 
 @media (form: desktop) {
@@ -1193,7 +1199,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .hero, .hero-skeleton { height: 71vh; }
   .hero .actions { width: 100%; }
   .hero .actions button { flex-grow: 1; height: 44px; }
-  .hero .scrim-side { opacity: 0; }
+  .hero .scrim-side, .detail-hero .scrim-side { opacity: 0; }
 }
 
 @media (form: mobile) {

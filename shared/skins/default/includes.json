@@ -1947,95 +1947,121 @@
               },
               {
                 "type": "row",
-                "class": "icon-btn",
+                "class": "action-row",
                 "children": [
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "{detail.watchlistIcon}"
+                    "type": "row",
+                    "class": "icon-btn",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "{detail.watchlistIcon}"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "auto.my_list"
+                      }
+                    ],
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "watchlist"
+                      }
                     }
-                  }
-                ],
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "watchlist"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "Shuffle"
+                    "type": "row",
+                    "class": "icon-btn",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "Shuffle"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "common.shuffle"
+                      }
+                    ],
+                    "when": "detail.shuffle",
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "shuffle"
+                      }
                     }
-                  }
-                ],
-                "when": "detail.shuffle",
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "shuffle"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "CircleCheck"
+                    "type": "row",
+                    "class": "icon-btn",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "CircleCheck"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "auto.completed"
+                      }
+                    ],
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "completed"
+                      }
                     }
-                  }
-                ],
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "completed"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "Ban"
+                    "type": "row",
+                    "class": "icon-btn",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "Ban"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "library.dropped"
+                      }
+                    ],
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "dropped"
+                      }
                     }
-                  }
-                ],
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "dropped"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "{detail.favoriteIcon}"
+                    "type": "row",
+                    "class": "icon-btn",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "{detail.favoriteIcon}"
+                        }
+                      }
+                    ],
+                    "when": "detail.favoritesEnabled",
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "favorite"
+                      }
                     }
                   }
-                ],
-                "when": "detail.favoritesEnabled",
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "favorite"
-                  }
-                }
+                ]
               }
             ]
           }
