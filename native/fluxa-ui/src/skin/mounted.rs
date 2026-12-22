@@ -35,6 +35,25 @@ struct Widget {
     tracks: Vec<String>,
     strips: usize,
     list: Option<Box<str>>,
+    role: u8,
+    look: Cell<Option<(u64, Style)>>,
+}
+
+const FIXED: u8 = 1;
+const RAIL: u8 = 2;
+const PANE: u8 = 4;
+const CHOSEN: u8 = 8;
+const MODAL: u8 = 16;
+const SEEKS: u8 = 32;
+
+fn role(skin: &Resolved) -> u8 {
+    let group = prop(skin, "group");
+    u8::from(skin.kind == "fixed") * FIXED
+        | u8::from(group == "sidebar") * RAIL
+        | u8::from(group == "pane") * PANE
+        | u8::from(skin.props.get("selected").is_some_and(truthy)) * CHOSEN
+        | u8::from(skin.props.get("modal").is_some_and(truthy)) * MODAL
+        | u8::from(prop(skin, "drag") == "seek") * SEEKS
 }
 
 type PaintKey = (
@@ -898,6 +917,8 @@ impl Widget {
                 tracks: pass.seen[tracks_before..].to_vec(),
                 strips: pass.ordinal - ordinal_before,
                 list,
+                role: role(skin),
+                look: Cell::new(None),
             });
         }
         pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
@@ -2007,6 +2028,41 @@ impl MountedSkin {
         frames
     }
 
+    fn look_key(&self, widget: &Widget, pointer: Option<Pos2>, own: u8, enabled: bool, passive: bool) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let states = self.states.borrow();
+        let focused = self.focused_styles.borrow();
+        let mut hasher = crate::util::fast::Fx::default();
+        (
+            stylesheet::generation(),
+            crate::geometry::metrics::active_key(),
+            own,
+            enabled,
+            passive,
+        )
+            .hash(&mut hasher);
+        for link in &widget.chain {
+            let recorded = states.get(&link.id).copied();
+            let mut flags = recorded.map_or(0, |(_, flags)| flags);
+            if let Some((rect, _)) = recorded
+                && pointer.is_some_and(|at| rect.contains(at))
+            {
+                flags |= stylesheet::HOVERED;
+            }
+            let style = focused.get(&link.id).unwrap_or(&link.inherited);
+            flags.hash(&mut hasher);
+            for class in &link.classes {
+                (Shared::as_ptr(class) as *const u8 as usize).hash(&mut hasher);
+            }
+            link.classes.len().hash(&mut hasher);
+            style.text_declared.then(|| style.text.to_array()).hash(&mut hasher);
+            style.font_size.map(f32::to_bits).hash(&mut hasher);
+            style.weight.map(f32::to_bits).hash(&mut hasher);
+            style.vars.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     fn panes<'a>(&'a self) -> Vec<&'a Widget> {
         self.catalog
             .panes
@@ -2272,12 +2328,12 @@ impl MountedSkin {
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
             let input = node.kind == "input";
-            let in_rail = prop(node, "group") == "sidebar"
+            let in_rail = widget.role & RAIL != 0
                 || parent.is_some_and(|parent| railed.contains_key(&parent));
-            if node.props.get("selected").is_some_and(truthy) && focus_target(node).is_some() {
+            if widget.role & CHOSEN != 0 && focus_target(node).is_some() {
                 frame.layout.chosen.push(id);
             }
-            if prop(node, "group") == "pane"
+            if widget.role & PANE != 0
                 || parent.is_some_and(|parent| paned.contains_key(&parent))
             {
                 paned.insert(widget.id, ());
@@ -2313,7 +2369,7 @@ impl MountedSkin {
                 }
                 continue;
             }
-            if prop(node, "drag") == "seek"
+            if widget.role & SEEKS != 0
                 && let Some(at) = input_state.pointer.filter(|at| rect.contains(*at))
             {
                 let duration = prop(node, "max").parse::<f64>().unwrap_or(0.0);
@@ -2332,7 +2388,7 @@ impl MountedSkin {
             } else {
                 InputKind::Text
             };
-            if node.props.get("modal").is_some_and(truthy) {
+            if widget.role & MODAL != 0 {
                 frame.layout.focusable.clear();
             }
             if input {
@@ -2383,7 +2439,7 @@ impl MountedSkin {
                         .request_repaint_after(std::time::Duration::from_secs_f64(interval));
                 }
             }
-            if prop(node, "group") == "sidebar" {
+            if widget.role & RAIL != 0 {
                 fn holds(widget: &Widget, id: usize) -> bool {
                     widget.id == id || widget.children.iter().any(|child| holds(child, id))
                 }
@@ -2488,23 +2544,34 @@ impl MountedSkin {
             self.states.borrow_mut().insert(widget.id, (rect, flags));
             let resolved = match widget.parts {
                 Some((rule, modifiers)) => {
-                    let frames = self.frames(widget, input_state.pointer);
-                    stylesheet::within(&frames, || {
-                        stylesheet::resolve_with(
-                            input_state.context,
-                            rule,
-                            Id::new(("mounted", widget.id)),
-                            stylesheet::State {
-                                hovered,
-                                pressed,
-                                focused,
-                                enabled: !node.props.get("disabled").is_some_and(truthy),
-                                selected,
-                                passive: !interactive,
-                            },
-                            modifiers,
-                        )
-                    })
+                    let enabled = !node.props.get("disabled").is_some_and(truthy);
+                    let key = self.look_key(widget, input_state.pointer, flags, enabled, !interactive);
+                    match widget.look.get().filter(|(kept, _)| *kept == key) {
+                        Some((_, style)) => style,
+                        None => {
+                            let frames = self.frames(widget, input_state.pointer);
+                            let (style, settled) = crate::theme::motion::settling(|| {
+                                stylesheet::within(&frames, || {
+                                    stylesheet::resolve_with(
+                                        input_state.context,
+                                        rule,
+                                        Id::new(("mounted", widget.id)),
+                                        stylesheet::State {
+                                            hovered,
+                                            pressed,
+                                            focused,
+                                            enabled,
+                                            selected,
+                                            passive: !interactive,
+                                        },
+                                        modifiers,
+                                    )
+                                })
+                            });
+                            widget.look.set(settled.then_some((key, style)));
+                            style
+                        }
+                    }
                 }
                 None if widget
                     .chain

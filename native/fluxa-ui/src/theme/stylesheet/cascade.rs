@@ -337,6 +337,7 @@ pub(super) fn animate(
     else {
         return rest;
     };
+    crate::theme::motion::moving();
     let now = context.input(|input| input.time());
     let laps = if animation.alternate { 2.0 } else { 1.0 };
     let mut rest = rest;
