@@ -34,9 +34,6 @@ pub struct Platform {
     /// Shows a surface when due (None: at once), or gives it back undrawn.
     pub give: fn(usize, bool, Option<Duration>),
     pub stop: fn(),
-    /// How much later than Fluxa's window the TV shows this path, at this
-    /// frame rate.
-    pub delay: fn(f64) -> Option<Duration>,
     /// The screen's refreshes a second, once measured.
     pub refresh: fn() -> Option<f64>,
 }
@@ -76,10 +73,6 @@ fn announced_rate() -> f64 {
         std::thread::sleep(Duration::from_millis(5));
     }
     0.0
-}
-
-pub(crate) fn delay(fps: f64) -> Option<Duration> {
-    PLATFORM.get().and_then(|platform| (platform.delay)(fps))
 }
 
 /// The speed at which every picture takes a whole number of refreshes, or that

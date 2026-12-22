@@ -25,7 +25,6 @@ unsafe extern "C" {
     fn fluxa_video_path_take() -> c_int;
     fn fluxa_video_path_give(index: c_int, drawn: c_int, due_in: i64);
     fn fluxa_video_path_stop();
-    fn fluxa_video_path_delay(fps_x100: c_int) -> c_int;
     fn fluxa_video_path_refresh() -> f64;
     fn fluxa_video_path_handover(us: c_int);
     fn fluxa_plane_watch();
@@ -80,12 +79,6 @@ pub fn register() {
             fluxa_video_path_give(index as c_int, drawn.into(), due_in);
         },
         stop: || unsafe { fluxa_video_path_stop() },
-        delay: |fps| {
-            let delay = unsafe { fluxa_video_path_delay((fps * 100.0).round() as c_int) };
-            u64::try_from(delay)
-                .ok()
-                .map(|ms| Duration::from_millis(ms + HOLD_MS as u64))
-        },
         refresh: || {
             let rate = unsafe { fluxa_video_path_refresh() };
             (rate > 0.0).then_some(rate)

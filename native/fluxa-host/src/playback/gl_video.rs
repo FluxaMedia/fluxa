@@ -125,7 +125,8 @@ struct Player {
     timer: GpuTimer,
     /// How much later the sound plays (s), while the TV's video path shows the
     /// pictures.
-    sound_shift: Option<f64>,
+    /// The pictures go out through the TV's video path.
+    outside: bool,
     fps: f64,
     /// The speed that fits the video to the screen, once set.
     even: Option<f64>,
@@ -349,7 +350,7 @@ impl Player {
             perf_logged: Instant::now(),
             drops: [0; 3],
             timer: GpuTimer::default(),
-            sound_shift: None,
+            outside: false,
             fps: 0.0,
             even: None,
         })
@@ -462,32 +463,26 @@ pub struct GlVideo {
     queue: Option<wgpu::Queue>,
     /// The "Video redraw" setting: redraw only when a new picture is ready.
     redraw_on_pictures: bool,
-    /// The audio delay chosen in the player menu (s).
-    audio_delay: f64,
     /// The speed chosen in the player menu.
     speed: f64,
 }
 
 impl GlVideo {
-    /// The TV shows its video path later than the window: the sound waits as
-    /// long, on top of the delay the user chose.
-    fn match_sound(&mut self) {
+    /// On the TV's video path: notes the frame rate, then fits the speed to it.
+    /// The sound needs no delay there. The display driver says that its video
+    /// layer is 202 ms behind the window at 24 fps, but that is not so for
+    /// pictures from an app: with that delay the sound was heard late.
+    fn match_path(&mut self) {
         let Some(player) = self.player.as_mut() else {
             return;
         };
         let outside = player.thread.as_ref().is_some_and(|thread| thread.outside());
-        if outside == player.sound_shift.is_some() {
-            return self.match_screen(outside);
-        }
-        player.sound_shift = outside.then(|| {
+        if outside && !player.outside {
             let fps = player.session.client().query_property("container-fps");
-            let fps = fps.and_then(|fps| fps.parse().ok()).unwrap_or(24000.0 / 1001.0);
-            player.fps = fps;
-            super::video_path::delay(fps).map_or(0.2, |delay| delay.as_secs_f64())
-        });
-        let total = self.audio_delay + player.sound_shift.unwrap_or(0.0);
-        eprintln!("video path: sound {total:.3} s later");
-        self.set_audio_delay(total);
+            player.fps = fps.and_then(|fps| fps.parse().ok()).unwrap_or(24000.0 / 1001.0);
+        }
+        player.outside = outside;
+        self.match_screen(outside);
     }
 
     /// Plays the least bit faster or slower (0.1%) so that every picture fits the
@@ -527,15 +522,6 @@ impl GlVideo {
         }
     }
 
-    fn set_audio_delay(&mut self, seconds: f64) {
-        if let Some(player) = self.player.as_mut() {
-            let args = ["set", "audio-delay", &format!("{seconds:.3}")].map(str::to_owned);
-            if let Err(error) = player.session.command(VideoCommand::Mpv(args.to_vec())) {
-                eprintln!("fluxa: audio delay not set: {error}");
-            }
-        }
-    }
-
     pub fn new(size: [u32; 2], options: Vec<(&'static str, String)>) -> Self {
         Self {
             options,
@@ -551,7 +537,6 @@ impl GlVideo {
             threaded: false,
             queue: None,
             redraw_on_pictures: false,
-            audio_delay: 0.0,
             speed: 1.0,
             rect: None,
             start: None,
@@ -568,7 +553,6 @@ impl GlVideo {
         self.close();
         self.reap();
         self.error = None;
-        self.audio_delay = 0.0;
         self.speed = 1.0;
         super::video_path::set_frame_rate(0.0);
         if let Some(reason) = self.blocked.clone() {
@@ -906,14 +890,6 @@ impl VideoBackend for GlVideo {
                 return self.set_speed(*speed, true);
             }
         }
-        if let VideoCommand::Mpv(args) = &command
-            && let [set, name, value] = args.as_slice()
-            && (set.as_str(), name.as_str()) == ("set", "audio-delay")
-        {
-            self.audio_delay = value.parse().unwrap_or(0.0);
-            let shift = self.player.as_ref().and_then(|player| player.sound_shift);
-            return self.set_audio_delay(self.audio_delay + shift.unwrap_or(0.0));
-        }
         let Some(player) = self.player.as_mut() else {
             return;
         };
@@ -948,7 +924,7 @@ impl VideoBackend for GlVideo {
     }
 
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
-        self.match_sound();
+        self.match_path();
         match self.player.as_mut()?.draw(device) {
             Ok(view) => view,
             Err(error) => {

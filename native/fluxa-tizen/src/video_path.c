@@ -1048,50 +1048,6 @@ void fluxa_video_path_stop(void)
     }
 }
 
-/* How much later than the app's window the TV shows this path (ms), from its
- * display driver: the picture processing takes time that depends on the frame
- * rate and the picture mode. -1 if the driver does not say. The same question
- * mpv asks for subtitles over the TV's own video (tizen_esplus.c). */
-int fluxa_video_path_delay(int fps_x100)
-{
-    struct { uint32_t plane, a[3]; uint16_t fps_x100; uint8_t progressive, b[5], select, c[7]; } in;
-    struct { uint32_t type, pad; uint64_t in, out; } ask;
-    static const int rates[] = { 2397, 2400, 2500, 2997, 3000, 5000, 5994, 6000 };
-    for (int i = 0; i < 8; i++)
-        if (abs(fps_x100 - rates[i]) <= 2)
-            fps_x100 = rates[i];
-    int card = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
-    if (card < 0 || fps_x100 < 1000 || fps_x100 > 12000)
-        return -1;
-    uint64_t all_planes[2] = { 2, 1 }, model = 0;
-    ioctl(card, 0x4010640du, all_planes);
-    uint32_t planes[64], gap[2] = { 0 };
-    struct { uint64_t list; uint32_t count, pad; } found = { (uintptr_t)planes, 64, 0 };
-    int count = ioctl(card, 0xC01064B5u, &found) ? 0 : found.count < 64 ? (int)found.count : 64;
-    int known = 0;
-    for (int i = 0; i < count && !known; i++) {
-        memset(&in, 0, sizeof in);
-        in.plane = planes[i];
-        in.fps_x100 = fps_x100;
-        in.progressive = in.select = 1;
-        ask.type = 5;
-        ask.pad = 0;
-        ask.in = (uintptr_t)&in;
-        ask.out = (uintptr_t)&model;
-        known = !ioctl(card, 0xC0186459u, &ask) && model > 0 && model < 1000;
-    }
-    ask.type = 22;
-    ask.pad = 0;
-    ask.in = 0;
-    ask.out = (uintptr_t)gap;
-    if (ioctl(card, 0xC0186459u, &ask) || gap[0] > 4)
-        gap[0] = 0;
-    close(card);
-    int delay = known ? (int)model + (int)lrint(gap[0] * 1000.0 / 60) : -1;
-    SAY("the TV shows it %d ms after the window at %.2f fps", delay, fps_x100 / 100.0);
-    return delay;
-}
-
 /* The screen's refreshes a second, 0 until counted over three seconds. */
 double fluxa_video_path_refresh(void)
 {
