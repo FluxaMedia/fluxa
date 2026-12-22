@@ -70,6 +70,8 @@ static void *find(void *lib, const char *name, int *missing)
     return function;
 }
 
+static _Atomic double measured; /* the screen's refreshes a second, 0 until known */
+
 /* The latest refresh of the screen, from the display driver. */
 struct screen { int card; uint32_t from; int64_t from_at; double period; };
 
@@ -89,6 +91,8 @@ static int refresh(struct screen *s, uint32_t *number, int64_t *at)
         double period = (double)(*at - s->from_at) / passed;
         if (period > 6e6 && period < 45e6)
             s->period = period;
+        if (passed >= 180)
+            measured = 1e9 / s->period;
     }
     return 1;
 }
@@ -557,6 +561,7 @@ int fluxa_video_path_start(void *window, int w, int h, int lead_ms, void **image
     P.h = h;
     P.lead = lead_ms * 1000000LL;
     P.stop = P.state = P.queued = 0;
+    measured = 0;
     memset(P.use, 0, sizeof P.use);
     for (int i = 0; i < IMAGES; i++) {
         P.image[i] = create(w, h, FORMAT_AR24);
@@ -670,4 +675,10 @@ int fluxa_video_path_delay(int fps_x100)
     int delay = known ? (int)model + (int)lrint(gap[0] * 1000.0 / 60) : -1;
     SAY("the TV shows it %d ms after the window at %.2f fps", delay, fps_x100 / 100.0);
     return delay;
+}
+
+/* The screen's refreshes a second, 0 until counted over three seconds. */
+double fluxa_video_path_refresh(void)
+{
+    return measured;
 }

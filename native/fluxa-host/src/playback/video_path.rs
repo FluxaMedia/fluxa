@@ -27,6 +27,8 @@ pub struct Platform {
     /// How much later than Fluxa's window the TV shows this path, at this
     /// frame rate.
     pub delay: fn(f64) -> Option<Duration>,
+    /// The screen's refreshes a second, once measured.
+    pub refresh: fn() -> Option<f64>,
 }
 
 static PLATFORM: OnceLock<Platform> = OnceLock::new();
@@ -43,6 +45,21 @@ pub(crate) fn wanted() -> bool {
 
 pub(crate) fn delay(fps: f64) -> Option<Duration> {
     PLATFORM.get().and_then(|platform| (platform.delay)(fps))
+}
+
+/// The speed at which every picture takes a whole number of refreshes, or that
+/// and a half: 23.976 fps on a 60.00 Hz screen otherwise repeats one step of its
+/// 2-3 rhythm every 8 s, a small hitch in a pan. None while the screen's rate is
+/// unknown; 1 if it would take more than 0.15%.
+pub(crate) fn even_speed(fps: f64) -> Option<f64> {
+    let refresh = PLATFORM.get().and_then(|platform| (platform.refresh)())?;
+    Some(fit(refresh, fps))
+}
+
+fn fit(refresh: f64, fps: f64) -> f64 {
+    let each = (refresh / fps * 2.0).round() / 2.0;
+    let speed = refresh / (each * fps);
+    if (speed - 1.0).abs() < 0.0015 { speed } else { 1.0 }
 }
 
 const NATIVE_SURFACE_TIZEN: u32 = 0x32A1;
@@ -198,5 +215,22 @@ impl VideoPath {
             }
         }
         (self.platform.stop)();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit;
+
+    #[test]
+    fn film_fits_the_screen() {
+        let film = 24000.0 / 1001.0;
+        assert!((fit(60.0, film) - 1.001).abs() < 1e-6);
+        assert!((fit(60.0 / 1.001, film) - 1.0).abs() < 1e-6);
+        assert!((fit(60.0 / 1.001, 24.0) - 1.0 / 1.001).abs() < 1e-6);
+        assert!((fit(50.0, 25.0) - 1.0).abs() < 1e-6);
+        // 24 fps at 50 Hz would take 4%: left alone.
+        assert_eq!(fit(50.0, 24.0), 1.0);
+        assert_eq!(fit(50.0, film), 1.0);
     }
 }
