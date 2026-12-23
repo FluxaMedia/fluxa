@@ -37,6 +37,13 @@
                         {
                           "type": "stack",
                           "tag": "header",
+                          "action": {
+                            "name": "modal",
+                            "args": {
+                              "op": "page",
+                              "hero": "true"
+                            }
+                          },
                           "children": [
                             {
                               "type": "image",
@@ -118,24 +125,6 @@
                                       "type": "icon",
                                       "props": {
                                         "name": "{detail.watchlistIcon}"
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "row",
-                                  "class": "icon-btn",
-                                  "action": {
-                                    "name": "modal",
-                                    "args": {
-                                      "op": "page"
-                                    }
-                                  },
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "props": {
-                                        "name": "Info"
                                       }
                                     }
                                   ]

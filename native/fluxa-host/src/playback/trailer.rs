@@ -43,6 +43,7 @@ pub(crate) struct Trailers {
     sound: bool,
     click: Option<(Instant, fluxa_ui::gfx::Pos2)>,
     swallow_release: bool,
+    opening: Option<(Instant, u64)>,
 }
 
 pub(crate) struct AmbientVideo {
@@ -335,6 +336,35 @@ fn mute(state: &mut RendererState, on: bool) {
     }
 }
 
+fn opens_hero(action: &fluxa_skin::ResolvedAction) -> bool {
+    action.args.get("hero").is_some()
+}
+
+pub(crate) fn hold_hero_open(state: &mut RendererState, node: u64) -> bool {
+    let (Some(gpu), Some(position)) = (state.gpu.as_ref(), state.mouse_position) else {
+        return false;
+    };
+    if !fluxa_ui::video_playing(&gpu.ui)
+        || !fluxa_ui::over_video(&gpu.ui, position)
+        || !crate::skins::skin_action(node).is_some_and(|action| opens_hero(&action))
+    {
+        return false;
+    }
+    state.trailers.opening = Some((Instant::now() + DOUBLE_CLICK, node));
+    true
+}
+
+fn open_held_hero(state: &mut RendererState) {
+    if state
+        .trailers
+        .opening
+        .is_some_and(|(due, _)| Instant::now() >= due)
+        && let Some((_, node)) = state.trailers.opening.take()
+    {
+        crate::state::actions::remember_actions(state, vec![fluxa_renderer::ui::UiAction::Activated(node)]);
+    }
+}
+
 pub(crate) fn double_click(
     state: &mut RendererState,
     pressed: bool,
@@ -369,7 +399,9 @@ pub(crate) fn double_click(
         state.trailers.swallow_release = true;
         return true;
     }
-    if !over || action.is_some() || state.trailers.expanded.is_some() {
+    let held = state.trailers.opening.take().is_some();
+    let taken = action.is_some_and(|action| !held && !opens_hero(&action));
+    if !over || taken || state.trailers.expanded.is_some() {
         return false;
     }
     expand(state);
@@ -646,6 +678,7 @@ fn queue_expanded(state: &mut RendererState) {
 }
 
 pub(crate) fn tick(state: &mut RendererState) {
+    open_held_hero(state);
     if let Some(rect) = crate::images::dom_images::take_hole()
         && let Some(video) = state.video.as_mut()
     {
