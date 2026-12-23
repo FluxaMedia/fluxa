@@ -1,3 +1,4 @@
+use super::glide::Glide;
 use super::layout::{IdMap, Placed, Solver, Spec};
 use super::window::{self, Axis, Scroller, Track};
 use super::*;
@@ -192,6 +193,7 @@ pub struct MountedSkin {
     invalid: RefCell<Vec<usize>>,
     frame: Cell<u64>,
     scrolled: HashMap<String, Vec2>,
+    glides: RefCell<HashMap<String, Glide>>,
     states: std::cell::RefCell<IdMap<(Rect, u8)>>,
     focused_styles: std::cell::RefCell<IdMap<Style>>,
     hover: RefCell<Hovers>,
@@ -2034,6 +2036,19 @@ impl MountedSkin {
         found
     }
 
+    fn glide(&self, key: &str, to: f32, now: f64, seconds: f64) -> f32 {
+        let mut glides = self.glides.borrow_mut();
+        if let Some(glide) = glides.get_mut(key) {
+            return glide.follow(to, now, seconds);
+        }
+        glides.insert(key.to_string(), Glide::at(to));
+        to
+    }
+
+    pub fn stop_glides(&mut self) {
+        self.glides.get_mut().clear();
+    }
+
     fn apply_row_offsets(&mut self) {
         let offsets: Vec<(String, f32)> = self
             .rows()
@@ -2125,6 +2140,7 @@ impl MountedSkin {
             axis: crate::ScrollAxis::Vertical,
             rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height)),
             max: (self.content_height() - viewport.height).max(0.0),
+            lead: 0.0,
         }];
         for (index, widget) in self.panes().into_iter().enumerate() {
             let Some(&laid) = self.placed.get(&widget.id) else {
@@ -2141,6 +2157,7 @@ impl MountedSkin {
                 axis: crate::ScrollAxis::Vertical,
                 rect: laid.translate(page),
                 max: (content - laid.bottom()).max(0.0),
+                lead: 0.0,
             });
         }
         for (ordinal, widget) in self.rows() {
@@ -2153,11 +2170,28 @@ impl MountedSkin {
                 .filter_map(|child| self.placed.get(&child.id))
                 .map(|rect| rect.right())
                 .fold(laid.left(), f32::max);
+            let start = widget
+                .children
+                .iter()
+                .filter_map(|child| self.placed.get(&child.id))
+                .map(|rect| rect.left())
+                .fold(content, f32::min);
+            let item = widget
+                .children
+                .iter()
+                .filter(|child| !child.skin.props.contains_key("spacer"))
+                .find_map(|child| self.placed.get(&child.id))
+                .map_or(0.0, Rect::width);
             regions.push(crate::ScrollRegion {
                 id: crate::ScrollId::Row(ordinal),
                 axis: crate::ScrollAxis::Horizontal,
                 rect: laid.translate(page),
-                max: (content - laid.right()).max(0.0),
+                max: if viewport.is_tv() {
+                    (content - start - item).max(0.0)
+                } else {
+                    (content - laid.right()).max(0.0)
+                },
+                lead: start - laid.left(),
             });
         }
         regions
@@ -2197,7 +2231,23 @@ impl MountedSkin {
         let edit = EDIT_VIEW.lock().ok().and_then(|slot| *slot);
         let drawn = self.frame.get() + 1;
         self.frame.set(drawn);
-        let page = Vec2::new(0.0, -viewport.scroll_y);
+        let now = input_state.context.input(|input| input.time());
+        let glide_seconds = if crate::theme::motion::reduced() {
+            0.0
+        } else {
+            f64::from(crate::vars::px("scroll-glide"))
+        };
+        let scroll_y = self.glide("", viewport.scroll_y, now, glide_seconds);
+        let screen_pending = viewport.scroll_y - scroll_y;
+        crate::geometry::layout::set_screen_scroll_pending(input_state.context, screen_pending);
+        let row_keys: HashMap<String, usize> = self
+            .rows()
+            .into_iter()
+            .map(|(ordinal, widget)| (widget.skin.key.clone(), ordinal))
+            .collect();
+        let mut gliding = screen_pending != 0.0;
+        let mut drifts: IdMap<Vec2> = IdMap::default();
+        let page = Vec2::new(0.0, -scroll_y);
         let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
             .roots
             .iter()
@@ -2252,12 +2302,32 @@ impl MountedSkin {
             let rect = outer.rect(resting_rect);
             let mut child_offset = offset;
             let mut child_clip = inherited;
+            let lag = match parent.and_then(|owner| drifts.get(&owner)) {
+                Some(&lag) => lag,
+                None if widget.skin.kind == "fixed" => Vec2::ZERO,
+                None => Vec2::new(0.0, screen_pending),
+            };
+            let mut child_lag = lag;
             if widget.skin.kind == "scroll" {
-                let shift = self
+                let mut shift = self
                     .scrolled
                     .get(&widget.skin.key)
                     .copied()
                     .unwrap_or(Vec2::ZERO);
+                if prop(&widget.skin, "axis") != "y" {
+                    let shown = self.glide(&widget.skin.key, shift.x, now, glide_seconds);
+                    let pending = shift.x - shown;
+                    if let Some(&row) = row_keys.get(&widget.skin.key) {
+                        crate::geometry::layout::set_row_scroll_pending(
+                            input_state.context,
+                            row,
+                            pending,
+                        );
+                    }
+                    gliding |= pending != 0.0;
+                    child_lag.x += pending;
+                    shift.x = shown;
+                }
                 child_offset -= shift;
                 if prop(&widget.skin, "axis") == "y" {
                     child_clip = inherited.intersect(rect);
@@ -2266,6 +2336,7 @@ impl MountedSkin {
             if widget.style.clips_children {
                 child_clip = child_clip.intersect(rect);
             }
+            drifts.insert(widget.id, child_lag);
             for child in widget.children.iter().rev() {
                 stack.push((child, child_offset, child_clip, Some(widget.id)));
             }
@@ -2540,7 +2611,8 @@ impl MountedSkin {
                 let ringless = style.ringless || widget.skin.props.get("modal").is_some_and(truthy);
                 if !ringless && solid {
                     let radius = style.radius.of(rect.height()).min(rect.height() * 0.5);
-                    ring = Some((id, rect.expand(RING_GAP), radius + RING_GAP));
+                    let resting = rect.translate(-lag);
+                    ring = Some((id, resting.expand(RING_GAP), radius + RING_GAP));
                 } else if !ringless {
                     ring_art = first_image(widget).map(|art| (art, id));
                 }
@@ -2551,7 +2623,7 @@ impl MountedSkin {
             if let Some((art, owner)) = ring_art
                 && art == widget.id
             {
-                ring = Some((owner, rect, style.radius.of(rect.height())));
+                ring = Some((owner, rect.translate(-lag), style.radius.of(rect.height())));
             }
             let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
                 * style.opacity.clamp(0.0, 1.0);
@@ -3503,7 +3575,7 @@ impl MountedSkin {
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;
         }
-        if self.animating || !self.invalid.borrow().is_empty() {
+        if gliding || self.animating || !self.invalid.borrow().is_empty() {
             input_state.context.request_repaint();
         }
         if let Some(hot) = rail_hot {

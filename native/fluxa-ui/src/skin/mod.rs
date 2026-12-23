@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 mod boxed;
+mod glide;
 mod reveal;
 mod layout;
 mod lazy;

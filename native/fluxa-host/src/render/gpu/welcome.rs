@@ -16,6 +16,7 @@ pub(super) struct MountedWelcome {
     shaper: fluxa_ui::SharedShaper,
     renderer: SceneRenderer,
     mounted: HashMap<u64, Vec<u32>>,
+    route: Option<Route>,
     overlays: Vec<layers::Overlay>,
     wordmark: Option<f32>,
     pointer: Option<fluxa_geom::Pos2>,
@@ -99,6 +100,7 @@ impl MountedWelcome {
             mounted: HashMap::new(),
             overlays: layers::Overlay::stack(),
             wordmark,
+            route: None,
             pointer: None,
             down: false,
             stale: true,
@@ -153,6 +155,10 @@ impl Gpu {
         let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
         let mut stacked: Vec<(bool, fluxa_ui::SkinFrame)> = Vec::new();
+        if mounted.route != Some(route) {
+            mounted.route = Some(route);
+            mounted.skin.stop_glides();
+        }
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
         mounted.skin.set_pane_offsets(&home.pane_scroll_offsets);
         mounted.scene.set_glass(

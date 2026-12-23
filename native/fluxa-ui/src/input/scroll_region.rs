@@ -21,6 +21,7 @@ pub struct ScrollRegion {
     pub axis: ScrollAxis,
     pub rect: Rect,
     pub max: f32,
+    pub lead: f32,
 }
 
 const REGIONS: &str = "fluxa-scroll-regions";

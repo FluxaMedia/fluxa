@@ -844,7 +844,7 @@ fn reveal_in_row(
     }) else {
         return;
     };
-    let (id, max, rect) = (region.id, region.max, region.rect);
+    let (id, max, rect, lead) = (region.id, region.max, region.rect, region.lead);
     let pending = state.gpu.as_ref().map_or(0.0, |gpu| {
         fluxa_ui::scroll_pending(&gpu.ui, id)
     });
@@ -853,7 +853,9 @@ fn reveal_in_row(
     let right_edge = rect.max.x.min(viewport.width) - inset;
     let left = bounds.x - pending - grow;
     let right = bounds.x + bounds.width - pending + grow;
-    let dx = if left < left_edge {
+    let dx = if viewport.is_tv() && matches!(id, fluxa_ui::ScrollId::Row(_)) {
+        bounds.x - pending - rect.min.x - lead
+    } else if left < left_edge {
         left - left_edge
     } else if right > right_edge {
         right - right_edge

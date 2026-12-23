@@ -31,6 +31,14 @@ pub fn row_scroll_pending(context: &crate::gfx::Context, row: usize) -> f32 {
         .unwrap_or(0.0)
 }
 
+pub(crate) fn set_screen_scroll_pending(context: &crate::gfx::Context, pending: f32) {
+    context.data_mut(|data| data.insert_temp(Id::new(SCREEN_SCROLL_PENDING), pending));
+}
+
+pub(crate) fn set_row_scroll_pending(context: &crate::gfx::Context, row: usize, pending: f32) {
+    context.data_mut(|data| data.insert_temp(row_pending_id(row), pending));
+}
+
 pub fn scroll_pending(context: &crate::gfx::Context, id: crate::ScrollId) -> f32 {
     match id {
         crate::ScrollId::Row(row) => row_scroll_pending(context, row),
