@@ -88,10 +88,10 @@ pub(crate) fn log_out(state: &mut RendererState) {
         return;
     }
     let storage = session.storage().clone();
-    let local = profiles::stored_profiles(&storage)
+    let (remote, local): (Vec<_>, Vec<_>) = profiles::stored_profiles(&storage)
         .into_iter()
-        .filter(|profile| !signed_in(profile))
-        .collect::<Vec<_>>();
+        .partition(signed_in);
+    session.executor().nuvio_sign_out(remote);
     profiles::write(&storage, "profiles", &Value::Array(local));
     profiles::hide_local_profiles(&storage, false);
     profiles::write(&storage, "profile_picker_settings", &Value::Null);
