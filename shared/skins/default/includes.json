@@ -463,7 +463,7 @@
   },
   "pinned_hero": {
     "type": "stack",
-    "class": "pinned-hero {home.heroClass} {home.focusHero.trailing}",
+    "class": "pinned-hero {home.heroClass} {home.focusHero.trailing} {home.heroOpen}",
     "children": [
       {
         "include": "hero_media",
@@ -484,7 +484,7 @@
       },
       {
         "type": "column",
-        "class": "hero-open fill-space no-tv",
+        "class": "hero-open fill-space",
         "action": {
           "name": "open_detail",
           "args": {

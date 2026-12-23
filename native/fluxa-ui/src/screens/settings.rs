@@ -101,7 +101,7 @@ fn row_forms(key: &str) -> Forms {
         | "playerShowSettings"
         | "playerShowVolume"
         | "playerShowFullscreen" => DESKTOP,
-        "transparentSidebar" => TV,
+        "transparentSidebar" | "growHeroOnTrailer" => TV,
         "navLayout"
         | "navSidebarMode"
         | "homeCategoryBar"

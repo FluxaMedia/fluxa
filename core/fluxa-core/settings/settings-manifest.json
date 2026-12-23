@@ -1193,6 +1193,13 @@
       "category": "appearance"
     },
     {
+      "key": "growHeroOnTrailer",
+      "type": "boolean",
+      "default": false,
+      "scope": "profile",
+      "category": "appearance"
+    },
+    {
       "key": "similarTitlesSource",
       "type": "string",
       "default": "auto",

@@ -514,6 +514,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     {
         state.home.focus_card = Some(id);
     }
+    crate::controls::home_focus::sync_hero(state);
     let safe_bottom = state.safe_bottom;
     let logical_size = logical_surface_size(state);
     if route != Route::Home && route != Route::Player {

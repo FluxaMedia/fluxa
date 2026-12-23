@@ -588,6 +588,7 @@ hero-synopsis-size { font-size: 16; }
 .pinned-hero.under-nav, .hero-space.under-nav { height: 29vh; }
 .pinned-hero { width: 100vw; background: var(--color-background); }
 .hero-tail { height: 40vh; }
+.pinned-hero, .hero-space { transition: 0.22s; }
 
 .fill-space { flex-fill: 1; }
 
@@ -996,6 +997,11 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .pinned-hero.under-nav { height: 50vh; }
   .hero-space { height: 46vh; }
   .hero-space.under-nav { height: 47vh; }
+  .pinned-hero.grown { height: 63.7vh; }
+  .hero-space.grown { height: 60.7vh; }
+  .pinned-hero.under-nav.grown { height: 65vh; }
+  .hero-space.under-nav.grown { height: 62vh; }
+  .hero-open:focus { background: transparent; outline: none; scale: 1; }
   .pinned-hero .hero-content {
     padding: var(--space-5) var(--space-5) var(--space-4) var(--space-2);
     gap: var(--gap-base);
