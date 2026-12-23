@@ -1201,7 +1201,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .layer.bottom-center { place: bottom center; }
 .layer.bottom-right { place: bottom right; }
 .panel-layer { padding-bottom: var(--space-9); }
-.skip-layer { padding-bottom: 150px; }
+.skip-layer.raised { padding-bottom: 150px; }
+.skip-layer.rested { padding-bottom: var(--space-5); }
 .player .slider-track { background: #FFFFFF4D; }
 .window-strip { width: 100%; }
 .trailer-progress, .trailer-progress .progress-bar { height: var(--step-4); }

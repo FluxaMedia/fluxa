@@ -1142,7 +1142,7 @@
           ]
         }
       ],
-      "class": "fullscreen layer bottom-right skip-layer"
+      "class": "fullscreen layer bottom-right skip-layer {player.cardClass}"
     },
     {
       "type": "column",

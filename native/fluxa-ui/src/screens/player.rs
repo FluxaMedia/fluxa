@@ -541,6 +541,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "hasVideo": player.has_video(),
         "trailer": player.trailer,
         "controlsOn": player.controls_visible,
+        "cardClass": if player.controls_visible { "raised" } else { "rested" },
         "chapterMarks": if player.options.chapters {
             player
                 .chapter_spans
