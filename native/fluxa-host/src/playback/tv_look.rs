@@ -742,8 +742,32 @@ fn second_plane_change(color: [f64; 3]) -> [f64; 3] {
     const AT_60: [[f64; 3]; 6] =
         [[2.2, 1.2, -0.5], [1.6, 2.4, 0.9], [0.0; 3], [0.0; 3], [-0.5, 0.2, 0.5], [1.3, 1.6, 1.4]];
     const AT_110: [[f64; 3]; 6] =
-        [[0.0; 3], [2.4, 1.1, 2.7], [0.0; 3], [0.4, -0.3, 0.0], [0.0; 3], [2.5, 2.7, 5.2]];
-    dark_steps(color, &AT_60, &AT_110)
+        [[0.0, 1.0, 0.0], [2.4, 1.1, 2.7], [0.0; 3], [0.4, -0.3, 0.0], [0.0; 3], [2.5, 2.7, 5.2]];
+    let pure = dark_steps(color, &AT_60, &AT_110);
+    let soft = soft_change(color);
+    std::array::from_fn(|c| pure[c] + soft[c])
+}
+
+/// The same for two soft colours, picked by eye: the green of leaves in the
+/// dark (50, 70, 45) and a bright pink (228, 171, 190).
+fn soft_change(color: [f64; 3]) -> [f64; 3] {
+    const LEAVES: [f64; 3] = [-1.0, 0.3, 0.6];
+    const PINK: [f64; 3] = [-2.0, -3.0, -2.0];
+    let high = largest(color);
+    if high <= 0.0 {
+        return [0.0; 3];
+    }
+    let [r, g, b] = color;
+    let (strength, code) = ((high - smallest(color)) / high, high * 255.0);
+    let leaves = smooth(ramp((g - r.max(b)) / high, 0.05, 0.25))
+        * smooth(ramp(strength, 0.1, 0.35))
+        * (1.0 - ramp(strength, 0.45, 0.65))
+        * (code / 70.0).min(1.0)
+        * (1.0 - ramp(code, 80.0, 150.0));
+    let pink = smooth(ramp((r.min(b) - g) / high, 0.0, 0.08))
+        * (1.0 - ramp(strength, 0.35, 0.65))
+        * ramp(code, 180.0, 225.0);
+    std::array::from_fn(|c| (leaves * LEAVES[c] + pink * PINK[c]) / 255.0)
 }
 
 /// A colour for the second video plane, which shows colours stronger than the
@@ -1449,6 +1473,18 @@ mod tests {
         assert!(dark_change(codes([60.0, 60.0, 0.0]))[2] * 255.0 < -9.0);
         assert_eq!(second_plane_change(codes([60.0; 3])), [0.0; 3]);
         assert_eq!(second_plane_change(codes([0.0, 191.0, 0.0])), [0.0; 3]);
+        for (color, wanted) in [
+            ([50.0, 70.0, 45.0], [-1.0, 0.3, 0.6]),
+            ([228.0, 171.0, 190.0], [-2.0, -3.0, -2.0]),
+            ([110.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ([224.0, 171.0, 138.0], [0.0; 3]),
+            ([110.0, 163.0, 103.0], [0.0; 3]),
+            ([200.0; 3], [0.0; 3]),
+        ] {
+            let change = second_plane_change(codes(color)).map(|c| c * 255.0);
+            let off = (0..3).map(|c| (change[c] - wanted[c]).abs()).fold(0.0, f64::max);
+            assert!(off < 0.05, "{color:?} -> {change:?}");
+        }
         let yellow = second_plane_change(codes([110.0, 110.0, 0.0])).map(|c| c * 255.0);
         assert!((yellow[2] - 5.2).abs() < 1e-9, "{yellow:?}");
         let look = TvLook::for_second_plane(&unchanged(), ColorSpace::Auto).expect("a look");
