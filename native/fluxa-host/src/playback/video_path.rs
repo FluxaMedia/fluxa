@@ -34,6 +34,11 @@ pub struct Platform {
     /// Shows a surface when due (None: at once), or gives it back undrawn.
     pub give: fn(usize, bool, Option<Duration>),
     pub stop: fn(),
+    /// The second plane probe (fluxa-tizen plane2.c): starts it for a window of
+    /// this size, whether it still works, ends it.
+    pub start_probe: fn(u32, u32) -> bool,
+    pub probe_works: fn() -> bool,
+    pub stop_probe: fn(),
     /// The screen's refreshes a second, once measured.
     pub refresh: fn() -> Option<f64>,
 }
@@ -45,6 +50,8 @@ pub(crate) static WANTED: AtomicBool = AtomicBool::new(false);
 pub(crate) static ANNOUNCE: AtomicBool = AtomicBool::new(true);
 /// Whether mpv draws into the TV's own buffers, for the next video.
 pub(crate) static ONE_PASS: AtomicBool = AtomicBool::new(false);
+/// Whether the next video runs the second plane probe instead.
+pub(crate) static PROBE: AtomicBool = AtomicBool::new(false);
 /// The open video's frames in 1000 s, 0 until known.
 static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
 
@@ -54,6 +61,30 @@ pub fn set_platform(platform: Platform) {
 
 pub(crate) fn wanted() -> bool {
     WANTED.load(Ordering::Relaxed) && PLATFORM.get().is_some()
+}
+
+/// The second plane probe while it runs; the window is empty meanwhile.
+pub(super) struct Probe(&'static Platform);
+
+impl Probe {
+    pub(super) fn wanted() -> bool {
+        PROBE.load(Ordering::Relaxed) && PLATFORM.get().is_some()
+    }
+
+    pub(super) fn start(size: [u32; 2]) -> Option<Self> {
+        let platform = PLATFORM.get()?;
+        (platform.start_probe)(size[0], size[1]).then_some(Self(platform))
+    }
+
+    pub(super) fn works(&self) -> bool {
+        (self.0.probe_works)()
+    }
+}
+
+impl Drop for Probe {
+    fn drop(&mut self) {
+        (self.0.stop_probe)();
+    }
 }
 
 pub(crate) fn set_frame_rate(fps: f64) {

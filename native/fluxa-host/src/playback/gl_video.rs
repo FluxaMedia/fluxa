@@ -751,6 +751,11 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     );
     // Read by fluxa-tizen when it opens the path (chip.c).
     set_env("FLUXA_VIDEO_CHIP", if matches!(get("hi10pScreen"), Some("chip" | "chiponce")) { "1" } else { "0" });
+    // A probe, not in the menu: our pictures on the second video plane. A video
+    // the TV decodes for mpv must then leave the second scaler alone.
+    let probe = get("hi10pScreen") == Some("plane2");
+    super::video_path::PROBE.store(probe, std::sync::atomic::Ordering::Relaxed);
+    set_env("MPV_ESPLUS_VIDEO_RESOURCE", if probe { "0" } else { "3" });
     set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
     // TV audio: Surround (lossless PCM, up to 7.1, the track's own rate; mpv
     // steps down when the TV refuses a format) or Stereo 16-bit 48 kHz.

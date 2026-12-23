@@ -29,6 +29,9 @@ unsafe extern "C" {
     fn fluxa_video_path_handover(us: c_int);
     fn fluxa_plane_watch();
     fn fluxa_video_path_rate(fps_x100: c_int);
+    fn fluxa_plane2_start(window: *mut c_void, width: c_int, height: c_int) -> c_int;
+    fn fluxa_plane2_working() -> c_int;
+    fn fluxa_plane2_stop();
 }
 
 /// For tests: how far into its refresh (ms) a picture is handed to the TV.
@@ -79,6 +82,14 @@ pub fn register() {
             fluxa_video_path_give(index as c_int, drawn.into(), due_in);
         },
         stop: || unsafe { fluxa_video_path_stop() },
+        start_probe: |width, height| {
+            let window = crate::ffi::WINDOW.load(std::sync::atomic::Ordering::Relaxed);
+            unsafe {
+                fluxa_plane2_start(window as *mut c_void, width as c_int, height as c_int) != 0
+            }
+        },
+        probe_works: || unsafe { fluxa_plane2_working() != 0 },
+        stop_probe: || unsafe { fluxa_plane2_stop() },
         refresh: || {
             let rate = unsafe { fluxa_video_path_refresh() };
             (rate > 0.0).then_some(rate)

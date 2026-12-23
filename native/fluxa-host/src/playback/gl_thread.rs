@@ -555,11 +555,41 @@ fn run(
     let mut path = None;
     let mut path_tried = !super::video_path::wanted();
     let mut one_pass_failed = false;
+    let mut probe = None;
+    let mut probe_tried = !super::video_path::Probe::wanted();
     while !stop.load(Ordering::Acquire) {
         update |= render.take_opengl_update();
         if !update {
             std::thread::park_timeout(Duration::from_millis(20));
             continue;
+        }
+        if !probe_tried
+            && let Some((_, on_tv_plane)) = render.next_frame_due_in()
+        {
+            probe_tried = true;
+            if !on_tv_plane {
+                probe = super::video_path::Probe::start(size);
+            }
+            if probe.is_some() {
+                outside.store(true, Ordering::Relaxed);
+                see_through(&gl, framebuffers[0], &slots);
+            }
+        }
+        if let Some(running) = &probe {
+            if running.works() {
+                // Drawn as ever, for the load, but into a target nobody shows.
+                update = false;
+                let hidden = framebuffers[1].0.get();
+                if let Err(error) =
+                    render.render_opengl_frame(hidden, size[0] as i32, size[1] as i32)
+                {
+                    eprintln!("video drawing thread: {error}");
+                }
+                render.report_swap();
+                continue;
+            }
+            probe = None;
+            outside.store(false, Ordering::Relaxed);
         }
         if !path_tried
             && let Some((_, on_tv_plane)) = render.next_frame_due_in()
@@ -684,6 +714,7 @@ fn run(
     if let Some(path) = path.take() {
         path.close(&gl);
     }
+    drop(probe);
     render.wake_on_update(None);
     drop(render);
     if let Ok(mut slots) = slots.lock() {

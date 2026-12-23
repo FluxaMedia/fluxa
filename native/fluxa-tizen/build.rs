@@ -10,10 +10,12 @@ fn main() {
             .file("src/video_path.c")
             .file("src/plane_watch.c")
             .file("src/chip.c")
+            .file("src/plane2.c")
             .compile("video_path");
         println!("cargo:rerun-if-changed=src/video_path.c");
         println!("cargo:rerun-if-changed=src/plane_watch.c");
         println!("cargo:rerun-if-changed=src/chip.c");
         println!("cargo:rerun-if-changed=src/chip.h");
+        println!("cargo:rerun-if-changed=src/plane2.c");
     }
 }
