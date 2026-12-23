@@ -40,6 +40,7 @@ static METHODS: &[(&str, Router)] = &[
     ("castRokuLaunch", route_cast),
     ("castRokuName", route_cast),
     ("castValidUrl", route_cast),
+    ("clearProgressPlan", route_watchlist),
     ("collectionMutationPlan", route_watchlist),
     ("connectedProviders", route_provider_library),
     ("contentImdbId", route_content_identity),

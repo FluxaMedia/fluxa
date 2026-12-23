@@ -1,6 +1,6 @@
 use serde_json::{Map, Value, json};
 
-fn key(item: &Value) -> Option<String> {
+pub(crate) fn progress_key(item: &Value) -> Option<String> {
     let id = item.get("content_id")?.as_str()?.trim();
     if id.is_empty() {
         return None;
@@ -25,7 +25,7 @@ fn key(item: &Value) -> Option<String> {
 
 fn resource_key(resource: &str, item: &Value) -> Option<String> {
     match resource {
-        "progress" => key(item),
+        "progress" => progress_key(item),
         "library" => {
             let id = item.get("content_id")?.as_str()?.trim();
             let content_type = item.get("content_type")?.as_str()?.trim();
@@ -69,7 +69,7 @@ fn newer(left: &Value, right: &Value) -> bool {
 fn deduplicate(items: Vec<Value>) -> Vec<Value> {
     let mut by_key = Map::new();
     for item in items {
-        let Some(item_key) = key(&item) else {
+        let Some(item_key) = progress_key(&item) else {
             continue;
         };
         if by_key
@@ -237,7 +237,7 @@ pub(crate) fn apply_delta_sync_json(args_json: &str) -> Option<String> {
 pub(crate) fn apply_progress_sync_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
     let (items, cursor) = starting_items(&args);
-    let (items, cursor) = replay(&args, deduplicate(items), cursor, key);
+    let (items, cursor) = replay(&args, deduplicate(items), cursor, progress_key);
     let items = deduplicate(items);
     serde_json::to_string(&json!({ "initialized": true, "cursor": cursor, "items": items, "continueWatching": projection(&items) })).ok()
 }

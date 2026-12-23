@@ -346,6 +346,9 @@ impl EffectExecutor {
                 self.read_calendar_month(&payload).await
             }
             fluxa_core::runtime::EffectKind::WriteSettings => self.write_settings(&payload).await,
+            fluxa_core::runtime::EffectKind::ClearPlaybackProgress => {
+                self.clear_playback_progress(&payload).await
+            }
             fluxa_core::runtime::EffectKind::WritePlaybackProgress => {
                 self.write_playback_progress(&payload).await
             }
