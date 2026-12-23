@@ -435,10 +435,8 @@ static void precise(int on)
         return;
     }
     int result = set(me, 1, 0, -1);
-    struct sched_param now = { 0 };
-    int policy = sched_getscheduler(0);
-    sched_getparam(0, &now);
-    SAY("real-time priority -> %d (policy %d, priority %d)", result, policy, now.sched_priority);
+    /* The TV applies it a little later; the lines about late pictures say what holds. */
+    SAY("real-time priority -> %d", result);
 }
 
 static void *run(void *unused)
@@ -889,7 +887,7 @@ static void show_pictures(void *gfx, void *egl)
 
         uint32_t number, slot = 0;
         int64_t shown;
-        int64_t drawn = now_ns(), planned = 0;
+        int64_t drawn = now_ns(), planned = 0, slow_wait = 0, before_sleep = 0;
         if (due && refresh(&screen, &number, &shown)) {
             slot = place(&pace, due, P.lead, number, shown, screen.period);
             if (last_slot && (int32_t)(slot - last_slot) <= 0 && (int32_t)(slot - last_slot) > -60)
@@ -903,11 +901,17 @@ static void show_pictures(void *gfx, void *egl)
             if (ahead < 60) {
                 int64_t at = shown + (int64_t)(ahead * screen.period) + into_refresh;
                 planned = at;
-                while (chip && direct && now_ns() < at - 3000000) {
-                    pump(now_ns() + 3000000, 0);
+                int64_t from = now_ns();
+                while (chip && direct && from < at - 3000000) {
+                    pump(from + 3000000, 0);
                     fluxa_chip_free();
+                    int64_t to = now_ns();
+                    if (to - from - 3000000 > slow_wait)
+                        slow_wait = to - from - 3000000;
+                    from = to;
                 }
                 pump(at, 0);
+                before_sleep = now_ns() - at;
                 sleep_until(at);
             }
             if (last_slot) {
@@ -933,8 +937,10 @@ static void show_pictures(void *gfx, void *egl)
             if (over > S.woke)
                 S.woke = over;
             if (over > 1500000 && S.told++ < 12)
-                SAY("handed over %.1f ms after the planned moment | drawn %.1f ms before it", over / 1e6,
-                    (planned - drawn) / 1e6);
+                SAY("handed over %.1f ms after the planned moment | drawn %.1f ms before it | "
+                    "%+.1f ms before the last sleep, a wait before took %.1f ms too long, policy %d",
+                    over / 1e6, (planned - drawn) / 1e6, before_sleep / 1e6, slow_wait / 1e6,
+                    sched_getscheduler(0));
         }
         void *screen_of = *(void **)(wayland + 40);
         busy(buffer) = 1;
