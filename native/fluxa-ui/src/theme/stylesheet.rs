@@ -707,6 +707,12 @@ fn canonical(name: &str) -> &str {
         .map_or(name, |(_, canonical)| canonical)
 }
 
+pub(crate) fn reveals(rule: &str, modifiers: &[&str]) -> bool {
+    cascade::stateful(&sheet(), rule, modifiers)
+        .iter()
+        .any(|variant| variant.layer.base.opacity.is_some_and(|opacity| opacity > 0.0))
+}
+
 pub(crate) fn has_rule(rule: &str) -> bool {
     sheet().rules.contains_key(canonical(rule))
 }

@@ -39,6 +39,7 @@ struct Widget {
     role: u8,
     look: Cell<Option<(u64, Style)>>,
     room: f32,
+    reveals: bool,
 }
 
 const FIXED: u8 = 1;
@@ -806,6 +807,9 @@ impl Widget {
                 .unwrap_or_default();
             let parts = class_parts(skin, Some((index, len)));
             let chain = links.clone();
+            let reveals = parts.is_some_and(|(rule, modifiers)| {
+                stylesheet::within(ancestors, || stylesheet::reveals(rule, modifiers))
+            });
             let style = stylesheet::within(ancestors, || {
                 parts
                     .map(|(rule, modifiers)| stylesheet::base_with(rule, modifiers))
@@ -941,6 +945,7 @@ impl Widget {
                 list,
                 role: role(skin),
                 look: Cell::new(None),
+                reveals,
             });
         }
         pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
@@ -1027,6 +1032,7 @@ impl Widget {
         if style.hidden
             || skin.kind == "fixed"
             || (style.opacity <= 0.0
+                && !self.reveals
                 && self.tween.is_none()
                 && !skin.props.get("selected").is_some_and(truthy))
             || style.max_width.is_some_and(|width| width <= 0.0)
@@ -1224,6 +1230,9 @@ impl Widget {
             layout = layout.width(width + spread + lead);
         } else if let Some(share) = style.width_vw {
             layout = layout.width(share * view.x + spread + lead);
+            if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
+                layout = layout.aspect(ratio);
+            }
         } else if let Some(width) = style.width_pct.filter(|width| spread == 0.0 || *width < 1.0) {
             layout = layout.width_pct(width);
             if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
