@@ -27,6 +27,7 @@ pub(crate) fn write_requests_json(args_json: &str) -> Option<String> {
             }
         }
         Some("watched") => watched_requests(action, &profile, now)?,
+        Some("replace") => vec![json!({"rpc": action.get("rpc")?, "body": action.get("body")?})],
         Some("progress") => {
             let ms = |field: &str| {
                 (action.get(field).and_then(Value::as_f64).unwrap_or(0.0) * 1000.0).round() as i64

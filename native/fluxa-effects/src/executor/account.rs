@@ -15,7 +15,21 @@ pub(super) struct NuvioSession {
 
 enum WriteError {
     Offline(String),
+    Unauthorized(String),
     Rejected(String),
+}
+
+fn nuvio_write_lock() -> &'static futures::lock::Mutex<()> {
+    static LOCK: std::sync::OnceLock<futures::lock::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| futures::lock::Mutex::new(()))
+}
+
+pub(super) fn nuvio_profile_index(profile: &Value) -> i64 {
+    profile
+        .get("nuvioProfileIndex")
+        .and_then(Value::as_i64)
+        .filter(|index| *index > 0)
+        .unwrap_or(1)
 }
 
 fn nuvio_queue_key(profile: &Value, profile_index: i64) -> String {
@@ -57,13 +71,12 @@ async fn send_nuvio_write(
         }
         let body = response.text().await.unwrap_or_default();
         let message = format!("Nuvio rejected the change ({status}): {body}");
-        return Err(
-            if status.is_server_error() || matches!(status.as_u16(), 408 | 429) {
-                WriteError::Offline(message)
-            } else {
-                WriteError::Rejected(message)
-            },
-        );
+        return Err(match status.as_u16() {
+            401 => WriteError::Unauthorized(message),
+            408 | 429 => WriteError::Offline(message),
+            _ if status.is_server_error() => WriteError::Offline(message),
+            _ => WriteError::Rejected(message),
+        });
     }
     Ok(())
 }
@@ -112,6 +125,14 @@ impl EffectExecutor {
         &self,
         profile: &Value,
     ) -> Result<Option<NuvioSession>, String> {
+        self.open_nuvio_session(profile, false).await
+    }
+
+    async fn open_nuvio_session(
+        &self,
+        profile: &Value,
+        force_refresh: bool,
+    ) -> Result<Option<NuvioSession>, String> {
         let (Some(base_url), Some(api_key)) = (
             option_env!("FLUXA_NUVIO_SUPABASE_URL"),
             option_env!("FLUXA_NUVIO_SUPABASE_KEY"),
@@ -152,7 +173,7 @@ impl EffectExecutor {
                 }
             })
             .unwrap_or_default();
-        if expires_at <= unix_seconds() + 60
+        if (force_refresh || expires_at <= unix_seconds() + 60)
             && let Some(refresh_token) = profile
                 .get("nuvioRefreshToken")
                 .and_then(Value::as_str)
@@ -186,11 +207,7 @@ impl EffectExecutor {
                 crate::log!("[fluxa-native] Nuvio session refresh returned no access token");
             }
         }
-        let profile_index = profile
-            .get("nuvioProfileIndex")
-            .and_then(Value::as_i64)
-            .filter(|index| *index > 0)
-            .unwrap_or(1);
+        let profile_index = nuvio_profile_index(profile);
         Ok(Some(NuvioSession {
             client,
             base_url,
@@ -425,41 +442,38 @@ impl EffectExecutor {
         }
     }
 
-    pub async fn push_nuvio_addons(
-        &self,
-        addons: Vec<(String, String, bool)>,
-    ) -> Result<(), String> {
+    pub async fn push_nuvio_addons(&self, installed: Vec<Value>) -> Result<(), String> {
         let (_, profile, _) = self.active_profile()?;
         let source = account_source(&profile, "addons");
-        if source.get("backend").and_then(Value::as_str) != Some("nuvio") {
+        if source.get("backend").and_then(Value::as_str) != Some("nuvio")
+            || follows_primary(&profile, "usesPrimaryAddons")
+        {
             return Ok(());
         }
-        if follows_primary(&profile, "usesPrimaryAddons") {
-            return Ok(());
+        let key = source.get("snapshotKey").and_then(Value::as_str);
+        if let Some(key) = key {
+            self.storage.write_json(
+                key,
+                &json!({"checkedAt": unix_seconds(), "addons": installed}),
+            )?;
         }
-        let Some(session) = self.nuvio_session(&profile).await? else {
-            return Ok(());
-        };
-        let scope = session.profile_index;
-        let rows = addons
-            .into_iter()
+        let rows = installed
+            .iter()
             .enumerate()
-            .map(|(index, (url, name, enabled))| {
-                json!({"url": url, "name": name, "enabled": enabled, "sort_order": index})
+            .filter_map(|(index, addon)| {
+                let (url, name, enabled) = addon_row(addon)?;
+                Some(json!({"url": url, "name": name, "enabled": enabled, "sort_order": index}))
             })
             .collect::<Vec<_>>();
-        let response = session
-            .rpc("sync_push_addons")
-            .json(&json!({"p_profile_id": scope, "p_addons": rows}))
-            .send()
-            .await
-            .map_err(|error| format!("add-on push failed: {error}"))?;
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("Nuvio rejected the add-on list ({status}): {body}"));
-        }
-        if let Some(key) = source.get("snapshotKey").and_then(Value::as_str) {
+        self.push_nuvio_replacement(
+            &profile,
+            "sync_push_addons",
+            json!({"p_profile_id": nuvio_profile_index(&profile), "p_addons": rows}),
+        )
+        .await?;
+        if let Some(key) = key
+            && !self.nuvio_write_pending(&profile, "sync_push_addons")
+        {
             let snapshot = self.storage.read_json(key)?.unwrap_or(Value::Null);
             let fresh = self.refresh_nuvio_addons(&profile, &snapshot).await?;
             self.storage.write_json(key, &fresh)?;
@@ -467,11 +481,50 @@ impl EffectExecutor {
         Ok(())
     }
 
+    pub(super) async fn push_nuvio_replacement(
+        &self,
+        profile: &Value,
+        rpc: &str,
+        body: Value,
+    ) -> Result<(), String> {
+        if profile
+            .get("nuvioAccessToken")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            return Ok(());
+        }
+        self.push_nuvio_write(profile, &json!({"kind": "replace", "rpc": rpc, "body": body}))
+            .await
+    }
+
+    pub(super) async fn settle_nuvio_writes(&self, profile: &Value, rpc: &str) -> bool {
+        if self.nuvio_write_pending(profile, rpc)
+            && let Ok(Some(session)) = self.nuvio_session(profile).await
+        {
+            let _ = self.flush_nuvio_writes(&session, profile).await;
+        }
+        !self.nuvio_write_pending(profile, rpc)
+    }
+
+    fn nuvio_write_pending(&self, profile: &Value, rpc: &str) -> bool {
+        let key = nuvio_queue_key(profile, nuvio_profile_index(profile));
+        matches!(
+            self.storage.read_json(&key),
+            Ok(Some(Value::Array(queue))) if queue.iter().any(|entry| entry["action"]["rpc"] == rpc)
+        )
+    }
+
     async fn refresh_nuvio_addons(
         &self,
         profile: &Value,
         snapshot: &Value,
     ) -> Result<Value, String> {
+        if !self.settle_nuvio_writes(profile, "sync_push_addons").await {
+            let mut pending = snapshot.clone();
+            pending["checkedAt"] = json!(unix_seconds());
+            return Ok(pending);
+        }
         let session = self
             .nuvio_session(profile)
             .await?
@@ -601,16 +654,20 @@ impl EffectExecutor {
         profile: &Value,
         action: &Value,
     ) -> Result<(), String> {
+        let _writing = nuvio_write_lock().lock().await;
         let at = jiff::Timestamp::now().as_millisecond();
+        self.discard_replaced_writes(profile, action)?;
         let Ok(Some(session)) = self.nuvio_session(profile).await else {
             return self.queue_nuvio_write(profile, action, at);
         };
-        if self.flush_nuvio_writes(&session, profile).await.is_err() {
+        if self.drain_nuvio_writes(&session, profile).await.is_err() {
             return self.queue_nuvio_write(profile, action, at);
         }
-        match send_nuvio_write(&session, action, at).await {
+        match self.send_refreshing(&session, profile, action, at).await {
             Ok(()) => {}
-            Err(WriteError::Offline(_)) => return self.queue_nuvio_write(profile, action, at),
+            Err(WriteError::Offline(_) | WriteError::Unauthorized(_)) => {
+                return self.queue_nuvio_write(profile, action, at);
+            }
             Err(WriteError::Rejected(message)) => return Err(message),
         }
         self.expire_nuvio_snapshots(profile);
@@ -622,15 +679,46 @@ impl EffectExecutor {
         session: &NuvioSession,
         profile: &Value,
     ) -> Result<(), String> {
+        let _writing = nuvio_write_lock().lock().await;
+        self.drain_nuvio_writes(session, profile).await
+    }
+
+    async fn send_refreshing(
+        &self,
+        session: &NuvioSession,
+        profile: &Value,
+        action: &Value,
+        at: i64,
+    ) -> Result<(), WriteError> {
+        match send_nuvio_write(session, action, at).await {
+            Err(WriteError::Unauthorized(message)) => {
+                match self.open_nuvio_session(profile, true).await {
+                    Ok(Some(fresh)) => send_nuvio_write(&fresh, action, at).await,
+                    _ => Err(WriteError::Unauthorized(message)),
+                }
+            }
+            result => result,
+        }
+    }
+
+    async fn drain_nuvio_writes(
+        &self,
+        session: &NuvioSession,
+        profile: &Value,
+    ) -> Result<(), String> {
         let key = nuvio_queue_key(profile, session.profile_index);
         let Some(Value::Array(mut queue)) = self.storage.read_json(&key)? else {
             return Ok(());
         };
+        if queue.is_empty() {
+            return Ok(());
+        }
         while let Some(entry) = queue.first() {
             let at = entry.get("at").and_then(Value::as_i64).unwrap_or_default();
-            match send_nuvio_write(session, entry.get("action").unwrap_or(&Value::Null), at).await {
+            let action = entry.get("action").unwrap_or(&Value::Null);
+            match self.send_refreshing(session, profile, action, at).await {
                 Ok(()) => {}
-                Err(WriteError::Offline(message)) => {
+                Err(WriteError::Offline(message) | WriteError::Unauthorized(message)) => {
                     self.storage.write_json(&key, &Value::Array(queue))?;
                     return Err(message);
                 }
@@ -647,13 +735,20 @@ impl EffectExecutor {
         Ok(())
     }
 
+    fn discard_replaced_writes(&self, profile: &Value, action: &Value) -> Result<(), String> {
+        if action["kind"] != "replace" {
+            return Ok(());
+        }
+        let key = nuvio_queue_key(profile, nuvio_profile_index(profile));
+        if let Some(Value::Array(mut queue)) = self.storage.read_json(&key)? {
+            queue.retain(|entry| entry["action"]["rpc"] != action["rpc"]);
+            self.storage.write_json(&key, &Value::Array(queue))?;
+        }
+        Ok(())
+    }
+
     fn queue_nuvio_write(&self, profile: &Value, action: &Value, at: i64) -> Result<(), String> {
-        let index = profile
-            .get("nuvioProfileIndex")
-            .and_then(Value::as_i64)
-            .filter(|index| *index > 0)
-            .unwrap_or(1);
-        let key = nuvio_queue_key(profile, index);
+        let key = nuvio_queue_key(profile, nuvio_profile_index(profile));
         let mut queue = match self.storage.read_json(&key)? {
             Some(Value::Array(queue)) => queue,
             _ => Vec::new(),
@@ -1059,6 +1154,24 @@ impl EffectExecutor {
         .and_then(|scopes| scopes.get(entity).and_then(Value::as_i64))
         .unwrap_or(session.profile_index)
     }
+}
+
+pub fn addon_row(addon: &Value) -> Option<(String, String, bool)> {
+    let url = addon
+        .get("transportUrl")
+        .or_else(|| addon.pointer("/manifest/transportUrl"))
+        .and_then(Value::as_str)?;
+    let name = [
+        addon.get("displayName"),
+        addon.pointer("/manifest/name"),
+        addon.get("name"),
+    ]
+    .into_iter()
+    .filter_map(|name| name.and_then(Value::as_str))
+    .find(|name| !name.is_empty())
+    .unwrap_or_default();
+    let enabled = addon.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+    Some((url.to_owned(), name.to_owned(), enabled))
 }
 
 pub fn follows_primary(profile: &Value, flag: &str) -> bool {

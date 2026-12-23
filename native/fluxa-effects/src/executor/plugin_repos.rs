@@ -37,6 +37,12 @@ impl EffectExecutor {
 
     pub async fn nuvio_plugin_urls(&self) -> Result<Option<Vec<String>>, String> {
         let (_, profile, _) = self.active_profile()?;
+        if !self
+            .settle_nuvio_writes(&profile, "sync_push_plugins")
+            .await
+        {
+            return Ok(None);
+        }
         let Some(session) = self.nuvio_session(&profile).await? else {
             return Ok(None);
         };
@@ -71,10 +77,6 @@ impl EffectExecutor {
         if account::follows_primary(&profile, "usesPrimaryPlugins") {
             return Ok(());
         }
-        let Some(session) = self.nuvio_session(&profile).await? else {
-            return Ok(());
-        };
-        let scope = session.profile_index;
         let plugins = repositories
             .into_iter()
             .enumerate()
@@ -82,17 +84,11 @@ impl EffectExecutor {
                 json!({"url": url, "name": name, "enabled": true, "sort_order": index})
             })
             .collect::<Vec<_>>();
-        let response = session
-            .rpc("sync_push_plugins")
-            .json(&json!({"p_profile_id": scope, "p_plugins": plugins}))
-            .send()
-            .await
-            .map_err(|error| format!("plugin push failed: {error}"))?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(());
-        }
-        let body = response.text().await.unwrap_or_default();
-        Err(format!("Nuvio rejected the plugin list ({status}): {body}"))
+        self.push_nuvio_replacement(
+            &profile,
+            "sync_push_plugins",
+            json!({"p_profile_id": account::nuvio_profile_index(&profile), "p_plugins": plugins}),
+        )
+        .await
     }
 }

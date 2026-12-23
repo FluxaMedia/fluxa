@@ -384,18 +384,19 @@ impl EffectExecutor {
         else {
             return;
         };
-        let Ok(Some(session)) = self.nuvio_session(&profile).await else {
-            return;
-        };
         let Some(exported) = core_value("exportCollections", collections.clone()) else {
             return;
         };
-        let result = session
-            .rpc("sync_push_collections")
-            .json(&json!({"p_profile_id": session.profile_index, "p_collections_json": exported}))
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status);
+        let result = self
+            .push_nuvio_replacement(
+                &profile,
+                "sync_push_collections",
+                json!({
+                    "p_profile_id": account::nuvio_profile_index(&profile),
+                    "p_collections_json": exported,
+                }),
+            )
+            .await;
         if let Err(error) = result {
             crate::report!("[fluxa-native] Nuvio collections push failed: {error}");
         }
