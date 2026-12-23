@@ -3643,6 +3643,7 @@ impl MountedSkin {
                         Pos2::new(point.x / viewport.width.max(1.0), point.y / viewport.height.max(1.0))
                     };
                     input_state.context.data_mut(|data| {
+                        data.insert_temp(Id::new("skin-video-area"), rect.intersect(paint_clip));
                         data.insert_temp(
                             Id::new("skin-video-origin"),
                             Rect::from_min_max(part(rect.min), part(rect.max)),

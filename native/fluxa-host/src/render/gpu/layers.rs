@@ -155,10 +155,7 @@ pub(super) fn specs(
             let expanded = fluxa_ui::expanded_trailer(context);
             let extra = match &expanded {
                 Some(trailer) => crate::skins::Extra::Trailer(trailer),
-                None => crate::skins::Extra::Window(
-                    overlays.window_fullscreen,
-                    fluxa_ui::video_playing(context),
-                ),
+                None => crate::skins::Extra::Window(overlays.window_fullscreen),
             };
             crate::skins::tree(screens, route, extra)
         })

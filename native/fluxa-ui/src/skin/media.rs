@@ -46,6 +46,12 @@ pub fn video_playing(context: &crate::gfx::Context) -> bool {
         .is_some_and(|playing| !playing.finished)
 }
 
+pub fn over_video(context: &crate::gfx::Context, point: crate::gfx::Pos2) -> bool {
+    context
+        .data(|data| data.get_temp::<crate::gfx::Rect>(Id::new("skin-video-area")))
+        .is_some_and(|area| area.contains(point))
+}
+
 pub fn set_expanded_trailer(context: &crate::gfx::Context, state: Option<Value>) {
     context.data_mut(|data| match state {
         Some(state) => data.insert_temp(Id::new("skin-video-expanded"), state),

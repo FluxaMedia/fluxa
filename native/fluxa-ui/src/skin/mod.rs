@@ -29,7 +29,7 @@ pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
     PlayingVideo, VideoRequest, expanded_trailer, playing_video, set_expanded_trailer, player_video, set_player_video,
-    set_playing_video, take_video_request, video_playing};
+    set_playing_video, take_video_request, video_playing, over_video};
 use self::style::*;
 
 #[derive(Clone, Debug, PartialEq)]

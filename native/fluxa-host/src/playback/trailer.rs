@@ -8,6 +8,7 @@ use web_time::Instant;
 use crate::playback::player::VideoCommand;
 use crate::{Key, KeyInput, RendererState, Route, core_value, profile_language};
 
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const GROW: f64 = 0.32;
 const CONTROLS_LINGER: f32 = 3.0;
 const SKIP: f64 = 10.0;
@@ -40,6 +41,8 @@ pub(crate) struct Trailers {
     active: Option<Active>,
     requests: u64,
     sound: bool,
+    click: Option<(Instant, fluxa_ui::gfx::Pos2)>,
+    swallow_release: bool,
 }
 
 pub(crate) struct AmbientVideo {
@@ -332,6 +335,48 @@ fn mute(state: &mut RendererState, on: bool) {
     }
 }
 
+pub(crate) fn double_click(
+    state: &mut RendererState,
+    pressed: bool,
+    position: fluxa_ui::gfx::Pos2,
+) -> bool {
+    if !pressed {
+        return std::mem::take(&mut state.trailers.swallow_release);
+    }
+    let again = state.trailers.click.take().is_some_and(|(at, from)| {
+        at.elapsed() < DOUBLE_CLICK && (position - from).length() < 8.0
+    });
+    if !again {
+        state.trailers.click = Some((Instant::now(), position));
+        return false;
+    }
+    let Some(gpu) = state.gpu.as_ref() else {
+        return false;
+    };
+    let over = fluxa_ui::over_video(&gpu.ui, position);
+    let action = state
+        .ui
+        .hit_test([position.x, position.y])
+        .and_then(crate::skins::skin_action);
+    if state.trailers.expanded() {
+        let control = action.is_some_and(|action| {
+            action.args.get("op").and_then(Value::as_str) != Some("trailer_toggle")
+        });
+        if control {
+            return false;
+        }
+        collapse(state);
+        state.trailers.swallow_release = true;
+        return true;
+    }
+    if !over || action.is_some() || state.trailers.expanded.is_some() {
+        return false;
+    }
+    expand(state);
+    state.trailers.swallow_release = state.trailers.expanded();
+    state.trailers.swallow_release
+}
+
 fn expand(state: &mut RendererState) {
     let ready = state.trailers.active.as_ref().is_some_and(|active| {
         !active.ambient && !active.failed && !active.finished && active.texture.is_some()
@@ -360,6 +405,9 @@ pub(crate) fn collapse(state: &mut RendererState) {
         restore: false,
     });
     mute(state, true);
+    if let Some(active) = state.trailers.active.as_mut() {
+        active.audible = false;
+    }
     if state
         .trailers
         .active

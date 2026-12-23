@@ -255,10 +255,7 @@ pub(crate) fn tree(
         Extra::Watch(model) => fluxa_ui::watch_data(model),
         Extra::Update(version) => json!({"version": version}),
         Extra::Trailer(state) => state.clone(),
-        Extra::Window(full, trailer) => json!({
-            "icon": if full { "CornersIn" } else { "CornersOut" },
-            "trailer": trailer,
-        }),
+        Extra::Window(full) => json!({"icon": if full { "CornersIn" } else { "CornersOut" }}),
         Extra::Tip(tip) => json!({
             "text": tip.text,
             "x": tip.rect.center().x,
