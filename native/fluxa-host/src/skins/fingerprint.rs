@@ -138,6 +138,13 @@ pub(super) fn fingerprint(
     )
         .hash(&mut hasher);
     std::mem::discriminant(&home.form_factor).hash(&mut hasher);
+    (
+        home.trailer
+            .as_ref()
+            .map(|trailer| (&trailer.item_id, trailer.texture.is_some(), trailer.finished)),
+        home.trailer_sound,
+    )
+        .hash(&mut hasher);
     home.hero_pinned().hash(&mut hasher);
     extra.hash(&mut hasher);
     scripts.hash(&mut hasher);

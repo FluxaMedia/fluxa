@@ -5,6 +5,7 @@ pub struct VideoRequest {
     pub item: String,
     pub urls: Vec<String>,
     pub delay: f64,
+    pub hero: bool,
 }
 
 #[derive(Clone, Debug)]

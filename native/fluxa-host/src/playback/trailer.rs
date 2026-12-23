@@ -39,6 +39,7 @@ pub(crate) struct Trailers {
     targets: Vec<Value>,
     active: Option<Active>,
     requests: u64,
+    sound: bool,
 }
 
 pub(crate) struct AmbientVideo {
@@ -71,6 +72,8 @@ struct Active {
     subtitle: Option<Receiver<Option<String>>>,
     cues: Vec<Cue>,
     cue: Option<String>,
+    hero: bool,
+    audible: bool,
     texture: Option<fluxa_ui::gfx::TextureId>,
 }
 
@@ -159,6 +162,7 @@ struct Wanted {
     delay: f64,
     poster: bool,
     ambient: bool,
+    hero: bool,
 }
 
 fn wanted(state: &RendererState) -> Option<Wanted> {
@@ -177,6 +181,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             key: request.item,
             urls,
             delay: request.delay,
+            hero: request.hero,
             poster: false,
             ambient: false,
         });
@@ -194,6 +199,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             key: slide.id.clone(),
             urls,
             delay: 0.0,
+            hero: false,
             poster: false,
             ambient: true,
         });
@@ -213,6 +219,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 urls: state.trailers.urls_for(&poster.id, &poster.raw),
                 key: poster.id,
                 delay: delay("autoplayTrailerDelaySecs"),
+                hero: false,
                 poster: true,
                 ambient: false,
             });
@@ -221,6 +228,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             key: state.detail.id.clone(),
             urls: state.detail.trailers.clone(),
             delay: delay("autoplayTrailerDelaySecs"),
+            hero: false,
             poster: false,
             ambient: false,
         });
@@ -240,6 +248,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                     urls: state.trailers.urls_for(&poster.id, &poster.raw),
                     key: poster.id,
                     delay: delay("autoplayTrailerDelaySecs"),
+                    hero: false,
                     poster: true,
                     ambient: false,
                 });
@@ -258,6 +267,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 key,
                 urls,
                 delay: delay("autoplayTrailerDelaySecs"),
+                hero: false,
                 poster: false,
                 ambient: false,
             })
@@ -267,6 +277,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 key: state.detail.id.clone(),
                 urls: state.detail.trailers.clone(),
                 delay: delay("autoplayTrailerDelaySecs"),
+                hero: false,
                 poster: false,
                 ambient: false,
             })
@@ -281,6 +292,7 @@ pub(crate) fn window_op(state: &mut RendererState, op: &str) {
         "trailer" => expand(state),
         "trailer_close" => collapse(state),
         "trailer_toggle" => command(state, VideoCommand::TogglePause),
+        "trailer_sound" => state.trailers.sound = !state.trailers.sound,
         "trailer_back" => command(state, VideoCommand::Seek(-SKIP)),
         "trailer_forward" => command(state, VideoCommand::Seek(SKIP)),
         _ => {}
@@ -632,6 +644,8 @@ pub(crate) fn tick(state: &mut RendererState) {
                 subtitle: None,
                 cues: Vec::new(),
                 cue: None,
+                hero: wanted.hero,
+                audible: false,
                 texture: None,
             });
         }
@@ -647,7 +661,22 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     resolve(state);
     play(state);
+    sound(state);
     publish(state);
+}
+
+fn sound(state: &mut RendererState) {
+    let on = state.trailers.sound;
+    let Some(active) = state
+        .trailers
+        .active
+        .as_mut()
+        .filter(|active| active.hero && active.texture.is_some() && active.audible != on)
+    else {
+        return;
+    };
+    active.audible = on;
+    mute(state, !on);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -856,6 +885,7 @@ fn publish(state: &mut RendererState) {
             }),
         );
     }
+    state.home.trailer_sound = state.trailers.sound;
     state.home.trailer = active
         .filter(|active| state.route == Route::Home && !active.poster)
         .map(|active| HeroTrailer {

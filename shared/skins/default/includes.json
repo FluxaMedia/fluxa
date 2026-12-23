@@ -835,6 +835,27 @@
                   }
                 ]
               }
+              },
+              {
+                "type": "row",
+                "tag": "button",
+                "class": "icon-btn hero-sound no-tv",
+                "when": "home.trailerItem == slide.itemId",
+                "action": {
+                  "name": "window",
+                  "args": {
+                    "op": "trailer_sound"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": {
+                      "name": "{home.soundIcon}",
+                      "size": 20
+                    }
+                  }
+                ]
             ]
           },
           {

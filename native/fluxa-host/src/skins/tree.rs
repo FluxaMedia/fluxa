@@ -646,6 +646,13 @@ fn home_value(
             }))
             .collect::<Vec<_>>()
     );
+    home_data["trailerItem"] = json!(
+        home.trailer
+            .as_ref()
+            .filter(|trailer| trailer.texture.is_some() && !trailer.finished)
+            .map_or("", |trailer| trailer.item_id.as_str())
+    );
+    home_data["soundIcon"] = json!(if home.trailer_sound { "Volume" } else { "VolumeMuted" });
     home_data["lift"] = json!(if home.poster_lift { "true" } else { "" });
     let expand = home.expanded_posters && expandable;
     home_data["hoverDelay"] = if home.poster_hover_preview && !expand {

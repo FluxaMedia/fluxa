@@ -1997,6 +1997,7 @@ fn video_texture(node: &Resolved, context: &crate::gfx::Context) -> Option<Textu
                     item: item.to_string(),
                     urls,
                     delay,
+                    hero: node.props.get("subtitles").is_some_and(truthy),
                 },
             );
             playing_video(context)
@@ -3016,14 +3017,14 @@ impl MountedSkin {
                     *rank,
                 )
             });
-            let layer = self.layer_base + widget.order.get();
-            let paint_key: PaintKey = (
             let cue = (node.kind == "video" && node.props.get("subtitles").is_some_and(truthy))
                 .then(|| playing_video(input_state.context))
                 .flatten()
                 .filter(|playing| playing.item == prop(node, "item"))
                 .and_then(|playing| playing.subtitle);
             let cue_key = cue.as_ref().map_or(0, crate::util::fast::hash);
+            let layer = self.layer_base + widget.order.get();
+            let paint_key: PaintKey = (
                 focused,
                 self.style_generation,
                 scale.to_bits(),
@@ -3773,8 +3774,6 @@ impl MountedSkin {
                 parts: parts.clone(),
                 frame: drawn,
             });
-            submit(id, Some(parts));
-        }
             if let Some(text) = &cue {
                 let size = (rect.width() / 56.0).clamp(14.0, 30.0);
                 let beside = if rect.width() > rect.height() { rect.width() * 0.42 } else { 0.0 };
@@ -3790,6 +3789,8 @@ impl MountedSkin {
                 line.clip = clip_rect;
                 parts.push((30, line));
             }
+            submit(id, Some(parts));
+        }
         if let Some((node, rect, radius)) = ring
             && !viewport.is_compact()
         {
