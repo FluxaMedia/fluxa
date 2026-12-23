@@ -1222,6 +1222,10 @@ static void show_pictures(void *gfx, void *egl)
                     pump(at, 0);
                 else if (now_ns() < until)
                     pump(until, 0);
+                for (int64_t now = now_ns(); chip && now < at - 3000000; now = now_ns()) {
+                    fluxa_chip_free();
+                    sleep_until(now + 2000000);
+                }
                 before_sleep = now_ns() - at;
                 sleep_until(at);
             }
