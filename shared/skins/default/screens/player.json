@@ -1051,7 +1051,7 @@
         {
           "type": "row",
           "tag": "button",
-          "when": "player.skip",
+          "when": "player.skip && !player.panel",
           "action": {
             "name": "player",
             "args": {
@@ -1068,7 +1068,7 @@
         },
         {
           "type": "column",
-          "when": "player.next",
+          "when": "player.next && !player.panel",
           "class": "popover player-panel panel-next panel-width",
           "children": [
             {
