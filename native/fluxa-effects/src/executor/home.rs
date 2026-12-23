@@ -387,6 +387,15 @@ impl EffectExecutor {
         let Some(exported) = core_value("exportCollections", collections.clone()) else {
             return;
         };
+        let source = account::account_source(&profile, "collections");
+        if let Some(key) = source.get("snapshotKey").and_then(Value::as_str)
+            && let Err(error) = self.storage.write_json(
+                key,
+                &json!({"checkedAt": unix_seconds(), "rows": [{"collections_json": exported}]}),
+            )
+        {
+            crate::report!("[fluxa-native] Nuvio collections cache write failed: {error}");
+        }
         let result = self
             .push_nuvio_replacement(
                 &profile,
@@ -405,16 +414,21 @@ impl EffectExecutor {
 
 impl EffectExecutor {
     async fn effective_collections(&self, profile: &Value, prefs: &Value) -> Option<Value> {
-        if let Some(local) = prefs
+        let local = prefs
             .get("libraryCollections")
             .filter(|value| value.is_array())
-        {
-            return Some(local.clone());
+            .or_else(|| profile.get("libraryCollections"))
+            .cloned();
+        if account::account_source(profile, "collections")["backend"] != "nuvio" {
+            return local;
         }
         if let Some(cached) = self.cached_collections(profile) {
             return Some(cached);
         }
-        if let Ok(Some(session)) = self.nuvio_session(profile).await
+        if self
+            .settle_nuvio_writes(profile, "sync_push_collections")
+            .await
+            && let Ok(Some(session)) = self.nuvio_session(profile).await
             && let Ok(rows) = self
                 .nuvio_rows(
                     &session,
@@ -436,7 +450,7 @@ impl EffectExecutor {
         {
             return Some(mapped);
         }
-        profile.get("libraryCollections").cloned()
+        local
     }
 
     pub fn read_collections(&self) -> std::sync::mpsc::Receiver<Value> {

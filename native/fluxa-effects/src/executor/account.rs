@@ -963,7 +963,11 @@ impl EffectExecutor {
             let executor = self.clone();
             let profile = profile.clone();
             let task = async move {
-                if let Ok(Some(session)) = executor.nuvio_session(&profile).await {
+                if executor
+                    .settle_nuvio_writes(&profile, "sync_push_collections")
+                    .await
+                    && let Ok(Some(session)) = executor.nuvio_session(&profile).await
+                {
                     let _ = executor
                         .nuvio_rows(
                             &session,

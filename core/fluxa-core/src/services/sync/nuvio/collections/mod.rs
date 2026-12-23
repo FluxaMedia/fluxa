@@ -235,7 +235,10 @@ pub(crate) fn map_collections_json(args_json: &str) -> Option<String> {
                     out.remove("backdropImageUrl");
                 }
             }
-            out.insert("showOnHome".into(), Value::Bool(true));
+            out.insert(
+                "showOnHome".into(),
+                Value::Bool(c.get("showOnHome").and_then(Value::as_bool).unwrap_or(true)),
+            );
             out.insert(
                 "focusGlowEnabled".into(),
                 Value::Bool(
