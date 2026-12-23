@@ -1119,6 +1119,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .tv-kb-key:focus label, .tv-kb-action:focus label {
     color: var(--color-background);
   }
+  .discover .poster-grid { column-width: 110px; gap: 12px; }
+  .discover .poster-grid .poster, .discover .poster-grid .poster-art { width: 100%; }
+  .discover .poster-grid .card-title, .discover .poster-grid .card-subtitle { display: none; }
   .discover-results-pane {
     flex-grow: 1;
     height: 100%;
