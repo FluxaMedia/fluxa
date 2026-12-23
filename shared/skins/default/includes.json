@@ -553,7 +553,7 @@
           {
             "type": "text",
             "tag": "small",
-            "class": "hero-meta wide-only",
+            "class": "hero-meta wide-only no-tv",
             "text": "{home.focusHero.eyebrow}"
           },
           {
@@ -569,7 +569,7 @@
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings",
+            "class": "ratings no-tv",
             "children": [
               {
                 "each": "home.focusHero.ratings",
@@ -677,7 +677,7 @@
           {
             "type": "text",
             "tag": "small",
-            "class": "hero-meta wide-only no-desktop",
+            "class": "hero-meta wide-only no-desktop no-tv",
             "text": "{slide.eyebrow}"
           },
           {
@@ -693,7 +693,7 @@
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings no-desktop",
+            "class": "ratings no-desktop no-tv",
             "children": [
               {
                 "each": "slide.ratings",
@@ -1808,7 +1808,7 @@
   },
   "info_line": {
     "type": "row",
-    "class": "info-line desktop-only",
+    "class": "info-line wide-only",
     "children": [
       {
         "type": "row",
@@ -1856,6 +1856,7 @@
       {
         "type": "text",
         "text": "{person.name}",
+        "class": "cast-name",
         "style": "meta"
       },
       {
@@ -2012,7 +2013,7 @@
             "type": "text",
             "text": "{detail.facts}",
             "style": "meta",
-            "class": "wide-only no-desktop"
+            "class": "wide-only no-desktop no-tv"
           },
           {
             "include": "info_line",
@@ -2024,13 +2025,13 @@
           {
             "type": "text",
             "tag": "small",
-            "class": "wide-only no-desktop",
+            "class": "wide-only no-desktop no-tv",
             "text": "{detail.genres}"
           },
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings no-desktop",
+            "class": "ratings no-desktop no-tv",
             "children": [
               {
                 "each": "detail.ratings",
@@ -2070,7 +2071,7 @@
             "class": "synopsis wide-only",
             "text": "{detail.description}",
             "props": {
-              "lines": 4
+              "lines": 3
             }
           },
           {
@@ -2129,7 +2130,7 @@
                 "children": [
                   {
                     "type": "row",
-                    "class": "icon-btn",
+                    "class": "act",
                     "children": [
                       {
                         "type": "icon",
@@ -2152,7 +2153,7 @@
                   },
                   {
                     "type": "row",
-                    "class": "icon-btn",
+                    "class": "act",
                     "children": [
                       {
                         "type": "icon",
@@ -2176,7 +2177,7 @@
                   },
                   {
                     "type": "row",
-                    "class": "icon-btn",
+                    "class": "act",
                     "children": [
                       {
                         "type": "icon",
@@ -2199,7 +2200,7 @@
                   },
                   {
                     "type": "row",
-                    "class": "icon-btn",
+                    "class": "act",
                     "children": [
                       {
                         "type": "icon",
@@ -2222,7 +2223,7 @@
                   },
                   {
                     "type": "row",
-                    "class": "icon-btn",
+                    "class": "act",
                     "children": [
                       {
                         "type": "icon",
