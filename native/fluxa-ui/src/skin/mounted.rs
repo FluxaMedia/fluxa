@@ -55,6 +55,11 @@ const ROW: u16 = 128;
 const COLUMN: u16 = 256;
 const LOGO: u16 = 512;
 const STRIPPED: u16 = 1024;
+const HOVERS: u16 = 2048;
+const SURFACE: u16 = 4096;
+const SPLIT: u16 = 8192;
+const TINTED: u16 = 16384;
+const DISABLED: u16 = 32768;
 
 fn role(skin: &Resolved) -> u16 {
     let group = prop(skin, "group");
@@ -71,6 +76,11 @@ fn role(skin: &Resolved) -> u16 {
         | u16::from(column) * COLUMN
         | u16::from(skin.kind == "icon" && skin.props.contains_key("logo")) * LOGO
         | u16::from(skin.props.contains_key("strips")) * STRIPPED
+        | u16::from(skin.props.contains_key("hover")) * HOVERS
+        | u16::from(skin.props.get("surface").is_some_and(truthy)) * SURFACE
+        | u16::from(skin.props.contains_key("start") || skin.props.contains_key("span")) * SPLIT
+        | u16::from(skin.props.contains_key("tint")) * TINTED
+        | u16::from(skin.props.get("disabled").is_some_and(truthy)) * DISABLED
 }
 
 type PaintKey = (
@@ -374,6 +384,10 @@ impl Zoom {
         scale: 1.0,
         shift: Vec2::ZERO,
     };
+
+    fn is_none(self) -> bool {
+        self.scale == 1.0 && self.shift == Vec2::ZERO
+    }
 
     fn rect(self, rect: Rect) -> Rect {
         Rect::from_min_size(
@@ -2472,13 +2486,13 @@ impl MountedSkin {
         let scroll_y = self.glide("", viewport.scroll_y, now, glide_seconds);
         let screen_pending = viewport.scroll_y - scroll_y;
         crate::geometry::layout::set_screen_scroll_pending(input_state.context, screen_pending);
-        let row_keys: HashMap<String, usize> = self
+        let row_keys: HashMap<&str, usize> = self
             .rows()
             .into_iter()
-            .map(|(ordinal, widget)| (widget.skin.key.clone(), ordinal))
+            .map(|(ordinal, widget)| (widget.skin.key.as_str(), ordinal))
             .collect();
         let mut gliding = screen_pending != 0.0;
-        let mut drifts: IdMap<Vec2> = IdMap::default();
+        let mut drifts: IdMap<Vec2> = IdMap::with_capacity_and_hasher(self.placed.len(), Default::default());
         let past_opacity = crate::vars::px("scrolled-past-opacity");
         let mut dimmed: IdMap<f32> = IdMap::default();
         let page = Vec2::new(0.0, -scroll_y);
@@ -2536,7 +2550,9 @@ impl MountedSkin {
             let outer = parent
                 .and_then(|owner| zooms.get(&owner).copied())
                 .unwrap_or(Zoom::NONE);
-            zooms.insert(widget.id, outer);
+            if !outer.is_none() {
+                zooms.insert(widget.id, outer);
+            }
             let rect = outer.rect(resting_rect);
             let mut child_offset = offset;
             let mut child_clip = inherited;
@@ -2555,7 +2571,7 @@ impl MountedSkin {
                 if prop(&widget.skin, "axis") != "y" {
                     let shown = self.glide(&widget.skin.key, shift.x, now, glide_seconds);
                     let pending = shift.x - shown;
-                    if let Some(&row) = row_keys.get(&widget.skin.key) {
+                    if let Some(&row) = row_keys.get(widget.skin.key.as_str()) {
                         crate::geometry::layout::set_row_scroll_pending(
                             input_state.context,
                             row,
@@ -2565,7 +2581,7 @@ impl MountedSkin {
                     gliding |= pending != 0.0;
                     child_lag.x += pending;
                     shift.x = shown;
-                    if past_opacity < 1.0 && row_keys.contains_key(&widget.skin.key) {
+                    if past_opacity < 1.0 && row_keys.contains_key(widget.skin.key.as_str()) {
                         let slot = widget
                             .children
                             .iter()
@@ -2665,7 +2681,7 @@ impl MountedSkin {
             if widget.role & MODAL != 0 {
                 frame.layout.focusable.clear();
             }
-            if node.props.get("surface").is_some_and(truthy) {
+            if widget.role & SURFACE != 0 {
                 frame.layout.focusable.push((crate::NODE_SURFACE, rect));
             }
             if input {
@@ -2673,7 +2689,9 @@ impl MountedSkin {
             }
             let target = focus_target(node);
             let focused = target.is_some() && focus == Some(id);
-            let seek = seek_marks(node, rect, input_state.pointer, focused);
+            let seek = (widget.role & SEEKS != 0)
+                .then(|| seek_marks(node, rect, input_state.pointer, focused))
+                .flatten();
             let video = (node.kind == "video").then(|| video_texture(node, input_state.context));
             if let Some(target) = target {
                 if beneath_rail {
@@ -2730,7 +2748,8 @@ impl MountedSkin {
                     .is_some_and(|id| holds(widget, id as usize));
                 rail_hot = Some(inside || focus_in);
             }
-            if let Some(delay) = prop(node, "hover").parse::<f64>().ok().filter(|_| prop(node, "hoverOff").is_empty())
+            if widget.role & HOVERS != 0
+                && let Some(delay) = prop(node, "hover").parse::<f64>().ok().filter(|_| prop(node, "hoverOff").is_empty())
                 && let Some(float) = widget
                     .children
                     .iter()
@@ -2814,7 +2833,7 @@ impl MountedSkin {
                     }
                 }
             }
-            let selected = node.props.get("selected").is_some_and(truthy);
+            let selected = widget.role & CHOSEN != 0;
             let pressed = hovered && input_state.down;
             let flags = u8::from(hovered) * stylesheet::HOVERED
                 | u8::from(focused) * stylesheet::FOCUSED
@@ -2823,7 +2842,7 @@ impl MountedSkin {
             self.states.borrow_mut().insert(widget.id, (rect, flags));
             let resolved = match widget.parts {
                 Some((rule, modifiers)) => {
-                    let enabled = !node.props.get("disabled").is_some_and(truthy);
+                    let enabled = widget.role & DISABLED == 0;
                     let key = crate::util::fast::hash((
                         self.scope_key(&widget.chain, pointer, &mut scopes),
                         stylesheet::generation(),
@@ -2881,7 +2900,9 @@ impl MountedSkin {
             } else {
                 outer.around(resting_rect, style.scale)
             };
-            zooms.insert(widget.id, zoom);
+            if !zoom.is_none() {
+                zooms.insert(widget.id, zoom);
+            }
             let rect = zoom.rect(resting_rect);
             if focused && !input {
                 let resting = widget.parts.map_or(widget.style, |(rule, modifiers)| {
@@ -2910,7 +2931,9 @@ impl MountedSkin {
             let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
                 * style.opacity.clamp(0.0, 1.0)
                 * dimmed.get(&widget.id).copied().unwrap_or(1.0);
-            alphas.insert(widget.id, alpha);
+            if alpha != 1.0 {
+                alphas.insert(widget.id, alpha);
+            }
             let rounded = parent
                 .filter(|_| node.kind != "fixed")
                 .and_then(|id| rounds.get(&id).cloned());
@@ -3056,12 +3079,18 @@ impl MountedSkin {
                     .ok()
                     .map_or(fallback, |share| share.clamp(0.0, 1.0))
             };
-            let (start, span) = (share("start", 0.0), share("span", 1.0));
+            let (start, span) = if widget.role & SPLIT != 0 {
+                (share("start", 0.0), share("span", 1.0))
+            } else {
+                (0.0, 1.0)
+            };
             let rect = Rect::from_min_size(
                 Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
                 Vec2::new(rect.width() * span, rect.height()),
             );
-            let tint = super::typography::hex_color(&prop(node, "tint"));
+            let tint = (widget.role & TINTED != 0)
+                .then(|| super::typography::hex_color(&prop(node, "tint")))
+                .flatten();
             let dressing = (node.kind == "image")
                 .then(|| {
                     let card = crate::widgets::card_registry::card(&prop(node, "overlayCard"));
