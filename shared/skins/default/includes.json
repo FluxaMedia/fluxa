@@ -1252,7 +1252,7 @@
       {
         "type": "image",
         "src": "{row.thumbnail}",
-        "class": "download-thumb surface solid desktop-only"
+        "class": "download-thumb surface solid"
       },
       {
         "type": "column",
@@ -1335,7 +1335,7 @@
       {
         "type": "image",
         "src": "{group.poster}",
-        "class": "download-thumb surface solid desktop-only"
+        "class": "download-thumb surface solid"
       },
       {
         "type": "column",

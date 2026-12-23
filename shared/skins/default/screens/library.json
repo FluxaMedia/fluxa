@@ -36,7 +36,7 @@
             },
             {
               "type": "text",
-              "class": "page-count desktop-only",
+              "class": "page-count no-tv",
               "text": "{library.count}",
               "when": "!library.downloadsOpen && library.count > 0"
             },
@@ -116,11 +116,41 @@
         },
         {
           "include": "progress",
-          "class": "storage-bar desktop-only",
+          "class": "storage-bar",
           "with": {
             "value": "library.downloads.used"
           },
           "when": "library.downloadsOpen && library.downloads.used"
+        },
+        {
+          "type": "scroll",
+          "class": "chip-filters mobile-only",
+          "props": {
+            "axis": "x"
+          },
+          "when": "!library.downloadsOpen",
+          "children": [
+            {
+              "include": "choice_chips",
+              "with": {
+                "key": "\"libraryType\"",
+                "value": "library.type",
+                "options": "library.typeOptions"
+              }
+            },
+            {
+              "type": "row",
+              "class": "chip-sep"
+            },
+            {
+              "include": "choice_chips",
+              "with": {
+                "key": "\"librarySort\"",
+                "value": "library.sort",
+                "options": "library.sortOptions"
+              }
+            }
+          ]
         },
         {
           "type": "row",
@@ -139,7 +169,7 @@
             },
             {
               "include": "dropdown_filter",
-              "class": "no-desktop",
+              "class": "tv-only",
               "with": {
                 "key": "\"libraryType\"",
                 "value": "library.type",
@@ -149,7 +179,7 @@
             },
             {
               "include": "dropdown_filter",
-              "class": "no-desktop",
+              "class": "tv-only",
               "with": {
                 "key": "\"librarySort\"",
                 "value": "library.sort",

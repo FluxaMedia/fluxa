@@ -64,38 +64,19 @@
                 {
                   "include": "dropdown_filter",
                   "with": {
-                    "key": "\"discover:contentType\"",
-                    "value": "discover.contentType",
-                    "options": "discover.typeOptions",
-                    "width": "160"
-                  }
-                },
-                {
-                  "include": "dropdown_filter",
-                  "with": {
                     "key": "\"discover:catalog\"",
                     "value": "discover.catalog",
                     "options": "discover.catalogOptions",
                     "width": "240"
                   },
                   "when": "len(discover.catalogOptions) > 0"
-                },
-                {
-                  "include": "dropdown_filter",
-                  "with": {
-                    "key": "\"discover:extra\"",
-                    "value": "discover.extra",
-                    "options": "discover.extraOptions",
-                    "width": "200"
-                  },
-                  "when": "discover.hasExtra"
                 }
               ]
             },
             {
               "type": "scroll",
               "tag": "section",
-              "class": "chip-filters desktop-only",
+              "class": "chip-filters no-tv",
               "props": {
                 "axis": "x"
               },
