@@ -107,6 +107,17 @@ impl MpvRenderState {
         if result < 0 { Err(self.api.error_string(result)) } else { Ok(()) }
     }
 
+    /// Draws the next frame's subtitles while no target is free for it. On the
+    /// drawing thread. Whether there was something to draw.
+    pub fn prepare_next_frame(&self) -> bool {
+        const FLUXA_PREPARE: std::ffi::c_int = 1002;
+        if self.render_context.is_null() {
+            return false;
+        }
+        let param = MpvRenderParam { param_type: FLUXA_PREPARE as _, data: std::ptr::null_mut() };
+        unsafe { (self.api.mpv_render_context_set_parameter)(self.render_context, param) > 0 }
+    }
+
     pub fn create_opengl_context(&mut self, get_proc_address: GlProcAddress) -> Result<(), String> {
         self.create_opengl_context_with(get_proc_address, false)
     }

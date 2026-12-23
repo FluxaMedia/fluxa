@@ -75,6 +75,13 @@ pub(crate) static PROBE: AtomicBool = AtomicBool::new(false);
 pub(crate) static SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// Whether our pictures there get the TV's colour space (the TV colours setting).
 pub(crate) static TV_COLORS: AtomicBool = AtomicBool::new(true);
+
+/// Whether mpv draws the next picture's subtitles while no buffer is free.
+pub(crate) static PREPARE: AtomicBool = AtomicBool::new(true);
+
+pub fn prepare_subtitles(on: bool) {
+    PREPARE.store(on, Ordering::Relaxed);
+}
 /// Whether one does now. The TV's own clock then times pictures and sound, so
 /// the speed stays as it is.
 static ON_SECOND_PLANE: AtomicBool = AtomicBool::new(false);

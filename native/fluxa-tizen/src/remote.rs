@@ -7,7 +7,7 @@
 //! - `/cmd/action?json=<NativeAction JSON>` any host action
 //! - `/cmd/profile` picks the last profile on "Who's watching?" (not a PIN one)
 //! - `/cmd/mpv?name=<property>&value=<value>` sets an mpv property (sid=1)
-//!   (also `patches` and `second-plane-colours=on|off`, see `tv_look`)
+//!   (also `patches`, `second-plane-colours=on|off` and `prepare-subtitles=on|off`)
 //! - `/cmd/surface?op=get|destroy` the window's video sub-surface (a test)
 //! - `/cmd/exit` closes the app
 //!
@@ -119,6 +119,10 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
                     "second-plane-colours" => {
                         eprintln!("network command: second plane colours {setting}");
                         fluxa_host::tv_look::leave_second_plane_as_is(setting == "off");
+                    }
+                    "prepare-subtitles" => {
+                        eprintln!("network command: subtitles before a free buffer {setting}");
+                        fluxa_host::video_path::prepare_subtitles(setting != "off");
                     }
                     _ => {
                         eprintln!("network command: mpv set {name} {setting}");

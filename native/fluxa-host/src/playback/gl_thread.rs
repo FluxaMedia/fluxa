@@ -665,6 +665,14 @@ fn run(
         if let Some(path) = path.as_ref() {
             let Some(index) = path.take() else {
                 render.service_opengl_requests();
+                // Most of a heavy picture is its subtitles, and they need no buffer.
+                if path.one_pass()
+                    && super::video_path::PREPARE.load(Ordering::Relaxed)
+                    && render.prepare_next_frame()
+                {
+                    unsafe { gl.flush() };
+                    continue;
+                }
                 std::thread::park_timeout(Duration::from_millis(2));
                 continue;
             };

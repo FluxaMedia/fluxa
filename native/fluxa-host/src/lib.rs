@@ -150,6 +150,7 @@ pub use playback::gl_video;
 pub use playback::video_path;
 pub use playback::hdr;
 pub use playback::tv_look;
+pub use playback::video_path::prepare_subtitles;
 #[cfg(not(target_arch = "wasm32"))]
 pub use playback::mpv;
 pub mod skins;

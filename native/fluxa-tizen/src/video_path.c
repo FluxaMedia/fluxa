@@ -363,7 +363,7 @@ static void report(double step)
             S.gpu / 1e6 / (S.pictures ? S.pictures : 1), S.gpu_worst / 1e6);
     int refused = atomic_exchange(&P.refused, 0);
     if (P.direct)
-        SAY("one pass: mpv found no free buffer %d times (it asks again after 4 ms)", refused);
+        SAY("one pass: mpv found no free buffer %d times (it asks again after 2 ms)", refused);
     uint32_t taken_at = S.taken_at;
     memset(&S, 0, sizeof S);
     S.taken_at = taken_at;
