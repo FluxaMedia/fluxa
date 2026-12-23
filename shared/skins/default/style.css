@@ -633,7 +633,7 @@ hero-synopsis-size { font-size: 16; }
 
 .progress, .splash .progress-track { width: 12.5rem; }
 
-.sources-chips { gap: var(--gap-snug); flex-grow: 1; }
+.sources-chips { gap: var(--gap-snug); flex-grow: 1; overflow: hidden; }
 
 .fullscreen, .player { height: 100%; width: 100%; }
 
@@ -929,9 +929,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .tabs li h4, .tabs li span { font-size: 13px; font-weight: 700; }
 .tabs li:selected h4 { color: var(--color-background); }
 
-.modal { height: 90vh; }
+.modal { height: 90vh; overflow: hidden; }
 .sources-body header { height: 16rem; }
-.sources-list { flex-grow: 1; }
+.sources-list, .sources-results { flex-grow: 1; height: 0; }
 .sources-screen, .sources-split { display: none; background: var(--color-background); bleed: safe; inset: safe; }
 .sources-pane { width: 50vw; height: 100%; }
 .sources-split .sources-pane header { height: 100%; }
