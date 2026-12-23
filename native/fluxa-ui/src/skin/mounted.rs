@@ -3023,7 +3023,12 @@ impl MountedSkin {
                 .flatten()
                 .filter(|playing| playing.item == prop(node, "item"))
                 .and_then(|playing| playing.subtitle);
-            let cue_key = cue.as_ref().map_or(0, crate::util::fast::hash);
+            let growth = (node.kind == "video" && prop(node, "source") == "expanded")
+                .then(|| expanded_trailer(input_state.context))
+                .flatten()
+                .and_then(|state| state["progress"].as_f64())
+                .map(f64::to_bits);
+            let video_key = crate::util::fast::hash((&cue, growth));
             let layer = self.layer_base + widget.order.get();
             let paint_key: PaintKey = (
                 focused,
@@ -3034,7 +3039,7 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
-                (dressing_key, tint, cue_key),
+                (dressing_key, tint, video_key),
             );
             if let Some(was) = widget.painted.borrow_mut().as_mut()
                 && was.key == paint_key
