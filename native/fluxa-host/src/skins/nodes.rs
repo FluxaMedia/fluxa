@@ -98,6 +98,9 @@ pub(crate) fn local_for_node(node: u64) -> Option<Local> {
         "navigate" if text(action, "screen").as_deref() == Some("downloads") => Some(
             Local::Node(fluxa_ui::NODE_SIDEBAR_DOWNLOADS, String::new()),
         ),
+        "navigate" if text(action, "screen").as_deref() == Some("library") => {
+            Some(Local::Node(fluxa_ui::NODE_LIBRARY, String::new()))
+        }
         "node" => Some(Local::Node(
             text(action, "id")?.parse().ok()?,
             text(action, "fill").unwrap_or_default(),
