@@ -993,14 +993,18 @@ static void *drawn_fence(void)
 static void wait_for_gpu(void *fence, int chip)
 {
     int64_t from = now_ns();
-    /* 0x30F5: not yet. Buffers the TV gives back meanwhile are taken note of. */
-    while (F.wait(F.display, fence, 0, 2000000) == 0x30F5 && now_ns() - from < 100000000 && !P.stop) {
+    /* 0x30F5: not yet. Buffers the TV gives back meanwhile are taken note of. A
+     * picture that is not done is not shown: it was half the one before (the GPU
+     * took 100 ms at a sign of 1700 shapes, and this used to stop there). */
+    while (F.wait(F.display, fence, 0, 2000000) == 0x30F5 && now_ns() - from < 1000000000 && !P.stop) {
         pump(now_ns(), 0);
         if (chip)
             fluxa_chip_free();
     }
     F.drop(F.display, fence);
     int64_t took = now_ns() - from;
+    if (took > 60000000)
+        SAY("the GPU took %.0f ms longer than mpv for a picture", took / 1e6);
     S.gpu += took;
     if (took > S.gpu_worst)
         S.gpu_worst = took;
