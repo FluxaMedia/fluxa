@@ -14,8 +14,10 @@
  * is the decoder's. As Samsung's 360 degree player does it: the second scaler,
  * and buffers of our own from the second plane's memory. */
 #define _GNU_SOURCE
+#include <sys/mman.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
@@ -990,9 +992,107 @@ static void *drawn_fence(void)
     return fence;
 }
 
+/* Test: what holds up the GPU's driver while a picture is late. From 15 ms on,
+ * each 2 ms: is the driver's thread waiting for a lock (D), for a core (R) or for
+ * the GPU (S), and where in the kernel; and how long this process's memory map
+ * is locked for others (mincore takes that lock for reading and does no more). */
+#define WATCHED 12
+static struct {
+    int tid, state[3];  /* R, D, S */
+    char name[16], where[2][40];
+    int64_t ran, queue;                /* ns with and waiting for a core, from schedstat */
+    int user, sys;                     /* in ticks of 10 ms */
+} WATCH[WATCHED];
+static int w_count;
+
+static int proc_read(int tid, const char *file, char *to, int size)
+{
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/task/%d/%s", tid, file);
+    int fd = open(path, O_RDONLY | O_CLOEXEC), n = 0;
+    if (fd >= 0) {
+        n = read(fd, to, size - 1);
+        close(fd);
+    }
+    to[n > 0 ? n : 0] = 0;
+    return n > 0;
+}
+
+static void times(int tid, int64_t *ran, int64_t *queue, int *user, int *sys)
+{
+    char text[256], *after;
+    long long r = 0, q = 0;
+    if (proc_read(tid, "schedstat", text, sizeof text))
+        sscanf(text, "%lld %lld", &r, &q);
+    *ran = r;
+    *queue = q;
+    *user = *sys = 0;
+    if (proc_read(tid, "stat", text, sizeof text) && (after = strrchr(text, ')')))
+        sscanf(after + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %d %d", user, sys);
+}
+
+static void watch_start(void)
+{
+    w_count = 0;
+    DIR *dir = opendir("/proc/self/task");
+    struct dirent *e;
+    while (dir && (e = readdir(dir)) && w_count < WATCHED) {
+        char name[24];
+        int tid = atoi(e->d_name);
+        if (tid <= 0 || !proc_read(tid, "comm", name, sizeof name))
+            continue;
+        name[strcspn(name, "\n")] = 0;
+        if (strncmp(name, "mali-", 5) && strcmp(name, "mpv-draw") && strcmp(name, "sub/ass"))
+            continue;
+        memset(&WATCH[w_count], 0, sizeof WATCH[0]);
+        WATCH[w_count].tid = tid;
+        snprintf(WATCH[w_count].name, sizeof WATCH[0].name, "%.15s", name);
+        times(tid, &WATCH[w_count].ran, &WATCH[w_count].queue, &WATCH[w_count].user, &WATCH[w_count].sys);
+        w_count++;
+    }
+    if (dir)
+        closedir(dir);
+}
+
+static int64_t watch_look(void)
+{
+    for (int i = 0; i < w_count; i++) {
+        char text[256], *after;
+        if (!proc_read(WATCH[i].tid, "stat", text, sizeof text) || !(after = strrchr(text, ')')) || !after[1])
+            continue;
+        int kind = after[2] == 'R' ? 0 : after[2] == 'D' ? 1 : 2;
+        WATCH[i].state[kind]++;
+        if (kind == 1 && proc_read(WATCH[i].tid, "wchan", text, 40) &&
+            strcmp(text, WATCH[i].where[0]) && strcmp(text, WATCH[i].where[1]))
+            snprintf(WATCH[i].where[WATCH[i].where[0][0] != 0], sizeof WATCH[0].where[0], "%.39s", text);
+    }
+    unsigned char in;
+    int64_t from = now_ns();
+    mincore((void *)((uintptr_t)&in & ~(uintptr_t)4095), 4096, &in);
+    return now_ns() - from;
+}
+
+static void watch_say(int64_t took, int64_t locked, int64_t longest)
+{
+    char line[1400];
+    int n = snprintf(line, sizeof line, "late picture, %.0f ms: memory map locked %.1f ms, longest %.1f |",
+                     took / 1e6, locked / 1e6, longest / 1e6);
+    for (int i = 0; i < w_count && n < (int)sizeof line - 1; i++) {
+        int64_t ran, queue;
+        int user, sys;
+        times(WATCH[i].tid, &ran, &queue, &user, &sys);
+        n += snprintf(line + n, sizeof line - n, " %s R%d D%d S%d, ran %.1f ms (u%d s%d), no core %.1f%s%s%s%s |",
+                      WATCH[i].name, WATCH[i].state[0], WATCH[i].state[1], WATCH[i].state[2], (ran - WATCH[i].ran) / 1e6,
+                      user - WATCH[i].user, sys - WATCH[i].sys, (queue - WATCH[i].queue) / 1e6,
+                      WATCH[i].where[0][0] ? ", in " : "", WATCH[i].where[0], WATCH[i].where[1][0] ? " and " : "", WATCH[i].where[1]);
+    }
+    SAY("%s", line);
+}
+
 static void wait_for_gpu(void *fence, int chip)
 {
-    int64_t from = now_ns();
+    int64_t from = now_ns(), locked = 0, longest = 0;
+    int watching = 0;
     /* 0x30F5: not yet. Buffers the TV gives back meanwhile are taken note of. A
      * picture that is not done is not shown: it was half the one before (the GPU
      * took 100 ms at a sign of 1700 shapes, and this used to stop there). */
@@ -1000,9 +1100,19 @@ static void wait_for_gpu(void *fence, int chip)
         pump(now_ns(), 0);
         if (chip)
             fluxa_chip_free();
+        if (now_ns() - from > 15000000) {
+            if (!watching++)
+                watch_start();
+            int64_t held = watch_look();
+            locked += held;
+            if (held > longest)
+                longest = held;
+        }
     }
     F.drop(F.display, fence);
     int64_t took = now_ns() - from;
+    if (watching)
+        watch_say(took, locked, longest);
     if (took > 60000000)
         SAY("the GPU took %.0f ms longer than mpv for a picture", took / 1e6);
     S.gpu += took;
