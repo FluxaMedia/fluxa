@@ -1,5 +1,5 @@
-/* The "chip" picture path: hands each picture straight to the TV's main video
- * plane, as the TV's own player does, instead of through its window system.
+/* The "chip" picture path: hands each picture straight to one of the TV's video
+ * planes, as the TV's own player does, instead of through its window system.
  *
  * video_path.c still opens Samsung's video output and draws into its buffers.
  * Those are the display driver's own (four of them); what a commit carries is
@@ -26,8 +26,9 @@
 #define BLOCK 4096
 /* The block's 32-bit fields. */
 enum { KIND = 0, RATE = 7, NUMBER = 12, MAGIC = 149, FROM_MEMORY = 9 };
-/* The main video plane's value of the driver's property plane_type. */
+/* The video planes' values of the driver's property plane_type. */
 #define MAIN_VIDEO 5
+#define SECOND_VIDEO 6
 /* SetPlane flags of the TV's player, with all sizes 0: only the picture. */
 #define KEEP_PLACE 6
 /* AddFB2 flag: this framebuffer is a block, not pixels. */
@@ -99,7 +100,7 @@ static int find_calls(void)
     return 1;
 }
 
-/* The picture on the main video plane; its display controller in `crtc`. */
+/* The picture on our video plane; its display controller in `crtc`. */
 static uint32_t on_plane(uint32_t *crtc)
 {
     struct plane *p = D.plane(C.card, C.plane);
@@ -120,7 +121,7 @@ static int ours(uint32_t fb)
     return 0;
 }
 
-static uint32_t main_plane(void)
+static uint32_t video_plane(uint64_t type)
 {
     uint32_t found = 0;
     struct plane_list *list = D.list(C.card);
@@ -128,7 +129,7 @@ static uint32_t main_plane(void)
         struct props *all = D.props(C.card, list->ids[i], 0xeeeeeeee);
         for (uint32_t k = 0; all && k < all->count; k++) {
             struct prop *p = D.prop(C.card, all->ids[k]);
-            if (p && !strcmp(p->name, "plane_type") && all->values[k] == MAIN_VIDEO)
+            if (p && !strcmp(p->name, "plane_type") && all->values[k] == type)
                 found = list->ids[i];
             if (p)
                 D.free_prop(p);
@@ -240,7 +241,7 @@ static int make_block(int i, int fps_x100)
     return 1;
 }
 
-int fluxa_chip_open(char *output, int count, int fps_x100, void (*give_back)(int))
+int fluxa_chip_open(char *output, int count, int second, int fps_x100, void (*give_back)(int))
 {
     fluxa_chip_close();
     memset(&C, 0, sizeof C);
@@ -259,10 +260,10 @@ int fluxa_chip_open(char *output, int count, int fps_x100, void (*give_back)(int
         return 0;
     }
     D.cap(C.card, 2, 1); /* list all planes */
-    uint32_t plane = main_plane();
+    uint32_t plane = video_plane(second ? SECOND_VIDEO : MAIN_VIDEO);
     int ready = plane != 0;
     if (!ready)
-        SAY("the main video plane was not found");
+        SAY("the %s video plane was not found", second ? "second" : "main");
     C.plane = plane;
     for (int i = 0; ready && i < count; i++)
         ready = make_block(i, fps_x100);

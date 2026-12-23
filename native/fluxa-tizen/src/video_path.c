@@ -652,6 +652,7 @@ static void *run(void *unused)
         P.opened = now_ns();
         show_pictures(gfx, egl);
         finish();
+        fluxa_chip_close();
     } else if (!opened) {
         announce_start(P.fps_x100);
         show_pictures(gfx, egl);
@@ -970,12 +971,15 @@ static void *drawn_fence(void)
     return fence;
 }
 
-static void wait_for_gpu(void *fence)
+static void wait_for_gpu(void *fence, int chip)
 {
     int64_t from = now_ns();
     /* 0x30F5: not yet. Buffers the TV gives back meanwhile are taken note of. */
-    while (F.wait(F.display, fence, 0, 2000000) == 0x30F5 && now_ns() - from < 100000000 && !P.stop)
+    while (F.wait(F.display, fence, 0, 2000000) == 0x30F5 && now_ns() - from < 100000000 && !P.stop) {
         pump(now_ns(), 0);
+        if (chip)
+            fluxa_chip_free();
+    }
     F.drop(F.display, fence);
     int64_t took = now_ns() - from;
     S.gpu += took;
@@ -1035,15 +1039,16 @@ static void show_pictures(void *gfx, void *egl)
 #define busy(i) (*(volatile unsigned char *)(wayland + 88 + 12 * (i)))
     /* The setting's value "chip": past the window system (chip.c). */
     const char *straight = getenv("FLUXA_VIDEO_CHIP");
-    int chip = !P.second && straight && *straight == '1' &&
-               fluxa_chip_open(wayland, count, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
+    int chip = straight && *straight == '1' &&
+               fluxa_chip_open(wayland, count, P.second, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
     /* Where the safest moment is depends on who takes the pictures (measured). */
     into_refresh = chip ? 14000000 : 8000000;
     if (chip)
         on_release(wayland, fluxa_chip_released);
     int direct = P.direct;
     if (P.second) {
-        on_release(wayland, keep_buffer);
+        if (!chip)
+            on_release(wayland, keep_buffer);
     } else if (direct) {
         if (!own_buffers(egl_data, wayland, count, dpy, surface, swap, buffer_index)) {
             disown_buffers();
@@ -1132,7 +1137,7 @@ static void show_pictures(void *gfx, void *egl)
             continue;
         }
         if (finished)
-            wait_for_gpu(finished);
+            wait_for_gpu(finished, chip);
         if (rate_wanted != rate_now) {
             rate_now = rate_wanted;
             tell_buffers(wayland, count, rate_now ? rate_now : P.fps_x100);
