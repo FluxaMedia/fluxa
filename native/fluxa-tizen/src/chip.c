@@ -11,6 +11,9 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -73,6 +76,27 @@ static struct {
 } C = { .card = -1 };
 
 #define busy(i) (*(volatile unsigned char *)(C.output + 88 + 12 * (i)))
+
+/* The second thread. Alone, the video path's thread woke 3 to 7 ms late about
+ * once in 20 s, and the picture came one refresh late. This one waits for the
+ * same moment on another core and makes only the call itself. */
+/* Kept with the number of the turn (turn * 4 + state): waking very late, it must
+ * not show the next picture early. */
+enum { IDLE, ARMED, TAKEN, DONE };
+static struct {
+    pthread_t thread;
+    pthread_mutex_t lock;
+    pthread_cond_t wake;
+    int running, stop, core;
+    unsigned turn;
+    atomic_uint state;
+    uint32_t crtc, fb;
+    int64_t at, done;
+    int result, why;
+    int saved, late; /* since the last report */
+    int64_t latest;
+} B = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
+static void *backup(void *unused);
 
 static int64_t now_ns(void)
 {
@@ -272,6 +296,10 @@ int fluxa_chip_open(char *output, int count, int second, int fps_x100, void (*gi
         return 0;
     }
     C.usable = 1;
+    if (!pthread_create(&B.thread, NULL, backup, NULL))
+        B.running = 1;
+    else
+        SAY("no second thread");
     SAY("ready: plane %u, pictures %u %u %u %u", C.plane, C.fb[0], C.fb[1], C.fb[2], C.fb[3]);
     return 1;
 }
@@ -308,11 +336,68 @@ static void report(void)
     int64_t now = now_ns();
     if (now - C.since < 10000000000LL)
         return;
-    SAY("10s: %d pictures handed over, worst %.1f ms, %d over 4 ms | %d times the plane had another picture",
-        C.shown, C.worst / 1e6, C.slow, C.taken_back);
+    SAY("10s: %d pictures handed over, worst %.1f ms, %d over 4 ms | %d times the plane had another picture | "
+        "%d by the second thread | up to %.1f ms after the planned moment, %d over 2.6 ms",
+        C.shown, C.worst / 1e6, C.slow, C.taken_back, B.saved, B.latest / 1e6, B.late);
+    B.saved = B.late = 0;
+    B.latest = 0;
     C.shown = C.slow = C.taken_back = 0;
     C.worst = 0;
     C.since = now;
+}
+
+static void *backup(void *unused)
+{
+    pthread_setname_np(pthread_self(), "video-path-2");
+    fluxa_precise(1);
+    unsigned seen = 0;
+    int away_from = -1;
+    for (;;) {
+        pthread_mutex_lock(&B.lock);
+        while (!B.stop && B.turn == seen)
+            pthread_cond_wait(&B.wake, &B.lock);
+        seen = B.turn;
+        int stop = B.stop, core = B.core;
+        int64_t at = B.at + 200000;
+        pthread_mutex_unlock(&B.lock);
+        if (stop)
+            break;
+        if (core >= 0 && core != away_from) {
+            cpu_set_t set;
+            CPU_ZERO(&set);
+            for (int i = 0; i < 4; i++)
+                if (i != core)
+                    CPU_SET(i, &set);
+            sched_setaffinity(0, sizeof set, &set);
+            away_from = core;
+        }
+        struct timespec until = { at / 1000000000LL, at % 1000000000LL };
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, NULL);
+        unsigned armed = seen * 4 + ARMED;
+        if (!atomic_compare_exchange_strong(&B.state, &armed, seen * 4 + TAKEN))
+            continue;
+        errno = 0;
+        B.result = D.set(C.card, C.plane, B.crtc, B.fb, KEEP_PLACE, 0, 0, 0, 0, 0, 0, 0, 0);
+        B.why = errno ? errno : -B.result;
+        B.done = now_ns();
+        atomic_store(&B.state, seen * 4 + DONE);
+    }
+    fluxa_precise(0);
+    return unused;
+}
+
+void fluxa_chip_arm(int i, int64_t at)
+{
+    if (!C.on || !C.usable || !B.running || !B.crtc || i < 0 || i >= C.count)
+        return;
+    pthread_mutex_lock(&B.lock);
+    B.fb = C.fb[i];
+    B.at = at;
+    B.core = sched_getcpu();
+    B.turn = (B.turn + 1) & 0xffffff;
+    atomic_store(&B.state, B.turn * 4 + ARMED);
+    pthread_cond_signal(&B.wake);
+    pthread_mutex_unlock(&B.lock);
 }
 
 /* Hands over a drawn buffer; 0 if the window system has to. */
@@ -323,6 +408,15 @@ int fluxa_chip_show(int i, double period)
     if (!C.usable) {
         C.theirs[i] = 1;
         return 0;
+    }
+    /* The second thread may have shown it already. */
+    unsigned armed = B.turn * 4 + ARMED;
+    int was_armed = 1, done = 0;
+    if (!atomic_compare_exchange_strong(&B.state, &armed, IDLE)) {
+        was_armed = done = armed % 4 != IDLE;
+        while (done && atomic_load(&B.state) % 4 != DONE)
+            usleep(100);
+        atomic_store(&B.state, IDLE);
     }
     uint32_t crtc = 0, fb = on_plane(&crtc);
     if (!C.on) {
@@ -341,16 +435,24 @@ int fluxa_chip_show(int i, double period)
             C.theirs[i] = 1;
             return 0;
         }
-    } else if (fb != C.fb[C.last]) {
+    } else if (!done && fb != C.fb[C.last]) {
         C.taken_back++;
         if (C.told++ < 8)
             SAY("the plane had picture %u instead of ours, %u", fb, C.fb[C.last]);
     }
     int64_t from = now_ns();
     errno = 0;
-    int result = crtc ? D.set(C.card, C.plane, crtc, C.fb[i], KEEP_PLACE, 0, 0, 0, 0, 0, 0, 0, 0) : -ENODEV;
-    int why = errno ? errno : -result;
+    int result = done ? B.result : crtc ? D.set(C.card, C.plane, crtc, C.fb[i], KEEP_PLACE, 0, 0, 0, 0, 0, 0, 0, 0) : -ENODEV;
+    int why = done ? B.why : errno ? errno : -result;
     int64_t now = now_ns();
+    B.crtc = crtc;
+    if (was_armed) {
+        int64_t late = (done ? B.done : now) - B.at;
+        B.saved += done;
+        B.late += late > 2600000;
+        if (late > B.latest)
+            B.latest = late;
+    }
     if (result) {
         SAY("the driver refused a picture (%s), the window system shows them", strerror(why));
         if (C.on && C.last != i)
@@ -410,6 +512,16 @@ static int left_plane(void)
 
 void fluxa_chip_close(void)
 {
+    if (B.running) {
+        pthread_mutex_lock(&B.lock);
+        B.stop = 1;
+        pthread_cond_signal(&B.wake);
+        pthread_mutex_unlock(&B.lock);
+        pthread_join(B.thread, NULL);
+        B.running = B.stop = 0;
+        B.crtc = 0;
+        atomic_store(&B.state, IDLE);
+    }
     if (C.card < 0)
         return;
     /* The driver blanks a plane whose picture is removed. */

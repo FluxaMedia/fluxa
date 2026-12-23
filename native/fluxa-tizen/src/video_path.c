@@ -591,7 +591,7 @@ struct threads { int pid, *tid, count; };
 
 static void *boosting;
 
-static void precise(int on)
+void fluxa_precise(int on)
 {
     int tid = (int)syscall(SYS_gettid);
     struct threads me = { getpid(), &tid, 1 };
@@ -620,7 +620,7 @@ static void precise(int on)
 static void *run(void *unused)
 {
     pthread_setname_np(pthread_self(), "video-path");
-    precise(1);
+    fluxa_precise(1);
     /* libgfx-video-output uses this one without naming it. */
     dlopen("libxdg-shell-unstable-v6-client.so.0", RTLD_NOW | RTLD_GLOBAL);
     void *rm = open_lib("libtv-resource-manager.so.1", RTLD_LOCAL);
@@ -692,7 +692,7 @@ static void *run(void *unused)
     }
     if (!registered)
         leave(handle);
-    precise(0);
+    fluxa_precise(0);
     SAY("closed");
     return NULL;
 }
@@ -1225,6 +1225,8 @@ static void show_pictures(void *gfx, void *egl)
             if (ahead < 60) {
                 int64_t at = shown + (int64_t)(ahead * screen.period) + into_refresh;
                 planned = at;
+                if (chip)
+                    fluxa_chip_arm(buffer, at);
                 int64_t from = now_ns();
                 /* The connection has a lock that other threads take too, and 14 ms
                  * into the refresh there are 2.7 ms left. Pictures for the chip do
