@@ -155,6 +155,8 @@ fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::Libra
                 "label": item.label,
                 "icon": item.icon,
                 "appIcon": item.app_icon,
+                "person": item.avatar.is_some(),
+                "image": item.avatar.as_deref().filter(|url| !url.is_empty()),
                 "selected": view.selected == Some(index),
             })
         })

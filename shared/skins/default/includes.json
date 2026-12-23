@@ -168,34 +168,6 @@
         "class": "rail-strut {nav.width}"
       },
       {
-        "type": "row",
-        "tag": "a",
-        "class": "rail-item rail-account",
-        "action": {
-          "name": "open_settings"
-        },
-        "children": [
-          {
-            "include": "avatar",
-            "class": "rail-avatar",
-            "with": {
-              "image": "home.profileAvatarUrl",
-              "name": "home.profileName",
-              "badge": "nav.update.icon",
-              "ring": "nav.update.ring"
-            }
-          },
-          {
-            "type": "text",
-            "class": "rail-label {nav.width}",
-            "text": "{home.profileName}"
-          }
-        ],
-        "props": {
-          "selected": "{nav.profile.active}"
-        }
-      },
-      {
         "each": "nav.items",
         "as": "item",
         "template": {
@@ -266,30 +238,38 @@
       },
       {
         "type": "spacer",
-        "class": "grow desktop-only"
+        "class": "grow"
       },
       {
         "type": "row",
         "tag": "a",
-        "class": "rail-item desktop-only",
+        "class": "rail-item rail-account",
         "action": {
-          "name": "open_settings"
+          "name": "open_settings",
+          "args": {
+            "hold": "profiles"
+          }
         },
         "children": [
           {
-            "type": "icon",
-            "class": "rail-icon",
-            "props": {
-              "name": "Sliders",
-              "size": 28
+            "include": "avatar",
+            "class": "rail-avatar",
+            "with": {
+              "image": "home.profileAvatarUrl",
+              "name": "home.profileName",
+              "badge": "nav.update.icon",
+              "ring": "nav.update.ring"
             }
           },
           {
             "type": "text",
             "class": "rail-label {nav.width}",
-            "i18n": "nav.settings"
+            "text": "{home.profileName}"
           }
-        ]
+        ],
+        "props": {
+          "selected": "{nav.profile.active}"
+        }
       }
     ]
   },

@@ -62,6 +62,18 @@
                 },
                 "children": [
                   {
+                    "include": "avatar",
+                    "class": "menu-avatar",
+                    "when": "item.person",
+                    "with": {
+                      "image": "item.image",
+                      "name": "item.label",
+                      "size": "28",
+                      "badge": "''",
+                      "ring": "''"
+                    }
+                  },
+                  {
                     "type": "icon",
                     "when": "item.icon",
                     "props": {
@@ -335,6 +347,18 @@
                         },
                         "children": [
                           {
+                    "include": "avatar",
+                    "class": "menu-avatar",
+                    "when": "item.person",
+                    "with": {
+                      "image": "item.image",
+                      "name": "item.label",
+                      "size": "28",
+                      "badge": "''",
+                      "ring": "''"
+                    }
+                  },
+                  {
                             "type": "icon",
                             "when": "item.icon",
                             "props": {
