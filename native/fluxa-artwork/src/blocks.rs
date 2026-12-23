@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use image::RgbaImage;
 
-const MAX_SIDE: u32 = 640;
+const MAX_SIDE: u32 = 1536;
 const MODIFIERS: [[i32; 2]; 8] = [
     [2, 8],
     [5, 17],

@@ -115,6 +115,22 @@ pub(crate) fn cubic_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
+thread_local! {
+    static MOVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn moving() {
+    MOVING.set(true);
+}
+
+pub(crate) fn settling<R>(body: impl FnOnce() -> R) -> (R, bool) {
+    let before = MOVING.replace(false);
+    let result = body();
+    let moved = MOVING.replace(before);
+    MOVING.set(before || moved);
+    (result, !moved)
+}
+
 pub(crate) fn ease(
     context: &crate::gfx::Context,
     id: Id,
@@ -148,6 +164,7 @@ pub(crate) fn ease(
         tween.frame = frame;
     }
     if tween.t < 1.0 {
+        moving();
         crate::util::capture::mark_dirty();
         context.request_repaint();
     }

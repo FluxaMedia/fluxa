@@ -2,7 +2,7 @@ use crate::*;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct MetricsKey {
     epoch: u64,
     generation: u64,

@@ -146,7 +146,7 @@ impl PartialEq for Resolved {
             && self.align == other.align
             && self.justify == other.justify
             && self.action == other.action
-            && self.props == other.props
+            && (std::sync::Arc::ptr_eq(&self.props, &other.props) || self.props == other.props)
             && self.lazy == other.lazy
             && (std::sync::Arc::ptr_eq(&self.children, &other.children)
                 || self.children == other.children)
