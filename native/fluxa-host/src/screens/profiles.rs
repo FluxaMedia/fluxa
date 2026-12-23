@@ -79,6 +79,10 @@ fn entry(profile: &Value) -> ProfileEntry {
     }
 }
 
+pub(crate) fn entries(storage: &Storage) -> Vec<ProfileEntry> {
+    visible_profiles(storage).iter().map(entry).collect()
+}
+
 const HIDDEN_FLAG: &str = "hiddenByAccount";
 
 pub(crate) fn is_locked(profile: &Value) -> bool {

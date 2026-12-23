@@ -539,7 +539,7 @@ fn moving_focus_keeps_the_tree_of_a_screen_without_home_data() {
             calendar: &calendar,
             detail: &detail,
         };
-        tree(&screens, Route::Home, Extra::Window(false, false)).unwrap()
+        tree(&screens, Route::Home, Extra::Window(false)).unwrap()
     };
     let before = window(&home);
     home.focus_card = Some("second".to_owned());

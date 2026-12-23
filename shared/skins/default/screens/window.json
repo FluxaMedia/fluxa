@@ -4,25 +4,6 @@
     {
       "type": "row",
       "class": "icon-btn",
-      "when": "window.trailer",
-      "action": {
-        "name": "window",
-        "args": {
-          "op": "trailer"
-        }
-      },
-      "children": [
-        {
-          "type": "icon",
-          "props": {
-            "name": "Film"
-          }
-        }
-      ]
-    },
-    {
-      "type": "row",
-      "class": "icon-btn",
       "action": {
         "name": "window",
         "args": {

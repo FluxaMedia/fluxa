@@ -62,6 +62,18 @@
                 },
                 "children": [
                   {
+                    "include": "avatar",
+                    "class": "menu-avatar",
+                    "when": "item.person",
+                    "with": {
+                      "image": "item.image",
+                      "name": "item.label",
+                      "size": "28",
+                      "badge": "''",
+                      "ring": "''"
+                    }
+                  },
+                  {
                     "type": "icon",
                     "when": "item.icon",
                     "props": {
@@ -100,12 +112,22 @@
           "children": [
             {
               "type": "row",
+              "class": "centered sheet-handle",
+              "children": [
+                {
+                  "type": "column",
+                  "class": "sheet-grab"
+                }
+              ]
+            },
+            {
+              "type": "row",
               "class": "sheet-head",
               "when": "menu.card",
               "children": [
                 {
                   "type": "image",
-                  "src": "{menu.card.previewArt}",
+                  "src": "{menu.card.sheetArt}",
                   "class": "sheet-art",
                   "props": {
                     "fit": "cover"
@@ -134,6 +156,11 @@
                   ]
                 }
               ]
+            },
+            {
+              "type": "column",
+              "class": "sheet-rule",
+              "when": "menu.card"
             },
             {
               "type": "text",
@@ -320,6 +347,18 @@
                         },
                         "children": [
                           {
+                    "include": "avatar",
+                    "class": "menu-avatar",
+                    "when": "item.person",
+                    "with": {
+                      "image": "item.image",
+                      "name": "item.label",
+                      "size": "28",
+                      "badge": "''",
+                      "ring": "''"
+                    }
+                  },
+                  {
                             "type": "icon",
                             "when": "item.icon",
                             "props": {

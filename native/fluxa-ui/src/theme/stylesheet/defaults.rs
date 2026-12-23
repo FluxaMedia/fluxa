@@ -191,6 +191,7 @@ const BASE: &[(&str, V)] = &[
     ("seek-dot-halo", V::Px(2.0)),
     ("seek-tip-pad", V::Px(8.0)),
     ("seek-tip-gap", V::Px(10.0)),
+    ("seek-preview-width", V::Px(220.0)),
     ("player-thumb-backdrop", V::Num(200.0)),
     ("player-cue-lift", V::Px(150.0)),
     ("player-cue-lift-hidden", V::Px(56.0)),

@@ -274,6 +274,7 @@ pub struct HomeModel {
     pub trailer: Option<HeroTrailer>,
     #[serde(skip)]
     pub poster_trailer: Option<HeroTrailer>,
+    pub trailer_sound: bool,
     #[serde(skip)]
     pub follow_focus_hero: bool,
     #[serde(skip)]
@@ -405,6 +406,7 @@ impl HomeModel {
             pane_scroll_offsets: Vec::new(),
             trailer: None,
             poster_trailer: None,
+            trailer_sound: false,
             follow_focus_hero: false,
             focus_driven: false,
             focus_card: None,

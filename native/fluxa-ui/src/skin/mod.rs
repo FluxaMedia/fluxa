@@ -17,7 +17,7 @@ mod lazy;
 mod media;
 mod mounted;
 pub use mounted::{EditView, MountedSkin, PaintInput, SharedShaper, prime, set_edit_view};
-pub(crate) use mounted::{rgba, scene_quad, scene_rect, texture_key};
+pub(crate) use mounted::{ID_STRIDE, rgba, scene_quad, scene_rect, texture_key};
 mod style;
 mod window;
 mod typography;
@@ -28,8 +28,8 @@ pub use self::lazy::set_realizer;
 pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
-    PlayingVideo, VideoRequest, expanded_trailer, playing_video, set_expanded_trailer, player_video, set_player_video,
-    set_playing_video, take_video_request, video_playing};
+    PlayingVideo, VideoRequest, expanded_trailer, playing_video, set_expanded_trailer, player_video, set_player_video, SeekPreview, set_seek_preview,
+    set_playing_video, take_video_request, video_playing, over_video};
 use self::style::*;
 
 #[derive(Clone, Debug, PartialEq)]

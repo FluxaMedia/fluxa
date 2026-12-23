@@ -241,6 +241,14 @@
               "when": "player.changeSource"
             },
             {
+              "include": "player_button",
+              "with": {
+                "icon": "\"PictureInPicture\"",
+                "op": "\"minimize\""
+              },
+              "when": "player.minimizable"
+            },
+            {
               "type": "row",
               "class": "icon-btn no-tv",
               "children": [
@@ -534,10 +542,13 @@
       "type": "column",
       "class": "fullscreen fill-space",
       "when": "player.panel",
+      "props": {
+        "modal": true
+      },
       "action": {
         "name": "player",
         "args": {
-          "op": "panel_close"
+          "op": "panel_dismiss"
         }
       }
     },
@@ -549,7 +560,7 @@
           "type": "column",
           "class": "popover player-panel panel-list",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -715,7 +726,7 @@
           "type": "column",
           "class": "popover player-panel panel-form sync-panel",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -956,7 +967,7 @@
           "type": "column",
           "class": "popover player-panel panel-sheet",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -1023,7 +1034,7 @@
           "type": "column",
           "class": "popover player-panel panel-form panel-width watch-panel",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -1051,7 +1062,7 @@
         {
           "type": "row",
           "tag": "button",
-          "when": "player.skip",
+          "when": "player.skip && !player.panel",
           "action": {
             "name": "player",
             "args": {
@@ -1068,7 +1079,7 @@
         },
         {
           "type": "column",
-          "when": "player.next",
+          "when": "player.next && !player.panel",
           "class": "popover player-panel panel-next panel-width",
           "children": [
             {

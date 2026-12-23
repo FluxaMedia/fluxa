@@ -22,6 +22,14 @@ pub(crate) fn surface_alpha_mode(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::Co
         .unwrap_or(wgpu::CompositeAlphaMode::Auto)
 }
 
+pub(crate) fn view_formats(format: wgpu::TextureFormat) -> Vec<wgpu::TextureFormat> {
+    if format.is_srgb() {
+        vec![format.remove_srgb_suffix()]
+    } else {
+        vec![]
+    }
+}
+
 impl Gpu {
     pub(crate) fn set_hdr_wanted(&mut self, wanted: bool) {
         let Some(surface) = self.surface.as_ref() else {
@@ -37,6 +45,7 @@ impl Gpu {
         self.config.format = output.map_or(self.sdr_format, |output| output.format);
         self.config.color_space =
             output.map_or(wgpu::SurfaceColorSpace::Auto, |output| output.color_space);
+        self.config.view_formats = view_formats(self.config.format);
         self.presenter.exclusive(|| {
             let _queue = fluxa_renderer::queue_gate::guard();
             surface.configure(&self.device, &self.config);

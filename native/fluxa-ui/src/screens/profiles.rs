@@ -136,6 +136,12 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
         "columns": columns,
         "gridWidth": columns * (avatar_size + 36),
         "avatarSize": avatar_size,
+        "iconSize": match avatar_size {
+            156 => 99,
+            125 => 70,
+            _ => 56,
+        },
+        "iconWidth": if avatar_size == 156 { 920 } else { 700 },
         "addIndex": model.profiles.len().to_string(),
         "showAdd": model.manage || empty,
         "addLabel": t("profiles.add_profile"),

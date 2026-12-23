@@ -1,4 +1,8 @@
 {
+  "detail.sound": "Sound",
+  "detail.watched": "Watched",
+  "detail.season_style_pill": "Pill",
+  "detail.season_style_poster": "Poster",
   "menu.play": "Play",
   "menu.resume": "Resume",
   "menu.details": "Details",

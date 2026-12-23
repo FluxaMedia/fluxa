@@ -992,21 +992,11 @@ pub fn persisted_runtime_state(storage: &Storage, default_prefs: Value) -> Value
         .ok()
         .flatten()
         .unwrap_or(default_prefs);
-    if active_profile
-        .get("nuvioAccessToken")
-        .and_then(Value::as_str)
-        .is_some_and(|token| !token.is_empty())
-        && let Some(values) = prefs.as_object_mut()
-    {
-        for key in ["integrationLibrarySource", "continueWatchingSource"] {
-            if values
-                .get(key)
-                .and_then(Value::as_str)
-                .is_none_or(|source| source == "local")
-            {
-                values.insert(key.to_owned(), Value::String("nuvio".to_owned()));
-            }
-        }
+    if let Some(connected) = core_value(
+        "connectedSourcePrefs",
+        json!({"prefs": prefs, "profile": active_profile}),
+    ) {
+        prefs = connected;
     }
     let owner = core_value(
         "effectiveAddonsOwnerId",

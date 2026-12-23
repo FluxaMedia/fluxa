@@ -39,6 +39,7 @@ struct Widget {
     role: u8,
     look: Cell<Option<(u64, Style)>>,
     room: f32,
+    reveals: bool,
 }
 
 const FIXED: u8 = 1;
@@ -67,7 +68,7 @@ type PaintKey = (
     Option<(u8, u64)>,
     u32,
     u64,
-    (u64, Option<Color32>),
+    (u64, Option<Color32>, u64),
 );
 
 struct Painted {
@@ -162,6 +163,7 @@ struct Anim {
     opacity: f32,
     width: Option<f32>,
     height: Option<f32>,
+    max_width: Option<f32>,
 }
 
 impl Anim {
@@ -170,6 +172,7 @@ impl Anim {
             opacity: style.opacity,
             width: style.width,
             height: style.height,
+            max_width: style.max_width,
         }
     }
 
@@ -179,6 +182,11 @@ impl Anim {
             opacity: blend(self.opacity, to.opacity),
             width: self.width.zip(to.width).map(|(a, b)| blend(a, b)).or(to.width),
             height: self.height.zip(to.height).map(|(a, b)| blend(a, b)).or(to.height),
+            max_width: self
+                .max_width
+                .zip(to.max_width)
+                .map(|(a, b)| blend(a, b))
+                .or(to.max_width),
         }
     }
 }
@@ -219,6 +227,7 @@ pub struct MountedSkin {
     hover: RefCell<Hovers>,
     float_solver: SolverSlot,
     rail_open: Cell<bool>,
+    rail_surface: Cell<Option<Rect>>,
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
 }
 
@@ -286,7 +295,7 @@ const DRESSING_SLOT: u32 = 1 << 16;
 const RING_GAP: f32 = 3.0;
 const PLAIN_FOCUS_SCALE: f32 = 1.25;
 const SHADOW_SLOT: u32 = 63;
-const ID_STRIDE: usize = 1 << 20;
+pub(crate) const ID_STRIDE: usize = 1 << 20;
 const LAYER_STRIDE: i32 = 1 << 20;
 
 fn bled(mask: u8, safe: Insets) -> Insets {
@@ -798,6 +807,9 @@ impl Widget {
                 .unwrap_or_default();
             let parts = class_parts(skin, Some((index, len)));
             let chain = links.clone();
+            let reveals = parts.is_some_and(|(rule, modifiers)| {
+                stylesheet::within(ancestors, || stylesheet::reveals(rule, modifiers))
+            });
             let style = stylesheet::within(ancestors, || {
                 parts
                     .map(|(rule, modifiers)| stylesheet::base_with(rule, modifiers))
@@ -905,6 +917,7 @@ impl Widget {
                 style.opacity = shown.opacity;
                 style.width = shown.width;
                 style.height = shown.height;
+                style.max_width = shown.max_width;
             }
             pass.tweening |= tween.is_some();
             pass.changed |= pass.restyle || was_laid.is_none_or(|(same, was)| !same || was != style);
@@ -932,6 +945,7 @@ impl Widget {
                 list,
                 role: role(skin),
                 look: Cell::new(None),
+                reveals,
             });
         }
         pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
@@ -1018,6 +1032,7 @@ impl Widget {
         if style.hidden
             || skin.kind == "fixed"
             || (style.opacity <= 0.0
+                && !self.reveals
                 && self.tween.is_none()
                 && !skin.props.get("selected").is_some_and(truthy))
             || style.max_width.is_some_and(|width| width <= 0.0)
@@ -1215,6 +1230,9 @@ impl Widget {
             layout = layout.width(width + spread + lead);
         } else if let Some(share) = style.width_vw {
             layout = layout.width(share * view.x + spread + lead);
+            if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
+                layout = layout.aspect(ratio);
+            }
         } else if let Some(width) = style.width_pct.filter(|width| spread == 0.0 || *width < 1.0) {
             layout = layout.width_pct(width);
             if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
@@ -1922,6 +1940,7 @@ pub struct PaintInput<'a> {
 struct SeekMarks {
     hover: Option<(f32, f64)>,
     dot: Option<f32>,
+    duration: f64,
 }
 
 fn focus_target(node: &Resolved) -> Option<SkinTarget> {
@@ -1954,7 +1973,7 @@ fn seek_marks(node: &Resolved, rect: Rect, pointer: Option<Pos2>, focused: bool)
         .then(|| scrub.or(position))
         .flatten()
         .map(x_of);
-    Some(SeekMarks { hover, dot })
+    Some(SeekMarks { hover, dot, duration })
 }
 
 fn video_texture(node: &Resolved, context: &crate::gfx::Context) -> Option<TextureId> {
@@ -1988,6 +2007,8 @@ fn video_texture(node: &Resolved, context: &crate::gfx::Context) -> Option<Textu
                     item: item.to_string(),
                     urls,
                     delay,
+                    hero: node.props.get("subtitles").is_some_and(truthy),
+                    kind: prop(node, "type").to_string(),
                 },
             );
             playing_video(context)
@@ -2437,6 +2458,8 @@ impl MountedSkin {
         let mut floating = false;
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
         let mut rail_hot: Option<bool> = None;
+        let mut rail_surface: Option<Rect> = None;
+        let mut beneath: Vec<usize> = Vec::new();
         let mut railed: IdMap<()> = IdMap::default();
         let mut scopes: IdMap<u64> = IdMap::default();
         let metrics = crate::geometry::metrics::active_key();
@@ -2568,6 +2591,10 @@ impl MountedSkin {
                     }
                 }
             }
+            let beneath_rail = !in_rail && !overlay && !floating;
+            let pointer = input_state.pointer.filter(|at| {
+                !beneath_rail || self.rail_surface.get().is_none_or(|rail| !rail.contains(*at))
+            });
             if !rect.intersects(inherited) && node.kind != "fixed" {
                 if let Some(target) = focus_target(node) {
                     frame.layout.focusable.push((id, rect));
@@ -2597,6 +2624,9 @@ impl MountedSkin {
             if widget.role & MODAL != 0 {
                 frame.layout.focusable.clear();
             }
+            if node.props.get("surface").is_some_and(truthy) {
+                frame.layout.focusable.push((crate::NODE_SURFACE, rect));
+            }
             if input {
                 fields.push((id, kind));
             }
@@ -2605,14 +2635,15 @@ impl MountedSkin {
             let seek = seek_marks(node, rect, input_state.pointer, focused);
             let video = (node.kind == "video").then(|| video_texture(node, input_state.context));
             if let Some(target) = target {
+                if beneath_rail {
+                    beneath.push(frame.layout.focusable.len());
+                }
                 frame.layout.focusable.push((id, rect));
                 frame.targets.push((id, target));
             }
             let paint_clip = inherited.intersect(if input { rect } else { inherited });
             let interactive = node.action.is_some() || input;
-            let hovered = input_state
-                .pointer
-                .is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
+            let hovered = pointer.is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
             if node.kind == "pager" && widget.children.len() > 1 {
                 fn plays_video(node: &Resolved, item: &str) -> bool {
                     (node.kind == "video" && prop(node, "item") == item)
@@ -2646,6 +2677,7 @@ impl MountedSkin {
                 }
             }
             if widget.role & RAIL != 0 {
+                rail_surface = Some(rect);
                 fn holds(widget: &Widget, id: usize) -> bool {
                     widget.id == id || widget.children.iter().any(|child| holds(child, id))
                 }
@@ -2752,7 +2784,7 @@ impl MountedSkin {
                 Some((rule, modifiers)) => {
                     let enabled = !node.props.get("disabled").is_some_and(truthy);
                     let key = crate::util::fast::hash((
-                        self.scope_key(&widget.chain, input_state.pointer, &mut scopes),
+                        self.scope_key(&widget.chain, pointer, &mut scopes),
                         stylesheet::generation(),
                         metrics,
                         flags,
@@ -2965,8 +2997,15 @@ impl MountedSkin {
                 .or(seek.map(|marks| {
                     (
                         2u8,
-                        u64::from(marks.hover.map_or(0, |(x, _)| x.to_bits()))
-                            | u64::from(marks.dot.map_or(0, f32::to_bits)) << 32,
+                        (u64::from(marks.hover.map_or(0, |(x, _)| x.to_bits()))
+                            | u64::from(marks.dot.map_or(0, f32::to_bits)) << 32)
+                            ^ marks
+                                .hover
+                                .and_then(|(_, time)| {
+                                    seek_preview(input_state.context)
+                                        .thumbnail_near(time, marks.duration)
+                                })
+                                .map_or(0, |(at, _)| at.to_bits().rotate_left(17)),
                     )
                 }));
             let share = |key: &str, fallback: f32| {
@@ -2999,6 +3038,17 @@ impl MountedSkin {
                     *rank,
                 )
             });
+            let cue = (node.kind == "video" && node.props.get("subtitles").is_some_and(truthy))
+                .then(|| playing_video(input_state.context))
+                .flatten()
+                .filter(|playing| playing.item == prop(node, "item"))
+                .and_then(|playing| playing.subtitle);
+            let growth = (node.kind == "video" && prop(node, "source") == "expanded")
+                .then(|| expanded_trailer(input_state.context))
+                .flatten()
+                .and_then(|state| state["progress"].as_f64())
+                .map(f64::to_bits);
+            let video_key = crate::util::fast::hash((&cue, growth));
             let layer = self.layer_base + widget.order.get();
             let paint_key: PaintKey = (
                 focused,
@@ -3009,7 +3059,7 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
-                (dressing_key, tint),
+                (dressing_key, tint, video_key),
             );
             if let Some(was) = widget.painted.borrow_mut().as_mut()
                 && was.key == paint_key
@@ -3613,6 +3663,7 @@ impl MountedSkin {
                         Pos2::new(point.x / viewport.width.max(1.0), point.y / viewport.height.max(1.0))
                     };
                     input_state.context.data_mut(|data| {
+                        data.insert_temp(Id::new("skin-video-area"), rect.intersect(paint_clip));
                         data.insert_temp(
                             Id::new("skin-video-origin"),
                             Rect::from_min_max(part(rect.min), part(rect.max)),
@@ -3695,7 +3746,11 @@ impl MountedSkin {
                     );
                 }
                 if let Some((x, time)) = marks.hover {
-                    let label = crate::format_time(time);
+                    let preview = seek_preview(input_state.context);
+                    let clock = crate::format_time(time);
+                    let label = preview
+                        .chapter_at(time)
+                        .map_or_else(|| clock.clone(), |title| format!("{clock}  ·  {title}"));
                     let shaped = shaper.lock().unwrap().shape(
                         &label,
                         TextStyle {
@@ -3708,16 +3763,28 @@ impl MountedSkin {
                         None,
                     );
                     let pad = crate::vars::px("seek-tip-pad");
-                    let width = shaped.width + pad * 2.0;
-                    let height = shaped.height + pad;
+                    let still = preview.thumbnail_near(time, marks.duration).map(|(_, texture)| {
+                        let aspect = input_state
+                            .context
+                            .texture_size(texture)
+                            .filter(|size| size[1] > 0)
+                            .map_or(16.0 / 9.0, |size| size[0] as f32 / size[1] as f32);
+                        let width = crate::vars::px("seek-preview-width");
+                        (texture, Vec2::new(width, width / aspect))
+                    });
+                    let body = still.map_or(Vec2::ZERO, |(_, size)| size);
+                    let width = shaped.width.max(body.x) + pad * 2.0;
+                    let lift = still.map_or(0.0, |_| body.y + pad);
+                    let height = shaped.height + pad + lift;
                     let left = (x - width * 0.5)
                         .clamp(rect.left(), (rect.right() - width).max(rect.left()));
                     let top = rect.top() - crate::vars::px("seek-tip-gap") - height;
+                    let radius = crate::vars::px("player-thumb-radius");
                     push(
                         22,
                         Primitive::Quad {
                             rect: fluxa_scene::Rect::new(left, top, width, height),
-                            radii: [crate::vars::px("player-thumb-radius"); 4],
+                            radii: [radius; 4],
                             fill: Fill::Solid(Rgba([
                                 0,
                                 0,
@@ -3729,10 +3796,31 @@ impl MountedSkin {
                             backdrop: 0.0,
                         },
                     );
+                    if let Some((texture, size)) = still {
+                        push(
+                            23,
+                            Primitive::Quad {
+                                rect: fluxa_scene::Rect::new(
+                                    left + (width - size.x) * 0.5,
+                                    top + pad,
+                                    size.x,
+                                    size.y,
+                                ),
+                                radii: [radius; 4],
+                                fill: Fill::Solid(Rgba::WHITE),
+                                border: None,
+                                picture: Some(Picture {
+                                    texture: texture_key(texture),
+                                    uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                                }),
+                                backdrop: 0.0,
+                            },
+                        );
+                    }
                     push(
-                        23,
+                        24,
                         Primitive::Text {
-                            origin: [left + pad, top + pad * 0.5],
+                            origin: [left + (width - shaped.width) * 0.5, top + pad * 0.5 + lift],
                             shaped,
                             color: ink,
                         },
@@ -3750,6 +3838,21 @@ impl MountedSkin {
                 parts: parts.clone(),
                 frame: drawn,
             });
+            if let Some(text) = &cue {
+                let size = (rect.width() / 56.0).clamp(14.0, 30.0);
+                let beside = if rect.width() > rect.height() { rect.width() * 0.42 } else { 0.0 };
+                let area = Rect::from_min_max(Pos2::new(rect.min.x + beside, rect.min.y), rect.max);
+                let mut line = crate::screens::player::cue_node(
+                    shaper,
+                    text,
+                    area,
+                    size,
+                    rect.height() * 0.11,
+                    self.layer_base + LAYER_STRIDE - 4,
+                );
+                line.clip = clip_rect;
+                parts.push((30, line));
+            }
             submit(id, Some(parts));
         }
         if let Some((node, rect, radius)) = ring
@@ -3785,6 +3888,19 @@ impl MountedSkin {
                     },
                 )]),
             );
+        }
+        self.rail_surface.set(rail_surface);
+        if let Some(rail) = rail_surface
+            && input_state.pointer.is_some_and(|at| rail.contains(at))
+        {
+            for &index in &beneath {
+                if let Some((_, bounds)) = frame.layout.focusable.get_mut(index)
+                    && bounds.intersects(rail)
+                {
+                    bounds.min.x = rail.right();
+                    bounds.max.x = bounds.max.x.max(rail.right() + 1.0);
+                }
+            }
         }
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;

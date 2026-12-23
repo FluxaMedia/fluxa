@@ -79,6 +79,7 @@
       "delay",
       "subtitles",
       "underFeed",
+      "type",
       "focus",
       "source",
       "radius"
@@ -101,7 +102,8 @@
       "type",
       "folder",
       "homeRow",
-      "homeColumn"
+      "homeColumn",
+      "hero"
     ],
     "open_menu": [
       "id",
@@ -127,6 +129,7 @@
       "id"
     ],
     "open_settings": [
+      "hold",
       "page"
     ],
     "set_setting": [
@@ -203,7 +206,8 @@
     ],
     "modal": [
       "op",
-      "index"
+      "index",
+      "hero"
     ],
     "window": [
       "op"

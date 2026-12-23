@@ -8,6 +8,7 @@ use web_time::Instant;
 use crate::playback::player::VideoCommand;
 use crate::{Key, KeyInput, RendererState, Route, core_value, profile_language};
 
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const GROW: f64 = 0.32;
 const CONTROLS_LINGER: f32 = 3.0;
 const SKIP: f64 = 10.0;
@@ -39,6 +40,10 @@ pub(crate) struct Trailers {
     targets: Vec<Value>,
     active: Option<Active>,
     requests: u64,
+    sound: bool,
+    click: Option<(Instant, fluxa_ui::gfx::Pos2)>,
+    swallow_release: bool,
+    opening: Option<(Instant, u64)>,
 }
 
 pub(crate) struct AmbientVideo {
@@ -71,6 +76,8 @@ struct Active {
     subtitle: Option<Receiver<Option<String>>>,
     cues: Vec<Cue>,
     cue: Option<String>,
+    hero: bool,
+    audible: bool,
     texture: Option<fluxa_ui::gfx::TextureId>,
 }
 
@@ -159,15 +166,17 @@ struct Wanted {
     delay: f64,
     poster: bool,
     ambient: bool,
+    hero: bool,
 }
 
-fn wanted(state: &RendererState) -> Option<Wanted> {
+fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
     if state.player.is_some() {
         return None;
     }
     if let Some(request) = state.gpu.as_ref().and_then(|gpu| {
         fluxa_ui::take_video_request(&gpu.ui)
     }) {
+        *kind = request.kind;
         let urls = if request.urls.is_empty() {
             state.trailers.fetched_urls(&request.item)
         } else {
@@ -177,6 +186,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             key: request.item,
             urls,
             delay: request.delay,
+            hero: request.hero,
             poster: false,
             ambient: false,
         });
@@ -194,6 +204,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             key: slide.id.clone(),
             urls,
             delay: 0.0,
+            hero: false,
             poster: false,
             ambient: true,
         });
@@ -213,6 +224,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 urls: state.trailers.urls_for(&poster.id, &poster.raw),
                 key: poster.id,
                 delay: delay("autoplayTrailerDelaySecs"),
+                hero: false,
                 poster: true,
                 ambient: false,
             });
@@ -221,6 +233,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
             key: state.detail.id.clone(),
             urls: state.detail.trailers.clone(),
             delay: delay("autoplayTrailerDelaySecs"),
+            hero: false,
             poster: false,
             ambient: false,
         });
@@ -240,6 +253,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                     urls: state.trailers.urls_for(&poster.id, &poster.raw),
                     key: poster.id,
                     delay: delay("autoplayTrailerDelaySecs"),
+                    hero: false,
                     poster: true,
                     ambient: false,
                 });
@@ -258,6 +272,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 key,
                 urls,
                 delay: delay("autoplayTrailerDelaySecs"),
+                hero: false,
                 poster: false,
                 ambient: false,
             })
@@ -267,6 +282,7 @@ fn wanted(state: &RendererState) -> Option<Wanted> {
                 key: state.detail.id.clone(),
                 urls: state.detail.trailers.clone(),
                 delay: delay("autoplayTrailerDelaySecs"),
+                hero: false,
                 poster: false,
                 ambient: false,
             })
@@ -281,6 +297,7 @@ pub(crate) fn window_op(state: &mut RendererState, op: &str) {
         "trailer" => expand(state),
         "trailer_close" => collapse(state),
         "trailer_toggle" => command(state, VideoCommand::TogglePause),
+        "trailer_sound" => state.trailers.sound = !state.trailers.sound,
         "trailer_back" => command(state, VideoCommand::Seek(-SKIP)),
         "trailer_forward" => command(state, VideoCommand::Seek(SKIP)),
         _ => {}
@@ -319,6 +336,79 @@ fn mute(state: &mut RendererState, on: bool) {
     }
 }
 
+fn opens_hero(action: &fluxa_skin::ResolvedAction) -> bool {
+    action.args.get("hero").is_some()
+}
+
+pub(crate) fn hold_hero_open(state: &mut RendererState, node: u64) -> bool {
+    let (Some(gpu), Some(position)) = (state.gpu.as_ref(), state.mouse_position) else {
+        return false;
+    };
+    if !fluxa_ui::video_playing(&gpu.ui)
+        || !fluxa_ui::over_video(&gpu.ui, position)
+        || !crate::skins::skin_action(node).is_some_and(|action| opens_hero(&action))
+    {
+        return false;
+    }
+    state.trailers.opening = Some((Instant::now() + DOUBLE_CLICK, node));
+    true
+}
+
+fn open_held_hero(state: &mut RendererState) {
+    if state
+        .trailers
+        .opening
+        .is_some_and(|(due, _)| Instant::now() >= due)
+        && let Some((_, node)) = state.trailers.opening.take()
+    {
+        crate::state::actions::remember_actions(state, vec![fluxa_renderer::ui::UiAction::Activated(node)]);
+    }
+}
+
+pub(crate) fn double_click(
+    state: &mut RendererState,
+    pressed: bool,
+    position: fluxa_ui::gfx::Pos2,
+) -> bool {
+    if !pressed {
+        return std::mem::take(&mut state.trailers.swallow_release);
+    }
+    let again = state.trailers.click.take().is_some_and(|(at, from)| {
+        at.elapsed() < DOUBLE_CLICK && (position - from).length() < 8.0
+    });
+    if !again {
+        state.trailers.click = Some((Instant::now(), position));
+        return false;
+    }
+    let Some(gpu) = state.gpu.as_ref() else {
+        return false;
+    };
+    let over = fluxa_ui::over_video(&gpu.ui, position);
+    let action = state
+        .ui
+        .hit_test([position.x, position.y])
+        .and_then(crate::skins::skin_action);
+    if state.trailers.expanded() {
+        let control = action.is_some_and(|action| {
+            action.args.get("op").and_then(Value::as_str) != Some("trailer_toggle")
+        });
+        if control {
+            return false;
+        }
+        collapse(state);
+        state.trailers.swallow_release = true;
+        return true;
+    }
+    let held = state.trailers.opening.take().is_some();
+    let taken = action.is_some_and(|action| !held && !opens_hero(&action));
+    if !over || taken || state.trailers.expanded.is_some() {
+        return false;
+    }
+    expand(state);
+    state.trailers.swallow_release = state.trailers.expanded();
+    state.trailers.swallow_release
+}
+
 fn expand(state: &mut RendererState) {
     let ready = state.trailers.active.as_ref().is_some_and(|active| {
         !active.ambient && !active.failed && !active.finished && active.texture.is_some()
@@ -347,6 +437,9 @@ pub(crate) fn collapse(state: &mut RendererState) {
         restore: false,
     });
     mute(state, true);
+    if let Some(active) = state.trailers.active.as_mut() {
+        active.audible = false;
+    }
     if state
         .trailers
         .active
@@ -585,6 +678,7 @@ fn queue_expanded(state: &mut RendererState) {
 }
 
 pub(crate) fn tick(state: &mut RendererState) {
+    open_held_hero(state);
     if let Some(rect) = crate::images::dom_images::take_hole()
         && let Some(video) = state.video.as_mut()
     {
@@ -595,13 +689,17 @@ pub(crate) fn tick(state: &mut RendererState) {
     queue_ambient(state);
     fetch(state);
     settle_expanded(state);
+    let mut kind = String::new();
     let wanted = if state.trailers.expanded.is_some() {
         play(state);
         publish(state);
         return;
     } else {
-        wanted(state)
+        wanted(state, &mut kind)
     };
+    if let Some(wanted) = wanted.as_ref().filter(|wanted| wanted.urls.is_empty()) {
+        queue_requested(state, &wanted.key, &kind);
+    }
     let current = state
         .trailers
         .active
@@ -632,6 +730,8 @@ pub(crate) fn tick(state: &mut RendererState) {
                 subtitle: None,
                 cues: Vec::new(),
                 cue: None,
+                hero: wanted.hero,
+                audible: false,
                 texture: None,
             });
         }
@@ -647,7 +747,41 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     resolve(state);
     play(state);
+    sound(state);
     publish(state);
+}
+
+fn sound(state: &mut RendererState) {
+    let on = state.trailers.sound;
+    let Some(active) = state
+        .trailers
+        .active
+        .as_mut()
+        .filter(|active| active.hero && active.texture.is_some() && active.audible != on)
+    else {
+        return;
+    };
+    active.audible = on;
+    mute(state, !on);
+}
+
+fn queue_requested(state: &mut RendererState, id: &str, kind: &str) {
+    let Some(raw) = fluxa_ui::card_raw(id)
+        .or_else(|| (!kind.is_empty()).then(|| serde_json::json!({"id": id, "type": kind})))
+    else {
+        return;
+    };
+    let trailers = &mut state.trailers;
+    if trailers.fetching.is_some() {
+        return;
+    }
+    let key = Value::String(id.to_owned());
+    if trailers.urls_for(id, &raw).is_empty()
+        && !trailers.fetched_ids.contains(&key)
+        && !trailers.targets.iter().any(|target| target.get("id") == Some(&key))
+    {
+        trailers.targets.push(raw);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -856,6 +990,7 @@ fn publish(state: &mut RendererState) {
             }),
         );
     }
+    state.home.trailer_sound = state.trailers.sound;
     state.home.trailer = active
         .filter(|active| state.route == Route::Home && !active.poster)
         .map(|active| HeroTrailer {

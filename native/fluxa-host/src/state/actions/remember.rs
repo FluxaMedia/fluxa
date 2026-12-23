@@ -17,6 +17,11 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 edit_text(state, target, |text| *text = value);
             }
         }
+        if let UiAction::PointerReleased(node) = action
+            && crate::playback::trailer::hold_hero_open(state, *node)
+        {
+            continue;
+        }
         let node = match action {
             UiAction::Activated(node) | UiAction::PointerReleased(node) => Some(*node),
             _ => None,

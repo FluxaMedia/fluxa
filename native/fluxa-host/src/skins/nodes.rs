@@ -98,6 +98,9 @@ pub(crate) fn local_for_node(node: u64) -> Option<Local> {
         "navigate" if text(action, "screen").as_deref() == Some("downloads") => Some(
             Local::Node(fluxa_ui::NODE_SIDEBAR_DOWNLOADS, String::new()),
         ),
+        "navigate" if text(action, "screen").as_deref() == Some("library") => {
+            Some(Local::Node(fluxa_ui::NODE_LIBRARY, String::new()))
+        }
         "node" => Some(Local::Node(
             text(action, "id")?.parse().ok()?,
             text(action, "fill").unwrap_or_default(),
@@ -248,9 +251,11 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
             "cast" => NODE_PLAYER_CAST,
             "change_source" => NODE_PLAYER_CHANGE_SOURCE,
             "watch" => NODE_PLAYER_WATCH,
+            "minimize" => NODE_PLAYER_MINIMIZE,
             "show" => NODE_PLAYER_CONTROLS,
             "hide" => NODE_PLAYER_HIDE_CONTROLS,
             "panel_close" => NODE_PLAYER_PANEL_CLOSE,
+            "panel_dismiss" => NODE_PLAYER_PANEL_DISMISS,
             "expand" => NODE_PLAYER_EXPAND,
             "skip" => NODE_PLAYER_SKIP,
             "next_play" => NODE_PLAYER_NEXT_PLAY,

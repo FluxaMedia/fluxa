@@ -35,6 +35,8 @@ pub const NODE_PLAYER_SUBMIT: u64 = 716;
 pub const NODE_PLAYER_CAST: u64 = 717;
 pub const NODE_PLAYER_PANEL_CLOSE: u64 = 718;
 pub const NODE_PLAYER_BOOST: u64 = 719;
+pub const NODE_PLAYER_PANEL_DISMISS: u64 = 720;
+pub const NODE_SURFACE: u64 = 721;
 pub const NODE_PLAYER_PANEL_ROW_BASE: u64 = 8000;
 pub const PLAYER_PANEL_ROW_LIMIT: usize = 128;
 pub const NODE_PLAYER_TRACKS: u64 = 760;
@@ -259,11 +261,9 @@ pub const NODE_PROFILES_CELL_BASE: u64 = 21100;
 pub const NODE_PREVIEW_BASE: u64 = 100_000;
 pub const NODE_SKIN_BASE: u64 = 40_000_000;
 pub const NODE_SKIN_COUNT: u64 = 4096;
-pub const MENU_RESERVED: u64 = 512;
-const MENU_SLOTS: u64 = 256;
-
+pub const MENU_LAYER: usize = 3;
 pub fn is_menu_node(node: u64) -> bool {
-    let first = NODE_SKIN_BASE + NODE_SKIN_COUNT - MENU_RESERVED;
-    (first..first + MENU_SLOTS).contains(&node)
+    let first = NODE_SKIN_BASE + (MENU_LAYER * crate::skin::ID_STRIDE) as u64;
+    (first..first + crate::skin::ID_STRIDE as u64).contains(&node)
 }
 pub const PREVIEW_ACTIONS: u64 = 5;

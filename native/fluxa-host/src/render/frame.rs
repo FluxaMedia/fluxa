@@ -104,6 +104,10 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
     let search = state.search_due;
     let trailer = crate::playback::trailer::next_redraw(state, now);
     let ambient = crate::screens::ambient::next_redraw(state);
+    let ambient = [ambient, crate::menus::card_menu::next_redraw(state)]
+        .into_iter()
+        .flatten()
+        .min();
     let caret = state
         .ui
         .focused()

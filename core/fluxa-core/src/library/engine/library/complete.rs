@@ -45,6 +45,10 @@ pub(crate) fn complete(
                         .get("completed")
                         .cloned()
                         .unwrap_or_else(|| serde_json::json!([]));
+                    engine.state.library.progress = library_result
+                        .get("progress")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({}));
                     engine.state.library.error = Value::Null;
                 } else {
                     engine.state.library.error = normalize_error(result.error.clone());

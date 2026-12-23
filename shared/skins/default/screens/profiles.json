@@ -378,7 +378,7 @@
       "children": [
         {
           "type": "column",
-          "class": "profile-form",
+          "class": "profile-form icon-picker",
           "children": [
             {
               "type": "row",
@@ -436,9 +436,9 @@
                   {
                     "type": "grid",
                     "props": {
-                      "columns": "6"
+                      "columns": "8"
                     },
-                    "width": "{const.formWidth}",
+                    "width": "{profiles.iconWidth}",
                     "children": [
                       {
                         "each": "pack.items",
@@ -462,7 +462,7 @@
                               "with": {
                                 "image": "avatar.url",
                                 "name": "avatar.name",
-                                "size": "56",
+                                "size": "profiles.iconSize",
                                 "badge": "\"\"",
                                 "ring": "-1"
                               }

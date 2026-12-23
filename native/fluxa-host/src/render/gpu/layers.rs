@@ -7,7 +7,7 @@ use super::*;
 
 pub(super) const MINI: usize = 0;
 pub(super) const MODAL: usize = 1;
-pub(super) const MENU: usize = 2;
+pub(super) const MENU: usize = fluxa_ui::MENU_LAYER - 1;
 pub(super) const SEARCH: usize = 3;
 pub(super) const WATCH: usize = 4;
 pub(super) const UPDATE: usize = 5;
@@ -89,6 +89,13 @@ pub(super) fn specs(
     let settings = screens.settings;
     let home = screens.home;
     let mut specs = Vec::new();
+    fluxa_ui::set_seek_preview(
+        context,
+        player.map(|player| fluxa_ui::SeekPreview {
+            thumbnail: player.thumbnail,
+            chapters: player.chapters.clone(),
+        }),
+    );
     if let Some(mini) = overlays.mini {
         fluxa_ui::set_player_video(context, super::draw::skin_video(mini.video));
     }
@@ -155,10 +162,7 @@ pub(super) fn specs(
             let expanded = fluxa_ui::expanded_trailer(context);
             let extra = match &expanded {
                 Some(trailer) => crate::skins::Extra::Trailer(trailer),
-                None => crate::skins::Extra::Window(
-                    overlays.window_fullscreen,
-                    fluxa_ui::video_playing(context),
-                ),
+                None => crate::skins::Extra::Window(overlays.window_fullscreen),
             };
             crate::skins::tree(screens, route, extra)
         })

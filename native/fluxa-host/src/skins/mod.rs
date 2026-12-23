@@ -155,6 +155,8 @@ fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::Libra
                 "label": item.label,
                 "icon": item.icon,
                 "appIcon": item.app_icon,
+                "person": item.avatar.is_some(),
+                "image": item.avatar.as_deref().filter(|url| !url.is_empty()),
                 "selected": view.selected == Some(index),
             })
         })
@@ -209,6 +211,12 @@ fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, personal: &fluxa_ui::
         still
             .or(source.backdrop_url.as_deref())
             .or(source.artwork_url.as_deref())
+    );
+    card["sheetArt"] = json!(
+        source
+            .artwork_url
+            .as_deref()
+            .or(source.backdrop_url.as_deref())
     );
     card["percent"] = json!(source.progress.max(personal.progress));
     card["hasProgress"] = json!(source.progress > 0.0 || personal.progress > 0.0);

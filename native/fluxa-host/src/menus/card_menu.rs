@@ -69,6 +69,10 @@ enum Target {
         entries: Vec<crate::menus::stream_menu::Entry>,
     },
     Choice(fluxa_ui::ChoiceRequest),
+    Profiles {
+        entries: Vec<fluxa_ui::ProfileEntry>,
+        active: String,
+    },
     CastDevices {
         then: Then,
         count: usize,
@@ -85,6 +89,7 @@ impl Target {
             Target::QuitDownloads => 2,
             Target::Stream { entries, .. } => entries.len(),
             Target::Choice(request) => request.options.len(),
+            Target::Profiles { entries, .. } => entries.len(),
             Target::CastDevices { count, .. } => (*count).max(1),
         }
     }
@@ -147,6 +152,9 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
     if state.profiles.is_some() || state.welcome.is_some() {
         return false;
     }
+    if crate::skins::skin_action(node).is_some_and(|action| action.args.contains_key("hold")) {
+        return open_profiles(state, anchor, keyboard);
+    }
     if state.player_full() {
         return open_stream(state, node, anchor, keyboard);
     }
@@ -205,6 +213,65 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
         anchor,
     });
     true
+}
+
+fn open_profiles(state: &mut RendererState, anchor: Pos2, keyboard: bool) -> bool {
+    let Some(session) = state.session.as_ref() else {
+        return false;
+    };
+    let entries = crate::screens::profiles::entries(session.storage());
+    let active = session
+        .active_profile()
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    state.card_menu = Some(CardMenu {
+        target: Target::Profiles { entries, active },
+        selected: keyboard.then_some(0),
+        anchor,
+    });
+    true
+}
+
+pub(crate) fn hold(state: &mut RendererState, pressed: bool, position: Pos2) {
+    state.hold = None;
+    if !pressed || state.card_menu.is_some() {
+        return;
+    }
+    rebuild_current_ui(state);
+    let held = state
+        .ui
+        .hit_test([position.x, position.y])
+        .and_then(crate::skins::skin_action)
+        .is_some_and(|action| action.args.contains_key("hold"));
+    if held {
+        state.hold = Some((Instant::now(), position));
+    }
+}
+
+pub(crate) fn next_redraw(state: &RendererState) -> Option<Instant> {
+    state.hold.map(|(since, _)| since + LONG_PRESS)
+}
+
+fn tick_hold(state: &mut RendererState) {
+    let Some((since, position)) = state.hold else {
+        return;
+    };
+    if state
+        .mouse_position
+        .is_some_and(|at| (at - position).length() > 8.0)
+    {
+        state.hold = None;
+        return;
+    }
+    if since.elapsed() < LONG_PRESS {
+        return;
+    }
+    state.hold = None;
+    if open_at(state, position) {
+        state.input_events.push(fluxa_input::Event::PointerGone);
+    }
 }
 
 fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool) -> bool {
@@ -520,6 +587,23 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
     let menu = state.card_menu.as_ref()?;
     let language = state.settings.language();
     let (card, entries) = match &menu.target {
+        Target::Profiles { entries, active } => {
+            return Some(MenuView {
+                title: String::new(),
+                items: entries
+                    .iter()
+                    .map(|profile| ActionMenuItem {
+                        icon: if profile.id == *active { "Check" } else { "" },
+                        label: profile.name.clone(),
+                        app_icon: None,
+                        avatar: Some(profile.avatar_url.clone().unwrap_or_default()),
+                    })
+                    .collect(),
+                selected: menu.selected,
+                anchor: menu.anchor,
+                card: None,
+            });
+        }
         Target::Card { card, entries } => (card, entries),
         Target::Mark { title, entries } => {
             let language = state.settings.language();
@@ -531,6 +615,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         icon: entry.icon,
                         label: localized(entry.label, language),
                         app_icon: None,
+avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
@@ -553,6 +638,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         },
                         label: fluxa_ui::option_label(row.key, option, language),
                         app_icon: (row.key == fluxa_ui::APP_ICON_KEY).then_some(*option),
+avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
@@ -574,6 +660,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         },
                         label: label.clone(),
                         app_icon: None,
+avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
@@ -589,11 +676,13 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         icon: "Downloads",
                         label: localized("downloads.quit_keep", language),
                         app_icon: None,
+avatar: None,
                     },
                     ActionMenuItem {
                         icon: "Close",
                         label: localized("downloads.quit_stop", language),
                         app_icon: None,
+avatar: None,
                     },
                 ],
                 selected: menu.selected,
@@ -614,6 +703,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                             icon,
                             label,
                             app_icon: None,
+avatar: None,
                         }
                     })
                     .collect(),
@@ -631,6 +721,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                     icon: "Cast",
                     label: format!("{name} · {protocol}"),
                     app_icon: None,
+avatar: None,
                 })
                 .collect();
             if items.is_empty() {
@@ -643,6 +734,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                     icon: "",
                     label: localized(key, language),
                     app_icon: None,
+avatar: None,
                 });
             }
             let title = match then {
@@ -667,6 +759,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         icon: if value == current { "Check" } else { "" },
                         label,
                         app_icon: None,
+avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
@@ -697,6 +790,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 icon,
                 label: localized(key, language),
                 app_icon: None,
+avatar: None,
             }
         })
         .collect();
@@ -714,6 +808,13 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
         return;
     };
     let (card, entries) = match menu.target {
+        Target::Profiles { entries, active } => {
+            if let Some(profile) = entries.into_iter().nth(index).filter(|profile| profile.id != active) {
+                crate::screens::profiles::open(state);
+                crate::screens::profiles::handle(state, fluxa_ui::ProfilesRequest::Select(profile.id));
+            }
+            return;
+        }
         Target::Card { card, entries } => (card, entries),
         Target::Mark { entries, .. } => {
             if let Some(entry) = entries.into_iter().nth(index) {
@@ -1001,6 +1102,7 @@ pub(crate) fn open_at(state: &mut RendererState, position: Pos2) -> bool {
 }
 
 pub(crate) fn tick(state: &mut RendererState) {
+    tick_hold(state);
     state.cast_scan.poll();
     if let Some(menu) = state.card_menu.as_mut()
         && let Target::CastDevices { count, .. } = &mut menu.target

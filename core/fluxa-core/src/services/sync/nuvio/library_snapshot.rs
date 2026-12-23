@@ -148,7 +148,23 @@ pub(crate) fn provider_library_snapshot_json(args_json: &str) -> Option<String> 
             Some((key, Value::Bool(true)))
         })
         .collect::<serde_json::Map<_, _>>();
+    let positions = args
+        .get("progress")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let video = entry.get("video_id")?.as_str()?;
+            let seconds = |key: &str| Some(entry.get(key)?.as_i64()? / 1000);
+            let duration = seconds("duration").filter(|duration| *duration > 0)?;
+            Some((
+                video.to_owned(),
+                json!({"timeOffset": seconds("position")?, "duration": duration}),
+            ))
+        })
+        .collect::<serde_json::Map<_, _>>();
     serde_json::to_string(&json!({
+        "progress": positions,
         "watchlist": watchlist,
         "continueWatching": watching,
         "liked": [],

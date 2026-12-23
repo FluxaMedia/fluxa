@@ -86,6 +86,10 @@ impl FluxaHost {
                 return;
             }
             if matches!(button, MouseButton::Primary) {
+                crate::menus::card_menu::hold(state, pressed, position);
+                if crate::playback::trailer::double_click(state, pressed, position) {
+                    return;
+                }
                 let phase = if pressed {
                     PointerPhase::Down
                 } else {

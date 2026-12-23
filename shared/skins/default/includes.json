@@ -168,44 +168,6 @@
         "class": "rail-strut {nav.width}"
       },
       {
-        "type": "row",
-        "tag": "a",
-        "class": "rail-item rail-account",
-        "action": {
-          "name": "open_settings"
-        },
-        "children": [
-          {
-            "include": "avatar",
-            "class": "rail-avatar",
-            "with": {
-              "image": "home.profileAvatarUrl",
-              "name": "home.profileName",
-              "badge": "nav.update.icon",
-              "ring": "nav.update.ring"
-            }
-          },
-          {
-            "type": "text",
-            "class": "rail-label-open",
-            "text": "{home.profileName}",
-            "when": "nav.expanded"
-          },
-          {
-            "type": "text",
-            "class": "rail-label",
-            "text": "{home.profileName}",
-            "when": "!nav.expanded && !nav.collapsed",
-            "props": {
-              "follow": "sidebar"
-            }
-          }
-        ],
-        "props": {
-          "selected": "{nav.profile.active}"
-        }
-      },
-      {
         "each": "nav.items",
         "as": "item",
         "template": {
@@ -231,18 +193,8 @@
             },
             {
               "type": "text",
-              "class": "rail-label-open",
-              "text": "{item.label}",
-              "when": "nav.expanded"
-            },
-            {
-              "type": "text",
-              "class": "rail-label",
-              "text": "{item.label}",
-              "when": "!nav.expanded && !nav.collapsed",
-              "props": {
-                "follow": "sidebar"
-              }
+              "class": "rail-label {nav.width}",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -275,18 +227,8 @@
             },
             {
               "type": "text",
-              "class": "rail-label-open",
-              "text": "{item.label}",
-              "when": "nav.expanded"
-            },
-            {
-              "type": "text",
-              "class": "rail-label",
-              "text": "{item.label}",
-              "when": "!nav.expanded && !nav.collapsed",
-              "props": {
-                "follow": "sidebar"
-              }
+              "class": "rail-label {nav.width}",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -296,40 +238,38 @@
       },
       {
         "type": "spacer",
-        "class": "grow desktop-only"
+        "class": "grow"
       },
       {
         "type": "row",
         "tag": "a",
-        "class": "rail-item desktop-only",
+        "class": "rail-item rail-account",
         "action": {
-          "name": "open_settings"
+          "name": "open_settings",
+          "args": {
+            "hold": "profiles"
+          }
         },
         "children": [
           {
-            "type": "icon",
-            "class": "rail-icon",
-            "props": {
-              "name": "Sliders",
-              "size": 28
+            "include": "avatar",
+            "class": "rail-avatar",
+            "with": {
+              "image": "home.profileAvatarUrl",
+              "name": "home.profileName",
+              "badge": "nav.update.icon",
+              "ring": "nav.update.ring"
             }
           },
           {
             "type": "text",
-            "class": "rail-label-open",
-            "i18n": "nav.settings",
-            "when": "nav.expanded"
-          },
-          {
-            "type": "text",
-            "class": "rail-label",
-            "i18n": "nav.settings",
-            "when": "!nav.expanded && !nav.collapsed",
-            "props": {
-              "follow": "sidebar"
-            }
+            "class": "rail-label {nav.width}",
+            "text": "{home.profileName}"
           }
-        ]
+        ],
+        "props": {
+          "selected": "{nav.profile.active}"
+        }
       }
     ]
   },
@@ -407,6 +347,7 @@
             "props": {
               "expandedOnly": true,
               "item": "{card.id}",
+              "type": "{card.itemType}",
               "urls": "{card.trailers}",
               "delay": "{settings.autoplayTrailerDelaySecs}"
             }
@@ -543,6 +484,18 @@
       },
       {
         "type": "column",
+        "class": "hero-open fill-space no-tv",
+        "action": {
+          "name": "open_detail",
+          "args": {
+            "id": "{home.focusHero.itemId}",
+            "type": "{home.focusHero.itemType}",
+            "hero": "true"
+          }
+        }
+      },
+      {
+        "type": "column",
         "class": "hero-content fill-space",
         "children": [
           {
@@ -658,6 +611,18 @@
       {
         "type": "column",
         "class": "scrim-bottom fill-space"
+      },
+      {
+        "type": "column",
+        "class": "hero-open fill-space no-tv",
+        "action": {
+          "name": "open_detail",
+          "args": {
+            "id": "{slide.itemId}",
+            "type": "{slide.itemType}",
+            "hero": "true"
+          }
+        }
       },
       {
         "type": "column",
@@ -796,7 +761,7 @@
               {
                 "type": "row",
                 "tag": "button",
-                "class": "fill-space primary",
+                "class": "fill-space primary tv-only",
                 "children": [
                   {
                     "type": "icon",
@@ -820,34 +785,6 @@
                     "type": "{slide.itemType}"
                   }
                 }
-              },
-              {
-                "type": "row",
-                "tag": "button",
-                "class": "desktop-only",
-                "when": "!slide.blocked",
-                "action": {
-                  "name": "open_detail",
-                  "args": {
-                    "id": "{slide.itemId}",
-                    "type": "{slide.itemType}"
-                  }
-                },
-                "children": [
-                  {
-                    "type": "icon",
-                    "tag": "i",
-                    "props": {
-                      "name": "Info",
-                      "size": 18
-                    }
-                  },
-                  {
-                    "type": "text",
-                    "tag": "span",
-                    "i18n": "hero.more_info"
-                  }
-                ]
               },
               {
                 "type": "row",
@@ -892,6 +829,27 @@
                     "type": "text",
                     "tag": "span",
                     "i18n": "auto.my_list"
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "tag": "button",
+                "class": "icon-btn hero-sound no-tv",
+                "when": "home.trailerItem == slide.itemId",
+                "action": {
+                  "name": "window",
+                  "args": {
+                    "op": "trailer_sound"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": {
+                      "name": "{home.soundIcon}",
+                      "size": 20
+                    }
                   }
                 ]
               }
@@ -2078,14 +2036,66 @@
             }
           },
           {
-            "type": "text",
-            "tag": "small",
-            "class": "byline desktop-only",
+            "type": "row",
+            "class": "director desktop-only",
             "when": "detail.director",
-            "text": "{detail.director}",
-            "props": {
-              "lines": 1
-            }
+            "children": [
+              {
+                "type": "image",
+                "class": "director-photo",
+                "when": "detail.directorPhoto",
+                "src": "{detail.directorPhoto}",
+                "props": {
+                  "fit": "cover"
+                }
+              },
+              {
+                "type": "text",
+                "tag": "small",
+                "class": "byline",
+                "text": "{detail.director}",
+                "props": {
+                  "lines": 1
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "play-status",
+            "when": "detail.playProgress > 0",
+            "children": [
+              {
+                "include": "progress",
+                "with": {
+                  "value": "detail.playProgress"
+                }
+              },
+              {
+                "type": "text",
+                "class": "meta",
+                "text": "{detail.playLeft}"
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "play-status",
+            "when": "detail.watched",
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "CircleCheck",
+                  "size": 18
+                }
+              },
+              {
+                "type": "text",
+                "class": "meta",
+                "i18n": "detail.watched"
+              }
+            ]
           },
           {
             "type": "row",
@@ -2131,6 +2141,30 @@
                 "type": "row",
                 "class": "action-row",
                 "children": [
+                  {
+                    "type": "row",
+                    "class": "act",
+                    "when": "detail.trailerPlaying",
+                    "action": {
+                      "name": "window",
+                      "args": {
+                        "op": "trailer_sound"
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "{home.soundIcon}"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "detail.sound"
+                      }
+                    ]
+                  },
                   {
                     "type": "row",
                     "class": "act",
@@ -5110,7 +5144,7 @@
             ]
           }
         ],
-        "class": "grow"
+        "class": "sources-results"
       }
     ]
   },
@@ -5157,6 +5191,14 @@
       {
         "type": "stack",
         "when": "card.previewArt",
+        "action": {
+          "name": "open_detail",
+          "args": {
+            "id": "{card.id}",
+            "type": "{card.itemType}",
+            "hero": "true"
+          }
+        },
         "height": "{const.previewArt}",
         "children": [
           {
@@ -5169,6 +5211,7 @@
             "when": "settings.autoplayTrailer",
             "props": {
               "item": "{card.id}",
+              "type": "{card.itemType}",
               "urls": "{card.trailers}",
               "delay": "{settings.autoplayTrailerDelaySecs}"
             }
@@ -5279,25 +5322,6 @@
               }
             ],
             "when": "card.saved"
-          },
-          {
-            "type": "row",
-            "class": "icon-btn",
-            "action": {
-              "name": "open_detail",
-              "args": {
-                "id": "{card.id}",
-                "type": "{card.itemType}"
-              }
-            },
-            "children": [
-              {
-                "type": "icon",
-                "props": {
-                  "name": "Info"
-                }
-              }
-            ]
           },
           {
             "type": "row",

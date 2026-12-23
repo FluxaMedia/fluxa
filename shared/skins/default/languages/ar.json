@@ -1349,6 +1349,8 @@
   "addons.repository_public_key_placeholder": "مفتاح Ed25519 عام بصيغة Base64",
   "addons.repository_signature_invalid": "مفتاح الناشر أو توقيع الملف غير صالح.",
   "addons.cloudstream_trust_warning": "ملحقات CloudStream تنفّذ شيفرة داخل Fluxa. أضف المستودعات التي تثق بمفتاح ناشرها فقط.",
+  "detail.sound": "الصوت",
+  "detail.watched": "تمت المشاهدة",
   "detail.parents_guide": "دليل الوالدين",
   "detail.parents_guide.sex_nudity": "الجنس والعري",
   "detail.parents_guide.violence": "العنف والدماء",
