@@ -108,7 +108,8 @@
       "type"
     ],
     "navigate": [
-      "screen"
+      "screen",
+      "contentType"
     ],
     "back": [],
     "search": [

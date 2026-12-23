@@ -48,6 +48,10 @@ pub fn set_nav_sidebar(layout: &str, behavior: &str, transparent: bool) {
     OVERLAY.store(mode != OFF && transparent, Ordering::Relaxed);
 }
 
+pub(crate) fn is_tv() -> bool {
+    TV.load(Ordering::Relaxed)
+}
+
 pub(crate) fn overlays_content() -> bool {
     OVERLAY.load(Ordering::Relaxed)
 }

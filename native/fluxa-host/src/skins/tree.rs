@@ -131,6 +131,13 @@ pub(crate) fn tree(
         Route::Calendar => "library",
         Route::Detail => "home",
         Route::Library if library.downloads_open => "downloads",
+        Route::Discover if discover.browsing && discover.query.is_empty() => {
+            if discover.content_type == "series" {
+                "series"
+            } else {
+                "movies"
+            }
+        }
         _ => screen,
     });
 

@@ -722,6 +722,8 @@ hero-synopsis-size { font-size: 16; }
   .info-line { display: none; }
 }
 
+.nav-dock .browse { display: none; }
+
 @media (size: expanded) {
   hero-metadata-size { font-size: 15; }
 }

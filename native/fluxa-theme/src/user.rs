@@ -65,7 +65,7 @@ const SPACING_KEYS: [&str; 3] = ["screenPadding", "sectionGap", "controlGap"];
 const MOTION_KEYS: [&str; 3] = ["fastMs", "normalMs", "slowMs"];
 const HERO_ACTIONS: [&str; 2] = ["play", "watchlist"];
 const DETAIL_ACTIONS: [&str; 5] = ["play", "watchlist", "shuffle", "completed", "dropped"];
-const NAV_ITEMS: [&str; 3] = ["home", "discover", "library"];
+const NAV_ITEMS: [&str; 5] = ["home", "discover", "movies", "series", "library"];
 
 static USER_THEME: OnceLock<RwLock<UserTheme>> = OnceLock::new();
 static FILE_THEME: RwLock<Option<UserTheme>> = RwLock::new(None);
