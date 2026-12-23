@@ -649,7 +649,10 @@ fn run(
             };
             update = false;
             let began = Instant::now();
-            let due = render.next_frame_due_in().map(|(wait, _)| began + wait);
+            let due = render.next_frame_due_in_ns().and_then(|wait| {
+                let off = Duration::from_nanos(wait.unsigned_abs());
+                if wait < 0 { began.checked_sub(off) } else { Some(began + off) }
+            });
             pace.note(due.map(|due| due - began), began);
             let framebuffer = path.framebuffer(index);
             let (width, height) = (size[0] as i32, size[1] as i32);

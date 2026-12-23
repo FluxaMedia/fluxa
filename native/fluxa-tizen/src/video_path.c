@@ -1310,7 +1310,7 @@ void fluxa_video_path_give(int index, int drawn, int64_t due_in)
     pthread_mutex_lock(&P.lock);
     P.use[index] = drawn ? QUEUED : FREE;
     if (drawn) {
-        P.due[index] = due_in < 0 ? 0 : now_ns() + due_in;
+        P.due[index] = due_in == INT64_MIN ? 0 : now_ns() + due_in;
         P.queue[P.queued++] = index;
     }
     pthread_mutex_unlock(&P.lock);

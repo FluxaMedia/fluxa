@@ -48,8 +48,8 @@ pub struct Platform {
     pub buffers: fn() -> (Vec<*mut c_void>, Option<usize>),
     /// A free surface.
     pub take: fn() -> Option<usize>,
-    /// Shows a surface when due (None: at once), or gives it back undrawn.
-    pub give: fn(usize, bool, Option<Duration>),
+    /// Shows a surface when due (in ns, below 0 if that has passed; None: at once), or gives it back undrawn.
+    pub give: fn(usize, bool, Option<i64>),
     pub stop: fn(),
     /// The second plane probe (fluxa-tizen plane2.c): starts it for a window of
     /// this size, whether it still works, ends it.
@@ -550,7 +550,13 @@ impl VideoPath {
                 gl.delete_sync(fence);
             }
         }
-        let wait = due.map(|due| due.saturating_duration_since(Instant::now()));
+        // Overdue has to stay overdue: cut off at now, every picture that took
+        // long to draw moved the rhythm.
+        let now = Instant::now();
+        let wait = due.map(|due| match due.checked_duration_since(now) {
+            Some(ahead) => ahead.as_nanos() as i64,
+            None => -(now.duration_since(due).as_nanos() as i64),
+        });
         (self.platform.give)(index, true, wait);
     }
 

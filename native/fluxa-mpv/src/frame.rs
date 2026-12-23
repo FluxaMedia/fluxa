@@ -330,6 +330,11 @@ impl MpvRenderState {
         Some((wait, flags & ON_TV_PLANE != 0))
     }
 
+    /// How long until the next timed frame is due, in ns; below 0 if that has passed.
+    pub fn next_frame_due_in_ns(&self) -> Option<i64> {
+        self.next_frame_wait().map(|(wait, _)| wait)
+    }
+
     /// Whether the TV decodes the video of the next timed frame and hands its
     /// pictures to mpv (the "TV sync" settings).
     pub fn next_frame_decoded_by_tv(&self) -> bool {
@@ -339,6 +344,11 @@ impl MpvRenderState {
     }
 
     fn next_frame_info(&self) -> Option<(std::time::Duration, u64)> {
+        let (wait, flags) = self.next_frame_wait()?;
+        Some((std::time::Duration::from_nanos(u64::try_from(wait).ok()?), flags))
+    }
+
+    fn next_frame_wait(&self) -> Option<(i64, u64)> {
         if self.render_context.is_null() {
             return None;
         }
@@ -363,9 +373,9 @@ impl MpvRenderState {
         // target_time is on mpv's nanosecond clock (vo_frame pts), not the
         // microsecond one the API notes name.
         let wait = info.target_time - unsafe { now_ns(self.handle) };
-        (0..1_000_000_000)
+        (-500_000_000..1_000_000_000)
             .contains(&wait)
-            .then(|| (std::time::Duration::from_nanos(wait as u64), info.flags))
+            .then_some((wait, info.flags))
     }
 
     pub fn report_swap(&mut self) {

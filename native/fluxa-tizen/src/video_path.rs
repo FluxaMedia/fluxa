@@ -1,7 +1,6 @@
 //! The TV's own video path for pictures mpv draws (video_path.c).
 
 use std::ffi::{c_int, c_void};
-use std::time::Duration;
 
 use fluxa_host::video_path::{IMAGES, Platform, Route, set_platform};
 
@@ -79,8 +78,8 @@ pub fn register() {
             (buffers[..count].to_vec(), usize::try_from(pattern).ok())
         },
         take: || usize::try_from(unsafe { fluxa_video_path_take() }).ok(),
-        give: |index, drawn, due_in: Option<Duration>| unsafe {
-            let due_in = due_in.map_or(-1, |due| due.as_nanos() as i64);
+        give: |index, drawn, due_in: Option<i64>| unsafe {
+            let due_in = due_in.unwrap_or(i64::MIN);
             fluxa_video_path_give(index as c_int, drawn.into(), due_in);
         },
         stop: || unsafe { fluxa_video_path_stop() },
