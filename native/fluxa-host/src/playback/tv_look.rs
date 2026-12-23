@@ -675,7 +675,7 @@ fn matched(matching: &Match, color: [f64; 3]) -> [f64; 3] {
 fn dark_change(color: [f64; 3]) -> [f64; 3] {
     // Of 255, for red, green, blue, cyan, magenta and yellow.
     const AT_60: [[f64; 3]; 6] = [
-        [-1.3, -9.4, -6.8],
+        [-2.1, -10.4, -7.8],
         [-3.9, -1.2, -7.3],
         [-6.4, -7.3, 0.3],
         [-2.5, -0.4, -0.5],
