@@ -119,7 +119,8 @@ static int refresh(struct screen *s, uint32_t *number, int64_t *at)
 /* Which refresh each picture belongs to. The due times jitter by a few ms, so
  * they only steer a steady count, kept away from the edges of a refresh. */
 struct pace { double at, step, bias; int64_t due; int settled, odd; uint32_t slot; int began;
-              double raw, off; /* the last step, and how far the due time was from the count */ };
+              double raw, off; /* the last step, and how far the due time was from the count */
+              int away; /* due times in a row that were far from it */ };
 
 static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number, int64_t shown,
                       double period)
@@ -140,13 +141,19 @@ static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number
             p->step = step;
             p->odd = 0;
         }
-        at += usual ? p->step : step;
+        /* A single due time can be most of a refresh off and the next one right
+         * again, so the count goes on in whole pictures; it only moves when
+         * three in a row say so. */
+        double pictures = round(step / p->step);
+        at += p->step * (pictures < 1 ? 1 : pictures);
         p->raw = step;
         p->off = ideal - at;
-        if (fabs(ideal - at) > 0.75)
+        p->away = fabs(p->off) > 0.75 ? p->away + 1 : 0;
+        if (p->away >= 3 || fabs(p->off) > 1.5) {
             at = ideal;
-        else
-            at += (ideal - at) / 32;
+            p->away = 0;
+        } else if (!p->away)
+            at += p->off / 32;
     }
     p->began = 1;
     p->due = due;
