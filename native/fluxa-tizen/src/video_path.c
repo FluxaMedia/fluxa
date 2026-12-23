@@ -57,6 +57,7 @@ enum { TWO_PASS, ONE_PASS, SECOND_PLANE }; /* routes, as in fluxa-host's video_p
 enum {
     MAIN_SCALER = 7, SECOND_SCALER = 16, /* categories of the resource manager */
     SECOND_DEVICE = 18,                  /* the device behind the second one */
+    MAIN_NUMBER = 0,                     /* the window system's number for the main layer */
     SECOND_NUMBER = 1,                   /* the window system's number for it */
     SECOND_BUFFERS = 3, LINE = 3840, LINES = 2160,
 };
@@ -659,8 +660,9 @@ static void *run(void *unused)
         /* The library points EGL at its own platform for the whole process. */
         const char *platform = getenv("EGL_PLATFORM");
         char *before = platform ? strdup(platform) : NULL;
-        /* The window system puts a number it does not know on the main plane. */
-        opened = init(P.parent, P.second ? SECOND_NUMBER : given[1], P.w, P.h);
+        /* Not the number of the resource manager: the window system does not know it and
+         * seems to leave the plane as it was: the second one after a video on that. */
+        opened = init(P.parent, P.second ? SECOND_NUMBER : MAIN_NUMBER, P.w, P.h);
         if (before)
             setenv("EGL_PLATFORM", before, 1);
         else
@@ -1017,161 +1019,6 @@ static void *drawn_fence(void)
     return fence;
 }
 
-/* Test: how long each picture waited for the GPU and how long the GPU worked on
- * it, from the GPU's own clock (GL_EXT_disjoint_timer_query). All on the thread
- * that draws. */
-#define TIMED 10
-#define TIMED_LATER 6     /* pictures until a time is read */
-static struct {
-    unsigned query[2];
-    int64_t taken, given;           /* mpv began, mpv had handed everything to the driver */
-    int open;                       /* 1 begun, 2 waiting for the times */
-} T[TIMED];
-static struct {
-    int state, next, n;             /* state: 0 new, 1 works, -1 not there */
-    int told, drawn;
-    unsigned (*error)(void);
-    int64_t offset, set, since;     /* the GPU's clock to ours */
-    float ran[800], waited[800], last[10];
-    void (*counter)(unsigned, unsigned);
-    void (*get)(unsigned, unsigned, unsigned *);
-    void (*get64)(unsigned, unsigned, uint64_t *);
-    void (*integer64)(unsigned, int64_t *);
-    void (*integer)(unsigned, int *);
-} TT;
-
-static int by_size(const void *a, const void *b)
-{
-    float x = *(const float *)a, y = *(const float *)b;
-    return (x > y) - (x < y);
-}
-
-static void timer_read(void)
-{
-    /* Not asked whether it is ready: this driver then says no for ever. It waits
-     * for a result that is asked for, so only for those that are long done. */
-    for (int k = 0; k <= TIMED - TIMED_LATER; k++) {
-        int i = (TT.next + k) % TIMED;
-        uint64_t from = 0, to = 0;
-        if (T[i].open != 2)
-            continue;
-        int64_t asked = now_ns();
-        TT.get64(T[i].query[0], 0x8866, &from);
-        TT.get64(T[i].query[1], 0x8866, &to);
-        T[i].open = 0;
-        int64_t answered = now_ns() - asked;
-        if (TT.told < 6 || answered > 5000000) {
-            TT.told++;
-            SAY("GPU: times %llu and %llu, error %x, asking took %.1f ms | began %+.1f ms after mpv began, "
-                "%+.1f ms after it was through; done %+.1f ms after that", (unsigned long long)from, (unsigned long long)to,
-                TT.error(), answered / 1e6, ((int64_t)from + TT.offset - T[i].taken) / 1e6,
-                ((int64_t)from + TT.offset - T[i].given) / 1e6, ((int64_t)to + TT.offset - T[i].given) / 1e6);
-        }
-        if (!from || !to)
-            continue;
-        double ran = (int64_t)(to - from) / 1e6;
-        double waited = ((int64_t)from + TT.offset - T[i].given) / 1e6;
-        if (TT.n < 800) {
-            TT.ran[TT.n] = ran;
-            TT.waited[TT.n++] = waited;
-        }
-        if (ran > 15 || waited > 10) {
-            int changed = 0;
-            TT.integer(0x8FBB, &changed);
-            SAY("GPU: mpv drew for %.1f ms, the GPU began %+.1f ms after that and worked %.1f ms%s | "
-                "the ten before: %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f ms",
-                (T[i].given - T[i].taken) / 1e6, waited, ran, changed ? " (clock changed)" : "",
-                TT.last[0], TT.last[1], TT.last[2], TT.last[3], TT.last[4], TT.last[5], TT.last[6],
-                TT.last[7], TT.last[8], TT.last[9]);
-        }
-        memmove(TT.last, TT.last + 1, 9 * sizeof TT.last[0]);
-        TT.last[9] = ran;
-    }
-    if (TT.n && now_ns() - TT.since > 10000000000) {
-        qsort(TT.ran, TT.n, sizeof TT.ran[0], by_size);
-        qsort(TT.waited, TT.n, sizeof TT.waited[0], by_size);
-#define AT(list, share) TT.list[(int)((TT.n - 1) * (share))]
-        SAY("GPU 10s: %d pictures, worked %.1f / %.1f / %.1f / %.1f ms, began %+.1f / %+.1f / %+.1f ms "
-            "after mpv (10%%, half, 90%%, all; half, 90%%, all)", TT.n, AT(ran, .1), AT(ran, .5), AT(ran, .9), AT(ran, 1),
-            AT(waited, .5), AT(waited, .9), AT(waited, 1));
-#undef AT
-        TT.n = 0;
-        TT.since = now_ns();
-    }
-}
-
-static void timer_begin(void)
-{
-    if (!TT.state && proc) {
-        void (*make)(int, unsigned *) = (void (*)(int, unsigned *))proc("glGenQueriesEXT");
-        void (*about)(unsigned, unsigned, int *) = (void (*)(unsigned, unsigned, int *))proc("glGetQueryivEXT");
-        TT.counter = (void (*)(unsigned, unsigned))proc("glQueryCounterEXT");
-        TT.get = (void (*)(unsigned, unsigned, unsigned *))proc("glGetQueryObjectuivEXT");
-        TT.get64 = (void (*)(unsigned, unsigned, uint64_t *))proc("glGetQueryObjectui64vEXT");
-        TT.integer64 = (void (*)(unsigned, int64_t *))proc("glGetInteger64v");
-        TT.integer = (void (*)(unsigned, int *))proc("glGetIntegerv");
-        TT.error = (unsigned (*)(void))proc("glGetError");
-        int bits = 0;
-        if (make && about && TT.counter && TT.get && TT.get64 && TT.integer64 && TT.integer && TT.error) {
-            unsigned before = TT.error();
-
-            about(0x8E28, 0x8864, &bits);
-            for (int i = 0; i < TIMED; i++)
-                make(2, T[i].query);
-            SAY("GPU: queries %u to %u, error %x, before %x", T[0].query[0], T[TIMED - 1].query[1], TT.error(), before);
-        }
-        SAY("GPU: its clock has %d bits", bits);
-        TT.state = bits > 0 ? 1 : -1;
-        TT.since = now_ns();
-    }
-    if (TT.state != 1)
-        return;
-    if (!TT.set || now_ns() - TT.set > 2000000000) {
-        int64_t from = now_ns(), gpu = 0;
-        TT.integer64(0x8E28, &gpu);
-        int64_t to = now_ns();
-        if (!TT.set)
-            SAY("GPU: its clock says %lld, asking took %.2f ms, error %x", (long long)gpu, (to - from) / 1e6, TT.error());
-        if (!TT.set || to - from < 1000000) {
-            TT.offset = from + (to - from) / 2 - gpu;
-            TT.set = to;
-        }
-    }
-    timer_read();
-    if (T[TT.next].open == 2)
-        return;
-    T[TT.next].taken = now_ns();
-    T[TT.next].open = 1;
-    if (TT.drawn < 3)
-        TT.error();
-    TT.counter(T[TT.next].query[0], 0x8E28);
-    if (TT.drawn < 3)
-        SAY("GPU: first time asked for, error %x", TT.error());
-}
-
-/* Before the flush that hands the picture over, and after it. */
-static void timer_end(int drawn)
-{
-    if (TT.state != 1 || T[TT.next].open != 1)
-        return;
-    if (drawn) {
-        if (TT.drawn < 3)
-            TT.error();
-        TT.counter(T[TT.next].query[1], 0x8E28);
-        if (TT.drawn++ < 3)
-            SAY("GPU: second time asked for, error %x", TT.error());
-    } else
-        T[TT.next].open = 0;
-}
-
-static void timer_given(void)
-{
-    if (TT.state != 1 || T[TT.next].open != 1)
-        return;
-    T[TT.next].given = now_ns();
-    T[TT.next].open = 2;
-    TT.next = (TT.next + 1) % TIMED;
-}
 
 static void wait_for_gpu(void *fence, int chip)
 {
@@ -1630,8 +1477,6 @@ int fluxa_video_path_take(void)
     if (found >= 0)
         P.use[found] = DRAWING;
     pthread_mutex_unlock(&P.lock);
-    if (found >= 0 && P.second)
-        timer_begin();
     return found;
 }
 
@@ -1640,9 +1485,7 @@ int fluxa_video_path_take(void)
 void fluxa_video_path_give(int index, int drawn, int64_t due_in)
 {
     int64_t due = now_ns() + due_in;
-    timer_end(drawn);
     void *fence = drawn && P.second ? drawn_fence() : NULL;
-    timer_given();
     pthread_mutex_lock(&P.lock);
     P.use[index] = drawn ? QUEUED : FREE;
     if (drawn) {
