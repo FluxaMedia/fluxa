@@ -23,7 +23,7 @@ struct Widget {
     skin: Resolved,
     style: Style,
     parts: Option<ClassParts>,
-    chain: Vec<Link>,
+    chain: Vec<Shared<Link>>,
     children: Vec<Widget>,
     target: Anim,
     tween: Option<Tween>,
@@ -747,15 +747,6 @@ fn holds(widget: &Widget, id: usize) -> bool {
     widget.id == id || widget.children.iter().any(|child| holds(child, id))
 }
 
-fn carry_members(widget: &Widget, members: &IdMap<(String, usize)>, into: &mut IdMap<(String, usize)>) {
-    if let Some(member) = members.get(&widget.id) {
-        into.entry(widget.id).or_insert_with(|| member.clone());
-    }
-    for child in &widget.children {
-        carry_members(child, members, into);
-    }
-}
-
 fn in_paint_order<'a>(widgets: &'a [Widget], into: &mut Vec<&'a Widget>, fixed: &mut Vec<&'a Widget>, floats: &mut Vec<&'a Widget>) {
     for widget in widgets {
         if widget.role & FIXED != 0 {
@@ -783,7 +774,7 @@ impl Widget {
         marks: &[Mark],
         pass: &mut Pass<'_>,
         ancestors: &mut Vec<stylesheet::Frame>,
-        links: &mut Vec<Link>,
+        links: &mut Vec<Shared<Link>>,
         signature: u64,
     ) -> Vec<Self> {
         let order: Vec<usize> = previous.iter().map(|widget| widget.id).collect();
@@ -838,16 +829,15 @@ impl Widget {
                 .unwrap_or_default();
             let parts = class_parts(skin, Some((index, len)));
             let chain = links.clone();
-            let reveals = parts.is_some_and(|(rule, modifiers)| {
-                stylesheet::within(ancestors, || stylesheet::reveals(rule, modifiers))
-            });
-            let style = stylesheet::within(ancestors, || {
-                parts
-                    .map(|(rule, modifiers)| stylesheet::base_with(rule, modifiers))
-                    .unwrap_or_else(|| {
-                        let kind = format!("<{}>", skin.kind);
-                        stylesheet::base_with("", &[&kind])
-                    })
+            let (reveals, style) = stylesheet::within(ancestors, || match parts {
+                Some((rule, modifiers)) => (
+                    stylesheet::reveals(rule, modifiers),
+                    stylesheet::base_with(rule, modifiers),
+                ),
+                None => {
+                    let kind = format!("<{}>", skin.kind);
+                    (false, stylesheet::base_with("", &[&kind]))
+                }
             });
             let depth = ancestors.len();
             let link_depth = links.len();
@@ -858,11 +848,11 @@ impl Widget {
                 .split_whitespace()
                 .map(class_name)
                 .collect();
-            links.push(Link {
+            links.push(Shared::new(Link {
                 id,
                 classes: names,
                 inherited: style,
-            });
+            }));
             let mut inner = signature;
             for (index, class) in skin
                 .class
@@ -990,7 +980,7 @@ impl Widget {
         listed: &mut [Listed],
         pass: &mut Pass<'_>,
         ancestors: &mut Vec<stylesheet::Frame>,
-        links: &mut Vec<Link>,
+        links: &mut Vec<Shared<Link>>,
         signature: u64,
     ) -> Vec<Self> {
         let order: Vec<usize> = previous.iter().map(|widget| widget.id).collect();
@@ -1596,12 +1586,11 @@ impl MountedSkin {
             let seen = if rebuild {
                 rebuilt = true;
                 let pins = self.pins.borrow().clone();
-                let mut members = IdMap::default();
                 let mut pass = Pass {
                     next_id: &mut self.next_id,
                     ids: &mut self.ids,
                     tracks: &mut self.tracks,
-                    members: &mut members,
+                    members: &mut self.members,
                     pins: &pins,
                     revealed: &self.revealed,
                     view: View {
@@ -1635,12 +1624,6 @@ impl MountedSkin {
                 let changed = pass.changed;
                 let seen = std::mem::take(&mut pass.seen);
                 self.animating |= pass.tweening;
-                if !self.members.is_empty() {
-                    for root in &self.roots {
-                        carry_members(root, &self.members, &mut members);
-                    }
-                }
-                self.members = members;
                 restyle = false;
                 moved |= changed;
                 if changed || unsolved || self.viewport.is_none() {
@@ -2156,7 +2139,7 @@ impl MountedSkin {
         frames
     }
 
-    fn scope_key(&self, chain: &[Link], pointer: Option<Pos2>, memo: &mut IdMap<u64>) -> u64 {
+    fn scope_key(&self, chain: &[Shared<Link>], pointer: Option<Pos2>, memo: &mut IdMap<u64>) -> u64 {
         use std::hash::{Hash, Hasher};
         let Some((link, above)) = chain.split_last() else {
             return 0;
