@@ -4,6 +4,7 @@ const REMOTE_CHECK_SECONDS: i64 = 30;
 const LIBRARY_PAGE: usize = 500;
 const WATCHED_PAGE: usize = 900;
 const PENDING_WRITES_MAX: usize = 500;
+const HOME_CATALOG_PLATFORMS: [&str; 3] = ["home_catalog_shared", "mobile", "tv"];
 
 pub(super) struct NuvioSession {
     pub client: Client,
@@ -988,7 +989,7 @@ impl EffectExecutor {
     }
 
     fn cached_home_catalog_items(&self, profile: &Value) -> Option<(Value, bool)> {
-        ["mobile", "tv"].into_iter().find_map(|platform| {
+        HOME_CATALOG_PLATFORMS.into_iter().find_map(|platform| {
             let source = account_source(profile, &format!("home_catalogs_{platform}"));
             let key = source.get("snapshotKey").and_then(Value::as_str)?;
             let state = self.storage.read_json(key).ok().flatten()?;
@@ -1036,7 +1037,7 @@ impl EffectExecutor {
         session: &NuvioSession,
         profile: &Value,
     ) -> Option<Value> {
-        for platform in ["mobile", "tv"] {
+        for platform in HOME_CATALOG_PLATFORMS {
             let rows = self
                 .nuvio_rows(
                     session,
