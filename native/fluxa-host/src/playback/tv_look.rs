@@ -10,6 +10,7 @@
 //!
 //! The arithmetic repeats the TV's own (17 points per axis, 512 = full light).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Points per axis of the TV's tables.
@@ -663,8 +664,42 @@ pub fn offer_for_second_plane(look: Option<TvLook>) {
 }
 
 pub(crate) fn for_second_plane() -> (u32, Option<Arc<TvLook>>) {
+    if SECOND_PLANE_AS_IS.load(Ordering::Relaxed) {
+        return (0, None);
+    }
     let slot = SECOND_PLANE.lock().unwrap_or_else(PoisonError::into_inner);
     (slot.0, slot.1.clone())
+}
+
+/// Colours to draw over the second plane, to compare the two by eye. A test, set
+/// from the log page: position and size in the window's pixels, then 0..1.
+pub(crate) type Patch = ([i32; 4], [f32; 3]);
+static PATCHES: Mutex<(u32, Vec<Patch>)> = Mutex::new((0, Vec::new()));
+static SECOND_PLANE_AS_IS: AtomicBool = AtomicBool::new(false);
+
+/// `x,y,w,h,r,g,b;...` with colours 0..255. Returns how many were understood.
+pub fn set_patches(text: &str) -> usize {
+    let patches: Vec<Patch> = text
+        .split(';')
+        .filter_map(|patch| {
+            let v: Vec<f32> = patch.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+            let [x, y, w, h, r, g, b] = v.try_into().ok()?;
+            Some(([x, y, w, h].map(|n: f32| n as i32), [r, g, b].map(|c| c / 255.0)))
+        })
+        .collect();
+    let count = patches.len();
+    let mut slot = PATCHES.lock().unwrap_or_else(PoisonError::into_inner);
+    *slot = (slot.0 + 1, patches);
+    count
+}
+
+pub(crate) fn patches() -> (u32, Vec<Patch>) {
+    PATCHES.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// A test: leaves our colour table for the second plane out.
+pub fn leave_second_plane_as_is(as_is: bool) {
+    SECOND_PLANE_AS_IS.store(as_is, Ordering::Relaxed);
 }
 
 /// Hands the table over; a running video takes it at its next picture.
