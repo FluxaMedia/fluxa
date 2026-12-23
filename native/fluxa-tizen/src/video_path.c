@@ -15,6 +15,7 @@
 #include <math.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -23,6 +24,7 @@
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -403,9 +405,46 @@ static void announce_end(void)
         A.running = 0;
 }
 
+/* This thread only waits and hands over, but at a precise moment: 14 ms into a
+ * refresh there are 2.7 ms left, and among busy threads it woke up to 5.4 ms
+ * late, which showed the picture one refresh late. Tizen's CPU boosting makes it
+ * a real-time thread without a privilege. */
+struct threads { int pid, *tid, count; };
+
+static void *boosting;
+
+static void precise(int on)
+{
+    int tid = (int)syscall(SYS_gettid);
+    struct threads me = { getpid(), &tid, 1 };
+    if (!boosting)
+        boosting = dlopen("libcapi-system-resource.so.1", RTLD_NOW);
+    int (*set)(struct threads, int, int, int) = NULL;
+    int (*clear)(struct threads) = NULL;
+    if (boosting) {
+        *(void **)&set = dlsym(boosting, "resource_set_cpu_boosting");
+        *(void **)&clear = dlsym(boosting, "resource_clear_cpu_boosting");
+    }
+    if (!set || !clear) {
+        if (on)
+            SAY("no real-time priority: boosting is not available");
+        return;
+    }
+    if (!on) {
+        clear(me);
+        return;
+    }
+    int result = set(me, 1, 0, -1);
+    struct sched_param now = { 0 };
+    int policy = sched_getscheduler(0);
+    sched_getparam(0, &now);
+    SAY("real-time priority -> %d (policy %d, priority %d)", result, policy, now.sched_priority);
+}
+
 static void *run(void *unused)
 {
     pthread_setname_np(pthread_self(), "video-path");
+    precise(1);
     /* libgfx-video-output uses this one without naming it. */
     dlopen("libxdg-shell-unstable-v6-client.so.0", RTLD_NOW | RTLD_GLOBAL);
     void *rm = open_lib("libtv-resource-manager.so.1", RTLD_LOCAL);
@@ -460,6 +499,7 @@ static void *run(void *unused)
     }
     if (!registered)
         leave(handle);
+    precise(0);
     SAY("closed");
     return NULL;
 }
