@@ -29,7 +29,7 @@ pub use input::navigation::*;
 pub use input::nodes::*;
 pub use input::scroll_physics::{ScrollFeel, ScrollMotion, VelocityTracker, drag as scroll_drag};
 pub use input::scroll_region::{
-    ScrollAxis, ScrollId, ScrollRegion, report_scroll_region, set_strip_offset, take_scroll_regions,
+    Reveal, ScrollAxis, ScrollId, ScrollRegion, report_scroll_region, set_strip_offset, take_scroll_regions,
 };
 pub use model::*;
 use render::paint::*;

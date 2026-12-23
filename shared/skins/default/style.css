@@ -676,6 +676,8 @@ hero-synopsis-size { font-size: 16; }
   .pinned-hero .synopsis { font-size: var(--text-sm); }
   .pinned-hero .title-logo { width: 380px; height: 132px; }
   .poster-grid { column-width: poster-width; gap: s16; }
+  .poster-grid .poster, .poster-grid .poster-art { width: 100%; }
+  .poster-grid, .shelves { padding: 0 0 var(--space-5); }
   .rail-strut { width: 36px; }
   .rail-strut.wide { width: 232px; }
   .rail-icon, .rail-avatar, .rail-avatar .avatar-img, .rail-avatar .avatar-blank,
@@ -983,6 +985,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
   .rows nav { width: 15rem; padding: var(--space-4) var(--space-3) var(--space-5); gap: var(--gap-tight); }
   .settings-body { padding: var(--space-4) var(--space-8) var(--space-7); }
   .settings-back { display: none; }
+  .discover { height: 100%; }
   .discover-split {
     display: flex;
     width: 100%;
@@ -992,7 +995,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
     align-items: flex-start;
   }
   .discover-kb-pane {
-    width: 21rem;
+    width: 15rem;
     gap: var(--gap-base);
   }
   .discover-tv-query {
@@ -1051,6 +1054,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .source-ro
     color: var(--color-background);
   }
   .discover-results-pane {
+    width: 0;
     flex-grow: 1;
     height: 100%;
     gap: var(--gap-base);

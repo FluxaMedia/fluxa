@@ -24,6 +24,46 @@ pub struct ScrollRegion {
     pub lead: f32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Reveal {
+    pub id: ScrollId,
+    pub axis: ScrollAxis,
+    pub view: Rect,
+    pub target: Rect,
+    pub max: f32,
+    pub lead: Option<f32>,
+}
+
+impl Reveal {
+    pub fn offset(&self, offset: f32, view: Rect, grow: f32) -> f32 {
+        const PAD: f32 = 12.0;
+        if let Some(lead) = self.lead {
+            return (self.target.left() - self.view.left() - lead).clamp(0.0, self.max);
+        }
+        let (start, end, from, to) = match self.axis {
+            ScrollAxis::Horizontal => (
+                self.target.left(),
+                self.target.right(),
+                view.left(),
+                view.right(),
+            ),
+            ScrollAxis::Vertical => (
+                self.target.top(),
+                self.target.bottom(),
+                view.top(),
+                view.bottom(),
+            ),
+        };
+        let pad = PAD + grow;
+        let shown = end + pad - to;
+        if self.axis == ScrollAxis::Vertical && shown <= 0.0 {
+            return 0.0;
+        }
+        let next = offset.max(shown).min(start - pad - from).clamp(0.0, self.max);
+        if next <= pad { 0.0f32.max(shown).min(self.max) } else { next }
+    }
+}
+
 const REGIONS: &str = "fluxa-scroll-regions";
 
 pub fn report_scroll_region(context: &Context, region: ScrollRegion) {
