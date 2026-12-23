@@ -1206,7 +1206,11 @@ static void show_pictures(void *gfx, void *egl)
                 int64_t at = shown + (int64_t)(ahead * screen.period) + into_refresh;
                 planned = at;
                 int64_t from = now_ns();
-                while (chip && direct && from < at - 3000000) {
+                /* The connection has a lock that other threads take too, and 14 ms
+                 * into the refresh there are 2.7 ms left. Pictures for the chip do
+                 * not need it: leave it alone for the last 7 ms. */
+                int64_t until = chip ? at - 7000000 : at;
+                while (chip && direct && from < until - 3000000) {
                     pump(from + 3000000, 0);
                     fluxa_chip_free();
                     int64_t to = now_ns();
@@ -1214,7 +1218,10 @@ static void show_pictures(void *gfx, void *egl)
                         slow_wait = to - from - 3000000;
                     from = to;
                 }
-                pump(at, 0);
+                if (!chip)
+                    pump(at, 0);
+                else if (now_ns() < until)
+                    pump(until, 0);
                 before_sleep = now_ns() - at;
                 sleep_until(at);
             }
