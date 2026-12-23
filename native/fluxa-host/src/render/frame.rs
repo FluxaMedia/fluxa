@@ -13,7 +13,7 @@ pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     }
     state.last_artwork_poll = now;
     let arrived = match state.gpu.as_mut() {
-        Some(gpu) => gpu.artwork.ingest(&gpu.ui.clone()),
+        Some(gpu) => gpu.ingest_artwork(),
         None => false,
     };
     if arrived || state.projector.ready() {

@@ -275,10 +275,10 @@ impl ArtworkLoader {
         }
     }
 
-    pub(crate) fn poll(&mut self, context: &fluxa_ui::gfx::Context) {
+    pub(crate) fn poll(&mut self, context: &fluxa_ui::gfx::Context, gate: impl FnOnce()) {
         self.context.get_or_insert_with(|| context.clone());
         self.rasterize_emoji(context);
-        self.ingest(context);
+        self.ingest(context, gate);
         self.advance_animations(context);
     }
 
@@ -297,7 +297,7 @@ impl ArtworkLoader {
         false
     }
 
-    pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context) -> bool {
+    pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context, gate: impl FnOnce()) -> bool {
         let budget = if self.uploads_held() {
             0
         } else if fluxa_artwork::low_memory() {
@@ -348,6 +348,9 @@ impl ArtworkLoader {
             ready.push(converted);
         }
         let arrived = !ready.is_empty();
+        if arrived {
+            gate();
+        }
         for converted in ready {
             let url = converted.source_url;
             let target_size = converted.target_size;
@@ -889,7 +892,7 @@ mod tests {
         let mut last = None;
         let mut advanced = 0;
         while started.elapsed() < Duration::from_secs(5) && advanced < 4 {
-            loader.poll(&context);
+            loader.poll(&context, || {});
             loader.begin_frame();
             if let Some(media) =
                 loader.media_texture_for_priority(Some(&url), [64, 64], ArtworkFetchPriority::Hero)
@@ -924,7 +927,7 @@ mod tests {
         let started = Instant::now();
         let mut media = None;
         while started.elapsed() < Duration::from_secs(5) && media.is_none() {
-            loader.poll(&context);
+            loader.poll(&context, || {});
             loader.begin_frame();
             media =
                 loader.media_texture_for_priority(Some(&url), [64, 64], ArtworkFetchPriority::Hero);
@@ -966,7 +969,7 @@ mod tests {
         let mut advanced = 0;
         let mut last = None;
         while started.elapsed() < Duration::from_secs(20) && advanced < 6 {
-            loader.poll(&context);
+            loader.poll(&context, || {});
             loader.begin_frame();
             if let Some(media) =
                 loader.media_texture_for_priority(Some(&url), [64, 64], ArtworkFetchPriority::Hero)

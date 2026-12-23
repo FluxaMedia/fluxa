@@ -47,7 +47,7 @@ impl Gpu {
     ) -> Result<FrameOutput, String> {
         let mini = player.filter(|player| player.minimized);
         let player = player.filter(|player| !player.minimized);
-        self.artwork.poll(&self.ui);
+        self.artwork.poll(&self.ui, || self.presenter.settle());
         self.artwork.begin_frame();
         timer.mark("artwork");
         let screen_size = [self.config.width, self.config.height];

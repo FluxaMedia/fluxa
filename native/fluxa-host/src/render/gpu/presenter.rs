@@ -31,6 +31,7 @@ pub(super) struct Frame {
     pub(super) surface: Arc<wgpu::Surface<'static>>,
     pub(super) source: wgpu::Texture,
     pub(super) hook: Option<PrePresent>,
+    pub(super) commands: Option<wgpu::CommandBuffer>,
 }
 
 struct Output {
@@ -40,6 +41,13 @@ struct Output {
 }
 
 impl Output {
+    fn submit(&self, frame: &mut Frame) {
+        if let Some(commands) = frame.commands.take() {
+            let _queue = fluxa_renderer::queue_gate::guard();
+            self.queue.submit([commands]);
+        }
+    }
+
     fn show(&self, frame: &Frame, copied: impl FnOnce()) -> bool {
         let target = match frame.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(target)
@@ -67,6 +75,7 @@ impl Output {
 struct Slot {
     next: Option<Frame>,
     copying: bool,
+    unsubmitted: bool,
     closed: bool,
 }
 
@@ -74,6 +83,7 @@ struct Slot {
 struct State {
     slot: Mutex<Slot>,
     wake: Condvar,
+    submitted: Condvar,
     busy: Mutex<()>,
     failed: AtomicBool,
 }
@@ -93,9 +103,11 @@ impl State {
             }
             for attempt in 1..=ATTEMPTS {
                 let busy = self.busy.lock().unwrap_or_else(|error| error.into_inner());
-                let Some(frame) = self.take() else {
+                let Some(mut frame) = self.take() else {
                     break;
                 };
+                output.submit(&mut frame);
+                self.mark_submitted();
                 let copied = || {
                     self.lock().copying = false;
                     wake();
@@ -125,6 +137,11 @@ impl State {
         self.slot.lock().unwrap_or_else(|error| error.into_inner())
     }
 
+    fn mark_submitted(&self) {
+        self.lock().unsubmitted = false;
+        self.submitted.notify_all();
+    }
+
     fn take(&self) -> Option<Frame> {
         let mut slot = self.lock();
         let next = slot.next.take();
@@ -135,6 +152,7 @@ impl State {
 
 pub(super) struct Presenter {
     state: Arc<State>,
+    queue: wgpu::Queue,
     thread: Option<std::thread::JoinHandle<()>>,
     inline: Option<Output>,
 }
@@ -150,6 +168,7 @@ impl Presenter {
         if cfg!(target_arch = "wasm32") {
             return Self {
                 state,
+                queue: queue.clone(),
                 thread: None,
                 inline: Some(output),
             };
@@ -161,26 +180,42 @@ impl Presenter {
             .ok();
         Self {
             state,
+            queue: queue.clone(),
             thread,
             inline: None,
         }
     }
 
-    pub(super) fn show(&self, frame: Frame) {
+    pub(super) fn show(&self, mut frame: Frame) {
         if let Some(output) = &self.inline {
+            output.submit(&mut frame);
             if !output.show(&frame, || {}) {
                 self.state.failed.store(true, Ordering::Release);
             }
             return;
         }
-        self.state.lock().next = Some(frame);
+        {
+            let mut slot = self.state.lock();
+            slot.unsubmitted |= frame.commands.is_some() && self.thread.is_some();
+            slot.next = Some(frame);
+        }
         self.state.wake.notify_one();
+    }
+
+    pub(super) fn settle(&self) {
+        let slot = self.state.lock();
+        drop(
+            self.state
+                .submitted
+                .wait_while(slot, |slot| slot.unsubmitted && !slot.closed)
+                .unwrap_or_else(|error| error.into_inner()),
+        );
     }
 
     pub(super) fn idle(&self) -> bool {
         let settled = woken() || self.state.busy.try_lock().is_ok();
         let slot = self.state.lock();
-        settled && slot.next.is_none() && !slot.copying
+        settled && slot.next.is_none() && !slot.copying && !slot.unsubmitted
     }
 
     pub(super) fn exclusive<R>(&self, work: impl FnOnce() -> R) -> R {
@@ -189,7 +224,12 @@ impl Presenter {
             .busy
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        self.state.lock().next = None;
+        let pending = self.state.lock().next.take();
+        if let Some(commands) = pending.and_then(|frame| frame.commands) {
+            let _queue = fluxa_renderer::queue_gate::guard();
+            self.queue.submit([commands]);
+        }
+        self.state.mark_submitted();
         work()
     }
 

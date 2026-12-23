@@ -89,6 +89,11 @@ impl Gpu {
         }
     }
 
+    pub(crate) fn ingest_artwork(&mut self) -> bool {
+        let presenter = &self.presenter;
+        self.artwork.ingest(&self.ui, || presenter.settle())
+    }
+
     pub(crate) fn forget_presented(&mut self) {
         if let Some(mounted) = self.mounted_welcome.as_mut() {
             mounted.stale = true;

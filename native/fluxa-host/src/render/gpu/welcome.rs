@@ -342,6 +342,9 @@ impl Gpu {
             }
         });
         timer.mark("overlays");
+        if !output.textures.set.is_empty() || !output.textures.free.is_empty() {
+            self.presenter.settle();
+        }
         {
             let mut backend = self.textures.lock();
             backend.apply(&self.device, &self.queue, &output.textures);
@@ -473,7 +476,7 @@ impl Gpu {
         timer.mark("scene");
         let started = web_time::Instant::now();
         let free = self.presenter.idle();
-        let drawn = if !free {
+        let mut drawn = if !free {
             None
         } else {
             let backend = self.textures.lock();
@@ -494,11 +497,7 @@ impl Gpu {
         };
         timer.mark("encode");
         mounted.stale |= drawn.is_some();
-        if let Some(commands) = drawn {
-            {
-                let _guard = fluxa_renderer::queue_gate::guard();
-                self.queue.submit([commands]);
-            }
+        if drawn.is_some() {
             if scene_stats_enabled() {
                 let stats = mounted.renderer.stats();
                 let total = u64::from(self.config.width) * u64::from(self.config.height);
@@ -525,9 +524,19 @@ impl Gpu {
             false => PRESENT_WAIT,
         };
         if free && mounted.stale {
-            let surface = self.surface.as_ref().ok_or("surface detached")?;
+            let Some(surface) = self.surface.as_ref() else {
+                if let Some(commands) = drawn.take() {
+                    let _guard = fluxa_renderer::queue_gate::guard();
+                    self.queue.submit([commands]);
+                }
+                return Err("surface detached".into());
+            };
             if let Some(hdr) = self.hdr.as_mut() {
                 self.presenter.exclusive(|| {
+                    if let Some(commands) = drawn.take() {
+                        let _guard = fluxa_renderer::queue_gate::guard();
+                        self.queue.submit([commands]);
+                    }
                     let frame = match surface.get_current_texture() {
                         wgpu::CurrentSurfaceTexture::Success(frame)
                         | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -561,6 +570,7 @@ impl Gpu {
                         .ok_or("Welcome frame is missing")?
                         .clone(),
                     hook: pre_present.cloned(),
+                    commands: drawn.take(),
                 });
             }
             timer.mark("present");
