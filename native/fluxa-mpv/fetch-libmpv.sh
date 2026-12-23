@@ -45,7 +45,10 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "Downloading $URL"
 curl -fL "$URL" -o "$TMP/$ASSET"
-unzip -o "$TMP/$ASSET" -d "$LIB_DIR"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$TMP/$ASSET" -C "$LIB_DIR" ;;
+    *) unzip -o "$TMP/$ASSET" -d "$LIB_DIR" ;;
+esac
 
 if [[ "$(uname -s)" == "Linux" && -f "$LIB_DIR/libpulse.so.0" ]]; then
     # libpulse.so.0 from the Ubuntu build has a private, versioned dependency.
