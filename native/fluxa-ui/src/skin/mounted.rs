@@ -219,6 +219,7 @@ pub struct MountedSkin {
     hover: RefCell<Hovers>,
     float_solver: SolverSlot,
     rail_open: Cell<bool>,
+    rail_surface: Cell<Option<Rect>>,
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
 }
 
@@ -2437,6 +2438,8 @@ impl MountedSkin {
         let mut floating = false;
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
         let mut rail_hot: Option<bool> = None;
+        let mut rail_surface: Option<Rect> = None;
+        let mut beneath: Vec<usize> = Vec::new();
         let mut railed: IdMap<()> = IdMap::default();
         let mut scopes: IdMap<u64> = IdMap::default();
         let metrics = crate::geometry::metrics::active_key();
@@ -2568,6 +2571,10 @@ impl MountedSkin {
                     }
                 }
             }
+            let beneath_rail = !in_rail && !overlay && !floating;
+            let pointer = input_state.pointer.filter(|at| {
+                !beneath_rail || self.rail_surface.get().is_none_or(|rail| !rail.contains(*at))
+            });
             if !rect.intersects(inherited) && node.kind != "fixed" {
                 if let Some(target) = focus_target(node) {
                     frame.layout.focusable.push((id, rect));
@@ -2605,14 +2612,15 @@ impl MountedSkin {
             let seek = seek_marks(node, rect, input_state.pointer, focused);
             let video = (node.kind == "video").then(|| video_texture(node, input_state.context));
             if let Some(target) = target {
+                if beneath_rail {
+                    beneath.push(frame.layout.focusable.len());
+                }
                 frame.layout.focusable.push((id, rect));
                 frame.targets.push((id, target));
             }
             let paint_clip = inherited.intersect(if input { rect } else { inherited });
             let interactive = node.action.is_some() || input;
-            let hovered = input_state
-                .pointer
-                .is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
+            let hovered = pointer.is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
             if node.kind == "pager" && widget.children.len() > 1 {
                 fn plays_video(node: &Resolved, item: &str) -> bool {
                     (node.kind == "video" && prop(node, "item") == item)
@@ -2646,6 +2654,7 @@ impl MountedSkin {
                 }
             }
             if widget.role & RAIL != 0 {
+                rail_surface = Some(rect);
                 fn holds(widget: &Widget, id: usize) -> bool {
                     widget.id == id || widget.children.iter().any(|child| holds(child, id))
                 }
@@ -2752,7 +2761,7 @@ impl MountedSkin {
                 Some((rule, modifiers)) => {
                     let enabled = !node.props.get("disabled").is_some_and(truthy);
                     let key = crate::util::fast::hash((
-                        self.scope_key(&widget.chain, input_state.pointer, &mut scopes),
+                        self.scope_key(&widget.chain, pointer, &mut scopes),
                         stylesheet::generation(),
                         metrics,
                         flags,
@@ -3785,6 +3794,19 @@ impl MountedSkin {
                     },
                 )]),
             );
+        }
+        self.rail_surface.set(rail_surface);
+        if let Some(rail) = rail_surface
+            && input_state.pointer.is_some_and(|at| rail.contains(at))
+        {
+            for &index in &beneath {
+                if let Some((_, bounds)) = frame.layout.focusable.get_mut(index)
+                    && bounds.intersects(rail)
+                {
+                    bounds.min.x = rail.right();
+                    bounds.max.x = bounds.max.x.max(rail.right() + 1.0);
+                }
+            }
         }
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;

@@ -1229,7 +1229,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .watch-panel { height: 100%; }
 
 @media (form: desktop) {
-  .sidebar .rail-item.active, .sidebar .rail-item:selected { background: var(--ink-full); color: var(--color-background); }
+  .sidebar .rail-item.active, .sidebar .rail-item.active:hover, .sidebar .rail-item:selected { background: var(--ink-full); color: var(--color-background); }
   .sidebar .rail-item.active .rail-label, .sidebar .rail-item.active .rail-label-open, .sidebar .rail-item.active .rail-icon { color: var(--color-background); }
   .hero .actions button, .detail-hero .actions .primary, .detail-hero .action-row .act, .player .icon-btn { transition: 0.14s; }
   .hero .actions button:hover, .detail-hero .actions .primary:hover, .detail-hero .action-row .act:hover { scale: 1.06; }
