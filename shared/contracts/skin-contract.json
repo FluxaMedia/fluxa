@@ -79,6 +79,7 @@
       "delay",
       "subtitles",
       "underFeed",
+      "type",
       "focus",
       "source",
       "radius"
@@ -127,8 +128,8 @@
       "id"
     ],
     "open_settings": [
-      "page"
       "hold",
+      "page"
     ],
     "set_setting": [
       "key",

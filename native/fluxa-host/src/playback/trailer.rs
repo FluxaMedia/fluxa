@@ -165,13 +165,14 @@ struct Wanted {
     hero: bool,
 }
 
-fn wanted(state: &RendererState) -> Option<Wanted> {
+fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
     if state.player.is_some() {
         return None;
     }
     if let Some(request) = state.gpu.as_ref().and_then(|gpu| {
         fluxa_ui::take_video_request(&gpu.ui)
     }) {
+        *kind = request.kind;
         let urls = if request.urls.is_empty() {
             state.trailers.fetched_urls(&request.item)
         } else {
@@ -607,13 +608,17 @@ pub(crate) fn tick(state: &mut RendererState) {
     queue_ambient(state);
     fetch(state);
     settle_expanded(state);
+    let mut kind = String::new();
     let wanted = if state.trailers.expanded.is_some() {
         play(state);
         publish(state);
         return;
     } else {
-        wanted(state)
+        wanted(state, &mut kind)
     };
+    if let Some(wanted) = wanted.as_ref().filter(|wanted| wanted.urls.is_empty()) {
+        queue_requested(state, &wanted.key, &kind);
+    }
     let current = state
         .trailers
         .active
@@ -677,6 +682,25 @@ fn sound(state: &mut RendererState) {
     };
     active.audible = on;
     mute(state, !on);
+}
+
+fn queue_requested(state: &mut RendererState, id: &str, kind: &str) {
+    let Some(raw) = fluxa_ui::card_raw(id)
+        .or_else(|| (!kind.is_empty()).then(|| serde_json::json!({"id": id, "type": kind})))
+    else {
+        return;
+    };
+    let trailers = &mut state.trailers;
+    if trailers.fetching.is_some() {
+        return;
+    }
+    let key = Value::String(id.to_owned());
+    if trailers.urls_for(id, &raw).is_empty()
+        && !trailers.fetched_ids.contains(&key)
+        && !trailers.targets.iter().any(|target| target.get("id") == Some(&key))
+    {
+        trailers.targets.push(raw);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

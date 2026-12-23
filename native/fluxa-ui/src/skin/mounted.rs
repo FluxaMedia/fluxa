@@ -1998,6 +1998,7 @@ fn video_texture(node: &Resolved, context: &crate::gfx::Context) -> Option<Textu
                     urls,
                     delay,
                     hero: node.props.get("subtitles").is_some_and(truthy),
+                    kind: prop(node, "type").to_string(),
                 },
             );
             playing_video(context)

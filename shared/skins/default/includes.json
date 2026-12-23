@@ -347,6 +347,7 @@
             "props": {
               "expandedOnly": true,
               "item": "{card.id}",
+              "type": "{card.itemType}",
               "urls": "{card.trailers}",
               "delay": "{settings.autoplayTrailerDelaySecs}"
             }
@@ -834,7 +835,6 @@
                     "i18n": "auto.my_list"
                   }
                 ]
-              }
               },
               {
                 "type": "row",
@@ -856,6 +856,7 @@
                     }
                   }
                 ]
+              }
             ]
           },
           {
@@ -5130,6 +5131,7 @@
             "when": "settings.autoplayTrailer",
             "props": {
               "item": "{card.id}",
+              "type": "{card.itemType}",
               "urls": "{card.trailers}",
               "delay": "{settings.autoplayTrailerDelaySecs}"
             }
