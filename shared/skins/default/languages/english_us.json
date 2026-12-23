@@ -980,6 +980,7 @@
   "player.torrent_status.ready": "Ready",
   "toast.trakt_connected": "Trakt.tv connected",
   "toast.addon_installed": "{name} successfully installed",
+  "toast.managed_by_primary": "Managed by the primary profile",
   "toast.addon_install_failed": "Could not install add-on: {reason}",
   "toast.trakt_connect_failed": "Could not connect Trakt.tv",
   "toast.trakt_device_code_expired": "Trakt.tv code expired. Please try again.",

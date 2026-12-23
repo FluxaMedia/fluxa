@@ -68,10 +68,13 @@ impl EffectExecutor {
         repositories: Vec<(String, String)>,
     ) -> Result<(), String> {
         let (_, profile, _) = self.active_profile()?;
+        if account::follows_primary(&profile, "usesPrimaryPlugins") {
+            return Ok(());
+        }
         let Some(session) = self.nuvio_session(&profile).await? else {
             return Ok(());
         };
-        let scope = self.nuvio_profile_scope(&session, "plugins").await;
+        let scope = session.profile_index;
         let plugins = repositories
             .into_iter()
             .enumerate()

@@ -434,10 +434,13 @@ impl EffectExecutor {
         if source.get("backend").and_then(Value::as_str) != Some("nuvio") {
             return Ok(());
         }
+        if follows_primary(&profile, "usesPrimaryAddons") {
+            return Ok(());
+        }
         let Some(session) = self.nuvio_session(&profile).await? else {
             return Ok(());
         };
-        let scope = self.nuvio_profile_scope(&session, "addons").await;
+        let scope = session.profile_index;
         let rows = addons
             .into_iter()
             .enumerate()
@@ -1056,6 +1059,18 @@ impl EffectExecutor {
         .and_then(|scopes| scopes.get(entity).and_then(Value::as_i64))
         .unwrap_or(session.profile_index)
     }
+}
+
+pub fn follows_primary(profile: &Value, flag: &str) -> bool {
+    profile
+        .get("nuvioAccessToken")
+        .and_then(Value::as_str)
+        .is_some_and(|token| !token.is_empty())
+        && profile
+            .get("nuvioProfileIndex")
+            .and_then(Value::as_i64)
+            .is_some_and(|index| index > 1)
+        && profile.get(flag).and_then(Value::as_bool) == Some(true)
 }
 
 pub fn account_source(profile: &Value, entity: &str) -> Value {
