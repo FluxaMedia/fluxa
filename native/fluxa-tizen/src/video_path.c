@@ -1020,7 +1020,8 @@ static void *drawn_fence(void)
 /* Test: how long each picture waited for the GPU and how long the GPU worked on
  * it, from the GPU's own clock (GL_EXT_disjoint_timer_query). All on the thread
  * that draws. */
-#define TIMED 8
+#define TIMED 10
+#define TIMED_LATER 6     /* pictures until a time is read */
 static struct {
     unsigned query[2];
     int64_t taken, given;           /* mpv began, mpv had handed everything to the driver */
@@ -1028,6 +1029,8 @@ static struct {
 } T[TIMED];
 static struct {
     int state, next, n;             /* state: 0 new, 1 works, -1 not there */
+    int told, drawn;
+    unsigned (*error)(void);
     int64_t offset, set, since;     /* the GPU's clock to ours */
     float ran[800], waited[800], last[10];
     void (*counter)(unsigned, unsigned);
@@ -1045,18 +1048,27 @@ static int by_size(const void *a, const void *b)
 
 static void timer_read(void)
 {
-    for (int k = 0; k < TIMED; k++) {
+    /* Not asked whether it is ready: this driver then says no for ever. It waits
+     * for a result that is asked for, so only for those that are long done. */
+    for (int k = 0; k <= TIMED - TIMED_LATER; k++) {
         int i = (TT.next + k) % TIMED;
-        unsigned ready = 0;
         uint64_t from = 0, to = 0;
         if (T[i].open != 2)
             continue;
-        TT.get(T[i].query[1], 0x8867, &ready);
-        if (!ready)
-            continue;
+        int64_t asked = now_ns();
         TT.get64(T[i].query[0], 0x8866, &from);
         TT.get64(T[i].query[1], 0x8866, &to);
         T[i].open = 0;
+        int64_t answered = now_ns() - asked;
+        if (TT.told < 6 || answered > 5000000) {
+            TT.told++;
+            SAY("GPU: times %llu and %llu, error %x, asking took %.1f ms | began %+.1f ms after mpv began, "
+                "%+.1f ms after it was through; done %+.1f ms after that", (unsigned long long)from, (unsigned long long)to,
+                TT.error(), answered / 1e6, ((int64_t)from + TT.offset - T[i].taken) / 1e6,
+                ((int64_t)from + TT.offset - T[i].given) / 1e6, ((int64_t)to + TT.offset - T[i].given) / 1e6);
+        }
+        if (!from || !to)
+            continue;
         double ran = (int64_t)(to - from) / 1e6;
         double waited = ((int64_t)from + TT.offset - T[i].given) / 1e6;
         if (TT.n < 800) {
@@ -1098,11 +1110,15 @@ static void timer_begin(void)
         TT.get64 = (void (*)(unsigned, unsigned, uint64_t *))proc("glGetQueryObjectui64vEXT");
         TT.integer64 = (void (*)(unsigned, int64_t *))proc("glGetInteger64v");
         TT.integer = (void (*)(unsigned, int *))proc("glGetIntegerv");
+        TT.error = (unsigned (*)(void))proc("glGetError");
         int bits = 0;
-        if (make && about && TT.counter && TT.get && TT.get64 && TT.integer64 && TT.integer) {
+        if (make && about && TT.counter && TT.get && TT.get64 && TT.integer64 && TT.integer && TT.error) {
+            unsigned before = TT.error();
+
             about(0x8E28, 0x8864, &bits);
             for (int i = 0; i < TIMED; i++)
                 make(2, T[i].query);
+            SAY("GPU: queries %u to %u, error %x, before %x", T[0].query[0], T[TIMED - 1].query[1], TT.error(), before);
         }
         SAY("GPU: its clock has %d bits", bits);
         TT.state = bits > 0 ? 1 : -1;
@@ -1114,6 +1130,8 @@ static void timer_begin(void)
         int64_t from = now_ns(), gpu = 0;
         TT.integer64(0x8E28, &gpu);
         int64_t to = now_ns();
+        if (!TT.set)
+            SAY("GPU: its clock says %lld, asking took %.2f ms, error %x", (long long)gpu, (to - from) / 1e6, TT.error());
         if (!TT.set || to - from < 1000000) {
             TT.offset = from + (to - from) / 2 - gpu;
             TT.set = to;
@@ -1124,7 +1142,11 @@ static void timer_begin(void)
         return;
     T[TT.next].taken = now_ns();
     T[TT.next].open = 1;
+    if (TT.drawn < 3)
+        TT.error();
     TT.counter(T[TT.next].query[0], 0x8E28);
+    if (TT.drawn < 3)
+        SAY("GPU: first time asked for, error %x", TT.error());
 }
 
 /* Before the flush that hands the picture over, and after it. */
@@ -1132,9 +1154,13 @@ static void timer_end(int drawn)
 {
     if (TT.state != 1 || T[TT.next].open != 1)
         return;
-    if (drawn)
+    if (drawn) {
+        if (TT.drawn < 3)
+            TT.error();
         TT.counter(T[TT.next].query[1], 0x8E28);
-    else
+        if (TT.drawn++ < 3)
+            SAY("GPU: second time asked for, error %x", TT.error());
+    } else
         T[TT.next].open = 0;
 }
 
