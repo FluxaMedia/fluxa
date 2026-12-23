@@ -5839,30 +5839,6 @@
     "class": "tv-kb",
     "children": [
       {
-        "type": "row",
-        "class": "tv-kb-actions",
-        "children": [
-          {
-            "type": "row",
-            "class": "tv-kb-action",
-            "action": { "name": "tv_key", "args": { "op": "space" } },
-            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.space" }]
-          },
-          {
-            "type": "row",
-            "class": "tv-kb-action",
-            "action": { "name": "tv_key", "args": { "op": "backspace" } },
-            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.backspace" }]
-          },
-          {
-            "type": "row",
-            "class": "tv-kb-action",
-            "action": { "name": "tv_key", "args": { "op": "clear" } },
-            "children": [{ "type": "text", "tag": "span", "i18n": "common.clear" }]
-          }
-        ]
-      },
-      {
         "type": "column",
         "class": "tv-kb-grid",
         "children": [
@@ -5937,6 +5913,30 @@
               { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "9" } }, "children": [{ "type": "text", "tag": "span", "text": "9" }] },
               { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "0" } }, "children": [{ "type": "text", "tag": "span", "text": "0" }] }
             ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "class": "tv-kb-actions",
+        "children": [
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "space" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.space" }]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "backspace" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.backspace" }]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "clear" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "common.clear" }]
           }
         ]
       }

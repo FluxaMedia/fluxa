@@ -1062,51 +1062,50 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
     align-items: flex-start;
   }
   .discover-kb-pane {
-    width: 21rem;
+    width: 260px;
     gap: var(--gap-base);
   }
   .discover-tv-query {
-    height: 2.6rem;
+    height: 38px;
     padding: 0 var(--space-3);
     gap: var(--gap-snug);
     align-items: center;
     background: var(--color-surface-raised);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
+    border-radius: 999px;
   }
   .tv-kb {
     width: 100%;
-    gap: var(--gap-snug);
+    gap: 4px;
   }
   .tv-kb-actions {
     width: 100%;
-    gap: var(--gap-tight);
+    gap: 4px;
   }
   .tv-kb-action {
-    flex-grow: 1;
-    height: 2.3rem;
+    width: 84px;
+    height: 36px;
     justify-content: center;
     align-items: center;
-    background: var(--ink-soft);
-    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    border-radius: 8px;
     font-size: var(--text-xs);
     font-weight: 600;
   }
   .tv-kb-grid {
     width: 100%;
-    gap: var(--gap-tight);
+    gap: 4px;
   }
   .tv-kb-row {
     width: 100%;
-    gap: var(--gap-tight);
+    gap: 4px;
   }
   .tv-kb-key {
-    flex-grow: 1;
-    height: 2.3rem;
+    width: 40px;
+    height: 36px;
     justify-content: center;
     align-items: center;
-    background: var(--ink-soft);
-    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    border-radius: 8px;
     font-size: var(--text-md);
     font-weight: 600;
   }
