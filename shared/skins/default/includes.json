@@ -2629,22 +2629,6 @@
           },
           {
             "type": "column",
-            "class": "layer bottom-left fill-space tv-only",
-            "children": [
-              {
-                "type": "image",
-                "props": {
-                  "fit": "contain",
-                  "position": "corner",
-                  "logoOf": "{card.id}",
-                  "share": 0.45
-                },
-                "class": "continue-mark"
-              }
-            ]
-          },
-          {
-            "type": "column",
             "class": "continue-center mobile-only fill-space",
             "children": [
               {
@@ -2685,12 +2669,21 @@
                     ]
                   },
                   {
+                    "type": "image",
+                    "props": {
+                      "fit": "contain",
+                      "position": "start",
+                      "logoOf": "{card.id}"
+                    },
+                    "class": "continue-mark tv-only"
+                  },
+                  {
                     "type": "spacer",
                     "class": "grow"
                   },
                   {
                     "type": "text",
-                    "class": "continue-left no-tv",
+                    "class": "continue-left",
                     "when": "card.detail",
                     "text": "{card.detail}"
                   }

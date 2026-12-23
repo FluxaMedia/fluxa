@@ -447,12 +447,12 @@ hero-synopsis-size { font-size: 16; }
 .continue-meta { gap: var(--step-2); }
 .continue .card-title { font-size: var(--text-sm); font-weight: 700; }
 .continue .card-subtitle { color: var(--color-text-muted); font-size: var(--text-xs); }
-.continue-row { align-items: center; flex-grow: 0; }
+.continue-row { align-items: flex-end; flex-grow: 0; }
 .continue-go { width: 36px; height: 36px; flex-grow: 0; justify-content: center; align-items: center; background: var(--ink-full); color: var(--color-background); border-radius: var(--radius-pill); }
 .continue-left { font-size: var(--text-xs); font-weight: 700; color: var(--ink-full); }
 .continue-center { align-items: center; justify-content: center; }
 .continue-go.centred { width: 42px; height: 42px; background: #00000099; color: var(--ink-full); }
-.continue-mark { height: 4rem; }
+.continue-mark { width: 7rem; height: 2.5rem; flex-grow: 0; }
 
 .rating-value { font-weight: 700; }
 
