@@ -818,3 +818,15 @@ fn default_skin_stylesheet_parses() {
     ))
     .unwrap();
 }
+
+#[test]
+fn second_class_keeps_its_animation() {
+    let sheet = Sheet::parse(
+        r#"{"@keyframes fade":{"0%":{"opacity":0.0},"100%":{"opacity":1.0}},
+                "a":{"gap":6},
+                "b":{"animation":"fade 2s linear infinite"}}"#,
+    )
+    .expect("parses");
+    let plan = plan_in(&sheet, "a", &["b"]).expect("plan");
+    assert_eq!(plan.animation.map(|animation| animation.name), Some("fade".to_owned()));
+}

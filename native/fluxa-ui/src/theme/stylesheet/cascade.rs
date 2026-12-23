@@ -72,16 +72,20 @@ pub(super) fn typed<'a>(sheet: &'a Sheet, modifiers: &[&str]) -> Vec<&'a Rule> {
         .collect()
 }
 
-pub(super) fn layers<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Layer> {
-    let mut found = Vec::new();
+fn cascaded<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Rule> {
     let extra = modifiers.iter().filter(|modifier| {
         !modifier.starts_with('<') && sheet.rules.contains_key(canonical(modifier))
     });
-    let rules = kinds(sheet, modifiers)
+    kinds(sheet, modifiers)
         .into_iter()
         .chain(chain(sheet, name))
-        .chain(extra.flat_map(|modifier| chain(sheet, modifier)));
-    for rule in rules {
+        .chain(extra.flat_map(|modifier| chain(sheet, modifier)))
+        .collect()
+}
+
+pub(super) fn layers<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Layer> {
+    let mut found = Vec::new();
+    for rule in cascaded(sheet, name, modifiers) {
         found.push(&rule.layer);
         found.extend(
             rule.media
@@ -166,10 +170,7 @@ pub(super) fn plan_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Option<P
         return None;
     }
     let layers = layers(sheet, rule, modifiers);
-    let rules: Vec<&Rule> = kinds(sheet, modifiers)
-        .into_iter()
-        .chain(chain(sheet, rule))
-        .collect();
+    let rules = cascaded(sheet, rule, modifiers);
     let pick = |field: fn(&Rule) -> Option<&str>| rules.iter().rev().find_map(|r| field(r));
     let own = scoped::merge(layers.iter().map(|layer| layer.base.vars));
     let _own = scoped::Own::enter(own);
