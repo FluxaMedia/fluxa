@@ -760,13 +760,14 @@
                 {
                   "type": "row",
                   "tag": "header",
+                "class": "pin-who",
                   "children": [
                     {
                       "include": "avatar",
                       "with": {
                         "image": "profiles.pin.avatar",
                         "name": "profiles.pin.name",
-                        "size": "36",
+                        "size": "88",
                         "badge": "\"\"",
                         "ring": "-1"
                       }

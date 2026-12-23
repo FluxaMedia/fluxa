@@ -1457,3 +1457,10 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 }
 .dialog .danger-soft { background: #FF5A5A24; }
 .dialog .danger-soft span, .dialog .danger-soft label { color: #FF8A80; }
+
+.dialog .pin-who { flex-direction: column; align-items: center; gap: var(--gap-base); }
+@media (platform: mobile) {
+  .sheetform { align-items: stretch; }
+  .sheetform .identity { flex-direction: column; }
+  .sheet-fields { width: 100%; }
+}
