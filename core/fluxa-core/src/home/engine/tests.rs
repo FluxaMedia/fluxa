@@ -1,4 +1,6 @@
-use super::{add_continue_watching_episode_labels, dispatch_load};
+use super::{
+    add_continue_watching_episode_labels, dispatch_load, dispatch_refresh_continue_watching,
+};
 use crate::headless_engine::HeadlessEngine;
 use crate::headless_engine::contracts::{EffectResultInput, EffectStatus};
 use crate::runtime::{EffectEnvelope, EffectKind};
@@ -68,6 +70,30 @@ fn rows_land_in_plan_order_whatever_order_feeds_answer() {
     assert_eq!(ids, ["a", "b"]);
     assert_eq!(engine.state.home.billboard["id"], "a1");
     assert!(engine.state.home.is_loading);
+}
+
+#[test]
+fn continue_watching_refresh_keeps_the_home_load_in_flight() {
+    let mut engine = HeadlessEngine::default();
+    let load = dispatch_load(
+        &mut engine,
+        Some(json!({"id": "p1"})),
+        Some("en".to_owned()),
+        Some(true),
+    );
+    dispatch_refresh_continue_watching(&mut engine, None, None);
+
+    let started = answer(
+        &mut engine,
+        &load[0],
+        json!({"plan": {"feeds": [{"key": "a"}]}}),
+    );
+
+    assert!(
+        started
+            .iter()
+            .any(|effect| effect.kind == EffectKind::FetchHomeFeed)
+    );
 }
 
 #[test]
