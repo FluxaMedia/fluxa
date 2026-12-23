@@ -1,12 +1,16 @@
 //! GPU and CPU load in fluxa.log every 10 s, to see how much room the TV's GPU
 //! has during playback. The GPU load is the Mali driver's own reading for its
-//! clock controller (updated every 20 ms), as a percentage of the GPU's
-//! current clock; the TV does not show the clock itself.
+//! clock controller, as a percentage of the GPU's current clock; the TV does
+//! not show the clock itself. Each reading starts the controller's 20 ms
+//! measurement anew, so few of them: every 20 ms made it see next to nothing for
+//! up to half a second and drop to the lowest clock.
 
 use std::time::{Duration, Instant};
 
 const LOAD: &str = "/sys/class/misc/mali0/device/dvfs_usage";
 const EVERY: Duration = Duration::from_secs(10);
+/// Time between two readings of the load. "/cmd/gpumeter?ms=" changes it for tests.
+pub static METER_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(487);
 
 pub fn start() {
     if std::fs::read_to_string(LOAD).is_err() {
@@ -66,7 +70,7 @@ fn run() {
         {
             loads.push(load);
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(METER_MS.load(std::sync::atomic::Ordering::Relaxed)));
         if since.elapsed() < EVERY {
             continue;
         }

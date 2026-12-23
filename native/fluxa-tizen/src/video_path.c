@@ -972,6 +972,30 @@ static struct {
     void (*flush)(void), (*finish)(void);
 } F;
 
+/* The GPU's clock (150 to 750 MHz) follows its load per 20 ms and steps down
+ * after 11 low readings, although a picture still needs all of it: the same one
+ * then takes up to five times as long. Reading dvfs_usage starts the driver's
+ * measurement anew, so read it when the GPU begins with a picture: what it
+ * measures next is then the picture, not the pause before it. */
+static int kick; /* only with "/cmd/gpukick?on=1", until a test shows that it helps */
+
+void fluxa_video_path_kick(int on)
+{
+    kick = on;
+}
+
+static void measure_from_here(void)
+{
+    if (!kick)
+        return;
+    static int file = -2;
+    char load[8];
+    if (file == -2)
+        file = open("/sys/class/misc/mali0/device/dvfs_usage", O_RDONLY | O_CLOEXEC);
+    if (file >= 0)
+        (void)!pread(file, load, sizeof load, 0);
+}
+
 /* On the thread that draws. */
 static void *drawn_fence(void)
 {
@@ -985,114 +1009,147 @@ static void *drawn_fence(void)
         F.create = (void *(*)(void *, unsigned, const int *))proc("eglCreateSyncKHR");
     }
     void *fence = F.display && F.create && F.drop && F.wait && F.flush ? F.create(F.display, 0x30F9, NULL) : NULL;
-    if (fence)
+    if (fence) {
         F.flush();
-    else if (F.finish)
+        measure_from_here();
+    } else if (F.finish)
         F.finish();
     return fence;
 }
 
-/* Test: what holds up the GPU's driver while a picture is late. From 15 ms on,
- * each 2 ms: is the driver's thread waiting for a lock (D), for a core (R) or for
- * the GPU (S), and where in the kernel; and how long this process's memory map
- * is locked for others (mincore takes that lock for reading and does no more). */
-#define WATCHED 12
+/* Test: how long each picture waited for the GPU and how long the GPU worked on
+ * it, from the GPU's own clock (GL_EXT_disjoint_timer_query). All on the thread
+ * that draws. */
+#define TIMED 8
 static struct {
-    int tid, state[3];  /* R, D, S */
-    char name[16], where[2][40];
-    int64_t ran, queue;                /* ns with and waiting for a core, from schedstat */
-    int user, sys;                     /* in ticks of 10 ms */
-} WATCH[WATCHED];
-static int w_count;
+    unsigned query[2];
+    int64_t taken, given;           /* mpv began, mpv had handed everything to the driver */
+    int open;                       /* 1 begun, 2 waiting for the times */
+} T[TIMED];
+static struct {
+    int state, next, n;             /* state: 0 new, 1 works, -1 not there */
+    int64_t offset, set, since;     /* the GPU's clock to ours */
+    float ran[800], waited[800], last[10];
+    void (*counter)(unsigned, unsigned);
+    void (*get)(unsigned, unsigned, unsigned *);
+    void (*get64)(unsigned, unsigned, uint64_t *);
+    void (*integer64)(unsigned, int64_t *);
+    void (*integer)(unsigned, int *);
+} TT;
 
-static int proc_read(int tid, const char *file, char *to, int size)
+static int by_size(const void *a, const void *b)
 {
-    char path[64];
-    snprintf(path, sizeof path, "/proc/self/task/%d/%s", tid, file);
-    int fd = open(path, O_RDONLY | O_CLOEXEC), n = 0;
-    if (fd >= 0) {
-        n = read(fd, to, size - 1);
-        close(fd);
-    }
-    to[n > 0 ? n : 0] = 0;
-    return n > 0;
+    float x = *(const float *)a, y = *(const float *)b;
+    return (x > y) - (x < y);
 }
 
-static void times(int tid, int64_t *ran, int64_t *queue, int *user, int *sys)
+static void timer_read(void)
 {
-    char text[256], *after;
-    long long r = 0, q = 0;
-    if (proc_read(tid, "schedstat", text, sizeof text))
-        sscanf(text, "%lld %lld", &r, &q);
-    *ran = r;
-    *queue = q;
-    *user = *sys = 0;
-    if (proc_read(tid, "stat", text, sizeof text) && (after = strrchr(text, ')')))
-        sscanf(after + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %d %d", user, sys);
-}
-
-static void watch_start(void)
-{
-    w_count = 0;
-    DIR *dir = opendir("/proc/self/task");
-    struct dirent *e;
-    while (dir && (e = readdir(dir)) && w_count < WATCHED) {
-        char name[24];
-        int tid = atoi(e->d_name);
-        if (tid <= 0 || !proc_read(tid, "comm", name, sizeof name))
+    for (int k = 0; k < TIMED; k++) {
+        int i = (TT.next + k) % TIMED;
+        unsigned ready = 0;
+        uint64_t from = 0, to = 0;
+        if (T[i].open != 2)
             continue;
-        name[strcspn(name, "\n")] = 0;
-        if (strncmp(name, "mali-", 5) && strcmp(name, "mpv-draw") && strcmp(name, "sub/ass"))
+        TT.get(T[i].query[1], 0x8867, &ready);
+        if (!ready)
             continue;
-        memset(&WATCH[w_count], 0, sizeof WATCH[0]);
-        WATCH[w_count].tid = tid;
-        snprintf(WATCH[w_count].name, sizeof WATCH[0].name, "%.15s", name);
-        times(tid, &WATCH[w_count].ran, &WATCH[w_count].queue, &WATCH[w_count].user, &WATCH[w_count].sys);
-        w_count++;
+        TT.get64(T[i].query[0], 0x8866, &from);
+        TT.get64(T[i].query[1], 0x8866, &to);
+        T[i].open = 0;
+        double ran = (int64_t)(to - from) / 1e6;
+        double waited = ((int64_t)from + TT.offset - T[i].given) / 1e6;
+        if (TT.n < 800) {
+            TT.ran[TT.n] = ran;
+            TT.waited[TT.n++] = waited;
+        }
+        if (ran > 15 || waited > 10) {
+            int changed = 0;
+            TT.integer(0x8FBB, &changed);
+            SAY("GPU: mpv drew for %.1f ms, the GPU began %+.1f ms after that and worked %.1f ms%s | "
+                "the ten before: %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f ms",
+                (T[i].given - T[i].taken) / 1e6, waited, ran, changed ? " (clock changed)" : "",
+                TT.last[0], TT.last[1], TT.last[2], TT.last[3], TT.last[4], TT.last[5], TT.last[6],
+                TT.last[7], TT.last[8], TT.last[9]);
+        }
+        memmove(TT.last, TT.last + 1, 9 * sizeof TT.last[0]);
+        TT.last[9] = ran;
     }
-    if (dir)
-        closedir(dir);
+    if (TT.n && now_ns() - TT.since > 10000000000) {
+        qsort(TT.ran, TT.n, sizeof TT.ran[0], by_size);
+        qsort(TT.waited, TT.n, sizeof TT.waited[0], by_size);
+#define AT(list, share) TT.list[(int)((TT.n - 1) * (share))]
+        SAY("GPU 10s: %d pictures, worked %.1f / %.1f / %.1f / %.1f ms, began %+.1f / %+.1f / %+.1f ms "
+            "after mpv (10%%, half, 90%%, all; half, 90%%, all)", TT.n, AT(ran, .1), AT(ran, .5), AT(ran, .9), AT(ran, 1),
+            AT(waited, .5), AT(waited, .9), AT(waited, 1));
+#undef AT
+        TT.n = 0;
+        TT.since = now_ns();
+    }
 }
 
-static int64_t watch_look(void)
+static void timer_begin(void)
 {
-    for (int i = 0; i < w_count; i++) {
-        char text[256], *after;
-        if (!proc_read(WATCH[i].tid, "stat", text, sizeof text) || !(after = strrchr(text, ')')) || !after[1])
-            continue;
-        int kind = after[2] == 'R' ? 0 : after[2] == 'D' ? 1 : 2;
-        WATCH[i].state[kind]++;
-        if (kind == 1 && proc_read(WATCH[i].tid, "wchan", text, 40) &&
-            strcmp(text, WATCH[i].where[0]) && strcmp(text, WATCH[i].where[1]))
-            snprintf(WATCH[i].where[WATCH[i].where[0][0] != 0], sizeof WATCH[0].where[0], "%.39s", text);
+    if (!TT.state && proc) {
+        void (*make)(int, unsigned *) = (void (*)(int, unsigned *))proc("glGenQueriesEXT");
+        void (*about)(unsigned, unsigned, int *) = (void (*)(unsigned, unsigned, int *))proc("glGetQueryivEXT");
+        TT.counter = (void (*)(unsigned, unsigned))proc("glQueryCounterEXT");
+        TT.get = (void (*)(unsigned, unsigned, unsigned *))proc("glGetQueryObjectuivEXT");
+        TT.get64 = (void (*)(unsigned, unsigned, uint64_t *))proc("glGetQueryObjectui64vEXT");
+        TT.integer64 = (void (*)(unsigned, int64_t *))proc("glGetInteger64v");
+        TT.integer = (void (*)(unsigned, int *))proc("glGetIntegerv");
+        int bits = 0;
+        if (make && about && TT.counter && TT.get && TT.get64 && TT.integer64 && TT.integer) {
+            about(0x8E28, 0x8864, &bits);
+            for (int i = 0; i < TIMED; i++)
+                make(2, T[i].query);
+        }
+        SAY("GPU: its clock has %d bits", bits);
+        TT.state = bits > 0 ? 1 : -1;
+        TT.since = now_ns();
     }
-    unsigned char in;
-    int64_t from = now_ns();
-    mincore((void *)((uintptr_t)&in & ~(uintptr_t)4095), 4096, &in);
-    return now_ns() - from;
+    if (TT.state != 1)
+        return;
+    if (!TT.set || now_ns() - TT.set > 2000000000) {
+        int64_t from = now_ns(), gpu = 0;
+        TT.integer64(0x8E28, &gpu);
+        int64_t to = now_ns();
+        if (!TT.set || to - from < 1000000) {
+            TT.offset = from + (to - from) / 2 - gpu;
+            TT.set = to;
+        }
+    }
+    timer_read();
+    if (T[TT.next].open == 2)
+        return;
+    T[TT.next].taken = now_ns();
+    T[TT.next].open = 1;
+    TT.counter(T[TT.next].query[0], 0x8E28);
 }
 
-static void watch_say(int64_t took, int64_t locked, int64_t longest)
+/* Before the flush that hands the picture over, and after it. */
+static void timer_end(int drawn)
 {
-    char line[1400];
-    int n = snprintf(line, sizeof line, "late picture, %.0f ms: memory map locked %.1f ms, longest %.1f |",
-                     took / 1e6, locked / 1e6, longest / 1e6);
-    for (int i = 0; i < w_count && n < (int)sizeof line - 1; i++) {
-        int64_t ran, queue;
-        int user, sys;
-        times(WATCH[i].tid, &ran, &queue, &user, &sys);
-        n += snprintf(line + n, sizeof line - n, " %s R%d D%d S%d, ran %.1f ms (u%d s%d), no core %.1f%s%s%s%s |",
-                      WATCH[i].name, WATCH[i].state[0], WATCH[i].state[1], WATCH[i].state[2], (ran - WATCH[i].ran) / 1e6,
-                      user - WATCH[i].user, sys - WATCH[i].sys, (queue - WATCH[i].queue) / 1e6,
-                      WATCH[i].where[0][0] ? ", in " : "", WATCH[i].where[0], WATCH[i].where[1][0] ? " and " : "", WATCH[i].where[1]);
-    }
-    SAY("%s", line);
+    if (TT.state != 1 || T[TT.next].open != 1)
+        return;
+    if (drawn)
+        TT.counter(T[TT.next].query[1], 0x8E28);
+    else
+        T[TT.next].open = 0;
+}
+
+static void timer_given(void)
+{
+    if (TT.state != 1 || T[TT.next].open != 1)
+        return;
+    T[TT.next].given = now_ns();
+    T[TT.next].open = 2;
+    TT.next = (TT.next + 1) % TIMED;
 }
 
 static void wait_for_gpu(void *fence, int chip)
 {
-    int64_t from = now_ns(), locked = 0, longest = 0;
-    int watching = 0;
+    int64_t from = now_ns();
     /* 0x30F5: not yet. Buffers the TV gives back meanwhile are taken note of. A
      * picture that is not done is not shown: it was half the one before (the GPU
      * took 100 ms at a sign of 1700 shapes, and this used to stop there). */
@@ -1100,20 +1157,10 @@ static void wait_for_gpu(void *fence, int chip)
         pump(now_ns(), 0);
         if (chip)
             fluxa_chip_free();
-        if (now_ns() - from > 15000000) {
-            if (!watching++)
-                watch_start();
-            int64_t held = watch_look();
-            locked += held;
-            if (held > longest)
-                longest = held;
-        }
     }
     F.drop(F.display, fence);
     int64_t took = now_ns() - from;
-    if (watching)
-        watch_say(took, locked, longest);
-    if (took > 60000000)
+    if (took > 15000000)
         SAY("the GPU took %.0f ms longer than mpv for a picture", took / 1e6);
     S.gpu += took;
     if (took > S.gpu_worst)
@@ -1557,6 +1604,8 @@ int fluxa_video_path_take(void)
     if (found >= 0)
         P.use[found] = DRAWING;
     pthread_mutex_unlock(&P.lock);
+    if (found >= 0 && P.second)
+        timer_begin();
     return found;
 }
 
@@ -1565,7 +1614,9 @@ int fluxa_video_path_take(void)
 void fluxa_video_path_give(int index, int drawn, int64_t due_in)
 {
     int64_t due = now_ns() + due_in;
+    timer_end(drawn);
     void *fence = drawn && P.second ? drawn_fence() : NULL;
+    timer_given();
     pthread_mutex_lock(&P.lock);
     P.use[index] = drawn ? QUEUED : FREE;
     if (drawn) {

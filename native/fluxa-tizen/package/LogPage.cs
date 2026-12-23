@@ -175,6 +175,8 @@ internal static class LogPage
             case "/cmd/mpv": kind = "mpv"; value = Param(query, "name") + " " + Param(query, "value"); break;
             case "/cmd/surface": kind = "surface"; value = Param(query, "op"); break;
             case "/cmd/handover": kind = "handover"; value = Param(query, "ms"); break;
+            case "/cmd/gpumeter": kind = "gpumeter"; value = Param(query, "ms"); break;
+            case "/cmd/gpukick": kind = "gpukick"; value = Param(query, "on"); break;
             case "/cmd/planes": kind = "planes"; value = ""; break;
             case "/cmd/rate": kind = "rate"; value = Param(query, "fps"); break;
             case "/cmd/exit": kind = "exit"; value = ""; break;
