@@ -1,12 +1,13 @@
 use super::*;
 
-pub(in super::super) const HOME_SETTINGS: [SettingsRow; 19] = [
+pub(in super::super) const HOME_SETTINGS: [SettingsRow; 20] = [
     row("Show hero section", "showHeroSection", &[]),
     row("Hero follows focus", "followFocusHero", &[]),
     row("Hero artwork", "homeHeroArtwork", &["backdrop", "poster"]),
     row("Hero season posters", "homeSeasonPostersOnHero", &[]),
     row("Hero ratings", "homeHeroRatings", &[]),
     row("Autoplay trailers", "autoplayTrailer", &[]),
+    row("Grow hero during trailer", "growHeroOnTrailer", &[]),
     row(
         "Trailer delay",
         "autoplayTrailerDelaySecs",
@@ -67,7 +68,7 @@ pub(in super::super) const AMBIENT_GROUPS: [(usize, &str); 1] =
     [(2, "settings.section.ambient_mode")];
 
 pub(in super::super) const HOME_GROUPS: [(usize, &str); 2] = [
-    (9, "settings.group.home"),
+    (10, "settings.group.home"),
     (10, "settings.group.continue_watching"),
 ];
 

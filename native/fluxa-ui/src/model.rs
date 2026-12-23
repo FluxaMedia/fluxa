@@ -933,11 +933,7 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
             "resumeLine".into(),
             resume.map(resume_line).unwrap_or_default().into(),
         );
-        let trailing = home.trailer.as_ref().is_some_and(|trailer| {
-            !trailer.finished
-                && trailer.texture.is_some()
-                && hero.item_id.as_deref() == Some(trailer.item_id.as_str())
-        });
+        let trailing = home.trailing(hero.item_id.as_deref());
         fields.insert("trailing".into(), if trailing { "trailing" } else { "" }.into());
     }
     slide
@@ -963,6 +959,12 @@ impl HomeModel {
             && self.show_hero_section
             && self.form_factor != UiFormFactorJson::Mobile
             && (!self.cards.is_empty() || !self.rows.is_empty())
+    }
+
+    pub fn trailing(&self, item: Option<&str>) -> bool {
+        self.trailer.as_ref().is_some_and(|trailer| {
+            !trailer.finished && trailer.texture.is_some() && item == Some(trailer.item_id.as_str())
+        })
     }
 
     pub fn focus_hero(&self) -> Option<HomeHero> {
