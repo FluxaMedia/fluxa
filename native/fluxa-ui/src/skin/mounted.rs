@@ -2247,6 +2247,8 @@ impl MountedSkin {
             .collect();
         let mut gliding = screen_pending != 0.0;
         let mut drifts: IdMap<Vec2> = IdMap::default();
+        let past_opacity = crate::vars::px("scrolled-past-opacity");
+        let mut dimmed: IdMap<f32> = IdMap::default();
         let page = Vec2::new(0.0, -scroll_y);
         let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
             .roots
@@ -2327,6 +2329,23 @@ impl MountedSkin {
                     gliding |= pending != 0.0;
                     child_lag.x += pending;
                     shift.x = shown;
+                    if past_opacity < 1.0 && row_keys.contains_key(&widget.skin.key) {
+                        let slot = widget
+                            .children
+                            .iter()
+                            .filter_map(|child| self.placed.get(&child.id))
+                            .map(|placed| placed.left())
+                            .fold(f32::INFINITY, f32::min);
+                        for child in &widget.children {
+                            let Some(placed) = self.placed.get(&child.id) else {
+                                continue;
+                            };
+                            let past = (slot - placed.left() + shown) / placed.width().max(1.0);
+                            if past > 0.0 {
+                                dimmed.insert(child.id, 1.0 - (1.0 - past_opacity) * past.min(1.0));
+                            }
+                        }
+                    }
                 }
                 child_offset -= shift;
                 if prop(&widget.skin, "axis") == "y" {
@@ -2626,7 +2645,8 @@ impl MountedSkin {
                 ring = Some((owner, rect.translate(-lag), style.radius.of(rect.height())));
             }
             let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
-                * style.opacity.clamp(0.0, 1.0);
+                * style.opacity.clamp(0.0, 1.0)
+                * dimmed.get(&widget.id).copied().unwrap_or(1.0);
             alphas.insert(widget.id, alpha);
             let rounded = parent
                 .filter(|_| node.kind != "fixed")
