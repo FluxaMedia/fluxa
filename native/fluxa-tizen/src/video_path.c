@@ -233,21 +233,42 @@ static struct {
 } W;
 
 /* Until `until`, or until a picture is queued if `wakes`. */
+static int read_here; /* times this thread read the connection itself */
+
 static void pump(int64_t until, int wakes)
 {
+    /* The app's main thread reads the same connection, and reading waits for
+     * every thread that is about to read. When the processor was busy that held
+     * this one up for 33 ms. So the main thread reads, for us too, and only what
+     * it leaves for 12 ms is read here. */
+    static int64_t unread;
     for (;;) {
-        while (W.prepare(W.display))
-            W.pending(W.display);
         W.flush(W.display);
-        int64_t left = until - now_ns();
-        struct pollfd wait[2] = { { W.fd, POLLIN, 0 }, { P.wake, POLLIN, 0 } };
-        poll(wait, wakes ? 2 : 1, left > 1500000 ? (int)((left - 500000) / 1000000) : 0);
-        if (wait[0].revents & POLLIN)
-            W.read(W.display);
-        else
-            W.cancel(W.display);
         W.pending(W.display);
-        if (wakes && (wait[1].revents & POLLIN)) {
+        int64_t left = until - now_ns();
+        int ms = left > 1500000 ? (int)((left - 500000) / 1000000) : 0;
+        struct pollfd wait[2] = { { P.wake, POLLIN, 0 }, { W.fd, POLLIN, 0 } };
+        if (!wakes)
+            wait[0].fd = -1;
+        /* Read elsewhere, an event does not wake this thread: look every 2 ms. */
+        poll(wait, unread ? 1 : 2, unread ? (ms > 1 ? 1 : ms) : ms > 2 ? 2 : ms);
+        struct pollfd more = { W.fd, POLLIN, 0 };
+        if (poll(&more, 1, 0) != 1 || !(more.revents & POLLIN)) {
+            unread = 0;
+        } else if (!unread) {
+            unread = now_ns();
+        } else if (now_ns() - unread > 12000000) {
+            if (!W.prepare(W.display)) {
+                if (poll(&more, 1, 0) == 1 && (more.revents & POLLIN))
+                    W.read(W.display);
+                else
+                    W.cancel(W.display);
+            }
+            unread = 0;
+            read_here++;
+        }
+        W.pending(W.display);
+        if (wakes && (wait[0].revents & POLLIN)) {
             uint64_t count;
             (void)!read(P.wake, &count, sizeof count);
             return;
@@ -308,6 +329,9 @@ static void report(double step)
         S.pictures, S.late, S.given[1], S.given[2], S.given[3], S.given[4], S.given[5], S.taken[0],
         S.taken[1], S.taken[2], S.taken[3], S.taken[4], S.taken[5], S.slow, (long long)S.worst, step,
         1000 / period_ms, into_refresh / 1e6, S.held, S.short_of, S.woke / 1e6, S.overslept);
+    if (read_here)
+        SAY("the main thread left messages %d times, read here", read_here);
+    read_here = 0;
     int refused = atomic_exchange(&P.refused, 0);
     if (P.direct)
         SAY("one pass: mpv found no free buffer %d times (it asks again after 4 ms)", refused);

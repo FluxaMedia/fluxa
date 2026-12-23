@@ -607,11 +607,16 @@ impl VideoPath {
 
     /// Hands over a drawn picture once the GPU is done with it.
     pub(super) fn give(&self, gl: &glow::Context, index: usize, due: Option<Instant>) {
+        let asked = Instant::now();
         unsafe {
             if let Ok(fence) = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) {
                 gl.client_wait_sync(fence, glow::SYNC_FLUSH_COMMANDS_BIT, 100_000_000);
                 gl.delete_sync(fence);
             }
+        }
+        let took = asked.elapsed();
+        if took > Duration::from_millis(20) {
+            eprintln!("video path: the GPU took {} ms more for a picture", took.as_millis());
         }
         // Overdue has to stay overdue: cut off at now, every picture that took
         // long to draw moved the rhythm.
