@@ -24,19 +24,19 @@ pub(crate) fn addon_snapshot_plan_json(args_json: &str) -> Option<String> {
         else {
             continue;
         };
-        let Some(manifest) = manifests
+        let manifest = manifests
             .get(url)
-            .or_else(|| cached_addon(url).and_then(|addon| addon.get("manifest")))
-        else {
-            fetch.push(url.to_owned());
-            continue;
-        };
-        addons.push(json!({
+            .or_else(|| cached_addon(url).and_then(|addon| addon.get("manifest")));
+        let mut addon = json!({
             "transportUrl": url,
-            "manifest": manifest,
             "name": row.get("name").cloned().unwrap_or(Value::Null),
             "enabled": row.get("enabled").and_then(Value::as_bool).unwrap_or(true),
-        }));
+        });
+        match manifest {
+            Some(manifest) => addon["manifest"] = manifest.clone(),
+            None => fetch.push(url.to_owned()),
+        }
+        addons.push(addon);
     }
     serde_json::to_string(&json!({
         "changed": cached.get("rows") != Some(&Value::Array(rows.clone())),
@@ -45,4 +45,24 @@ pub(crate) fn addon_snapshot_plan_json(args_json: &str) -> Option<String> {
         "addons": addons,
     }))
     .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreachable_manifest_keeps_its_addon_and_is_fetched_again() {
+        let rows = json!([{"url": "https://down.test/manifest.json", "name": "Down"}]);
+        let plan = |snapshot: &Value| -> Value {
+            let args = json!({"rows": rows, "snapshot": snapshot, "manifests": {}});
+            serde_json::from_str(&addon_snapshot_plan_json(&args.to_string()).unwrap()).unwrap()
+        };
+        let first = plan(&Value::Null);
+        assert_eq!(
+            first["addons"][0]["transportUrl"],
+            "https://down.test/manifest.json"
+        );
+        assert_eq!(plan(&first)["fetch"][0], "https://down.test/manifest.json");
+    }
 }

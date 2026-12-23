@@ -14,7 +14,7 @@ fn addon_snapshot_fetches_only_new_manifests_in_server_order() {
     .unwrap();
     assert_eq!(plan["changed"], true);
     assert_eq!(plan["fetch"], json!(["https://a/manifest.json"]));
-    assert_eq!(plan["addons"][0]["enabled"], false);
+    assert_eq!(plan["addons"][1]["enabled"], false);
 
     let settled = json!({"rows": plan["rows"], "addons": plan["addons"]});
     let manifests = json!({"https://a/manifest.json": {"id": "a"}});
