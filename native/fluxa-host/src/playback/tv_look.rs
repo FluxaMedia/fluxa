@@ -808,6 +808,7 @@ impl TvLook {
             let out = look(color);
             changes.push([out[0] - color[0], out[1] - color[1], out[2] - color[2]]);
         }
+        balance_around_greys(&mut changes);
         let largest = changes.iter().flatten().fold(0f64, |big, c| big.max(c.abs()));
         if largest < 1.0 / 2048.0 {
             return None;
@@ -825,6 +826,33 @@ impl TvLook {
             scale: scale as f32,
             texels,
         })
+    }
+}
+
+/// A grey between two of the table's greys is also mixed from the six colours
+/// around them, and what those have too much of one channel would tint it.
+/// Takes that off them, a fraction of an 8-bit step each.
+fn balance_around_greys(changes: &mut [[f64; 3]]) {
+    let tint = |change: [f64; 3]| {
+        let mean = change.iter().sum::<f64>() / 3.0;
+        change.map(|c| c - mean)
+    };
+    let at = |[r, g, b]: [usize; 3]| (b * SIZE + g) * SIZE + r;
+    for n in 0..SIZE - 1 {
+        let (from, to) = (tint(changes[at([n; 3])]), tint(changes[at([n + 1; 3])]));
+        for channels_up in [1, 2] {
+            // One channel above the darker grey, or one below the brighter.
+            let three: [usize; 3] = std::array::from_fn(|channel| {
+                at(std::array::from_fn(|c| n + usize::from((c == channel) == (channels_up == 1))))
+            });
+            let near = channels_up as f64 / 3.0;
+            let sum = tint(std::array::from_fn(|c| three.iter().map(|&i| changes[i][c]).sum()));
+            for i in three {
+                for c in 0..3 {
+                    changes[i][c] -= sum[c] / 3.0 - (from[c] + (to[c] - from[c]) * near);
+                }
+            }
+        }
     }
 }
 
@@ -1427,6 +1455,12 @@ mod tests {
         for grey in [0.0, 0.25, 0.5, 0.75, 1.0] {
             let out = shade(&look, [grey, grey, grey, 1.0]);
             assert!(out[..3].iter().all(|c| (c - grey).abs() < 0.002), "{grey} -> {out:?}");
+        }
+        // Between the table's own greys too: no channel may stand out there.
+        for grey in (0..=255).map(|code| f64::from(code) / 255.0) {
+            let [r, g, b, _] = shade(&look, [grey, grey, grey, 1.0]);
+            let tint = (largest([r, g, b]) - smallest([r, g, b])) * 255.0;
+            assert!(tint < 0.12, "{} -> {tint}", grey * 255.0);
         }
     }
 
