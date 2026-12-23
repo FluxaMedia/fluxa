@@ -69,7 +69,7 @@ static void properties(int card, uint32_t id, uint32_t kind, const char *what)
     D.free_props(all);
 }
 
-struct seen { uint32_t id, fb, since, order[8]; int changes, gaps[7], known, told, last, lost; };
+struct seen { uint32_t id, fb, since, order[8]; int changes, gaps[7], known, told, last, lost, gap_before, out_of_turn; };
 
 static void *watch(void *unused)
 {
@@ -154,9 +154,14 @@ static void *watch(void *unused)
             if (at < 0 && s->known < 8)
                 s->order[at = s->known++] = fb;
             s->changes++;
-            if ((gap > 3 || gap == 1) && s->told++ < 25)
-                SAY("plane %u: refresh %u, picture %d after %d refreshes (before: %d)", s->id, last - start, at,
-                    gap, s->last);
+            /* 24 pictures a second stay 2 and 3 refreshes in turn. One that comes a
+             * refresh late can turn 2 3 2 3 into 2 3 3 2: only the order shows it. */
+            int turn = s->gap_before && (gap == 2 || gap == 3) && gap == s->gap_before;
+            s->out_of_turn += turn;
+            if ((gap > 3 || gap == 1 || turn) && s->told++ < 25)
+                SAY("plane %u: refresh %u, picture %d after %d refreshes (before: %d)%s", s->id, last - start, at,
+                    gap, s->last, turn ? ", out of turn" : "");
+            s->gap_before = gap;
             s->last = at;
             s->fb = fb;
             s->since = last;
@@ -167,9 +172,9 @@ static void *watch(void *unused)
     for (int i = 0; i < count; i++)
         if (planes[i].changes)
             SAY("plane %u: %d changes in %u refreshes, %d pictures in turn | refreshes each 1/2/3/4/5/6+: "
-                "%d/%d/%d/%d/%d/%d | %u refreshes not looked at", planes[i].id, planes[i].changes, last - start,
+                "%d/%d/%d/%d/%d/%d | %d out of turn | %u refreshes not looked at", planes[i].id, planes[i].changes, last - start,
                 planes[i].known, planes[i].gaps[1], planes[i].gaps[2], planes[i].gaps[3], planes[i].gaps[4],
-                planes[i].gaps[5], planes[i].gaps[6], missed);
+                planes[i].gaps[5], planes[i].gaps[6], planes[i].out_of_turn, missed);
     SAY("done");
 end:
     fluxa_read_marks = 0;

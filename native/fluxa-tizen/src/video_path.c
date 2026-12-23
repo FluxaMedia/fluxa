@@ -281,6 +281,25 @@ static void pump(int64_t until, int wakes)
     }
 }
 
+static int my_priority(void)
+{
+    struct sched_param p = { 0 };
+    sched_getparam(0, &p);
+    return p.sched_priority;
+}
+
+/* How long this thread has waited for a core so far, ns; -1 if not known. */
+static int64_t waited_for_core(int file)
+{
+    char text[96];
+    long n = file < 0 ? -1 : pread(file, text, sizeof text - 1, 0);
+    if (n <= 0)
+        return -1;
+    text[n] = 0;
+    char *second = strchr(text, 0x20);
+    return second ? strtoll(second, NULL, 10) : -1;
+}
+
 static void sleep_until(int64_t at)
 {
     struct timespec until = { at / 1000000000LL, at % 1000000000LL };
@@ -1101,6 +1120,7 @@ static void show_pictures(void *gfx, void *egl)
     void (*delete_fence)(void *) = GL(void, DeleteSync, void *);
 
     struct screen screen = { open("/dev/dri/card0", O_RDWR | O_CLOEXEC), 0, 0, 16683333 };
+    int sched_file = open("/proc/thread-self/schedstat", O_RDONLY | O_CLOEXEC);
     struct pace pace = { 0 };
     memset(&S, 0, sizeof S);
     int first = 1, number_of = 0;
@@ -1189,7 +1209,7 @@ static void show_pictures(void *gfx, void *egl)
 
         uint32_t number, slot = 0;
         int64_t shown;
-        int64_t drawn = now_ns(), planned = 0, slow_wait = 0, before_sleep = 0;
+        int64_t drawn = now_ns(), planned = 0, slow_wait = 0, before_sleep = 0, core_wait = -1;
         if (due && refresh(&screen, &number, &shown)) {
             int rate = rate_now ? rate_now : P.fps_x100;
             double usual_step = rate >= 1000 ? 1e11 / rate / screen.period : 0;
@@ -1227,6 +1247,7 @@ static void show_pictures(void *gfx, void *egl)
                     sleep_until(now + 2000000);
                 }
                 before_sleep = now_ns() - at;
+                core_wait = waited_for_core(sched_file);
                 sleep_until(at);
             }
             if (last_slot) {
@@ -1253,9 +1274,11 @@ static void show_pictures(void *gfx, void *egl)
                 S.woke = over;
             if (over > 1500000 && S.told++ < 12)
                 SAY("handed over %.1f ms after the planned moment | drawn %.1f ms before it | "
-                    "%+.1f ms before the last sleep, a wait before took %.1f ms too long, policy %d",
+                    "%+.1f ms before the last sleep, a wait before took %.1f ms too long, policy %d priority %d, "
+                    "core %d, %.1f ms of the last sleep spent waiting for a core",
                     over / 1e6, (planned - drawn) / 1e6, before_sleep / 1e6, slow_wait / 1e6,
-                    sched_getscheduler(0));
+                    sched_getscheduler(0), my_priority(), sched_getcpu(),
+                    core_wait < 0 ? -1.0 : (waited_for_core(sched_file) - core_wait) / 1e6);
         }
         void *screen_of = *(void **)(wayland + 40);
         busy(buffer) = 1;
@@ -1297,6 +1320,8 @@ static void show_pictures(void *gfx, void *egl)
         S.pictures++;
         report(pace.step);
     }
+    if (sched_file >= 0)
+        close(sched_file);
     if (screen.card >= 0)
         close(screen.card);
     int last = chip ? fluxa_chip_end() : -1;
