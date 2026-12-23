@@ -633,12 +633,28 @@ fn measured(color: [f64; 3]) -> [f64; 3] {
     // Very dark, brown needed nothing, and navy and purple were slightly too strong.
     let brown = ramp(high, 0.235, 0.42);
     let very_dark = 1.0 - ramp(high, 0.3, 0.5);
-    let cool = muted * smooth(ramp((b - g) / high, 0.1, 0.35)) * very_dark;
+    let blueish = muted * smooth(ramp((b - g) / high, 0.1, 0.35));
+    let cool = blueish * very_dark;
+    let light_blue = blueish - cool;
+    // Light pink was slightly too bright, most of all its red.
+    let pink = smooth(ramp((b - g) / high, 0.0, 0.08))
+        * smooth(ramp((r - g) / high, 0.1, 0.25))
+        * ramp(high, 0.5, 0.85)
+        * (1.0 - pure);
+    // Muted greens were slightly too strong, and dark ones too bright.
+    let green = muted * smooth(ramp((g - r.max(b)) / high, 0.1, 0.3));
     let mut out = recolored(
         color,
-        1.0 + warm * (0.037 * dark * muted * brown - 0.007 * pure * medium) + 0.02 * cool,
-        1.0 - 0.02 * warm * (1.0 - pure * (1.0 - medium)) - 0.05 * cool,
+        1.0 + warm * (0.037 * dark * muted * brown - 0.007 * pure * medium) + 0.02 * cool
+            + (0.012 - 0.022 * dark) * green
+            + 0.012 * light_blue
+            - 0.005 * pink,
+        1.0 - 0.02 * warm * (1.0 - pure * (1.0 - medium)) - 0.075 * cool - 0.05 * green - 0.04 * light_blue - 0.01 * pink,
     );
+    // Skin in shadow was slightly too pink.
+    let skin = warm * dark * brown * (1.0 - smooth(ramp(strength, 0.4, 0.55)));
+    out[1] *= 1.0 + 0.011 * skin;
+    out[2] *= 1.0 - 0.015 * skin;
     let near = |distance: f64| (distance / high).max(0.0).powi(3);
     out[2] *= 1.0 - 0.037 * (1.0 - full) * near(b - r.max(g));
     out[0] *= 1.0 - (0.035 - 0.009 * medium) * (1.0 - full) * near(r.min(b) - g);
@@ -655,23 +671,23 @@ fn matched(matching: &Match, color: [f64; 3]) -> [f64; 3] {
 
 /// Dark pure colours looked grey beside the video: the parts that should be nearly
 /// off were too high, the more so the darker the colour. No picture colour can
-/// lower those, so the app layer's code is changed. Measured on 23 photos.
+/// lower those, so the app layer's code is changed. Measured on photos, blue and magenta picked by eye.
 fn dark_change(color: [f64; 3]) -> [f64; 3] {
     // Of 255, for red, green, blue, cyan, magenta and yellow.
     const AT_60: [[f64; 3]; 6] = [
-        [-1.7, -7.8, -6.4],
+        [-1.3, -9.4, -6.8],
         [-3.9, -1.2, -7.3],
-        [-1.1, -4.6, 0.3],
+        [-6.4, -7.3, 0.3],
         [-2.5, -0.4, -0.5],
-        [-0.7, -5.1, -1.6],
+        [-0.7, -6.9, -1.6],
         [-1.9, -2.4, -11.7],
     ];
     const AT_110: [[f64; 3]; 6] = [
         [1.0, -3.9, -2.9],
         [-1.9, -2.2, -5.4],
-        [-0.4, -3.0, -0.1],
+        [-8.4, -5.8, -0.1],
         [0.4, 0.3, -0.2],
-        [-0.2, -3.1, -0.1],
+        [-0.2, -6.7, -0.1],
         [-0.1, -1.1, -3.4],
     ];
     let high = largest(color);
@@ -1294,8 +1310,11 @@ mod tests {
         }
         for (color, wanted) in [
             ([0.0, 191.0, 0.0], [0.0, 191.0, 0.0]),
-            ([110.0, 163.0, 103.0], [110.0, 163.0, 103.0]),
-            ([90.0, 121.0, 184.0], [90.0, 121.0, 184.0]),
+            ([110.0, 163.0, 103.0], [112.3, 163.0, 105.6]),
+            ([50.0, 70.0, 45.0], [50.2, 69.0, 45.6]),
+            ([90.0, 121.0, 184.0], [92.3, 122.3, 183.6]),
+            ([228.0, 171.0, 190.0], [226.4, 170.3, 189.0]),
+            ([110.0, 80.0, 66.0], [113.5, 83.8, 67.7]),
             ([0.0, 0.0, 191.0], [0.0, 0.0, 184.0]),
             ([191.0, 0.0, 191.0], [186.0, 0.0, 191.0]),
             ([0.0, 191.0, 191.0], [47.8, 191.0, 191.0]),
