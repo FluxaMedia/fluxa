@@ -705,6 +705,16 @@ fn dark_change(color: [f64; 3]) -> [f64; 3] {
         [-0.2, -6.7, -0.1],
         [-0.1, -1.1, -3.4],
     ];
+    dark_steps(color, &AT_60, &AT_110)
+}
+
+/// Steps of 255 for dark pure colours, from what red, green, blue, cyan, magenta and
+/// yellow need at 60 and at 110. Nothing from 191 up, and for muted colours.
+fn dark_steps(
+    color: [f64; 3],
+    at_60_table: &[[f64; 3]; 6],
+    at_110_table: &[[f64; 3]; 6],
+) -> [f64; 3] {
     let high = largest(color);
     if high <= 0.0 {
         return [0.0; 3];
@@ -722,8 +732,18 @@ fn dark_change(color: [f64; 3]) -> [f64; 3] {
         let sum = |table: &[[f64; 3]; 6]| -> f64 {
             parts.iter().zip(table).map(|(part, change)| part.max(0.0) / high * change[c]).sum()
         };
-        (at_60 * sum(&AT_60) + at_110 * sum(&AT_110)) / 255.0
+        (at_60 * sum(at_60_table) + at_110 * sum(at_110_table)) / 255.0
     })
+}
+
+/// What dark pure colours on the second plane still need after `weaker`: red, green
+/// and yellow came out too dark and too strong. Measured against the app layer.
+fn second_plane_change(color: [f64; 3]) -> [f64; 3] {
+    const AT_60: [[f64; 3]; 6] =
+        [[2.2, 1.2, -0.5], [1.6, 2.4, 0.9], [0.0; 3], [0.0; 3], [-0.5, 0.2, 0.5], [1.3, 1.6, 1.4]];
+    const AT_110: [[f64; 3]; 6] =
+        [[0.0; 3], [2.4, 1.1, 2.7], [0.0; 3], [0.4, -0.3, 0.0], [0.0; 3], [2.5, 2.7, 5.2]];
+    dark_steps(color, &AT_60, &AT_110)
 }
 
 /// A colour for the second video plane, which shows colours stronger than the
@@ -768,7 +788,9 @@ impl TvLook {
         };
         Self::from_colors(|color| {
             let code = matching.look(color);
-            weaker(std::array::from_fn(|c| grey_of(code[c], c)))
+            let out = weaker(std::array::from_fn(|c| grey_of(code[c], c)));
+            let change = second_plane_change(color);
+            std::array::from_fn(|c| (out[c] + change[c]).clamp(0.0, 1.0))
         })
     }
 
@@ -1397,6 +1419,10 @@ mod tests {
         assert_eq!(dark_change(codes([109.0, 74.0, 47.0])), [0.0; 3]);
         assert_eq!(dark_change(codes([0.0, 0.0, 191.0])), [0.0; 3]);
         assert!(dark_change(codes([60.0, 60.0, 0.0]))[2] * 255.0 < -9.0);
+        assert_eq!(second_plane_change(codes([60.0; 3])), [0.0; 3]);
+        assert_eq!(second_plane_change(codes([0.0, 191.0, 0.0])), [0.0; 3]);
+        let yellow = second_plane_change(codes([110.0, 110.0, 0.0])).map(|c| c * 255.0);
+        assert!((yellow[2] - 5.2).abs() < 1e-9, "{yellow:?}");
         let look = TvLook::for_second_plane(&unchanged(), ColorSpace::Auto).expect("a look");
         for grey in [0.0, 0.25, 0.5, 0.75, 1.0] {
             let out = shade(&look, [grey, grey, grey, 1.0]);
