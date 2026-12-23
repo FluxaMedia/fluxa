@@ -165,25 +165,34 @@ impl Presenter {
             queue: queue.clone(),
             presentation: Default::default(),
         };
-        if cfg!(target_arch = "wasm32") {
-            return Self {
-                state,
-                queue: queue.clone(),
-                thread: None,
-                inline: Some(output),
-            };
+        let (thread, inline) = Self::start(&state, output);
+        Self {
+            state,
+            queue: queue.clone(),
+            thread,
+            inline,
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start(
+        state: &Arc<State>,
+        output: Output,
+    ) -> (Option<std::thread::JoinHandle<()>>, Option<Output>) {
         let shared = state.clone();
         let thread = std::thread::Builder::new()
             .name("fluxa-present".into())
             .spawn(move || shared.run(output))
             .ok();
-        Self {
-            state,
-            queue: queue.clone(),
-            thread,
-            inline: None,
-        }
+        (thread, None)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn start(
+        _: &Arc<State>,
+        output: Output,
+    ) -> (Option<std::thread::JoinHandle<()>>, Option<Output>) {
+        (None, Some(output))
     }
 
     pub(super) fn show(&self, mut frame: Frame) {
