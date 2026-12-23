@@ -1399,15 +1399,19 @@ fn step(widgets: &mut [Widget]) -> (bool, bool) {
         if let Some(tween) = widget.tween.as_ref() {
             let t = (tween.start.elapsed().as_secs_f32() / tween.secs).clamp(0.0, 1.0);
             let shown = tween.from.mix(widget.target, t * t * (3.0 - 2.0 * t));
+            changed |= t >= 1.0
+                || shown.width != widget.style.width
+                || shown.height != widget.style.height
+                || shown.max_width != widget.style.max_width;
             widget.style.opacity = shown.opacity;
             widget.style.width = shown.width;
             widget.style.height = shown.height;
+            widget.style.max_width = shown.max_width;
             if t >= 1.0 {
                 widget.tween = None;
             } else {
                 active = true;
             }
-            changed = true;
         }
         if changed {
             widget.spec.take();
@@ -1522,19 +1526,18 @@ impl MountedSkin {
             .source
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(old, source));
-        let (animating, _) = if self.animating {
+        let (animating, reshaped) = if self.animating {
             step(&mut self.roots)
         } else {
             (false, false)
         };
-        let stepped = self.animating;
         self.animating = animating;
         let mut invalid = std::mem::take(&mut *self.invalid.borrow_mut());
         for &id in &invalid {
             invalidate(&self.roots, id);
         }
         if !source_changed
-            && !stepped
+            && !reshaped
             && !restyle
             && invalid.is_empty()
             && self.settled(viewport)
@@ -1545,57 +1548,68 @@ impl MountedSkin {
         if restyle {
             self.tracks.clear();
         }
-        let mut moved = stepped || !invalid.is_empty() || restyle;
+        let mut moved = reshaped || !invalid.is_empty() || restyle;
         let mut unsolved = moved;
+        let mut rebuilt = false;
         for _ in 0..SETTLE_PASSES {
-            let pins = self.pins.borrow().clone();
-            let mut members = IdMap::default();
-            let mut pass = Pass {
-                next_id: &mut self.next_id,
-                ids: &mut self.ids,
-                tracks: &mut self.tracks,
-                members: &mut members,
-                pins: &pins,
-                revealed: &self.revealed,
-                view: View {
-                    scrolled: &self.scrolled,
-                    fresh: HashMap::new(),
-                    placed: &self.placed,
-                    size: Vec2::new(viewport.width, viewport.height),
-                    scroll_y: viewport.scroll_y,
-                },
-                row_offsets: &self.row_offsets,
-                float: self.float.get(),
-                stale: &invalid,
-                restyle,
-                ordinal: 0,
-                scroller: (Scroller::Screen, None),
-                item: None,
-                seen: Vec::new(),
-                tweening: false,
-                changed: false,
+            let rebuild = source_changed || restyle || !invalid.is_empty() || !self.settled(viewport);
+            let seen = if rebuild {
+                rebuilt = true;
+                let pins = self.pins.borrow().clone();
+                let mut members = IdMap::default();
+                let mut pass = Pass {
+                    next_id: &mut self.next_id,
+                    ids: &mut self.ids,
+                    tracks: &mut self.tracks,
+                    members: &mut members,
+                    pins: &pins,
+                    revealed: &self.revealed,
+                    view: View {
+                        scrolled: &self.scrolled,
+                        fresh: HashMap::new(),
+                        placed: &self.placed,
+                        size: Vec2::new(viewport.width, viewport.height),
+                        scroll_y: viewport.scroll_y,
+                    },
+                    row_offsets: &self.row_offsets,
+                    float: self.float.get(),
+                    stale: &invalid,
+                    restyle,
+                    ordinal: 0,
+                    scroller: (Scroller::Screen, None),
+                    item: None,
+                    seen: Vec::new(),
+                    tweening: false,
+                    changed: false,
+                };
+                self.roots = Widget::reconcile(
+                    std::mem::take(&mut self.roots),
+                    source,
+                    &[],
+                    &mut pass,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                    0,
+                );
+                let changed = pass.changed;
+                let seen = std::mem::take(&mut pass.seen);
+                self.animating |= pass.tweening;
+                for root in &self.roots {
+                    carry_members(root, &self.members, &mut members);
+                }
+                self.members = members;
+                restyle = false;
+                moved |= changed;
+                if changed || unsolved || self.viewport.is_none() {
+                    unsolved = true;
+                    self.catalog = Catalog::of(&self.roots);
+                    self.apply_row_offsets();
+                }
+                seen
+            } else {
+                self.roots.iter().flat_map(|root| root.tracks.iter().cloned()).collect()
             };
-            self.roots = Widget::reconcile(
-                std::mem::take(&mut self.roots),
-                source,
-                &[],
-                &mut pass,
-                &mut Vec::new(),
-                &mut Vec::new(),
-                0,
-            );
-            let changed = pass.changed;
-            let seen = std::mem::take(&mut pass.seen);
-            self.animating |= pass.tweening;
-            for root in &self.roots {
-                carry_members(root, &self.members, &mut members);
-            }
-            self.members = members;
-            restyle = false;
-            moved |= changed;
-            if changed || std::mem::take(&mut unsolved) || self.viewport.is_none() {
-                self.catalog = Catalog::of(&self.roots);
-                self.apply_row_offsets();
+            if std::mem::take(&mut unsolved) {
                 self.solve(viewport, shaper, scale, wordmark_aspect);
             }
             measure_tracks(&mut self.tracks, &seen, &self.placed);
@@ -1615,7 +1629,7 @@ impl MountedSkin {
         self.style_generation = style_generation;
         self.scale = scale;
         self.wordmark_aspect = wordmark_aspect;
-        if moved {
+        if rebuilt && moved {
             self.label();
         }
         moved
