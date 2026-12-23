@@ -315,6 +315,7 @@ impl AppSession {
             .map(|addons| {
                 addons
                     .iter()
+                    .filter(|addon| !fluxa_core::kits::is_virtual(addon))
                     .filter_map(|addon| {
                         let url = addon
                             .get("transportUrl")
@@ -412,12 +413,15 @@ impl AppSession {
         )
         .and_then(|value| value.as_str().map(ToOwned::to_owned))
         .unwrap_or(active_id);
-        let installed = installed.clone();
+        let mut installed = installed.clone();
+        if let Some(list) = installed.as_array_mut() {
+            list.retain(|addon| !fluxa_core::kits::is_virtual(addon));
+        }
         match self
             .storage
             .write_json(&Storage::addons_key(&owner), &installed)
         {
-            Ok(()) => self.persisted_addons = installed,
+            Ok(()) => self.persisted_addons = snapshot["addons"]["installed"].clone(),
             Err(error) => crate::log!("[fluxa-session] saving add-ons failed: {error}"),
         }
     }

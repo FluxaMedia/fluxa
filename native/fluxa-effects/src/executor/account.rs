@@ -343,7 +343,7 @@ impl EffectExecutor {
         };
         let mut addons = addons;
         if let Some(list) = addons.as_array_mut() {
-            list.retain(|addon| !fluxa_core::kits::is_kit(addon));
+            list.retain(|addon| !fluxa_core::kits::is_virtual(addon));
             list.extend(super::mediaserver::addons(&self.storage, active_id));
             list.extend(fluxa_core::kits::addons(
                 &self.kit_prefs(active_id),
