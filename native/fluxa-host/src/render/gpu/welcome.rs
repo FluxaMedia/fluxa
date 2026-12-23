@@ -469,6 +469,7 @@ impl Gpu {
             hdr.report_first_video(&self.adapter.get_info());
             mounted.stale |= std::mem::take(&mut hdr.dirty);
         }
+        self.artwork.hold_uploads(mounted.skin.moving());
         timer.mark("scene");
         let started = web_time::Instant::now();
         let free = self.presenter.idle();

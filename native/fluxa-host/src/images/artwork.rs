@@ -18,6 +18,7 @@ fn artwork_options(image: &fluxa_ui::gfx::ColorImage, animated: bool) -> fluxa_u
 const MAX_WAITING_UPLOADS: usize = 8;
 const UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 const LOW_MEMORY_UPLOAD_BYTES: usize = 384 * 1024;
+const LONGEST_HOLD: Duration = Duration::from_millis(600);
 const MIN_ARTWORK_TEXTURES: usize = 128;
 const MAX_ARTWORK_TEXTURES: usize = 1024;
 const MIN_DECODED_BYTES: usize = 16 * 1024 * 1024;
@@ -80,6 +81,7 @@ struct ConvertedArtwork {
 
 pub(crate) struct ArtworkLoader {
     converted: std::collections::VecDeque<ConvertedArtwork>,
+    held_since: Option<Instant>,
     pub(crate) fetcher: ArtworkFetcher,
     textures: HashMap<String, ArtworkTexture>,
     pub(crate) uploader: Option<Uploader>,
@@ -209,6 +211,7 @@ impl ArtworkLoader {
             animations: HashMap::new(),
             animation_checked: HashSet::new(),
             converted: std::collections::VecDeque::new(),
+            held_since: None,
             active_animations: HashSet::new(),
             animation_slots: HashSet::new(),
             animation_inflight: HashSet::new(),
@@ -279,8 +282,25 @@ impl ArtworkLoader {
         self.advance_animations(context);
     }
 
+    pub(crate) fn hold_uploads(&mut self, moving: bool) {
+        self.held_since = moving.then(|| self.held_since.unwrap_or_else(Instant::now));
+    }
+
+    fn uploads_held(&mut self) -> bool {
+        let Some(since) = self.held_since else {
+            return false;
+        };
+        if since.elapsed() < LONGEST_HOLD {
+            return true;
+        }
+        self.held_since = Some(Instant::now());
+        false
+    }
+
     pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context) -> bool {
-        let budget = if fluxa_artwork::low_memory() {
+        let budget = if self.uploads_held() {
+            0
+        } else if fluxa_artwork::low_memory() {
             LOW_MEMORY_UPLOAD_BYTES
         } else {
             UPLOAD_BYTES

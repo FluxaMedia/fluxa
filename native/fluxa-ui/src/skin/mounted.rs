@@ -1530,6 +1530,10 @@ impl MountedSkin {
         })
     }
 
+    pub fn moving(&self) -> bool {
+        self.animating || self.gliding.get()
+    }
+
     pub fn arrange(
         &mut self,
         source: &Arc<Vec<Resolved>>,
