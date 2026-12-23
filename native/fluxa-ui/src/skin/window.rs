@@ -83,7 +83,27 @@ impl Track {
         first.min(lines.saturating_sub(1))..lines
     }
 
-    pub fn demand(&self, offset: f32, extent: f32, over: f32, pins: &[usize]) -> Vec<Range<usize>> {
+    pub fn keeping(&self, needed: Vec<Range<usize>>, ahead: &[Range<usize>]) -> Vec<Range<usize>> {
+        let mut ranges = needed;
+        for span in &self.spans {
+            for reach in ahead {
+                let kept = span.start.max(reach.start)..span.end.min(reach.end);
+                if !kept.is_empty() {
+                    ranges.push(kept);
+                }
+            }
+        }
+        merge(ranges)
+    }
+
+    pub fn demand(
+        &self,
+        offset: f32,
+        extent: f32,
+        over: f32,
+        margin: usize,
+        pins: &[usize],
+    ) -> Vec<Range<usize>> {
         let lines = self.lines();
         if lines == 0 {
             return Vec::new();
@@ -91,7 +111,7 @@ impl Track {
         let fallback = guess(self.axis.unwrap_or(Axis::Y), self.per_line, extent);
         let from = offset - self.origin;
         let seen = self.visible(from - over, from + extent + over, fallback);
-        let mut ranges = vec![seen.start.saturating_sub(1)..(seen.end + 1).min(lines)];
+        let mut ranges = vec![seen.start.saturating_sub(margin)..(seen.end + margin).min(lines)];
         ranges.extend(
             pins.iter()
                 .filter(|line| **line < lines)
@@ -167,12 +187,12 @@ mod tests {
     #[test]
     fn a_far_pin_adds_its_own_segment_instead_of_mounting_the_gap() {
         let track = track(100, 1, 90.0);
-        assert_eq!(track.demand(0.0, 300.0, 0.0, &[50]), vec![0..4, 49..52]);
+        assert_eq!(track.demand(0.0, 300.0, 0.0, 1, &[50]), vec![0..4, 49..52]);
     }
 
     #[test]
     fn grid_demand_counts_lines_and_stops_at_the_last() {
         let track = track(20, 6, 90.0);
-        assert_eq!(track.demand(5000.0, 300.0, 0.0, &[]), vec![2..4]);
+        assert_eq!(track.demand(5000.0, 300.0, 0.0, 1, &[]), vec![2..4]);
     }
 }

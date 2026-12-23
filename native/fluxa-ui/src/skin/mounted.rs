@@ -42,6 +42,8 @@ struct Widget {
     reveals: bool,
 }
 
+const AHEAD: usize = 2;
+
 const FIXED: u8 = 1;
 const RAIL: u8 = 2;
 const PANE: u8 = 4;
@@ -200,6 +202,8 @@ struct Tween {
 #[derive(Default)]
 pub struct MountedSkin {
     animating: bool,
+    behind: bool,
+    gliding: Cell<bool>,
     source: Option<Arc<Vec<Resolved>>>,
     roots: Vec<Widget>,
     viewport: Option<Viewport>,
@@ -445,6 +449,7 @@ struct View<'a> {
     placed: &'a Placed,
     size: Vec2,
     scroll_y: f32,
+    margin: usize,
 }
 
 impl View<'_> {
@@ -478,7 +483,7 @@ impl View<'_> {
     fn covers(&self, track: &Track, pins: &[usize]) -> bool {
         let offset = self.offset(track);
         let extent = self.extent(track);
-        let need = track.demand(offset, extent, track.overscan(extent) * 0.5, pins);
+        let need = track.demand(offset, extent, track.overscan(extent) * 0.5, self.margin, pins);
         track.holds(&need)
     }
 }
@@ -638,7 +643,13 @@ impl Pass<'_> {
             let pins = pinned(self.pins, self.revealed, &key, &track);
             let offset = self.view.offset(&track);
             let extent = self.view.extent(&track);
-            let spans = track.demand(offset, extent, track.overscan(extent), &pins);
+            let over = track.overscan(extent);
+            let ahead = track.demand(offset, extent, over, AHEAD, &pins);
+            let spans = if self.view.margin == AHEAD {
+                ahead
+            } else {
+                track.keeping(track.demand(offset, extent, over, 1, &pins), &ahead)
+            };
             let fallback = window::guess(axis, per_line, extent);
             let lines = track.lines();
             let mut lead = None;
@@ -1492,6 +1503,7 @@ impl MountedSkin {
             placed: &self.placed,
             size: Vec2::new(viewport.width, viewport.height),
             scroll_y: viewport.scroll_y,
+            margin: 1,
         }
     }
 
@@ -1541,7 +1553,13 @@ impl MountedSkin {
         for &id in &invalid {
             invalidate(&self.roots, id);
         }
+        let prepare = self.behind
+            && !self.animating
+            && !self.gliding.get()
+            && !source_changed
+            && self.viewport == Some(viewport);
         if !source_changed
+            && !prepare
             && !reshaped
             && !restyle
             && invalid.is_empty()
@@ -1557,7 +1575,7 @@ impl MountedSkin {
         let mut unsolved = moved;
         let mut rebuilt = false;
         for _ in 0..SETTLE_PASSES {
-            let rebuild = source_changed || restyle || !invalid.is_empty() || !self.settled(viewport);
+            let rebuild = prepare || source_changed || restyle || !invalid.is_empty() || !self.settled(viewport);
             let seen = if rebuild {
                 rebuilt = true;
                 let pins = self.pins.borrow().clone();
@@ -1575,6 +1593,7 @@ impl MountedSkin {
                         placed: &self.placed,
                         size: Vec2::new(viewport.width, viewport.height),
                         scroll_y: viewport.scroll_y,
+                        margin: if prepare { AHEAD } else { 1 },
                     },
                     row_offsets: &self.row_offsets,
                     float: self.float.get(),
@@ -1629,6 +1648,7 @@ impl MountedSkin {
                 break;
             }
         }
+        self.behind = rebuilt && !prepare;
         self.source = Some(source.clone());
         self.viewport = Some(viewport);
         self.style_generation = style_generation;
@@ -3924,7 +3944,8 @@ impl MountedSkin {
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;
         }
-        if gliding || self.animating || !self.invalid.borrow().is_empty() {
+        self.gliding.set(gliding);
+        if gliding || self.animating || self.behind || !self.invalid.borrow().is_empty() {
             input_state.context.request_repaint();
         }
         if let Some(hot) = rail_hot {
