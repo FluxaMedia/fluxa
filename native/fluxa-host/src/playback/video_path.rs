@@ -6,6 +6,10 @@
 //! drawing of every picture. With "onepass" mpv draws Y, U and V straight into
 //! the TV's buffers (GL_EXT_YUV_target), subtitles included; whatever does not allow that leads
 //! back to the usual way.
+//!
+//! Videos the TV decodes for mpv can go the same way in one pass, but to the
+//! TV's second video plane (the "TV subtitle lead" setting's "plane2"): the
+//! decoder's own picture stays on the main one, below ours.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -18,17 +22,30 @@ use web_time::Instant;
 
 pub const IMAGES: usize = 5;
 
+/// How the pictures reach the TV.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// Drawn as RGB; the platform draws them again for the TV.
+    TwoPass = 0,
+    /// Drawn into the TV's own buffers.
+    OnePass = 1,
+    /// The same, on the second video plane.
+    SecondPlane = 2,
+}
+
 /// What the platform provides.
 pub struct Platform {
     /// Opens the path for pictures of this size and tells the TV their frame
-    /// rate (0: does not); the surfaces to draw into. If the last is true
-    /// there are none yet, but `buffers` once it is open.
-    pub start: fn(u32, u32, f64, bool) -> Option<[*mut c_void; IMAGES]>,
+    /// rate (0: does not); the surfaces to draw into. Only for `TwoPass`: the
+    /// other routes have none yet, but `buffers` once open.
+    pub start: fn(u32, u32, f64, Route) -> Option<[*mut c_void; IMAGES]>,
     /// 0 while it opens, 1 once open, below 0 if that failed.
     pub state: fn() -> i32,
-    /// The TV's own buffers, and which of them the platform drew its test
-    /// pattern into (see `Probe`).
-    pub buffers: fn() -> (Vec<*mut c_void>, usize),
+    /// Whether the display has our picture, on top of the decoder's.
+    pub shown: fn() -> bool,
+    /// The TV's own buffers, and which of them, if any, the platform drew its
+    /// test pattern into (see `VideoPath::probe`).
+    pub buffers: fn() -> (Vec<*mut c_void>, Option<usize>),
     /// A free surface.
     pub take: fn() -> Option<usize>,
     /// Shows a surface when due (None: at once), or gives it back undrawn.
@@ -52,6 +69,11 @@ pub(crate) static ANNOUNCE: AtomicBool = AtomicBool::new(true);
 pub(crate) static ONE_PASS: AtomicBool = AtomicBool::new(false);
 /// Whether the next video runs the second plane probe instead.
 pub(crate) static PROBE: AtomicBool = AtomicBool::new(false);
+/// Whether videos the TV decodes for mpv go to its second video plane.
+pub(crate) static SECOND_PLANE: AtomicBool = AtomicBool::new(false);
+/// Whether one does now. The TV's own clock then times pictures and sound, so
+/// the speed stays as it is.
+static ON_SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// The open video's frames in 1000 s, 0 until known.
 static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
 
@@ -61,6 +83,10 @@ pub fn set_platform(platform: Platform) {
 
 pub(crate) fn wanted() -> bool {
     WANTED.load(Ordering::Relaxed) && PLATFORM.get().is_some()
+}
+
+pub(crate) fn second_plane_wanted() -> bool {
+    SECOND_PLANE.load(Ordering::Relaxed) && PLATFORM.get().is_some()
 }
 
 /// The second plane probe while it runs; the window is empty meanwhile.
@@ -96,6 +122,10 @@ fn announced_rate() -> f64 {
     if !ANNOUNCE.load(Ordering::Relaxed) {
         return 0.0;
     }
+    frame_rate()
+}
+
+fn frame_rate() -> f64 {
     for _ in 0..60 {
         let rate = FRAME_RATE.load(Ordering::Relaxed);
         if rate > 0 {
@@ -111,6 +141,9 @@ fn announced_rate() -> f64 {
 /// 2-3 rhythm every 8 s, a small hitch in a pan. None while the screen's rate is
 /// unknown; 1 if it would take more than 0.15%.
 pub(crate) fn even_speed(fps: f64) -> Option<f64> {
+    if ON_SECOND_PLANE.load(Ordering::Relaxed) {
+        return None;
+    }
     let refresh = PLATFORM.get().and_then(|platform| (platform.refresh)())?;
     Some(fit(refresh, fps))
 }
@@ -195,8 +228,7 @@ pub(super) struct VideoPath {
     display: *mut c_void,
     destroy_image: DestroyImage,
     targets: Vec<Target>,
-    /// The targets are the TV's own, and hold Y, U and V.
-    one_pass: bool,
+    route: Route,
 }
 
 impl VideoPath {
@@ -211,14 +243,34 @@ impl VideoPath {
         // The TV has four buffers: at 50 or 60 pictures a second too few are
         // free while mpv draws ahead.
         if ONE_PASS.load(Ordering::Relaxed) && rate > 1.0 && rate < 30.5 {
-            if let Some(path) = Self::open_as(instance, display, gl, size, rate, true) {
+            if let Some(path) =
+                Self::open_as(instance, display, gl, size, rate, Route::OnePass)
+            {
                 return Some(path);
             }
             eprintln!("video path: not in one pass, drawing twice instead");
         } else if ONE_PASS.load(Ordering::Relaxed) {
             eprintln!("video path: one pass only up to 30 fps, this is {rate:.2}");
         }
-        Self::open_as(instance, display, gl, size, rate, false)
+        Self::open_as(instance, display, gl, size, rate, Route::TwoPass)
+    }
+
+    /// For a video the TV decodes: on its second video plane.
+    pub(super) fn open_second_plane(
+        instance: &egl::DynamicInstance<egl::EGL1_4>,
+        display: egl::Display,
+        gl: &glow::Context,
+        size: [u32; 2],
+    ) -> Option<Self> {
+        let rate = frame_rate();
+        // Three buffers.
+        if rate > 30.5 {
+            eprintln!("video path: the second plane only up to 30 fps, this is {rate:.2}");
+            return None;
+        }
+        let path = Self::open_as(instance, display, gl, size, rate, Route::SecondPlane);
+        ON_SECOND_PLANE.store(path.is_some(), Ordering::Relaxed);
+        path
     }
 
     /// The usual way, after one pass failed on a picture.
@@ -228,7 +280,7 @@ impl VideoPath {
         gl: &glow::Context,
         size: [u32; 2],
     ) -> Option<Self> {
-        Self::open_as(instance, display, gl, size, announced_rate(), false)
+        Self::open_as(instance, display, gl, size, announced_rate(), Route::TwoPass)
     }
 
     fn open_as(
@@ -237,8 +289,9 @@ impl VideoPath {
         gl: &glow::Context,
         size: [u32; 2],
         rate: f64,
-        one_pass: bool,
+        route: Route,
     ) -> Option<Self> {
+        let one_pass = route != Route::TwoPass;
         let platform = PLATFORM.get()?;
         let find = |name: &str| instance.get_proc_address(name).map(|found| found as *const c_void);
         let (create, destroy, target) = (
@@ -252,7 +305,7 @@ impl VideoPath {
             eprintln!("video path: no GL_EXT_YUV_target");
             return None;
         }
-        let Some(surfaces) = (platform.start)(size[0], size[1], rate, one_pass) else {
+        let Some(surfaces) = (platform.start)(size[0], size[1], rate, route) else {
             (platform.stop)();
             return None;
         };
@@ -261,7 +314,7 @@ impl VideoPath {
             display: display.as_ptr(),
             destroy_image: unsafe { std::mem::transmute(destroy) },
             targets: Vec::new(),
-            one_pass,
+            route,
         };
         if !one_pass && !path.import(create, target, &surfaces, gl) {
             path.close(gl);
@@ -317,7 +370,7 @@ impl VideoPath {
     /// buffer looks the same when the TV's library drew the pattern itself.
     /// Y is 100 everywhere; U is 64 and 192 in turn along a row, V down a
     /// column, so what the GPU stores for 2x2 pixels tells how it averages.
-    unsafe fn probe(&self, gl: &glow::Context, size: [u32; 2], pattern: usize) -> Result<(), String> {
+    unsafe fn probe(&self, gl: &glow::Context, size: [u32; 2], pattern: Option<usize>) -> Result<(), String> {
         unsafe {
             let draw = program(gl, DRAW_PATTERN)?;
             let read = program(gl, READ_YUV);
@@ -339,7 +392,7 @@ impl VideoPath {
         &self,
         gl: &glow::Context,
         size: [u32; 2],
-        pattern: usize,
+        pattern: Option<usize>,
         draw: glow::NativeProgram,
         read: glow::NativeProgram,
     ) -> Result<(), String> {
@@ -382,7 +435,7 @@ impl VideoPath {
                 [pixels[20], pixels[21], pixels[22]]
             };
             while gl.get_error() != glow::NO_ERROR {}
-            let by_egl = self.targets.get(pattern).map(&look);
+            let by_egl = pattern.and_then(|at| self.targets.get(at)).map(&look);
             let mut by_us = Vec::new();
             for target in &self.targets {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
@@ -416,7 +469,7 @@ impl VideoPath {
         gl: &glow::Context,
     ) -> Result<(), String> {
         let kept = [IMAGE_PRESERVED, 1, egl::NONE];
-        let kind = if self.one_pass { TEXTURE_EXTERNAL } else { glow::TEXTURE_2D };
+        let kind = if self.one_pass() { TEXTURE_EXTERNAL } else { glow::TEXTURE_2D };
         unsafe {
             let image = create(
                 self.display,
@@ -431,7 +484,7 @@ impl VideoPath {
             let texture = gl.create_texture()?;
             gl.bind_texture(kind, Some(texture));
             target(kind, image);
-            if self.one_pass {
+            if self.one_pass() {
                 gl.tex_parameter_i32(kind, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
                 gl.tex_parameter_i32(kind, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
             }
@@ -474,7 +527,17 @@ impl VideoPath {
 
     /// Whether the framebuffers take Y, U and V instead of RGB.
     pub(super) fn one_pass(&self) -> bool {
-        self.one_pass
+        self.route != Route::TwoPass
+    }
+
+    pub(super) fn second_plane(&self) -> bool {
+        self.route == Route::SecondPlane
+    }
+
+    /// Whether the window may be emptied: on the second plane not before our
+    /// picture covers the decoder's own.
+    pub(super) fn shown(&self) -> bool {
+        !self.second_plane() || (self.platform.shown)()
     }
 
     /// Hands over a drawn picture once the GPU is done with it.
@@ -502,6 +565,7 @@ impl VideoPath {
             }
         }
         (self.platform.stop)();
+        ON_SECOND_PLANE.store(false, Ordering::Relaxed);
     }
 }
 

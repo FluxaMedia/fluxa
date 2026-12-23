@@ -7,7 +7,12 @@
  * keeps an even 2-3-2-3 rhythm on a 60 Hz screen.
  *
  * The setting's value "onepass" saves the second drawing: mpv draws into the
- * NV12 buffers of the library itself, and the thread only hands them over. */
+ * NV12 buffers of the library itself, and the thread only hands them over.
+ *
+ * Videos the TV decodes for mpv go the same way to the second video plane, which
+ * lies on top of the main one: that has the decoder's own picture, and its memory
+ * is the decoder's. As Samsung's 360 degree player does it: the second scaler,
+ * and buffers of our own from the second plane's memory. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -44,6 +49,16 @@ static _Atomic int64_t into_refresh = 8000000;
 typedef void *(*fn_p)();
 typedef int (*fn_i)();
 enum { FREE, DRAWING, QUEUED, READING };
+enum { TWO_PASS, ONE_PASS, SECOND_PLANE }; /* routes, as in fluxa-host's video_path.rs */
+
+/* The second plane: what it is called where, its buffers, and their layout. */
+enum {
+    MAIN_SCALER = 7, SECOND_SCALER = 16, /* categories of the resource manager */
+    SECOND_DEVICE = 18,                  /* the device behind the second one */
+    SECOND_NUMBER = 1,                   /* the window system's number for it */
+    SECOND_BUFFERS = 3, LINE = 3840, LINES = 2160,
+};
+#define FORMAT_NV12 0x3231564E
 
 static struct {
     pthread_t thread;
@@ -62,6 +77,11 @@ static struct {
     void *buffer[BUFFERS];
     volatile unsigned char *held; /* every 12 bytes: the TV still has it */
     _Atomic int refused;          /* times mpv found none free */
+    /* The second plane. */
+    int second, closing;
+    volatile int shown; /* the display has our picture, on top */
+    int64_t asked, granted, opened; /* when */
+    void *bufmgr, *part[SECOND_BUFFERS][2]; /* Y, colour */
 } P = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = -1 };
 
 static int64_t now_ns(void)
@@ -317,6 +337,78 @@ static int conflict(int handle, int type, void *request, void *data)
 }
 
 static void show_pictures(void *gfx, void *egl);
+int fluxa_on_second_plane(const char *when, int *on_top); /* plane2.c */
+
+static int since_asked(int64_t at)
+{
+    return (int)((at - P.asked) / 1000000);
+}
+
+/* tbm_surface_info_s */
+struct layout {
+    uint32_t w, h, format, bpp, size, planes;
+    struct { void *at; uint32_t size, offset, stride; void *more[3]; } plane[4];
+    void *more[4];
+};
+
+/* Three pictures in the second plane's own memory, for mpv to draw into. The
+ * plane finds them by their number, and reads lines of 3840 bytes. */
+static int second_memory(void)
+{
+    int missing = 0;
+    void *(*start)(int) = find(P.tbm, "tbm_bufmgr_init", &missing);
+    void *(*allocate)(void *, int, int) = find(P.tbm, "tbm_bo_alloc", &missing);
+    void *(*wrap)(struct layout *, void **, int) =
+        find(P.tbm, "tbm_surface_internal_create_with_bos", &missing);
+    P.bufmgr = missing ? NULL : start(-1);
+    if (!P.bufmgr)
+        return 0;
+    for (int i = 0; i < SECOND_BUFFERS; i++) {
+        /* As the TV's own player asks: bit 27 the second plane, then the
+         * number, then Y or colour. */
+        void **part = P.part[i];
+        part[0] = allocate(P.bufmgr, LINE * LINES, (i | 8) << 24 | 0x210000);
+        part[1] = allocate(P.bufmgr, LINE * LINES / 2, (i | 8) << 24 | 0x310000);
+        struct layout about = { P.w, P.h, FORMAT_NV12, 12, 0, 2, { { 0 } }, { 0 } };
+        about.plane[0].size = LINE * LINES;
+        about.plane[1].size = LINE * LINES / 2;
+        about.plane[0].stride = about.plane[1].stride = LINE;
+        about.size = about.plane[0].size + about.plane[1].size;
+        void *made = part[0] && part[1] ? wrap(&about, part, 2) : NULL;
+        pthread_mutex_lock(&P.lock);
+        P.buffer[i] = made;
+        pthread_mutex_unlock(&P.lock);
+        if (!made) {
+            SAY("second plane: no memory for buffer %d (%p, %p)", i, part[0], part[1]);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void drop_buffers(void)
+{
+    int missing = 0;
+    fn_i let_go = find(P.tbm, "tbm_surface_internal_unref", &missing);
+    for (int i = 0; i < BUFFERS; i++) {
+        if (P.buffer[i] && let_go)
+            let_go(P.buffer[i]);
+        P.buffer[i] = NULL;
+    }
+    if (!P.bufmgr)
+        return;
+    void (*free_part)(void *) = find(P.tbm, "tbm_bo_unref", &missing);
+    void (*end)(void *) = find(P.tbm, "tbm_bufmgr_deinit", &missing);
+    for (int i = 0; i < 2 * SECOND_BUFFERS && free_part; i++) {
+        void **part = &P.part[i / 2][i % 2];
+        if (*part)
+            free_part(*part);
+        *part = NULL;
+    }
+    if (end)
+        end(P.bufmgr);
+    P.bufmgr = NULL;
+}
 
 /* Tells the TV's picture chip what is coming, size and frame rate, as the TV's
  * own player does for each video, and that it ended. Without it the chip has
@@ -461,6 +553,7 @@ static void *run(void *unused)
     fn_i give = find(rm, "rm_deallocate_resources", &missing);
     int (*init)(unsigned, int, unsigned, unsigned) = find(gfx, "Gfx_Videooutput_Initialize", &missing);
     fn_i finish = find(gfx, "Gfx_Videooutput_Finalize", &missing);
+    fn_i device_of = P.second ? find(rm, "rm_find_device_id", &missing) : NULL;
     static int32_t request[64], given[512];
     memset(request, 0, sizeof request);
     memset(given, 0, sizeof given);
@@ -468,17 +561,25 @@ static void *run(void *unused)
         registered = sign_up(conflict, NULL, &handle, NULL);
         /* One main video scaler, as the photo viewer asks for it. */
         request[0] = 1;
-        request[1] = 7;
+        request[1] = P.second ? SECOND_SCALER : MAIN_SCALER;
         request[21] = 2;
         if (!registered)
             allocated = take(handle, request, given);
     }
-    int opened = -1;
-    if (!allocated) {
+    int opened = -1, usable = !allocated;
+    if (usable && P.second) {
+        P.granted = now_ns();
+        int device = device_of(given[1]);
+        if (device != SECOND_DEVICE)
+            SAY("second plane: scaler %d is device %d, not %d", given[1], device, SECOND_DEVICE);
+        usable = device == SECOND_DEVICE && second_memory();
+    }
+    if (usable) {
         /* The library points EGL at its own platform for the whole process. */
         const char *platform = getenv("EGL_PLATFORM");
         char *before = platform ? strdup(platform) : NULL;
-        opened = init(P.parent, given[1], P.w, P.h);
+        /* The window system puts a number it does not know on the main plane. */
+        opened = init(P.parent, P.second ? SECOND_NUMBER : given[1], P.w, P.h);
         if (before)
             setenv("EGL_PLATFORM", before, 1);
         else
@@ -487,7 +588,11 @@ static void *run(void *unused)
     }
     SAY("registered %d, scaler %d (id %d), opened %d on window %u", registered, allocated, given[1],
         opened, P.parent);
-    if (!opened) {
+    if (!opened && P.second) {
+        P.opened = now_ns();
+        show_pictures(gfx, egl);
+        finish();
+    } else if (!opened) {
         announce_start(P.fps_x100);
         show_pictures(gfx, egl);
         announce_end();
@@ -496,6 +601,9 @@ static void *run(void *unused)
     }
     if (P.state >= 0)
         P.state = -1;
+    /* mpv has let go of them; if the TV ended this, it has not yet. */
+    if (P.second && P.closing)
+        drop_buffers();
     if (!allocated) {
         memset(request, 0, sizeof request);
         request[0] = 1;
@@ -711,6 +819,66 @@ static void disown_buffers(void)
     SAY("one pass: mpv still draws");
 }
 
+/* The second plane: gives mpv our own buffers. */
+static int second_buffers(char *wayland)
+{
+    enum { KIND = 0, BUFFER = 12, MAGIC = 149 };
+    for (int i = 0; i < SECOND_BUFFERS; i++) {
+        volatile int32_t *about = *(volatile int32_t **)(wayland + 160 + 24 * i);
+        if (!*(void **)(wayland + 84 + 12 * i) || !about || about[KIND] != 9 || about[BUFFER] != i ||
+            about[MAGIC] != 0x1234abcd) {
+            SAY("second plane: the library's buffer %d looks different, not used", i);
+            return 0;
+        }
+    }
+    pthread_mutex_lock(&P.lock);
+    P.pattern = -1;
+    P.held = (volatile unsigned char *)wayland + 88;
+    P.count = SECOND_BUFFERS;
+    pthread_mutex_unlock(&P.lock);
+    SAY("second plane: mpv draws into %d buffers of its own, %dx%d in lines of %d", SECOND_BUFFERS, P.w,
+        P.h, LINE);
+    return 1;
+}
+
+/* Looks whether the display has our picture on the second plane, on top of the
+ * main one: until it does after the start, then after every jump or pause, and
+ * silently every 10 s. */
+static struct { int64_t at, first; const char *why; int wrong; } C;
+
+static int look(void)
+{
+    int on_top = -1, on = fluxa_on_second_plane(P.shown ? C.why : NULL, &on_top);
+    int64_t now = now_ns();
+    if (on && on_top != 2) {
+        if (!P.shown) {
+            P.shown = 1;
+            SAY("second plane: asked, granted after %d ms, open after %d, first picture handed over after %d, on "
+                "the display after %d", since_asked(P.granted), since_asked(P.opened), since_asked(C.first),
+                since_asked(now));
+            fluxa_on_second_plane("start", NULL);
+        }
+        C.wrong = 0;
+        C.why = NULL;
+        C.at = now + 10000000000LL;
+        return 1;
+    }
+    if (!P.shown) {
+        C.at = now + 40000000;
+        if (now - C.first < 1500000000LL)
+            return 1;
+    } else {
+        C.why = "again";
+        C.at = now + 700000000;
+        if (!C.wrong++)
+            return 1;
+    }
+    fluxa_on_second_plane("given up", NULL);
+    SAY("second plane: %s, drawing into the window instead",
+        on ? "the main plane is on top of it" : "our picture is not on it");
+    return 0;
+}
+
 static void show_pictures(void *gfx, void *egl)
 {
     int missing = 0;
@@ -747,24 +915,32 @@ static void show_pictures(void *gfx, void *egl)
     char *egl_data = data[0], *wayland = data[1];
     W.display = *(void **)wayland;
     W.fd = fd_of(W.display);
-    int count = buffers(egl_data);
+    int count = P.second ? SECOND_BUFFERS : buffers(egl_data);
+    if (P.second && !second_buffers(wayland)) {
+        disown_buffers();
+        return;
+    }
     tell_buffers(wayland, count, P.fps_x100);
     on_release(wayland, release);
-    /* The library counts the lines of NV12 in pairs: with the full height the
-     * picture filled only the upper half of the screen. */
-    crop(0, 0, P.w, P.h / 2);
+    /* The library's buffers have lines of 1920 bytes, the display reads lines of
+     * 3840: with the full height the picture filled only the upper half of the
+     * screen. Ours on the second plane have the long lines: half the height
+     * showed the upper half of the picture. */
+    crop(0, 0, P.w, P.second ? P.h : P.h / 2);
     geometry(0, 0, P.w, P.h);
 #define busy(i) (*(volatile unsigned char *)(wayland + 88 + 12 * (i)))
     /* The setting's value "chip": past the window system (chip.c). */
     const char *straight = getenv("FLUXA_VIDEO_CHIP");
-    int chip = straight && *straight == '1' &&
+    int chip = !P.second && straight && *straight == '1' &&
                fluxa_chip_open(wayland, count, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
     /* Where the safest moment is depends on who takes the pictures (measured). */
     into_refresh = chip ? 14000000 : 8000000;
     if (chip)
         on_release(wayland, fluxa_chip_released);
     int direct = P.direct;
-    if (direct) {
+    if (P.second) {
+        on_release(wayland, keep_buffer);
+    } else if (direct) {
         if (!own_buffers(egl_data, wayland, count, dpy, surface, swap, buffer_index)) {
             disown_buffers();
             return;
@@ -825,7 +1001,11 @@ static void show_pictures(void *gfx, void *egl)
     int rate_now = 0;
     M.last = -1;
     M.frame = 0;
+    memset(&C, 0, sizeof C);
+    int64_t last_due = 0;
     while (!P.stop) {
+        if (C.at && now_ns() >= C.at && !look())
+            break;
         pthread_mutex_lock(&P.lock);
         int index = -1;
         int64_t due = 0;
@@ -838,7 +1018,8 @@ static void show_pictures(void *gfx, void *egl)
         pthread_mutex_unlock(&P.lock);
         if (index < 0) {
             /* With both, mpv waits for buffers that only the clock frees. */
-            pump(now_ns() + (chip && direct ? 3000000 : 100000000), 1);
+            int64_t until = now_ns() + (chip && direct ? 3000000 : 100000000);
+            pump(C.at && C.at < until ? C.at : until, 1);
             if (chip)
                 fluxa_chip_free();
             continue;
@@ -972,6 +1153,18 @@ static void show_pictures(void *gfx, void *egl)
             mute(0);
             SAY("first picture shown, buffer %d, GL error %x", buffer, error());
             first = 0;
+            if (P.second) {
+                C.first = now_ns();
+                C.at = C.first + 20000000;
+            }
+        }
+        if (P.second) {
+            /* A break in the due times: a jump or a pause. */
+            if (P.shown && last_due && due && (due < last_due || due - last_due > 400000000)) {
+                C.why = "after a jump or pause";
+                C.at = now_ns() + 300000000;
+            }
+            last_due = due ? due : last_due;
         }
         S.pictures++;
         report(pace.step);
@@ -999,13 +1192,21 @@ end:
 }
 
 /* Creates the surfaces mpv draws into and opens the video path below the
- * window. Whether that worked shows in fluxa_video_path_state. With `direct`
- * mpv draws into the TV's own buffers (fluxa_video_path_buffers, once open). */
-int fluxa_video_path_start(void *window, int w, int h, int fps_x100, int lead_ms, int direct,
+ * window. Whether that worked shows in fluxa_video_path_state. Except for the
+ * TWO_PASS route mpv draws into fluxa_video_path_buffers, once open. */
+int fluxa_video_path_start(void *window, int w, int h, int fps_x100, int lead_ms, int route,
                            void **images)
 {
     if (P.running)
         return 0;
+    int direct = route != TWO_PASS;
+    P.second = route == SECOND_PLANE;
+    P.shown = P.closing = 0;
+    P.asked = P.granted = P.opened = now_ns();
+    if (P.second && (w > LINE || h > LINES)) {
+        SAY("second plane: %dx%d is too large", w, h);
+        return 0;
+    }
     int missing = 0;
     void *wl2 = open_lib("libecore_wl2.so.1", RTLD_LOCAL);
     unsigned (*id_of)(void *) = find(wl2, "ecore_wl2_window_resource_id_get", &missing);
@@ -1046,8 +1247,14 @@ int fluxa_video_path_state(void)
     return P.state;
 }
 
-/* The TV's own buffers for mpv to draw into; how many. EGL's test pattern is in
- * one of them. */
+/* Whether the display has our picture on the second plane, on top. */
+int fluxa_video_path_shown(void)
+{
+    return P.shown;
+}
+
+/* The buffers for mpv to draw into; how many. EGL's test pattern is in one of
+ * them, unless `pattern` is below 0. */
 int fluxa_video_path_buffers(void **buffers, int *pattern)
 {
     pthread_mutex_lock(&P.lock);
@@ -1101,6 +1308,7 @@ void fluxa_video_path_give(int index, int drawn, int64_t due_in)
 
 void fluxa_video_path_stop(void)
 {
+    P.closing = 1;
     P.stop = 1;
     if (P.running) {
         uint64_t one = 1;
@@ -1115,12 +1323,7 @@ void fluxa_video_path_stop(void)
             destroy(P.image[i]);
         P.image[i] = NULL;
     }
-    fn_i let_go = find(P.tbm, "tbm_surface_internal_unref", &missing);
-    for (int i = 0; i < BUFFERS; i++) {
-        if (P.buffer[i] && let_go)
-            let_go(P.buffer[i]);
-        P.buffer[i] = NULL;
-    }
+    drop_buffers();
 }
 
 /* The screen's refreshes a second, 0 until counted over three seconds. */

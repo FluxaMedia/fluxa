@@ -674,8 +674,9 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     let tv_lead = match get("tvSubtitleLead") {
         Some(ms @ ("auto" | "-300" | "-250" | "-200" | "-150" | "-100" | "-50" | "0" | "20" | "40" | "60" | "80"
             | "100" | "120" | "160" | "200")) => ms,
-        // TV sync: the TV holds Fluxa's window back itself, so no shift.
-        Some("sync") => "off",
+        // TV sync: the TV holds Fluxa's window back itself, so no shift. The same
+        // with the pictures on the second video plane: the subtitles are in them.
+        Some("sync" | "plane2") => "off",
         _ => "auto",
     };
     set_env("MPV_ESPLUS_SUB_LEAD", tv_lead);
@@ -699,7 +700,7 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
     // hold Fluxa's picture back by its own video processing delay (GV Sync).
     set_env(
         "MPV_ESPLUS_VIDEO_SYNC",
-        if get("tvSubtitleLead") == Some("sync") { "1" } else { "0" },
+        if matches!(get("tvSubtitleLead"), Some("sync" | "plane2")) { "1" } else { "0" },
     );
     vec![
         ("sub-ass-render-threads", threads.to_owned()),
@@ -751,11 +752,14 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     );
     // Read by fluxa-tizen when it opens the path (chip.c).
     set_env("FLUXA_VIDEO_CHIP", if matches!(get("hi10pScreen"), Some("chip" | "chiponce")) { "1" } else { "0" });
-    // A probe, not in the menu: our pictures on the second video plane. A video
-    // the TV decodes for mpv must then leave the second scaler alone.
-    let probe = get("hi10pScreen") == Some("plane2");
+    // Videos the TV decodes for mpv: shown on the second video plane, with the
+    // subtitles in the picture. The TV's decoder must then leave the second
+    // scaler alone. The probe, not in the menu, only tries that plane.
+    let second = get("tvSubtitleLead") == Some("plane2");
+    super::video_path::SECOND_PLANE.store(second, std::sync::atomic::Ordering::Relaxed);
+    let probe = !second && get("hi10pScreen") == Some("plane2");
     super::video_path::PROBE.store(probe, std::sync::atomic::Ordering::Relaxed);
-    set_env("MPV_ESPLUS_VIDEO_RESOURCE", if probe { "0" } else { "3" });
+    set_env("MPV_ESPLUS_VIDEO_RESOURCE", if second || probe { "0" } else { "3" });
     set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
     // TV audio: Surround (lossless PCM, up to 7.1, the track's own rate; mpv
     // steps down when the TV refuses a format) or Stereo 16-bit 48 kHz.

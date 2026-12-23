@@ -552,14 +552,24 @@ fn run(
     let mut update = false;
     let mut pace = Pace::default();
     // Decided at the first picture: only then is it known who shows the video.
-    let mut path = None;
-    let mut path_tried = !super::video_path::wanted();
+    let mut path: Option<super::video_path::VideoPath> = None;
+    let mut path_tried =
+        !super::video_path::wanted() && !super::video_path::second_plane_wanted();
+    // The window still covers the video plane, until our first picture is there.
+    let mut covered = false;
     let mut one_pass_failed = false;
     let mut probe = None;
     let mut probe_tried = !super::video_path::Probe::wanted();
     while !stop.load(Ordering::Acquire) {
         update |= render.take_opengl_update();
-        if !update {
+        if covered && path.as_ref().is_some_and(|path| path.shown()) {
+            covered = false;
+            outside.store(true, Ordering::Relaxed);
+            see_through(&gl, framebuffers[0], &slots);
+        }
+        // The TV can take the second plane back while nothing moves.
+        let gone = path.as_ref().is_some_and(|path| path.second_plane() && !path.alive());
+        if !update && !gone {
             std::thread::park_timeout(Duration::from_millis(20));
             continue;
         }
@@ -595,10 +605,16 @@ fn run(
             && let Some((_, on_tv_plane)) = render.next_frame_due_in()
         {
             path_tried = true;
-            if !on_tv_plane {
+            if super::video_path::second_plane_wanted() && render.next_frame_decoded_by_tv() {
+                // If that fails, into the window; the main plane is the decoder's.
+                path = super::video_path::VideoPath::open_second_plane(
+                    instance, display, &gl, size,
+                );
+                covered = path.is_some();
+            } else if !on_tv_plane && super::video_path::wanted() {
                 path = super::video_path::VideoPath::open(instance, display, &gl, size);
             }
-            if path.is_some() {
+            if path.is_some() && !covered {
                 outside.store(true, Ordering::Relaxed);
                 see_through(&gl, framebuffers[0], &slots);
             }
@@ -606,8 +622,14 @@ fn run(
         if std::mem::take(&mut one_pass_failed)
             && let Some(old) = path.take()
         {
+            let second = old.second_plane();
             old.close(&gl);
-            path = super::video_path::VideoPath::open_two_pass(instance, display, &gl, size);
+            covered = false;
+            if second {
+                eprintln!("video path: not on the second plane, drawing into the window instead");
+            } else {
+                path = super::video_path::VideoPath::open_two_pass(instance, display, &gl, size);
+            }
             outside.store(path.is_some(), Ordering::Relaxed);
         }
         if path.as_ref().is_some_and(|path| !path.alive())
@@ -615,6 +637,7 @@ fn run(
         {
             eprintln!("video drawing thread: the TV took its video path back");
             outside.store(false, Ordering::Relaxed);
+            covered = false;
             lost.close(&gl);
         }
         if let Some(path) = path.as_ref() {

@@ -93,7 +93,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 60] = [
     row(
         "TV subtitle lead",
         "tvSubtitleLead",
-        &["auto", "off", "sync", "-300", "-250", "-200", "-150", "-100", "-50", "0", "40", "80", "120", "160", "200"],
+        &["auto", "off", "sync", "plane2", "-300", "-250", "-200", "-150", "-100", "-50", "0", "40", "80", "120", "160", "200"],
     ),
     row(
         "Picture timing",

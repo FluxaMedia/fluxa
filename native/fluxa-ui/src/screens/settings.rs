@@ -525,6 +525,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         "subtitleLateFrames" if value != "auto" => format!("{value}s"),
         "tvSubtitleLead" if value == "off" => localized_or("settings.option.off", "Off", language),
         "tvSubtitleLead" if value == "sync" => "TV sync (test)".to_owned(),
+        "tvSubtitleLead" if value == "plane2" => "TV decodes, own video plane (test)".to_owned(),
         "tvSubtitleLead" if value == "auto" => "Automatic".to_owned(),
         "videoPresentLead" if value == "asap" => "As soon as drawn".to_owned(),
         "videoPresentLead" if value == "refresh" => "Follow the screen refresh".to_owned(),

@@ -459,8 +459,10 @@ static int64_t property(int card, uint32_t id, uint32_t kind, const char *name)
 }
 
 /* Which picture the display has on its two video planes. Only reads. True when
- * the second one shows a picture, which can only be ours. */
-static int on_second_plane(const char *when)
+ * the second one shows a picture, which can only be ours. `order` gets which of
+ * them is on top: 0 the second, 2 the main one, -1 unknown. Also for
+ * video_path.c. Without `when` it only logs what fails. */
+int fluxa_on_second_plane(const char *when, int *on_top)
 {
     static const char *const names[] = {
         "drmModeGetPlaneResources", "drmModeFreePlaneResources", "drmModeGetPlane", "drmModeFreePlane",
@@ -476,7 +478,7 @@ static int on_second_plane(const char *when)
     }
     int card = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
     if (missing || card < 0) {
-        SAY("%s: cannot look at the planes (%d missing, card %d)", when, missing, card);
+        SAY("%s: cannot look at the planes (%d missing, card %d)", when ? when : "check", missing, card);
         if (card >= 0)
             close(card);
         return 0;
@@ -505,9 +507,17 @@ static int on_second_plane(const char *when)
     if (crtc)
         order = property(card, crtc, 0xcccccccc, "dp_order");
     close(card);
-    SAY("%s: main plane %u has picture %u, second plane %u has picture %u, order %lld (0 second on top, 2 main)",
-        when, id[0], picture[0], id[1], picture[1], (long long)order);
+    if (when)
+        SAY("%s: main plane %u has picture %u, second plane %u has picture %u, order %lld (0 second on top, 2 main)",
+            when, id[0], picture[0], id[1], picture[1], (long long)order);
+    if (on_top)
+        *on_top = (int)order;
     return picture[1] != 0;
+}
+
+static int on_second_plane(const char *when)
+{
+    return fluxa_on_second_plane(when, NULL);
 }
 
 static int refresh(int card, uint32_t *number, int64_t *at)
@@ -610,7 +620,7 @@ static void show_all(void)
         }
     }
     L.on_release(wayland, keep);
-    L.crop(0, 0, P.w, P.h / 2); /* the library counts lines of NV12 in pairs */
+    L.crop(0, 0, P.w, P.h); /* our lines are as long as the plane's; see video_path.c */
     L.geometry(0, 0, P.w, P.h);
     int gpu = gpu_ready(display);
     for (int i = 0; i < BUFFERS; i++)

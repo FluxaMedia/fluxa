@@ -302,6 +302,12 @@ impl MpvRenderState {
                 self.api.error_string(result)
             ));
         }
+        if target.internal_format == -1 {
+            // The TV has no picture for it: the last one stays. mpv must not
+            // wait for this one to be shown.
+            unsafe { (self.api.mpv_render_context_report_swap)(self.render_context) };
+            return Ok(false);
+        }
         if target.internal_format != 0 {
             return Err("mpv did not draw into the YUV picture".to_string());
         }
@@ -319,6 +325,20 @@ impl MpvRenderState {
     /// Also tells whether the TV shows the video itself, so that the picture
     /// only carries subtitles (a flag of Fluxa's libmpv).
     pub fn next_frame_due_in(&self) -> Option<(std::time::Duration, bool)> {
+        const ON_TV_PLANE: u64 = 1 << 32;
+        let (wait, flags) = self.next_frame_info()?;
+        Some((wait, flags & ON_TV_PLANE != 0))
+    }
+
+    /// Whether the TV decodes the video of the next timed frame and hands its
+    /// pictures to mpv (the "TV sync" settings).
+    pub fn next_frame_decoded_by_tv(&self) -> bool {
+        const DECODED_BY_TV: u64 = 1 << 33;
+        self.next_frame_info()
+            .is_some_and(|(_, flags)| flags & DECODED_BY_TV != 0)
+    }
+
+    fn next_frame_info(&self) -> Option<(std::time::Duration, u64)> {
         if self.render_context.is_null() {
             return None;
         }
@@ -343,13 +363,9 @@ impl MpvRenderState {
         // target_time is on mpv's nanosecond clock (vo_frame pts), not the
         // microsecond one the API notes name.
         let wait = info.target_time - unsafe { now_ns(self.handle) };
-        const ON_TV_PLANE: u64 = 1 << 32;
-        (0..1_000_000_000).contains(&wait).then(|| {
-            (
-                std::time::Duration::from_nanos(wait as u64),
-                info.flags & ON_TV_PLANE != 0,
-            )
-        })
+        (0..1_000_000_000)
+            .contains(&wait)
+            .then(|| (std::time::Duration::from_nanos(wait as u64), info.flags))
     }
 
     pub fn report_swap(&mut self) {

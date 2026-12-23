@@ -3,7 +3,7 @@
 use std::ffi::{c_int, c_void};
 use std::time::Duration;
 
-use fluxa_host::video_path::{IMAGES, Platform, set_platform};
+use fluxa_host::video_path::{IMAGES, Platform, Route, set_platform};
 
 /// How long after they are due pictures go out: one refresh. mpv starts drawing
 /// 41 ms before, and some were ready only a few ms before their refresh, or after
@@ -17,10 +17,11 @@ unsafe extern "C" {
         height: c_int,
         fps_x100: c_int,
         lead_ms: c_int,
-        direct: c_int,
+        route: c_int,
         images: *mut *mut c_void,
     ) -> c_int;
     fn fluxa_video_path_state() -> c_int;
+    fn fluxa_video_path_shown() -> c_int;
     fn fluxa_video_path_buffers(buffers: *mut *mut c_void, pattern: *mut c_int) -> c_int;
     fn fluxa_video_path_take() -> c_int;
     fn fluxa_video_path_give(index: c_int, drawn: c_int, due_in: i64);
@@ -51,7 +52,7 @@ pub fn watch_planes() {
 
 pub fn register() {
     set_platform(Platform {
-        start: |width, height, fps, direct| {
+        start: |width, height, fps, route: Route| {
             let window = crate::ffi::WINDOW.load(std::sync::atomic::Ordering::Relaxed);
             let mut images = [std::ptr::null_mut(); IMAGES];
             let started = unsafe {
@@ -62,19 +63,20 @@ pub fn register() {
                     // Cut off, not rounded, as the TV's player has it: 2397.
                     (fps * 100.0 + 0.001) as c_int,
                     -HOLD_MS,
-                    direct.into(),
+                    route as c_int,
                     images.as_mut_ptr(),
                 )
             };
             (started != 0).then_some(images)
         },
         state: || unsafe { fluxa_video_path_state() },
+        shown: || unsafe { fluxa_video_path_shown() != 0 },
         buffers: || {
             let mut buffers = [std::ptr::null_mut(); IMAGES];
             let mut pattern = -1;
             let count = unsafe { fluxa_video_path_buffers(buffers.as_mut_ptr(), &mut pattern) };
             let count = usize::try_from(count).unwrap_or(0);
-            (buffers[..count].to_vec(), usize::try_from(pattern).unwrap_or(0))
+            (buffers[..count].to_vec(), usize::try_from(pattern).ok())
         },
         take: || usize::try_from(unsafe { fluxa_video_path_take() }).ok(),
         give: |index, drawn, due_in: Option<Duration>| unsafe {
