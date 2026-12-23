@@ -7,7 +7,7 @@ use super::*;
 
 pub(super) const MINI: usize = 0;
 pub(super) const MODAL: usize = 1;
-pub(super) const MENU: usize = 2;
+pub(super) const MENU: usize = fluxa_ui::MENU_LAYER - 1;
 pub(super) const SEARCH: usize = 3;
 pub(super) const WATCH: usize = 4;
 pub(super) const UPDATE: usize = 5;

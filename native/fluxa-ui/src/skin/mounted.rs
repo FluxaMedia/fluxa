@@ -294,7 +294,7 @@ const DRESSING_SLOT: u32 = 1 << 16;
 const RING_GAP: f32 = 3.0;
 const PLAIN_FOCUS_SCALE: f32 = 1.25;
 const SHADOW_SLOT: u32 = 63;
-const ID_STRIDE: usize = 1 << 20;
+pub(crate) const ID_STRIDE: usize = 1 << 20;
 const LAYER_STRIDE: i32 = 1 << 20;
 
 fn bled(mask: u8, safe: Insets) -> Insets {
