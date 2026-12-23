@@ -780,6 +780,10 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
         ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
         ("audio-channels", if surround { "auto" } else { "stereo" }.to_owned()),
+        // The second plane shows each picture at its time by itself, so mpv may
+        // let go of one 20 ms early. The next is then drawn that much sooner;
+        // until its own time mpv held it, never more than 42 ms ahead at 24 fps.
+        ("video-queue-offset", if second { "0.02" } else { "0" }.to_owned()),
     ];
     // A shader cache mpv can write to (its default is under HOME, which the
     // TV app may not have), so the GPU does not compile them at every start.
