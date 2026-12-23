@@ -11,7 +11,7 @@
 //! The arithmetic repeats the TV's own (17 points per axis, 512 = full light).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 /// Points per axis of the TV's tables.
 const NODES: usize = 17;
@@ -599,6 +599,110 @@ impl Match {
     }
 }
 
+/// How bright a picture code is, for the two corrections below.
+fn level([r, g, b]: [f64; 3]) -> f64 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn recolored(color: [f64; 3], brightness: f64, strength: f64) -> [f64; 3] {
+    let level = level(color);
+    color.map(|c| (brightness * (level + strength * (c - level))).clamp(0.0, 1.0))
+}
+
+/// A picture colour, changed by what the app layer beside the TV's video still
+/// showed at the tuned settings, in photos and by eye. Warm colours: dark muted
+/// ones came out up to 4 % too dark, most slightly too strong. The pure ones were
+/// right at full strength, where they had been matched, but not below: blue too
+/// bright, magenta with too much red, cyan with too little. The rest was right,
+/// and greys stay as they are.
+fn measured(color: [f64; 3]) -> [f64; 3] {
+    let [r, g, b] = color;
+    let high = largest(color);
+    if high <= 0.0 {
+        return color;
+    }
+    // Measured at 110, 191 and 255 of 255.
+    let medium = smooth(ramp(high, 0.43, 0.75));
+    let full = smooth(ramp(high, 0.75, 1.0));
+
+    let strength = (high - smallest(color)) / high;
+    let pure = ramp(strength, 0.65, 0.95);
+    let muted = smooth(ramp(strength, 0.1, 0.4)) * (1.0 - pure);
+    let dark = 1.0 - ramp(level(color), 0.30, 0.72);
+    let warm = smooth(ramp((r - b) / high, 0.1, 0.35));
+    // Very dark, brown needed nothing, and navy and purple were slightly too strong.
+    let brown = ramp(high, 0.235, 0.42);
+    let very_dark = 1.0 - ramp(high, 0.3, 0.5);
+    let cool = muted * smooth(ramp((b - g) / high, 0.1, 0.35)) * very_dark;
+    let mut out = recolored(
+        color,
+        1.0 + warm * (0.037 * dark * muted * brown - 0.007 * pure * medium) + 0.02 * cool,
+        1.0 - 0.02 * warm * (1.0 - pure * (1.0 - medium)) - 0.05 * cool,
+    );
+    let near = |distance: f64| (distance / high).max(0.0).powi(3);
+    out[2] *= 1.0 - 0.037 * (1.0 - full) * near(b - r.max(g));
+    out[0] *= 1.0 - (0.035 - 0.009 * medium) * (1.0 - full) * near(r.min(b) - g);
+    out[0] += high * (0.25 * medium - 0.17 * full) * near(g.min(b) - r);
+    out
+}
+
+/// The app layer's code for a picture colour, with what was measured.
+fn matched(matching: &Match, color: [f64; 3]) -> [f64; 3] {
+    let code = matching.look(measured(color));
+    let change = dark_change(color);
+    std::array::from_fn(|c| (code[c] + change[c]).clamp(0.0, 1.0))
+}
+
+/// Dark pure colours looked grey beside the video: the parts that should be nearly
+/// off were too high, the more so the darker the colour. No picture colour can
+/// lower those, so the app layer's code is changed. Measured on 23 photos.
+fn dark_change(color: [f64; 3]) -> [f64; 3] {
+    // Of 255, for red, green, blue, cyan, magenta and yellow.
+    const AT_60: [[f64; 3]; 6] = [
+        [-1.7, -7.8, -6.4],
+        [-3.9, -1.2, -7.3],
+        [-1.1, -4.6, 0.3],
+        [-2.5, -0.4, -0.5],
+        [-0.7, -5.1, -1.6],
+        [-1.9, -2.4, -11.7],
+    ];
+    const AT_110: [[f64; 3]; 6] = [
+        [1.0, -3.9, -2.9],
+        [-1.9, -2.2, -5.4],
+        [-0.4, -3.0, -0.1],
+        [0.4, 0.3, -0.2],
+        [-0.2, -3.1, -0.1],
+        [-0.1, -1.1, -3.4],
+    ];
+    let high = largest(color);
+    if high <= 0.0 {
+        return [0.0; 3];
+    }
+    let pure = ramp((high - smallest(color)) / high, 0.65, 0.95);
+    let near_110 = ramp(high * 255.0, 60.0, 110.0);
+    let (at_60, at_110) = (
+        pure * (1.0 - near_110) * (high * 255.0 / 60.0).min(1.0),
+        pure * near_110 * (1.0 - ramp(high * 255.0, 110.0, 191.0)),
+    );
+    // How much of each of the six the colour is made of.
+    let [r, g, b] = color;
+    let parts = [r - g.max(b), g - r.max(b), b - r.max(g), g.min(b) - r, r.min(b) - g, r.min(g) - b];
+    std::array::from_fn(|c| {
+        let sum = |table: &[[f64; 3]; 6]| -> f64 {
+            parts.iter().zip(table).map(|(part, change)| part.max(0.0) / high * change[c]).sum()
+        };
+        (at_60 * sum(&AT_60) + at_110 * sum(&AT_110)) / 255.0
+    })
+}
+
+/// A colour for the second video plane, which shows colours stronger than the
+/// main one. Measured the same way.
+fn weaker(color: [f64; 3]) -> [f64; 3] {
+    let spread = largest(color) - smallest(color);
+    let strength = 0.885 - 0.06 * smooth(ramp(spread, 0.28, 0.42));
+    recolored(color, 1.0 + 0.012 * ramp(spread, 0.0, 0.15), strength)
+}
+
 /// The change of every colour, for the shader: SIZE points per axis, red
 /// fastest, 10 bits per channel around 512.
 #[derive(Clone, Debug, PartialEq)]
@@ -612,15 +716,34 @@ impl TvLook {
     /// None when the change is too small to see.
     pub fn new(gamut: &[Rgb], space: ColorSpace, video_gamma: f64) -> Option<Self> {
         let matching = Match::new(gamut, space, video_gamma);
-        Self::from_colors(|color| matching.look(color))
+        Self::from_colors(|color| matched(&matching, color))
     }
 
-    /// Only what the TV itself does for the colour space, for our pictures on its
-    /// second video plane: there it applies the gamma and the contrast, but no
-    /// colour space.
-    pub fn color_space_only(gamut: &[Rgb], space: ColorSpace) -> Option<Self> {
-        let table = tv_table(gamut, space);
-        Self::from_colors(|color| shown(&table, color))
+    /// For our pictures on the TV's second video plane. The TV applies the gamma
+    /// and the contrast there, but no colour space, and shows colours stronger.
+    pub fn for_second_plane(gamut: &[Rgb], space: ColorSpace) -> Option<Self> {
+        const STEPS: usize = 1020;
+        let matching = Match::new(gamut, space, TUNED_GAMMA);
+        // The table's own brightness curve is the app layer's, so back through it.
+        let greys: Vec<[f64; 3]> =
+            (0..=STEPS).map(|n| matching.look([n as f64 / STEPS as f64; 3])).collect();
+        let grey_of = |code: f64, c: usize| {
+            let next = greys.partition_point(|grey| grey[c] < code);
+            if next == 0 || next > STEPS {
+                return if next == 0 { 0.0 } else { 1.0 };
+            }
+            let (from, to) = (greys[next - 1][c], greys[next][c]);
+            ((next - 1) as f64 + (code - from) / (to - from)) / STEPS as f64
+        };
+        Self::from_colors(|color| {
+            let code = matched(&matching, color);
+            weaker(std::array::from_fn(|c| grey_of(code[c], c)))
+        })
+    }
+
+    /// The same with the TV's colour space unknown, or left alone.
+    fn second_plane_only() -> Option<Self> {
+        Self::from_colors(weaker)
     }
 
     fn from_colors(look: impl Fn([f64; 3]) -> [f64; 3]) -> Option<Self> {
@@ -654,7 +777,7 @@ impl TvLook {
 
 static LOOK: Mutex<(u32, Option<Arc<TvLook>>)> = Mutex::new((0, None));
 
-/// The same for the second video plane, see `TvLook::color_space_only`.
+/// The same for the second video plane, see `TvLook::for_second_plane`.
 static SECOND_PLANE: Mutex<(u32, Option<Arc<TvLook>>)> = Mutex::new((0, None));
 
 pub fn offer_for_second_plane(look: Option<TvLook>) {
@@ -663,12 +786,18 @@ pub fn offer_for_second_plane(look: Option<TvLook>) {
     slot.1 = look.map(Arc::new);
 }
 
-pub(crate) fn for_second_plane() -> (u32, Option<Arc<TvLook>>) {
+/// With `match_tv` off, or the TV's colour space unknown, only what the plane needs.
+pub(crate) fn for_second_plane(match_tv: bool) -> (u32, Option<Arc<TvLook>>) {
+    static ALONE: LazyLock<Option<Arc<TvLook>>> =
+        LazyLock::new(|| TvLook::second_plane_only().map(Arc::new));
     if SECOND_PLANE_AS_IS.load(Ordering::Relaxed) {
         return (0, None);
     }
     let slot = SECOND_PLANE.lock().unwrap_or_else(PoisonError::into_inner);
-    (slot.0, slot.1.clone())
+    match &slot.1 {
+        Some(look) if match_tv => (slot.0, Some(look.clone())),
+        _ => (u32::MAX, ALONE.clone()),
+    }
 }
 
 /// Colours to draw over the second plane, to compare the two by eye. A test, set
@@ -815,8 +944,8 @@ mod tests {
             (ColorSpace::Native, -1, &NATM),
         ];
         for (space, step, colors) in cases {
-            let look = TvLook::new(&gamut, space, gamma(step)).expect("a look");
             let matching = Match::new(&gamut, space, gamma(step));
+            let look = TvLook::from_colors(|color| matching.look(color)).expect("a look");
             for (color, wanted) in colors {
                 let [r, g, b] = color.map(|c| f64::from(c) / 255.0);
                 let exact = matching.look([r, g, b]).map(|c| c * 255.0);
@@ -1142,6 +1271,55 @@ mod tests {
         let look = TvLook::new(&unchanged(), neutral, GAMMA).expect("a look");
         assert_eq!(TvLook::new(&unchanged(), ColorSpace::Auto, GAMMA).as_ref(), Some(&look));
         greys_follow_the_curve(&look, greys(-1));
+    }
+
+    /// What was measured on photos of the TV: brown and brick a little brighter,
+    /// strong colours hardly changed, and the second plane without a tint in greys.
+    #[test]
+    fn measured_corrections_leave_greys_alone() {
+        let codes = |c: [f64; 3]| c.map(|c| c / 255.0);
+        for grey in [0.0, 16.0, 128.0, 255.0] {
+            for out in [measured(codes([grey; 3])), weaker(codes([grey; 3]))] {
+                assert!(out.iter().all(|c| (c * 255.0 - grey).abs() < 1e-6), "{grey} -> {out:?}");
+            }
+        }
+        for (color, wanted) in [
+            ([109.0, 74.0, 47.0], 1.034),
+            ([170.0, 91.0, 71.0], 1.026),
+            ([224.0, 171.0, 138.0], 1.0),
+            ([191.0, 0.0, 0.0], 0.993),
+        ] {
+            let change = level(measured(codes(color))) / level(codes(color));
+            assert!((change - wanted).abs() < 0.004, "{color:?} -> {change}");
+        }
+        for (color, wanted) in [
+            ([0.0, 191.0, 0.0], [0.0, 191.0, 0.0]),
+            ([110.0, 163.0, 103.0], [110.0, 163.0, 103.0]),
+            ([90.0, 121.0, 184.0], [90.0, 121.0, 184.0]),
+            ([0.0, 0.0, 191.0], [0.0, 0.0, 184.0]),
+            ([191.0, 0.0, 191.0], [186.0, 0.0, 191.0]),
+            ([0.0, 191.0, 191.0], [47.8, 191.0, 191.0]),
+            ([0.0, 0.0, 255.0], [0.0, 0.0, 255.0]),
+            ([255.0, 0.0, 255.0], [255.0, 0.0, 255.0]),
+            ([0.0, 255.0, 255.0], [20.4, 255.0, 255.0]),
+            ([0.0, 0.0, 110.0], [0.0, 0.0, 106.0]),
+            ([110.0, 0.0, 110.0], [106.2, 0.0, 110.0]),
+            ([0.0, 110.0, 110.0], [0.0, 110.0, 110.0]),
+            ([110.0, 0.0, 0.0], [110.0, 0.0, 0.0]),
+        ] {
+            let out = measured(codes(color)).map(|c| c * 255.0);
+            let off = (0..3).map(|c| (out[c] - wanted[c]).abs()).fold(0.0, f64::max);
+            assert!(off < 0.8, "{color:?} -> {out:?}");
+        }
+        assert_eq!(dark_change(codes([60.0; 3])), [0.0; 3]);
+        assert_eq!(dark_change(codes([109.0, 74.0, 47.0])), [0.0; 3]);
+        assert_eq!(dark_change(codes([0.0, 0.0, 191.0])), [0.0; 3]);
+        assert!(dark_change(codes([60.0, 60.0, 0.0]))[2] * 255.0 < -9.0);
+        let look = TvLook::for_second_plane(&unchanged(), ColorSpace::Auto).expect("a look");
+        for grey in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let out = shade(&look, [grey, grey, grey, 1.0]);
+            assert!(out[..3].iter().all(|c| (c - grey).abs() < 0.002), "{grey} -> {out:?}");
+        }
     }
 
     #[test]

@@ -90,6 +90,23 @@ impl MpvRenderState {
         if result < 0 { Err(self.api.error_string(result)) } else { Ok(()) }
     }
 
+    /// The levels of black and white in YUV targets, 16 and 235 unless set. On the
+    /// drawing thread.
+    pub fn set_yuv_levels(&self, black: f32, white: f32) -> Result<(), String> {
+        const FLUXA_YUV_LEVELS: std::ffi::c_int = 1001;
+        if self.render_context.is_null() {
+            return Err("no render context".to_string());
+        }
+        let levels = [black, white];
+        let param = MpvRenderParam {
+            param_type: FLUXA_YUV_LEVELS as _,
+            data: levels.as_ptr() as *mut c_void,
+        };
+        let result =
+            unsafe { (self.api.mpv_render_context_set_parameter)(self.render_context, param) };
+        if result < 0 { Err(self.api.error_string(result)) } else { Ok(()) }
+    }
+
     pub fn create_opengl_context(&mut self, get_proc_address: GlProcAddress) -> Result<(), String> {
         self.create_opengl_context_with(get_proc_address, false)
     }

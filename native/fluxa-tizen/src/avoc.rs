@@ -225,7 +225,7 @@ fn store(settings: PictureSettings, source: Option<&LookSource>) {
     );
     tv_look::offer(look);
     let look = match (source, space) {
-        (Some(source), Some(space)) => TvLook::color_space_only(&source.gamut, space),
+        (Some(source), Some(space)) => TvLook::for_second_plane(&source.gamut, space),
         _ => None,
     };
     eprintln!(

@@ -627,6 +627,12 @@ fn run(
                     instance, display, &gl, size,
                 );
                 covered = path.is_some();
+                if covered {
+                    // Black 0: this plane does not take it off. White as bright as
+                    // on the main plane, matched by eye.
+                    let set = render.set_yuv_levels(0.0, 212.0);
+                    eprintln!("video path: levels of the second plane ({set:?})");
+                }
             } else if !on_tv_plane && super::video_path::wanted() {
                 path = super::video_path::VideoPath::open(instance, display, &gl, size);
             }
@@ -778,15 +784,11 @@ fn run(
     eprintln!("video drawing thread: stopped");
 }
 
-/// The TV leaves its colour space setting to its main video plane, so mpv applies
-/// it to our pictures on the second. `current` is the table in use.
+/// The TV leaves its colour space setting to its main video plane and shows colours
+/// stronger on the second, so mpv corrects both in our pictures there. `current` is the table in use.
 fn use_color_space(render: &mut MpvRenderState, current: &mut u32) {
     use super::{tv_look, video_path::TV_COLORS};
-    let (key, look) = if TV_COLORS.load(Ordering::Relaxed) {
-        tv_look::for_second_plane()
-    } else {
-        (0, None)
-    };
+    let (key, look) = tv_look::for_second_plane(TV_COLORS.load(Ordering::Relaxed));
     if key == *current {
         return;
     }
@@ -796,7 +798,7 @@ fn use_color_space(render: &mut MpvRenderState, current: &mut u32) {
         None => render.set_color_table(0, 0.0, &[]),
     };
     eprintln!(
-        "video path: colour space on the second plane {} ({set:?})",
+        "video path: colours for the second plane {} ({set:?})",
         if look.is_some() { "on" } else { "off" }
     );
 }
