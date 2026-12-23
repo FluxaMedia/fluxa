@@ -1493,6 +1493,17 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .season-card:focus { scale: 1.06; }
 .season-style { gap: var(--gap-snug); }
 
+.director {
+  align-items: center;
+  gap: 10px;
+}
+
+.director-photo {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+}
+
 .play-status {
   align-items: center;
   gap: 10px;

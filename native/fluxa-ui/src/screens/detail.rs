@@ -180,6 +180,11 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "meta": detail.meta_line,
         "facts": detail.facts.join("  ·  "),
         "director": director,
+        "directorPhoto": detail
+            .crew
+            .iter()
+            .filter(|person| person.role.as_deref() == Some(director_label.as_str()))
+            .find_map(|person| person.photo.as_ref()),
         "genres": detail.genres.join("  ·  "),
         "star": detail.ratings.first().map(|(_, value)| format!("★ {value}")),
         "line": detail

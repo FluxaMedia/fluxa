@@ -2036,14 +2036,29 @@
             }
           },
           {
-            "type": "text",
-            "tag": "small",
-            "class": "byline desktop-only",
+            "type": "row",
+            "class": "director desktop-only",
             "when": "detail.director",
-            "text": "{detail.director}",
-            "props": {
-              "lines": 1
-            }
+            "children": [
+              {
+                "type": "image",
+                "class": "director-photo",
+                "when": "detail.directorPhoto",
+                "src": "{detail.directorPhoto}",
+                "props": {
+                  "fit": "cover"
+                }
+              },
+              {
+                "type": "text",
+                "tag": "small",
+                "class": "byline",
+                "text": "{detail.director}",
+                "props": {
+                  "lines": 1
+                }
+              }
+            ]
           },
           {
             "type": "row",
