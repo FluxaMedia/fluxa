@@ -710,6 +710,15 @@ impl Pass<'_> {
     }
 }
 
+fn take_keyed(previous: &mut [Option<Widget>], cursor: &mut usize, key: &str) -> Option<Widget> {
+    let from = (*cursor).min(previous.len());
+    let found = (from..previous.len())
+        .chain(0..from)
+        .find(|&at| previous[at].as_ref().is_some_and(|widget| widget.skin.key == key))?;
+    *cursor = found + 1;
+    previous[found].take()
+}
+
 fn holds(widget: &Widget, id: usize) -> bool {
     widget.id == id || widget.children.iter().any(|child| holds(child, id))
 }
@@ -754,16 +763,14 @@ impl Widget {
         signature: u64,
     ) -> Vec<Self> {
         let order: Vec<usize> = previous.iter().map(|widget| widget.id).collect();
-        let mut previous: HashMap<_, _> = previous
-            .into_iter()
-            .map(|widget| (widget.skin.key.clone(), widget))
-            .collect();
+        let mut previous: Vec<Option<Self>> = previous.into_iter().map(Some).collect();
+        let mut cursor = 0;
         let mut built = Vec::with_capacity(nodes.len());
         for (position, skin) in nodes.iter().enumerate() {
             let (index, len) = marks
                 .get(position)
                 .map_or((position, nodes.len()), |mark| (mark.index, mark.len));
-            let mut old = previous.remove(&skin.key);
+            let mut old = take_keyed(&mut previous, &mut cursor, &skin.key);
             let list: Option<Box<str>> = super::lazy::tag(skin).map(Box::from);
             if let Some(old) = old.as_mut()
                 && old.list != list
@@ -963,10 +970,8 @@ impl Widget {
         signature: u64,
     ) -> Vec<Self> {
         let order: Vec<usize> = previous.iter().map(|widget| widget.id).collect();
-        let mut previous: HashMap<String, Self> = previous
-            .into_iter()
-            .map(|widget| (widget.skin.key.clone(), widget))
-            .collect();
+        let mut previous: Vec<Option<Self>> = previous.into_iter().map(Some).collect();
+        let mut cursor = 0;
         let outer = pass.item.clone();
         let mut built = Vec::with_capacity(nodes.len());
         let mut start = 0;
@@ -978,7 +983,7 @@ impl Widget {
             }
             let kept: Vec<Self> = nodes[start..end]
                 .iter()
-                .filter_map(|node| previous.remove(&node.key))
+                .filter_map(|node| take_keyed(&mut previous, &mut cursor, &node.key))
                 .collect();
             if let Some((slot, at)) = item {
                 pass.item = Some((listed[slot].source.clone(), at));
