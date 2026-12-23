@@ -490,12 +490,38 @@ impl AppSession {
     }
 }
 
+const NUVIO_PULL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+fn spawn_nuvio_pull(executor: crate::executor::EffectExecutor, sync: Sender<Command>) {
+    let plugins = sync.clone();
+    let nuvio = executor.clone();
+    crate::executor::spawn(async move {
+        match nuvio.nuvio_plugin_urls().await {
+            Ok(Some(urls)) => {
+                let _ = plugins.send(Command::NuvioPlugins(urls));
+            }
+            Ok(None) => {}
+            Err(error) => crate::log!("[fluxa-session] Nuvio plugin sync failed: {error}"),
+        }
+    });
+    crate::executor::spawn(async move {
+        match executor.pull_nuvio_settings().await {
+            Ok(Some(pull)) => {
+                let _ = sync.send(Command::NuvioSettings(pull));
+            }
+            Ok(None) => {}
+            Err(error) => crate::log!("[fluxa-session] Nuvio settings sync failed: {error}"),
+        }
+    });
+}
+
 enum Command {
     Dispatch(Value),
     Completed(EffectCompletion),
     NuvioPlugins(Vec<String>),
     NuvioSettings(crate::executor::NuvioSettingsPull),
     PushSettings,
+    PullNuvio,
     Stop,
 }
 
@@ -583,32 +609,16 @@ impl SessionHandle {
             #[cfg(not(target_arch = "wasm32"))]
             executor.set_download_sink(forward);
         }
-        let sync = commands.clone();
-        let nuvio = executor.clone();
+        spawn_nuvio_pull(executor.clone(), commands.clone());
+        let timer = commands.clone();
         crate::executor::spawn(async move {
-            match nuvio.nuvio_plugin_urls().await {
-                Ok(Some(urls)) => {
-                    let _ = sync.send(Command::NuvioPlugins(urls));
+            loop {
+                crate::executor::sleep(NUVIO_PULL_INTERVAL).await;
+                if timer.send(Command::PullNuvio).is_err() {
+                    break;
                 }
-                Ok(None) => {}
-                Err(error) => crate::log!("[fluxa-session] Nuvio plugin sync failed: {error}"),
             }
         });
-        {
-            let sync = commands.clone();
-            let nuvio = executor.clone();
-            crate::executor::spawn(async move {
-                match nuvio.pull_nuvio_settings().await {
-                    Ok(Some(pull)) => {
-                        let _ = sync.send(Command::NuvioSettings(pull));
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        crate::log!("[fluxa-session] Nuvio settings sync failed: {error}")
-                    }
-                }
-            });
-        }
         Ok(Self {
             commands,
             #[cfg(target_arch = "wasm32")]
@@ -826,8 +836,18 @@ fn step(session: &mut AppSession, command: Command, dispatched: &mut usize) -> b
             session.push_plugins_if_due();
             session.push_addons_if_due();
         }
-        Command::NuvioPlugins(urls) => session.reconcile_plugin_repositories(urls),
-        Command::NuvioSettings(pull) => session.apply_nuvio_settings(pull),
+        Command::NuvioPlugins(urls) if !session.plugin_push_due => {
+            session.reconcile_plugin_repositories(urls)
+        }
+        Command::NuvioSettings(pull) if !session.settings_push_scheduled => {
+            session.apply_nuvio_settings(pull)
+        }
+        Command::NuvioPlugins(_) | Command::NuvioSettings(_) => {}
+        Command::PullNuvio => {
+            if let Some(commands) = session.commands.clone() {
+                spawn_nuvio_pull(session.executor.clone(), commands);
+            }
+        }
         Command::PushSettings => session.push_settings_now(),
         Command::Stop => return false,
     }
