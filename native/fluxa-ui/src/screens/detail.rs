@@ -47,6 +47,23 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
                     t("format.season_number").replacen("%s", &season.to_string(), 1)
                 },
                 "selected": season == selected,
+                "poster": detail
+                    .season_posters
+                    .iter()
+                    .find(|(number, _)| *number == season)
+                    .map(|(_, url)| url),
+            })
+        })
+        .collect();
+    let posters = detail.season_selector_mode() == crate::SeasonSelector::Posters;
+    let season_styles: Vec<_> = [("chips", "detail.season_style_pill", !posters), ("posters", "detail.season_style_poster", posters)]
+        .into_iter()
+        .map(|(value, label, selected)| {
+            serde_json::json!({
+                "value": value,
+                "label": t(label),
+                "selected": selected,
+                "class": if selected { "chip-active" } else { "chip" },
             })
         })
         .collect();
@@ -168,6 +185,9 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "series": series,
         "shuffle": detail.episodes.len() > 1,
         "seasons": seasons,
+        "seasonPosterMode": posters,
+        "hasSeasonPosters": !detail.season_posters.is_empty(),
+        "seasonStyles": season_styles,
         "multiSeason": detail.seasons().len() > 1,
         "episodes": episodes,
         "cast": people(

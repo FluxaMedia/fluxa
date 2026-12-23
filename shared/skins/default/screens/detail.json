@@ -42,9 +42,41 @@
                   "text": "{detail.titles.episodes}"
                 },
                 {
+                  "type": "row",
+                  "class": "season-style page-snug",
+                  "when": "detail.multiSeason && detail.hasSeasonPosters",
+                  "children": [
+                    {
+                      "each": "detail.seasonStyles",
+                      "as": "style",
+                      "template": {
+                        "type": "row",
+                        "class": "{style.class}",
+                        "props": {
+                          "selected": "{style.selected}"
+                        },
+                        "action": {
+                          "name": "set_setting",
+                          "args": {
+                            "key": "detailSeasonSelectorMode",
+                            "value": "{style.value}"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "{style.label}",
+                            "style": "meta"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
                   "type": "scroll",
-                  "class": "page-snug",
-                  "when": "detail.multiSeason",
+                  "class": "page-snug season-pills",
+                  "when": "detail.multiSeason && !detail.seasonPosterMode",
                   "children": [
                     {
                       "each": "detail.seasons",
@@ -67,6 +99,49 @@
                 }
               ]
             },
+            {
+                  "type": "scroll",
+                  "class": "page-snug season-strip",
+                  "when": "detail.multiSeason && detail.seasonPosterMode",
+                  "children": [
+                    {
+                      "each": "detail.seasons",
+                      "as": "chip",
+                      "template": {
+                        "type": "column",
+                        "class": "season-card",
+                        "props": {
+                          "selected": "{chip.selected}"
+                        },
+                        "action": {
+                          "name": "choose",
+                          "args": {
+                            "key": "{chip.key}",
+                            "value": "{chip.id}"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "image",
+                            "class": "season-art surface solid",
+                            "src": "{chip.poster}",
+                            "props": {
+                              "fit": "cover"
+                            }
+                          },
+                          {
+                            "type": "text",
+                            "text": "{chip.label}",
+                            "style": "meta",
+                            "props": {
+                              "lines": 1
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
             {
               "type": "column",
               "tag": "section",
