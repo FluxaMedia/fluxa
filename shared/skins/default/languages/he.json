@@ -1349,6 +1349,7 @@
   "addons.repository_public_key_placeholder": "מפתח ציבורי Ed25519 בקידוד Base64",
   "addons.repository_signature_invalid": "מפתח המפרסם או חתימת המניפסט אינם תקינים.",
   "addons.cloudstream_trust_warning": "תוספי CloudStream מריצים קוד בתוך Fluxa. הוסף רק מאגרים שאתה סומך על מפתח המפרסם שלהם.",
+  "detail.sound": "שמע",
   "detail.watched": "נצפה",
   "detail.parents_guide": "מדריך להורים",
   "detail.parents_guide.sex_nudity": "מין ועירום",

@@ -175,6 +175,7 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "logo": detail.logo_url,
         "backdrop": detail.background_url,
         "trailerUrls": detail.trailers,
+        "trailerPlaying": detail.trailer.is_some(),
         "poster": detail.poster_url,
         "meta": detail.meta_line,
         "facts": detail.facts.join("  ·  "),

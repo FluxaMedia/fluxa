@@ -2133,6 +2133,30 @@
                   {
                     "type": "row",
                     "class": "act",
+                    "when": "detail.trailerPlaying",
+                    "action": {
+                      "name": "window",
+                      "args": {
+                        "op": "trailer_sound"
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "{home.soundIcon}"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "detail.sound"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "class": "act",
                     "children": [
                       {
                         "type": "icon",

@@ -115,6 +115,7 @@ pub(super) fn detail_key(detail: &fluxa_ui::DetailModel) -> u64 {
         &detail.id,
         detail.selected_season,
         &detail.selected_trailer_kind,
+        detail.trailer.is_some(),
         detail.watched,
     )
         .hash(&mut hasher);
