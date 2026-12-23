@@ -254,3 +254,23 @@ fn freed_slot_goes_to_the_card_still_on_screen() {
         assert_eq!(*order.lock().unwrap(), ["on-screen", "scrolled-past"]);
     });
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn system_webp_decode_scales_and_premultiplies() {
+    let source = RgbaImage::from_pixel(64, 96, image::Rgba([200, 100, 40, 128]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    source
+        .write_to(&mut bytes, image::ImageFormat::WebP)
+        .unwrap();
+    let image = crate::libwebp::decode(bytes.get_ref(), [32, 48]).unwrap();
+    assert_eq!(image.dimensions(), (32, 48));
+    let pixel = image.get_pixel(16, 24).0;
+    assert!(
+        pixel
+            .iter()
+            .zip([100, 50, 20, 128])
+            .all(|(got, want)| got.abs_diff(want) <= 1),
+        "{pixel:?}"
+    );
+}
