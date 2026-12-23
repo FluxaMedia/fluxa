@@ -89,6 +89,13 @@ pub(super) fn specs(
     let settings = screens.settings;
     let home = screens.home;
     let mut specs = Vec::new();
+    fluxa_ui::set_seek_preview(
+        context,
+        player.map(|player| fluxa_ui::SeekPreview {
+            thumbnail: player.thumbnail,
+            chapters: player.chapters.clone(),
+        }),
+    );
     if let Some(mini) = overlays.mini {
         fluxa_ui::set_player_video(context, super::draw::skin_video(mini.video));
     }

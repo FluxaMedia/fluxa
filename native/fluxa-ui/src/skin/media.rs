@@ -92,6 +92,41 @@ pub fn pager_swipe(context: &crate::gfx::Context, at: crate::gfx::Pos2, forward:
     true
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SeekPreview {
+    pub thumbnail: Option<(f64, crate::gfx::TextureId)>,
+    pub chapters: Vec<(f64, String)>,
+}
+
+impl SeekPreview {
+    pub(super) fn chapter_at(&self, time: f64) -> Option<&str> {
+        self.chapters
+            .iter()
+            .rev()
+            .find(|(start, _)| *start <= time)
+            .map(|(_, title)| title.trim())
+            .filter(|title| !title.is_empty())
+    }
+
+    pub(super) fn thumbnail_near(&self, time: f64, duration: f64) -> Option<(f64, crate::gfx::TextureId)> {
+        self.thumbnail
+            .filter(|(at, _)| (at - time).abs() <= (duration / 40.0).max(10.0))
+    }
+}
+
+pub fn set_seek_preview(context: &crate::gfx::Context, preview: Option<SeekPreview>) {
+    context.data_mut(|data| match preview {
+        Some(preview) => data.insert_temp(Id::new("skin-seek-preview"), preview),
+        None => data.remove::<SeekPreview>(Id::new("skin-seek-preview")),
+    });
+}
+
+pub(super) fn seek_preview(context: &crate::gfx::Context) -> SeekPreview {
+    context
+        .data(|data| data.get_temp::<SeekPreview>(Id::new("skin-seek-preview")))
+        .unwrap_or_default()
+}
+
 pub fn player_video(context: &crate::gfx::Context) -> Option<crate::gfx::TextureId> {
     context.data(|data| data.get_temp::<crate::gfx::TextureId>(Id::new("skin-player-video")))
 }

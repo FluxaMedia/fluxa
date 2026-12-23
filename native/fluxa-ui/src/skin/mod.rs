@@ -28,7 +28,7 @@ pub use self::lazy::set_realizer;
 pub use self::media::pager_swipe;
 use self::media::*;
 pub use self::media::{
-    PlayingVideo, VideoRequest, expanded_trailer, playing_video, set_expanded_trailer, player_video, set_player_video,
+    PlayingVideo, VideoRequest, expanded_trailer, playing_video, set_expanded_trailer, player_video, set_player_video, SeekPreview, set_seek_preview,
     set_playing_video, take_video_request, video_playing, over_video};
 use self::style::*;
 

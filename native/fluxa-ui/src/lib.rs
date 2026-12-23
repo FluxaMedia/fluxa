@@ -39,7 +39,7 @@ pub use skin::{
     EditView, MountedSkin, PaintInput, PlayingVideo, SharedShaper,
     SkinFrame, SkinTarget, VideoRequest,
     expanded_trailer, grid_windows, pager_swipe,
-    reveal_shelf_card, set_expanded_trailer, player_video, playing_video, set_player_video, set_playing_video,
+    reveal_shelf_card, set_expanded_trailer, SeekPreview, set_seek_preview, player_video, playing_video, set_player_video, set_playing_video,
     set_edit_view, set_realizer, skin_group_rect, take_video_request, transient_opacity,
     over_video, video_playing, prime,
 };

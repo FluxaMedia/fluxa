@@ -1940,6 +1940,7 @@ pub struct PaintInput<'a> {
 struct SeekMarks {
     hover: Option<(f32, f64)>,
     dot: Option<f32>,
+    duration: f64,
 }
 
 fn focus_target(node: &Resolved) -> Option<SkinTarget> {
@@ -1972,7 +1973,7 @@ fn seek_marks(node: &Resolved, rect: Rect, pointer: Option<Pos2>, focused: bool)
         .then(|| scrub.or(position))
         .flatten()
         .map(x_of);
-    Some(SeekMarks { hover, dot })
+    Some(SeekMarks { hover, dot, duration })
 }
 
 fn video_texture(node: &Resolved, context: &crate::gfx::Context) -> Option<TextureId> {
@@ -2993,8 +2994,15 @@ impl MountedSkin {
                 .or(seek.map(|marks| {
                     (
                         2u8,
-                        u64::from(marks.hover.map_or(0, |(x, _)| x.to_bits()))
-                            | u64::from(marks.dot.map_or(0, f32::to_bits)) << 32,
+                        (u64::from(marks.hover.map_or(0, |(x, _)| x.to_bits()))
+                            | u64::from(marks.dot.map_or(0, f32::to_bits)) << 32)
+                            ^ marks
+                                .hover
+                                .and_then(|(_, time)| {
+                                    seek_preview(input_state.context)
+                                        .thumbnail_near(time, marks.duration)
+                                })
+                                .map_or(0, |(at, _)| at.to_bits().rotate_left(17)),
                     )
                 }));
             let share = |key: &str, fallback: f32| {
@@ -3735,7 +3743,11 @@ impl MountedSkin {
                     );
                 }
                 if let Some((x, time)) = marks.hover {
-                    let label = crate::format_time(time);
+                    let preview = seek_preview(input_state.context);
+                    let clock = crate::format_time(time);
+                    let label = preview
+                        .chapter_at(time)
+                        .map_or_else(|| clock.clone(), |title| format!("{clock}  ·  {title}"));
                     let shaped = shaper.lock().unwrap().shape(
                         &label,
                         TextStyle {
@@ -3748,16 +3760,28 @@ impl MountedSkin {
                         None,
                     );
                     let pad = crate::vars::px("seek-tip-pad");
-                    let width = shaped.width + pad * 2.0;
-                    let height = shaped.height + pad;
+                    let still = preview.thumbnail_near(time, marks.duration).map(|(_, texture)| {
+                        let aspect = input_state
+                            .context
+                            .texture_size(texture)
+                            .filter(|size| size[1] > 0)
+                            .map_or(16.0 / 9.0, |size| size[0] as f32 / size[1] as f32);
+                        let width = crate::vars::px("seek-preview-width");
+                        (texture, Vec2::new(width, width / aspect))
+                    });
+                    let body = still.map_or(Vec2::ZERO, |(_, size)| size);
+                    let width = shaped.width.max(body.x) + pad * 2.0;
+                    let lift = still.map_or(0.0, |_| body.y + pad);
+                    let height = shaped.height + pad + lift;
                     let left = (x - width * 0.5)
                         .clamp(rect.left(), (rect.right() - width).max(rect.left()));
                     let top = rect.top() - crate::vars::px("seek-tip-gap") - height;
+                    let radius = crate::vars::px("player-thumb-radius");
                     push(
                         22,
                         Primitive::Quad {
                             rect: fluxa_scene::Rect::new(left, top, width, height),
-                            radii: [crate::vars::px("player-thumb-radius"); 4],
+                            radii: [radius; 4],
                             fill: Fill::Solid(Rgba([
                                 0,
                                 0,
@@ -3769,10 +3793,31 @@ impl MountedSkin {
                             backdrop: 0.0,
                         },
                     );
+                    if let Some((texture, size)) = still {
+                        push(
+                            23,
+                            Primitive::Quad {
+                                rect: fluxa_scene::Rect::new(
+                                    left + (width - size.x) * 0.5,
+                                    top + pad,
+                                    size.x,
+                                    size.y,
+                                ),
+                                radii: [radius; 4],
+                                fill: Fill::Solid(Rgba::WHITE),
+                                border: None,
+                                picture: Some(Picture {
+                                    texture: texture_key(texture),
+                                    uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                                }),
+                                backdrop: 0.0,
+                            },
+                        );
+                    }
                     push(
-                        23,
+                        24,
                         Primitive::Text {
-                            origin: [left + pad, top + pad * 0.5],
+                            origin: [left + (width - shaped.width) * 0.5, top + pad * 0.5 + lift],
                             shaped,
                             color: ink,
                         },
