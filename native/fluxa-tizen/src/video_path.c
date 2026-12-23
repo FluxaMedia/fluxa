@@ -77,6 +77,7 @@ static struct {
     void *buffer[BUFFERS];
     volatile unsigned char *held; /* every 12 bytes: the TV still has it */
     _Atomic int refused;          /* times mpv found none free */
+    void *fence[IMAGES > BUFFERS ? IMAGES : BUFFERS]; /* done once the GPU has drawn the picture */
     /* The second plane. */
     int second, closing;
     volatile int shown; /* the display has our picture, on top */
@@ -233,14 +234,14 @@ static struct {
 } W;
 
 /* Until `until`, or until a picture is queued if `wakes`. */
-static int read_here; /* times this thread read the connection itself */
+static int64_t read_worst; /* longest wait for other threads in reading, ns */
 
 static void pump(int64_t until, int wakes)
 {
     /* The app's main thread reads the same connection, and reading waits for
      * every thread that is about to read. When the processor was busy that held
      * this one up for 33 ms. So the main thread reads, for us too, and only what
-     * it leaves for 12 ms is read here. */
+     * it leaves for 4 ms is read here. */
     static int64_t unread;
     for (;;) {
         W.flush(W.display);
@@ -257,7 +258,8 @@ static void pump(int64_t until, int wakes)
             unread = 0;
         } else if (!unread) {
             unread = now_ns();
-        } else if (now_ns() - unread > 12000000) {
+        } else if (now_ns() - unread > 4000000) {
+            int64_t from = now_ns();
             if (!W.prepare(W.display)) {
                 if (poll(&more, 1, 0) == 1 && (more.revents & POLLIN))
                     W.read(W.display);
@@ -265,7 +267,8 @@ static void pump(int64_t until, int wakes)
                     W.cancel(W.display);
             }
             unread = 0;
-            read_here++;
+            if (now_ns() - from > read_worst)
+                read_worst = now_ns() - from;
         }
         W.pending(W.display);
         if (wakes && (wait[0].revents & POLLIN)) {
@@ -293,6 +296,7 @@ static struct {
     int held, short_of; /* drawn into a buffer the TV still had; none was free in time */
     int overslept; /* handed over more than 1.5 ms after the planned moment */
     int64_t woke; /* the worst of them */
+    int64_t gpu, gpu_worst; /* waited for the GPU to finish the pictures */
 } S;
 static double period_ms = 16.68;
 static void (*destroy_proxy)(void *);
@@ -329,9 +333,12 @@ static void report(double step)
         S.pictures, S.late, S.given[1], S.given[2], S.given[3], S.given[4], S.given[5], S.taken[0],
         S.taken[1], S.taken[2], S.taken[3], S.taken[4], S.taken[5], S.slow, (long long)S.worst, step,
         1000 / period_ms, into_refresh / 1e6, S.held, S.short_of, S.woke / 1e6, S.overslept);
-    if (read_here)
-        SAY("the main thread left messages %d times, read here", read_here);
-    read_here = 0;
+    if (read_worst > 3000000)
+        SAY("reading waited up to %.1f ms for other threads", read_worst / 1e6);
+    read_worst = 0;
+    if (S.gpu_worst)
+        SAY("the GPU was done %.1f ms after mpv on average, %.1f ms at worst",
+            S.gpu / 1e6 / (S.pictures ? S.pictures : 1), S.gpu_worst / 1e6);
     int refused = atomic_exchange(&P.refused, 0);
     if (P.direct)
         SAY("one pass: mpv found no free buffer %d times (it asks again after 4 ms)", refused);
@@ -932,6 +939,50 @@ static int look(void)
     return 0;
 }
 
+/* For the second plane the thread that draws does not wait for the GPU: at the
+ * start of a heavy scene both together took longer than a picture lasts. A fence
+ * goes along with the picture, and this thread waits, with 17 ms to spare. */
+static struct {
+    void *display;
+    void *(*create)(void *, unsigned, const int *);
+    unsigned (*drop)(void *, void *);
+    int (*wait)(void *, void *, int, uint64_t);
+    void (*flush)(void), (*finish)(void);
+} F;
+
+/* On the thread that draws. */
+static void *drawn_fence(void)
+{
+    if (!F.create) {
+        void *(*display)(void) = (void *(*)(void))proc("eglGetCurrentDisplay");
+        F.display = display ? display() : NULL;
+        F.drop = (unsigned (*)(void *, void *))proc("eglDestroySyncKHR");
+        F.wait = (int (*)(void *, void *, int, uint64_t))proc("eglClientWaitSyncKHR");
+        F.flush = (void (*)(void))proc("glFlush");
+        F.finish = (void (*)(void))proc("glFinish");
+        F.create = (void *(*)(void *, unsigned, const int *))proc("eglCreateSyncKHR");
+    }
+    void *fence = F.display && F.create && F.drop && F.wait && F.flush ? F.create(F.display, 0x30F9, NULL) : NULL;
+    if (fence)
+        F.flush();
+    else if (F.finish)
+        F.finish();
+    return fence;
+}
+
+static void wait_for_gpu(void *fence)
+{
+    int64_t from = now_ns();
+    /* 0x30F5: not yet. Buffers the TV gives back meanwhile are taken note of. */
+    while (F.wait(F.display, fence, 0, 2000000) == 0x30F5 && now_ns() - from < 100000000 && !P.stop)
+        pump(now_ns(), 0);
+    F.drop(F.display, fence);
+    int64_t took = now_ns() - from;
+    S.gpu += took;
+    if (took > S.gpu_worst)
+        S.gpu_worst = took;
+}
+
 static void show_pictures(void *gfx, void *egl)
 {
     int missing = 0;
@@ -1061,9 +1112,12 @@ static void show_pictures(void *gfx, void *egl)
             break;
         pthread_mutex_lock(&P.lock);
         int index = -1;
+        void *finished = NULL;
         int64_t due = 0;
         if (P.queued) {
             index = P.queue[0];
+            finished = P.fence[index];
+            P.fence[index] = NULL;
             due = P.due[index];
             memmove(P.queue, P.queue + 1, --P.queued * sizeof P.queue[0]);
             P.use[index] = READING;
@@ -1077,6 +1131,8 @@ static void show_pictures(void *gfx, void *egl)
                 fluxa_chip_free();
             continue;
         }
+        if (finished)
+            wait_for_gpu(finished);
         if (rate_wanted != rate_now) {
             rate_now = rate_wanted;
             tell_buffers(wayland, count, rate_now ? rate_now : P.fps_x100);
@@ -1351,13 +1407,20 @@ int fluxa_video_path_take(void)
  * below 0 to show it at once. */
 void fluxa_video_path_give(int index, int drawn, int64_t due_in)
 {
+    int64_t due = now_ns() + due_in;
+    void *fence = drawn && P.second ? drawn_fence() : NULL;
     pthread_mutex_lock(&P.lock);
     P.use[index] = drawn ? QUEUED : FREE;
     if (drawn) {
-        P.due[index] = due_in == INT64_MIN ? 0 : now_ns() + due_in;
+        P.due[index] = due_in == INT64_MIN ? 0 : due;
+        void *old = P.fence[index];
+        P.fence[index] = fence;
+        fence = old;
         P.queue[P.queued++] = index;
     }
     pthread_mutex_unlock(&P.lock);
+    if (fence)
+        F.drop(F.display, fence);
     uint64_t one = 1;
     (void)!write(P.wake, &one, sizeof one);
 }
@@ -1371,6 +1434,11 @@ void fluxa_video_path_stop(void)
         (void)!write(P.wake, &one, sizeof one);
         pthread_join(P.thread, NULL);
         P.running = 0;
+    }
+    for (unsigned i = 0; i < sizeof P.fence / sizeof *P.fence; i++) {
+        if (P.fence[i])
+            F.drop(F.display, P.fence[i]);
+        P.fence[i] = NULL;
     }
     int missing = 0;
     fn_i destroy = find(P.tbm, "tbm_surface_destroy", &missing);
