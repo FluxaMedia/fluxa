@@ -32,6 +32,18 @@ pub(crate) fn pooled_contexts() -> usize {
     QUICKJS_STATE.with(|state| state.borrow().len())
 }
 
+pub(super) fn keep_driving(runtime: &AsyncRuntime) {
+    let drive = runtime.drive();
+    tokio::task::spawn_local(async move {
+        let mut drive = std::pin::pin!(drive);
+        while drive.as_mut().await.is_err() {}
+    });
+}
+
+pub(super) async fn drain(runtime: &AsyncRuntime) {
+    while runtime.idle().await.is_err() {}
+}
+
 pub(super) async fn quickjs_context(
     scraper_id: &str,
 ) -> Result<(AsyncRuntime, AsyncContext, bool), String> {
@@ -69,7 +81,7 @@ pub(super) async fn quickjs_context(
         evicted
     });
     if let Some(old) = evicted {
-        old.runtime.idle().await;
+        drain(&old.runtime).await;
         old.runtime.run_gc().await;
         drop(old.context);
         drop(old.runtime);
@@ -170,7 +182,7 @@ pub(super) async fn run(
         .set_interrupt_handler(Some(Box::new(move || std::time::Instant::now() > deadline)))
         .await;
     if new_context {
-        tokio::task::spawn_local(qjs_rt.drive());
+        keep_driving(&qjs_rt);
     }
 
     let dom = DomBridge::new();
@@ -256,9 +268,10 @@ pub(super) async fn run(
             })?;
             Ok(result)
         })
-        .await;
+        .await
+        .map_err(|e| e.to_string())?;
 
     let result = eval_result.map_err(|e| e.to_string())?;
-    qjs_rt.idle().await;
+    drain(&qjs_rt).await;
     Ok(result)
 }

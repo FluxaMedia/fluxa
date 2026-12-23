@@ -1,5 +1,5 @@
 use super::host_functions::register_host_functions;
-use super::scraper_exec::{quickjs_context, setup_script};
+use super::scraper_exec::{drain, keep_driving, quickjs_context, setup_script};
 use super::{PLUGIN_TIMEOUT_SECS, PluginHttpClient, plugin_memory_limit};
 use crate::dom_bridge::DomBridge;
 use rquickjs::{CatchResultExt, Promise};
@@ -24,7 +24,7 @@ pub(super) async fn run(
         .set_interrupt_handler(Some(Box::new(move || std::time::Instant::now() > deadline)))
         .await;
     if fresh {
-        tokio::task::spawn_local(runtime.drive());
+        keep_driving(&runtime);
     }
     let dom = DomBridge::new();
     let outcome: rquickjs::Result<String> = context
@@ -75,8 +75,9 @@ pub(super) async fn run(
                 .catch(&ctx)
                 .map_err(|e| js_error("execute")(e.to_string()))
         })
-        .await;
+        .await
+        .map_err(|error| error.to_string())?;
     let result = outcome.map_err(|error| error.to_string())?;
-    runtime.idle().await;
+    drain(&runtime).await;
     Ok(result)
 }

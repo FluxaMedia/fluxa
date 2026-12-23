@@ -870,6 +870,7 @@ mod tests {
                         Ok::<_, rquickjs::Error>(())
                     })
                     .await
+                    .unwrap()
                     .unwrap();
                     assert!(
                         crate::scraper_exec::pooled_contexts()
