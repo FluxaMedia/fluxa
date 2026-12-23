@@ -620,7 +620,7 @@ hero-synopsis-size { font-size: 16; }
 .menu-only,
 .nav-dock { display: none; }
 
-.login header, .pick section, .pick li, .pack header, .stats-panel dl { align-items: center; }
+.login header, .pick section, .pick li, .pack header, .stats-panel dl, .player-panel header { align-items: center; }
 .centered, .pick header { align-items: center; justify-content: center; }
 
 .toast, .stats-panel, .popover { background: var(--color-surface); border: 1px solid var(--ink-faint); }

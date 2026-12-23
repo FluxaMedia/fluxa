@@ -255,6 +255,7 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
             "show" => NODE_PLAYER_CONTROLS,
             "hide" => NODE_PLAYER_HIDE_CONTROLS,
             "panel_close" => NODE_PLAYER_PANEL_CLOSE,
+            "panel_dismiss" => NODE_PLAYER_PANEL_DISMISS,
             "expand" => NODE_PLAYER_EXPAND,
             "skip" => NODE_PLAYER_SKIP,
             "next_play" => NODE_PLAYER_NEXT_PLAY,

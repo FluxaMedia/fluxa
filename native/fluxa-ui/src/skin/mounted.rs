@@ -2624,6 +2624,9 @@ impl MountedSkin {
             if widget.role & MODAL != 0 {
                 frame.layout.focusable.clear();
             }
+            if node.props.get("surface").is_some_and(truthy) {
+                frame.layout.focusable.push((crate::NODE_SURFACE, rect));
+            }
             if input {
                 fields.push((id, kind));
             }

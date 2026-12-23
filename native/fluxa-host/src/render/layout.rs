@@ -427,7 +427,9 @@ pub(crate) fn rebuild_ui_from_layout(
         fluxa_ui::gfx::Pos2::ZERO,
         fluxa_ui::gfx::Vec2::new(width as f32, height as f32),
     );
-    let candidate = |id: &u64| !fluxa_ui::is_text_node(*id) && !crate::skins::is_field(*id);
+    let candidate = |id: &u64| {
+        !fluxa_ui::is_text_node(*id) && !crate::skins::is_field(*id) && !is_pointer_only(*id)
+    };
     let first_target = targets
         .iter()
         .filter(|(_, bounds)| bounds.intersects(screen))
@@ -444,43 +446,35 @@ pub(crate) fn rebuild_ui_from_layout(
             height: height as f32,
         };
     }
+    let mut raised = false;
     for (id, bounds) in targets {
-        let Some(node_id) = ui.add(
-            root,
-            UiNode::new(
-                id,
-                if id == fluxa_ui::NODE_LIBRARY_SEARCH
-                    || id == fluxa_ui::NODE_DISCOVER_SEARCH
-                    || id == fluxa_ui::NODE_SIDEBAR_SEARCH
-                    || id == fluxa_ui::NODE_SETTINGS_ADDON_URL
-                    || id == fluxa_ui::NODE_SETTINGS_SEARCH
-                    || id == fluxa_ui::NODE_SETTINGS_PLUGIN_URL
-                    || id == fluxa_ui::NODE_SETTINGS_STREAMKIT_ADDON_URL
-                    || id == fluxa_ui::NODE_SETTINGS_WATCH_CODE
-                    || id == fluxa_ui::NODE_ADDON_EDIT_NAME
-                    || id == fluxa_ui::NODE_REPORT_TITLE
-                    || id == fluxa_ui::NODE_REPORT_BODY
-                    || fluxa_ui::poster_field(id).is_some()
-                    || fluxa_ui::server_input(id).is_some()
-                    || fluxa_ui::badge_input(id).is_some()
-                    || fluxa_ui::plugin_config_input(id).is_some()
-                    || fluxa_ui::collection_input(id).is_some()
-                    || crate::skins::is_field(id)
-                {
-                    UiNodeKind::Input
-                } else {
-                    UiNodeKind::Button
-                },
-                fluxa_renderer::Rect {
-                    x: bounds.left(),
-                    y: bounds.top(),
-                    width: bounds.width(),
-                    height: bounds.height(),
-                },
-            )
-            .focusable()
-            .label(label_for_node(state, id)),
-        ) else {
+        let mut node = UiNode::new(
+            id,
+            if id == fluxa_ui::NODE_SURFACE {
+                UiNodeKind::Container
+            } else if fluxa_ui::is_text_node(id) || crate::skins::is_field(id) {
+                UiNodeKind::Input
+            } else {
+                UiNodeKind::Button
+            },
+            fluxa_renderer::Rect {
+                x: bounds.left(),
+                y: bounds.top(),
+                width: bounds.width(),
+                height: bounds.height(),
+            },
+        )
+        .label(label_for_node(state, id));
+        if !is_pointer_only(id) {
+            node = node.focusable();
+        }
+        raised |= id == fluxa_ui::NODE_SURFACE;
+        node.order = match (id == fluxa_ui::NODE_SURFACE, raised) {
+            (true, _) => 1,
+            (false, true) => 2,
+            (false, false) => 0,
+        };
+        let Some(node_id) = ui.add(root, node) else {
             continue;
         };
         if fluxa_ui::is_navigation_node(node_id) {
@@ -739,6 +733,11 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
             pane_shift += next;
         }
     }
+}
+
+fn is_pointer_only(id: u64) -> bool {
+    id == fluxa_ui::NODE_SURFACE
+        || crate::skins::canonical(id) == fluxa_ui::NODE_PLAYER_PANEL_DISMISS
 }
 
 fn reveal_screen(

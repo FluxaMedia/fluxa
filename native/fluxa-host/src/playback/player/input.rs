@@ -84,7 +84,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
         fluxa_ui::NODE_PLAYER_ANIME4K => toggle_upscaling(state),
         fluxa_ui::NODE_PLAYER_NEXT => start_next(state, true),
         fluxa_ui::NODE_PLAYER_PREVIOUS => menu::previous(state),
-        fluxa_ui::NODE_PLAYER_PANEL_CLOSE => {
+        fluxa_ui::NODE_PLAYER_PANEL_CLOSE | fluxa_ui::NODE_PLAYER_PANEL_DISMISS => {
             if let Some(player) = state.player.as_mut() {
                 player.panel = None;
             }

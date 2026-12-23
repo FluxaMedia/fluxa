@@ -542,10 +542,13 @@
       "type": "column",
       "class": "fullscreen fill-space",
       "when": "player.panel",
+      "props": {
+        "modal": true
+      },
       "action": {
         "name": "player",
         "args": {
-          "op": "panel_close"
+          "op": "panel_dismiss"
         }
       }
     },
@@ -557,7 +560,7 @@
           "type": "column",
           "class": "popover player-panel panel-list",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -723,7 +726,7 @@
           "type": "column",
           "class": "popover player-panel panel-form sync-panel",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -964,7 +967,7 @@
           "type": "column",
           "class": "popover player-panel panel-sheet",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -1031,7 +1034,7 @@
           "type": "column",
           "class": "popover player-panel panel-form panel-width watch-panel",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
