@@ -447,6 +447,12 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             Some(_) => return Err(format!("{rule}.padding: expected 1 to 4 values")),
             None => None,
         },
+        padding_sides: [
+            length("padding-top")?,
+            length("padding-right")?,
+            length("padding-bottom")?,
+            length("padding-left")?,
+        ],
         order: value
             .get("order")
             .and_then(Value::as_f64)

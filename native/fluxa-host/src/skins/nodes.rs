@@ -62,6 +62,7 @@ pub(crate) enum Local {
     Page(String),
     Node(u64, String),
     MenuPick(usize),
+    CardMenu,
     SettingMenu(String),
     FilterMenu(String, String, Vec<(String, String)>),
     MenuDismiss,
@@ -94,12 +95,16 @@ pub(crate) fn local_for_node(node: u64) -> Option<Local> {
             json!({}),
         )),
         "page" => Some(Local::Page(text(action, "name")?)),
+        "navigate" if text(action, "screen").as_deref() == Some("downloads") => Some(
+            Local::Node(fluxa_ui::NODE_SIDEBAR_DOWNLOADS, String::new()),
+        ),
         "node" => Some(Local::Node(
             text(action, "id")?.parse().ok()?,
             text(action, "fill").unwrap_or_default(),
         )),
         "menu_pick" => Some(Local::MenuPick(text(action, "index")?.parse().ok()?)),
         "menu_dismiss" => Some(Local::MenuDismiss),
+        "card_menu" => Some(Local::CardMenu),
         "setting_menu" => Some(Local::SettingMenu(text(action, "key")?)),
         "filter_menu" => {
             let options = action
@@ -277,7 +282,7 @@ pub(crate) fn item_for_node(node: u64) -> Option<String> {
     let targets = TARGETS.lock().ok()?;
     let target = find(&targets, node)?;
     match target {
-        SkinTarget::Action(action) if matches!(action.name.as_str(), "open_detail" | "play") => {
+        SkinTarget::Action(action) if matches!(action.name.as_str(), "open_detail" | "play" | "card_menu") => {
             text(action, "id")
         }
         _ => None,

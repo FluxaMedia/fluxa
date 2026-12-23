@@ -127,6 +127,9 @@ pub(crate) enum NativeAction {
         uri: String,
         title: String,
     },
+    Browse {
+        content_type: String,
+    },
     DiscoverType {
         content_type: String,
     },

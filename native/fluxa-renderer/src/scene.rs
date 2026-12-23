@@ -377,7 +377,8 @@ impl SceneRenderer {
         }
         if backdrop.is_some() && !damage.is_empty() {
             if self.glass_drawn {
-                widen_to_blur(&mut damage, &chains, size_px);
+                let regions: Vec<_> = chains.iter().map(backdrop::Chain::region).collect();
+                widen_to_blur(&mut damage, &regions, size_px);
             } else {
                 damage.add_all();
             }
@@ -618,22 +619,28 @@ fn covers(scissors: &[[u32; 4]], region: [u32; 4]) -> bool {
     scissors.iter().any(|scissor| overlaps(*scissor, region))
 }
 
-fn widen_to_blur(damage: &mut Damage, chains: &[backdrop::Chain], size: [u32; 2]) {
-    loop {
-        let before = damage.scissors(size);
-        for chain in chains {
-            let region = chain.region();
-            if covers(&before, region) {
+fn contains(outer: [u32; 4], inner: [u32; 4]) -> bool {
+    outer[0] <= inner[0]
+        && outer[1] <= inner[1]
+        && outer[0] + outer[2] >= inner[0] + inner[2]
+        && outer[1] + outer[3] >= inner[1] + inner[3]
+}
+
+fn widen_to_blur(damage: &mut Damage, regions: &[[u32; 4]], size: [u32; 2]) {
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for &region in regions {
+            let scissors = damage.scissors(size);
+            if covers(&scissors, region) && !scissors.iter().any(|&s| contains(s, region)) {
                 damage.add(Rect::new(
                     region[0] as f32,
                     region[1] as f32,
                     region[2] as f32,
                     region[3] as f32,
                 ));
+                grew = true;
             }
-        }
-        if damage.scissors(size) == before {
-            break;
         }
     }
 }
@@ -1277,5 +1284,17 @@ mod tests {
         let flat = time(&mut scene, false);
         let frosted = time(&mut scene, true);
         println!("frame ms: flat {flat:.2} frosted {frosted:.2}");
+    }
+
+    #[test]
+    fn blur_widening_ends_when_covered_rects_trade_places() {
+        let size = [1920, 1080];
+        let mut damage = Damage::default();
+        for [x, y] in [[200.0, 700.0], [1300.0, 800.0], [800.0, 800.0]] {
+            damage.add(Rect::new(x, y, 60.0, 60.0));
+        }
+        let regions = [[810, 810, 40, 40], [1310, 810, 40, 40], [210, 710, 40, 40]];
+        widen_to_blur(&mut damage, &regions, size);
+        assert_eq!(damage.scissors(size).len(), 3);
     }
 }

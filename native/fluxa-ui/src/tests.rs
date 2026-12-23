@@ -355,12 +355,12 @@ fn responsive_metrics_come_from_the_metrics_sheet() {
     crate::geometry::metrics::enter(Viewport::new(1920, 1080, UiFormFactor::Desktop));
     assert_eq!(
         crate::geometry::metrics::theme().accent,
-        Color32::from_rgb(0xFF, 0x4D, 0x55)
+        Color32::from_rgb(0xFF, 0xB4, 0x5C)
     );
     assert_eq!(crate::metric("page-padding"), 24.0);
     assert_eq!(crate::metric("horizontal-card-width"), 300.0);
-    assert_eq!(crate::geometry::metrics::theme().poster_width, 200.0);
-    assert_eq!(crate::geometry::metrics::theme().poster_height, 300.0);
+    assert_eq!(crate::geometry::metrics::theme().poster_width, 184.0);
+    assert_eq!(crate::geometry::metrics::theme().poster_height, 276.0);
     assert_eq!(crate::metric("poster-height-ratio"), 1.5);
     assert_eq!(crate::metric("library-search-reserved-width"), 150.0);
     assert_eq!(crate::metric("focus-ring-width"), 2.5);

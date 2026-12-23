@@ -99,8 +99,45 @@
           "padding": "{const.menuPadding}",
           "children": [
             {
+              "type": "row",
+              "class": "sheet-head",
+              "when": "menu.card",
+              "children": [
+                {
+                  "type": "image",
+                  "src": "{menu.card.previewArt}",
+                  "class": "sheet-art",
+                  "props": {
+                    "fit": "cover"
+                  }
+                },
+                {
+                  "type": "column",
+                  "children": [
+                    {
+                      "type": "text",
+                      "class": "card-title",
+                      "text": "{menu.card.title}",
+                      "props": {
+                        "lines": 1
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "class": "card-subtitle",
+                      "when": "menu.card.subtitle",
+                      "text": "{menu.card.subtitle}",
+                      "props": {
+                        "lines": 1
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
               "type": "text",
-              "when": "menu.title",
+              "when": "menu.title && !menu.card",
               "class": "hero-meta",
               "text": "{menu.title}",
               "props": {
@@ -127,8 +164,7 @@
           ]
         }
       ],
-      "class": "compact-only",
-      "when": "!menu.card"
+      "class": "compact-only"
     },
     {
       "type": "fixed",
@@ -307,7 +343,8 @@
             }
           ]
         }
-      ]
+      ],
+      "class": "wide-only"
     }
   ],
   "class": "fullscreen"

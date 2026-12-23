@@ -6,6 +6,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
         NativeAction::LoadMore { .. } => Vec::new(),
         NativeAction::Folder { .. }
         | NativeAction::DetailModal { .. }
+        | NativeAction::Browse { .. }
         | NativeAction::OpenDetailPage => {
             return None;
         }

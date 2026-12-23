@@ -1,6 +1,6 @@
 {
   "type": "column",
-  "class": "screen library",
+  "class": "screen library downloads-{library.downloadsOpen}",
   "children": [
     {
       "type": "spacer",
@@ -17,7 +17,32 @@
             {
               "type": "text",
               "tag": "h1",
-              "i18n": "auto.my_library"
+              "i18n": "auto.my_library",
+              "when": "!library.downloadsOpen"
+            },
+            {
+              "type": "text",
+              "tag": "h1",
+              "i18n": "auto.my_library",
+              "class": "no-desktop",
+              "when": "library.downloadsOpen"
+            },
+            {
+              "type": "text",
+              "tag": "h1",
+              "i18n": "auto.downloads",
+              "class": "desktop-only",
+              "when": "library.downloadsOpen"
+            },
+            {
+              "type": "text",
+              "class": "page-count no-tv",
+              "text": "{library.count}",
+              "when": "!library.downloadsOpen && library.count > 0"
+            },
+            {
+              "type": "spacer",
+              "class": "desktop-only grow"
             },
             {
               "type": "input",
@@ -27,7 +52,8 @@
                 "value": "{fields.librarySearch}",
                 "kind": "search"
               },
-              "class": "wide-only search"
+              "class": "wide-only search",
+              "when": "!library.downloadsOpen"
             },
             {
               "type": "input",
@@ -37,12 +63,94 @@
                 "value": "{fields.librarySearch}",
                 "kind": "search"
               },
-              "class": "compact-only grow"
+              "class": "wide-only search no-desktop",
+              "when": "library.downloadsOpen"
+            },
+            {
+              "type": "row",
+              "class": "choice-chips desktop-only",
+              "when": "!library.downloadsOpen",
+              "children": [
+                {
+                  "include": "choice_chips",
+                  "with": {
+                    "key": "\"libraryType\"",
+                    "value": "library.type",
+                    "options": "library.typeOptions"
+                  }
+                },
+                {
+                  "type": "row",
+                  "class": "chip-sep"
+                },
+                {
+                  "include": "choice_chips",
+                  "with": {
+                    "key": "\"librarySort\"",
+                    "value": "library.sort",
+                    "options": "library.sortOptions"
+                  }
+                }
+              ]
             }
           ]
         },
         {
-          "include": "section_tabs"
+          "type": "input",
+          "props": {
+            "key": "librarySearch",
+            "placeholder": "Filter",
+            "value": "{fields.librarySearch}",
+            "kind": "search"
+          },
+          "class": "compact-only"
+        },
+        {
+          "include": "section_tabs",
+          "when": "!library.downloadsOpen"
+        },
+        {
+          "include": "section_tabs",
+          "class": "no-desktop",
+          "when": "library.downloadsOpen"
+        },
+        {
+          "include": "progress",
+          "class": "storage-bar",
+          "with": {
+            "value": "library.downloads.used"
+          },
+          "when": "library.downloadsOpen && library.downloads.used"
+        },
+        {
+          "type": "scroll",
+          "class": "chip-filters mobile-only",
+          "props": {
+            "axis": "x"
+          },
+          "when": "!library.downloadsOpen",
+          "children": [
+            {
+              "include": "choice_chips",
+              "with": {
+                "key": "\"libraryType\"",
+                "value": "library.type",
+                "options": "library.typeOptions"
+              }
+            },
+            {
+              "type": "row",
+              "class": "chip-sep"
+            },
+            {
+              "include": "choice_chips",
+              "with": {
+                "key": "\"librarySort\"",
+                "value": "library.sort",
+                "options": "library.sortOptions"
+              }
+            }
+          ]
         },
         {
           "type": "row",
@@ -61,6 +169,7 @@
             },
             {
               "include": "dropdown_filter",
+              "class": "tv-only",
               "with": {
                 "key": "\"libraryType\"",
                 "value": "library.type",
@@ -70,6 +179,7 @@
             },
             {
               "include": "dropdown_filter",
+              "class": "tv-only",
               "with": {
                 "key": "\"librarySort\"",
                 "value": "library.sort",
@@ -227,6 +337,9 @@
       "when": "!library.downloadsOpen"
     },
     {
+      "include": "tab_dock"
+    },
+    {
       "type": "fixed",
       "children": [
         {
@@ -238,15 +351,6 @@
           "include": "sidebar",
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }

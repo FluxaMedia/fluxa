@@ -43,7 +43,7 @@ const CREDITS: [Credit; 7] = [
     },
     Credit {
         logo: None,
-        name: "Archivo / Noto Sans",
+        name: "Manrope / Noto Sans",
         notice: Notice::Key("settings.about.credit.fonts"),
     },
     Credit {

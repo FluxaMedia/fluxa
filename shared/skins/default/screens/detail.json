@@ -32,16 +32,15 @@
           "when": "detail.show.episodes",
           "children": [
             {
-              "type": "text",
-              "style": "title section",
-              "class": "shelf-title",
-              "text": "{detail.titles.episodes}"
-            },
-            {
               "type": "column",
-              "tag": "section",
-              "class": "picker",
+              "class": "episodes-head",
               "children": [
+                {
+                  "type": "text",
+                  "style": "title section",
+                  "class": "shelf-title",
+                  "text": "{detail.titles.episodes}"
+                },
                 {
                   "type": "scroll",
                   "class": "page-snug",
@@ -65,7 +64,14 @@
                       }
                     }
                   ]
-                },
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "tag": "section",
+              "class": "picker",
+              "children": [
                 {
                   "type": "scroll",
                   "children": [
@@ -77,7 +83,23 @@
                       }
                     }
                   ],
-                  "class": "page-snug"
+                  "class": "page-snug episode-strip"
+                },
+                {
+                  "type": "grid",
+                  "class": "episode-grid",
+                  "props": {
+                    "gutter": "none"
+                  },
+                  "children": [
+                    {
+                      "each": "detail.episodes",
+                      "as": "ep",
+                      "template": {
+                        "include": "episode_card"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -252,6 +274,9 @@
       "class": "page"
     },
     {
+      "include": "tab_dock"
+    },
+    {
       "type": "fixed",
       "children": [
         {
@@ -263,15 +288,6 @@
           "include": "sidebar",
           "class": "wide-only detail-nav",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }

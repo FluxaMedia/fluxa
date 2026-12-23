@@ -14,6 +14,7 @@ pub struct DiscoverModel {
     pub language: String,
     pub query: String,
     pub recent_searches: Vec<String>,
+    pub browsing: bool,
     pub content_type: String,
     pub content_types: Vec<String>,
     pub selected_catalog_key: String,
@@ -242,6 +243,7 @@ pub(crate) fn discover_catalog_model(snapshot: &impl crate::Root) -> DiscoverMod
             .unwrap_or_default()
             .to_owned(),
         recent_searches: Vec::new(),
+        browsing: false,
         catalogs,
         results: discover
             .get("results")

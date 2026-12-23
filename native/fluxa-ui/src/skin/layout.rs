@@ -70,6 +70,7 @@ pub(super) struct Spec {
     min_size: Size<Option<f32>>,
     max_size: Size<Option<f32>>,
     measure: Option<Measure>,
+    aspect: Option<f32>,
     grow: f32,
     shrink: f32,
     margin: Insets,
@@ -101,6 +102,7 @@ impl Spec {
                 height: None,
             },
             measure: None,
+            aspect: None,
             grow: 0.0,
             shrink: 1.0,
             margin: Insets::default(),
@@ -169,6 +171,11 @@ impl Spec {
 
     pub fn height_pct(mut self, share: f32) -> Self {
         self.size.height = Length::Share(share.max(0.0));
+        self
+    }
+
+    pub fn aspect(mut self, ratio: f32) -> Self {
+        self.aspect = Some(ratio).filter(|ratio| *ratio > 0.0);
         self
     }
 
@@ -256,6 +263,7 @@ impl Spec {
                 width: bound(self.max_size.width),
                 height: bound(self.max_size.height),
             },
+            aspect_ratio: self.aspect,
             flex_grow: self.grow,
             flex_shrink: self.shrink,
             margin: rect_of(self.margin, |value| LengthPercentageAuto::length(value)),
@@ -508,6 +516,22 @@ mod tests {
 
     fn bounds(width: f32, height: f32) -> Rect {
         Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))
+    }
+
+    #[test]
+    fn percent_wide_shaped_box_counts_toward_the_height_above_it() {
+        let card = || {
+            Spec::column([Spec::stack([Spec::leaf(Vec2::new(40.0, 20.0))])
+                .width_pct(1.0)
+                .aspect(2.0)
+                .id(2)])
+            .width(300.0)
+        };
+        let rects = Spec::column([Spec::column([Spec::row([card()]).wrap()]).id(1)])
+            .width(600.0)
+            .solve(bounds(600.0, 100.0));
+        assert_eq!(rects[&2].height(), 150.0);
+        assert_eq!(rects[&1].height(), 150.0);
     }
 
     #[test]

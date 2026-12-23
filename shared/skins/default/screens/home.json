@@ -140,6 +140,9 @@
       ]
     },
     {
+      "include": "tab_dock"
+    },
+    {
       "type": "fixed",
       "props": {
         "overlay": "{home.pinned}"
@@ -154,15 +157,6 @@
           "include": "sidebar",
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }

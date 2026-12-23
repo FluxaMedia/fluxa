@@ -101,6 +101,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                                 selected,
                             },
                         );
+                        crate::menus::card_menu::drop_under(state, node);
                     }
                     Local::CalendarDay(day) => {
                         state.calendar.selected_day = Some(day).filter(|day| *day > 0)
@@ -195,8 +196,13 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                     }
                     Local::MenuPick(index) => crate::menus::card_menu::pick(state, index),
                     Local::MenuDismiss => crate::menus::card_menu::dismiss(state),
+                    Local::CardMenu => {
+                        crate::menus::card_menu::open(state, node, Default::default(), false);
+                        crate::menus::card_menu::drop_under(state, node);
+                    }
                     Local::SettingMenu(key) => {
-                        crate::menus::card_menu::open_setting_key(state, &key)
+                        crate::menus::card_menu::open_setting_key(state, &key);
+                        crate::menus::card_menu::drop_under(state, node);
                     }
                     Local::Page(name) => crate::skins::open_page(&name),
                     Local::Script(id, method, args) => crate::skins::script_act(&id, &method, args),
@@ -546,22 +552,6 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 state.route,
                 hero,
             ) {
-                let native_action = match native_action {
-                    NativeAction::Detail {
-                        id,
-                        item_type,
-                        preview,
-                    } if state.route != Route::Detail
-                        && state.home.form_factor == fluxa_ui::UiFormFactorJson::Desktop =>
-                    {
-                        NativeAction::DetailModal {
-                            id,
-                            item_type,
-                            preview,
-                        }
-                    }
-                    action => action,
-                };
                 if let NativeAction::Detail { preview, .. }
                 | NativeAction::DetailModal { preview, .. } = &native_action
                 {

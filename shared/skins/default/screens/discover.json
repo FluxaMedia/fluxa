@@ -20,7 +20,8 @@
                 {
                   "type": "text",
                   "tag": "h1",
-                  "i18n": "nav.discover"
+                  "i18n": "nav.discover",
+                  "class": "no-desktop"
                 },
                 {
                   "type": "input",
@@ -31,6 +32,17 @@
                     "kind": "search"
                   },
                   "class": "wide-only search"
+                },
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:catalog\"",
+                    "value": "discover.catalog",
+                    "options": "discover.catalogOptions",
+                    "width": "240"
+                  },
+                  "when": "len(discover.catalogOptions) > 0",
+                  "class": "desktop-only"
                 }
               ]
             },
@@ -47,17 +59,8 @@
             {
               "type": "row",
               "tag": "section",
-              "class": "filters",
+              "class": "filters no-desktop",
               "children": [
-                {
-                  "include": "dropdown_filter",
-                  "with": {
-                    "key": "\"discover:contentType\"",
-                    "value": "discover.contentType",
-                    "options": "discover.typeOptions",
-                    "width": "160"
-                  }
-                },
                 {
                   "include": "dropdown_filter",
                   "with": {
@@ -67,14 +70,36 @@
                     "width": "240"
                   },
                   "when": "len(discover.catalogOptions) > 0"
+                }
+              ]
+            },
+            {
+              "type": "scroll",
+              "tag": "section",
+              "class": "chip-filters no-tv",
+              "props": {
+                "axis": "x"
+              },
+              "children": [
+                {
+                  "include": "choice_chips",
+                  "with": {
+                    "key": "\"discover:contentType\"",
+                    "value": "discover.contentType",
+                    "options": "discover.typeOptions"
+                  }
                 },
                 {
-                  "include": "dropdown_filter",
+                  "type": "row",
+                  "class": "chip-sep",
+                  "when": "discover.hasExtra"
+                },
+                {
+                  "include": "choice_chips",
                   "with": {
                     "key": "\"discover:extra\"",
                     "value": "discover.extra",
-                    "options": "discover.extraOptions",
-                    "width": "200"
+                    "options": "discover.extraOptions"
                   },
                   "when": "discover.hasExtra"
                 }
@@ -249,6 +274,9 @@
       ]
     },
     {
+      "include": "tab_dock"
+    },
+    {
       "type": "fixed",
       "children": [
         {
@@ -260,15 +288,6 @@
           "include": "sidebar",
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }

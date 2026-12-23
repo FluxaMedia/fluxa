@@ -31,21 +31,41 @@ pub fn set_nav_language(language: &str) {
     }
 }
 
-const NAV_KEYS: [&str; 3] = ["home", "discover", "library"];
+const NAV_KEYS: [&str; 6] = [
+    "home",
+    "discover",
+    "movies",
+    "series",
+    "library",
+    "downloads",
+];
 pub(crate) fn nav_text(key: &str) -> String {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
     localized(key, &language)
 }
 
-pub(crate) fn nav_labels() -> [String; 3] {
+pub(crate) fn nav_labels() -> [String; 6] {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
-    ["nav.home", "nav.discover", "nav.library"].map(|key| localized(key, &language))
+    [
+        "nav.home",
+        "nav.discover",
+        "auto.movies",
+        "auto.series_02b3bdba",
+        "nav.library",
+        "library.downloads",
+    ]
+    .map(|key| localized(key, &language))
 }
 
 pub(crate) fn nav_entries() -> Vec<(usize, String)> {
     let labels = nav_labels();
-    let order =
-        fluxa_theme::user::nav_items().unwrap_or_else(|| NAV_KEYS.map(str::to_owned).to_vec());
+    let order = fluxa_theme::user::nav_items().unwrap_or_else(|| {
+        let mut order = NAV_KEYS.map(str::to_owned).to_vec();
+        if crate::widgets::sidebar::is_tv() {
+            order.swap(0, 1);
+        }
+        order
+    });
     order
         .iter()
         .filter_map(|key| NAV_KEYS.iter().position(|known| known == key))
@@ -54,8 +74,15 @@ pub(crate) fn nav_entries() -> Vec<(usize, String)> {
 }
 
 pub fn nav_data(active: &str) -> serde_json::Value {
-    let screens = ["home", "discover", "library"];
-    let icons = ["NavHome", "NavSearch", "NavLibrary"];
+    let screens = NAV_KEYS;
+    let icons = [
+        "NavHome",
+        "NavSearch",
+        "NavMovies",
+        "NavSeries",
+        "NavLibrary",
+        "Downloads",
+    ];
     let items: Vec<_> = nav_entries()
         .into_iter()
         .map(|(index, label)| {
@@ -64,12 +91,28 @@ pub fn nav_data(active: &str) -> serde_json::Value {
             } else {
                 "navbar-item"
             };
+            let content_type = match screens[index] {
+                "movies" => "movie",
+                "series" => "series",
+                _ => "",
+            };
+            let class = if content_type.is_empty() {
+                class.to_owned()
+            } else {
+                format!("{class} browse")
+            };
             serde_json::json!({
-                "screen": screens[index],
+                "screen": if content_type.is_empty() { screens[index] } else { "discover" },
+                "contentType": content_type,
                 "label": label,
                 "icon": icons[index],
                 "class": class,
-                "state": if screens[index] == active { "active" } else { "" },
+                "state": match (screens[index] == active, content_type.is_empty()) {
+                    (true, true) => "active",
+                    (true, false) => "active browse",
+                    (false, true) => "",
+                    (false, false) => "browse",
+                },
                 "active": screens[index] == active,
             })
         })

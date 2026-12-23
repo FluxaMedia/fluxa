@@ -492,6 +492,15 @@ pub(crate) fn open_choice(state: &mut RendererState, request: fluxa_ui::ChoiceRe
     });
 }
 
+pub(crate) fn drop_under(state: &mut RendererState, node: u64) {
+    let Some(bounds) = state.ui.node(node).map(|node| node.bounds) else {
+        return;
+    };
+    if let Some(menu) = state.card_menu.as_mut() {
+        menu.anchor = Pos2::new(bounds.x, bounds.y + bounds.height + 4.0);
+    }
+}
+
 pub(crate) fn open_quit_downloads(state: &mut RendererState) {
     state.card_menu = Some(CardMenu {
         target: Target::QuitDownloads,

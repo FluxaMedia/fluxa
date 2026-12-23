@@ -133,6 +133,12 @@
                   "tag": "nav",
                   "children": [
                     {
+                      "type": "text",
+                      "tag": "h1",
+                      "i18n": "nav.settings",
+                      "class": "desktop-only"
+                    },
+                    {
                       "type": "input",
                       "fill": true,
                       "props": {
@@ -182,6 +188,9 @@
       ]
     },
     {
+      "include": "tab_dock"
+    },
+    {
       "type": "fixed",
       "children": [
         {
@@ -193,15 +202,6 @@
           "include": "sidebar",
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "class": "nav-dock",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ]
         }
       ]
     }

@@ -316,15 +316,15 @@ fn derived_hover_matches_the_declared_hover_of_the_default_skin() {
              .o:hover { background: color-mix(in srgb, var(--color-accent) 85%, transparent); }\n\
              .e { background: var(--color-error); }\n\
              .e:hover { background: color-mix(in srgb, var(--color-error) 85%, transparent); }\n\
-             .t { background: color-mix(in srgb, var(--color-text-primary) 10.98%, transparent); }\n\
-             .t:hover { background: color-mix(in srgb, var(--color-text-primary) 18.039%, transparent); }",
+             .t { background: color-mix(in srgb, #FFFFFF 10.98%, transparent); }\n\
+             .t:hover { background: color-mix(in srgb, #FFFFFF 18.039%, transparent); }",
         )
         .expect("parses");
     let derived = Sheet::parse(
         ".o, .e, .t { states: auto; }\n\
              .o { background: var(--color-accent); }\n\
              .e { background: var(--color-error); }\n\
-             .t { background: color-mix(in srgb, var(--color-text-primary) 10.98%, transparent); }",
+             .t { background: color-mix(in srgb, #FFFFFF 10.98%, transparent); }",
     )
     .expect("parses");
     for rule in ["o", "e", "t"] {

@@ -18,7 +18,8 @@
           "action": {
             "name": "navigate",
             "args": {
-              "screen": "{item.screen}"
+              "screen": "{item.screen}",
+              "contentType": "{item.contentType}"
             }
           },
           "children": [
@@ -46,6 +47,11 @@
               "props": {
                 "follow": "navbar"
               }
+            },
+            {
+              "type": "text",
+              "class": "tab-label compact-only",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -91,6 +97,11 @@
               "props": {
                 "follow": "navbar"
               }
+            },
+            {
+              "type": "text",
+              "class": "tab-label compact-only",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -132,6 +143,11 @@
             "props": {
               "follow": "navbar"
             }
+          },
+          {
+            "type": "text",
+            "class": "tab-label compact-only",
+            "text": "{home.profileName}"
           }
         ],
         "props": {
@@ -152,6 +168,44 @@
         "class": "rail-strut {nav.width}"
       },
       {
+        "type": "row",
+        "tag": "a",
+        "class": "rail-item rail-account",
+        "action": {
+          "name": "open_settings"
+        },
+        "children": [
+          {
+            "include": "avatar",
+            "class": "rail-avatar",
+            "with": {
+              "image": "home.profileAvatarUrl",
+              "name": "home.profileName",
+              "badge": "nav.update.icon",
+              "ring": "nav.update.ring"
+            }
+          },
+          {
+            "type": "text",
+            "class": "rail-label-open",
+            "text": "{home.profileName}",
+            "when": "nav.expanded"
+          },
+          {
+            "type": "text",
+            "class": "rail-label",
+            "text": "{home.profileName}",
+            "when": "!nav.expanded && !nav.collapsed",
+            "props": {
+              "follow": "sidebar"
+            }
+          }
+        ],
+        "props": {
+          "selected": "{nav.profile.active}"
+        }
+      },
+      {
         "each": "nav.items",
         "as": "item",
         "template": {
@@ -161,7 +215,8 @@
           "action": {
             "name": "navigate",
             "args": {
-              "screen": "{item.screen}"
+              "screen": "{item.screen}",
+              "contentType": "{item.contentType}"
             }
           },
           "children": [
@@ -240,42 +295,41 @@
         }
       },
       {
+        "type": "spacer",
+        "class": "grow desktop-only"
+      },
+      {
         "type": "row",
         "tag": "a",
-        "class": "rail-item",
+        "class": "rail-item desktop-only",
         "action": {
           "name": "open_settings"
         },
         "children": [
           {
-            "include": "avatar",
-            "class": "rail-avatar",
-            "with": {
-              "image": "home.profileAvatarUrl",
-              "name": "home.profileName",
-              "badge": "nav.update.icon",
-              "ring": "nav.update.ring"
+            "type": "icon",
+            "class": "rail-icon",
+            "props": {
+              "name": "Sliders",
+              "size": 28
             }
           },
           {
             "type": "text",
             "class": "rail-label-open",
-            "text": "{home.profileName}",
+            "i18n": "nav.settings",
             "when": "nav.expanded"
           },
           {
             "type": "text",
             "class": "rail-label",
-            "text": "{home.profileName}",
+            "i18n": "nav.settings",
             "when": "!nav.expanded && !nav.collapsed",
             "props": {
               "follow": "sidebar"
             }
           }
-        ],
-        "props": {
-          "selected": "{nav.profile.active}"
-        }
+        ]
       }
     ]
   },
@@ -501,7 +555,7 @@
           {
             "type": "text",
             "tag": "small",
-            "class": "hero-meta wide-only",
+            "class": "hero-meta wide-only no-tv",
             "text": "{home.focusHero.eyebrow}"
           },
           {
@@ -517,7 +571,7 @@
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings",
+            "class": "ratings no-tv",
             "children": [
               {
                 "each": "home.focusHero.ratings",
@@ -561,12 +615,13 @@
             }
           },
           {
-            "type": "text",
-            "class": "synopsis tv-only",
-            "text": "{home.focusHero.description}",
-            "props": {
-              "lines": 3
-            }
+            "type": "column",
+            "class": "spot tv-only",
+            "children": [
+              { "include": "info_line", "with": { "star": "home.focusHero.star", "facts": "home.focusHero.eyebrow" } },
+              { "type": "text", "class": "resume-line", "when": "home.focusHero.resumeLine", "text": "{home.focusHero.resumeLine}", "props": { "lines": 1 } },
+              { "type": "text", "class": "synopsis", "text": "{home.focusHero.description}", "props": { "lines": 3 } }
+            ]
           }
         ]
       }
@@ -584,6 +639,16 @@
           "trailers": "slide.trailers",
           "trailerFocus": "0.5",
           "underFeed": "true"
+        }
+      },
+      {
+        "type": "image",
+        "when": "slide.posterUrl",
+        "src": "{slide.posterUrl}",
+        "class": "hero-poster mobile-only fill-space",
+        "props": {
+          "fit": "cover",
+          "focus": 0.0
         }
       },
       {
@@ -606,9 +671,16 @@
             }
           },
           {
+            "include": "info_line",
+            "with": {
+              "star": "slide.star",
+              "facts": "slide.eyebrow"
+            }
+          },
+          {
             "type": "text",
             "tag": "small",
-            "class": "hero-meta wide-only",
+            "class": "hero-meta wide-only no-desktop no-tv",
             "text": "{slide.eyebrow}"
           },
           {
@@ -624,7 +696,7 @@
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings",
+            "class": "ratings no-desktop no-tv",
             "children": [
               {
                 "each": "slide.ratings",
@@ -751,7 +823,35 @@
               },
               {
                 "type": "row",
-                "class": "icon-btn",
+                "tag": "button",
+                "class": "desktop-only",
+                "when": "!slide.blocked",
+                "action": {
+                  "name": "open_detail",
+                  "args": {
+                    "id": "{slide.itemId}",
+                    "type": "{slide.itemType}"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "tag": "i",
+                    "props": {
+                      "name": "Info",
+                      "size": 18
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "tag": "span",
+                    "i18n": "hero.more_info"
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "class": "icon-btn hero-add wide-only",
                 "children": [
                   {
                     "type": "icon",
@@ -767,12 +867,65 @@
                     "type": "{slide.itemType}"
                   }
                 }
+              },
+              {
+                "type": "row",
+                "tag": "button",
+                "class": "compact-only hero-list",
+                "action": {
+                  "name": "watchlist_toggle",
+                  "args": {
+                    "id": "{slide.itemId}",
+                    "type": "{slide.itemType}"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "tag": "i",
+                    "props": {
+                      "name": "Plus",
+                      "size": 16
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "tag": "span",
+                    "i18n": "auto.my_list"
+                  }
+                ]
               }
             ]
           },
           {
             "type": "column",
             "class": "hero-clear"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "class": "hero-dots desktop-only fill-space",
+        "when": "len(slide.dots) > 1",
+        "children": [
+          {
+            "each": "slide.dots",
+            "as": "dot",
+            "template": {
+              "type": "row",
+              "children": [
+                {
+                  "type": "column",
+                  "class": "hero-dot current",
+                  "when": "dot.active"
+                },
+                {
+                  "type": "column",
+                  "class": "hero-dot",
+                  "when": "!dot.active"
+                }
+              ]
+            }
           }
         ]
       }
@@ -926,6 +1079,62 @@
       }
     ]
   },
+  "choice_chips": {
+    "type": "row",
+    "class": "choice-chips",
+    "children": [
+      {
+        "each": "options",
+        "as": "opt",
+        "template": {
+          "type": "row",
+          "children": [
+            {
+              "type": "row",
+              "class": "chip-active",
+              "when": "opt.value == value",
+              "props": {
+                "selected": "true"
+              },
+              "action": {
+                "name": "choose",
+                "args": {
+                  "key": "{key}",
+                  "value": "{opt.value}"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "{opt.label}",
+                  "style": "meta"
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "chip",
+              "when": "opt.value != value",
+              "action": {
+                "name": "choose",
+                "args": {
+                  "key": "{key}",
+                  "value": "{opt.value}"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "{opt.label}",
+                  "style": "meta"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
   "section_tabs": {
     "type": "row",
     "tag": "ul",
@@ -1041,6 +1250,11 @@
     "class": "tile download-row surface soft",
     "children": [
       {
+        "type": "image",
+        "src": "{row.thumbnail}",
+        "class": "download-thumb surface solid"
+      },
+      {
         "type": "column",
         "tag": "div",
         "children": [
@@ -1118,6 +1332,11 @@
       }
     },
     "children": [
+      {
+        "type": "image",
+        "src": "{group.poster}",
+        "class": "download-thumb surface solid"
+      },
       {
         "type": "column",
         "tag": "div",
@@ -1590,6 +1809,31 @@
       }
     ]
   },
+  "info_line": {
+    "type": "row",
+    "class": "info-line wide-only",
+    "children": [
+      {
+        "type": "row",
+        "class": "info-tag",
+        "when": "star",
+        "children": [
+          {
+            "type": "text",
+            "text": "{star}"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "class": "info-facts",
+        "text": "{facts}",
+        "props": {
+          "lines": 1
+        }
+      }
+    ]
+  },
   "cast_card": {
     "type": "column",
     "tag": "section",
@@ -1615,6 +1859,7 @@
       {
         "type": "text",
         "text": "{person.name}",
+        "class": "cast-name",
         "style": "meta"
       },
       {
@@ -1771,18 +2016,25 @@
             "type": "text",
             "text": "{detail.facts}",
             "style": "meta",
-            "class": "wide-only"
+            "class": "wide-only no-desktop no-tv"
+          },
+          {
+            "include": "info_line",
+            "with": {
+              "star": "detail.star",
+              "facts": "detail.line"
+            }
           },
           {
             "type": "text",
             "tag": "small",
-            "class": "wide-only",
+            "class": "wide-only no-desktop no-tv",
             "text": "{detail.genres}"
           },
           {
             "type": "row",
             "tag": "ul",
-            "class": "ratings",
+            "class": "ratings no-desktop no-tv",
             "children": [
               {
                 "each": "detail.ratings",
@@ -1822,7 +2074,17 @@
             "class": "synopsis wide-only",
             "text": "{detail.description}",
             "props": {
-              "lines": 4
+              "lines": 3
+            }
+          },
+          {
+            "type": "text",
+            "tag": "small",
+            "class": "byline desktop-only",
+            "when": "detail.director",
+            "text": "{detail.director}",
+            "props": {
+              "lines": 1
             }
           },
           {
@@ -1867,95 +2129,121 @@
               },
               {
                 "type": "row",
-                "class": "icon-btn",
+                "class": "action-row",
                 "children": [
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "{detail.watchlistIcon}"
+                    "type": "row",
+                    "class": "act",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "{detail.watchlistIcon}"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "auto.my_list"
+                      }
+                    ],
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "watchlist"
+                      }
                     }
-                  }
-                ],
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "watchlist"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "Shuffle"
+                    "type": "row",
+                    "class": "act",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "Shuffle"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "common.shuffle"
+                      }
+                    ],
+                    "when": "detail.shuffle",
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "shuffle"
+                      }
                     }
-                  }
-                ],
-                "when": "detail.shuffle",
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "shuffle"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "CircleCheck"
+                    "type": "row",
+                    "class": "act",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "CircleCheck"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "auto.completed"
+                      }
+                    ],
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "completed"
+                      }
                     }
-                  }
-                ],
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "completed"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "Ban"
+                    "type": "row",
+                    "class": "act",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "Ban"
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "class": "action-label compact-only",
+                        "i18n": "library.dropped"
+                      }
+                    ],
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "dropped"
+                      }
                     }
-                  }
-                ],
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "dropped"
-                  }
-                }
-              },
-              {
-                "type": "row",
-                "class": "icon-btn",
-                "children": [
+                  },
                   {
-                    "type": "icon",
-                    "props": {
-                      "name": "{detail.favoriteIcon}"
+                    "type": "row",
+                    "class": "act",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "{detail.favoriteIcon}"
+                        }
+                      }
+                    ],
+                    "when": "detail.favoritesEnabled",
+                    "action": {
+                      "name": "detail",
+                      "args": {
+                        "op": "favorite"
+                      }
                     }
                   }
-                ],
-                "when": "detail.favoritesEnabled",
-                "action": {
-                  "name": "detail",
-                  "args": {
-                    "op": "favorite"
-                  }
-                }
+                ]
               }
             ]
           }
@@ -1980,7 +2268,7 @@
         "with": {
           "image": "item.avatar",
           "name": "item.name",
-          "size": "112",
+          "size": "profiles.avatarSize",
           "badge": "\"\"",
           "ring": "-1"
         }
@@ -2027,7 +2315,7 @@
             "with": {
               "image": "item.avatar",
               "name": "item.name",
-              "size": "112",
+              "size": "profiles.avatarSize",
               "badge": "\"\"",
               "ring": "-1"
             }
@@ -2072,11 +2360,19 @@
     },
     "children": [
       {
-        "type": "icon",
-        "props": {
-          "name": "Plus",
-          "size": 56
-        }
+        "type": "column",
+        "class": "centered profile-add-face",
+        "width": "{profiles.avatarSize}",
+        "height": "{profiles.avatarSize}",
+        "children": [
+          {
+            "type": "icon",
+            "props": {
+              "name": "Plus",
+              "size": 48
+            }
+          }
+        ]
       },
       {
         "type": "text",
@@ -2230,7 +2526,7 @@
     "class": "title-slot"
   },
   "continue_card": {
-    "type": "stack",
+    "type": "column",
     "class": "continue",
     "action": {
       "name": "play",
@@ -2243,53 +2539,157 @@
     },
     "children": [
       {
-        "type": "image",
-        "src": "{card.artworkUrl}",
-        "class": "continue-img fill-space"
-      },
-      {
-        "type": "column",
-        "class": "continue-scrim fill-space"
-      },
-      {
-        "type": "row",
-        "tag": "header",
-        "class": "badges fill-space",
+        "type": "stack",
+        "class": "continue-art",
         "children": [
           {
+            "type": "image",
+            "src": "{card.artworkUrl}",
+            "class": "continue-img fill-space"
+          },
+          {
+            "type": "column",
+            "class": "continue-scrim fill-space"
+          },
+          {
             "type": "row",
-            "when": "card.episodes",
-            "class": "card-badge",
+            "tag": "header",
+            "class": "badges fill-space",
             "children": [
               {
-                "type": "text",
-                "class": "badge-text",
-                "text": "{card.episodes}"
+                "type": "row",
+                "when": "card.episodes",
+                "class": "card-badge",
+                "children": [
+                  {
+                    "type": "text",
+                    "class": "badge-text",
+                    "text": "{card.episodes}"
+                  }
+                ]
+              },
+              {
+                "type": "spacer",
+                "class": "grow"
+              },
+              {
+                "type": "row",
+                "class": "continue-more centred mobile-only",
+                "action": {
+                  "name": "card_menu",
+                  "args": {
+                    "id": "{card.id}"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": {
+                      "name": "DotsThree",
+                      "size": 20
+                    }
+                  }
+                ]
               }
             ]
           },
           {
-            "type": "spacer",
-            "class": "grow"
-          },
-          {
-            "type": "row",
-            "when": "card.detail",
-            "class": "card-badge",
+            "type": "column",
+            "class": "layer bottom-left fill-space tv-only",
             "children": [
               {
-                "type": "text",
-                "class": "badge-text",
-                "text": "{card.detail}"
+                "type": "image",
+                "props": {
+                  "fit": "contain",
+                  "position": "corner",
+                  "logoOf": "{card.id}",
+                  "share": 0.45
+                },
+                "class": "continue-mark"
               }
             ]
+          },
+          {
+            "type": "column",
+            "class": "continue-center mobile-only fill-space",
+            "children": [
+              {
+                "type": "row",
+                "class": "continue-go centred",
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": {
+                      "name": "PlayFilled",
+                      "size": 18
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "tag": "footer",
+            "class": "layer bottom continue-foot fill-space",
+            "children": [
+              {
+                "type": "row",
+                "class": "continue-row",
+                "children": [
+                  {
+                    "type": "row",
+                    "class": "continue-go desktop-only",
+                    "children": [
+                      {
+                        "type": "icon",
+                        "props": {
+                          "name": "PlayFilled",
+                          "size": 16
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "spacer",
+                    "class": "grow"
+                  },
+                  {
+                    "type": "text",
+                    "class": "continue-left no-tv",
+                    "when": "card.detail",
+                    "text": "{card.detail}"
+                  }
+                ]
+              },
+              {
+                "type": "stack",
+                "tag": "span",
+                "class": "bar",
+                "children": [
+                  {
+                    "type": "column",
+                    "class": "progress-track fill-space"
+                  },
+                  {
+                    "type": "column",
+                    "class": "progress-bar fill-space",
+                    "props": {
+                      "span": "{card.progress}"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "include": "card_preview"
           }
         ]
       },
       {
         "type": "column",
-        "tag": "footer",
-        "class": "layer bottom fill-space",
+        "class": "continue-meta no-tv",
         "children": [
           {
             "type": "text",
@@ -2307,29 +2707,8 @@
             "props": {
               "lines": 1
             }
-          },
-          {
-            "type": "stack",
-            "tag": "span",
-            "class": "bar",
-            "children": [
-              {
-                "type": "column",
-                "class": "progress-track fill-space"
-              },
-              {
-                "type": "column",
-                "class": "progress-bar fill-space",
-                "props": {
-                  "span": "{card.progress}"
-                }
-              }
-            ]
           }
         ]
-      },
-      {
-        "include": "card_preview"
       }
     ],
     "props": {
@@ -2339,84 +2718,43 @@
   },
   "dropdown_setting": {
     "type": "column",
-    "class": "rows",
+    "class": "select",
+    "width": "{width}",
+    "action": {
+      "name": "setting_menu",
+      "args": {
+        "key": "{key}"
+      }
+    },
     "children": [
       {
-        "type": "column",
-        "class": "select pointer-only",
-        "width": "{width}",
-        "props": {
-          "popover": "{key}"
-        },
+        "type": "row",
+        "class": "select-field",
         "children": [
           {
-            "type": "row",
-            "class": "select-field",
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "text",
-                  "when": "opt.value == value",
-                  "text": "{opt.label}",
-                  "props": {
-                    "lines": 1
-                  },
-                  "class": "grow"
-                }
+            "each": "options",
+            "as": "opt",
+            "template": {
+              "type": "text",
+              "when": "opt.value == value",
+              "text": "{opt.label}",
+              "props": {
+                "lines": 1
               },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "icon",
-                "props": {
-                  "name": "ChevronDown",
-                  "size": 14
-                }
-              }
-            ]
+              "class": "grow"
+            }
           },
           {
-            "type": "column",
-            "class": "popover select-menu",
+            "type": "spacer",
+            "class": "grow"
+          },
+          {
+            "type": "icon",
+            "class": "focus-glyph",
             "props": {
-              "float": true
-            },
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "row",
-                  "class": "select-row",
-                  "action": {
-                    "name": "set_setting",
-                    "args": {
-                      "key": "{key}",
-                      "value": "{opt.value}"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "{opt.label}",
-                      "class": "grow"
-                    },
-                    {
-                      "type": "icon",
-                      "props": {
-                        "name": "Check",
-                        "size": 14
-                      },
-                      "when": "opt.value == value"
-                    }
-                  ]
-                }
-              }
-            ]
+              "name": "ChevronDown",
+              "size": 14
+            }
           }
         ]
       }
@@ -2424,130 +2762,45 @@
   },
   "dropdown_filter": {
     "type": "column",
+    "class": "select",
+    "width": "{width}",
+    "action": {
+      "name": "filter_menu",
+      "args": {
+        "key": "{key}",
+        "value": "{value}",
+        "options": "{options}"
+      }
+    },
     "children": [
       {
-        "type": "column",
-        "class": "select pointer-only",
-        "width": "{width}",
-        "props": {
-          "popover": "{key}"
-        },
+        "type": "row",
+        "class": "select-field",
         "children": [
           {
-            "type": "row",
-            "class": "select-field",
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "text",
-                  "when": "opt.value == value",
-                  "text": "{opt.label}",
-                  "props": {
-                    "lines": 1
-                  },
-                  "class": "grow"
-                }
+            "each": "options",
+            "as": "opt",
+            "template": {
+              "type": "text",
+              "when": "opt.value == value",
+              "text": "{opt.label}",
+              "props": {
+                "lines": 1
               },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "icon",
-                "class": "focus-glyph",
-                "props": {
-                  "name": "ChevronDown",
-                  "size": 14
-                }
-              }
-            ]
+              "class": "grow"
+            }
           },
           {
-            "type": "column",
-            "class": "popover select-menu",
-            "props": {
-              "float": true
-            },
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "row",
-                  "class": "select-row",
-                  "action": {
-                    "name": "choose",
-                    "args": {
-                      "key": "{key}",
-                      "value": "{opt.value}"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "{opt.label}",
-                      "class": "grow"
-                    },
-                    {
-                      "type": "icon",
-                      "when": "opt.value == value",
-                      "props": {
-                        "name": "Check",
-                        "size": 14
-                      }
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "column",
-        "class": "select menu-only",
-        "width": "{width}",
-        "action": {
-          "name": "filter_menu",
-          "args": {
-            "key": "{key}",
-            "value": "{value}",
-            "options": "{options}"
-          }
-        },
-        "children": [
+            "type": "spacer",
+            "class": "grow"
+          },
           {
-            "type": "row",
-            "class": "select-field",
-            "children": [
-              {
-                "each": "options",
-                "as": "opt",
-                "template": {
-                  "type": "text",
-                  "when": "opt.value == value",
-                  "text": "{opt.label}",
-                  "props": {
-                    "lines": 1
-                  },
-                  "class": "grow"
-                }
-              },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "icon",
-                "class": "focus-glyph",
-                "props": {
-                  "name": "ChevronDown",
-                  "size": 14
-                }
-              }
-            ]
+            "type": "icon",
+            "class": "focus-glyph",
+            "props": {
+              "name": "ChevronDown",
+              "size": 14
+            }
           }
         ]
       }
@@ -5492,6 +5745,19 @@
       }
     ]
   },
+  "picker_gear": {
+    "type": "column",
+    "class": "fullscreen layer top-right pick-gear",
+    "children": [
+      {
+        "include": "profile_button",
+        "with": {
+          "icon": "\"Settings\"",
+          "op": "\"gear\""
+        }
+      }
+    ]
+  },
   "picker_header": {
     "type": "row",
     "tag": "header",
@@ -5500,13 +5766,6 @@
         "type": "text",
         "text": "{profiles.title}",
         "style": "headline"
-      },
-      {
-        "include": "profile_button",
-        "with": {
-          "icon": "\"Settings\"",
-          "op": "\"gear\""
-        }
       }
     ]
   },
@@ -5594,30 +5853,6 @@
     "class": "tv-kb",
     "children": [
       {
-        "type": "row",
-        "class": "tv-kb-actions",
-        "children": [
-          {
-            "type": "row",
-            "class": "tv-kb-action",
-            "action": { "name": "tv_key", "args": { "op": "space" } },
-            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.space" }]
-          },
-          {
-            "type": "row",
-            "class": "tv-kb-action",
-            "action": { "name": "tv_key", "args": { "op": "backspace" } },
-            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.backspace" }]
-          },
-          {
-            "type": "row",
-            "class": "tv-kb-action",
-            "action": { "name": "tv_key", "args": { "op": "clear" } },
-            "children": [{ "type": "text", "tag": "span", "i18n": "common.clear" }]
-          }
-        ]
-      },
-      {
         "type": "column",
         "class": "tv-kb-grid",
         "children": [
@@ -5692,6 +5927,47 @@
               { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "9" } }, "children": [{ "type": "text", "tag": "span", "text": "9" }] },
               { "type": "row", "class": "tv-kb-key", "action": { "name": "tv_key", "args": { "op": "char", "value": "0" } }, "children": [{ "type": "text", "tag": "span", "text": "0" }] }
             ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "class": "tv-kb-actions",
+        "children": [
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "space" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.space" }]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "backspace" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "keyboard.backspace" }]
+          },
+          {
+            "type": "row",
+            "class": "tv-kb-action",
+            "action": { "name": "tv_key", "args": { "op": "clear" } },
+            "children": [{ "type": "text", "tag": "span", "i18n": "common.clear" }]
+          }
+        ]
+      }
+    ]
+  },
+  "tab_dock": {
+    "type": "fixed",
+    "props": {
+      "anchor": "bottom"
+    },
+    "children": [
+      {
+        "type": "column",
+        "class": "compact-only nav-dock",
+        "children": [
+          {
+            "include": "navbar"
           }
         ]
       }

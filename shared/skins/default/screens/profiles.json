@@ -34,13 +34,17 @@
       "when": "profiles.isSelect"
     },
     {
+      "include": "picker_gear",
+      "when": "profiles.isSelect"
+    },
+    {
       "type": "column",
       "when": "profiles.isForm",
       "class": "screen fullscreen profile-page",
       "children": [
         {
           "type": "column",
-          "class": "profile-form",
+          "class": "profile-form wide-form",
           "children": [
             {
               "type": "row",
@@ -62,290 +66,302 @@
             },
             {
               "type": "row",
-              "tag": "section",
-              "class": "identity",
+              "class": "sheetform",
               "children": [
                 {
                   "type": "row",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "avatars"
-                    }
-                  },
+                  "tag": "section",
+                  "class": "identity",
                   "children": [
                     {
-                      "include": "avatar",
-                      "with": {
-                        "image": "profiles.form.avatar",
-                        "name": "profiles.form.name",
-                        "size": "64",
-                        "badge": "\"\"",
-                        "ring": "-1"
-                      }
+                      "type": "row",
+                      "action": {
+                        "name": "profiles",
+                        "args": {
+                          "op": "avatars"
+                        }
+                      },
+                      "children": [
+                        {
+                          "include": "avatar",
+                          "with": {
+                            "image": "profiles.form.avatar",
+                            "name": "profiles.form.name",
+                            "size": "profiles.avatarSize",
+                            "badge": "\"\"",
+                            "ring": "-1"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "tag": "h4",
+                      "class": "wide-only",
+                      "text": "{profiles.form.name}"
+                    },
+                    {
+                      "type": "column",
+                      "children": [],
+                      "class": "compact-only grow"
+                    },
+                    {
+                      "type": "text",
+                      "tag": "small",
+                      "when": "profiles.form.primary",
+                      "i18n": "profiles.primary_badge"
+                    },
+                    {
+                      "type": "row",
+                      "tag": "button",
+                      "action": {
+                        "name": "profiles",
+                        "args": {
+                          "op": "avatars"
+                        }
+                      },
+                      "children": [
+                        {
+                          "type": "text",
+                          "tag": "span",
+                          "i18n": "profiles.choose_icon"
+                        }
+                      ]
                     }
                   ]
-                },
-                {
-                  "type": "text",
-                  "tag": "h4",
-                  "class": "wide-only",
-                  "text": "{profiles.form.name}"
                 },
                 {
                   "type": "column",
-                  "children": [],
-                  "class": "compact-only grow"
-                },
-                {
-                  "type": "text",
-                  "tag": "small",
-                  "when": "profiles.form.primary",
-                  "i18n": "profiles.primary_badge"
-                },
-                {
-                  "type": "row",
-                  "tag": "button",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "avatars"
-                    }
-                  },
+                  "class": "sheet-fields",
                   "children": [
                     {
                       "type": "text",
-                      "tag": "span",
-                      "i18n": "profiles.choose_icon"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "type": "text",
-              "tag": "small",
-              "i18n": "profiles.name"
-            },
-            {
-              "type": "input",
-              "props": {
-                "key": "profileName",
-                "placeholder": "{profiles.form.nameHint}",
-                "value": "{fields.profileName}",
-                "kind": "text"
-              },
-              "class": "fill-space"
-            },
-            {
-              "type": "text",
-              "when": "profiles.form.duplicate",
-              "i18n": "profiles.duplicate_name",
-              "style": "meta"
-            },
-            {
-              "type": "text",
-              "tag": "small",
-              "i18n": "profiles.image_url"
-            },
-            {
-              "type": "input",
-              "props": {
-                "key": "profileUrl",
-                "placeholder": "{profiles.form.urlHint}",
-                "value": "{fields.profileUrl}",
-                "kind": "url"
-              },
-              "class": "fill-space"
-            },
-            {
-              "type": "text",
-              "tag": "small",
-              "i18n": "profiles.pin_lock"
-            },
-            {
-              "type": "input",
-              "props": {
-                "key": "profilePin",
-                "placeholder": "{profiles.form.pinHint}",
-                "value": "{fields.profilePin}",
-                "kind": "password"
-              },
-              "class": "fill-space"
-            },
-            {
-              "type": "text",
-              "when": "profiles.form.pinInvalid",
-              "i18n": "profiles.pin_invalid",
-              "style": "meta"
-            },
-            {
-              "type": "text",
-              "tag": "small",
-              "when": "profiles.form.pinRemoved",
-              "i18n": "profiles.pin_will_be_removed"
-            },
-            {
-              "type": "row",
-              "when": "profiles.form.pinSet",
-              "action": {
-                "name": "profiles",
-                "args": {
-                  "op": "remove_pin"
-                }
-              },
-              "children": [
-                {
-                  "type": "text",
-                  "i18n": "profiles.remove_pin",
-                  "style": "meta"
-                }
-              ]
-            },
-            {
-              "type": "column",
-              "tag": "section",
-              "class": "sharing",
-              "when": "profiles.form.shared",
-              "children": [
-                {
-                  "type": "text",
-                  "tag": "small",
-                  "i18n": "profiles.sharing"
-                },
-                {
-                  "type": "row",
-                  "tag": "li",
-                  "children": [
+                      "tag": "small",
+                      "i18n": "profiles.name"
+                    },
+                    {
+                      "type": "input",
+                      "props": {
+                        "key": "profileName",
+                        "placeholder": "{profiles.form.nameHint}",
+                        "value": "{fields.profileName}",
+                        "kind": "text"
+                      },
+                      "class": "fill-space"
+                    },
                     {
                       "type": "text",
-                      "tag": "label",
-                      "i18n": "profiles.use_primary_addons"
+                      "when": "profiles.form.duplicate",
+                      "i18n": "profiles.duplicate_name",
+                      "style": "meta"
+                    },
+                    {
+                      "type": "text",
+                      "tag": "small",
+                      "i18n": "profiles.image_url"
+                    },
+                    {
+                      "type": "input",
+                      "props": {
+                        "key": "profileUrl",
+                        "placeholder": "{profiles.form.urlHint}",
+                        "value": "{fields.profileUrl}",
+                        "kind": "url"
+                      },
+                      "class": "fill-space"
+                    },
+                    {
+                      "type": "text",
+                      "tag": "small",
+                      "i18n": "profiles.pin_lock"
+                    },
+                    {
+                      "type": "input",
+                      "props": {
+                        "key": "profilePin",
+                        "placeholder": "{profiles.form.pinHint}",
+                        "value": "{fields.profilePin}",
+                        "kind": "password"
+                      },
+                      "class": "fill-space"
+                    },
+                    {
+                      "type": "text",
+                      "when": "profiles.form.pinInvalid",
+                      "i18n": "profiles.pin_invalid",
+                      "style": "meta"
+                    },
+                    {
+                      "type": "text",
+                      "tag": "small",
+                      "when": "profiles.form.pinRemoved",
+                      "i18n": "profiles.pin_will_be_removed"
                     },
                     {
                       "type": "row",
-                      "class": "switch",
-                      "props": {
-                        "selected": "{profiles.form.addons}"
-                      },
+                      "when": "profiles.form.pinSet",
                       "action": {
                         "name": "profiles",
                         "args": {
-                          "op": "toggle_addons"
+                          "op": "remove_pin"
                         }
                       },
                       "children": [
                         {
-                          "type": "spacer",
-                          "when": "profiles.form.addons",
-                          "class": "grow"
-                        },
-                        {
-                          "type": "column",
-                          "class": "knob"
-                        },
-                        {
-                          "type": "spacer",
-                          "when": "!profiles.form.addons",
-                          "class": "grow"
+                          "type": "text",
+                          "i18n": "profiles.remove_pin",
+                          "style": "meta"
                         }
                       ]
-                    }
-                  ]
-                },
-                {
-                  "type": "row",
-                  "tag": "li",
-                  "children": [
+                    },
                     {
-                      "type": "text",
-                      "tag": "label",
-                      "i18n": "profiles.use_primary_plugins"
+                      "type": "column",
+                      "tag": "section",
+                      "class": "sharing",
+                      "when": "profiles.form.shared",
+                      "children": [
+                        {
+                          "type": "text",
+                          "tag": "small",
+                          "i18n": "profiles.sharing"
+                        },
+                        {
+                          "type": "row",
+                          "tag": "li",
+                          "children": [
+                            {
+                              "type": "text",
+                              "tag": "label",
+                              "i18n": "profiles.use_primary_addons"
+                            },
+                            {
+                              "type": "row",
+                              "class": "switch",
+                              "props": {
+                                "selected": "{profiles.form.addons}"
+                              },
+                              "action": {
+                                "name": "profiles",
+                                "args": {
+                                  "op": "toggle_addons"
+                                }
+                              },
+                              "children": [
+                                {
+                                  "type": "spacer",
+                                  "when": "profiles.form.addons",
+                                  "class": "grow"
+                                },
+                                {
+                                  "type": "column",
+                                  "class": "knob"
+                                },
+                                {
+                                  "type": "spacer",
+                                  "when": "!profiles.form.addons",
+                                  "class": "grow"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "row",
+                          "tag": "li",
+                          "children": [
+                            {
+                              "type": "text",
+                              "tag": "label",
+                              "i18n": "profiles.use_primary_plugins"
+                            },
+                            {
+                              "type": "row",
+                              "class": "switch",
+                              "props": {
+                                "selected": "{profiles.form.plugins}"
+                              },
+                              "action": {
+                                "name": "profiles",
+                                "args": {
+                                  "op": "toggle_plugins"
+                                }
+                              },
+                              "children": [
+                                {
+                                  "type": "spacer",
+                                  "when": "profiles.form.plugins",
+                                  "class": "grow"
+                                },
+                                {
+                                  "type": "column",
+                                  "class": "knob"
+                                },
+                                {
+                                  "type": "spacer",
+                                  "when": "!profiles.form.plugins",
+                                  "class": "grow"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "type": "row",
-                      "class": "switch",
-                      "props": {
-                        "selected": "{profiles.form.plugins}"
-                      },
-                      "action": {
-                        "name": "profiles",
-                        "args": {
-                          "op": "toggle_plugins"
-                        }
-                      },
+                      "tag": "footer",
+                      "class": "split",
                       "children": [
                         {
-                          "type": "spacer",
-                          "when": "profiles.form.plugins",
-                          "class": "grow"
+                          "type": "row",
+                          "tag": "button",
+                          "action": {
+                            "name": "profiles",
+                            "args": {
+                              "op": "back"
+                            }
+                          },
+                          "children": [
+                            {
+                              "type": "text",
+                              "tag": "span",
+                              "i18n": "common.cancel"
+                            }
+                          ]
                         },
                         {
-                          "type": "column",
-                          "class": "knob"
+                          "type": "row",
+                          "tag": "button",
+                          "class": "primary",
+                          "action": {
+                            "name": "profiles",
+                            "args": {
+                              "op": "save"
+                            }
+                          },
+                          "when": "profiles.form.canSave",
+                          "children": [
+                            {
+                              "type": "text",
+                              "tag": "span",
+                              "text": "{profiles.form.saveLabel}"
+                            }
+                          ]
                         },
                         {
-                          "type": "spacer",
-                          "when": "!profiles.form.plugins",
-                          "class": "grow"
+                          "type": "row",
+                          "tag": "button",
+                          "when": "!profiles.form.canSave",
+                          "children": [
+                            {
+                              "type": "text",
+                              "tag": "span",
+                              "text": "{profiles.form.saveLabel}",
+                              "style": "muted"
+                            }
+                          ]
                         }
                       ]
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "type": "row",
-              "tag": "footer",
-              "class": "split",
-              "children": [
-                {
-                  "type": "row",
-                  "tag": "button",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "back"
-                    }
-                  },
-                  "children": [
-                    {
-                      "type": "text",
-                      "tag": "span",
-                      "i18n": "common.cancel"
-                    }
-                  ]
-                },
-                {
-                  "type": "row",
-                  "tag": "button",
-                  "class": "primary",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "save"
-                    }
-                  },
-                  "when": "profiles.form.canSave",
-                  "children": [
-                    {
-                      "type": "text",
-                      "tag": "span",
-                      "text": "{profiles.form.saveLabel}"
-                    }
-                  ]
-                },
-                {
-                  "type": "row",
-                  "tag": "button",
-                  "when": "!profiles.form.canSave",
-                  "children": [
-                    {
-                      "type": "text",
-                      "tag": "span",
-                      "text": "{profiles.form.saveLabel}",
-                      "style": "muted"
                     }
                   ]
                 }
@@ -744,13 +760,14 @@
                 {
                   "type": "row",
                   "tag": "header",
+                "class": "pin-who",
                   "children": [
                     {
                       "include": "avatar",
                       "with": {
                         "image": "profiles.pin.avatar",
                         "name": "profiles.pin.name",
-                        "size": "36",
+                        "size": "88",
                         "badge": "\"\"",
                         "ring": "-1"
                       }
@@ -892,7 +909,7 @@
                     {
                       "type": "row",
                       "tag": "button",
-                      "class": "primary",
+                      "class": "primary danger-soft",
                       "action": {
                         "name": "profiles",
                         "args": {

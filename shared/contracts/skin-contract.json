@@ -85,7 +85,8 @@
     ],
     "grid": [
       "columns",
-      "more"
+      "more",
+      "gutter"
     ]
   },
   "actions": {
@@ -107,7 +108,8 @@
       "type"
     ],
     "navigate": [
-      "screen"
+      "screen",
+      "contentType"
     ],
     "back": [],
     "search": [
@@ -213,6 +215,7 @@
       "index"
     ],
     "menu_dismiss": [],
+    "card_menu": ["id"],
     "search_dismiss": [],
     "search_pick": ["index"],
     "tv_key": [

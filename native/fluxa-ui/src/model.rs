@@ -804,6 +804,9 @@ pub fn downloads_data(library: &LibraryModel) -> serde_json::Value {
             .map(|(_, group)| group.rows.iter().map(row_json).collect::<Vec<_>>())
             .unwrap_or_default(),
         "speed": format!("{}/s", format_bytes(summary.speed_bps as u64)),
+        "used": summary.location.as_ref().map(|info| {
+            1.0 - info.free_bytes as f64 / info.total_bytes.max(1) as f64
+        }),
         "location": summary.location.as_ref().map(|info| {
             localized("downloads.free_of", language)
                 .replacen("%s", &format_bytes(info.free_bytes), 1)
@@ -868,11 +871,15 @@ pub fn hero_resumes(home: &HomeModel) -> Vec<Option<&HomeCard>> {
 
 pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
     let resumes = hero_resumes(home);
-    let slides = home
-        .hero_slides
-        .iter()
-        .zip(resumes)
-        .map(|(hero, resume)| slide_data(home, hero, resume));
+    let count = home.hero_slides.len();
+    let slides = home.hero_slides.iter().zip(resumes).enumerate().map(|(index, (hero, resume))| {
+        let mut slide = slide_data(home, hero, resume);
+        let dots: Vec<_> = (0..count)
+            .map(|dot| serde_json::json!({ "active": dot == index }))
+            .collect();
+        slide["dots"] = dots.into();
+        slide
+    });
     serde_json::Value::Array(slides.collect())
 }
 
@@ -904,12 +911,23 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
             .collect();
     if let Some(fields) = slide.as_object_mut() {
         fields.insert("playLabel".into(), label.into());
+        let poster = crate::model::cards::first_value_string(&hero.raw, &["poster", "posterUrl"]);
+        fields.insert("posterUrl".into(), poster.unwrap_or_default().into());
         fields.insert("blocked".into(), home.playback_unavailable.is_some().into());
         fields.insert(
             "progress".into(),
             resume.map_or(0.0, |card| card.progress).into(),
         );
+        let star = ratings
+            .first()
+            .and_then(|rating| rating["value"].as_str())
+            .map(|value| format!("★ {value}"));
+        fields.insert("star".into(), star.unwrap_or_default().into());
         fields.insert("ratings".into(), ratings.into());
+        fields.insert(
+            "resumeLine".into(),
+            resume.map(resume_line).unwrap_or_default().into(),
+        );
         let trailing = home.trailer.as_ref().is_some_and(|trailer| {
             !trailer.finished
                 && trailer.texture.is_some()
@@ -918,6 +936,19 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
         fields.insert("trailing".into(), if trailing { "trailing" } else { "" }.into());
     }
     slide
+}
+
+fn resume_line(card: &HomeCard) -> String {
+    let episode = resume_episode(card).map(|(season, number)| format!("S{season} E{number}"));
+    let name = card.raw.get("lastEpisodeName").and_then(|name| name.as_str());
+    episode
+        .as_deref()
+        .into_iter()
+        .chain(name)
+        .chain(Some(card.detail.as_str()))
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 impl HomeModel {

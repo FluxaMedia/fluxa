@@ -172,6 +172,9 @@
       "when": "!guide.empty && !guide.loading"
     },
     {
+      "include": "tab_dock"
+    },
+    {
       "type": "fixed",
       "children": [
         {
@@ -183,15 +186,6 @@
           "include": "sidebar",
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }

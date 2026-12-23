@@ -241,7 +241,10 @@ pub(crate) fn native_action(action: &ResolvedAction) -> Option<NativeAction> {
             let preview = fluxa_ui::card_preview(&id);
             json!({"type": "detail", "id": id, "itemType": text(action, "type")?, "preview": preview})
         }
-        "navigate" => json!({"type": "navigate", "destination": text(action, "screen")?}),
+        "navigate" => match text(action, "contentType").filter(|kind| !kind.is_empty()) {
+            Some(kind) => json!({"type": "browse", "contentType": kind}),
+            None => json!({"type": "navigate", "destination": text(action, "screen")?}),
+        },
         "back" => json!({"type": "back"}),
         "search" => json!({"type": "search", "query": text(action, "query")?}),
         "load_more" => json!({"type": "loadMore", "rowId": text(action, "row")?}),

@@ -130,6 +130,14 @@ pub(crate) fn tree(
     let mut nav = fluxa_ui::nav_data(match route {
         Route::Calendar => "library",
         Route::Detail => "home",
+        Route::Library if library.downloads_open => "downloads",
+        Route::Discover if discover.browsing && discover.query.is_empty() => {
+            if discover.content_type == "series" {
+                "series"
+            } else {
+                "movies"
+            }
+        }
         _ => screen,
     });
 

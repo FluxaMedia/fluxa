@@ -546,7 +546,7 @@ fn grid_cells(skin: &Resolved, style: &Style, view: Vec2, room: f32) -> (f32, f3
     let own = skin
         .width
         .or(style.width_vw.map(|share| share * view.x));
-    let margin = if own.is_some() {
+    let margin = if own.is_some() || prop(skin, "gutter") == "none" {
         0.0
     } else {
         crate::vars::px("gutter")
@@ -1088,8 +1088,16 @@ impl Widget {
             .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect, safe));
         let mut layout = match skin.kind.as_str() {
             "pager" => Spec::column(children),
-            "row" => Spec::row(children),
-            "column" | "page" => Spec::column(children),
+            "row" | "column" | "page" => {
+                let row = style.direction.map_or(skin.kind == "row", |direction| {
+                    direction == crate::theme::stylesheet::Direction::Row
+                });
+                if row {
+                    Spec::row(children)
+                } else {
+                    Spec::column(children)
+                }
+            }
             "grid" => {
                 let (cell, gap, ..) = grid_cells(skin, style, view, self.room);
                 Spec::row(self.children.iter().filter_map(|child| {
@@ -1209,6 +1217,9 @@ impl Widget {
             layout = layout.width(share * view.x + spread + lead);
         } else if let Some(width) = style.width_pct.filter(|width| spread == 0.0 || *width < 1.0) {
             layout = layout.width_pct(width);
+            if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
+                layout = layout.aspect(ratio);
+            }
         } else if skin.kind == "input" {
             layout = layout.width_pct(1.0);
         }
@@ -1248,7 +1259,7 @@ impl Widget {
             } else {
                 skin.gap.unwrap_or(style.gap)
             });
-        if matches!(skin.kind.as_str(), "page" | "grid") {
+        if matches!(skin.kind.as_str(), "page" | "grid") && skin.width.or(style.width).is_none() {
             layout = layout.align_self(AlignSelf::STRETCH);
         }
         if let Some(place) = style.place {
@@ -3037,7 +3048,11 @@ impl MountedSkin {
                 ));
             };
             let mut look = if input {
-                stylesheet::base_with("input", &[])
+                let mut look = stylesheet::base_with("input", &[]);
+                if style.fill != Color32::TRANSPARENT {
+                    look.fill = style.fill;
+                }
+                look
             } else {
                 style.clone()
             };
@@ -3065,7 +3080,7 @@ impl MountedSkin {
             } else {
                 None
             };
-            let search_fill = search.then(|| {
+            let search_fill = (search && style.fill == Color32::TRANSPARENT).then(|| {
                 Fill::Solid(rgba(crate::geometry::metrics::ink(
                     crate::theme::style::tone::faint(),
                 )))

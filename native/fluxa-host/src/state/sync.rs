@@ -225,8 +225,10 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
         state.scroll_reset_rows(Route::Folder);
     }
     let query = std::mem::take(&mut state.discover.query);
+    let browsing = state.discover.browsing;
     retire(std::mem::replace(&mut state.discover, projection.discover));
     state.discover.query = query;
+    state.discover.browsing = browsing;
     let selected_day = state.calendar.selected_day;
     let previous_month = (state.calendar.year, state.calendar.month);
     retire(std::mem::replace(&mut state.calendar, projection.calendar));
