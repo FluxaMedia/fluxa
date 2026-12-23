@@ -1,5 +1,5 @@
 use crate::expr::{
-    Expr, Held, Origin, Scope, Segment, Template, extend_origin, resolve_origin, truthy,
+    Expr, Held, Origin, Scope, Segment, Template, extend_origin, origin_name, resolve_origin, truthy,
 };
 use crate::layout::{Align, Justify, MAX_DEPTH, Node, Pad, Size};
 use serde_json::Value;
@@ -28,7 +28,7 @@ struct CachedItem {
 
 struct ItemSignature {
     value: u64,
-    source: Option<Arc<str>>,
+    sources: Option<Vec<Arc<str>>>,
 }
 
 #[derive(Default)]
@@ -82,10 +82,11 @@ impl ResolveCache {
                 .is_some_and(|tail| tail.is_empty() || tail.starts_with(['.', '[']))
         };
         self.signatures.retain(|_, signature| {
-            signature
-                .source
-                .as_deref()
-                .is_some_and(|source| !contains(source, path) && !contains(path, source))
+            signature.sources.as_ref().is_some_and(|sources| {
+                sources
+                    .iter()
+                    .all(|source| !contains(source, path) && !contains(path, source))
+            })
         });
         self.signature_stamp = next;
         for item in self.items.values_mut() {
@@ -494,8 +495,10 @@ impl<'a> Resolver<'a> {
                         self.scope.push_from(param, Cow::Borrowed(value), origin)
                     }
                     None => {
+                        self.scope.begin_reads();
                         let value = expr.eval(&self.scope);
-                        self.scope.push(param, Cow::Owned(value));
+                        let reads = self.scope.end_reads();
+                        self.scope.push_computed(param, Cow::Owned(value), reads);
                     }
                 }
                 bound.push(param);
@@ -641,6 +644,19 @@ impl<'a> Resolver<'a> {
         Ok(())
     }
 
+    fn sources(&self, list: &List<'_, 'a>) -> Option<Vec<Arc<str>>> {
+        let items = list
+            .origin
+            .as_deref()
+            .and_then(origin_name)
+            .map(Arc::from)
+            .or_else(|| list.source_path.clone())?;
+        let mut sources: Vec<Arc<str>> =
+            self.scope.dependencies()?.into_iter().map(Arc::from).collect();
+        sources.push(items);
+        Some(sources)
+    }
+
     fn revision(&mut self, list: &List<'_, 'a>) -> u64 {
         if self.cache.data_stamp != 0
             && let Some(known) = self.cache.signatures.get(list.key)
@@ -656,7 +672,7 @@ impl<'a> Resolver<'a> {
             list.key.to_owned(),
             ItemSignature {
                 value,
-                source: list.source_path.clone(),
+                sources: self.sources(list),
             },
         );
         value
@@ -748,7 +764,7 @@ impl<'a> Resolver<'a> {
                     item_key.clone(),
                     ItemSignature {
                         value: signature,
-                        source: list.source_path.clone(),
+                        sources: self.sources(list),
                     },
                 );
                 signature
@@ -810,7 +826,8 @@ impl<'a> Resolver<'a> {
                 .scope
                 .push(list.alias, Cow::Owned(items[index].clone())),
         }
-        self.scope.push("index", Cow::Owned(Value::from(index)));
+        self.scope
+            .push_computed("index", Cow::Owned(Value::from(index)), Vec::new());
         let ahead = self.ahead.take();
         let outer = (
             std::mem::replace(&mut self.lazy_ok, false),
@@ -1374,6 +1391,32 @@ mod tests {
         assert!(long[0].children[0].lazy.as_ref().unwrap().flow());
         let shelf = resolve_with(json!({"include": "shelf"}), 3);
         assert_eq!(shelf[0].children[0].kind, "lazy");
+    }
+
+    #[test]
+    fn nested_list_signatures_survive_a_focus_stamp_change() {
+        let root: Node = serde_json::from_value(json!({"type": "column", "children": [{
+            "each": "rows", "as": "row",
+            "template": {"type": "scroll", "children": [{
+                "each": "row.cards", "window": true,
+                "template": {"type": "text", "text": "{item}"}
+            }]}
+        }]}))
+        .unwrap();
+        let cards: Vec<Value> = (0..20).map(|n| json!(n)).collect();
+        let data = json!({"rows": [{"cards": cards}], "home": {"focusHero": {"title": "a"}}});
+        let mut cache = ResolveCache::default();
+        cache.lazy = true;
+        cache.data_stamp = 1;
+        resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
+        let held = cache.signatures.len();
+        assert!(held > 0);
+        cache.update_data_path(1, 2, "home.focusHero");
+        assert_eq!(cache.signatures.len(), held);
+        cache.update_data_path(1, 2, "rows[0]");
+        cache.data_stamp = 2;
+        cache.update_data_path(2, 3, "rows[0]");
+        assert!(cache.signatures.is_empty());
     }
 
     #[test]

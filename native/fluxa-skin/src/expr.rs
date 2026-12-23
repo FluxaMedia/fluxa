@@ -41,6 +41,13 @@ pub(crate) enum Held {
     Path { path: Origin, sig: u64 },
 }
 
+pub(crate) fn origin_name(origin: &[Segment]) -> Option<String> {
+    let (Segment::Key(first), rest) = origin.split_first()? else {
+        return None;
+    };
+    Some(path_name(first, rest))
+}
+
 pub(crate) fn extend_origin(origin: &Origin, tail: &[Segment]) -> Origin {
     origin.iter().chain(tail).cloned().collect()
 }
@@ -57,6 +64,7 @@ pub struct Scope<'a> {
     vars: Vec<(String, Cow<'a, Value>)>,
     origins: Vec<Option<Origin>>,
     var_sigs: std::cell::RefCell<Vec<Option<u64>>>,
+    var_reads: Vec<Option<Vec<String>>>,
     frames: std::cell::RefCell<Vec<Reads>>,
 }
 
@@ -160,6 +168,7 @@ impl<'a> Scope<'a> {
             vars: Vec::new(),
             origins: Vec::new(),
             var_sigs: Default::default(),
+            var_reads: Vec::new(),
             frames: Default::default(),
         }
     }
@@ -168,7 +177,20 @@ impl<'a> Scope<'a> {
         self.push_from(name, value, None);
     }
 
+    pub(crate) fn push_computed(&mut self, name: &str, value: Cow<'a, Value>, reads: Reads) {
+        self.push(name, value);
+        if let Some(last) = self.var_reads.last_mut() {
+            *last = Some(reads.into_iter().map(|(read, _)| read).collect());
+        }
+    }
+
     pub(crate) fn push_from(&mut self, name: &str, value: Cow<'a, Value>, origin: Option<Origin>) {
+        self.var_reads.push(
+            origin
+                .as_deref()
+                .and_then(origin_name)
+                .map(|path| vec![path]),
+        );
         self.vars.push((name.to_owned(), value));
         self.origins.push(origin);
         self.var_sigs.borrow_mut().push(None);
@@ -202,6 +224,15 @@ impl<'a> Scope<'a> {
         self.vars.pop();
         self.origins.pop();
         self.var_sigs.borrow_mut().pop();
+        self.var_reads.pop();
+    }
+
+    pub(crate) fn dependencies(&self) -> Option<Vec<&str>> {
+        let mut all = Vec::new();
+        for reads in &self.var_reads {
+            all.extend(reads.as_ref()?.iter().map(String::as_str));
+        }
+        Some(all)
     }
 
     pub(crate) fn root_path(&self, expr: &Expr) -> Option<String> {
