@@ -32,16 +32,15 @@
           "when": "detail.show.episodes",
           "children": [
             {
-              "type": "text",
-              "style": "title section",
-              "class": "shelf-title",
-              "text": "{detail.titles.episodes}"
-            },
-            {
               "type": "column",
-              "tag": "section",
-              "class": "picker",
+              "class": "episodes-head",
               "children": [
+                {
+                  "type": "text",
+                  "style": "title section",
+                  "class": "shelf-title",
+                  "text": "{detail.titles.episodes}"
+                },
                 {
                   "type": "scroll",
                   "class": "page-snug",
@@ -65,7 +64,14 @@
                       }
                     }
                   ]
-                },
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "tag": "section",
+              "class": "picker",
+              "children": [
                 {
                   "type": "scroll",
                   "children": [

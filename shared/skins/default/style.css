@@ -1224,6 +1224,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .hero .actions button, .detail-hero .actions .primary, .detail-hero .action-row .act, .player .icon-btn { transition: 0.14s; }
   .hero .actions button:hover, .detail-hero .actions .primary:hover, .detail-hero .action-row .act:hover { scale: 1.06; }
   .player .icon-btn:hover { scale: 1.14; }
+  .episodes-head { flex-direction: row; align-items: center; gap: var(--space-4); }
+  .episodes-head .page-snug { flex-grow: 1; }
   .episode-grid { display: flex; }
   .episode-grid .episode { width: 100%; padding: 0; }
   .episode-grid .thumb { width: 100%; }
