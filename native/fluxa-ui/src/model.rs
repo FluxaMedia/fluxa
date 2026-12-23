@@ -924,6 +924,10 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
             .map(|value| format!("★ {value}"));
         fields.insert("star".into(), star.unwrap_or_default().into());
         fields.insert("ratings".into(), ratings.into());
+        fields.insert(
+            "resumeLine".into(),
+            resume.map(resume_line).unwrap_or_default().into(),
+        );
         let trailing = home.trailer.as_ref().is_some_and(|trailer| {
             !trailer.finished
                 && trailer.texture.is_some()
@@ -932,6 +936,19 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
         fields.insert("trailing".into(), if trailing { "trailing" } else { "" }.into());
     }
     slide
+}
+
+fn resume_line(card: &HomeCard) -> String {
+    let episode = resume_episode(card).map(|(season, number)| format!("S{season} E{number}"));
+    let name = card.raw.get("lastEpisodeName").and_then(|name| name.as_str());
+    episode
+        .as_deref()
+        .into_iter()
+        .chain(name)
+        .chain(Some(card.detail.as_str()))
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 impl HomeModel {

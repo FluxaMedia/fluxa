@@ -613,12 +613,13 @@
             }
           },
           {
-            "type": "text",
-            "class": "synopsis tv-only",
-            "text": "{home.focusHero.description}",
-            "props": {
-              "lines": 3
-            }
+            "type": "column",
+            "class": "spot tv-only",
+            "children": [
+              { "include": "info_line", "with": { "star": "home.focusHero.star", "facts": "home.focusHero.eyebrow" } },
+              { "type": "text", "class": "resume-line", "when": "home.focusHero.resumeLine", "text": "{home.focusHero.resumeLine}", "props": { "lines": 1 } },
+              { "type": "text", "class": "synopsis", "text": "{home.focusHero.description}", "props": { "lines": 3 } }
+            ]
           }
         ]
       }

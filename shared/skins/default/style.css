@@ -1006,7 +1006,15 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
     --gradient-curve: perceptual;
     background: linear-gradient(to bottom, transparent 26%, var(--color-background) 95%);
   }
-  .home-feed { padding: 0 var(--space-5) var(--space-5) var(--space-2); gap: var(--gap-base); }
+  .pinned-hero .hero-media { width: 78%; }
+  .pinned-hero .scrim-side { background: linear-gradient(to right, var(--color-background) 22%, color-mix(in srgb, var(--color-background) 40%, transparent) 53%, transparent 71%); }
+  .pinned-hero .scrim-bottom { background: linear-gradient(to bottom, transparent 45%, var(--color-background) 100%); }
+  .pinned-hero .hero-content { padding: 45px var(--space-5) 15px 24px; gap: 9px; }
+  .pinned-hero .title-logo { width: 280px; height: 75px; }
+  .pinned-hero .spot { gap: 9px; }
+  .pinned-hero .resume-line { font-size: 12px; font-weight: 700; color: var(--color-accent); }
+  .pinned-hero .spot .synopsis { font-size: 12.5px; line-height: 1.5; width: 380px; color: #C3C6D0; }
+  .home-feed { padding: 0 var(--space-5) var(--space-5) 24px; gap: var(--gap-base); }
   .home-feed.under-nav { padding: 0 var(--space-5) var(--space-5); }
   .home-feed .shelf { gap: var(--gap-snug); }
   .home-feed .shelf-row { gap: var(--gap-base); }
