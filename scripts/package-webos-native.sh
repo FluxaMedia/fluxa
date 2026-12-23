@@ -52,12 +52,24 @@ CONTROL
 ipk="$out/fluxa-$version-webos-native.ipk"
 rm -f "$ipk"
 echo 2.0 > "$work/debian-binary"
-tar --owner=0 --group=0 -C "$work/control" -czf "$work/control.tar.gz" .
-tar --owner=0 --group=0 -C "$work/data" -czf "$work/data.tar.gz" .
+tar --owner=0 --group=0 -C "$work/control" -czf "$work/control.tar.gz" control
+tar --owner=0 --group=0 -C "$work/data" -czf "$work/data.tar.gz" usr
 main=$(node -p "require('$app/appinfo.json').main")
 [ "$main" = fluxa-webos ] || { echo "appinfo main is '$main', expected fluxa-webos" >&2; exit 1; }
-tar -tvzf "$work/data.tar.gz" | grep -E '^-rwx.* \./usr/palm/applications/'"$id"'/fluxa-webos$' >/dev/null ||
+tar -tvzf "$work/data.tar.gz" | grep -E '^-rwx.* usr/palm/applications/'"$id"'/fluxa-webos$' >/dev/null ||
   { echo "fluxa-webos is not executable inside the ipk" >&2; exit 1; }
-(cd "$work" && ar r "$ipk" debian-binary control.tar.gz data.tar.gz) 2>/dev/null
+node -e "
+const fs = require('fs');
+const [dir, ipk] = process.argv.slice(1);
+const now = String(Math.floor(Date.now() / 1000));
+const parts = [Buffer.from('!<arch>\\n')];
+for (const name of ['debian-binary', 'control.tar.gz', 'data.tar.gz']) {
+  const body = fs.readFileSync(dir + '/' + name);
+  const fields = [[name, 16], [now, 12], ['0', 6], ['0', 6], ['100644', 8], [String(body.length), 10]];
+  parts.push(Buffer.from(fields.map(([value, width]) => value.padEnd(width)).join('') + '\\x60\\n'), body);
+  if (body.length % 2) parts.push(Buffer.from('\\n'));
+}
+fs.writeFileSync(ipk, Buffer.concat(parts));
+" "$work" "$ipk"
 rm -rf "$work"
 echo "packaged -> $ipk"
