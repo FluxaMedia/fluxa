@@ -135,6 +135,14 @@ pub struct Resolved {
 
 impl PartialEq for Resolved {
     fn eq(&self, other: &Self) -> bool {
+        self.same_node(other)
+            && (std::sync::Arc::ptr_eq(&self.children, &other.children)
+                || self.children == other.children)
+    }
+}
+
+impl Resolved {
+    pub fn same_node(&self, other: &Self) -> bool {
         self.key == other.key
             && self.kind == other.kind
             && self.width == other.width
@@ -155,8 +163,6 @@ impl PartialEq for Resolved {
             && self.action == other.action
             && (std::sync::Arc::ptr_eq(&self.props, &other.props) || self.props == other.props)
             && self.lazy == other.lazy
-            && (std::sync::Arc::ptr_eq(&self.children, &other.children)
-                || self.children == other.children)
     }
 }
 

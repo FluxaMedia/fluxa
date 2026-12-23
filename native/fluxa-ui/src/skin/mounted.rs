@@ -830,6 +830,12 @@ impl Widget {
                 .as_ref()
                 .map(|old| (same_box(&old.skin, skin), old.style));
             let kept = old.as_ref().and_then(|old| old.spec.borrow_mut().take());
+            let styled = old
+                .as_ref()
+                .filter(|old| {
+                    !pass.restyle && old.context == context && old.tween.is_none() && old.skin.same_node(skin)
+                })
+                .map(|old| (old.parts, old.reveals, old.style));
             let id = pass.id(&skin.key);
             let (children, painted, order, page) = old
                 .map(|old| {
@@ -841,17 +847,20 @@ impl Widget {
                     (old.children, painted, old.order, old.page)
                 })
                 .unwrap_or_default();
-            let parts = class_parts(skin, Some((index, len)));
             let chain = links.clone();
-            let (reveals, style) = stylesheet::within(ancestors, || match parts {
-                Some((rule, modifiers)) => (
-                    stylesheet::reveals(rule, modifiers),
-                    stylesheet::base_with(rule, modifiers),
-                ),
-                None => {
-                    let kind = format!("<{}>", skin.kind);
-                    (false, stylesheet::base_with("", &[&kind]))
-                }
+            let (parts, reveals, style) = styled.unwrap_or_else(|| {
+                let parts = class_parts(skin, Some((index, len)));
+                let (reveals, style) = stylesheet::within(ancestors, || match parts {
+                    Some((rule, modifiers)) => (
+                        stylesheet::reveals(rule, modifiers),
+                        stylesheet::base_with(rule, modifiers),
+                    ),
+                    None => {
+                        let kind = format!("<{}>", skin.kind);
+                        (false, stylesheet::base_with("", &[&kind]))
+                    }
+                });
+                (parts, reveals, style)
             });
             let depth = ancestors.len();
             let link_depth = links.len();
