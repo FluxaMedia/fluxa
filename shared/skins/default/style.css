@@ -1032,6 +1032,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
     background: var(--color-background);
   }
   .sidebar.transparent-sidebar { background: transparent; }
+  .sidebar.resting .rail-icon, .sidebar.resting .rail-avatar { opacity: 0.5; }
   .sidebar .rail-item { height: 44px; padding: var(--space-2); color: var(--ink-body); }
   .sidebar .rail-item.active, .sidebar .rail-item:selected {
     background: transparent;

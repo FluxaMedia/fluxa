@@ -142,7 +142,11 @@ pub(crate) fn tree(
     });
 
     let overlay = nav["sidebarOverlay"] == true;
-    nav["sidebarStyle"] = json!(if overlay { "transparent-sidebar" } else { "" });
+    nav["sidebarStyle"] = json!(match (overlay, fluxa_ui::nav_hot()) {
+        (false, _) => "",
+        (true, true) => "transparent-sidebar",
+        (true, false) => "transparent-sidebar resting",
+    });
     let behavior = if overlay {
         "collapsed"
     } else {
