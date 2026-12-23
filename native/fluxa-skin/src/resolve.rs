@@ -72,7 +72,7 @@ impl ResolveCache {
         self.warmed = false;
     }
 
-    pub fn update_data_path(&mut self, previous: u64, next: u64, path: &str) {
+    pub fn update_data_paths(&mut self, previous: u64, next: u64, paths: &[&str]) {
         if self.signature_stamp != previous || self.data_stamp != previous {
             return;
         }
@@ -83,9 +83,11 @@ impl ResolveCache {
         };
         self.signatures.retain(|_, signature| {
             signature.sources.as_ref().is_some_and(|sources| {
-                sources
-                    .iter()
-                    .all(|source| !contains(source, path) && !contains(path, source))
+                sources.iter().all(|source| {
+                    paths
+                        .iter()
+                        .all(|path| !contains(source, path) && !contains(path, source))
+                })
             })
         });
         self.signature_stamp = next;
@@ -94,7 +96,11 @@ impl ResolveCache {
                 && !item
                     .reads
                     .iter()
-                    .any(|(name, _)| contains(name, path) || contains(path, name))
+                    .any(|(name, _)| {
+                        paths
+                            .iter()
+                            .any(|path| contains(name, path) || contains(path, name))
+                    })
             {
                 item.stamp = next;
             }
@@ -1198,7 +1204,7 @@ mod tests {
         }}});
         let initial = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
         data["home"]["focusHero"] = json!({"title": "Second", "ratings": [4]});
-        cache.update_data_path(1, 2, "home.focusHero");
+        cache.update_data_paths(1, 2, &["home.focusHero"]);
         cache.data_stamp = 2;
         let resolved = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
         assert!(Arc::ptr_eq(
@@ -1411,11 +1417,11 @@ mod tests {
         resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
         let held = cache.signatures.len();
         assert!(held > 0);
-        cache.update_data_path(1, 2, "home.focusHero");
+        cache.update_data_paths(1, 2, &["home.focusHero"]);
         assert_eq!(cache.signatures.len(), held);
-        cache.update_data_path(1, 2, "rows[0]");
+        cache.update_data_paths(1, 2, &["rows[0]"]);
         cache.data_stamp = 2;
-        cache.update_data_path(2, 3, "rows[0]");
+        cache.update_data_paths(2, 3, &["rows[0]"]);
         assert!(cache.signatures.is_empty());
     }
 
@@ -1438,7 +1444,7 @@ mod tests {
         let first = list
             .realize(&BTreeMap::new(), &data, &mut cache, 0..5)
             .unwrap();
-        cache.update_data_path(1, 2, "home.focusHero");
+        cache.update_data_paths(1, 2, &["home.focusHero"]);
         cache.data_stamp = 2;
         cache.signatures.clear();
         let again = list

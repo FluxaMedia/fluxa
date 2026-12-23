@@ -282,9 +282,15 @@ pub(crate) fn tree(
         &(hero_key(home), screen_key, extra_key),
         ext::version(),
     );
-    let base = if home.hero_pinned() && skin.reads(screen, "home") {
+    let base = if skin.reads(screen, "home") {
         let mut hasher = fluxa_ui::FastHasher::default();
-        (content, &home.focus_card).hash(&mut hasher);
+        (
+            content,
+            trailer_item(home),
+            home.trailer_sound,
+            home.hero_pinned().then_some(&home.focus_card),
+        )
+            .hash(&mut hasher);
         hasher.finish()
     } else {
         content
@@ -306,6 +312,7 @@ pub(crate) fn tree(
         .unwrap_or("en")
         .to_owned();
     let mut previous_base = None;
+    let mut patched = Vec::new();
     let cached = DATA.lock().ok().and_then(|mut cache| {
         let entry = cache.get_mut(screen)?;
         if entry.content != content {
@@ -313,10 +320,13 @@ pub(crate) fn tree(
         }
         if entry.base != base {
             let data = Arc::get_mut(&mut entry.value)?;
-            if data["home"]["pinned"] != true {
-                return None;
+            let target = data.get_mut("home").filter(|home| home.is_object())?;
+            for (key, path, value) in live_home(home) {
+                if target[key] != value {
+                    target[key] = value;
+                    patched.push(path);
+                }
             }
-            data["home"]["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
             previous_base = Some(entry.base);
             entry.base = base;
         }
@@ -326,7 +336,7 @@ pub(crate) fn tree(
         && let Ok(mut caches) = RESOLVE.lock()
         && let Some((cache, _)) = caches.get_mut(screen)
     {
-        cache.update_data_path(previous, base, "home.focusHero");
+        cache.update_data_paths(previous, base, &patched);
     }
     let data = match cached {
         Some(data) => data,
@@ -643,13 +653,8 @@ fn home_value(
             }))
             .collect::<Vec<_>>()
     );
-    home_data["trailerItem"] = json!(
-        home.trailer
-            .as_ref()
-            .filter(|trailer| trailer.texture.is_some() && !trailer.finished)
-            .map_or("", |trailer| trailer.item_id.as_str())
-    );
-    home_data["soundIcon"] = json!(if home.trailer_sound { "Volume" } else { "VolumeMuted" });
+    home_data["trailerItem"] = json!(trailer_item(home));
+    home_data["soundIcon"] = json!(sound_icon(home));
     home_data["lift"] = json!(if home.poster_lift { "true" } else { "" });
     let expand = home.expanded_posters && expandable;
     home_data["hoverDelay"] = if home.poster_hover_preview && !expand {
@@ -663,6 +668,30 @@ fn home_value(
         json!("")
     };
     Some(home_data)
+}
+
+fn trailer_item(home: &HomeModel) -> &str {
+    home.trailer
+        .as_ref()
+        .filter(|trailer| trailer.texture.is_some() && !trailer.finished)
+        .map_or("", |trailer| trailer.item_id.as_str())
+}
+
+fn sound_icon(home: &HomeModel) -> &'static str {
+    if home.trailer_sound { "Volume" } else { "VolumeMuted" }
+}
+
+fn live_home(home: &HomeModel) -> Vec<(&'static str, &'static str, Value)> {
+    let mut live = vec![
+        ("trailerItem", "home.trailerItem", json!(trailer_item(home))),
+        ("soundIcon", "home.soundIcon", json!(sound_icon(home))),
+        ("trailer_sound", "home.trailer_sound", json!(home.trailer_sound)),
+    ];
+    if home.hero_pinned() {
+        let hero = fluxa_ui::focus_hero_data(home).unwrap_or_default();
+        live.push(("focusHero", "home.focusHero", hero));
+    }
+    live
 }
 
 fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {
