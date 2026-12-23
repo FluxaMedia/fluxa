@@ -23,7 +23,7 @@ pub(super) struct Track {
     pub count: usize,
     pub per_line: usize,
     pub gap: f32,
-    pub sizes: HashMap<usize, f32>,
+    pub sizes: super::layout::IdMap<f32>,
     pub spans: Vec<Range<usize>>,
     pub lead: Option<usize>,
     pub origin: f32,

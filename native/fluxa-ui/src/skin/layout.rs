@@ -26,6 +26,7 @@ impl Hasher for IdHasher {
 
 pub(super) type IdMap<V> = HashMap<usize, V, BuildHasherDefault<IdHasher>>;
 pub(super) type Placed = IdMap<Rect>;
+type NodeMap<V> = HashMap<NodeId, V, BuildHasherDefault<IdHasher>>;
 
 #[derive(Clone)]
 pub(super) struct Measure {
@@ -320,8 +321,8 @@ impl Spec {
 pub(super) struct Solver {
     tree: TaffyTree<Measure>,
     root: Option<NodeId>,
-    ids: HashMap<NodeId, usize>,
-    synced: HashMap<NodeId, Arc<Vec<Spec>>>,
+    ids: NodeMap<usize>,
+    synced: NodeMap<Arc<Vec<Spec>>>,
 }
 
 impl Default for Solver {
@@ -331,8 +332,8 @@ impl Default for Solver {
         Self {
             tree,
             root: None,
-            ids: HashMap::new(),
-            synced: HashMap::new(),
+            ids: NodeMap::default(),
+            synced: NodeMap::default(),
         }
     }
 }
@@ -419,7 +420,7 @@ impl Solver {
         self.synced.insert(node, children.clone());
         let old = self.tree.children(node).expect("taffy children");
         let mut pool: Vec<Option<NodeId>> = old.iter().copied().map(Some).collect();
-        let mut by_id: HashMap<usize, usize> = HashMap::new();
+        let mut by_id = IdMap::<usize>::default();
         for (index, child) in old.iter().enumerate() {
             if let Some(id) = self.ids.get(child) {
                 by_id.entry(*id).or_insert(index);
@@ -494,7 +495,7 @@ fn collect(
     tree: &TaffyTree<Measure>,
     node: NodeId,
     origin: Pos2,
-    ids: &HashMap<NodeId, usize>,
+    ids: &NodeMap<usize>,
     into: &mut Placed,
 ) {
     let layout = tree.layout(node).expect("taffy layout");

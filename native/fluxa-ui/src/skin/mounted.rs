@@ -36,7 +36,7 @@ struct Widget {
     tracks: Vec<String>,
     strips: usize,
     list: Option<Box<str>>,
-    role: u8,
+    role: u16,
     look: Cell<Option<(u64, Style)>>,
     room: f32,
     reveals: bool,
@@ -44,21 +44,33 @@ struct Widget {
 
 const AHEAD: usize = 2;
 
-const FIXED: u8 = 1;
-const RAIL: u8 = 2;
-const PANE: u8 = 4;
-const CHOSEN: u8 = 8;
-const MODAL: u8 = 16;
-const SEEKS: u8 = 32;
+const FIXED: u16 = 1;
+const RAIL: u16 = 2;
+const PANE: u16 = 4;
+const CHOSEN: u16 = 8;
+const MODAL: u16 = 16;
+const SEEKS: u16 = 32;
+const FLOATS: u16 = 64;
+const ROW: u16 = 128;
+const COLUMN: u16 = 256;
+const LOGO: u16 = 512;
+const STRIPPED: u16 = 1024;
 
-fn role(skin: &Resolved) -> u8 {
+fn role(skin: &Resolved) -> u16 {
     let group = prop(skin, "group");
-    u8::from(skin.kind == "fixed") * FIXED
-        | u8::from(group == "sidebar") * RAIL
-        | u8::from(group == "pane") * PANE
-        | u8::from(skin.props.get("selected").is_some_and(truthy)) * CHOSEN
-        | u8::from(skin.props.get("modal").is_some_and(truthy)) * MODAL
-        | u8::from(prop(skin, "drag") == "seek") * SEEKS
+    let scrolls = skin.kind == "scroll";
+    let column = scrolls && prop(skin, "axis") == "y";
+    u16::from(skin.kind == "fixed") * FIXED
+        | u16::from(group == "sidebar") * RAIL
+        | u16::from(group == "pane") * PANE
+        | u16::from(skin.props.get("selected").is_some_and(truthy)) * CHOSEN
+        | u16::from(skin.props.get("modal").is_some_and(truthy)) * MODAL
+        | u16::from(prop(skin, "drag") == "seek") * SEEKS
+        | u16::from(prop(skin, "float") == "true") * FLOATS
+        | u16::from(scrolls && !column) * ROW
+        | u16::from(column) * COLUMN
+        | u16::from(skin.kind == "icon" && skin.props.contains_key("logo")) * LOGO
+        | u16::from(skin.props.contains_key("strips")) * STRIPPED
 }
 
 type PaintKey = (
@@ -267,22 +279,23 @@ impl Catalog {
         fn walk(nodes: &[Widget], path: &mut Vec<usize>, ordinal: &mut usize, into: &mut Catalog) {
             for (index, widget) in nodes.iter().enumerate() {
                 path.push(index);
-                let name = prop(&widget.skin, "logo");
-                if widget.skin.kind == "icon"
-                    && !name.is_empty()
-                    && name != "wordmark"
-                    && !into.logos.iter().any(|known| known == name.as_ref())
-                {
-                    into.logos.push(name.into_owned());
-                }
-                *ordinal += number(&widget.skin, "strips").unwrap_or(0.0) as usize;
-                if widget.skin.kind == "scroll" {
-                    if prop(&widget.skin, "axis") != "y" {
-                        into.rows.push((*ordinal, path.clone()));
-                        *ordinal += 1;
-                    } else {
-                        into.panes.push(path.clone());
+                if widget.role & LOGO != 0 {
+                    let name = prop(&widget.skin, "logo");
+                    if !name.is_empty()
+                        && name != "wordmark"
+                        && !into.logos.iter().any(|known| known == name.as_ref())
+                    {
+                        into.logos.push(name.into_owned());
                     }
+                }
+                if widget.role & STRIPPED != 0 {
+                    *ordinal += number(&widget.skin, "strips").unwrap_or(0.0) as usize;
+                }
+                if widget.role & ROW != 0 {
+                    into.rows.push((*ordinal, path.clone()));
+                    *ordinal += 1;
+                } else if widget.role & COLUMN != 0 {
+                    into.panes.push(path.clone());
                 }
                 walk(&widget.children, path, ordinal, into);
                 path.pop();
@@ -745,9 +758,9 @@ fn carry_members(widget: &Widget, members: &IdMap<(String, usize)>, into: &mut I
 
 fn in_paint_order<'a>(widgets: &'a [Widget], into: &mut Vec<&'a Widget>, fixed: &mut Vec<&'a Widget>, floats: &mut Vec<&'a Widget>) {
     for widget in widgets {
-        if widget.skin.kind == "fixed" {
+        if widget.role & FIXED != 0 {
             fixed.push(widget);
-        } else if prop(&widget.skin, "float") == "true" {
+        } else if widget.role & FLOATS != 0 {
             floats.push(widget);
         } else {
             into.push(widget);
@@ -1477,7 +1490,7 @@ fn measure_tracks(
         if let Some(lead) = track.lead.and_then(|id| placed.get(&id)) {
             track.origin = near(lead) - base;
         }
-        let mut lines: HashMap<usize, Rect> = HashMap::new();
+        let mut lines = IdMap::<Rect>::default();
         for (line, ids) in &track.items {
             for rect in ids.iter().filter_map(|id| placed.get(id)) {
                 lines
@@ -1618,8 +1631,10 @@ impl MountedSkin {
                 let changed = pass.changed;
                 let seen = std::mem::take(&mut pass.seen);
                 self.animating |= pass.tweening;
-                for root in &self.roots {
-                    carry_members(root, &self.members, &mut members);
+                if !self.members.is_empty() {
+                    for root in &self.roots {
+                        carry_members(root, &self.members, &mut members);
+                    }
                 }
                 self.members = members;
                 restyle = false;
