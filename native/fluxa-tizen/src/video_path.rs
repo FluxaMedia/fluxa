@@ -26,6 +26,7 @@ unsafe extern "C" {
     fn fluxa_video_path_give(index: c_int, drawn: c_int, due_in: i64);
     fn fluxa_video_path_stop();
     fn fluxa_video_path_refresh() -> f64;
+    fn fluxa_video_path_window_changes() -> u32;
     fn fluxa_video_path_handover(us: c_int);
     fn fluxa_plane_watch();
     fn fluxa_video_path_rate(fps_x100: c_int);
@@ -82,6 +83,7 @@ pub fn register() {
             let due_in = due_in.unwrap_or(i64::MIN);
             fluxa_video_path_give(index as c_int, drawn.into(), due_in);
         },
+        window_changes: || unsafe { fluxa_video_path_window_changes() },
         stop: || unsafe { fluxa_video_path_stop() },
         start_probe: |width, height| {
             let window = crate::ffi::WINDOW.load(std::sync::atomic::Ordering::Relaxed);

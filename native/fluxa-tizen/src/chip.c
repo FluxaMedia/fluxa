@@ -141,6 +141,65 @@ static uint32_t main_plane(void)
     return found;
 }
 
+static uint64_t value(int card, uint32_t id, const char *name)
+{
+    uint64_t found = ~0ull;
+    struct props *all = D.props(card, id, 0xeeeeeeee);
+    for (uint32_t k = 0; all && k < all->count; k++) {
+        struct prop *p = D.prop(card, all->ids[k]);
+        if (p && !strcmp(p->name, name))
+            found = all->values[k];
+        if (p)
+            D.free_prop(p);
+    }
+    if (all)
+        D.free_props(all);
+    return found;
+}
+
+/* The picture on the plane of the windows, 0 while one of the TV's own menus is
+ * shown over them (they have a plane of their own). Only looks. */
+uint32_t fluxa_window_picture(int card)
+{
+    static int looked;
+    static uint32_t windows, menus[4];
+    if (card < 0 || looked < 0)
+        return 0;
+    if (!looked) {
+        looked = -1;
+        if (!find_calls())
+            return 0;
+        D.cap(card, 2, 1);
+        int count = 0;
+        struct plane_list *list = D.list(card);
+        for (uint32_t i = 0; list && i < list->count; i++) {
+            if (!windows && value(card, list->ids[i], "type") == 1)
+                windows = list->ids[i];
+            else if (count < 4 && value(card, list->ids[i], "plane_type") == 1)
+                menus[count++] = list->ids[i];
+        }
+        if (list)
+            D.free_list(list);
+        SAY("windows on plane %u, the TV's menus on %u %u %u %u", windows, menus[0], menus[1], menus[2], menus[3]);
+        if (!windows)
+            return 0;
+        looked = 1;
+    }
+    for (int i = 0; i < 4 && menus[i]; i++) {
+        struct plane *p = D.plane(card, menus[i]);
+        uint32_t fb = p ? p->fb : 0;
+        if (p)
+            D.free_plane(p);
+        if (fb)
+            return 0;
+    }
+    struct plane *p = D.plane(card, windows);
+    uint32_t fb = p ? p->fb : 0;
+    if (p)
+        D.free_plane(p);
+    return fb;
+}
+
 /* A framebuffer with a copy of the library's block for its buffer `i`, made
  * the way the TV's player makes its own. */
 static int make_block(int i, int fps_x100)

@@ -122,6 +122,11 @@ pub trait VideoBackend: Send {
     fn picture_ready(&self) -> Option<bool> {
         None
     }
+    /// Whether the window has to be drawn anew though nothing in it changed.
+    /// `still`: it shows nothing but the video.
+    fn window_stale(&mut self, _still: bool) -> bool {
+        false
+    }
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView>;
     fn status(&mut self) -> VideoStatus;
     fn tracks(&mut self) -> Vec<VideoTrack> {

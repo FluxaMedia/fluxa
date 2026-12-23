@@ -25,6 +25,9 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
         hdr,
     );
     video.set_queue(gpu.queue());
+    if video.window_stale(!player.controls_visible() && !player.stats_visible) {
+        gpu.forget_presented();
+    }
     if let Some(view) = video.render(&gpu.device) {
         gpu.set_hdr_video(Some(view.clone()));
         let mut renderer = gpu.egui_renderer.lock();

@@ -111,6 +111,25 @@ static void *find(void *lib, const char *name, int *missing)
 
 static _Atomic double measured; /* the screen's refreshes a second, 0 until known */
 
+/* How often the display got another picture on the layer of the menus, as far
+ * as seen once per video picture. Only looks. */
+static _Atomic unsigned window_changes;
+
+static void watch_window(int card)
+{
+    static uint32_t last;
+    uint32_t now = fluxa_window_picture(card);
+    if (now && now != last) {
+        last = now;
+        window_changes++;
+    }
+}
+
+unsigned fluxa_video_path_window_changes(void)
+{
+    return window_changes;
+}
+
 /* The latest refresh of the screen, from the display driver. */
 struct screen { int card; uint32_t from; int64_t from_at; double period; };
 
@@ -1178,6 +1197,7 @@ static void show_pictures(void *gfx, void *egl)
             }
             last_due = due ? due : last_due;
         }
+        watch_window(screen.card);
         S.pictures++;
         report(pace.step);
     }

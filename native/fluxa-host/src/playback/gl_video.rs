@@ -460,6 +460,7 @@ pub struct GlVideo {
     subtitles: Vec<(&'static str, String)>,
     /// The "Video drawing thread" setting, for the next video.
     threaded: bool,
+    calm: super::video_path::Calm,
     queue: Option<wgpu::Queue>,
     /// The "Video redraw" setting: redraw only when a new picture is ready.
     redraw_on_pictures: bool,
@@ -537,6 +538,7 @@ impl GlVideo {
             threaded: false,
             queue: None,
             redraw_on_pictures: false,
+            calm: Default::default(),
             speed: 1.0,
             rect: None,
             start: None,
@@ -918,11 +920,19 @@ impl VideoBackend for GlVideo {
         if !player.first_frame {
             return None;
         }
+        if self.calm.drawing() {
+            return Some(true);
+        }
         Some(match (player.thread.as_ref(), player.render.as_ref()) {
             (Some(thread), _) => thread.has_ready(),
             (None, Some(render)) => render.opengl_update_pending(),
             (None, None) => true,
         })
+    }
+
+    fn window_stale(&mut self, still: bool) -> bool {
+        let outside = self.player.as_ref().is_some_and(|player| player.outside);
+        self.calm.draw(still && outside)
     }
 
     fn set_queue(&mut self, queue: &wgpu::Queue) {

@@ -9,3 +9,4 @@ void fluxa_chip_free(void);
 int fluxa_chip_show(int buffer, double period_ns);
 int fluxa_chip_end(void);
 void fluxa_chip_close(void);
+uint32_t fluxa_window_picture(int card);

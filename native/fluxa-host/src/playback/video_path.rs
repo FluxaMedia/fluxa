@@ -51,6 +51,8 @@ pub struct Platform {
     /// Shows a surface when due (in ns, below 0 if that has passed; None: at once), or gives it back undrawn.
     pub give: fn(usize, bool, Option<i64>),
     pub stop: fn(),
+    /// How often the display got another picture on the layer of the windows.
+    pub window_changes: fn() -> u32,
     /// The second plane probe (fluxa-tizen plane2.c): starts it for a window of
     /// this size, whether it still works, ends it.
     pub start_probe: fn(u32, u32) -> bool,
@@ -81,6 +83,67 @@ static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
 
 pub fn set_platform(platform: Platform) {
     let _ = PLATFORM.set(platform);
+}
+
+/// After one of the TV's own menus its window system goes on composing our window
+/// with every video picture, though nothing in it changes. That takes twice the
+/// GPU time and delays pictures. It ends once the window is drawn anew.
+#[derive(Default)]
+pub(super) struct Calm {
+    since: Option<(Instant, u32)>,
+    tries: usize,
+    frames: u32,
+}
+
+impl Calm {
+    const LOOK: Duration = Duration::from_secs(2);
+    /// How many frames in a row, try by try; then no more until it was quiet.
+    const FRAMES: [u32; 4] = [2, 12, 30, 60];
+
+    /// Whether to draw the window anew in this frame. `still`: it shows nothing
+    /// but the video.
+    pub(super) fn draw(&mut self, still: bool) -> bool {
+        let Some(platform) = PLATFORM.get() else {
+            return false;
+        };
+        let (now, changes) = (Instant::now(), (platform.window_changes)());
+        if !still {
+            (self.since, self.frames) = (None, 0);
+            return false;
+        }
+        if self.frames > 0 {
+            self.frames -= 1;
+            self.since = None;
+            return true;
+        }
+        let Some((since, before)) = self.since else {
+            self.since = Some((now, changes));
+            return false;
+        };
+        if now - since < Self::LOOK {
+            return false;
+        }
+        self.since = Some((now, changes));
+        let changed = changes.wrapping_sub(before);
+        if changed < 16 {
+            if self.tries > 0 {
+                eprintln!("video path: the TV left the window alone after {} tries", self.tries);
+            }
+            self.tries = 0;
+            return false;
+        }
+        let Some(&frames) = Self::FRAMES.get(self.tries) else {
+            return false;
+        };
+        self.tries += 1;
+        self.frames = frames;
+        eprintln!("video path: the TV composed the window {changed} times in 2 s for nothing, drawing it anew {frames} times");
+        false
+    }
+
+    pub(super) fn drawing(&self) -> bool {
+        self.frames > 0
+    }
 }
 
 pub(crate) fn wanted() -> bool {
