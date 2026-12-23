@@ -67,7 +67,7 @@ type PaintKey = (
     Option<(u8, u64)>,
     u32,
     u64,
-    (u64, Option<Color32>),
+    (u64, Option<Color32>, u64),
 );
 
 struct Painted {
@@ -3018,6 +3018,12 @@ impl MountedSkin {
             });
             let layer = self.layer_base + widget.order.get();
             let paint_key: PaintKey = (
+            let cue = (node.kind == "video" && node.props.get("subtitles").is_some_and(truthy))
+                .then(|| playing_video(input_state.context))
+                .flatten()
+                .filter(|playing| playing.item == prop(node, "item"))
+                .and_then(|playing| playing.subtitle);
+            let cue_key = cue.as_ref().map_or(0, crate::util::fast::hash);
                 focused,
                 self.style_generation,
                 scale.to_bits(),
@@ -3026,7 +3032,7 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
-                (dressing_key, tint),
+                (dressing_key, tint, cue_key),
             );
             if let Some(was) = widget.painted.borrow_mut().as_mut()
                 && was.key == paint_key
@@ -3769,6 +3775,21 @@ impl MountedSkin {
             });
             submit(id, Some(parts));
         }
+            if let Some(text) = &cue {
+                let size = (rect.width() / 56.0).clamp(14.0, 30.0);
+                let beside = if rect.width() > rect.height() { rect.width() * 0.42 } else { 0.0 };
+                let area = Rect::from_min_max(Pos2::new(rect.min.x + beside, rect.min.y), rect.max);
+                let mut line = crate::screens::player::cue_node(
+                    shaper,
+                    text,
+                    area,
+                    size,
+                    rect.height() * 0.11,
+                    self.layer_base + LAYER_STRIDE - 4,
+                );
+                line.clip = clip_rect;
+                parts.push((30, line));
+            }
         if let Some((node, rect, radius)) = ring
             && !viewport.is_compact()
         {
