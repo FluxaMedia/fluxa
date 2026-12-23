@@ -403,11 +403,10 @@ pub(crate) fn clear_progress_plan_json(request_json: &str) -> Option<String> {
         .unwrap_or_default();
     progress.remove(content_id);
     let progress = Value::Object(progress);
-    let continue_watching = crate::library::state::build_continue_watching_from_progress_json(
-        &progress.to_string(),
-    )
-    .and_then(|value| serde_json::from_str(&value).ok())
-    .unwrap_or_else(|| json!([]));
+    let continue_watching =
+        crate::library::state::build_continue_watching_from_progress_json(&progress.to_string())
+            .and_then(|value| serde_json::from_str(&value).ok())
+            .unwrap_or_else(|| json!([]));
     library.insert("progress".into(), progress);
     library.insert("continueWatching".into(), continue_watching);
     Some(json!({"library": library}).to_string())

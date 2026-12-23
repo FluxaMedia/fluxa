@@ -282,9 +282,10 @@ impl PartySession {
                 {
                     return Vec::new();
                 }
-                self.received_stream = payload.get("stream").cloned().filter(|stream| {
-                    text(stream, "url").is_some_and(is_shareable_stream_url)
-                });
+                self.received_stream = payload
+                    .get("stream")
+                    .cloned()
+                    .filter(|stream| text(stream, "url").is_some_and(is_shareable_stream_url));
                 if self.received_stream.is_none() {
                     self.delivered_stream = None;
                 }
@@ -460,9 +461,10 @@ impl PartySession {
         self.ignored_waiting.clear();
         self.wait_started = None;
         self.delivered_stream = None;
-        vec![self.deliver_stream().unwrap_or_else(|| {
-            PartyEffect::Event(PartyEvent::MediaChanged(Box::new(media)))
-        })]
+        vec![
+            self.deliver_stream()
+                .unwrap_or_else(|| PartyEffect::Event(PartyEvent::MediaChanged(Box::new(media)))),
+        ]
     }
 
     fn accept(&mut self, candidate: PartyPlayback, t: Time) -> Vec<PartyEffect> {
