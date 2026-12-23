@@ -908,7 +908,7 @@
                     {
                       "type": "row",
                       "tag": "button",
-                      "class": "primary",
+                      "class": "primary danger-soft",
                       "action": {
                         "name": "profiles",
                         "args": {

@@ -1437,3 +1437,23 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .downloads-true .download-row div { flex-grow: 1; }
   .download-thumb { width: 150px; height: 84px; border-radius: 8px; }
 }
+
+.profile-tile { animation: face-rise 0.45s ease-out; transition: 0.2s; }
+.profile-tile:hover, .profile-tile:focus { background: #00000000; scale: 1.08; }
+.profile-tile:focus .avatar-img { border: 4px solid #FFFFFF; }
+.dialog { animation: face-rise 0.3s ease-out; }
+.card-preview { animation: preview-pop 0.18s ease-out; }
+@keyframes face-rise {
+  0% { scale: 0.92; opacity: 0; }
+  100% { scale: 1; opacity: 1; }
+}
+@keyframes preview-pop {
+  0% { scale: 0.82; opacity: 0; }
+  100% { scale: 1; opacity: 1; }
+}
+@media (platform: mobile) {
+  .profile-tile:hover, .profile-tile:focus { scale: 1; }
+  .profile-tile:active { scale: 0.94; }
+}
+.dialog .danger-soft { background: #FF5A5A24; }
+.dialog .danger-soft span, .dialog .danger-soft label { color: #FF8A80; }
