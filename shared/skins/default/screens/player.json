@@ -241,6 +241,14 @@
               "when": "player.changeSource"
             },
             {
+              "include": "player_button",
+              "with": {
+                "icon": "\"PictureInPicture\"",
+                "op": "\"minimize\""
+              },
+              "when": "player.minimizable"
+            },
+            {
               "type": "row",
               "class": "icon-btn no-tv",
               "children": [

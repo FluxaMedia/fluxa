@@ -566,6 +566,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         },
         "panelOpen": player.panel.is_some(),
         "paused": player.paused,
+        "minimizable": player.minimizable,
         "playIcon": if player.paused { "PlayFilled" } else { "PauseFilled" },
         "muted": player.muted,
         "muteIcon": if player.muted || player.volume <= 0.0 { "VolumeMuted" } else { "Volume" },
