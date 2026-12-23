@@ -2051,6 +2051,43 @@
           },
           {
             "type": "row",
+            "class": "play-status",
+            "when": "detail.playProgress > 0",
+            "children": [
+              {
+                "include": "progress",
+                "with": {
+                  "value": "detail.playProgress"
+                }
+              },
+              {
+                "type": "text",
+                "class": "meta",
+                "text": "{detail.playLeft}"
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "play-status",
+            "when": "detail.watched",
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "CircleCheck",
+                  "size": 18
+                }
+              },
+              {
+                "type": "text",
+                "class": "meta",
+                "i18n": "detail.watched"
+              }
+            ]
+          },
+          {
+            "type": "row",
             "tag": "section",
             "class": "actions",
             "children": [

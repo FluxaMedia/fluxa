@@ -45,6 +45,7 @@ pub struct DetailModel {
     pub hide_spoilers: bool,
     pub info_lines: Vec<String>,
     pub resume: Option<HomeCard>,
+    pub watched: bool,
     pub row_scroll_offsets: [f32; 6],
     pub selected_season: Option<i64>,
     pub selected_trailer_kind: Option<String>,
@@ -335,9 +336,14 @@ fn episode_runtime(video: &serde_json::Value) -> String {
 }
 
 fn episode_progress(library: &serde_json::Value, id: &str) -> f32 {
-    let entry = library
-        .get("progress")
-        .and_then(|progress| progress.get(id));
+    let entry = library.get("progress").and_then(|progress| {
+        progress.get(id).or_else(|| {
+            progress
+                .as_object()?
+                .values()
+                .find(|entry| entry["lastVideoId"] == id)
+        })
+    });
     let number = |key: &str| entry?.get(key)?.as_f64();
     match (number("timeOffset"), number("duration")) {
         (Some(offset), Some(duration)) if duration > 0.0 => {
@@ -815,6 +821,7 @@ pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailMod
             .unwrap_or(false),
         info_lines: detail_info_lines(meta, &language),
         resume: None,
+        watched: library["watched"][id.as_str()] == true,
         episodes,
         row_scroll_offsets: [0.0; 6],
         selected_season: None,

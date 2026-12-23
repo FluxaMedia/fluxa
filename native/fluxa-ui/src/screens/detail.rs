@@ -34,6 +34,21 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         .first()
         .map(|(_, episode)| (episode.season, episode.number, Some(episode.title.as_str())));
     let play_label = crate::play_label(language, detail.resume.as_ref(), first.filter(|_| series));
+    let resume_ratio = detail.resume.as_ref().map_or(0.0, |card| {
+        let number = |key: &str| card.raw.get(key).and_then(serde_json::Value::as_f64);
+        match (number("timeOffset"), number("duration")) {
+            (Some(offset), Some(duration)) if offset > 0.0 && duration > offset => {
+                offset / duration
+            }
+            _ => 0.0,
+        }
+    });
+    let resume_left = detail
+        .resume
+        .as_ref()
+        .filter(|_| resume_ratio > 0.0)
+        .map(|card| crate::model::continue_detail(&card.raw, language, false).0)
+        .unwrap_or_default();
     let seasons: Vec<_> = detail
         .seasons()
         .into_iter()
@@ -176,6 +191,9 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "infoLines": detail.info_lines,
         "description": detail.description,
         "playLabel": play_label,
+        "playProgress": resume_ratio,
+        "playLeft": resume_left,
+        "watched": !series && detail.watched,
         "watchlistIcon": if detail.in_watchlist { "Check" } else { "Plus" },
         "completed": detail.completed,
         "dropped": detail.dropped,

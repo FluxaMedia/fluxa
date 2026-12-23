@@ -1492,3 +1492,13 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .season-card:selected .season-art { border: 3px solid var(--color-text-primary); }
 .season-card:focus { scale: 1.06; }
 .season-style { gap: var(--gap-snug); }
+
+.play-status {
+  align-items: center;
+  gap: 10px;
+}
+
+.play-status .progress {
+  width: 220px;
+  height: 4px;
+}

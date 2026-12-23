@@ -43,6 +43,7 @@ static METHODS: &[(&str, Router)] = &[
     ("clearProgressPlan", route_watchlist),
     ("collectionMutationPlan", route_watchlist),
     ("connectedProviders", route_provider_library),
+    ("connectedSourcePrefs", route_library_state),
     ("contentImdbId", route_content_identity),
     ("contentWarningUrl", route_content_warnings),
     ("continueWatchingEpisodeStatus", route_library_state),

@@ -115,6 +115,7 @@ pub(super) fn detail_key(detail: &fluxa_ui::DetailModel) -> u64 {
         &detail.id,
         detail.selected_season,
         &detail.selected_trailer_kind,
+        detail.watched,
     )
         .hash(&mut hasher);
     detail
@@ -124,6 +125,7 @@ pub(super) fn detail_key(detail: &fluxa_ui::DetailModel) -> u64 {
             (
                 fluxa_ui::resume_episode(card),
                 card.raw.get("lastEpisodeName").and_then(Value::as_str),
+                card.raw.get("timeOffset").and_then(Value::as_f64).map(f64::to_bits),
             )
         })
         .hash(&mut hasher);

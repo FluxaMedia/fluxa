@@ -15,6 +15,9 @@ pub(crate) fn route_library_state(method: &str, args_json: &str) -> Outcome {
         "continueWatchingEpisodeStatus" => opt_json(
             crate::library::continue_watching::continue_watching_episode_status_json(args_json),
         ),
+        "connectedSourcePrefs" => {
+            opt_json(crate::settings::engine::connected_sources_json(args_json))
+        }
         "continueWatchingSourcePlan" => opt_json(
             crate::library::state::continue_watching_source_plan_json(args_json),
         ),

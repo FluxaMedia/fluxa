@@ -408,3 +408,21 @@ fn up_next_skips_an_episode_history_watched_after_the_progress_row() {
     assert_eq!(snapshot["continueWatching"][0]["videoId"], "tt4:1:3");
     assert_eq!(snapshot["continueWatching"][0]["lastEpisodeNumber"], 3);
 }
+
+#[test]
+fn every_episode_keeps_its_own_position() {
+    let row = |video: &str, position: i64| {
+        json!({"content_id": "tt1", "content_type": "series", "video_id": video,
+            "position": position, "duration": 1_200_000, "last_watched": position})
+    };
+    let snapshot: Value = serde_json::from_str(
+        &super::library_snapshot::provider_library_snapshot_json(
+            &json!({"library": [], "progress": [row("tt1:1:1", 600_000), row("tt1:1:2", 60_000)]})
+                .to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snapshot["progress"]["tt1:1:1"]["timeOffset"], 600);
+    assert_eq!(snapshot["progress"]["tt1:1:2"]["timeOffset"], 60);
+}
