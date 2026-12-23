@@ -162,6 +162,7 @@ struct Anim {
     opacity: f32,
     width: Option<f32>,
     height: Option<f32>,
+    max_width: Option<f32>,
 }
 
 impl Anim {
@@ -170,6 +171,7 @@ impl Anim {
             opacity: style.opacity,
             width: style.width,
             height: style.height,
+            max_width: style.max_width,
         }
     }
 
@@ -179,6 +181,11 @@ impl Anim {
             opacity: blend(self.opacity, to.opacity),
             width: self.width.zip(to.width).map(|(a, b)| blend(a, b)).or(to.width),
             height: self.height.zip(to.height).map(|(a, b)| blend(a, b)).or(to.height),
+            max_width: self
+                .max_width
+                .zip(to.max_width)
+                .map(|(a, b)| blend(a, b))
+                .or(to.max_width),
         }
     }
 }
@@ -906,6 +913,7 @@ impl Widget {
                 style.opacity = shown.opacity;
                 style.width = shown.width;
                 style.height = shown.height;
+                style.max_width = shown.max_width;
             }
             pass.tweening |= tween.is_some();
             pass.changed |= pass.restyle || was_laid.is_none_or(|(same, was)| !same || was != style);

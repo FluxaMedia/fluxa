@@ -287,17 +287,16 @@ hero-synopsis-size { font-size: 16; }
 .navbar-item-active { color: #ffffff; border-radius: var(--radius-pill); }
 
 .sidebar { height: 100vh; padding: var(--step-20) var(--step-12); gap: var(--step-4); align-items: stretch; background: #0C0D12F0; }
-.rail-strut { width: 60px; }
+.rail-strut { width: 60px; transition: 0.2s; }
 .rail-strut.wide { width: 216px; }
 .rail-avatar, .rail-avatar .avatar-img, .rail-avatar .avatar-blank { width: 28px; height: 28px; }
 .rail-item { gap: 0; padding: var(--space-4) 0 var(--space-4) var(--space-4); align-items: center; color: var(--ink-subtle); border-radius: var(--radius-pill); }
 .rail-item.active { color: #ffffff; background: var(--ink-raised); }
 .rail-item:hover { background: var(--ink-raised); }
 .rail-item:focus { color: #ffffff; outline: none; scale: 1.1; }
-.rail-item:focus .rail-label, .rail-item:focus .rail-label-open, .rail-item:focus .rail-icon { color: #ffffff; }
-.rail-label-open { padding: 0 0 0 var(--space-3); }
+.rail-item:focus .rail-label, .rail-item:focus .rail-icon { color: #ffffff; }
 .rail-label { max-width: 0; opacity: 0; transition: 0.2s; }
-.rail-label:hover { max-width: 160; opacity: 1; padding: 0 0 0 var(--space-3); }
+.rail-label.wide { max-width: 160px; opacity: 1; padding: 0 0 0 var(--space-3); }
 
 .nav-pill { background: var(--ink-strong); border-radius: var(--radius-pill); }
 .chip-active { border-radius: var(--radius-pill); }
@@ -1043,7 +1042,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
     color: var(--color-background);
     scale: 1.06;
   }
-  .sidebar .rail-item:focus .rail-label, .sidebar .rail-item:focus .rail-label-open, .sidebar .rail-item:focus .rail-icon { color: var(--color-background); }
+  .sidebar .rail-item:focus .rail-label, .sidebar .rail-item:focus .rail-icon { color: var(--color-background); }
   .month-view { display: none; }
   nav a:focus, a.back:focus { background: var(--ink-full); color: var(--color-background); scale: 1.03; }
   nav a:focus .focus-glyph { color: var(--color-background); }
@@ -1230,7 +1229,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 
 @media (form: desktop) {
   .sidebar .rail-item.active, .sidebar .rail-item.active:hover, .sidebar .rail-item:selected { background: var(--ink-full); color: var(--color-background); }
-  .sidebar .rail-item.active .rail-label, .sidebar .rail-item.active .rail-label-open, .sidebar .rail-item.active .rail-icon { color: var(--color-background); }
+  .sidebar .rail-item.active .rail-label, .sidebar .rail-item.active .rail-icon { color: var(--color-background); }
   .hero .actions button, .detail-hero .actions .primary, .detail-hero .action-row .act, .player .icon-btn { transition: 0.14s; }
   .hero .actions button:hover, .detail-hero .actions .primary:hover, .detail-hero .action-row .act:hover { scale: 1.06; }
   .player .icon-btn:hover { scale: 1.14; }

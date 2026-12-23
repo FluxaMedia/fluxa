@@ -187,18 +187,8 @@
           },
           {
             "type": "text",
-            "class": "rail-label-open",
-            "text": "{home.profileName}",
-            "when": "nav.expanded"
-          },
-          {
-            "type": "text",
-            "class": "rail-label",
-            "text": "{home.profileName}",
-            "when": "!nav.expanded && !nav.collapsed",
-            "props": {
-              "follow": "sidebar"
-            }
+            "class": "rail-label {nav.width}",
+            "text": "{home.profileName}"
           }
         ],
         "props": {
@@ -231,18 +221,8 @@
             },
             {
               "type": "text",
-              "class": "rail-label-open",
-              "text": "{item.label}",
-              "when": "nav.expanded"
-            },
-            {
-              "type": "text",
-              "class": "rail-label",
-              "text": "{item.label}",
-              "when": "!nav.expanded && !nav.collapsed",
-              "props": {
-                "follow": "sidebar"
-              }
+              "class": "rail-label {nav.width}",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -275,18 +255,8 @@
             },
             {
               "type": "text",
-              "class": "rail-label-open",
-              "text": "{item.label}",
-              "when": "nav.expanded"
-            },
-            {
-              "type": "text",
-              "class": "rail-label",
-              "text": "{item.label}",
-              "when": "!nav.expanded && !nav.collapsed",
-              "props": {
-                "follow": "sidebar"
-              }
+              "class": "rail-label {nav.width}",
+              "text": "{item.label}"
             }
           ],
           "props": {
@@ -316,18 +286,8 @@
           },
           {
             "type": "text",
-            "class": "rail-label-open",
-            "i18n": "nav.settings",
-            "when": "nav.expanded"
-          },
-          {
-            "type": "text",
-            "class": "rail-label",
-            "i18n": "nav.settings",
-            "when": "!nav.expanded && !nav.collapsed",
-            "props": {
-              "follow": "sidebar"
-            }
+            "class": "rail-label {nav.width}",
+            "i18n": "nav.settings"
           }
         ]
       }
