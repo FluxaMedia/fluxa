@@ -500,6 +500,72 @@ impl EffectExecutor {
         Ok(plan.get("entry").cloned().unwrap_or(Value::Null))
     }
 
+    pub(super) async fn clear_playback_progress(
+        &self,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        let content_id = payload
+            .pointer("/meta/id")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "progress removal is missing the title id".to_owned())?;
+        let profile_id = self.active_profile_id(
+            payload
+                .get("profile")
+                .filter(|profile| profile.is_object()),
+        )?;
+        let profile = self.stored_profile(&profile_id);
+        let source = self
+            .storage
+            .read_json(&Storage::prefs_key(&profile_id))?
+            .and_then(|prefs| {
+                prefs
+                    .get("continueWatchingSource")?
+                    .as_str()
+                    .map(ToOwned::to_owned)
+            });
+        if let Some(provider) = source.filter(|source| providers::is_provider(source)) {
+            return Err(format!(
+                "removing continue watching entries from {provider} is not supported"
+            ));
+        }
+        if self.nuvio_session(&profile).await.ok().flatten().is_some() {
+            let key = account::account_source(&profile, "progress")
+                .get("snapshotKey")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            let mut snapshot = match &key {
+                Some(key) => self.storage.read_json(key)?.unwrap_or(Value::Null),
+                None => Value::Null,
+            };
+            let rows = snapshot.get("items").cloned().unwrap_or_else(|| json!([]));
+            self.push_nuvio_write(
+                &profile,
+                &json!({"kind": "removeProgress", "contentId": content_id, "rows": rows}),
+            )
+            .await?;
+            if let Some(key) = key
+                && let Some(items) = snapshot.get_mut("items").and_then(Value::as_array_mut)
+            {
+                items.retain(|row| {
+                    row.get("content_id").and_then(Value::as_str) != Some(content_id)
+                });
+                snapshot["checkedAt"] = json!(0);
+                self.storage.write_json(&key, &snapshot)?;
+            }
+            self.expire_nuvio_snapshot(&profile, "progress");
+        }
+        let key = Storage::library_key(&profile_id);
+        let library = self.storage.read_json(&key)?.unwrap_or_else(|| json!({}));
+        let plan = core_value(
+            "clearProgressPlan",
+            json!({"library": library, "contentId": content_id}),
+        )
+        .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
+        self.storage.write_json(&key, &plan["library"])?;
+        Ok(json!({"droppedId": content_id}))
+    }
+
     pub(super) async fn read_playback_progress(&self, payload: &Value) -> Result<Value, String> {
         let id = payload
             .get("id")

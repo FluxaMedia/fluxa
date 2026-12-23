@@ -307,7 +307,7 @@ impl AppSession {
         }
     }
 
-    fn local_addons(&self) -> Vec<(String, String, bool)> {
+    fn local_addons(&self) -> Vec<Value> {
         self.runtime
             .snapshot()
             .pointer("/addons/installed")
@@ -315,23 +315,8 @@ impl AppSession {
             .map(|addons| {
                 addons
                     .iter()
-                    .filter_map(|addon| {
-                        let url = addon
-                            .get("transportUrl")
-                            .or_else(|| addon.pointer("/manifest/transportUrl"))
-                            .and_then(Value::as_str)?;
-                        let name = addon
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .filter(|name| !name.is_empty())
-                            .or_else(|| addon.pointer("/manifest/name").and_then(Value::as_str))
-                            .unwrap_or_default();
-                        let enabled = addon
-                            .get("enabled")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(true);
-                        Some((url.to_owned(), name.to_owned(), enabled))
-                    })
+                    .filter(|addon| !fluxa_core::kits::is_virtual(addon))
+                    .cloned()
                     .collect()
             })
             .unwrap_or_default()
@@ -350,14 +335,15 @@ impl AppSession {
             return;
         }
         self.addon_push_due = false;
-        let current = self.local_addons();
+        let installed = self.local_addons();
+        let current = addon_rows(&installed);
         if current == self.addon_baseline {
             return;
         }
-        self.addon_baseline = current.clone();
+        self.addon_baseline = current;
         let executor = self.executor.clone();
         crate::executor::spawn(async move {
-            if let Err(error) = executor.push_nuvio_addons(current).await {
+            if let Err(error) = executor.push_nuvio_addons(installed).await {
                 crate::log!("[fluxa-session] Nuvio add-on push failed: {error}");
             }
         });
@@ -412,12 +398,15 @@ impl AppSession {
         )
         .and_then(|value| value.as_str().map(ToOwned::to_owned))
         .unwrap_or(active_id);
-        let installed = installed.clone();
+        let mut installed = installed.clone();
+        if let Some(list) = installed.as_array_mut() {
+            list.retain(|addon| !fluxa_core::kits::is_virtual(addon));
+        }
         match self
             .storage
             .write_json(&Storage::addons_key(&owner), &installed)
         {
-            Ok(()) => self.persisted_addons = installed,
+            Ok(()) => self.persisted_addons = snapshot["addons"]["installed"].clone(),
             Err(error) => crate::log!("[fluxa-session] saving add-ons failed: {error}"),
         }
     }
@@ -501,12 +490,38 @@ impl AppSession {
     }
 }
 
+const NUVIO_PULL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+fn spawn_nuvio_pull(executor: crate::executor::EffectExecutor, sync: Sender<Command>) {
+    let plugins = sync.clone();
+    let nuvio = executor.clone();
+    crate::executor::spawn(async move {
+        match nuvio.nuvio_plugin_urls().await {
+            Ok(Some(urls)) => {
+                let _ = plugins.send(Command::NuvioPlugins(urls));
+            }
+            Ok(None) => {}
+            Err(error) => crate::log!("[fluxa-session] Nuvio plugin sync failed: {error}"),
+        }
+    });
+    crate::executor::spawn(async move {
+        match executor.pull_nuvio_settings().await {
+            Ok(Some(pull)) => {
+                let _ = sync.send(Command::NuvioSettings(pull));
+            }
+            Ok(None) => {}
+            Err(error) => crate::log!("[fluxa-session] Nuvio settings sync failed: {error}"),
+        }
+    });
+}
+
 enum Command {
     Dispatch(Value),
     Completed(EffectCompletion),
     NuvioPlugins(Vec<String>),
     NuvioSettings(crate::executor::NuvioSettingsPull),
     PushSettings,
+    PullNuvio,
     Stop,
 }
 
@@ -594,32 +609,16 @@ impl SessionHandle {
             #[cfg(not(target_arch = "wasm32"))]
             executor.set_download_sink(forward);
         }
-        let sync = commands.clone();
-        let nuvio = executor.clone();
+        spawn_nuvio_pull(executor.clone(), commands.clone());
+        let timer = commands.clone();
         crate::executor::spawn(async move {
-            match nuvio.nuvio_plugin_urls().await {
-                Ok(Some(urls)) => {
-                    let _ = sync.send(Command::NuvioPlugins(urls));
+            loop {
+                crate::executor::sleep(NUVIO_PULL_INTERVAL).await;
+                if timer.send(Command::PullNuvio).is_err() {
+                    break;
                 }
-                Ok(None) => {}
-                Err(error) => crate::log!("[fluxa-session] Nuvio plugin sync failed: {error}"),
             }
         });
-        {
-            let sync = commands.clone();
-            let nuvio = executor.clone();
-            crate::executor::spawn(async move {
-                match nuvio.pull_nuvio_settings().await {
-                    Ok(Some(pull)) => {
-                        let _ = sync.send(Command::NuvioSettings(pull));
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        crate::log!("[fluxa-session] Nuvio settings sync failed: {error}")
-                    }
-                }
-            });
-        }
         Ok(Self {
             commands,
             #[cfg(target_arch = "wasm32")]
@@ -807,10 +806,11 @@ fn step(session: &mut AppSession, command: Command, dispatched: &mut usize) -> b
                         | "addonRemoveRequested"
                         | "addonMoveRequested"
                         | "addonToggleRequested"
+                        | "addonRenameRequested"
                         | "addonTrackingConsentRequested"
                 )
             ) {
-                session.addon_baseline = session.local_addons();
+                session.addon_baseline = addon_rows(&session.local_addons());
                 session.addon_push_due = true;
             }
             if let Err(error) = session.dispatch(action) {
@@ -836,8 +836,18 @@ fn step(session: &mut AppSession, command: Command, dispatched: &mut usize) -> b
             session.push_plugins_if_due();
             session.push_addons_if_due();
         }
-        Command::NuvioPlugins(urls) => session.reconcile_plugin_repositories(urls),
-        Command::NuvioSettings(pull) => session.apply_nuvio_settings(pull),
+        Command::NuvioPlugins(urls) if !session.plugin_push_due => {
+            session.reconcile_plugin_repositories(urls)
+        }
+        Command::NuvioSettings(pull) if !session.settings_push_scheduled => {
+            session.apply_nuvio_settings(pull)
+        }
+        Command::NuvioPlugins(_) | Command::NuvioSettings(_) => {}
+        Command::PullNuvio => {
+            if let Some(commands) = session.commands.clone() {
+                spawn_nuvio_pull(session.executor.clone(), commands);
+            }
+        }
         Command::PushSettings => session.push_settings_now(),
         Command::Stop => return false,
     }
@@ -945,6 +955,13 @@ fn adopt_legacy_documents(storage: &Storage, active_id: &str) {
         }
         let _ = storage.write_json(legacy, &Value::Null);
     }
+}
+
+fn addon_rows(installed: &[Value]) -> Vec<(String, String, bool)> {
+    installed
+        .iter()
+        .filter_map(crate::executor::account::addon_row)
+        .collect()
 }
 
 pub fn persisted_runtime_state(storage: &Storage, default_prefs: Value) -> Value {

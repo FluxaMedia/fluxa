@@ -101,11 +101,13 @@ pub(crate) fn complete(
                 if result.status.is_ok() {
                     detail::clear_saved_playback(engine);
                     engine.state.library.last_write_error = Value::Null;
-                    // Remove the dropped item from home.continueWatching so stale state
-                    // doesn't reappear when the user navigates back to the home screen.
                     if let Some(dropped_id) = result.value.get("droppedId").and_then(Value::as_str)
                     {
                         home::remove_from_continue_watching(engine, dropped_id);
+                        if engine.state.library.saved_playback_progress["meta"]["id"] == dropped_id
+                        {
+                            engine.state.library.saved_playback_progress = Value::Null;
+                        }
                     }
                 } else {
                     engine.state.library.last_write_error = normalize_error(result.error.clone());

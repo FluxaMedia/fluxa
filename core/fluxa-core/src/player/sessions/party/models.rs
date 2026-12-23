@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -240,6 +241,54 @@ impl ActiveParty {
     }
 }
 
+impl PartySource {
+    pub fn matches(&self, stream: &Value) -> bool {
+        let text = |value: &Value| {
+            value
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_lowercase)
+        };
+        let hash = self
+            .info_hash
+            .as_deref()
+            .map(|hash| hash.trim().to_lowercase())
+            .filter(|hash| !hash.is_empty());
+        if let (Some(hash), Some(other)) = (hash, text(&stream["infoHash"])) {
+            let index = stream["fileIdx"].as_i64();
+            return hash == other
+                && self
+                    .file_idx
+                    .zip(index)
+                    .is_none_or(|(own, other)| i64::from(own) == other);
+        }
+        let file = self
+            .filename
+            .as_deref()
+            .map(|file| file.trim().to_lowercase())
+            .filter(|file| !file.is_empty());
+        file.is_some() && file == text(&stream["behaviorHints"]["filename"])
+    }
+}
+
+pub fn is_shareable_stream_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    !host.is_empty()
+        && !url.chars().any(char::is_whitespace)
+        && !["localhost", "127.", "0.0.0.0", "[::1]"]
+            .iter()
+            .any(|local| host.starts_with(local))
+}
+
 pub const PARTY_CODE_LENGTH: usize = 6;
 const PARTY_CODE_ALPHABET: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -253,4 +302,40 @@ pub fn normalize_party_code(input: &str) -> String {
 
 pub fn is_valid_party_code(input: &str) -> bool {
     normalize_party_code(input).len() == PARTY_CODE_LENGTH
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_source_matches_by_torrent_file_and_then_by_filename() {
+        let torrent = PartySource {
+            info_hash: Some("ABC".into()),
+            file_idx: Some(2),
+            ..Default::default()
+        };
+        assert!(torrent.matches(&json!({"infoHash": "abc", "fileIdx": 2})));
+        assert!(!torrent.matches(&json!({"infoHash": "abc", "fileIdx": 3})));
+        let file = PartySource {
+            filename: Some("Film.mkv".into()),
+            ..Default::default()
+        };
+        assert!(file.matches(&json!({"behaviorHints": {"filename": "film.MKV"}})));
+        assert!(!file.matches(&json!({"name": "Film.mkv"})));
+    }
+
+    #[test]
+    fn only_remote_web_streams_are_shareable() {
+        assert!(is_shareable_stream_url("https://cdn.example/a.mkv"));
+        for url in [
+            "file:///etc/passwd",
+            "http://127.0.0.1:11470/x",
+            "http://user@localhost/x",
+            "magnet:?xt=urn:btih:abc",
+        ] {
+            assert!(!is_shareable_stream_url(url), "{url}");
+        }
+    }
 }

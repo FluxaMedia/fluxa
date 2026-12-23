@@ -37,6 +37,7 @@ mod welcome;
 use account::*;
 use addons::*;
 use catalog::*;
+pub use account::follows_primary;
 pub use mediaserver::{media_servers, remove_media_server};
 pub use nuvio_settings::NuvioSettingsPull;
 #[cfg(not(target_arch = "wasm32"))]
@@ -345,6 +346,9 @@ impl EffectExecutor {
                 self.read_calendar_month(&payload).await
             }
             fluxa_core::runtime::EffectKind::WriteSettings => self.write_settings(&payload).await,
+            fluxa_core::runtime::EffectKind::ClearPlaybackProgress => {
+                self.clear_playback_progress(&payload).await
+            }
             fluxa_core::runtime::EffectKind::WritePlaybackProgress => {
                 self.write_playback_progress(&payload).await
             }

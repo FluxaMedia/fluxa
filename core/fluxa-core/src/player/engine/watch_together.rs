@@ -16,7 +16,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const CHAT_HISTORY: usize = 50;
-const CHAT_LENGTH: usize = 300;
+const CHAT_LENGTH: usize = 500;
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Identity {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    avatar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile_key: Option<String>,
+}
 
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -26,14 +39,8 @@ struct RoomPayload {
     code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     party_id: Option<String>,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    display_name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    profile_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    avatar: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    profile_key: Option<String>,
+    #[serde(flatten)]
+    identity: Identity,
     #[serde(skip_serializing_if = "Option::is_none")]
     member_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,6 +53,8 @@ struct RoomPayload {
     text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     announce: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -65,12 +74,8 @@ fn t(now_ms: i64) -> Time {
     }
 }
 
-pub(crate) fn media_of(
-    content: &WatchTogetherContent,
-    source: Option<&SharedStream>,
-) -> PartyMedia {
+pub(crate) fn media_of(content: &WatchTogetherContent) -> PartyMedia {
     let artwork = content.artwork.as_ref();
-    let _ = source;
     PartyMedia {
         kind: content.content_type.clone(),
         meta_id: content.id.clone(),
@@ -84,7 +89,7 @@ pub(crate) fn media_of(
         poster: None,
         background: artwork.and_then(|a| a.backdrop.clone()),
         logo: artwork.and_then(|a| a.logo.clone()),
-        source: None,
+        source: content.source.clone(),
     }
 }
 
@@ -102,6 +107,7 @@ pub(crate) fn content_of(media: &PartyMedia) -> WatchTogetherContent {
         video_id: media.video_id.clone(),
         title: media.title.clone(),
         artwork: (artwork != WatchTogetherArtwork::default()).then_some(artwork),
+        source: media.source.clone(),
     }
 }
 
@@ -122,15 +128,19 @@ pub(crate) fn dispatch_create(
     profile_key: Option<String>,
     content: WatchTogetherContent,
 ) -> Vec<EffectEnvelope> {
-    let media = media_of(&content, None);
+    let media = media_of(&content);
+    engine.watch_identity = Identity {
+        display_name,
+        profile_id,
+        avatar,
+        profile_key,
+    };
+    let identity = engine.watch_identity.clone();
     request_room(
         engine,
         RoomPayload {
             op: "create",
-            display_name,
-            profile_id,
-            avatar,
-            profile_key,
+            identity,
             media: Some(media),
             ..Default::default()
         },
@@ -145,15 +155,19 @@ pub(crate) fn dispatch_join(
     avatar: Option<String>,
     profile_key: Option<String>,
 ) -> Vec<EffectEnvelope> {
+    engine.watch_identity = Identity {
+        display_name,
+        profile_id,
+        avatar,
+        profile_key,
+    };
+    let identity = engine.watch_identity.clone();
     request_room(
         engine,
         RoomPayload {
             op: "join",
             code: Some(crate::player::party::normalize_party_code(&code)),
-            display_name,
-            profile_id,
-            avatar,
-            profile_key,
+            identity,
             ..Default::default()
         },
     )
@@ -271,10 +285,11 @@ pub(crate) fn dispatch_content(
     start_position_ms: i64,
     now_ms: i64,
 ) -> Vec<EffectEnvelope> {
-    let media = media_of(&content, stream.as_ref());
+    let media = media_of(&content);
     let mut effects = run(engine, now_ms, |session| {
         session.publish_media(media, start_position_ms, t(now_ms))
     });
+    let unshared = engine.watch_stream.is_some() && stream.is_none();
     engine.watch_stream = stream;
     let payload = stream_payload(engine);
     if let Some(session) = engine.watch_session.as_mut() {
@@ -283,6 +298,10 @@ pub(crate) fn dispatch_content(
     if let (Some(payload), Some(session)) = (payload, engine.watch_session.as_ref()) {
         let room = session.party().id.clone();
         effects.push(broadcast(engine, &room, "stream", payload));
+    } else if unshared && let Some(session) = engine.watch_session.as_ref() {
+        let room = session.party().id.clone();
+        let payload = json!({"member_id": session.party().member_id, "stream": null});
+        effects.push(broadcast(engine, &room, "stream", payload));
     }
     effects
 }
@@ -290,13 +309,18 @@ pub(crate) fn dispatch_content(
 fn stream_payload(engine: &HeadlessEngine) -> Option<Value> {
     let stream = engine.watch_stream.as_ref()?;
     let session = engine.watch_session.as_ref()?;
+    let media = &session.party().media;
+    let source = media.source.clone().unwrap_or_default();
     Some(json!({
         "member_id": session.party().member_id,
         "stream": {
-            "media_key": session.party().media.key(),
+            "media_key": media.key(),
             "url": stream.url,
             "headers": stream.headers,
-            "name": stream.title,
+            "name": source.name.unwrap_or_else(|| stream.title.clone()),
+            "filename": source.filename,
+            "video_size": source.video_size,
+            "binge_group": source.binge_group,
         },
     }))
 }
@@ -355,7 +379,6 @@ pub(crate) fn dispatch_chat(
     text: String,
     now_ms: i64,
 ) -> Vec<EffectEnvelope> {
-    let _ = now_ms;
     let text: String = text
         .trim()
         .chars()
@@ -365,13 +388,15 @@ pub(crate) fn dispatch_chat(
     let Some(id) = party_id(engine).filter(|_| !text.is_empty()) else {
         return Vec::new();
     };
-    push_own_chat(engine, text.clone());
+    let client_id = format!("{now_ms:020}");
+    push_own_chat(engine, text.clone(), client_id.clone());
     vec![room_effect(
         engine,
         RoomPayload {
             op: "chat",
             party_id: Some(id),
             text: Some(text),
+            client_id: Some(client_id),
             ..Default::default()
         },
     )]
@@ -546,13 +571,23 @@ pub(crate) fn complete(
         state.error_message = Some("watch.error".to_owned());
         return Vec::new();
     };
-    install(
+    let guest_content =
+        (payload["op"] == "join" && !party.is_host()).then(|| content_of(&party.media));
+    let mut effects = install(
         engine,
         party,
         joined.snapshot,
         joined.sent_at,
         joined.received_at,
-    )
+    );
+    if let Some(content) = guest_content {
+        effects.push(engine.effect(
+            EffectKind::WatchTogetherCommand,
+            generation,
+            json!({"command": "pickStream", "content": content}),
+        ));
+    }
+    effects
 }
 
 fn broadcast(
@@ -567,6 +602,22 @@ fn broadcast(
         generation,
         json!({"room": room, "event": event, "payload": payload}),
     )
+}
+
+fn playable(stream: &Value) -> Value {
+    json!({
+        "url": stream["url"],
+        "name": stream["name"],
+        "behaviorHints": {
+            "proxyHeaders": {
+                "request": stream["headers"],
+                "response": stream["response_headers"],
+            },
+            "filename": stream["filename"],
+            "videoSize": stream["video_size"],
+            "bingeGroup": stream["binge_group"],
+        },
+    })
 }
 
 fn run(
@@ -623,12 +674,14 @@ fn run(
                     .watch_session
                     .as_ref()
                     .map(|s| s.party().code.clone());
+                let identity = engine.watch_identity.clone();
                 envelopes.push(room_effect(
                     engine,
                     RoomPayload {
                         op: "rejoin",
                         party_id: Some(room.clone()),
                         code,
+                        identity,
                         ..Default::default()
                     },
                 ));
@@ -639,12 +692,12 @@ fn run(
                     .watch_session
                     .as_ref()
                     .map(|s| content_of(&s.party().media));
-                if let (Some(content), false) = (content, stream.is_null()) {
+                if let Some(content) = content {
                     let generation = engine.state.runtime.get(GenerationKey::WatchTogether);
                     envelopes.push(engine.effect(
                         EffectKind::WatchTogetherCommand,
                         generation,
-                        json!({"command": "playShared", "content": content, "stream": stream}),
+                        json!({"command": "playShared", "content": content, "stream": playable(&stream)}),
                     ));
                 }
             }
@@ -723,9 +776,6 @@ fn push_chat(engine: &mut HeadlessEngine, payload: &Value) {
         return;
     };
     let by = payload["member_id"].as_str().unwrap_or_default().to_owned();
-    if by == session.party().member_id {
-        return;
-    }
     let text = payload["body"].as_str().unwrap_or_default().to_owned();
     if text.is_empty() {
         return;
@@ -735,30 +785,39 @@ fn push_chat(engine: &mut HeadlessEngine, payload: &Value) {
         .map(str::to_owned)
         .or_else(|| session.party().member(&by).map(|m| m.display_name.clone()))
         .unwrap_or_default();
-    let state = &mut *engine.state.watch_together;
-    let id = state.chat.last().map_or(0, |m| m.id) + 1;
-    state
-        .chat
-        .push(WatchTogetherChatMessage { id, by, name, text });
-    let overflow = state.chat.len().saturating_sub(CHAT_HISTORY);
-    state.chat.drain(..overflow);
+    let key = payload["client_id"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| payload["id"].as_i64().map(|id| format!("id:{id}")))
+        .unwrap_or_default();
+    append_chat(engine, by, name, text, key);
 }
 
-pub(crate) fn push_own_chat(engine: &mut HeadlessEngine, text: String) {
-    let Some(me) = engine
-        .watch_session
-        .as_ref()
-        .map(|s| s.party().member_id.clone())
-    else {
+fn push_own_chat(engine: &mut HeadlessEngine, text: String, key: String) {
+    let Some(session) = engine.watch_session.as_ref() else {
         return;
     };
+    let me = session.party().member_id.clone();
+    let name = session
+        .party()
+        .member(&me)
+        .map(|member| member.display_name.clone())
+        .unwrap_or_default();
+    append_chat(engine, me, name, text, key);
+}
+
+fn append_chat(engine: &mut HeadlessEngine, by: String, name: String, text: String, key: String) {
     let state = &mut *engine.state.watch_together;
+    if !key.is_empty() && state.chat.iter().any(|message| message.key == key) {
+        return;
+    }
     let id = state.chat.last().map_or(0, |m| m.id) + 1;
     state.chat.push(WatchTogetherChatMessage {
         id,
-        by: me,
-        name: String::new(),
+        by,
+        name,
         text,
+        key,
     });
     let overflow = state.chat.len().saturating_sub(CHAT_HISTORY);
     state.chat.drain(..overflow);

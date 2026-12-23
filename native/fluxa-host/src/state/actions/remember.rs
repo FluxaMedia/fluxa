@@ -400,9 +400,13 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                                 &state.settings,
                             )
                         {
-                            state
-                                .pending_native_actions
-                                .push(NativeAction::CoreCommand { command: action });
+                            if managed_by_primary(&action, &state.settings.profile) {
+                                refuse_primary_edit(state);
+                            } else {
+                                state
+                                    .pending_native_actions
+                                    .push(NativeAction::CoreCommand { command: action });
+                            }
                         }
                         state.settings.addon_edit = None;
                         state.settings.addon_edit_name.clear();
@@ -476,6 +480,10 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
             if state.route == Route::Settings
                 && let Some(action_json) = settings_action_json(node, &state.settings)
             {
+                if managed_by_primary(&action_json, &state.settings.profile) {
+                    refuse_primary_edit(state);
+                    continue;
+                }
                 if node == fluxa_ui::NODE_SETTINGS_ADDON_INSTALL {
                     state.addon_install = Some(state.settings.addon_url.trim().to_owned());
                     state.settings.addon_url.clear();
@@ -688,4 +696,10 @@ mod rating_link_tests {
         );
         assert!(rating_page_url(&detail, 3).is_none());
     }
+}
+
+fn refuse_primary_edit(state: &mut RendererState) {
+    let text = fluxa_ui::localized("toast.managed_by_primary", state.settings.language());
+    state.notice = Some((text, Instant::now()));
+    reset_ui(state);
 }

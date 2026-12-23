@@ -9,6 +9,9 @@ pub(crate) fn route_watchlist(method: &str, args_json: &str) -> Outcome {
         "playbackProgressWritePlan" => {
             opt_json(crate::library::watchlist::playback_progress_write_plan_json(args_json))
         }
+        "clearProgressPlan" => opt_json(crate::library::watchlist::clear_progress_plan_json(
+            args_json,
+        )),
         "remoteCollectionRequestPlan" => {
             opt_json(crate::library::watchlist::remote_collection_request_plan_json(args_json))
         }

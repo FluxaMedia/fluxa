@@ -306,7 +306,6 @@ fn subtitles_come_from_the_selected_stream() {
 }
 
 #[test]
-#[ignore = "effect clearPlaybackProgress has no native implementation yet"]
 fn clearing_progress_removes_the_continue_watching_entry() {
     let scenario = Scenario::start();
     let app = scenario.app_with_profile(json!({"id": "p1", "name": "Me"}));

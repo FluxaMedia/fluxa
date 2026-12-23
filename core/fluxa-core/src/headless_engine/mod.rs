@@ -49,6 +49,7 @@ pub(crate) struct HeadlessEngine {
     pub(crate) pending_effects: Vec<EffectEnvelope>,
     pub(crate) watch_session: Option<crate::player::party::PartySession>,
     pub(crate) watch_stream: Option<crate::player::watch_together::SharedStream>,
+    pub(crate) watch_identity: crate::player::engine::watch_together::Identity,
 }
 
 pub struct Engine(HeadlessEngine);
