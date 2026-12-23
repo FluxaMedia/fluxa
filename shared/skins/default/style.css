@@ -1475,3 +1475,10 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .rows nav a:focus { background: #FFFFFF; color: var(--color-background); }
   .rows nav a:focus span, .rows nav a:focus label, .rows nav a:focus .focus-glyph { color: var(--color-background); }
 }
+
+@media (platform: desktop) {
+  .icon-picker { max-width: 960px; }
+}
+@media (platform: tv) {
+  .icon-picker { max-width: 740px; }
+}
