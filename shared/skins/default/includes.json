@@ -2268,7 +2268,7 @@
         "with": {
           "image": "item.avatar",
           "name": "item.name",
-          "size": "112",
+          "size": "profiles.avatarSize",
           "badge": "\"\"",
           "ring": "-1"
         }
@@ -2315,7 +2315,7 @@
             "with": {
               "image": "item.avatar",
               "name": "item.name",
-              "size": "112",
+              "size": "profiles.avatarSize",
               "badge": "\"\"",
               "ring": "-1"
             }
@@ -2360,11 +2360,19 @@
     },
     "children": [
       {
-        "type": "icon",
-        "props": {
-          "name": "Plus",
-          "size": 56
-        }
+        "type": "column",
+        "class": "centered profile-add-face",
+        "width": "{profiles.avatarSize}",
+        "height": "{profiles.avatarSize}",
+        "children": [
+          {
+            "type": "icon",
+            "props": {
+              "name": "Plus",
+              "size": 48
+            }
+          }
+        ]
       },
       {
         "type": "text",
@@ -5737,6 +5745,19 @@
       }
     ]
   },
+  "picker_gear": {
+    "type": "column",
+    "class": "fullscreen layer top-right pick-gear",
+    "children": [
+      {
+        "include": "profile_button",
+        "with": {
+          "icon": "\"Settings\"",
+          "op": "\"gear\""
+        }
+      }
+    ]
+  },
   "picker_header": {
     "type": "row",
     "tag": "header",
@@ -5745,13 +5766,6 @@
         "type": "text",
         "text": "{profiles.title}",
         "style": "headline"
-      },
-      {
-        "include": "profile_button",
-        "with": {
-          "icon": "\"Settings\"",
-          "op": "\"gear\""
-        }
       }
     ]
   },

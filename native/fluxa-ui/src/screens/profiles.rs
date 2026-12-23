@@ -73,6 +73,13 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
         .confirm_delete
         .as_deref()
         .and_then(|id| model.profile(id));
+    let avatar_size = if form == UiFormFactor::Mobile {
+        120
+    } else if crate::widgets::sidebar::is_tv() {
+        125
+    } else {
+        156
+    };
     serde_json::json!({
         "isSelect": model.mode == ProfilesMode::Select,
         "isForm": model.mode == ProfilesMode::Form,
@@ -127,7 +134,8 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
         "empty": empty,
         "items": items,
         "columns": columns,
-        "gridWidth": columns * 160,
+        "gridWidth": columns * (avatar_size + 36),
+        "avatarSize": avatar_size,
         "addIndex": model.profiles.len().to_string(),
         "showAdd": model.manage || empty,
         "addLabel": t("profiles.add_profile"),

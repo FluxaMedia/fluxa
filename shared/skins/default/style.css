@@ -1168,7 +1168,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 
 /* ==== Profiles ========================================================== */
 
-.pick-compact { padding: var(--space-8) 0 0; align-items: center; }
+.pick-compact { padding: var(--space-8) 0; align-items: center; justify-content: center; }
 .pick footer { justify-content: center; }
 .profile-page { gap: var(--gap-base); padding: var(--space-7) 0 0; align-items: center; }
 .identity { gap: var(--gap-base); padding: var(--space-2) 0; }
@@ -1362,3 +1362,28 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 }
 
 /* ==== end of stylesheet =================================================== */
+
+.pick header h1, .pick header text, .pick .headline { font-size: 44px; font-weight: 800; }
+.pick header { margin-bottom: var(--space-5); }
+.pick footer { gap: 14px; margin-top: var(--space-7); }
+.pick footer button { height: 46px; padding: 0 24px; border-radius: 999px; background: #00000000; border: 1px solid #3A3F4D; font-weight: 800; }
+.pick footer button:hover, .pick footer button:focus { background: var(--ink-full); }
+.pick footer button:hover span, .pick footer button:focus span { color: var(--color-background); }
+.pick-gear { padding: 56px 40px; }
+.pick-gear .icon-btn { width: 48px; height: 48px; background: var(--color-surface-raised); }
+.profile-tile h4 { font-size: 17px; font-weight: 700; }
+.profile-add-face { background: var(--color-surface); border: 2px solid #2C303C; border-radius: 999px; }
+.wide-form { max-width: 920px; }
+.sheetform { flex-direction: row; gap: 56px; width: 100%; align-items: flex-start; }
+.sheetform .identity { flex-direction: column; width: 240px; align-items: center; }
+.sheet-fields { flex-grow: 1; gap: var(--gap-base); }
+@media (platform: mobile) {
+  .pick header h1, .pick header text, .pick .headline { font-size: 27px; }
+  .pick-gear { padding: 48px 18px; }
+  .sheetform { flex-direction: column; gap: var(--space-4); }
+  .sheetform .identity { width: 100%; flex-direction: row; }
+}
+@media (platform: tv) {
+  .pick header h1, .pick header text, .pick .headline { font-size: 36px; }
+  .profile-tile h4 { font-size: 16px; }
+}
