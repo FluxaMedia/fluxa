@@ -9,6 +9,11 @@
  * box that moves one step (1/24 of the width) per picture at 23.976 fps, until
  * the video closes. Whatever fails, everything is given back.
  *
+ * The window system knows the planes by number: 0 main, 1 second. Anything it
+ * does not know, such as the resource manager's id, lands on the main plane.
+ * So the probe looks at the display itself, and ends when its picture is not
+ * on the second plane.
+ *
  * It sends no picture settings, and only shows its own buffers. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -32,6 +37,10 @@
 #define EXTERNAL 0x8D65
 #define SECOND_SCALER 16 /* category Video_Scaler_Sub */
 #define SECOND_PLANE 18  /* the device behind it; 11 would be the main one */
+#define SECOND_NUMBER 1   /* and the window system's number for it */
+/* The display driver's property plane_type. */
+#define MAIN_VIDEO 5
+#define SECOND_VIDEO 6
 #define INTO_REFRESH 8000000
 
 typedef void *(*fn_p)();
@@ -415,6 +424,92 @@ static void show(int buffer)
     L.flush(display);
 }
 
+/* From libdrm's xf86drmMode.h. */
+struct plane_list { uint32_t count, *ids; };
+struct plane { uint32_t formats, *format, id, crtc, fb, crtc_x, crtc_y, x, y, possible, gamma; };
+struct props { uint32_t count, *ids; uint64_t *values; };
+struct prop { uint32_t id, flags; char name[32]; };
+
+static struct {
+    struct plane_list *(*list)(int);
+    void (*free_list)(struct plane_list *);
+    struct plane *(*plane)(int, uint32_t);
+    void (*free_plane)(struct plane *);
+    struct props *(*props)(int, uint32_t, uint32_t);
+    void (*free_props)(struct props *);
+    struct prop *(*prop)(int, uint32_t);
+    void (*free_prop)(struct prop *);
+    int (*cap)(int, uint64_t, uint64_t);
+} D;
+
+static int64_t property(int card, uint32_t id, uint32_t kind, const char *name)
+{
+    int64_t value = -1;
+    struct props *all = D.props(card, id, kind);
+    for (uint32_t i = 0; all && i < all->count; i++) {
+        struct prop *p = D.prop(card, all->ids[i]);
+        if (p && !strncmp(p->name, name, sizeof p->name))
+            value = (int64_t)all->values[i];
+        if (p)
+            D.free_prop(p);
+    }
+    if (all)
+        D.free_props(all);
+    return value;
+}
+
+/* Which picture the display has on its two video planes. Only reads. True when
+ * the second one shows a picture, which can only be ours. */
+static int on_second_plane(const char *when)
+{
+    static const char *const names[] = {
+        "drmModeGetPlaneResources", "drmModeFreePlaneResources", "drmModeGetPlane", "drmModeFreePlane",
+        "drmModeObjectGetProperties", "drmModeFreeObjectProperties", "drmModeGetProperty",
+        "drmModeFreeProperty", "drmSetClientCap",
+    };
+    void *lib = dlopen("libdrm.so.2", RTLD_NOW);
+    int missing = !lib;
+    for (unsigned i = 0; lib && i < sizeof names / sizeof *names; i++) {
+        void *f = dlsym(lib, names[i]);
+        missing += !f;
+        memcpy((char *)&D + i * sizeof f, &f, sizeof f);
+    }
+    int card = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+    if (missing || card < 0) {
+        SAY("%s: cannot look at the planes (%d missing, card %d)", when, missing, card);
+        if (card >= 0)
+            close(card);
+        return 0;
+    }
+    D.cap(card, 2, 1); /* all planes */
+    D.cap(card, 3, 1); /* and all properties */
+    uint32_t id[2] = { 0, 0 }, picture[2] = { 0, 0 }, crtc = 0;
+    int64_t order = -1;
+    struct plane_list *list = D.list(card);
+    for (uint32_t i = 0; list && i < list->count; i++) {
+        struct plane *p = D.plane(card, list->ids[i]);
+        if (!p)
+            continue;
+        int64_t type = property(card, p->id, 0xeeeeeeee, "plane_type");
+        if (type == MAIN_VIDEO || type == SECOND_VIDEO) {
+            int which = type == SECOND_VIDEO;
+            id[which] = p->id;
+            picture[which] = p->crtc ? p->fb : 0;
+            if (p->crtc)
+                crtc = p->crtc;
+        }
+        D.free_plane(p);
+    }
+    if (list)
+        D.free_list(list);
+    if (crtc)
+        order = property(card, crtc, 0xcccccccc, "dp_order");
+    close(card);
+    SAY("%s: main plane %u has picture %u, second plane %u has picture %u, order %lld (0 second on top, 2 main)",
+        when, id[0], picture[0], id[1], picture[1], (long long)order);
+    return picture[1] != 0;
+}
+
 static int refresh(int card, uint32_t *number, int64_t *at)
 {
     struct { uint32_t kind, sequence; long seconds, micros; } wait = { 1, 0, 0, 0 };
@@ -484,6 +579,10 @@ static void moving(int gpu)
                 S.times[3], S.times[4], S.times[5], S.times[6], S.slow, (long long)S.worst,
                 pictures ? drawing / 1e6 / pictures : 0, gpu ? "graphics chip" : "processor",
                 gpu ? GL(unsigned, GetError, void)() : 0);
+            if (!on_second_plane("step 8")) {
+                SAY("step 8: our pictures are no longer on the second plane, over");
+                break;
+            }
             told = now_ns();
             pictures = late = none_free = 0;
             drawing = 0;
@@ -519,11 +618,20 @@ static void show_all(void)
             SAY("step 7: buffer %d cannot be written", i);
             goto end;
         }
+    if (on_second_plane("before ours")) {
+        SAY("step 7: something else is on the second plane already, over");
+        goto end;
+    }
     memset(&S, 0, sizeof S);
     show(0);
     L.roundtrip(*(void **)wayland);
     L.mute(0);
-    SAY("step 7: still test picture handed over, for 8 s");
+    pump(now_ns() + 200000000);
+    if (!on_second_plane("step 7")) {
+        SAY("step 7: our picture is NOT on the second plane, over");
+        goto end;
+    }
+    SAY("step 7: still test picture is on the second plane, for 8 s");
     pump(now_ns() + 8000000000LL);
     SAY("step 7: the window system took it %d times, after %lld ms", S.took, (long long)S.worst);
     if (!P.stop && !S.took)
@@ -581,7 +689,7 @@ static void *run(void *unused)
     /* The library points EGL at its own platform for the whole process. */
     const char *platform = getenv("EGL_PLATFORM");
     char *before = platform ? strdup(platform) : NULL;
-    opened = L.init(P.parent, given[1], P.w, P.h);
+    opened = L.init(P.parent, SECOND_NUMBER, P.w, P.h);
     if (before)
         setenv("EGL_PLATFORM", before, 1);
     else
