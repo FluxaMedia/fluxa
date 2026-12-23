@@ -336,7 +336,7 @@ fn mute(state: &mut RendererState, on: bool) {
     }
 }
 
-fn opens_hero(action: &fluxa_skin::ResolvedAction) -> bool {
+pub(crate) fn opens_hero(action: &fluxa_skin::ResolvedAction) -> bool {
     action.args.get("hero").is_some()
 }
 

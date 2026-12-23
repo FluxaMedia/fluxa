@@ -43,7 +43,7 @@
     },
     {
       "type": "column",
-      "class": "hero-space {home.heroClass}",
+      "class": "hero-space {home.heroClass} {home.heroOpen}",
       "when": "home.pinned"
     },
     {

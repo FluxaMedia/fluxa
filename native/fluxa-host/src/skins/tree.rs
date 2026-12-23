@@ -289,6 +289,7 @@ pub(crate) fn tree(
             trailer_item(home),
             home.trailer_sound,
             home.hero_pinned().then_some(&home.focus_card),
+            home.hero_open,
         )
             .hash(&mut hasher);
         hasher.finish()
@@ -630,6 +631,7 @@ fn home_value(
     if home.hero_pinned() {
         home_data["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
     }
+    home_data["heroOpen"] = json!(hero_open_class(home));
     home_data["addonsPage"] = json!(fluxa_ui::addons_page());
     home_data["rows"] = rows;
     for (index, (source, card)) in home
@@ -670,6 +672,10 @@ fn home_value(
     Some(home_data)
 }
 
+fn hero_open_class(home: &HomeModel) -> &'static str {
+    if home.hero_open { "grown" } else { "" }
+}
+
 fn trailer_item(home: &HomeModel) -> &str {
     home.trailer
         .as_ref()
@@ -686,6 +692,7 @@ fn live_home(home: &HomeModel) -> Vec<(&'static str, &'static str, Value)> {
         ("trailerItem", "home.trailerItem", json!(trailer_item(home))),
         ("soundIcon", "home.soundIcon", json!(sound_icon(home))),
         ("trailer_sound", "home.trailer_sound", json!(home.trailer_sound)),
+        ("heroOpen", "home.heroOpen", json!(hero_open_class(home))),
     ];
     if home.hero_pinned() {
         let hero = fluxa_ui::focus_hero_data(home).unwrap_or_default();

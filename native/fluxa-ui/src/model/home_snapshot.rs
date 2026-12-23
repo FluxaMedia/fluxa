@@ -181,6 +181,7 @@ pub fn home_model_with_rows(
             .pointer("/settings/values/gifAutoplayEnabled")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(true),
+        hero_open: false,
         follow_focus_hero: snapshot
             .pointer("/settings/values/followFocusHero")
             .and_then(serde_json::Value::as_bool)

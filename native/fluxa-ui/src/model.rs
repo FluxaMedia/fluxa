@@ -278,6 +278,8 @@ pub struct HomeModel {
     #[serde(skip)]
     pub follow_focus_hero: bool,
     #[serde(skip)]
+    pub hero_open: bool,
+    #[serde(skip)]
     pub focus_driven: bool,
     #[serde(skip)]
     pub focus_card: Option<String>,
@@ -408,6 +410,7 @@ impl HomeModel {
             poster_trailer: None,
             trailer_sound: false,
             follow_focus_hero: false,
+            hero_open: false,
             focus_driven: false,
             focus_card: None,
             expanded_posters: false,

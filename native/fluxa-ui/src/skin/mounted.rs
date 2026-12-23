@@ -187,6 +187,7 @@ struct Anim {
     opacity: f32,
     width: Option<f32>,
     height: Option<f32>,
+    height_vh: Option<f32>,
     max_width: Option<f32>,
 }
 
@@ -196,6 +197,7 @@ impl Anim {
             opacity: style.opacity,
             width: style.width,
             height: style.height,
+            height_vh: style.height_vh,
             max_width: style.max_width,
         }
     }
@@ -206,6 +208,11 @@ impl Anim {
             opacity: blend(self.opacity, to.opacity),
             width: self.width.zip(to.width).map(|(a, b)| blend(a, b)).or(to.width),
             height: self.height.zip(to.height).map(|(a, b)| blend(a, b)).or(to.height),
+            height_vh: self
+                .height_vh
+                .zip(to.height_vh)
+                .map(|(a, b)| blend(a, b))
+                .or(to.height_vh),
             max_width: self
                 .max_width
                 .zip(to.max_width)
@@ -961,6 +968,7 @@ impl Widget {
                 style.opacity = shown.opacity;
                 style.width = shown.width;
                 style.height = shown.height;
+                style.height_vh = shown.height_vh;
                 style.max_width = shown.max_width;
             }
             pass.tweening |= tween.is_some();
@@ -1444,10 +1452,12 @@ fn step(widgets: &mut [Widget]) -> (bool, bool) {
             changed |= t >= 1.0
                 || shown.width != widget.style.width
                 || shown.height != widget.style.height
+                || shown.height_vh != widget.style.height_vh
                 || shown.max_width != widget.style.max_width;
             widget.style.opacity = shown.opacity;
             widget.style.width = shown.width;
             widget.style.height = shown.height;
+            widget.style.height_vh = shown.height_vh;
             widget.style.max_width = shown.max_width;
             if t >= 1.0 {
                 widget.tween = None;
@@ -1461,6 +1471,24 @@ fn step(widgets: &mut [Widget]) -> (bool, bool) {
         moved |= changed;
     }
     (active, moved)
+}
+
+fn pending_above<'a>(mut siblings: &'a [Widget], path: &[&'a Widget], view: f32) -> f32 {
+    let mut pending = 0.0;
+    for step in path {
+        pending += siblings
+            .iter()
+            .take_while(|widget| widget.id != step.id)
+            .filter(|widget| widget.tween.is_some() && widget.skin.kind != "fixed")
+            .map(|widget| {
+                let grown = |now: Option<f32>, rest: Option<f32>| now.zip(rest).map_or(0.0, |(now, rest)| now - rest);
+                grown(widget.style.height, widget.target.height)
+                    + grown(widget.style.height_vh, widget.target.height_vh) * view
+            })
+            .sum::<f32>();
+        siblings = &step.children;
+    }
+    pending
 }
 
 fn misfit_grids(widgets: &[Widget], placed: &Placed, into: &mut Vec<usize>) {
@@ -2334,6 +2362,11 @@ impl MountedSkin {
                     Pos2::new(focused.right().max(card.right()), focused.bottom().max(card.bottom())),
                 )
             });
+        let pending = pending_above(&self.roots, &path, viewport.height);
+        let target = Rect::from_min_max(
+            Pos2::new(target.left(), target.top() - pending),
+            Pos2::new(target.right(), target.bottom() - pending),
+        );
         let regions = self.scroll_regions();
         let mut steps: Vec<crate::Reveal> = ancestors
             .iter()
