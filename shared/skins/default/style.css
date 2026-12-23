@@ -1464,3 +1464,10 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .sheetform .identity { flex-direction: column; }
   .sheet-fields { width: 100%; }
 }
+@media (platform: tv) {
+  .settings-rail .rows nav, .rows nav { background: #00000000; border: 1px solid #00000000; }
+  .rows nav a { height: 40px; padding: 0 16px; border-radius: 999px; font-weight: 700; color: #C3C6D0; }
+  .rows nav a:selected { background: var(--color-surface-raised); }
+  .rows nav a:focus { background: #FFFFFF; color: var(--color-background); }
+  .rows nav a:focus span, .rows nav a:focus label, .rows nav a:focus .focus-glyph { color: var(--color-background); }
+}
