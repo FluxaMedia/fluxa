@@ -67,6 +67,29 @@ impl MpvRenderState {
         }
     }
 
+    /// Colours to change in pictures drawn into YUV targets: `size` points per
+    /// axis (0: none). On the drawing thread.
+    pub fn set_color_table(&self, size: u32, scale: f32, texels: &[u32]) -> Result<(), String> {
+        #[repr(C)]
+        struct ColorTable {
+            size: std::ffi::c_int,
+            scale: f32,
+            texels: *const u32,
+        }
+        const FLUXA_COLOR_TABLE: std::ffi::c_int = 1000;
+        if self.render_context.is_null() || texels.len() != (size as usize).pow(3) {
+            return Err("no render context, or a wrong size".to_string());
+        }
+        let table = ColorTable { size: size as _, scale, texels: texels.as_ptr() };
+        let param = MpvRenderParam {
+            param_type: FLUXA_COLOR_TABLE as _,
+            data: (&table as *const ColorTable) as *mut c_void,
+        };
+        let result =
+            unsafe { (self.api.mpv_render_context_set_parameter)(self.render_context, param) };
+        if result < 0 { Err(self.api.error_string(result)) } else { Ok(()) }
+    }
+
     pub fn create_opengl_context(&mut self, get_proc_address: GlProcAddress) -> Result<(), String> {
         self.create_opengl_context_with(get_proc_address, false)
     }

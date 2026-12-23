@@ -611,12 +611,24 @@ impl TvLook {
     /// None when the change is too small to see.
     pub fn new(gamut: &[Rgb], space: ColorSpace, video_gamma: f64) -> Option<Self> {
         let matching = Match::new(gamut, space, video_gamma);
+        Self::from_colors(|color| matching.look(color))
+    }
+
+    /// Only what the TV itself does for the colour space, for our pictures on its
+    /// second video plane: there it applies the gamma and the contrast, but no
+    /// colour space.
+    pub fn color_space_only(gamut: &[Rgb], space: ColorSpace) -> Option<Self> {
+        let table = tv_table(gamut, space);
+        Self::from_colors(|color| shown(&table, color))
+    }
+
+    fn from_colors(look: impl Fn([f64; 3]) -> [f64; 3]) -> Option<Self> {
         let last = (SIZE - 1) as f64;
         let mut changes = Vec::with_capacity(SIZE * SIZE * SIZE);
         for index in 0..SIZE * SIZE * SIZE {
             let color =
                 [index % SIZE, index / SIZE % SIZE, index / SIZE / SIZE].map(|n| n as f64 / last);
-            let out = matching.look(color);
+            let out = look(color);
             changes.push([out[0] - color[0], out[1] - color[1], out[2] - color[2]]);
         }
         let largest = changes.iter().flatten().fold(0f64, |big, c| big.max(c.abs()));
@@ -640,6 +652,20 @@ impl TvLook {
 }
 
 static LOOK: Mutex<(u32, Option<Arc<TvLook>>)> = Mutex::new((0, None));
+
+/// The same for the second video plane, see `TvLook::color_space_only`.
+static SECOND_PLANE: Mutex<(u32, Option<Arc<TvLook>>)> = Mutex::new((0, None));
+
+pub fn offer_for_second_plane(look: Option<TvLook>) {
+    let mut slot = SECOND_PLANE.lock().unwrap_or_else(PoisonError::into_inner);
+    slot.0 += 1;
+    slot.1 = look.map(Arc::new);
+}
+
+pub(crate) fn for_second_plane() -> (u32, Option<Arc<TvLook>>) {
+    let slot = SECOND_PLANE.lock().unwrap_or_else(PoisonError::into_inner);
+    (slot.0, slot.1.clone())
+}
 
 /// Hands the table over; a running video takes it at its next picture.
 pub fn offer(look: Option<TvLook>) {

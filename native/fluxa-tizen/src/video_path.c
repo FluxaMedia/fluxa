@@ -140,10 +140,11 @@ static int refresh(struct screen *s, uint32_t *number, int64_t *at)
  * they only steer a steady count, kept away from the edges of a refresh. */
 struct pace { double at, step, bias; int64_t due; int settled, odd; uint32_t slot; int began;
               double raw, off; /* the last step, and how far the due time was from the count */
-              int away; /* due times in a row that were far from it */ };
+              int away; /* due times in a row that were far from it */
+              double odd_step; /* the last step that did not fit */ };
 
 static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number, int64_t shown,
-                      double period)
+                      double period, double usual_step)
 {
     double ideal = (double)(due - lead - shown) / period; /* from `number` */
     double step = p->began ? (double)(due - p->due) / period : 0;
@@ -154,12 +155,21 @@ static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number
     } else {
         int usual = p->step && fabs(step - p->step) < 0.5;
         if (usual) {
-            p->step += (step - p->step) / 32;
+            /* The rate is known, so uneven due times must not teach another one. */
+            p->step += usual_step > 0 && fabs(p->step - usual_step) < 0.3 ? usual_step - p->step
+                                                                         : (step - p->step) / 32;
             p->odd = 0;
-        } else if (!p->step || ++p->odd == 4) {
-            /* The first step after a start can span lost pictures. */
-            p->step = step;
-            p->odd = 0;
+        } else if (!p->step) {
+            p->step = usual_step > 0 ? usual_step : step;
+        } else {
+            /* A stumble of the TV gives several odd steps, each different: only a
+             * new rate gives the same one again and again. */
+            p->odd = p->odd && fabs(step - p->odd_step) < 0.15 ? p->odd + 1 : 1;
+            p->odd_step = step;
+            if (p->odd == 8) {
+                p->step = step;
+                p->odd = 0;
+            }
         }
         /* A single due time can be most of a refresh off and the next one right
          * again, so the count goes on in whole pictures; it only moves when
@@ -1077,7 +1087,9 @@ static void show_pictures(void *gfx, void *egl)
         int64_t shown;
         int64_t drawn = now_ns(), planned = 0, slow_wait = 0, before_sleep = 0;
         if (due && refresh(&screen, &number, &shown)) {
-            slot = place(&pace, due, P.lead, number, shown, screen.period);
+            int rate = rate_now ? rate_now : P.fps_x100;
+            double usual_step = rate >= 1000 ? 1e11 / rate / screen.period : 0;
+            slot = place(&pace, due, P.lead, number, shown, screen.period, usual_step);
             if (last_slot && (int32_t)(slot - last_slot) <= 0 && (int32_t)(slot - last_slot) > -60)
                 slot = last_slot + 1;
             int32_t ahead = (int32_t)(slot - number);

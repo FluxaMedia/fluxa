@@ -757,6 +757,8 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     // scaler alone. The probe, not in the menu, only tries that plane.
     let second = get("tvSubtitleLead") == Some("plane2");
     super::video_path::SECOND_PLANE.store(second, std::sync::atomic::Ordering::Relaxed);
+    super::video_path::TV_COLORS
+        .store(get("tvColors") == Some("on"), std::sync::atomic::Ordering::Relaxed);
     let probe = !second && get("hi10pScreen") == Some("plane2");
     super::video_path::PROBE.store(probe, std::sync::atomic::Ordering::Relaxed);
     set_env("MPV_ESPLUS_VIDEO_RESOURCE", if second || probe { "0" } else { "3" });

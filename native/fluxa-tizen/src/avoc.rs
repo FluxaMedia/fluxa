@@ -224,6 +224,15 @@ fn store(settings: PictureSettings, source: Option<&LookSource>) {
         }
     );
     tv_look::offer(look);
+    let look = match (source, space) {
+        (Some(source), Some(space)) => TvLook::color_space_only(&source.gamut, space),
+        _ => None,
+    };
+    eprintln!(
+        "avoc: colour space for the second plane {}",
+        look.as_ref().map_or("none".to_owned(), |look| format!("ready, scale {:.6}", look.scale))
+    );
+    tv_look::offer_for_second_plane(look);
 }
 
 /// What the colour table needs besides the settings: this panel's own gamut

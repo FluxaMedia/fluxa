@@ -557,6 +557,7 @@ fn run(
         !super::video_path::wanted() && !super::video_path::second_plane_wanted();
     // The window still covers the video plane, until our first picture is there.
     let mut covered = false;
+    let mut colors = 0;
     let mut one_pass_failed = false;
     let mut probe = None;
     let mut probe_tried = !super::video_path::Probe::wanted();
@@ -652,6 +653,9 @@ fn run(
             pace.note(due.map(|due| due - began), began);
             let framebuffer = path.framebuffer(index);
             let (width, height) = (size[0] as i32, size[1] as i32);
+            if path.second_plane() {
+                use_color_space(&mut render, &mut colors);
+            }
             let drawn = if path.one_pass() {
                 render.render_opengl_yuv_frame(framebuffer, width, height)
             } else {
@@ -754,6 +758,29 @@ fn run(
         let _ = instance.destroy_surface(display, surface);
     }
     eprintln!("video drawing thread: stopped");
+}
+
+/// The TV leaves its colour space setting to its main video plane, so mpv applies
+/// it to our pictures on the second. `current` is the table in use.
+fn use_color_space(render: &mut MpvRenderState, current: &mut u32) {
+    use super::{tv_look, video_path::TV_COLORS};
+    let (key, look) = if TV_COLORS.load(Ordering::Relaxed) {
+        tv_look::for_second_plane()
+    } else {
+        (0, None)
+    };
+    if key == *current {
+        return;
+    }
+    *current = key;
+    let set = match &look {
+        Some(look) => render.set_color_table(look.size, look.scale, &look.texels),
+        None => render.set_color_table(0, 0.0, &[]),
+    };
+    eprintln!(
+        "video path: colour space on the second plane {} ({set:?})",
+        if look.is_some() { "on" } else { "off" }
+    );
 }
 
 #[cfg(test)]
