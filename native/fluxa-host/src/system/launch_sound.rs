@@ -23,7 +23,8 @@ fn ring() {
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn play() -> Result<(), String> {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use web_time::Instant;
 
     let (mut mpv, _render) = fluxa_mpv::MpvClientHandle::new_embedded(&[
         ("config", "no"),
