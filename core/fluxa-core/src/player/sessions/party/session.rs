@@ -1,7 +1,7 @@
 use super::{
     ActiveParty, PartyAction, PartyClock, PartyCorrection, PartyError, PartyMedia, PartyMember,
     PartyMemberStatus, PartyPlayback, PartyPresence, PartySnapshot, action_of, coordinator_id,
-    correction, expected_position_ms, is_newer, waiting_member_ids,
+    correction, expected_position_ms, is_newer, is_shareable_stream_url, waiting_member_ids,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -66,6 +66,8 @@ pub struct PartySession {
     clock: PartyClock,
     local_presence: Option<PartyPresence>,
     shared_stream: Option<Value>,
+    received_stream: Option<Value>,
+    delivered_stream: Option<Value>,
     status_due: Option<i64>,
     persist_due: Option<i64>,
     heartbeat_due: i64,
@@ -110,6 +112,8 @@ impl PartySession {
             clock,
             local_presence: None,
             shared_stream: None,
+            received_stream: None,
+            delivered_stream: None,
             status_due: None,
             persist_due: None,
             heartbeat_due: at + HEARTBEAT_INTERVAL_MS,
@@ -165,6 +169,30 @@ impl PartySession {
         self.shared_stream = stream;
     }
 
+    fn send_shared_stream(&self) -> Option<PartyEffect> {
+        let stream = self.shared_stream.as_ref()?;
+        self.party.is_host().then(|| PartyEffect::Send {
+            event: "stream",
+            payload: stream.clone(),
+        })
+    }
+
+    fn deliver_stream(&mut self) -> Option<PartyEffect> {
+        let stream = self.received_stream.as_ref()?;
+        if text(stream, "media_key") != Some(self.party.media.key().as_str()) {
+            return None;
+        }
+        if self
+            .delivered_stream
+            .as_ref()
+            .is_some_and(|delivered| delivered["url"] == stream["url"])
+        {
+            return None;
+        }
+        self.delivered_stream = Some(stream.clone());
+        Some(PartyEffect::Stream(stream.clone()))
+    }
+
     pub fn on_connection(&mut self, connected: bool) -> Vec<PartyEffect> {
         if !connected {
             let own = self.party.member_id.clone();
@@ -184,6 +212,7 @@ impl PartySession {
         if let Some(playback) = &self.playback {
             effects.push(self.send_state(playback));
         }
+        effects.extend(self.send_shared_stream());
         effects.push(PartyEffect::Send {
             event: "state_request",
             payload: json!({"member_id": self.party.member_id}),
@@ -204,14 +233,7 @@ impl PartySession {
                     event: "status",
                     payload: encode(&self.own_presence()),
                 }];
-                if self.party.is_host()
-                    && let Some(stream) = &self.shared_stream
-                {
-                    effects.push(PartyEffect::Send {
-                        event: "stream",
-                        payload: stream.clone(),
-                    });
-                }
+                effects.extend(self.send_shared_stream());
                 if let Some(playback) = &self.playback {
                     effects.push(self.send_state(playback));
                 }
@@ -260,9 +282,13 @@ impl PartySession {
                 {
                     return Vec::new();
                 }
-                vec![PartyEffect::Stream(
-                    payload.get("stream").cloned().unwrap_or(Value::Null),
-                )]
+                self.received_stream = payload.get("stream").cloned().filter(|stream| {
+                    text(stream, "url").is_some_and(is_shareable_stream_url)
+                });
+                if self.received_stream.is_none() {
+                    self.delivered_stream = None;
+                }
+                self.deliver_stream().into_iter().collect()
             }
             _ => Vec::new(),
         }
@@ -334,6 +360,10 @@ impl PartySession {
         let name = self.party.member(member_id).map(|m| m.display_name.clone());
         self.party.members.retain(|member| member.id != member_id);
         self.party.presence.remove(member_id);
+        if self.party.host_member_id.as_deref() == Some(member_id) {
+            self.received_stream = None;
+            self.delivered_stream = None;
+        }
         if let Some(host) = host_member_id {
             self.party.host_member_id = Some(host.to_owned());
         }
@@ -429,9 +459,10 @@ impl PartySession {
         self.playback = playback.filter(|p| p.media_key.as_deref().is_none_or(|k| k == key));
         self.ignored_waiting.clear();
         self.wait_started = None;
-        vec![PartyEffect::Event(PartyEvent::MediaChanged(Box::new(
-            media,
-        )))]
+        self.delivered_stream = None;
+        vec![self.deliver_stream().unwrap_or_else(|| {
+            PartyEffect::Event(PartyEvent::MediaChanged(Box::new(media)))
+        })]
     }
 
     fn accept(&mut self, candidate: PartyPlayback, t: Time) -> Vec<PartyEffect> {
@@ -550,7 +581,7 @@ impl PartySession {
         position_ms: i64,
         t: Time,
     ) -> Vec<PartyEffect> {
-        if media.key() == self.party.media.key() || !self.party.is_host() {
+        if media == self.party.media || !self.party.is_host() {
             return Vec::new();
         }
         let same_content = media.key() == self.party.media.key();
@@ -816,6 +847,29 @@ mod tests {
         );
         s.tick(at(10_000));
         assert!(!s.playback().unwrap().paused);
+    }
+
+    #[test]
+    fn a_shared_stream_starts_once_even_when_the_host_repeats_it() {
+        let mut s = session("b", "a");
+        let message = json!({
+            "member_id": "a",
+            "stream": {"media_key": media().key(), "url": "https://cdn.example/a.mkv"}
+        });
+        assert_eq!(s.on_message("stream", &message, at(0)).len(), 1);
+        assert!(s.on_message("stream", &message, at(0)).is_empty());
+    }
+
+    #[test]
+    fn the_host_can_swap_the_source_of_the_same_title() {
+        let mut s = session("a", "a");
+        let mut swapped = media();
+        swapped.source = Some(crate::player::party::PartySource {
+            filename: Some("other.mkv".into()),
+            ..Default::default()
+        });
+        let effects = s.publish_media(swapped, 0, at(0));
+        assert!(matches!(effects[..], [PartyEffect::Persist { .. }]));
     }
 
     #[test]

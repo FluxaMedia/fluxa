@@ -3,7 +3,7 @@ use crate::headless_engine::state::GenerationKey;
 use crate::player;
 use crate::runtime::{EffectEnvelope, EffectKind};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +56,16 @@ pub(crate) fn dispatch_resolve_playback(
     engine.state.player.is_buffering = true;
     engine.state.player.is_video_rendered = false;
     engine.state.player.player_error = Value::Null;
+    if let Some(stream) = &stream {
+        let selected = usize::try_from(engine.state.player.current_stream_index)
+            .ok()
+            .and_then(|index| engine.state.player.current_streams.get(index))
+            .and_then(player::playback::flow::playable_url);
+        if selected.as_ref() != Some(&url) {
+            engine.state.player.current_streams = json!([stream]);
+            engine.state.player.current_stream_index = 0;
+        }
+    }
     if player::streams::stream_policy::is_torrent_playback_url(&url) {
         let stream_value = stream.unwrap_or(Value::Null);
         let file_idx = stream_value.get("fileIdx").and_then(Value::as_i64);

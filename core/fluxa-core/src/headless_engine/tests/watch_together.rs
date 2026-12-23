@@ -199,3 +199,33 @@ fn failed_join_surfaces_the_error_and_leaves_no_session() {
         Some("watch.error.party_not_found")
     );
 }
+
+#[test]
+fn a_guest_plays_the_host_stream_with_its_request_headers() {
+    let mut engine = HeadlessEngine::new(Default::default());
+    joined(&mut engine, "ana");
+    let effects = act(
+        &mut engine,
+        json!({"type": "watchTogetherMessageReceived", "event": "stream", "nowMs": 3000,
+            "payload": {"member_id": "host", "stream": {
+                "media_key": "movie|tt1||", "url": "https://cdn.example/a.mkv",
+                "headers": {"Referer": "https://host.example/"}}}}),
+    );
+    let play = effects
+        .iter()
+        .find(|e| e.payload["command"] == "playShared")
+        .expect("play command");
+    act(
+        &mut engine,
+        json!({"type": "playerResolvePlaybackRequested", "url": "https://cdn.example/a.mkv",
+            "stream": play.payload["stream"]}),
+    );
+    let snapshot = json!({"player": {
+        "currentStreams": engine.state.player.current_streams,
+        "currentStreamIndex": engine.state.player.current_stream_index,
+    }});
+    assert_eq!(
+        crate::player::streams::stream_policy::selected_stream_headers(&snapshot),
+        vec![("Referer".to_owned(), "https://host.example/".to_owned())]
+    );
+}

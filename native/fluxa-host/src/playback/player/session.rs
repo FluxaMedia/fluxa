@@ -473,12 +473,19 @@ impl PlayerSession {
     }
 
     pub(super) fn listed_streams(&self) -> Vec<Value> {
-        self.stream_order
+        let mut streams: Vec<Value> = self
+            .stream_order
             .iter()
             .filter_map(|part| self.stream_parts.get(part))
             .flatten()
             .cloned()
-            .collect()
+            .collect();
+        if let Some(source) = self.meta.get("partySource").and_then(|source| {
+            serde_json::from_value::<fluxa_core::player::party::PartySource>(source.clone()).ok()
+        }) {
+            streams.sort_by_key(|stream| !source.matches(stream));
+        }
+        streams
     }
 
     pub(super) fn poll_streams(&mut self, session: &fluxa_effects::SessionHandle) {

@@ -12,6 +12,8 @@ pub struct WatchTogetherContent {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artwork: Option<WatchTogetherArtwork>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<crate::player::party::PartySource>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -146,6 +148,8 @@ pub struct WatchTogetherChatMessage {
     #[serde(default)]
     pub name: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

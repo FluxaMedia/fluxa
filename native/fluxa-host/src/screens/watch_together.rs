@@ -6,6 +6,7 @@ const TICK: Duration = Duration::from_millis(250);
 const SAMPLE: Duration = Duration::from_millis(500);
 const POSITION_JUMP: f64 = 2.0;
 const SETTLE: Duration = Duration::from_millis(1500);
+const STALL_REPORT: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -21,7 +22,9 @@ pub(crate) struct State {
     settle_until: Option<Instant>,
     event_seen: u64,
     chat_seen: u64,
-    keep_stream: bool,
+    share_stream: bool,
+    stalled_since: Option<Instant>,
+    shared_sent: bool,
 }
 
 impl State {
@@ -165,7 +168,7 @@ pub(crate) fn tick(state: &mut RendererState) {
         }
         state.watch = State {
             room: room.clone(),
-            keep_stream: state.watch.keep_stream,
+            share_stream: state.watch.share_stream,
             ..State::default()
         };
     }
@@ -304,6 +307,9 @@ fn apply(state: &mut RendererState, command: &Value) {
                 "name": content["title"],
                 "pickSource": true,
             });
+            if !content["source"].is_null() {
+                item["partySource"] = content["source"].clone();
+            }
             if let Some(video) = content["videoId"].as_str() {
                 item["lastVideoId"] = video.into();
             }
@@ -315,10 +321,12 @@ fn apply(state: &mut RendererState, command: &Value) {
             if url.is_empty() {
                 return;
             }
+            let stream = command["stream"].clone();
             state.watch.status_sent = None;
             state.watch.shared = true;
             crate::playback::player::close(state);
-            let resolve = crate::playback::player::open_file(state, url, title);
+            let mut resolve = crate::playback::player::open_file(state, url, title);
+            resolve["stream"] = stream;
             dispatch(state, resolve);
         }
         Some("remote") => {
@@ -364,7 +372,7 @@ fn open(state: &mut RendererState, action: NativeAction) {
 }
 
 fn resolving(state: &RendererState) -> bool {
-    !state.watch.keep_stream
+    state.watch.share_stream
         && state.session.as_ref().is_some_and(|session| {
             session
                 .snapshot()
@@ -395,6 +403,26 @@ fn shared_stream(state: &RendererState, content: &Value) -> Option<Value> {
         })
         .unwrap_or_default();
     Some(json!({"url": url, "title": content["title"], "headers": headers}))
+}
+
+fn party_source(state: &RendererState) -> Option<Value> {
+    let snapshot = state.session.as_ref()?.snapshot();
+    let index = snapshot.pointer("/player/currentStreamIndex")?.as_u64()? as usize;
+    let stream = snapshot.pointer("/player/currentStreams")?.get(index)?;
+    let hints = &stream["behaviorHints"];
+    let source: serde_json::Map<_, _> = [
+        ("info_hash", &stream["infoHash"]),
+        ("file_idx", &stream["fileIdx"]),
+        ("filename", &hints["filename"]),
+        ("video_size", &hints["videoSize"]),
+        ("binge_group", &hints["bingeGroup"]),
+        ("name", &stream["name"]),
+    ]
+    .into_iter()
+    .filter(|(_, value)| !value.is_null())
+    .map(|(key, value)| (key.to_owned(), value.clone()))
+    .collect();
+    (!source.is_empty()).then_some(Value::Object(source))
 }
 
 fn set_status(state: &mut RendererState, name: &'static str, media_key: Option<String>) {
@@ -429,13 +457,20 @@ fn report(state: &mut RendererState, watch: &Value) {
         && !resolving(state)
         && let Some(content) = content.clone().filter(announceable)
     {
-        let stream = (!state.watch.keep_stream)
+        let stream = state
+            .watch
+            .share_stream
             .then(|| shared_stream(state, &content))
             .flatten();
+        let mut content = content;
+        if let Some(source) = party_source(state) {
+            content["source"] = source;
+        }
         let key = format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{}",
             content["id"],
             content["videoId"],
+            content["source"],
             stream
                 .as_ref()
                 .map_or("", |stream| stream["url"].as_str().unwrap_or_default())
@@ -443,8 +478,11 @@ fn report(state: &mut RendererState, watch: &Value) {
         if state.watch.selected.as_deref() != Some(key.as_str()) {
             state.watch.selected = Some(key);
             let changed = !same_content(&watch["content"], &content);
-            if stream.is_some() || changed {
+            let swapped =
+                !content["source"].is_null() && content["source"] != watch["content"]["source"];
+            if stream.is_some() || changed || swapped || state.watch.shared_sent {
                 state.watch.published |= changed;
+                state.watch.shared_sent = stream.is_some();
                 let start = state
                     .player
                     .as_ref()
@@ -475,7 +513,13 @@ fn report(state: &mut RendererState, watch: &Value) {
         set_status(state, "loading", key);
         return;
     }
-    let buffering = status.stalled;
+    let since = status
+        .stalled
+        .then(|| *state.watch.stalled_since.get_or_insert_with(Instant::now));
+    if since.is_none() {
+        state.watch.stalled_since = None;
+    }
+    let buffering = since.is_some_and(|since| since.elapsed() >= STALL_REPORT);
     set_status(state, if buffering { "buffering" } else { "ready" }, key);
     let now = now_ms();
     if is_host && !state.watch.published {
@@ -599,6 +643,10 @@ pub(crate) fn handle(state: &mut RendererState, request: fluxa_ui::WatchTogether
             else {
                 return;
             };
+            let mut content = content;
+            if let Some(source) = party_source(state) {
+                content["source"] = source;
+            }
             let (name, profile_id, avatar) = identity(state);
             dispatch(
                 state,
@@ -635,7 +683,8 @@ pub(crate) fn handle(state: &mut RendererState, request: fluxa_ui::WatchTogether
             json!({"type": "watchTogetherLockChanged", "locked": locked}),
         ),
         Request::SetShareStream(share) => {
-            state.watch.keep_stream = !share;
+            state.watch.share_stream = share;
+            state.watch.selected = None;
         }
         Request::Leave => dispatch(state, json!({"type": "watchTogetherLeaveRequested"})),
         Request::End => dispatch(state, json!({"type": "watchTogetherEndRequested"})),
@@ -702,7 +751,7 @@ fn member_views(watch: &Value) -> Vec<fluxa_ui::WatchMemberView> {
 }
 
 fn refresh_view(state: &mut RendererState, watch: &Value) {
-    let keep_stream = state.watch.keep_stream;
+    let share_stream = state.watch.share_stream;
     if crate::render::preview::watch_demo() {
         return;
     }
@@ -715,7 +764,7 @@ fn refresh_view(state: &mut RendererState, watch: &Value) {
     let you = watch["clientId"].as_str();
     view.host = watch["role"] == "HOST";
     view.locked = watch["locked"].as_bool().unwrap_or(false);
-    view.share_stream = !keep_stream;
+    view.share_stream = share_stream;
     view.max_members = watch["maxMembers"].as_u64().unwrap_or_default() as u32;
     view.members = member_views(watch);
     view.chat = watch["chat"]
