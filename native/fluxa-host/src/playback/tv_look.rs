@@ -410,12 +410,17 @@ impl Tuned {
     }
 
     /// The picture colour that looks at the tuned settings as `wanted` does,
-    /// starting from `color` and staying near it where none does exactly.
-    fn counterpart(&self, color: [f64; 3], wanted: [f64; 3]) -> [f64; 3] {
+    /// starting from `color` and staying near it where none does exactly. Also the
+    /// middle of the last steps: far from the tuned settings the search can end
+    /// swinging between two that are equally near.
+    fn counterpart(&self, color: [f64; 3], wanted: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+        const ROUNDS: usize = 50;
+        const LAST: usize = 12;
         const STEP: f64 = 1e-3;
         const HOLD: f64 = 0.08;
         let mut found = color;
-        for _ in 0..50 {
+        let mut middle = [0.0; 3];
+        for round in 0..ROUNDS {
             let now = shown(&self.table, found);
             let slope: [[f64; 3]; 3] = std::array::from_fn(|axis| {
                 let mut near = found;
@@ -437,10 +442,15 @@ impl Tuned {
             let moved = largest(std::array::from_fn(|c| (next[c] - found[c]).abs()));
             found = next;
             if moved < 1e-6 {
-                break;
+                return (found, found);
+            }
+            if round >= ROUNDS - LAST {
+                for c in 0..3 {
+                    middle[c] += found[c] / LAST as f64;
+                }
             }
         }
-        found
+        (found, middle)
     }
 }
 
@@ -526,6 +536,8 @@ struct Match {
     table: Vec<Rgb>,
     native: bool,
     change: f64,
+    /// Whether to add what photos and the eye still found. Off only in tests.
+    fine: bool,
 }
 
 impl Match {
@@ -536,6 +548,7 @@ impl Match {
             table: tv_table(gamut, space),
             native: space == ColorSpace::Native,
             change: if change.abs() < 1e-6 { 0.0 } else { change },
+            fine: true,
         }
     }
 
@@ -568,9 +581,18 @@ impl Match {
         if color[0] == color[1] && color[0] == color[2] {
             return self.tuned.code(wanted);
         }
-        let found = self.tuned.counterpart(color, wanted);
+        let (found, middle) = self.tuned.counterpart(color, wanted);
         let reached = shown(&self.tuned.table, found);
+        // Found at the tuned settings, so it belongs to the colour that looks the same
+        // there, and follows when the TV's settings change.
         let mut code = self.tuned.code(found);
+        if self.fine {
+            let (from, to) = (self.tuned.code(middle), self.tuned.code(measured(middle)));
+            let change = dark_change(middle);
+            for c in 0..3 {
+                code[c] += to[c] - from[c] + change[c];
+            }
+        }
         for c in 0..3 {
             code[c] += wanted[c] - reached[c];
         }
@@ -662,20 +684,13 @@ fn measured(color: [f64; 3]) -> [f64; 3] {
     out
 }
 
-/// The app layer's code for a picture colour, with what was measured.
-fn matched(matching: &Match, color: [f64; 3]) -> [f64; 3] {
-    let code = matching.look(measured(color));
-    let change = dark_change(color);
-    std::array::from_fn(|c| (code[c] + change[c]).clamp(0.0, 1.0))
-}
-
 /// Dark pure colours looked grey beside the video: the parts that should be nearly
 /// off were too high, the more so the darker the colour. No picture colour can
 /// lower those, so the app layer's code is changed. Measured on photos, blue and magenta picked by eye.
 fn dark_change(color: [f64; 3]) -> [f64; 3] {
     // Of 255, for red, green, blue, cyan, magenta and yellow.
     const AT_60: [[f64; 3]; 6] = [
-        [-2.1, -10.4, -7.8],
+        [-2.1, -12.4, -9.8],
         [-3.9, -1.2, -7.3],
         [-6.4, -7.3, 0.3],
         [-2.5, -0.4, -0.5],
@@ -732,7 +747,7 @@ impl TvLook {
     /// None when the change is too small to see.
     pub fn new(gamut: &[Rgb], space: ColorSpace, video_gamma: f64) -> Option<Self> {
         let matching = Match::new(gamut, space, video_gamma);
-        Self::from_colors(|color| matched(&matching, color))
+        Self::from_colors(|color| matching.look(color))
     }
 
     /// For our pictures on the TV's second video plane. The TV applies the gamma
@@ -752,7 +767,7 @@ impl TvLook {
             ((next - 1) as f64 + (code - from) / (to - from)) / STEPS as f64
         };
         Self::from_colors(|color| {
-            let code = matched(&matching, color);
+            let code = matching.look(color);
             weaker(std::array::from_fn(|c| grey_of(code[c], c)))
         })
     }
@@ -960,7 +975,9 @@ mod tests {
             (ColorSpace::Native, -1, &NATM),
         ];
         for (space, step, colors) in cases {
-            let matching = Match::new(&gamut, space, gamma(step));
+            // The reference is the calculated curve, before the fine tuning.
+            let mut matching = Match::new(&gamut, space, gamma(step));
+            matching.fine = false;
             let look = TvLook::from_colors(|color| matching.look(color)).expect("a look");
             for (color, wanted) in colors {
                 let [r, g, b] = color.map(|c| f64::from(c) / 255.0);
@@ -980,6 +997,52 @@ mod tests {
             assert_eq!(shade(&look, [0.0; 4]), [0.0; 4]);
             assert_eq!(matching.look([0.0; 3]), [0.0; 3]);
             greys_follow_the_curve(&look, greys(step));
+        }
+        fine_tuning_follows_the_settings(&gamut);
+    }
+
+    /// At the tuned settings the fine tuning is exactly what was measured. At others
+    /// it is that of the colour that looks the same, and never jumps.
+    fn fine_tuning_follows_the_settings(gamut: &[Rgb]) {
+        let steps = [0.0, 0.12, 0.235, 0.33, 0.43, 0.6, 0.75, 0.9, 1.0];
+        let look = |space, step| {
+            let with = Match::new(gamut, space, gamma(step));
+            let mut without = Match::new(gamut, space, gamma(step));
+            without.fine = false;
+            (with, without)
+        };
+        let (with, without) = look(ColorSpace::Custom(TUNED_COLORS), -1);
+        for n in 0..steps.len().pow(3) {
+            let color = [n / 81, n / 9 % 9, n % 9].map(|n| steps[n]);
+            let out = with.look(color);
+            let (base, change) = (without.look(measured(color)), dark_change(color));
+            for c in 0..3 {
+                let wanted = (base[c] + change[c]).clamp(0.0, 1.0);
+                assert!((out[c] - wanted).abs() < 0.02 / 255.0, "{color:?} -> {out:?}, {wanted}");
+            }
+        }
+        for (space, step) in [(ColorSpace::Auto, 0), (ColorSpace::Native, -1), (ColorSpace::Native, 2), (ColorSpace::Custom(TUNED_COLORS), 3)] {
+            let (with, without) = look(space, step);
+            for grey in steps {
+                assert_eq!(with.look([grey; 3]), without.look([grey; 3]));
+            }
+            for hue in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 0.7, 0.55]] {
+                let fine = |n: i32| -> [f64; 3] {
+                    let color = hue.map(|c| c * f64::from(n) / 255.0);
+                    let (with, without) = (with.look(color), without.look(color));
+                    std::array::from_fn(|c| (with[c] - without[c]) * 255.0)
+                };
+                let mut last = fine(0);
+                // As far apart as the shader table's points.
+                for n in (8..=255).step_by(8) {
+                    let now = fine(n);
+                    for c in 0..3 {
+                        assert!(now[c].abs() < 14.0, "{space:?} {step}: {hue:?} at {n}: {now:?}");
+                        assert!((now[c] - last[c]).abs() < 5.0, "{space:?} {step}: {hue:?} at {n}: {last:?} {now:?}");
+                    }
+                    last = now;
+                }
+            }
         }
     }
 
