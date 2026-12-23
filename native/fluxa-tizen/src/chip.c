@@ -462,8 +462,10 @@ int fluxa_chip_show(int i, double period)
         C.theirs[i] = 1;
         return 0;
     }
-    /* The picture before goes at the next refresh; most of one more to be safe. */
-    int64_t gone = now + (int64_t)(1.8 * period);
+    /* The picture before goes at the next refresh, 3 ms from now; one more to be safe.
+     * The second plane has only three buffers: this decides how early mpv can start.
+     * With four there is no hurry. */
+    int64_t gone = now + (int64_t)((C.count < 4 ? 1.2 : 1.8) * period);
     if (!C.on) {
         /* From here on buffers come back by the clock. */
         for (int k = 0; k < C.count; k++) {

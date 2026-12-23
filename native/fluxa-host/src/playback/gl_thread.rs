@@ -644,7 +644,7 @@ fn run(
         if let Some(path) = path.as_ref() {
             let Some(index) = path.take() else {
                 render.service_opengl_requests();
-                std::thread::park_timeout(Duration::from_millis(4));
+                std::thread::park_timeout(Duration::from_millis(2));
                 continue;
             };
             update = false;
