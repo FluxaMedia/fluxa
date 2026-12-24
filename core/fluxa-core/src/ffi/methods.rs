@@ -191,6 +191,7 @@ static METHODS: &[(&str, Router)] = &[
     ("simklSlimItemMeta", route_simkl),
     ("simklSyncApply", route_simkl),
     ("simklSyncPlan", route_simkl),
+    ("simklWatchlistRemoval", route_simkl),
     ("streamRequestIds", route_content_identity),
     ("streamSubtitlesResult", route_player_policy),
     ("subtitleLiftPlan", route_player_policy),

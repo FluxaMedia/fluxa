@@ -307,10 +307,18 @@ impl EffectExecutor {
                 .map_or(Value::Null, |id| json!(id));
         }
         args["command"] = command.clone();
-        let Some(requests) = core_value("providerWriteRequests", args) else {
+        let client = http_client()?;
+        let requests = if provider == "simkl"
+            && str_field(&command, "type") == "toggleWatchlist"
+            && command["remove"] == true
+        {
+            Some(Self::simkl_watchlist_removal(&client, args, &command["item"]).await?)
+        } else {
+            core_value("providerWriteRequests", args)
+        };
+        let Some(requests) = requests else {
             return Ok(());
         };
-        let client = http_client()?;
         for request in requests.as_array().into_iter().flatten() {
             let (status, body) = send(&client, request).await?;
             if !(200..300).contains(&status) {

@@ -72,11 +72,44 @@ pub(crate) fn simkl_library_snapshot(_args: &Value, responses: &Value) -> Value 
             watched_episodes("watching"),
             watched_episodes("hold"),
             watched_episodes("dropped"),
+            watched_episodes("plantowatch"),
         ]),
         "dropped": dropped,
         "onHold": items("hold"),
         "continueWatching": continue_watching,
     })
+}
+
+pub(crate) fn simkl_watchlist_removal_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let item = args.get("item")?;
+    let id = str_field(item, "id");
+    let removal = simkl_toggle_watchlist(&args, item, id, true)?;
+    let body = &removal["body"];
+    let kind = if body.get("movies").is_some() {
+        "movies"
+    } else {
+        "shows"
+    };
+    let Some(lookup) = args.get("lookup") else {
+        let url = format!("{SIMKL_API}/sync/watched");
+        let lookup = request("simkl", &args, "POST", url, body[kind].clone());
+        return serde_json::to_string(&[lookup]).ok();
+    };
+    let entry = lookup.get(0)?;
+    let listed = entry.get("list").and_then(Value::as_str);
+    let watched = entry.get("last_watched_at").is_some_and(|at| !at.is_null());
+    let requests = match (listed, watched) {
+        (Some("plantowatch") | None, false) => vec![removal],
+        (Some("plantowatch"), true) => {
+            let mut body = body.clone();
+            body[kind][0]["to"] = json!("watching");
+            let url = format!("{SIMKL_API}/sync/add-to-list");
+            vec![request("simkl", &args, "POST", url, body)]
+        }
+        _ => Vec::new(),
+    };
+    serde_json::to_string(&requests).ok()
 }
 
 pub(crate) fn simkl_toggle_watchlist(

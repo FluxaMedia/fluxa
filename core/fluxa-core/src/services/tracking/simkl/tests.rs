@@ -427,3 +427,27 @@ fn anime_episodes_are_also_watched_under_their_tvdb_numbering() {
     assert_eq!(watched["kitsu:12:1:62"], true);
     assert_eq!(watched["tt0388629:2:1"], true);
 }
+
+#[test]
+fn leaving_the_watchlist_keeps_watch_history() {
+    let planned = |lookup: Value| -> Vec<String> {
+        let args = json!({"provider": "simkl", "token": "t", "item": {"id": "tt1", "type": "movie"}, "lookup": lookup});
+        let requests: Value =
+            serde_json::from_str(&simkl_watchlist_removal_json(&args.to_string()).unwrap())
+                .unwrap();
+        requests
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|request| request["url"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let never = planned(json!([{"list": "plantowatch", "last_watched_at": null}]));
+    assert!(never[0].contains("/sync/history/remove"));
+    let seen = planned(json!([{"list": "plantowatch", "last_watched_at": "2026-01-01T00:00:00Z"}]));
+    assert!(seen[0].contains("/sync/add-to-list"));
+    assert!(
+        planned(json!([{"list": "completed", "last_watched_at": "2026-01-01T00:00:00Z"}]))
+            .is_empty()
+    );
+}
