@@ -611,11 +611,11 @@ impl VideoPath {
         !self.second_plane() || (self.platform.shown)()
     }
 
-    /// Hands over a drawn picture once the GPU is done with it. On the second
-    /// plane the platform waits for that, and mpv can go on drawing.
+    /// Hands over a drawn picture once the GPU is done with it. When mpv draws into
+    /// the TV's buffers the platform waits for that, and mpv can go on drawing.
     pub(super) fn give(&self, gl: &glow::Context, index: usize, due: Option<Instant>) {
         let asked = Instant::now();
-        if self.route != Route::SecondPlane {
+        if self.route == Route::TwoPass {
             unsafe {
                 if let Ok(fence) = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) {
                     gl.client_wait_sync(fence, glow::SYNC_FLUSH_COMMANDS_BIT, 100_000_000);

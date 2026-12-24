@@ -137,7 +137,10 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
             "gpukick" => {
                 eprintln!("network command: GPU measurement from the start of a picture: {value}");
                 #[cfg(target_os = "linux")]
-                crate::video_path::set_kick(value == "1");
+                match value.as_str() {
+                    "2" | "3" => crate::video_path::set_wait_elsewhere(value == "3"),
+                    _ => crate::video_path::set_kick(value == "1"),
+                }
             }
             "handover" => match value.parse() {
                 Ok(ms) => {

@@ -29,6 +29,7 @@ unsafe extern "C" {
     fn fluxa_video_path_window_changes() -> u32;
     fn fluxa_video_path_handover(us: c_int);
     fn fluxa_video_path_kick(on: c_int);
+    fn fluxa_video_path_wait_elsewhere(on: c_int);
     fn fluxa_plane_watch();
     fn fluxa_video_path_rate(fps_x100: c_int);
     fn fluxa_plane2_start(window: *mut c_void, width: c_int, height: c_int) -> c_int;
@@ -39,6 +40,11 @@ unsafe extern "C" {
 /// For tests: how far into its refresh (ms) a picture is handed to the TV.
 pub fn set_handover(ms: f64) {
     unsafe { fluxa_video_path_handover((ms * 1000.0).round() as c_int) }
+}
+
+/// For tests: whether the thread that hands pictures over waits for the GPU.
+pub fn set_wait_elsewhere(on: bool) {
+    unsafe { fluxa_video_path_wait_elsewhere(c_int::from(on)) }
 }
 
 pub fn set_kick(on: bool) {

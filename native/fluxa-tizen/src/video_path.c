@@ -963,7 +963,7 @@ static int look(void)
     return 0;
 }
 
-/* For the second plane the thread that draws does not wait for the GPU: at the
+/* The thread that draws does not wait for the GPU: at the
  * start of a heavy scene both together took longer than a picture lasts. A fence
  * goes along with the picture, and this thread waits, with 17 ms to spare. */
 static struct {
@@ -979,6 +979,16 @@ static struct {
  * then takes up to five times as long. Reading dvfs_usage starts the driver's
  * measurement anew, so read it when the GPU begins with a picture: what it
  * measures next is then the picture, not the pause before it. */
+/* On the main plane too. There the drawing thread waited, for 100 ms at most: longer
+ * ones were shown unfinished, and mpv drew into textures that were still being read.
+ * 0 (only with "/cmd/gpukick?on=2", 3 is back) for the old way. */
+static _Atomic int wait_elsewhere = 1;
+
+void fluxa_video_path_wait_elsewhere(int on)
+{
+    wait_elsewhere = on;
+}
+
 static int kick; /* only with "/cmd/gpukick?on=1", until a test shows that it helps */
 
 void fluxa_video_path_kick(int on)
@@ -1485,7 +1495,15 @@ int fluxa_video_path_take(void)
 void fluxa_video_path_give(int index, int drawn, int64_t due_in)
 {
     int64_t due = now_ns() + due_in;
-    void *fence = drawn && P.second ? drawn_fence() : NULL;
+    void *fence = drawn && P.direct ? drawn_fence() : NULL;
+    if (fence && !P.second && !wait_elsewhere) {
+        int64_t from = now_ns();
+        F.wait(F.display, fence, 0, 100000000);
+        F.drop(F.display, fence);
+        fence = NULL;
+        if (now_ns() - from > 20000000)
+            SAY("the GPU took %.0f ms more for a picture", (now_ns() - from) / 1e6);
+    }
     pthread_mutex_lock(&P.lock);
     P.use[index] = drawn ? QUEUED : FREE;
     if (drawn) {
