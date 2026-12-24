@@ -5,6 +5,7 @@ pub(crate) mod detail_modal;
 pub(crate) mod detail_sections;
 pub(crate) mod episode_details;
 pub(crate) mod episode_stills;
+pub(crate) mod neighbour_backdrops;
 pub(crate) mod guide;
 pub(crate) mod hero_badges;
 pub(crate) mod hero_catalogs;

@@ -1928,6 +1928,14 @@ pub fn episode_still_size(context: &crate::gfx::Context) -> Option<[u32; 2]> {
     context.data(|data| data.get_temp(episode_still_id()))
 }
 
+fn backdrop_id() -> Id {
+    Id::new("backdrop-size")
+}
+
+pub fn backdrop_size(context: &crate::gfx::Context) -> Option<[u32; 2]> {
+    context.data(|data| data.get_temp(backdrop_id()))
+}
+
 fn art_request(node: &Resolved, size: Vec2, width: f32, scale: f32) -> ([u32; 2], ArtworkPriority) {
     if prop(node, "fit") == "cover" && size.x >= width * 0.5 {
         (crate::backdrop_target_size(width, scale), ArtworkPriority::Hero)
@@ -3060,6 +3068,9 @@ impl MountedSkin {
             let fade = input_state.opacity * alpha;
             let art = if node.kind == "image" {
                 let (target, priority) = art_request(node, laid.size(), viewport.width, scale);
+                if priority == ArtworkPriority::Hero {
+                    input_state.context.data_mut(|data| data.insert_temp(backdrop_id(), target));
+                }
                 if prop(node, "warm") == "episode" {
                     input_state.context.data_mut(|data| data.insert_temp(episode_still_id(), target));
                 }

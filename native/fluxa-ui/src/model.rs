@@ -973,6 +973,35 @@ impl HomeModel {
         })
     }
 
+    pub fn backdrops_around_focus(&self, reach: usize) -> Vec<String> {
+        let Some(focus) = self.hero_source() else {
+            return Vec::new();
+        };
+        let lines: Vec<&[HomeCard]> = std::iter::once(self.cards.as_slice())
+            .chain(self.rows.iter().map(|row| row.cards.as_slice()))
+            .filter(|cards| !cards.is_empty())
+            .collect();
+        let Some((line, column)) = lines.iter().enumerate().find_map(|(line, cards)| {
+            let column = cards.iter().position(|card| card.id.as_ref() == Some(focus))?;
+            Some((line, column))
+        }) else {
+            return Vec::new();
+        };
+        let across = (1..=reach)
+            .flat_map(|step| [column.checked_add(step), column.checked_sub(step)])
+            .flatten()
+            .filter_map(|column| lines[line].get(column));
+        let down = [line.checked_add(1), line.checked_sub(1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|line| lines.get(line))
+            .flat_map(|cards| cards.iter().take(reach));
+        across
+            .chain(down)
+            .filter_map(|card| card.backdrop_url.clone().or_else(|| card.artwork_url.clone()))
+            .collect()
+    }
+
     pub fn focus_hero(&self) -> Option<HomeHero> {
         let mut cards = self
             .cards
