@@ -37,13 +37,22 @@ pub(super) fn next_page(
     Some(url.into())
 }
 
-fn append_page(body: &mut Value, page: &Value) {
+pub(super) fn next_chunk(plan: &Value, page: u64, last: &Value) -> Option<Value> {
+    if last.pointer("/data/MediaListCollection/hasNextChunk") != Some(&Value::Bool(true)) {
+        return None;
+    }
+    let mut request = plan.clone();
+    *request.pointer_mut("/body/variables/chunk")? = json!(page);
+    Some(request)
+}
+
+pub(super) fn append_page(body: &mut Value, page: &Value) {
     match (body, page) {
         (Value::Array(items), Value::Array(more)) => items.extend(more.iter().cloned()),
         (Value::Object(body), Value::Object(page)) => {
             for (key, more) in page {
-                if let (Some(Value::Array(items)), Value::Array(more)) = (body.get_mut(key), more) {
-                    items.extend(more.iter().cloned());
+                if let Some(value) = body.get_mut(key) {
+                    append_page(value, more);
                 }
             }
         }
@@ -169,11 +178,15 @@ impl EffectExecutor {
         let (mut body, mut headers) = Self::provider_page(client, plan, name).await?;
         let mut last = body.clone();
         for page in 2..=MAX_PAGES {
-            let Some(next) = next_page(str_field(plan, "url"), page, &last, &headers) else {
+            let request = next_chunk(plan, page, &last).or_else(|| {
+                let next = next_page(str_field(plan, "url"), page, &last, &headers)?;
+                let mut request = plan.clone();
+                request["url"] = json!(next);
+                Some(request)
+            });
+            let Some(request) = request else {
                 break;
             };
-            let mut request = plan.clone();
-            request["url"] = json!(next);
             (last, headers) = Self::provider_page(client, &request, name).await?;
             append_page(&mut body, &last);
         }

@@ -79,3 +79,16 @@ fn mdblist_follows_cursors_and_offsets() {
     let done = json!({"pagination": {"next_cursor": null}});
     assert_eq!(super::library::next_page(url, 2, &done, &none), None);
 }
+
+#[test]
+fn anilist_chunks_are_joined_inside_the_collection() {
+    let mut body = json!({"data": {"MediaListCollection": {"hasNextChunk": true, "lists": [1]}}});
+    let plan = json!({"body": {"variables": {"chunk": 1}}});
+    let next = super::library::next_chunk(&plan, 2, &body).unwrap();
+    assert_eq!(next["body"]["variables"]["chunk"], 2);
+    super::library::append_page(
+        &mut body,
+        &json!({"data": {"MediaListCollection": {"hasNextChunk": false, "lists": [2]}}}),
+    );
+    assert_eq!(body["data"]["MediaListCollection"]["lists"], json!([1, 2]));
+}

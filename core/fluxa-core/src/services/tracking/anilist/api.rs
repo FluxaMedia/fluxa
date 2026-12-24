@@ -31,10 +31,10 @@ pub(crate) fn anilist_user_id(token: &str) -> Option<i64> {
 }
 
 pub(crate) fn anilist_snapshot(responses: &Value, now_ms: i64) -> Value {
-    let entries: Vec<Value> = ["list_1", "list_2", "list_3"]
+    let entries: Vec<Value> = responses
+        .pointer("/list/data/MediaListCollection/lists")
+        .and_then(Value::as_array)
         .into_iter()
-        .filter_map(|key| responses.pointer(&format!("/{key}/data/MediaListCollection/lists")))
-        .filter_map(Value::as_array)
         .flatten()
         .filter(|list| list.get("isCustomList").and_then(Value::as_bool) != Some(true))
         .filter_map(|list| list.get("entries").and_then(Value::as_array))
@@ -121,21 +121,15 @@ pub(crate) fn anilist_save(args: &Value, content_id: &str, fields: Value) -> Opt
 
 pub(crate) fn anilist_library_requests(args: &Value) -> Option<Vec<Value>> {
     let user_id = anilist_user_id(str_field(args, "token"))?;
-    Some(
-        (1..=3)
-            .map(|chunk| {
-                let mut plan = request(
-                    "anilist",
-                    args,
-                    "POST",
-                    ANILIST_GRAPHQL.to_owned(),
-                    json!({"query": ANILIST_LIST_QUERY, "variables": {"userId": user_id, "chunk": chunk}}),
-                );
-                plan["key"] = json!(format!("list_{chunk}"));
-                plan
-            })
-            .collect(),
-    )
+    let mut plan = request(
+        "anilist",
+        args,
+        "POST",
+        ANILIST_GRAPHQL.to_owned(),
+        json!({"query": ANILIST_LIST_QUERY, "variables": {"userId": user_id, "chunk": 1}}),
+    );
+    plan["key"] = json!("list");
+    Some(vec![plan])
 }
 
 pub(crate) fn anilist_library_snapshot(args: &Value, responses: &Value) -> Value {
