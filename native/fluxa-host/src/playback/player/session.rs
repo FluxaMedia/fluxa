@@ -321,6 +321,11 @@ impl PlayerSession {
             || self.last_activity.elapsed() < CONTROLS_TIMEOUT
     }
 
+    /// The remote is in use or a jump is on its way: the controls move at full rate.
+    pub(crate) fn lively(&self) -> bool {
+        self.scrub.is_some() || self.jump.is_some() || self.last_activity.elapsed() < LIVELY
+    }
+
     pub(super) fn hide(&mut self) {
         self.scrub = None;
         self.on_seek_bar = false;
@@ -354,7 +359,9 @@ impl PlayerSession {
     pub(super) fn scrub(&mut self, direction: f64) {
         let (base, streak) = match self.scrub {
             Some((time, at)) if at.elapsed() < SCRUB_COMMIT => (time, self.scrub_streak + 1),
-            _ => (self.shown_position(), 0),
+            // Due, but no frame has sent it yet: it still counts.
+            Some((time, _)) => (time, 0),
+            None => (self.shown_position(), 0),
         };
         self.scrub_streak = streak;
         let step = self.seek_step() * (1 + streak / 4).min(6) as f64;
@@ -752,6 +759,9 @@ impl PlayerSession {
         }
     }
 }
+
+/// How long the controls stay at full rate after a press.
+const LIVELY: Duration = Duration::from_millis(1000);
 
 /// A jump that never gets nearer its target lets go of the bar after this.
 const JUMP_LIMIT: Duration = Duration::from_secs(4);

@@ -454,12 +454,16 @@ fn player_frame_due(state: &RendererState) -> bool {
         .unwrap_or(true);
     // Controls over a video that is not in this window: only the clock and the bar move.
     // Drawing them 60 times a second took the GPU from the pictures just after a jump.
-    // Animations and keys ask for their own frames.
+    // While the remote is in use they are drawn at full rate: at 20 a second the
+    // controls felt slow, and the video mostly stands still then anyway.
     // Just after a jump even fewer; everything else that wants a frame still gets it.
+    let controls = player.controls_visible() || player.stats_visible;
+    if controls && player.lively() {
+        return true;
+    }
     if crate::playback::video_path::window_pause(state.last_frame).is_some_and(|until| Instant::now() < until) {
         return false;
     }
-    let controls = player.controls_visible() || player.stats_visible;
     picture || (controls && state.last_frame.elapsed() >= CONTROLS_REDRAW)
 }
 

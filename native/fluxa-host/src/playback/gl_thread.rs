@@ -602,11 +602,17 @@ fn run(
             probe = None;
             outside.store(false, Ordering::Relaxed);
         }
+        // The first frame of a video the TV decodes is always late: its pictures only come
+        // once the sound runs. Waiting for one in time opened the plane 0.7 s after the sound.
+        let second = !path_tried
+            && super::video_path::second_plane_wanted()
+            && render.next_frame_decoded_by_tv();
         if !path_tried
-            && let Some((_, on_tv_plane)) = render.next_frame_due_in()
+            && let Some((_, on_tv_plane)) =
+                render.next_frame_due_in().or(second.then_some((Duration::ZERO, false)))
         {
             path_tried = true;
-            if super::video_path::second_plane_wanted() && render.next_frame_decoded_by_tv() {
+            if second {
                 // If that fails, into the window; the main plane is the decoder's.
                 path = super::video_path::VideoPath::open_second_plane(
                     instance, display, &gl, size,

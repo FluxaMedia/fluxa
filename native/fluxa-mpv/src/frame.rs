@@ -339,7 +339,7 @@ impl MpvRenderState {
     /// pictures to mpv (the "TV sync" settings).
     pub fn next_frame_decoded_by_tv(&self) -> bool {
         const DECODED_BY_TV: u64 = 1 << 33;
-        self.next_frame_info()
+        self.next_frame_wait()
             .is_some_and(|(_, flags)| flags & DECODED_BY_TV != 0)
     }
 
