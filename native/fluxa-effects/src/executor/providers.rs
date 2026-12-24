@@ -20,6 +20,7 @@ use std::time::Duration;
 mod similar;
 
 static PROFILE_SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TOKEN_REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn registry_entry(provider: &str) -> Option<Value> {
     core_value("providerRegistry", json!({}))?

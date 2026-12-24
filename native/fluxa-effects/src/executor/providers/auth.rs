@@ -88,10 +88,7 @@ impl EffectExecutor {
         let _saving = PROFILE_SAVE
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let Some(profiles) = self.storage.read_json("profiles").ok().flatten() else {
-            return;
-        };
-        let mut stored = super::super::account::find_profile(&profiles, str_field(profile, "id"));
+        let mut stored = self.stored_profile(str_field(profile, "id"));
         let Some(fields) = stored
             .as_object_mut()
             .filter(|fields| fields.contains_key("id"))
@@ -112,14 +109,7 @@ impl EffectExecutor {
         let _saving = PROFILE_SAVE
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let stored = self
-            .storage
-            .read_json("profiles")
-            .ok()
-            .flatten()
-            .map(|profiles| {
-                super::super::account::find_profile(&profiles, str_field(profile, "id"))
-            })
+        let stored = Some(self.stored_profile(str_field(profile, "id")))
             .filter(|stored| stored.get("id").is_some());
         let base = stored.as_ref().unwrap_or(profile);
         let merged = core_value(
@@ -285,13 +275,23 @@ impl EffectExecutor {
         }) else {
             return Ok(profile);
         };
+        if str_field(&profile, &refresh_field).is_empty() {
+            return Ok(profile);
+        }
+        let _refreshing = TOKEN_REFRESH.lock().await;
+        let stored = self.stored_profile(str_field(&profile, "id"));
+        if stored.get("id").is_some()
+            && str_field(&stored, &refresh_field) != str_field(&profile, &refresh_field)
+        {
+            return Ok(stored);
+        }
         let refresh_token = str_field(&profile, &refresh_field);
         let expires_at = profile
             .get(&expires_field)
             .and_then(Value::as_i64)
             .unwrap_or(i64::MAX);
         let due = force || expires_at < unix_seconds() + 86_400;
-        if refresh_token.is_empty() || !due {
+        if !due {
             return Ok(profile);
         }
         let remaining = expires_at.checked_sub(unix_seconds());
