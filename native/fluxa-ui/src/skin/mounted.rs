@@ -2389,7 +2389,7 @@ impl MountedSkin {
             Pos2::new(target.right(), target.bottom() - pending),
         );
         let framed = self
-            .framed(&path, target, viewport.height - REVEAL_MARGIN * 2.0)
+            .framed(&path, target, viewport.height - crate::nav_band() - REVEAL_MARGIN * 2.0)
             .map_or(target, |(top, bottom)| {
                 Rect::from_min_max(
                     Pos2::new(target.left(), top - pending),
