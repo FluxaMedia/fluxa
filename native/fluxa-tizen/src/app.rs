@@ -27,6 +27,10 @@ static SERVE_CALLS: std::sync::OnceLock<unsafe extern "C" fn(f64)> = std::sync::
 const IDLE_TICK: f64 = 0.1;
 /// Log lines kept while the storage stands still.
 const LOG_WAITING: usize = 4096;
+/// The last line, whose writing `on_terminate` waits for, at most this long.
+const LAST_LINE: &str = "fluxa: closed";
+const LAST_LINES: std::time::Duration = std::time::Duration::from_millis(150);
+static LAST_LINE_WRITTEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 thread_local! {
     static TICK: Cell<*mut c_void> = const { Cell::new(null_mut()) };
@@ -226,6 +230,9 @@ fn redirect_stderr(path: &Path) {
         for line in waiting {
             let began = Instant::now();
             let _ = file.write_all(&line);
+            if line.trim_ascii_end().ends_with(LAST_LINE.as_bytes()) {
+                LAST_LINE_WRITTEN.store(true, std::sync::atomic::Ordering::Release);
+            }
             let took = began.elapsed().as_millis();
             if took >= 30 {
                 let at = start.elapsed().as_secs_f64();
@@ -345,6 +352,13 @@ unsafe extern "C" fn on_resume(_: *mut c_void) {
 unsafe extern "C" fn on_terminate(_: *mut c_void) {
     if let Some(tv) = TV.with(|slot| slot.borrow_mut().take()) {
         tv.host.surface_destroyed();
+    }
+    // The threads that write the logs end with the process.
+    let began = Instant::now();
+    eprintln!("{LAST_LINE}");
+    fluxa_host::flush_log(LAST_LINES);
+    while !LAST_LINE_WRITTEN.load(std::sync::atomic::Ordering::Acquire) && began.elapsed() < LAST_LINES {
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }
 

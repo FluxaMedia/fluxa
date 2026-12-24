@@ -127,11 +127,15 @@ pub(crate) fn append(line: &str) {
     }
 }
 
-/// Waits, not for long, until the lines so far are in the file.
 fn flush() {
+    flush_within(FLUSH_LIMIT);
+}
+
+/// Waits, not for long, until the lines so far are in the file.
+pub fn flush_within(limit: Duration) {
     let (done, written) = channel();
     if writer().is_some_and(|writer| writer.send(Job::Flush(done)).is_ok()) {
-        let _ = written.recv_timeout(FLUSH_LIMIT);
+        let _ = written.recv_timeout(limit);
     }
 }
 
@@ -269,6 +273,10 @@ mod tests {
             append(&format!("line {n}"));
         }
         assert!(began.elapsed() < Duration::from_millis(100));
+        // Closing the app waits for it only so long.
+        let began = std::time::Instant::now();
+        flush_within(Duration::from_millis(150));
+        assert!(began.elapsed() < Duration::from_millis(250));
         drop(still);
         let session = String::from_utf8(attachments(&[])[0].1.clone()).unwrap();
         let wanted: String = (0..200).map(|n| format!("line {n}\n")).collect();

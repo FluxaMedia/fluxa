@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 mod logbook;
 
-pub use logbook::Level;
+pub use logbook::{Level, flush_within as flush_log};
 
 const LOG_LINES: usize = 4000;
 const PENDING_LIMIT: usize = 8;

@@ -65,6 +65,12 @@ fn thread_clock() -> Duration {
     THREAD_CLOCK.get().map_or(Duration::ZERO, |clock| clock())
 }
 
+/// Before the app ends: waits at most `limit` for the log's last lines.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn flush_log(limit: Duration) {
+    fluxa_crash::flush_log(limit);
+}
+
 pub fn set_logger(logger: fn(&str)) {
     let _ = LOGGER.set(logger);
     fluxa_effects::set_logger(effects_log);
