@@ -988,8 +988,9 @@ static struct {
  * measures next is then the picture, not the pause before it. */
 /* On the main plane too. There the drawing thread waited, for 100 ms at most: longer
  * ones were shown unfinished, and mpv drew into textures that were still being read.
- * 0 (only with "/cmd/gpukick?on=2", 3 is back) for the old way. */
-static _Atomic int wait_elsewhere = 1;
+ * Yet 6 of 12 seeks then had a picture that stood, with the old way 1: after a seek the
+ * processor is what is short, not the GPU. So only with "/cmd/gpukick?on=3". */
+static _Atomic int wait_elsewhere = 0;
 
 void fluxa_video_path_wait_elsewhere(int on)
 {
