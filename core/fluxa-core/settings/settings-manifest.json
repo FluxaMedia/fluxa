@@ -522,7 +522,7 @@
     {
       "key": "hi10pDirect",
       "type": "string",
-      "default": "off",
+      "default": "zerocopy",
       "scope": "profile",
       "category": "playback"
     },

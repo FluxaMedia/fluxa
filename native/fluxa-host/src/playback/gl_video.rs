@@ -768,11 +768,13 @@ fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
 fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     let get = |key: &str| settings.get(key).and_then(Value::as_str);
     let buffered = get("hi10pUpload") == Some("buffer");
-    let direct = matches!(get("hi10pDirect"), Some("on" | "cached" | "zerocopy" | "zcheck"));
+    let direct = matches!(get("hi10pDirect"), Some("on" | "cached"));
     // Cached: the decoder's buffers are mapped CPU-cached and flushed before
     // each upload, instead of uncached (slow for the decoder to read back).
     set_env("MPV_GL_MAP_CACHED", if get("hi10pDirect") == Some("cached") { "1" } else { "0" });
-    let zero_copy = matches!(get("hi10pDirect"), Some("zerocopy" | "zcheck"));
+    // Zero-copy: the decoder writes into the TV's own buffers and the GPU reads those. It is
+    // the normal way; without the TV's functions mpv uses ordinary memory by itself.
+    let zero_copy = matches!(get("hi10pDirect"), None | Some("zerocopy" | "zcheck"));
     set_env("MPV_TBM_DR", if zero_copy { "1" } else { "0" });
     set_env("MPV_TBM_CHECK", if get("hi10pDirect") == Some("zcheck") { "1" } else { "0" });
     // mpv says whether direct rendering is used only in its verbose log.
