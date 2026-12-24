@@ -192,6 +192,12 @@ impl MountedSkin {
         input_state: &PaintInput<'_>,
     ) -> Option<(&'a Widget, Vec2, Placed)> {
         let node = &widget.skin;
+        if !hovered && self.float.get().is_none() {
+            let state = self.hover.borrow();
+            if state.open.is_none() && !state.since.contains_key(&widget.id) {
+                return None;
+            }
+        }
         if !prop(node, "hoverOff").is_empty() {
             return None;
         }

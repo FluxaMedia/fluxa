@@ -829,9 +829,11 @@ impl ArtworkLoader {
         if priority == ArtworkFetchPriority::Hero {
             self.backdrop = Some((key.clone(), url.clone(), target_size));
         }
-        if let Some(at) = self.converted.iter().position(|waiting| {
-            fluxa_artwork::request_key(&waiting.source_url, waiting.target_size) == key
-        }) {
+        if let Some(at) = self
+            .converted
+            .iter()
+            .position(|waiting| waiting.target_size == target_size && waiting.source_url == url)
+        {
             if priority == ArtworkFetchPriority::Hero {
                 self.converted.swap(0, at);
             }

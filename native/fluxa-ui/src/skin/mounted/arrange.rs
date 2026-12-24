@@ -12,7 +12,7 @@ pub(super) fn shift(widget: &Widget, by: Vec2, placed: &mut Placed) {
 }
 
 pub(super) fn modal(widget: &Widget) -> bool {
-    widget.skin.props.get("modal").is_some_and(truthy) || widget.children.iter().any(modal)
+    widget.within & u32::from(MODAL) != 0
 }
 
 pub(super) struct SolverSlot(usize);
@@ -68,7 +68,7 @@ fn subtree<'a>(widget: &'a Widget, into: &mut Vec<&'a Widget>) {
 }
 
 fn misfit_grids(widgets: &[Widget], placed: &Placed, into: &mut Vec<usize>) {
-    for widget in widgets {
+    for widget in widgets.iter().filter(|widget| widget.within & GRID != 0) {
         if widget.skin.kind == "grid"
             && let Some(rect) = placed.get(&widget.id)
             && (rect.width() - widget.room).abs() > 0.5
@@ -349,7 +349,10 @@ impl MountedSkin {
         let side = viewport.side_inset;
         let total = Vec2::new(view.x + side, view.y);
         fn collect<'a>(nodes: &'a [Widget], into: &mut Vec<&'a Widget>) {
-            for node in nodes.iter().filter(|node| !node.style.hidden) {
+            for node in nodes
+                .iter()
+                .filter(|node| node.within & u32::from(FIXED) != 0 && !node.style.hidden)
+            {
                 if node.skin.kind == "fixed" {
                     into.push(node);
                 } else {
@@ -454,7 +457,7 @@ impl MountedSkin {
                 .insert(node.id, Rect::from_min_size(Pos2::ZERO, total));
         }
         fn measure(nodes: &[Widget], placed: &Placed) {
-            for node in nodes {
+            for node in nodes.iter().filter(|node| node.within & EASES != 0) {
                 if node.style.transition > 0.0
                     && node.style.opacity >= 1.0
                     && node.tween.is_none()

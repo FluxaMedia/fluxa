@@ -6,6 +6,8 @@ use fluxa_renderer::scene::SceneRenderer;
 use fluxa_scene::{Node, Scene};
 use fluxa_text::{GlyphAtlas, Shaper};
 
+type Fast = std::hash::BuildHasherDefault<fluxa_ui::FastHasher>;
+
 const WORDMARK: u64 = 1;
 const PRESENT_WAIT: Duration = Duration::from_millis(4);
 
@@ -15,7 +17,7 @@ pub(super) struct MountedWelcome {
     atlas: GlyphAtlas,
     shaper: fluxa_ui::SharedShaper,
     renderer: SceneRenderer,
-    mounted: HashMap<u64, Vec<u32>>,
+    mounted: HashMap<u64, Vec<u32>, Fast>,
     route: Option<Route>,
     overlays: Vec<layers::Overlay>,
     wordmark: Option<f32>,
@@ -105,7 +107,7 @@ impl MountedWelcome {
             atlas: GlyphAtlas::new(),
             shaper,
             renderer,
-            mounted: HashMap::new(),
+            mounted: HashMap::default(),
             overlays: layers::Overlay::stack(),
             wordmark,
             route: None,
@@ -410,21 +412,23 @@ impl Gpu {
                 .find(|(_, rect)| rect.contains(fluxa_ui::gfx::Pos2::new(at.x, at.y)))
                 .map(|(id, rect)| (*id, *rect));
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::<u64, Fast>::with_capacity_and_hasher(updates.len(), Fast::default());
         for (widget, nodes) in updates {
             seen.insert(widget);
             let Some(nodes) = nodes else {
                 continue;
             };
-            let previous = mounted.mounted.remove(&widget).unwrap_or_default();
-            let slots: Vec<u32> = nodes.iter().map(|(slot, _)| *slot).collect();
-            for slot in previous.iter().filter(|slot| !slots.contains(slot)) {
-                mounted.scene.remove(node_id(widget, *slot));
+            let slots = mounted.mounted.entry(widget).or_default();
+            if !slots.iter().eq(nodes.iter().map(|(slot, _)| slot)) {
+                for slot in slots.iter().filter(|slot| !nodes.iter().any(|(kept, _)| kept == *slot)) {
+                    mounted.scene.remove(node_id(widget, *slot));
+                }
+                slots.clear();
+                slots.extend(nodes.iter().map(|(slot, _)| *slot));
             }
             for (slot, node) in nodes {
                 mounted.scene.set(node_id(widget, slot), node);
             }
-            mounted.mounted.insert(widget, slots);
         }
         let gone: Vec<u64> = mounted
             .mounted

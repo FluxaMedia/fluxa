@@ -497,6 +497,8 @@ impl Widget {
             let spec = kept.filter(|_| !pass.changed);
             pass.changed |= changed_before;
             let room = pass.view.placed.get(&id).map_or(0.0, |rect| rect.width());
+            let role = role(skin);
+            let within = within(role, skin, &style, &children);
             built.push(Self {
                 spec: RefCell::new(spec),
                 room,
@@ -516,7 +518,8 @@ impl Widget {
                 tracks: pass.seen[tracks_before..].to_vec(),
                 strips: pass.ordinal - ordinal_before,
                 list,
-                role: role(skin),
+                role,
+                within,
                 look: Cell::new(None),
                 reveals,
             });

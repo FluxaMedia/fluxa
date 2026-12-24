@@ -29,7 +29,11 @@ impl Damage {
         if self.full || rect.w <= 0.0 || rect.h <= 0.0 {
             return;
         }
-        self.absorb(snap(rect));
+        let rect = snap(rect);
+        if self.rects.iter().any(|known| holds(*known, rect)) {
+            return;
+        }
+        self.absorb(rect);
         while self.rects.len() > MAX_RECTS {
             let (first, second) = cheapest_pair(&self.rects);
             let b = self.rects.swap_remove(second);
@@ -87,6 +91,13 @@ fn snap(rect: Rect) -> Rect {
 
 fn overlaps(a: Rect, b: Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+fn holds(outer: Rect, inner: Rect) -> bool {
+    outer.x <= inner.x
+        && outer.y <= inner.y
+        && outer.right() >= inner.right()
+        && outer.bottom() >= inner.bottom()
 }
 
 fn waste(a: Rect, b: Rect) -> f32 {

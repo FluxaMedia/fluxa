@@ -58,6 +58,7 @@ struct Widget {
     strips: usize,
     list: Option<Box<str>>,
     role: u16,
+    within: u32,
     look: Cell<Option<(u64, Style)>>,
     room: f32,
     reveals: bool,
@@ -79,6 +80,15 @@ const SURFACE: u16 = 4096;
 const SPLIT: u16 = 8192;
 const TINTED: u16 = 16384;
 const DISABLED: u16 = 32768;
+const GRID: u32 = 1 << 16;
+const EASES: u32 = 1 << 17;
+
+fn within(role: u16, skin: &Resolved, style: &Style, children: &[Widget]) -> u32 {
+    let own = u32::from(role)
+        | u32::from(skin.kind == "grid") * GRID
+        | u32::from(style.transition > 0.0) * EASES;
+    children.iter().fold(own, |all, child| all | child.within)
+}
 
 fn role(skin: &Resolved) -> u16 {
     let group = prop(skin, "group");
@@ -140,7 +150,7 @@ pub struct MountedSkin {
 
 #[derive(Default)]
 struct Hovers {
-    since: HashMap<usize, web_time::Instant>,
+    since: IdMap<web_time::Instant>,
     open: Option<OpenFloat>,
 }
 
@@ -160,8 +170,9 @@ struct Catalog {
 
 impl Catalog {
     fn of(roots: &[Widget]) -> Self {
+        const LISTED: u32 = (LOGO | STRIPPED | ROW | COLUMN) as u32;
         fn walk(nodes: &[Widget], path: &mut Vec<usize>, ordinal: &mut usize, into: &mut Catalog) {
-            for (index, widget) in nodes.iter().enumerate() {
+            for (index, widget) in nodes.iter().enumerate().filter(|(_, widget)| widget.within & LISTED != 0) {
                 path.push(index);
                 if widget.role & LOGO != 0 {
                     let name = prop(&widget.skin, "logo");

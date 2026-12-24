@@ -357,7 +357,7 @@ impl Solver {
                 )
             },
         );
-        let mut rects = Placed::default();
+        let mut rects = Placed::with_capacity_and_hasher(self.ids.len(), Default::default());
         collect(&self.tree, root, bounds.min, &self.ids, &mut rects);
         rects
     }
