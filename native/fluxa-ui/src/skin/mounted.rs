@@ -43,6 +43,7 @@ struct Widget {
 }
 
 const AHEAD: usize = 2;
+const PREPARED_CARDS: usize = 4;
 
 const FIXED: u16 = 1;
 const RAIL: u16 = 2;
@@ -565,6 +566,8 @@ struct Pass<'a> {
     seen: Vec<String>,
     tweening: bool,
     changed: bool,
+    budget: usize,
+    unready: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -679,11 +682,11 @@ impl Pass<'_> {
             let extent = self.view.extent(&track);
             let over = track.overscan(extent);
             let ahead = track.demand(offset, extent, over, AHEAD, &pins);
-            let spans = if self.view.margin == AHEAD {
-                ahead
-            } else {
-                track.keeping(track.demand(offset, extent, over, 1, &pins), &ahead)
-            };
+            let mut spans = track.keeping(track.demand(offset, extent, over, 1, &pins), &ahead);
+            if self.view.margin == AHEAD {
+                let cost = if horizontal { 1 } else { PREPARED_CARDS };
+                self.unready |= track.prepare(&mut spans, &ahead, &mut self.budget, cost);
+            }
             let fallback = window::guess(axis, per_line, extent);
             let lines = track.lines();
             let mut lead = None;
@@ -1632,6 +1635,8 @@ impl MountedSkin {
         let mut moved = reshaped || !invalid.is_empty() || restyle;
         let mut unsolved = moved;
         let mut rebuilt = false;
+        let mut budget = PREPARED_CARDS;
+        let mut unready = false;
         for _ in 0..SETTLE_PASSES {
             let rebuild = prepare || source_changed || restyle || !invalid.is_empty() || !self.settled(viewport);
             let seen = if rebuild {
@@ -1662,6 +1667,8 @@ impl MountedSkin {
                     seen: Vec::new(),
                     tweening: false,
                     changed: false,
+                    budget,
+                    unready: false,
                 };
                 self.roots = Widget::reconcile(
                     std::mem::take(&mut self.roots),
@@ -1673,6 +1680,8 @@ impl MountedSkin {
                     0,
                 );
                 let changed = pass.changed;
+                budget = pass.budget;
+                unready |= pass.unready;
                 let seen = std::mem::take(&mut pass.seen);
                 self.animating |= pass.tweening;
                 restyle = false;
@@ -1701,7 +1710,7 @@ impl MountedSkin {
                 break;
             }
         }
-        self.behind = rebuilt && !prepare;
+        self.behind = rebuilt && (!prepare || unready);
         self.source = Some(source.clone());
         self.viewport = Some(viewport);
         self.style_generation = style_generation;

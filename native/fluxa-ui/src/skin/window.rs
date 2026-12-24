@@ -96,6 +96,29 @@ impl Track {
         merge(ranges)
     }
 
+    pub fn prepare(
+        &self,
+        spans: &mut Vec<Range<usize>>,
+        ahead: &[Range<usize>],
+        budget: &mut usize,
+        cost: usize,
+    ) -> bool {
+        let mut pending = false;
+        for line in ahead.iter().flat_map(|range| range.clone()) {
+            if spans.iter().any(|span| span.contains(&line)) {
+                continue;
+            }
+            if *budget < cost {
+                pending = true;
+                break;
+            }
+            *budget -= cost;
+            spans.push(line..line + 1);
+        }
+        *spans = merge(std::mem::take(spans));
+        pending
+    }
+
     pub fn demand(
         &self,
         offset: f32,
@@ -188,6 +211,18 @@ mod tests {
     fn a_far_pin_adds_its_own_segment_instead_of_mounting_the_gap() {
         let track = track(100, 1, 90.0);
         assert_eq!(track.demand(0.0, 300.0, 0.0, 1, &[50]), vec![0..4, 49..52]);
+    }
+
+    #[test]
+    fn preparing_adds_only_what_the_budget_allows() {
+        let track = track(100, 1, 90.0);
+        let mut spans = vec![2..4];
+        let mut budget = 2;
+        assert!(track.prepare(&mut spans, &[0..6], &mut budget, 1));
+        assert_eq!(spans, vec![0..4]);
+        let mut budget = 2;
+        assert!(!track.prepare(&mut spans, &[0..6], &mut budget, 1));
+        assert_eq!(spans, vec![0..6]);
     }
 
     #[test]
