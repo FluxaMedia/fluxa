@@ -171,11 +171,13 @@ fn apply_home(state: &mut RendererState, projection: crate::state::projection::H
     let platform = state.home.platform;
     let focus_driven = state.home.focus_driven;
     let focus_card = state.home.focus_card.take();
+    let hero_card = state.home.hero_card.take();
     let top_inset = state.home.top_inset;
     retire(std::mem::replace(&mut state.home, projection.home));
     state.home.platform = platform;
     state.home.focus_driven = focus_driven;
     state.home.focus_card = focus_card;
+    state.home.hero_card = hero_card;
     state.home.top_inset = top_inset;
     state.scroll_sync_models();
     apply_notice(state);

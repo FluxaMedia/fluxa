@@ -292,7 +292,7 @@ pub(crate) fn tree(
             content,
             trailer_item(home),
             home.trailer_sound,
-            home.hero_pinned().then_some(&home.focus_card),
+            home.hero_pinned().then_some(home.hero_source()),
             home.hero_open,
         )
             .hash(&mut hasher);

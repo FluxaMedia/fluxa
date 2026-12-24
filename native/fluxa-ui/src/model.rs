@@ -283,6 +283,7 @@ pub struct HomeModel {
     pub focus_driven: bool,
     #[serde(skip)]
     pub focus_card: Option<String>,
+    pub hero_card: Option<String>,
     #[serde(skip)]
     pub expanded_posters: bool,
     #[serde(skip)]
@@ -413,6 +414,7 @@ impl HomeModel {
             hero_open: false,
             focus_driven: false,
             focus_card: None,
+            hero_card: None,
             expanded_posters: false,
             expanded_posters_delay: 1.0,
             poster_hover_preview: true,
@@ -961,6 +963,10 @@ impl HomeModel {
             && (!self.cards.is_empty() || !self.rows.is_empty())
     }
 
+    pub fn hero_source(&self) -> Option<&String> {
+        self.hero_card.as_ref().or(self.focus_card.as_ref())
+    }
+
     pub fn trailing(&self, item: Option<&str>) -> bool {
         self.trailer.as_ref().is_some_and(|trailer| {
             !trailer.finished && trailer.texture.is_some() && item == Some(trailer.item_id.as_str())
@@ -973,8 +979,7 @@ impl HomeModel {
             .iter()
             .chain(self.rows.iter().flat_map(|row| row.cards.iter()));
         let card = self
-            .focus_card
-            .as_ref()
+            .hero_source()
             .and_then(|id| cards.find(|card| card.id.as_ref() == Some(id)))
             .or_else(|| self.card_at(0))
             .filter(|card| card.id.is_some())?;

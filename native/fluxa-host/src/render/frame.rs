@@ -1,5 +1,7 @@
 use crate::*;
 
+const HERO_REST: Duration = Duration::from_millis(250);
+
 pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     let now = Instant::now();
     let (all, cause) = wake(state, true)?;
@@ -121,6 +123,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         (effects, "outstanding-effects"),
         (trailer, "trailer"),
         (search, "search"),
+        (state.hero_due, "hero-rest"),
         (caret, "caret"),
         (home_refresh, "home-refresh"),
         (ambient, "ambient"),
@@ -512,7 +515,14 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     if state.route == Route::Home
         && let Some(id) = focused.and_then(crate::skins::item_for_node)
     {
-        state.home.focus_card = Some(id);
+        if state.home.focus_card.as_ref() != Some(&id) {
+            state.home.focus_card = Some(id);
+            state.hero_due = Some(Instant::now() + HERO_REST);
+        }
+    }
+    if state.home.hero_card.is_none() || state.hero_due.is_some_and(|due| due <= Instant::now()) {
+        state.home.hero_card.clone_from(&state.home.focus_card);
+        state.hero_due = None;
     }
     crate::controls::home_focus::sync_hero(state);
     let safe_bottom = state.safe_bottom;
