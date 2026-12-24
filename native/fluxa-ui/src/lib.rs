@@ -36,6 +36,7 @@ use render::paint::*;
 pub use screens::home::*;
 pub use screens::home_category::{HomeCategory, home_category, set_home_category};
 pub use skin::{
+    episode_still_size,
     EditView, MountedSkin, PaintInput, PlayingVideo, SharedShaper,
     SkinFrame, SkinTarget, VideoRequest,
     expanded_trailer, grid_windows, pager_swipe,

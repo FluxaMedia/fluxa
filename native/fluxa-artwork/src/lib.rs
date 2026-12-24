@@ -127,7 +127,6 @@ pub enum Priority {
 
 #[derive(Clone, Debug)]
 pub struct PreparedArtwork {
-    pub prefetch: bool,
     /// The original normalized source URL. Hosts use this to associate the
     /// decoded raster with their texture registry.
     pub source_url: String,

@@ -304,7 +304,6 @@ impl ArtworkFetcher {
                         tones,
                         focus,
                         animation_requested: animated,
-                        prefetch,
                     });
                 }
                 Err(error) => {

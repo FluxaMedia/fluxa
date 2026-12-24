@@ -1669,6 +1669,7 @@
             "src": "{ep.thumb}",
             "class": "thumb large surface solid",
             "props": {
+              "warm": "episode",
               "fit": "cover"
             }
           },

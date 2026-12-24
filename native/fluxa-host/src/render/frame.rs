@@ -456,6 +456,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     state.scroll_sync_models();
     crate::images::poster_data::tick(state);
     crate::screens::episode_details::tick(state);
+    crate::screens::episode_stills::tick(state);
     crate::images::card_logos::tick(state);
     timer.mark("sync");
     if state.route == Route::Home || matches!(state.active_scroll, Some(_)) {

@@ -312,16 +312,6 @@ impl ArtworkLoader {
         false
     }
 
-    fn keep(&mut self, mut prepared: fluxa_artwork::PreparedArtwork) {
-        let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
-        let (image, ..) = pixels(&mut prepared);
-        self.transparent_pixel_ratio
-            .insert(key.clone(), prepared.transparent_ratio);
-        self.tones.insert(key.clone(), prepared.tones);
-        self.focus.insert(key.clone(), prepared.focus);
-        let _ = self.decoded.put_with_weight(key, image);
-    }
-
     pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context, gate: impl FnOnce()) -> bool {
         let budget = if self.uploads_held() {
             0
@@ -331,15 +321,7 @@ impl ArtworkLoader {
             UPLOAD_BYTES
         };
         let room = MAX_WAITING_UPLOADS.saturating_sub(self.converted.len());
-        let (warmed, polled): (Vec<_>, Vec<_>) = self
-            .fetcher
-            .poll(room)
-            .into_iter()
-            .partition(|prepared| prepared.prefetch && prepared.animation_source.is_none());
-        for prepared in warmed {
-            self.keep(prepared);
-        }
-        for mut prepared in polled {
+        for mut prepared in self.fetcher.poll(room) {
             let animation_source = prepared.animation_source.take();
             let (image, width, height) = pixels(&mut prepared);
             self.converted.push_back(ConvertedArtwork {

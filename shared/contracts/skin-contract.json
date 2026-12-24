@@ -68,7 +68,8 @@
       "motion",
       "autoplay",
       "position",
-      "reveal"
+      "reveal",
+      "warm"
     ],
     "pager": [
       "interval"

@@ -16,7 +16,9 @@ mod layout;
 mod lazy;
 mod media;
 mod mounted;
-pub use mounted::{EditView, MountedSkin, PaintInput, SharedShaper, prime, set_edit_view};
+pub use mounted::{
+    EditView, MountedSkin, PaintInput, SharedShaper, episode_still_size, prime, set_edit_view,
+};
 pub(crate) use mounted::{ID_STRIDE, rgba, scene_quad, scene_rect, texture_key};
 mod style;
 mod window;

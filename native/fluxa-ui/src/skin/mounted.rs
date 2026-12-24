@@ -1915,6 +1915,14 @@ fn same_box(a: &Resolved, b: &Resolved) -> bool {
             .eq(b.props.iter().filter(|(name, _)| !unsized_by(name)))
 }
 
+fn episode_still_id() -> Id {
+    Id::new("episode-still-size")
+}
+
+pub fn episode_still_size(context: &crate::gfx::Context) -> Option<[u32; 2]> {
+    context.data(|data| data.get_temp(episode_still_id()))
+}
+
 fn art_request(node: &Resolved, size: Vec2, width: f32, scale: f32) -> ([u32; 2], ArtworkPriority) {
     if prop(node, "fit") == "cover" && size.x >= width * 0.5 {
         (crate::backdrop_target_size(width, scale), ArtworkPriority::Hero)
@@ -3015,6 +3023,9 @@ impl MountedSkin {
             let fade = input_state.opacity * alpha;
             let art = if node.kind == "image" {
                 let (target, priority) = art_request(node, laid.size(), viewport.width, scale);
+                if prop(node, "warm") == "episode" {
+                    input_state.context.data_mut(|data| data.insert_temp(episode_still_id(), target));
+                }
                 let mut source = card_art(input_state.context, node).or_else(|| node.src.clone());
                 let mut texture = assets
                     .texture_for(source.as_deref(), target, priority)
