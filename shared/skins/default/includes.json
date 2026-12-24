@@ -1761,7 +1761,7 @@
             "class": "episode-overview",
             "text": "{ep.overview}",
             "props": {
-              "lines": 2
+              "lines": 3
             }
           }
         ]

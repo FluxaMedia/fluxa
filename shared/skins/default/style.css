@@ -680,6 +680,8 @@ hero-synopsis-size { font-size: 16; }
 }
 
 @media (platform: tv) {
+  .season-card { width: 80px; }
+  .season-art { width: 80px; height: 120px; }
   :root {
     --page-padding: 48px;
     --continue-visible-cards: 3;
@@ -892,7 +894,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .episode header { padding: var(--space-2); align-items: flex-end; }
 .episode footer section { padding: 0 var(--space-2) var(--space-4); align-items: flex-end; justify-content: space-between; }
 
-.episode-text { width: 15rem; gap: var(--gap-tight); padding: 0 var(--space-1) var(--space-1); }
+.episode-text { width: 17.5rem; gap: var(--gap-tight); padding: 0 var(--space-1) var(--space-1); }
 .cast { align-items: center; }
 .trailer { width: 17.5rem; gap: var(--gap-snug); }
 .info li { gap: var(--gap-loose); padding: var(--space-2) 0; }
