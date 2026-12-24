@@ -139,6 +139,14 @@ pub fn prime() {
         1.0,
     );
     LOGOS.with(|logos| logos.borrow_mut().clear());
+    stylesheet::resolve_with(
+        &crate::gfx::Context::default(),
+        "prime",
+        crate::gfx::Id::new("prime"),
+        Default::default(),
+        &[],
+    );
+    crate::util::capture::mark_dirty();
 }
 
 impl MountedSkin {
