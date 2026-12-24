@@ -25,6 +25,8 @@ pub(crate) struct Tv {
 const SOONEST_TICK: f64 = 0.004;
 static SERVE_CALLS: std::sync::OnceLock<unsafe extern "C" fn(f64)> = std::sync::OnceLock::new();
 const IDLE_TICK: f64 = 0.1;
+/// Log lines kept while the storage stands still.
+const LOG_WAITING: usize = 4096;
 
 thread_local! {
     static TICK: Cell<*mut c_void> = const { Cell::new(null_mut()) };
@@ -188,18 +190,45 @@ fn redirect_stderr(path: &Path) {
         libc::close(ends[1]);
     }
     let reader = unsafe { std::fs::File::from_raw_fd(ends[0]) };
+    // Reading and writing are apart: while the storage stands still, a full pipe
+    // would hold every thread that logs, and the times would be wrong.
     let start = Instant::now();
+    let (lines, waiting) = std::sync::mpsc::sync_channel::<Vec<u8>>(LOG_WAITING);
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
-        let mut line = Vec::new();
-        while reader
-            .read_until(b'\n', &mut line)
-            .is_ok_and(|read| read > 0)
-        {
+        let mut missed = 0;
+        loop {
+            let mut line = format!("[{:9.3}] ", 0.0).into_bytes();
+            let head = line.len();
+            if !reader
+                .read_until(b'\n', &mut line)
+                .is_ok_and(|read| read > 0)
+            {
+                break;
+            }
             let stamp = format!("[{:9.3}] ", start.elapsed().as_secs_f64());
-            let _ = file.write_all(stamp.as_bytes());
+            line.splice(..head, stamp.bytes());
+            if missed > 0
+                && lines
+                    .try_send(format!("{stamp}log: {missed} lines not written\n").into_bytes())
+                    .is_ok()
+            {
+                missed = 0;
+            }
+            if lines.try_send(line).is_err() {
+                missed += 1;
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        for line in waiting {
+            let began = Instant::now();
             let _ = file.write_all(&line);
-            line.clear();
+            let took = began.elapsed().as_millis();
+            if took >= 30 {
+                let at = start.elapsed().as_secs_f64();
+                let _ = writeln!(file, "[{at:9.3}] storage: a line of the log waited {took} ms");
+            }
         }
     });
 }
