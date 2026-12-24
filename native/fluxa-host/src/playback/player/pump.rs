@@ -154,6 +154,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         player.had_frame |= status.has_frame;
         crate::playback::video_path::note_position(status.position, status.buffering.is_some());
         player.status = status;
+        player.settle_jump();
         player.pin_volume();
         restart_at = recover::tick(player, &snapshot);
         player.subtitle = video.subtitle();

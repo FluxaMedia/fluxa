@@ -381,7 +381,9 @@ impl Player {
     }
 
     fn draw(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
+        let began = Instant::now();
         self.session.events()?;
+        slow("mpv's messages", began);
         if let Some(thread) = self.thread.as_mut() {
             match thread.poll_start() {
                 None => {}
@@ -406,7 +408,9 @@ impl Player {
         }
         if let Some(thread) = self.thread.as_ref() {
             thread.drain_cpu(&mut self.timer.cpu_ns);
+            let began = Instant::now();
             let view = thread.take(device);
+            slow("taking the picture", began);
             if view.is_some() {
                 self.first_frame = true;
             }
@@ -466,6 +470,14 @@ pub struct GlVideo {
     redraw_on_pictures: bool,
     /// The speed chosen in the player menu.
     speed: f64,
+}
+
+/// Says which step kept the thread of the UI waiting.
+fn slow(step: &str, began: Instant) {
+    let took = began.elapsed().as_millis();
+    if took >= 12 {
+        eprintln!("UI thread: {step} took {took} ms");
+    }
 }
 
 impl GlVideo {
@@ -960,7 +972,9 @@ impl VideoBackend for GlVideo {
     }
 
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
+        let began = Instant::now();
         self.match_path();
+        slow("fitting the video path", began);
         match self.player.as_mut()?.draw(device) {
             Ok(view) => view,
             Err(error) => {

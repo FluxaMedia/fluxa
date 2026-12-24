@@ -56,6 +56,8 @@ pub(crate) struct PlayerSession {
     pub(super) load_progress: f32,
     pub(super) scrub: Option<(f64, Instant)>,
     pub(super) scrub_streak: u32,
+    /// A jump on its way: to, from, when.
+    pub(super) jump: Option<(f64, f64, Instant)>,
     pub(super) passthrough: bool,
     pub(super) subtitle: Option<String>,
     pub(super) dispatched: Option<Value>,
@@ -214,6 +216,7 @@ impl PlayerSession {
             manual: false,
             scrub: None,
             scrub_streak: 0,
+            jump: None,
             overlay: Overlay::default(),
             panel: None,
             cast: crate::playback::cast::Cast::default(),
@@ -326,10 +329,28 @@ impl PlayerSession {
         self.overlay.seek_seconds().unwrap_or(DEFAULT_SEEK_STEP)
     }
 
+    /// Where the bar stands: at the target of a jump until the video is there.
+    /// Otherwise it goes back to the old place for a moment first.
+    pub(super) fn shown_position(&self) -> f64 {
+        self.jump.map_or(self.status.position, |(to, ..)| to)
+    }
+
+    pub(super) fn aim(&mut self, to: f64) {
+        let to = to.clamp(0.0, self.status.duration.max(0.0));
+        self.jump = Some((to, self.status.position, Instant::now()));
+    }
+
+    pub(super) fn settle_jump(&mut self) {
+        let now = self.status.position;
+        self.jump = self
+            .jump
+            .filter(|(to, from, at)| !landed(*to, *from, now) && at.elapsed() < JUMP_LIMIT);
+    }
+
     pub(super) fn scrub(&mut self, direction: f64) {
         let (base, streak) = match self.scrub {
             Some((time, at)) if at.elapsed() < SCRUB_COMMIT => (time, self.scrub_streak + 1),
-            _ => (self.status.position, 0),
+            _ => (self.shown_position(), 0),
         };
         self.scrub_streak = streak;
         let step = self.seek_step() * (1 + streak / 4).min(6) as f64;
@@ -627,7 +648,7 @@ impl PlayerSession {
             watch: None,
             status,
             error: self.error.clone().or_else(|| self.status.error.clone()),
-            position: self.status.position,
+            position: self.shown_position(),
             duration: self.status.duration,
             paused: self.status.paused,
             muted: self.status.muted,
@@ -725,5 +746,28 @@ impl PlayerSession {
             dim: 1.0 - self.brightness,
             options: fluxa_ui::PlayerOptions::default(),
         }
+    }
+}
+
+/// A jump that never gets nearer its target lets go of the bar after this.
+const JUMP_LIMIT: Duration = Duration::from_secs(4);
+
+/// Jumps land on a keyframe near the target, so nearer to it than to the start is there.
+/// No position at all reads as 0.
+fn landed(to: f64, from: f64, now: f64) -> bool {
+    now > 0.0 && (now - to).abs() < (now - from).abs()
+}
+
+#[cfg(test)]
+mod jump_tests {
+    use super::landed;
+
+    #[test]
+    fn the_bar_waits_for_the_video() {
+        assert!(!landed(118.3, 59.8, 59.9));
+        assert!(landed(118.3, 59.8, 120.5));
+        assert!(!landed(57.0, 128.0, 0.0));
+        assert!(landed(57.0, 128.0, 55.2));
+        assert!(!landed(105.0, 100.0, 100.8));
     }
 }

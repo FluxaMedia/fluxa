@@ -3,7 +3,7 @@ use style::*;
 pub(super) use style::{tick_style, tick_subtitle_lift};
 mod tracks;
 use tracks::*;
-pub(super) use tracks::{language_key, restore_tracks};
+pub(super) use tracks::{language_key, remembered_audio, restore_tracks};
 mod build;
 use build::*;
 

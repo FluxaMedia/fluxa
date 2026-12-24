@@ -19,6 +19,7 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
         .as_ref()
         .and_then(|stats| stats.gamma.as_deref())
         .is_some_and(|gamma| matches!(gamma, "pq" | "hlg"));
+    let began = std::time::Instant::now();
     use_look(
         gpu,
         settings.values.get("tvColors").and_then(Value::as_str),
@@ -27,6 +28,10 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
     video.set_queue(gpu.queue());
     if video.window_stale(!player.controls_visible() && !player.stats_visible) {
         gpu.forget_presented();
+    }
+    let took = began.elapsed().as_millis();
+    if took >= 12 {
+        crate::host_log(format!("UI thread: before the picture took {took} ms"));
     }
     if let Some(view) = video.render(&gpu.device) {
         gpu.set_hdr_video(Some(view.clone()));

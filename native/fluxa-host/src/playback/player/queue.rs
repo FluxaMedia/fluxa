@@ -169,12 +169,16 @@ pub(super) fn load_resolved(
                 {
                     player.resume_at = None;
                 }
-                video.audio_languages(super::overlay::wanted_audio_languages(
+                let mut languages: Vec<String> =
+                    menu::remembered_audio(&player.meta, settings).into_iter().collect();
+                languages.extend(super::overlay::wanted_audio_languages(
                     &player.meta,
                     snapshot
                         .pointer("/profile/active")
                         .unwrap_or(&Value::Null),
                 ));
+                host_log(format!("audio languages wanted: {languages:?}"));
+                video.audio_languages(languages);
                 video.load(&gpu.instance, &gpu.device, url);
                 video.command(VideoCommand::Shaders(shader_chain(settings)));
                 video.command(VideoCommand::Motion(motion_profile(settings)));

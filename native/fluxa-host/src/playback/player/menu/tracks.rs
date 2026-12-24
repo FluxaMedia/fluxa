@@ -276,6 +276,19 @@ pub(super) fn remember_tracks(state: &mut RendererState) {
         });
 }
 
+/// The audio language chosen for this title before. The player opens with it: switching
+/// after the first picture starts the TV's player over, a second of standing picture.
+pub(in super::super) fn remembered_audio(
+    meta: &Value,
+    settings: &fluxa_ui::SettingsModel,
+) -> Option<String> {
+    let id = meta.get("id").and_then(Value::as_str)?;
+    settings.values.get(MEMORY_KEY)?.get(id)?["audio"]
+        .as_str()
+        .filter(|language| !language.is_empty())
+        .map(ToOwned::to_owned)
+}
+
 pub(in super::super) fn restore_tracks(
     player: &mut PlayerSession,
     video: &mut dyn VideoBackend,
