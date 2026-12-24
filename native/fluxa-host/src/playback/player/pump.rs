@@ -34,7 +34,41 @@ pub(super) fn pick_another_source(state: &mut RendererState) {
         .push(NativeAction::StartPlayback { item });
 }
 
+/// Test only: which part of a slow pump took the time.
+struct Laps {
+    start: Instant,
+    last: Instant,
+    parts: String,
+}
+
+impl Laps {
+    fn lap(&mut self, name: &str) {
+        let now = Instant::now();
+        let ms = now.duration_since(self.last).as_millis();
+        if ms >= 3 {
+            self.parts.push_str(&format!(" {name}={ms}"));
+        }
+        self.last = now;
+    }
+}
+
+impl Drop for Laps {
+    fn drop(&mut self) {
+        self.lap("end");
+        let ms = self.start.elapsed().as_millis();
+        if ms >= 20 {
+            eprintln!("slow pump: {ms} ms:{}", self.parts);
+        }
+    }
+}
+
 pub(crate) fn pump(state: &mut RendererState) {
+    let begun = Instant::now();
+    let mut laps = Laps {
+        start: begun,
+        last: begun,
+        parts: String::new(),
+    };
     fall_back_to_sources(state);
     if let Some((time, _)) = state
         .player
@@ -59,6 +93,7 @@ pub(crate) fn pump(state: &mut RendererState) {
     menu::tick_subtitle_lift(state);
     subtitle_sync::tick(state);
     external_audio::tick(state);
+    laps.lap("ticks");
     let RendererState {
         shuffle,
         player,
@@ -79,6 +114,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         (None, Some(snapshot)) => snapshot.clone(),
         (None, None) => return,
     };
+    laps.lap("snapshot");
     player.passthrough = video.as_ref().is_some_and(|video| video.passthrough());
     if player.snapshot_logo.is_none() {
         player.snapshot_logo = detail_logo(&snapshot, &player.meta);
@@ -145,8 +181,10 @@ pub(crate) fn pump(state: &mut RendererState) {
     }
     let mut advance = false;
     let mut restart_at = None;
+    laps.lap("load");
     if let Some(video) = video.as_mut() {
         let mut status = video.status();
+        laps.lap("status");
         if player.loaded_url.is_none() {
             status = VideoStatus::default();
         }
@@ -155,7 +193,9 @@ pub(crate) fn pump(state: &mut RendererState) {
         player.status = status;
         player.pin_volume();
         restart_at = recover::tick(player, &snapshot);
+        laps.lap("recover");
         player.subtitle = video.subtitle();
+        laps.lap("subtitle");
         if player.status.has_frame && player.loaded_url.is_some() && !player.tracks_restored {
             player.tracks_restored = true;
             menu::restore_tracks(player, video.as_mut(), settings);
@@ -176,8 +216,11 @@ pub(crate) fn pump(state: &mut RendererState) {
                 player.trickplay = Some(trickplay::from_source(source));
             }
         }
+        laps.lap("previews");
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
+        laps.lap("overlay");
         refresh_stats(player, video.as_mut(), &snapshot);
+        laps.lap("stats");
         let thumbnail = player
             .trickplay
             .as_mut()
@@ -217,6 +260,7 @@ pub(crate) fn pump(state: &mut RendererState) {
             }
         }
     }
+    laps.lap("thumbnail");
     if !player.status.has_frame {
         let preload = player
             .torrent_link
@@ -235,7 +279,9 @@ pub(crate) fn pump(state: &mut RendererState) {
     if shuffle.is_none() && !player.local {
         tick_recommendations(player, session, settings, &snapshot);
     }
+    laps.lap("display");
     publish_media(player, video);
+    laps.lap("media");
     if let Some(at) = restart_at {
         recover::restart(state, at, &snapshot);
         return;
