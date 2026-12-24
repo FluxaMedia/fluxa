@@ -1,4 +1,5 @@
 use super::*;
+use std::ops::Range;
 
 pub(super) struct View<'a> {
     pub(super) scrolled: &'a HashMap<String, Vec2>,
@@ -38,10 +39,26 @@ impl View<'_> {
     }
 
     pub(super) fn covers(&self, track: &Track, pins: &[usize]) -> bool {
+        if track.unfinished {
+            return false;
+        }
         let offset = self.offset(track);
         let extent = self.extent(track);
-        let need = track.demand(offset, extent, track.overscan(extent) * 0.5, self.margin, pins);
-        track.holds(&need)
+        let (over, margin) = self.reach(track, offset, extent);
+        track.holds(&track.demand(offset, extent, over * 0.5, margin, pins))
+    }
+
+    fn reach(&self, track: &Track, offset: f32, extent: f32) -> (f32, usize) {
+        let untouched = track.axis == Some(Axis::X) && offset <= 0.0;
+        if untouched && self.margin < AHEAD {
+            (0.0, 0)
+        } else {
+            (track.overscan(extent), self.margin)
+        }
+    }
+
+    pub(super) fn fills(&self, track: &Track, pins: &[usize]) -> bool {
+        track.hidden || track.holds(&track.demand(self.offset(track), self.extent(track), 0.0, 0, pins))
     }
 }
 
@@ -88,6 +105,10 @@ pub(super) struct Pass<'a> {
     pub(super) seen: Vec<String>,
     pub(super) tweening: bool,
     pub(super) changed: bool,
+    pub(super) lines: usize,
+    pub(super) cards: usize,
+    pub(super) hidden: bool,
+    pub(super) short: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -101,6 +122,7 @@ pub(super) struct Listed {
     key: String,
     source: String,
     items: Vec<Vec<usize>>,
+    in_sight: Vec<Range<usize>>,
 }
 
 pub(super) fn proportional(skin: &Resolved, style: &Style) -> bool {
@@ -182,7 +204,10 @@ impl Pass<'_> {
                 continue;
             };
             let key = child.key.clone();
-            let mut track = self.tracks.remove(&key).unwrap_or_default();
+            let mut track = self.tracks.remove(&key).unwrap_or_else(|| Track {
+                estimate: self.neighbour_size(axis),
+                ..Track::default()
+            });
             let count = handle.count();
             track.axis = Some(axis);
             track.count = count;
@@ -202,11 +227,18 @@ impl Pass<'_> {
             let extent = self.view.extent(&track);
             let over = track.overscan(extent);
             let ahead = track.demand(offset, extent, over, AHEAD, &pins);
-            let spans = if self.view.margin == AHEAD {
-                ahead
-            } else {
-                track.keeping(track.demand(offset, extent, over, 1, &pins), &ahead)
-            };
+            let (reach, margin) = self.view.reach(&track, offset, extent);
+            let wanted = track.demand(offset, extent, reach, margin, &pins);
+            let mut in_sight = track.demand(offset, extent, 0.0, 0, &pins);
+            if horizontal && self.hidden {
+                in_sight.truncate(1);
+                in_sight.iter_mut().for_each(|range| range.end = range.end.min(range.start + 1));
+            }
+            let budget = if horizontal { &mut self.cards } else { &mut self.lines };
+            let (spans, short) = track.grow(in_sight.clone(), wanted, &ahead, budget);
+            self.short |= short;
+            track.hidden = horizontal && self.hidden;
+            track.unfinished = horizontal && short;
             let fallback = window::guess(axis, per_line, extent);
             let lines = track.lines();
             let mut lead = None;
@@ -254,11 +286,25 @@ impl Pass<'_> {
                 key: key.clone(),
                 source: track.source.clone(),
                 items: vec![Vec::new(); count],
+                in_sight: if horizontal { vec![0..lines] } else { in_sight },
             });
             self.tracks.insert(key, track);
             base += count;
         }
         (nodes, marks, listed)
+    }
+
+    fn neighbour_size(&self, axis: Axis) -> Option<f32> {
+        let (list, at) = self.item.as_ref()?;
+        self.tracks
+            .values()
+            .filter(|track| track.axis == Some(axis) && !track.sizes.is_empty())
+            .filter_map(|track| {
+                let (owner, item) = track.parent.as_ref()?;
+                (owner == list).then_some(((item.abs_diff(*at), *item), track))
+            })
+            .min_by_key(|(distance, _)| *distance)
+            .map(|(_, track)| track.average(0.0))
     }
 
     fn covered(&self, key: &str) -> bool {
@@ -542,6 +588,7 @@ impl Widget {
         let mut previous: Vec<Option<Self>> = previous.into_iter().map(Some).collect();
         let mut cursor = 0;
         let outer = pass.item.clone();
+        let hidden = pass.hidden;
         let mut built = Vec::with_capacity(nodes.len());
         let mut start = 0;
         while start < nodes.len() {
@@ -556,6 +603,8 @@ impl Widget {
                 .collect();
             if let Some((slot, at)) = item {
                 pass.item = Some((listed[slot].source.clone(), at));
+                let line = at / pass.tracks.get(&listed[slot].key).map_or(1, |track| track.per_line.max(1));
+                pass.hidden = hidden || !listed[slot].in_sight.iter().any(|range| range.contains(&line));
             }
             let ordinal = pass.ordinal;
             let widgets = Self::reconcile(kept, &nodes[start..end], &marks[start..end], pass, ancestors, links, signature);
@@ -566,6 +615,7 @@ impl Widget {
                 }
             }
             pass.item = outer.clone();
+            pass.hidden = hidden;
             built.extend(widgets);
             start = end;
         }

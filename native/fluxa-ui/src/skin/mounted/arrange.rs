@@ -1,6 +1,7 @@
 use super::*;
 
 pub(super) const AHEAD: usize = 2;
+const CARDS_PER_FRAME: usize = 2;
 
 pub(super) fn shift(widget: &Widget, by: Vec2, placed: &mut Placed) {
     if let Some(rect) = placed.get_mut(&widget.id) {
@@ -162,11 +163,19 @@ impl MountedSkin {
     }
 
     pub(super) fn settled(&self, viewport: Viewport) -> bool {
+        self.every_track(viewport, |view, track, pins| view.covers(track, pins))
+    }
+
+    fn filled(&self, viewport: Viewport) -> bool {
+        self.every_track(viewport, |view, track, pins| view.fills(track, pins))
+    }
+
+    fn every_track(&self, viewport: Viewport, held: fn(&View<'_>, &Track, &[usize]) -> bool) -> bool {
         let view = self.view(viewport);
         let pins = self.pins.borrow();
         self.roots.iter().flat_map(|root| &root.tracks).all(|key| {
             self.tracks.get(key).is_some_and(|track| {
-                view.covers(track, &pinned(&pins, &self.revealed, key, track))
+                held(&view, track, &pinned(&pins, &self.revealed, key, track))
             })
         })
     }
@@ -216,13 +225,12 @@ impl MountedSkin {
             && !self.gliding.get()
             && !source_changed
             && self.viewport == Some(viewport);
-        if !source_changed
-            && !prepare
-            && !reshaped
-            && !restyle
-            && invalid.is_empty()
-            && self.settled(viewport)
-        {
+        let mut rebuild = prepare
+            || source_changed
+            || restyle
+            || !invalid.is_empty()
+            || !self.settled(viewport);
+        if !rebuild && !reshaped {
             self.viewport = Some(viewport);
             return false;
         }
@@ -232,8 +240,15 @@ impl MountedSkin {
         let mut moved = reshaped || !invalid.is_empty() || restyle;
         let mut unsolved = moved;
         let mut rebuilt = false;
+        let unfinished = self
+            .roots
+            .iter()
+            .flat_map(|root| &root.tracks)
+            .any(|key| self.tracks.get(key).is_some_and(|track| track.unfinished));
+        let mut lines = usize::from(!unfinished);
+        let mut cards = CARDS_PER_FRAME;
+        let mut short = false;
         for _ in 0..SETTLE_PASSES {
-            let rebuild = prepare || source_changed || restyle || !invalid.is_empty() || !self.settled(viewport);
             let seen = if rebuild {
                 rebuilt = true;
                 let pins = self.pins.borrow().clone();
@@ -262,6 +277,10 @@ impl MountedSkin {
                     seen: Vec::new(),
                     tweening: false,
                     changed: false,
+                    lines,
+                    cards,
+                    hidden: false,
+                    short: false,
                 };
                 self.roots = Widget::reconcile(
                     std::mem::take(&mut self.roots),
@@ -273,6 +292,9 @@ impl MountedSkin {
                     0,
                 );
                 let changed = pass.changed;
+                lines = pass.lines;
+                cards = pass.cards;
+                short = pass.short;
                 let seen = std::mem::take(&mut pass.seen);
                 self.animating |= pass.tweening;
                 restyle = false;
@@ -297,11 +319,12 @@ impl MountedSkin {
                 invalidate(&self.roots, id);
             }
             unsolved = !invalid.is_empty();
-            if !unsolved && self.settled(viewport) {
+            if !unsolved && self.filled(viewport) {
                 break;
             }
+            rebuild = prepare || source_changed || unsolved || !self.settled(viewport);
         }
-        self.behind = rebuilt && !prepare;
+        self.behind = short || rebuilt && !prepare;
         self.source = Some(source.clone());
         self.viewport = Some(viewport);
         self.style_generation = style_generation;

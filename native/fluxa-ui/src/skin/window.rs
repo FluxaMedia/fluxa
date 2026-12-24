@@ -31,6 +31,9 @@ pub(super) struct Track {
     pub strips: usize,
     pub source: String,
     pub parent: Option<(String, usize)>,
+    pub estimate: Option<f32>,
+    pub hidden: bool,
+    pub unfinished: bool,
 }
 
 pub(super) fn guess(axis: Axis, per_line: usize, extent: f32) -> f32 {
@@ -46,9 +49,9 @@ impl Track {
         self.count.div_ceil(self.per_line.max(1))
     }
 
-    fn average(&self, fallback: f32) -> f32 {
+    pub fn average(&self, fallback: f32) -> f32 {
         if self.sizes.is_empty() {
-            return fallback;
+            return self.estimate.unwrap_or(fallback);
         }
         self.sizes.values().sum::<f32>() / self.sizes.len() as f32
     }
@@ -94,6 +97,34 @@ impl Track {
             }
         }
         merge(ranges)
+    }
+
+    pub fn grow(
+        &self,
+        urgent: Vec<Range<usize>>,
+        wanted: Vec<Range<usize>>,
+        ahead: &[Range<usize>],
+        budget: &mut usize,
+    ) -> (Vec<Range<usize>>, bool) {
+        if !self.holds(&urgent) {
+            *budget = 0;
+        }
+        let near = urgent.first().map_or(0, |range| range.start);
+        let spans = self.keeping(urgent, ahead);
+        let mut missing: Vec<usize> = wanted
+            .into_iter()
+            .flatten()
+            .filter(|line| !spans.iter().any(|span| span.contains(line)))
+            .collect();
+        missing.sort_by_key(|line| line.abs_diff(near));
+        let taken = missing.len().min(*budget);
+        *budget -= taken;
+        let short = taken < missing.len();
+        let grown = spans
+            .into_iter()
+            .chain(missing.into_iter().take(taken).map(|line| line..line + 1))
+            .collect();
+        (merge(grown), short)
     }
 
     pub fn demand(
@@ -188,6 +219,19 @@ mod tests {
     fn a_far_pin_adds_its_own_segment_instead_of_mounting_the_gap() {
         let track = track(100, 1, 90.0);
         assert_eq!(track.demand(0.0, 300.0, 0.0, 1, &[50]), vec![0..4, 49..52]);
+    }
+
+    #[test]
+    fn lines_out_of_sight_mount_one_at_a_time() {
+        let mut track = track(100, 1, 90.0);
+        let mount = |track: &mut Track| {
+            let (spans, short) = track.grow(vec![0..3], vec![0..5], &[0..6], &mut 1);
+            track.spans = spans.clone();
+            (spans, short)
+        };
+        assert_eq!(mount(&mut track), (vec![0..3], true));
+        assert_eq!(mount(&mut track), (vec![0..4], true));
+        assert_eq!(mount(&mut track), (vec![0..5], false));
     }
 
     #[test]
