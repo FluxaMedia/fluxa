@@ -124,6 +124,14 @@ fn key(text: &str, style: Style, max_width: Option<f32>) -> u64 {
     hasher.finish()
 }
 
+fn unwrapped_key(text: &str, style: Style) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    style.size.to_bits().hash(&mut hasher);
+    style.weight.to_bits().hash(&mut hasher);
+    hasher.finish()
+}
+
 impl Shaper {
     pub fn new() -> Self {
         Self {
@@ -199,15 +207,8 @@ impl Shaper {
     }
 
     fn fit_size(&mut self, text: &str, style: Style, max_width: Option<f32>) -> (f32, f32) {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        text.hash(&mut hasher);
-        style.size.to_bits().hash(&mut hasher);
-        style.weight.to_bits().hash(&mut hasher);
-        let base = hasher.finish();
-        let mut layout = match self.laid.take(base, text) {
-            Some(layout) => layout,
-            None => self.build(text, style),
-        };
+        let base = unwrapped_key(text, style);
+        let mut layout = self.unwrapped(base, text, style);
         layout.break_all_lines(max_width);
         let size = (layout.width(), layout.height());
         let end = (style.lines > 0 && layout.len() > style.lines)
@@ -241,6 +242,13 @@ impl Shaper {
         fits
     }
 
+    fn unwrapped(&mut self, key: u64, text: &str, style: Style) -> Layout<()> {
+        match self.laid.take(key, text) {
+            Some(layout) => layout,
+            None => self.build(text, style),
+        }
+    }
+
     fn build(&mut self, text: &str, style: Style) -> Layout<()> {
         let mut builder = self
             .layouts
@@ -254,7 +262,10 @@ impl Shaper {
     }
 
     fn fit(&mut self, text: &str, style: Style, max_width: Option<f32>, glyphs: bool) -> Shaped {
-        let shaped = self.layout_once(text, style, max_width, glyphs);
+        let base = unwrapped_key(text, style);
+        let mut layout = self.unwrapped(base, text, style);
+        let shaped = place(&mut layout, style, max_width, glyphs);
+        self.laid.put(base, text, layout);
         if style.lines == 0 || shaped.lines <= style.lines {
             return shaped;
         }
@@ -270,55 +281,50 @@ impl Shaper {
         max_width: Option<f32>,
         glyphs: bool,
     ) -> Shaped {
-        let mut builder = self
-            .layouts
-            .ranged_builder(&mut self.fonts, text, 1.0, true);
-        builder.push_default(StyleProperty::FontFamily(FontFamily::Source(
-            self.stack.as_str().into(),
-        )));
-        builder.push_default(StyleProperty::FontSize(style.size));
-        builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
-        let mut layout: Layout<()> = builder.build(text);
-        layout.break_all_lines(max_width);
-        layout.set_alignment(
-            match style.align {
-                Align::Start => parley::Alignment::Start,
-                Align::Center => parley::Alignment::Center,
-                Align::End => parley::Alignment::End,
-            },
-            parley::AlignmentOptions::default(),
-        );
+        place(&mut self.build(text, style), style, max_width, glyphs)
+    }
+}
 
-        let mut placed = Vec::new();
-        for line in layout.lines() {
-            if !glyphs {
-                break;
-            }
-            for item in line.items() {
-                let PositionedLayoutItem::GlyphRun(run) = item else {
-                    continue;
-                };
-                let font = run.run().font();
-                let mut x = run.offset();
-                let y = run.baseline();
-                for glyph in run.glyphs() {
-                    placed.push(Glyph {
-                        font: font.clone(),
-                        id: glyph.id,
-                        x: x + glyph.x,
-                        y: y - glyph.y,
-                        size: run.run().font_size(),
-                    });
-                    x += glyph.advance;
-                }
+fn place(layout: &mut Layout<()>, style: Style, max_width: Option<f32>, glyphs: bool) -> Shaped {
+    layout.break_all_lines(max_width);
+    layout.set_alignment(
+        match style.align {
+            Align::Start => parley::Alignment::Start,
+            Align::Center => parley::Alignment::Center,
+            Align::End => parley::Alignment::End,
+        },
+        parley::AlignmentOptions::default(),
+    );
+
+    let mut placed = Vec::new();
+    for line in layout.lines() {
+        if !glyphs {
+            break;
+        }
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
+                continue;
+            };
+            let font = run.run().font();
+            let mut x = run.offset();
+            let y = run.baseline();
+            for glyph in run.glyphs() {
+                placed.push(Glyph {
+                    font: font.clone(),
+                    id: glyph.id,
+                    x: x + glyph.x,
+                    y: y - glyph.y,
+                    size: run.run().font_size(),
+                });
+                x += glyph.advance;
             }
         }
-        Shaped {
-            width: layout.width(),
-            height: layout.height(),
-            lines: layout.len(),
-            glyphs: placed,
-        }
+    }
+    Shaped {
+        width: layout.width(),
+        height: layout.height(),
+        lines: layout.len(),
+        glyphs: placed,
     }
 }
 
