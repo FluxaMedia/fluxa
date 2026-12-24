@@ -180,17 +180,7 @@ impl SeekPreview {
             && let Some((time, found)) = client.take_thumbnail()
         {
             self.asked = self.asked.saturating_sub(1);
-            let Some(found) = found else {
-                continue;
-            };
-            if found.exact && self.wanted.is_some_and(|(wanted, _)| wanted == time) {
-                self.wanted = None;
-            }
-            ready = Some(Thumbnail {
-                time: found.time,
-                size: [found.width, found.height],
-                rgba: found.rgba,
-            });
+            ready = self.accept(time, found);
         }
         let due = self.tried.is_none_or(|at| at.elapsed() >= THUMBNAIL_RETRY);
         if due && self.asked == 0 && self.wanted.is_some() {
@@ -201,6 +191,20 @@ impl SeekPreview {
 
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// The answer for `time`, unless another picture is wanted by now.
+    fn accept(&mut self, time: f64, found: Option<fluxa_mpv::SeekThumbnail>) -> Option<Thumbnail> {
+        let found = found?;
+        self.wanted.filter(|(wanted, _)| *wanted == time)?;
+        if found.exact {
+            self.wanted = None;
+        }
+        Some(Thumbnail {
+            time: found.time,
+            size: [found.width, found.height],
+            rgba: found.rgba,
+        })
     }
 
     fn attempt(&mut self, client: &fluxa_mpv::MpvClientHandle) {
@@ -485,5 +489,32 @@ impl MpvSession {
     pub fn stop(&mut self) {
         let _ = self.client.command_args(&["stop"]);
         self.seek_preview.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_picture_of_another_place_is_not_shown() {
+        let found = |time, exact| {
+            Some(fluxa_mpv::SeekThumbnail {
+                width: 1,
+                height: 1,
+                time,
+                exact,
+                rgba: vec![0; 4],
+            })
+        };
+        let mut preview = SeekPreview::default();
+        preview.wanted = Some((90.0, Instant::now()));
+        assert!(preview.accept(10.0, found(10.0, true)).is_none());
+        // Near the place: shown, and the exact one still wanted.
+        assert!(preview.accept(90.0, found(88.5, false)).is_some());
+        assert!(preview.accept(90.0, found(90.0, true)).is_some());
+        assert!(preview.wanted.is_none());
+        preview.clear();
+        assert!(preview.accept(90.0, found(90.0, true)).is_none());
     }
 }
