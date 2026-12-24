@@ -90,7 +90,7 @@ struct Window {
 static WINDOW: std::sync::Mutex<Window> =
     std::sync::Mutex::new(Window { jumped: None, position: 0.0, since: None, frames: Vec::new() });
 /// Milliseconds between two window frames just after a jump, 0: as ever.
-pub static WINDOW_PAUSE: AtomicU32 = AtomicU32::new(0);
+pub static WINDOW_PAUSE: AtomicU32 = AtomicU32::new(250);
 
 pub(crate) fn note_position(position: f64, buffering: bool) {
     if let Ok(mut window) = WINDOW.lock() {
@@ -125,6 +125,11 @@ pub(crate) fn window_pause(last: Instant) -> Option<Instant> {
     let jumped = WINDOW.lock().ok()?.jumped?;
     (pause > 0 && jumped.elapsed() < Duration::from_millis(1500))
         .then(|| last + Duration::from_millis(pause.into()))
+}
+
+/// Whether the open video is on the second plane right now.
+pub(crate) fn on_second_plane() -> bool {
+    ON_SECOND_PLANE.load(Ordering::Relaxed)
 }
 
 pub fn prepare_subtitles(on: bool) {

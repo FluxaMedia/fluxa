@@ -2,7 +2,9 @@ use crate::*;
 
 pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     let at = next_wanted_redraw(state)?;
-    let paused = state.player.as_ref().and_then(|_| crate::playback::video_path::window_pause(state.last_frame));
+    // What a key or an animation asks for is drawn at once.
+    let calm = state.wake_cause == "player" && state.player.is_some();
+    let paused = calm.then(|| crate::playback::video_path::window_pause(state.last_frame)).flatten();
     Some(paused.map_or(at, |until| at.max(until)))
 }
 

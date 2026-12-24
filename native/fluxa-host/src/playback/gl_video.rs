@@ -482,7 +482,7 @@ impl GlVideo {
             let fps = player.session.client().query_property("container-fps");
             player.fps = fps.and_then(|fps| fps.parse().ok()).unwrap_or(24000.0 / 1001.0);
         }
-        let second = super::video_path::SECOND_PLANE.load(std::sync::atomic::Ordering::Relaxed);
+        let second = super::video_path::on_second_plane();
         if outside != player.outside && !second {
             // The path shows each picture at its time by itself, so mpv may draw them
             // as far ahead as there are buffers: after a jump the GPU is up to 100 ms late.
