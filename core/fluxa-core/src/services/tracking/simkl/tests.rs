@@ -418,3 +418,12 @@ fn episodes_of_an_unfinished_show_count_as_watched() {
     assert_eq!(watched["tt0944947:1:1"], true);
     assert!(watched.get("tt0944947").is_none());
 }
+
+#[test]
+fn anime_episodes_are_also_watched_under_their_tvdb_numbering() {
+    let shows = json!({"shows": [{"anime_type": "tv", "show": {"ids": {"imdb": "tt0388629", "kitsu": "12"}},
+        "seasons": [{"number": 1, "episodes": [{"number": 62, "tvdb": {"season": 2, "episode": 1}}]}]}]});
+    let watched = simkl_watched_episodes(&shows.to_string());
+    assert_eq!(watched["kitsu:12:1:62"], true);
+    assert_eq!(watched["tt0388629:2:1"], true);
+}

@@ -49,7 +49,7 @@ fn only_the_moved_domain_is_fetched_with_date_from() {
         .map(|request| request["url"].as_str().unwrap())
         .collect();
     assert_eq!(urls.len(), 2);
-    assert!(urls[0].contains("/sync/all-items/shows?next_watch_info=yes&extended=full&episode_watched_at=yes&date_from=t1"));
+    assert!(urls[0].contains("/sync/all-items/shows?next_watch_info=yes&extended=full_anime_seasons&episode_watched_at=yes&date_from=t1"));
     assert!(urls[1].contains("extended=simkl_ids_only"));
 }
 

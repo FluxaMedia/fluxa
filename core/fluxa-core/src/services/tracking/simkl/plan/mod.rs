@@ -9,7 +9,7 @@ const TYPES: [(&str, &str); 3] = [
 ];
 const FULL_RESYNC_SECONDS: i64 = 7 * 24 * 60 * 60;
 const SYNC_SCHEMA: i64 = 5;
-const ITEMS_QUERY: &str = "next_watch_info=yes&extended=full&episode_watched_at=yes";
+const ITEMS_QUERY: &str = "next_watch_info=yes&extended=full_anime_seasons&episode_watched_at=yes";
 const STATUSES: [&str; 5] = ["plantowatch", "watching", "completed", "dropped", "hold"];
 
 fn with_rewatch(args: &Value, path: String) -> String {

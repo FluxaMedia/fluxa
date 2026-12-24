@@ -478,6 +478,25 @@ pub(crate) fn simkl_library_to_items_json(shows_json: &str, movies_json: &str) -
     serde_json::to_string(&items).ok()
 }
 
+fn simkl_western_ids(source: &Value) -> Vec<String> {
+    ["imdb", "tmdb", "tvdb"]
+        .iter()
+        .filter_map(|key| {
+            let id = source.pointer(&format!("/ids/{key}"))?;
+            let id = id
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| id.as_i64().map(|n| n.to_string()))
+                .filter(|id| !id.is_empty())?;
+            Some(if *key == "imdb" {
+                id
+            } else {
+                format!("{key}:{id}")
+            })
+        })
+        .collect()
+}
+
 fn simkl_alias_ids(entry: &Value, source: &Value) -> Vec<String> {
     let mut aliases: Vec<String> = simkl_content_id(source).into_iter().collect();
     let keys: &[&str] = if simkl_is_anime(entry, source) {
@@ -526,6 +545,21 @@ pub(crate) fn simkl_watched_episodes(shows_json: &str) -> Value {
                 };
                 for alias in &aliases {
                     ids.insert(format!("{alias}:{number}:{episode}"), Value::Bool(true));
+                }
+            }
+            for (season, episode) in season["episodes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|episode| {
+                    Some((
+                        episode.pointer("/tvdb/season")?.as_i64()?,
+                        episode.pointer("/tvdb/episode")?.as_i64()?,
+                    ))
+                })
+            {
+                for series in simkl_western_ids(show) {
+                    ids.insert(format!("{series}:{season}:{episode}"), Value::Bool(true));
                 }
             }
         }
