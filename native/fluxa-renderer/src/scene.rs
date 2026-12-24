@@ -117,7 +117,8 @@ impl SceneRenderer {
             ],
             immediate_size: 0,
         });
-        let replace = build_pipeline(device, &layout, &shader, format, None, &[]);
+        let flat = ["GLYPH", "IMAGE", "RAMP", "ROUNDED", "SHADOW", "EDGES", "TURNED"].map(|name| (name, 0.0));
+        let replace = build_pipeline(device, &layout, &shader, format, None, &flat);
         let cut = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
