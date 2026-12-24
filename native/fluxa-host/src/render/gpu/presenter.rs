@@ -61,10 +61,10 @@ impl Output {
             let _queue = fluxa_renderer::queue_gate::guard();
             self.queue.submit([commands]);
         }
-        copied();
         if let Some(hook) = &frame.hook {
             hook();
         }
+        copied();
         let _queue = fluxa_renderer::queue_gate::guard();
         self.queue.present(target);
         true

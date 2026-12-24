@@ -186,16 +186,19 @@ const STARVED_FRAME_POLL: Duration = Duration::from_millis(100);
 const STARVED_AFTER: Duration = Duration::from_millis(400);
 const FIRST_FRAME_GRACE: Duration = Duration::from_millis(1500);
 
-struct AccessEvent(accesskit_winit::Event);
+enum LoopEvent {
+    Access(accesskit_winit::Event),
+    Presentable,
+}
 
-impl From<accesskit_winit::Event> for AccessEvent {
+impl From<accesskit_winit::Event> for LoopEvent {
     fn from(event: accesskit_winit::Event) -> Self {
-        Self(event)
+        Self::Access(event)
     }
 }
 
 struct App {
-    proxy: EventLoopProxy<AccessEvent>,
+    proxy: EventLoopProxy<LoopEvent>,
     access: Option<accesskit_winit::Adapter>,
     access_tree: Option<fluxa_host::AccessTree>,
     access_at: Instant,
@@ -203,6 +206,9 @@ struct App {
     window: Option<Arc<Window>>,
     redraw_asked: Arc<AtomicBool>,
     redraw_pending: Option<Instant>,
+    rendered_at: Option<Instant>,
+    redraw_spacing: Duration,
+    awaiting_present: Arc<AtomicBool>,
     gamepad: Option<Gilrs>,
     axis_dirs: [i8; 2],
     right_stick_y: f32,
@@ -221,7 +227,7 @@ struct App {
 }
 
 impl App {
-    fn new(proxy: EventLoopProxy<AccessEvent>) -> Self {
+    fn new(proxy: EventLoopProxy<LoopEvent>) -> Self {
         Self {
             proxy,
             access: None,
@@ -231,6 +237,9 @@ impl App {
             window: None,
             redraw_asked: Arc::default(),
             redraw_pending: None,
+            rendered_at: None,
+            redraw_spacing: Duration::ZERO,
+            awaiting_present: Arc::default(),
             gamepad: Gilrs::new().ok(),
             axis_dirs: [0; 2],
             right_stick_y: 0.0,
@@ -542,7 +551,7 @@ unsafe impl Send for SurfaceHandles {}
 #[cfg(not(target_os = "macos"))]
 unsafe impl Sync for SurfaceHandles {}
 
-impl ApplicationHandler<AccessEvent> for App {
+impl ApplicationHandler<LoopEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -595,6 +604,13 @@ impl ApplicationHandler<AccessEvent> for App {
         host.set_folder_picker(Box::new(pick_folder));
         let notified = window.clone();
         host.set_pre_present(std::sync::Arc::new(move || notified.pre_present_notify()));
+        let proxy = self.proxy.clone();
+        let awaiting = self.awaiting_present.clone();
+        host.on_presentable(Arc::new(move || {
+            if awaiting.swap(false, Ordering::AcqRel) {
+                let _ = proxy.send_event(LoopEvent::Presentable);
+            }
+        }));
         #[cfg(target_os = "linux")]
         mpris::start(host.clone());
         #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -676,14 +692,18 @@ impl ApplicationHandler<AccessEvent> for App {
         window.request_redraw();
         deeplink::attach(window.clone());
         self.host = Some(host);
+        self.redraw_spacing = redraw_spacing(&window);
         self.window = Some(window);
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AccessEvent) {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: LoopEvent) {
         let Some(host) = self.host.as_ref() else {
             return;
         };
-        match event.0.window_event {
+        let LoopEvent::Access(event) = event else {
+            return;
+        };
+        match event.window_event {
             accesskit_winit::WindowEvent::InitialTreeRequested => {
                 self.access_tree = None;
                 self.push_access(true);
@@ -733,8 +753,16 @@ impl ApplicationHandler<AccessEvent> for App {
             self.redraw_asked.store(true, Ordering::Relaxed);
             window.request_redraw();
         }
-        let mut wake = host.next_redraw();
+        let mut wake = if self.wheel.active() {
+            Some(Instant::now())
+        } else {
+            host.next_redraw()
+        };
         let now = Instant::now();
+        if let Some(rendered) = self.rendered_at {
+            let earliest = rendered + self.redraw_spacing;
+            wake = wake.map(|at| at.max(earliest));
+        }
         if host.waiting_to_exit() {
             let check = now + Duration::from_secs(1);
             wake = Some(wake.map_or(check, |at| at.min(check)));
@@ -744,8 +772,12 @@ impl ApplicationHandler<AccessEvent> for App {
             wake = Some(wake.map_or(grace, |at| at.min(grace)));
         }
         if wake.is_some_and(|at| at <= now) {
-            self.redraw_asked.store(true, Ordering::Relaxed);
-            window.request_redraw();
+            self.awaiting_present.store(true, Ordering::Release);
+            if host.presentable() {
+                self.awaiting_present.store(false, Ordering::Release);
+                self.redraw_asked.store(true, Ordering::Relaxed);
+                window.request_redraw();
+            }
             let since = *self.redraw_pending.get_or_insert(now);
             if now.duration_since(since) >= STARVED_AFTER {
                 host.pump_artwork();
@@ -771,6 +803,11 @@ impl ApplicationHandler<AccessEvent> for App {
         let scale = self.scale();
         if !matches!(event, WindowEvent::RedrawRequested) {
             host.invalidate();
+        }
+        if let WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::Focused(_) = event
+            && let Some(window) = self.window.as_ref()
+        {
+            self.redraw_spacing = redraw_spacing(window);
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -800,13 +837,8 @@ impl ApplicationHandler<AccessEvent> for App {
                 if let Some((x, y)) = self.wheel.step() {
                     host.wheel(x, y);
                 }
+                self.rendered_at = Some(Instant::now());
                 host.render();
-                if self.wheel.active()
-                    && let Some(window) = self.window.as_ref()
-                {
-                    self.redraw_asked.store(true, Ordering::Relaxed);
-                    window.request_redraw();
-                }
                 self.show_window_once(host.gpu_ready());
                 self.after_frame();
             }
@@ -1157,9 +1189,17 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             || sentry::capture_message(&error.message, sentry::Level::Error),
         );
     });
-    let event_loop = EventLoop::<AccessEvent>::with_user_event().build()?;
+    let event_loop = EventLoop::<LoopEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     event_loop.run_app(&mut App::new(proxy))
+}
+
+fn redraw_spacing(window: &Window) -> Duration {
+    let refresh = window
+        .current_monitor()
+        .and_then(|monitor| monitor.refresh_rate_millihertz())
+        .unwrap_or(60_000);
+    Duration::from_secs_f64(500.0 / f64::from(refresh.max(1)))
 }
 
 fn pick_folder() -> Option<std::path::PathBuf> {
