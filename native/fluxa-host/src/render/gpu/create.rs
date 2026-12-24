@@ -280,6 +280,12 @@ impl Gpu {
         host_log(format!("HDR output available: {}", hdr_output.is_some()));
         let mut egui_renderer = EguiWgpuBackend::new(&device, format);
         host_log("egui renderer created");
+        // The TV's colours for video: compiled when the first one opened, this held
+        // the UI for 70 to 340 ms.
+        if crate::images::dom_images::plane() {
+            egui_renderer.prepare_look(&device);
+            host_log("TV colours prepared");
+        }
         let icons = SvgIconRegistry::new(&egui_context, &device, &queue, &mut egui_renderer);
         fluxa_ui::set_rating_logos(
             fluxa_ui::gfx::Context::from_backend(&egui_context),

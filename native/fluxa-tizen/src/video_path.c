@@ -624,6 +624,7 @@ static void *run(void *unused)
 {
     pthread_setname_np(pthread_self(), "video-path");
     fluxa_precise(1);
+    int64_t begun = now_ns(), loaded, granted;
     /* libgfx-video-output uses this one without naming it. */
     dlopen("libxdg-shell-unstable-v6-client.so.0", RTLD_NOW | RTLD_GLOBAL);
     void *rm = open_lib("libtv-resource-manager.so.1", RTLD_LOCAL);
@@ -639,6 +640,7 @@ static void *run(void *unused)
     static int32_t request[64], given[512];
     memset(request, 0, sizeof request);
     memset(given, 0, sizeof given);
+    loaded = now_ns();
     if (!missing) {
         registered = sign_up(conflict, NULL, &handle, NULL);
         /* One main video scaler, as the photo viewer asks for it. */
@@ -648,6 +650,7 @@ static void *run(void *unused)
         if (!registered)
             allocated = take(handle, request, given);
     }
+    granted = now_ns();
     int opened = -1, usable = !allocated;
     if (usable && P.second) {
         P.granted = now_ns();
@@ -669,6 +672,10 @@ static void *run(void *unused)
             unsetenv("EGL_PLATFORM");
         free(before);
     }
+    if (now_ns() - begun > 300000000)
+        SAY("slow to open: libraries %lld ms, the TV's scaler %lld, its window %lld",
+            (long long)(loaded - begun) / 1000000, (long long)(granted - loaded) / 1000000,
+            (long long)(now_ns() - granted) / 1000000);
     SAY("registered %d, scaler %d (id %d), opened %d on window %u", registered, allocated, given[1],
         opened, P.parent);
     if (!opened && P.second) {

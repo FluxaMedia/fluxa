@@ -53,6 +53,18 @@ pub fn set_input_focus_listener(listener: fn()) {
     let _ = INPUT_FOCUS.set(listener);
 }
 
+/// The calling thread's processor time, for the lines about slow frames: the rest of a
+/// frame's time it waited.
+static THREAD_CLOCK: OnceLock<fn() -> Duration> = OnceLock::new();
+
+pub fn set_thread_clock(clock: fn() -> Duration) {
+    let _ = THREAD_CLOCK.set(clock);
+}
+
+fn thread_clock() -> Duration {
+    THREAD_CLOCK.get().map_or(Duration::ZERO, |clock| clock())
+}
+
 pub fn set_logger(logger: fn(&str)) {
     let _ = LOGGER.set(logger);
     fluxa_effects::set_logger(effects_log);

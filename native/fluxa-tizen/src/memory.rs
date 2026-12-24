@@ -18,14 +18,17 @@ fn kind(name: &str) -> &'static str {
     }
 }
 
-/// Resident kB per kind, from the text of /proc/self/smaps.
-fn by_kind(smaps: &str) -> BTreeMap<&'static str, u64> {
+/// Resident and swapped-out kB per kind, from the text of /proc/self/smaps. The TV swaps
+/// parts of a paused app out: resident alone then falls though nothing was freed.
+fn by_kind(smaps: &str) -> BTreeMap<&'static str, (u64, u64)> {
     let mut sums = BTreeMap::new();
     let mut current = "unnamed";
     for line in smaps.lines() {
+        let kb = |rest: &str| rest.split_whitespace().next().and_then(|kb| kb.parse::<u64>().ok()).unwrap_or(0);
         if let Some(rss) = line.strip_prefix("Rss:") {
-            let kb: u64 = rss.split_whitespace().next().and_then(|kb| kb.parse().ok()).unwrap_or(0);
-            *sums.entry(current).or_insert(0) += kb;
+            sums.entry(current).or_insert((0, 0)).0 += kb(rss);
+        } else if let Some(swap) = line.strip_prefix("Swap:") {
+            sums.entry(current).or_insert((0, 0)).1 += kb(swap);
         } else if line.split_whitespace().next().is_some_and(|first| first.contains('-') && !first.ends_with(':')) {
             current = kind(line.split_whitespace().skip(5).collect::<Vec<_>>().join(" ").as_str());
         }
@@ -55,6 +58,18 @@ fn swapped(smaps: &str) -> Vec<(usize, usize, u64)> {
     found
 }
 
+/// The areas whose swapped-out kB fit into `room`, smallest first: those are the many
+/// parts of the program itself, the largest are pictures.
+fn fitting(mut areas: Vec<(usize, usize, u64)>, mut room: u64) -> Vec<(usize, usize, u64)> {
+    areas.sort_by_key(|area| area.2);
+    areas.retain(|area| {
+        let fits = area.2 <= room;
+        room = if fits { room - area.2 } else { 0 };
+        fits
+    });
+    areas
+}
+
 /// Called for every press of a key. During a long pause the TV swaps out what Fluxa does
 /// not use (180 MB under its screensaver), decoded pictures among it. Playing on then
 /// waited for each of them, 8 pictures of 50 to 180 ms. The first press after a while
@@ -66,10 +81,20 @@ pub(crate) fn on_key() {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let Ok(mut last) = LAST.lock() else { return };
     let idle = last.replace(Instant::now()).is_some_and(|last| last.elapsed() > Duration::from_secs(30));
-    if !idle {
-        return;
+    if idle {
+        bring_back(true);
     }
-    let _ = std::thread::Builder::new().name("memory-back".into()).spawn(|| {
+}
+
+/// Reads swapped-out memory back, on a thread of its own: also when Fluxa comes to the
+/// front, where it had shrunk to 46 MB and opening a video waited for the rest. `all`: the
+/// user is about to play on, and needs the decoded pictures, the largest parts, first of
+/// all. Else not more than fits beside what the TV needs: with too little free, one page
+/// would push out another.
+#[cfg(target_os = "linux")]
+pub(crate) fn bring_back(all: bool) {
+    use std::time::Instant;
+    let _ = std::thread::Builder::new().name("memory-back".into()).spawn(move || {
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let kb: u64 = status
             .lines()
@@ -82,13 +107,24 @@ pub(crate) fn on_key() {
         let began = Instant::now();
         let areas = swapped(&std::fs::read_to_string("/proc/self/smaps").unwrap_or_default());
         let read = began.elapsed().as_millis();
+        let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let field = |name: &str| -> u64 {
+            info.lines()
+                .find_map(|line| line.strip_prefix(name))
+                .and_then(|kb| kb.split_whitespace().next()?.parse().ok())
+                .unwrap_or(0)
+        };
+        // A twelfth of the TV's memory stays free for the TV and its player.
+        let (free, spare) = (field("MemAvailable:"), field("MemTotal:") / 12);
+        let areas = if all { areas } else { fitting(areas, free.saturating_sub(spare)) };
         for (start, len, _) in &areas {
             // Only a hint to read pages in. An area that is gone by now is an error, no harm.
             unsafe { libc::madvise(*start as *mut _, *len, libc::MADV_WILLNEED) };
         }
         eprintln!(
-            "memory: the TV had swapped out {} MB, {} areas brought back in {} ms ({read} ms to find them)",
-            kb / 1024, areas.len(), began.elapsed().as_millis()
+            "memory: the TV had swapped out {} MB, {} MB in {} areas brought back in {} ms ({read} ms to find them), {} MB free before",
+            kb / 1024, areas.iter().map(|area| area.2).sum::<u64>() / 1024, areas.len(),
+            began.elapsed().as_millis(), free / 1024
         );
     });
 }
@@ -96,13 +132,16 @@ pub(crate) fn on_key() {
 #[cfg(target_os = "linux")]
 fn report(when: &str) {
     let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default();
+    let sums = by_kind(&smaps);
     let kinds: Vec<String> =
-        by_kind(&smaps).iter().map(|(kind, kb)| format!("{kind} {} MB", kb / 1024)).collect();
+        sums.iter().map(|(kind, (rss, swap))| format!("{kind} {}+{} MB", rss / 1024, swap / 1024)).collect();
+    let (rss, swap) = sums.values().fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1));
     let info = unsafe { libc::mallinfo() };
     let mb = |bytes: libc::c_int| (bytes as u32) >> 20;
     eprintln!(
-        "memory {when}: resident {} | C library: in use {} MB, freed but kept {} MB, large blocks {} MB",
-        kinds.join(", "), mb(info.uordblks), mb(info.fordblks), mb(info.hblkhd)
+        "memory {when}: resident {} MB + swapped out {} MB = {} MB | {} | C library: in use {} MB, \
+         free areas {} MB (most of it given back already), large blocks {} MB",
+        rss / 1024, swap / 1024, (rss + swap) / 1024, kinds.join(", "), mb(info.uordblks), mb(info.fordblks), mb(info.hblkhd)
     );
 }
 
@@ -121,7 +160,15 @@ pub(crate) fn show(trim: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_kind, swapped};
+    use super::{by_kind, fitting, swapped};
+
+    #[test]
+    fn brings_back_only_what_fits() {
+        let areas = vec![(1, 1, 50), (2, 1, 10), (3, 1, 30)];
+        assert_eq!(fitting(areas.clone(), 45), [(2, 1, 10), (3, 1, 30)]);
+        assert_eq!(fitting(areas.clone(), 90).len(), 3);
+        assert!(fitting(areas, 0).is_empty());
+    }
 
     #[test]
     fn finds_swapped_areas() {
@@ -132,10 +179,10 @@ mod tests {
 
     #[test]
     fn sums_by_kind() {
-        let text = "a000-b000 rw-p 00000000 00:00 0 \nRss:   100 kB\nPss: 1 kB\n\
+        let text = "a000-b000 rw-p 00000000 00:00 0 \nRss:   100 kB\nPss: 1 kB\nSwap: 7 kB\nSwapPss: 7 kB\n\
             b000-c000 rw-p 00000000 00:00 0          [heap]\nRss:   30 kB\nVmFlags: rd wr\n\
             c000-d000 rw-p 00000000 00:00 0 \nRss:   5 kB\n";
         let sums = by_kind(text);
-        assert_eq!((sums["unnamed"], sums["C heap"]), (105, 30));
+        assert_eq!((sums["unnamed"], sums["C heap"]), ((105, 7), (30, 0)));
     }
 }

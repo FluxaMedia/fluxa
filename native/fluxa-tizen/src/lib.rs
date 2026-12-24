@@ -17,6 +17,7 @@ mod prof;
 #[cfg(target_os = "linux")]
 mod remote;
 #[cfg(target_os = "linux")]
+mod stall;
 mod vblank;
 #[cfg(target_os = "linux")]
 mod video_path;

@@ -143,6 +143,9 @@ pub(crate) struct FrameTimer {
     started: Instant,
     last: Instant,
     phases: Vec<(&'static str, Duration)>,
+    /// Processor time of this thread at `last`, and in each phase.
+    clock: Duration,
+    busy: Vec<Duration>,
 }
 
 impl FrameTimer {
@@ -152,12 +155,17 @@ impl FrameTimer {
             started: now,
             last: now,
             phases: Vec::new(),
+            clock: crate::thread_clock(),
+            busy: Vec::new(),
         }
     }
 
     pub(crate) fn mark(&mut self, phase: &'static str) {
         let now = Instant::now();
         self.phases.push((phase, now - self.last));
+        let clock = crate::thread_clock();
+        self.busy.push(clock.saturating_sub(self.clock));
+        self.clock = clock;
         self.last = now;
     }
 
@@ -193,8 +201,17 @@ impl FrameTimer {
         let phases = self
             .phases
             .iter()
-            .filter(|(_, spent)| *spent >= Duration::from_millis(2))
-            .map(|(phase, spent)| format!("{phase}={}ms", spent.as_millis()))
+            .zip(&self.busy)
+            .filter(|((_, spent), _)| *spent >= Duration::from_millis(2))
+            .map(|((phase, spent), busy)| {
+                let line = format!("{phase}={}ms", spent.as_millis());
+                // Waited or worked: only worth saying where it took long.
+                if *spent >= Duration::from_millis(20) && crate::THREAD_CLOCK.get().is_some() {
+                    format!("{line}({} busy)", busy.as_millis())
+                } else {
+                    line
+                }
+            })
             .collect::<Vec<_>>()
             .join(" ");
         host_log(format!("Slow {label}: {}ms {phases}", total.as_millis()));

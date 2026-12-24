@@ -107,6 +107,8 @@ fn start(app: App) -> Result<Tv, String> {
     crate::video_path::register();
     crate::gpu::start();
     crate::cpu::start();
+    crate::stall::start();
+    fluxa_host::set_thread_clock(crate::stall::thread_cpu);
     unsafe { std::env::set_var("FLUXA_DATA_DIR", &data) };
     crate::gpu::write_load_shaders(&data);
     fluxa_host::set_logger(|message| eprintln!("{message}"));
@@ -299,7 +301,9 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
         let due = |at: Instant| at <= Instant::now();
         if tv.host.next_redraw().is_some_and(due) {
             crate::prof::frame(true);
+            crate::stall::frame();
             tv.host.render();
+            crate::stall::frame();
             crate::prof::frame(false);
         }
         crate::ime::sync(&tv.host);
@@ -334,7 +338,9 @@ unsafe extern "C" fn on_pause(_: *mut c_void) {
     with(|tv| tv.host.media_command("pause", 0.0));
 }
 
-unsafe extern "C" fn on_resume(_: *mut c_void) {}
+unsafe extern "C" fn on_resume(_: *mut c_void) {
+    crate::memory::bring_back(false);
+}
 
 unsafe extern "C" fn on_terminate(_: *mut c_void) {
     if let Some(tv) = TV.with(|slot| slot.borrow_mut().take()) {

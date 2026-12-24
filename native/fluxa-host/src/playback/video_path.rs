@@ -392,7 +392,9 @@ impl VideoPath {
             return None;
         }
         let began = Instant::now();
-        while (platform.state)() == 0 && began.elapsed() < Duration::from_secs(4) {
+        // Until it is open or refused. Giving up after 4 s was no shorter: closing waits
+        // for the opening to end, and then threw away a path that was ready.
+        while (platform.state)() == 0 {
             std::thread::sleep(Duration::from_millis(5));
         }
         if (platform.state)() <= 0 {

@@ -308,6 +308,10 @@ impl EguiWgpuBackend {
         encoder.finish()
     }
 
+    pub fn prepare_look(&mut self, device: &wgpu::Device) {
+        self.renderer.prepare_look(device);
+    }
+
     /// The colour table for textures given to `draw_with_look`; `None` for off.
     pub fn set_look(
         &mut self,

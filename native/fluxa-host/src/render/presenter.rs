@@ -203,8 +203,10 @@ fn present(
     let t0 = web_time::Instant::now();
     let acquired = surface.map(acquire);
     let t1 = web_time::Instant::now();
+    let mut locked = t1;
     let (texture, commands, failure) = {
         let mut renderer = renderer.lock();
+        locked = web_time::Instant::now();
         renderer.apply_texture_deltas(device, queue, &frame.deltas);
         match acquired {
             Some(Ok(texture)) => {
@@ -227,6 +229,7 @@ fn present(
         }
     };
     let t2 = web_time::Instant::now();
+    let mut held = web_time::Duration::ZERO;
     if let Some(commands) = commands {
         let _queue = fluxa_renderer::queue_gate::guard();
         queue.submit(std::iter::once(commands));
@@ -238,6 +241,7 @@ fn present(
             .and_then(|picture| Some((picture.due?, picture.on_tv_plane)))
         {
             crate::render::refresh::hold(due, on_tv_plane);
+            held = t3.elapsed();
         }
         let _queue = fluxa_renderer::queue_gate::guard();
         queue.present(texture);
@@ -256,6 +260,16 @@ fn present(
                 ms(t3, t4),
             ]);
         }
+    }
+    // The UI waits here for its turn ("queue" in the lines about slow frames).
+    let done = web_time::Instant::now();
+    if (done - started).as_millis() >= 60 {
+        let ms = |from: web_time::Instant, to: web_time::Instant| (to - from).as_millis();
+        eprintln!(
+            "window frame: {} ms: shapes {}, renderer lock {}, drawing {}, GPU queue {}, held {}, swap {}",
+            ms(started, done), ms(started, t0), ms(t1, locked), ms(locked, t2), ms(t2, t3),
+            held.as_millis(), ms(t3, done).saturating_sub(held.as_millis())
+        );
     }
     renderer.lock().free_textures(&frame.deltas.free);
     frame.deltas.clear();

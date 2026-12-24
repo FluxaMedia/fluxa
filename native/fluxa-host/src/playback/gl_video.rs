@@ -111,8 +111,9 @@ struct Player {
     render: Option<MpvRenderState>,
     thread: Option<super::gl_thread::RenderThread>,
     session: MpvSession,
-    texture: wgpu::Texture,
-    framebuffer: glow::NativeFramebuffer,
+    /// Only when mpv draws on the UI thread (render).
+    target: Option<(wgpu::Texture, glow::NativeFramebuffer)>,
+    size: [u32; 2],
     device: wgpu::Device,
     first_frame: bool,
     started_at: Option<f64>,
@@ -299,6 +300,42 @@ impl Player {
         } else {
             (Some(render), None)
         };
+        let target = match render.as_mut() {
+            Some(render) => Some(Self::target(device, size, render)?),
+            None => None,
+        };
+        client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
+        let mut session = MpvSession::prepare(client, url, None, preview, plan)?;
+        // The drawing thread is still making its context: see draw.
+        if thread.is_none() {
+            session.start()?;
+        }
+        Ok(Self {
+            render,
+            thread,
+            session,
+            target,
+            size,
+            device: device.clone(),
+            first_frame: false,
+            started_at: None,
+            advanced: false,
+            cache_logged: Instant::now(),
+            perf_logged: Instant::now(),
+            drops: [0; 3],
+            timer: GpuTimer::default(),
+            outside: false,
+            fps: 0.0,
+            even: None,
+        })
+    }
+
+    /// What mpv draws into on the UI thread, and its render context.
+    fn target(
+        device: &wgpu::Device,
+        size: [u32; 2],
+        render: &mut MpvRenderState,
+    ) -> Result<(wgpu::Texture, glow::NativeFramebuffer), String> {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mpv overlay"),
             size: wgpu::Extent3d {
@@ -327,35 +364,10 @@ impl Player {
                 Some(name),
                 0,
             );
-            if let Some(render) = render.as_mut() {
-                render.create_opengl_context(proc_address)?;
-            }
+            render.create_opengl_context(proc_address)?;
             Ok::<_, String>(framebuffer)
         })??;
-        client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
-        let mut session = MpvSession::prepare(client, url, None, preview, plan)?;
-        // The drawing thread is still making its context: see draw.
-        if thread.is_none() {
-            session.start()?;
-        }
-        Ok(Self {
-            render,
-            thread,
-            session,
-            texture,
-            framebuffer,
-            device: device.clone(),
-            first_frame: false,
-            started_at: None,
-            advanced: false,
-            cache_logged: Instant::now(),
-            perf_logged: Instant::now(),
-            drops: [0; 3],
-            timer: GpuTimer::default(),
-            outside: false,
-            fps: 0.0,
-            even: None,
-        })
+        Ok((texture, framebuffer))
     }
 
     fn close(self) {
@@ -363,7 +375,7 @@ impl Player {
             render,
             thread,
             mut session,
-            framebuffer,
+            target,
             device,
             timer,
             ..
@@ -374,7 +386,9 @@ impl Player {
         }
         let _ = with_gl(&device, |gl| unsafe {
             drop(render);
-            gl.delete_framebuffer(framebuffer);
+            if let Some((_, framebuffer)) = target {
+                gl.delete_framebuffer(framebuffer);
+            }
             for query in timer.pending.into_iter().chain(timer.free) {
                 gl.delete_query(query);
             }
@@ -401,14 +415,14 @@ impl Player {
                     let Some(mut render) = render else {
                         return Err(format!("video drawing thread: {error}"));
                     };
-                    with_gl(device, |_| render.create_opengl_context(proc_address))??;
+                    self.target = Some(Self::target(device, self.size, &mut render)?);
                     self.render = Some(render);
                     self.session.start()?;
                     return Ok(None);
                 }
             }
         }
-        if let Some(thread) = self.thread.as_ref() {
+        if let Some(thread) = self.thread.as_mut() {
             thread.drain_cpu(&mut self.timer.cpu_ns);
             let began = Instant::now();
             let view = thread.take(device);
@@ -418,14 +432,15 @@ impl Player {
             }
             return Ok(view);
         }
-        let Some(render) = self.render.as_mut() else {
+        let (Some(render), Some((texture, framebuffer))) = (self.render.as_mut(), &self.target)
+        else {
             return Ok(None);
         };
         if !render.take_opengl_update() {
             return Ok(None);
         }
-        let size = [self.texture.width() as i32, self.texture.height() as i32];
-        let framebuffer = self.framebuffer.0.get();
+        let size = [texture.width() as i32, texture.height() as i32];
+        let framebuffer = framebuffer.0.get();
         let timer = &mut self.timer;
         let drawn = with_gl(device, |gl| {
             timer.collect(gl);
@@ -445,7 +460,7 @@ impl Player {
             return Ok(None);
         }
         self.first_frame = true;
-        Ok(Some(self.texture.create_view(&Default::default())))
+        Ok(Some(texture.create_view(&Default::default())))
     }
 }
 
@@ -467,7 +482,6 @@ pub struct GlVideo {
     /// The "Video drawing thread" setting, for the next video.
     threaded: bool,
     calm: super::video_path::Calm,
-    queue: Option<wgpu::Queue>,
     /// The "Video redraw" setting: redraw only when a new picture is ready.
     redraw_on_pictures: bool,
     /// The speed chosen in the player menu.
@@ -573,7 +587,6 @@ impl GlVideo {
             plan: ThumbnailPlan::default(),
             subtitles: Vec::new(),
             threaded: false,
-            queue: None,
             redraw_on_pictures: false,
             calm: Default::default(),
             speed: 1.0,
@@ -977,15 +990,6 @@ impl VideoBackend for GlVideo {
         self.calm.draw(still && outside)
     }
 
-    fn set_queue(&mut self, queue: &wgpu::Queue) {
-        let queue = self.queue.get_or_insert_with(|| queue.clone());
-        if let Some(player) = self.player.as_mut()
-            && let Some(thread) = player.thread.as_mut()
-        {
-            thread.clear(&player.device, queue);
-        }
-    }
-
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
         let began = Instant::now();
         self.match_path();
@@ -1103,7 +1107,146 @@ impl VideoBackend for GlVideo {
 
 #[cfg(test)]
 mod tests {
-    use super::cover;
+    use super::*;
+
+    /// A grey video through the drawing thread, shown by wgpu.
+    /// Needs a libmpv and a GLES driver (Mesa's software one will do).
+    #[test]
+    #[ignore = "needs libmpv and GLES"]
+    fn a_picture_of_the_drawing_thread_reaches_the_ui() {
+        let file = std::env::temp_dir().join(format!("fluxa-grey-{}.y4m", std::process::id()));
+        let mut film = b"YUV4MPEG2 W64 H64 F25:1 Ip A1:1 C420jpeg\n".to_vec();
+        for _ in 0..100 {
+            film.extend_from_slice(b"FRAME\n");
+            film.resize(film.len() + 64 * 64, 200);
+            film.resize(film.len() + 64 * 32, 128);
+        }
+        std::fs::write(&file, film).unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::GL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let limits = wgpu::Limits::downlevel_webgl2_defaults();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .unwrap();
+        let size = [64, 64];
+        let mut video = GlVideo::new(size, vec![("ao", "null".into())]);
+        video.threaded = true;
+        video.load(&instance, &device, file.to_str().unwrap());
+        let began = Instant::now();
+        let mut shown = 0;
+        // More pictures than slots: each slot is drawn again after wgpu took it over.
+        while shown < 20 {
+            assert!(began.elapsed().as_secs() < 20, "{shown} pictures, {:?}", video.error);
+            let _ = video.status();
+            let Some(view) = video.render(&device) else {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                continue;
+            };
+            shown += 1;
+            let grey = pixel(&device, &queue, &view);
+            assert!(grey[0].abs_diff(214) < 4 && grey[3] == 255, "picture {shown}: {grey:?}");
+        }
+        assert!(video.player.as_ref().unwrap().thread.is_some());
+        video.stop();
+        let _ = std::fs::remove_file(file);
+    }
+
+    /// The middle of a texture, drawn into another one and read back.
+    fn pixel(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureView) -> [u8; 4] {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@group(0) @binding(0) var t: texture_2d<f32>;
+                 @vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+                     return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
+                 @fragment fn f() -> @location(0) vec4f { return textureLoad(t, vec2i(32, 32), 0); }"
+                    .into(),
+            ),
+        });
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: None,
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: None,
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(view),
+            }],
+        });
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.create_view(&Default::default()),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Default::default(),
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d::default(),
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap();
+        [bytes[0], bytes[1], bytes[2], bytes[3]]
+    }
 
     #[test]
     fn wide_hero_grows_downwards_instead_of_leaving_side_gaps() {

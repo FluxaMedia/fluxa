@@ -656,6 +656,13 @@ impl Renderer {
         self.render_from(render_pass, paint_jobs, 0, screen_descriptor);
     }
 
+    /// Compiles what a look needs, so that the first `set_look` does not.
+    pub fn prepare_look(&mut self, device: &wgpu::Device) {
+        if self.look.is_none() {
+            self.look = Some(self.kit.look(device, &self.texture_bind_group_layout));
+        }
+    }
+
     /// Draws the textures given to [`Self::draw_with_look`] through a colour
     /// table from now on; `None` draws them as they are again.
     pub fn set_look(

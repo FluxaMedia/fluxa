@@ -65,6 +65,8 @@ struct Slots {
     /// presenter thread can still be drawing a frame that names one of them,
     /// and redrawing it then mixed two pictures).
     shown: [Option<usize>; 4],
+    /// What the drawing thread made for each slot, until the UI takes it over.
+    made: [Option<glow::NativeTexture>; SLOTS],
 }
 
 /// "Picture timing": hold a finished picture until this long before its
@@ -138,10 +140,8 @@ pub(super) struct RenderThread {
     /// running, so the UI never waits for this.
     started: Option<mpsc::Receiver<Result<(), (String, MpvRenderState)>>>,
     waker: std::thread::Thread,
-    views: Vec<wgpu::TextureView>,
-    /// Whether each texture was cleared once through wgpu (see clear).
-    cleared: bool,
-    _textures: Vec<wgpu::Texture>,
+    size: [u32; 2],
+    views: [Option<wgpu::TextureView>; SLOTS],
 }
 
 struct Egl {
@@ -172,36 +172,6 @@ impl RenderThread {
         let Some(found) = found else {
             return Err(("the GL context is not an owned EGL context".into(), Some(render)));
         };
-        let textures: Vec<wgpu::Texture> = (0..SLOTS)
-            .map(|_| {
-                device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("mpv picture"),
-                    size: wgpu::Extent3d {
-                        width: size[0],
-                        height: size[1],
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-            })
-            .collect();
-        let views: Vec<wgpu::TextureView> = textures
-            .iter()
-            .map(|texture| texture.create_view(&Default::default()))
-            .collect();
-        let mut names = Vec::new();
-        for texture in &textures {
-            match unsafe { texture.as_hal::<Gles>() }.map(|hal| hal.inner.clone()) {
-                Some(wgpu::hal::gles::TextureInner::Texture { raw, .. }) => names.push(raw),
-                _ => return Err(("an mpv picture is not a GL texture".into(), Some(render))),
-            }
-        }
         let slots = Arc::new(Mutex::new(Slots::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let outside = Arc::new(AtomicBool::new(false));
@@ -220,7 +190,6 @@ impl RenderThread {
                     found,
                     render,
                     proc_address,
-                    names,
                     size,
                     thread_slots,
                     thread_stop,
@@ -243,9 +212,8 @@ impl RenderThread {
             waker: handle.thread().clone(),
             handle: Some(handle),
             started: Some(result),
-            views,
-            cleared: false,
-            _textures: textures,
+            size,
+            views: Default::default(),
         })
     }
 
@@ -265,39 +233,60 @@ impl RenderThread {
         Some(result)
     }
 
-    /// Clears each texture once through wgpu, so it never clears one itself
-    /// (after mpv drew into it) the first time it is shown.
-    pub(super) fn clear(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        if self.cleared {
-            return;
-        }
-        self.cleared = true;
-        let mut encoder = device.create_command_encoder(&Default::default());
-        for view in &self.views {
-            drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("mpv picture clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            }));
-        }
-        queue.submit([encoder.finish()]);
+    /// Gives wgpu a texture the drawing thread made; from then on wgpu frees it.
+    fn adopt(&self, device: &wgpu::Device, name: glow::NativeTexture) -> Option<wgpu::TextureView> {
+        let (format, usage) = (
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let size = wgpu::Extent3d {
+            width: self.size[0],
+            height: self.size[1],
+            depth_or_array_layers: 1,
+        };
+        let raw = unsafe {
+            device.as_hal::<Gles>()?.texture_from_raw(
+                name.0,
+                &wgpu::hal::TextureDescriptor {
+                    label: Some("mpv picture"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUses::COLOR_TARGET | wgpu::TextureUses::RESOURCE,
+                    memory_flags: wgpu::hal::MemoryFlags::empty(),
+                    view_formats: Vec::new(),
+                },
+                None,
+            )
+        };
+        let texture = unsafe {
+            device.create_texture_from_hal::<Gles>(
+                raw,
+                &wgpu::TextureDescriptor {
+                    label: Some("mpv picture"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                },
+                wgpu::TextureUses::UNINITIALIZED,
+            )
+        };
+        Some(texture.create_view(&Default::default()))
     }
 
     /// The newest picture, once its drawing is done on the GPU (the UI
     /// context waits for the fence before it draws with it).
-    pub(super) fn take(&self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
+    pub(super) fn take(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
         if let Ok(mut looked) = self.looked.lock() {
             *looked = Instant::now();
         }
-        let (slot, fence, passed) = {
+        let (slot, made, fence, passed) = {
             let mut slots = self.slots.lock().ok()?;
             let next = slots.next()?;
             let passed: Vec<Fence> = slots.ready.drain(..next).map(|old| old.fence).collect();
@@ -314,7 +303,7 @@ impl RenderThread {
                     framed_at: Instant::now(),
                 });
             }
-            (slot, picture.fence, passed)
+            (slot, slots.made[slot].take(), picture.fence, passed)
         };
         UNSEEN.fetch_add(passed.len() as u32, Ordering::Relaxed);
         let _ = super::gl_video::with_gl(device, |gl| unsafe {
@@ -324,7 +313,10 @@ impl RenderThread {
                 gl.delete_sync(old.0);
             }
         });
-        Some(self.views[slot].clone())
+        if let Some(name) = made {
+            self.views[slot] = self.adopt(device, name);
+        }
+        self.views[slot].clone()
     }
 
     pub(super) fn outside(&self) -> bool {
@@ -399,6 +391,51 @@ impl Pace {
     }
 }
 
+/// The pictures for the window, 8 MB each, made when first drawn into: while the TV's
+/// video path shows the video only one is ever used. Made on this thread, since
+/// making all seven held the UI for 70 to 270 ms at every start.
+struct Targets<'a> {
+    gl: &'a glow::Context,
+    slots: &'a Mutex<Slots>,
+    size: [u32; 2],
+    framebuffers: [Option<glow::NativeFramebuffer>; SLOTS],
+}
+
+impl Targets<'_> {
+    fn get(&mut self, slot: usize) -> glow::NativeFramebuffer {
+        if let Some(made) = self.framebuffers[slot] {
+            return made;
+        }
+        let began = Instant::now();
+        let gl = self.gl;
+        let [width, height] = self.size.map(|side| side as i32);
+        let (texture, framebuffer) = unsafe {
+            let texture = gl.create_texture().expect("a GL texture");
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, width, height);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            let framebuffer = gl.create_framebuffer().expect("a GL framebuffer");
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(texture),
+                0,
+            );
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            (texture, framebuffer)
+        };
+        if let Ok(mut slots) = self.slots.lock() {
+            slots.made[slot] = Some(texture);
+        }
+        self.framebuffers[slot] = Some(framebuffer);
+        let took = began.elapsed().as_millis();
+        eprintln!("video drawing thread: window picture {slot} made in {took} ms");
+        framebuffer
+    }
+}
+
 /// Shows an empty picture in the window, so the video below it is seen.
 fn see_through(gl: &glow::Context, framebuffer: glow::NativeFramebuffer, slots: &Mutex<Slots>) {
     let fence = unsafe {
@@ -430,7 +467,6 @@ fn run(
     found: Egl,
     mut render: MpvRenderState,
     proc_address: GlProcAddress,
-    names: Vec<glow::NativeTexture>,
     size: [u32; 2],
     slots: Arc<Mutex<Slots>>,
     stop: Arc<AtomicBool>,
@@ -519,27 +555,12 @@ fn run(
     let gl = unsafe {
         glow::Context::from_loader_function(|name| wgpu::hal::gles::gl_address(name))
     };
-    let mut framebuffers = Vec::new();
-    for name in &names {
-        match unsafe { gl.create_framebuffer() } {
-            Ok(framebuffer) => unsafe {
-                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-                gl.framebuffer_texture_2d(
-                    glow::FRAMEBUFFER,
-                    glow::COLOR_ATTACHMENT0,
-                    glow::TEXTURE_2D,
-                    Some(*name),
-                    0,
-                );
-                framebuffers.push(framebuffer);
-            },
-            Err(error) => {
-                let _ = started.send(Err((format!("framebuffer: {error}"), render)));
-                return;
-            }
-        }
-    }
-    unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, None) };
+    let mut targets = Targets {
+        gl: &gl,
+        slots: &slots,
+        size,
+        framebuffers: [None; SLOTS],
+    };
     #[cfg(target_os = "linux")]
     super::tbm_probe::run(instance, display, &gl);
     step("mpv render context");
@@ -557,6 +578,12 @@ fn run(
         !super::video_path::wanted() && !super::video_path::second_plane_wanted();
     // The window still covers the video plane, until our first picture is there.
     let mut covered = false;
+    if path_tried {
+        // Every picture goes into the window: not one by one while it plays.
+        (0..SLOTS).for_each(|slot| {
+            targets.get(slot);
+        });
+    }
     let mut colors = 0;
     let mut one_pass_failed = false;
     let mut probe = None;
@@ -566,7 +593,7 @@ fn run(
         if covered && path.as_ref().is_some_and(|path| path.shown()) {
             covered = false;
             outside.store(true, Ordering::Relaxed);
-            see_through(&gl, framebuffers[0], &slots);
+            see_through(&gl, targets.get(0), &slots);
         }
         // The TV can take the second plane back while nothing moves.
         let gone = path.as_ref().is_some_and(|path| path.second_plane() && !path.alive());
@@ -583,14 +610,14 @@ fn run(
             }
             if probe.is_some() {
                 outside.store(true, Ordering::Relaxed);
-                see_through(&gl, framebuffers[0], &slots);
+                see_through(&gl, targets.get(0), &slots);
             }
         }
         if let Some(running) = &probe {
             if running.works() {
                 // Drawn as ever, for the load, but into a target nobody shows.
                 update = false;
-                let hidden = framebuffers[1].0.get();
+                let hidden = targets.get(1).0.get();
                 if let Err(error) =
                     render.render_opengl_frame(hidden, size[0] as i32, size[1] as i32)
                 {
@@ -629,7 +656,7 @@ fn run(
             }
             if path.is_some() && !covered {
                 outside.store(true, Ordering::Relaxed);
-                see_through(&gl, framebuffers[0], &slots);
+                see_through(&gl, targets.get(0), &slots);
             }
         }
         if std::mem::take(&mut one_pass_failed)
@@ -734,7 +761,7 @@ fn run(
             on_tv_plane,
         });
         pace.note(due.map(|due| due.at - began), began);
-        let framebuffer = framebuffers[slot].0.get();
+        let framebuffer = targets.get(slot).0.get();
         match render.render_opengl_frame(framebuffer, size[0] as i32, size[1] as i32) {
             Ok(true) => {}
             Ok(false) => continue,
@@ -770,8 +797,11 @@ fn run(
         for picture in slots.ready.drain(..) {
             unsafe { gl.delete_sync(picture.fence.0) };
         }
+        for unused in slots.made.iter_mut().filter_map(Option::take) {
+            unsafe { gl.delete_texture(unused) };
+        }
     }
-    for framebuffer in framebuffers {
+    for framebuffer in targets.framebuffers.into_iter().flatten() {
         unsafe { gl.delete_framebuffer(framebuffer) };
     }
     let _ = instance.make_current(display, None, None, None);
