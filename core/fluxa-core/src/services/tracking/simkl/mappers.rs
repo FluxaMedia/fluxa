@@ -509,6 +509,30 @@ fn simkl_alias_ids(entry: &Value, source: &Value) -> Vec<String> {
     aliases
 }
 
+pub(crate) fn simkl_watched_episodes(shows_json: &str) -> Value {
+    let mut ids = serde_json::Map::new();
+    for entry in &simkl_entries(shows_json, "shows") {
+        let Some(show) = entry.get("show") else {
+            continue;
+        };
+        let aliases = simkl_alias_ids(entry, show);
+        for season in entry["seasons"].as_array().into_iter().flatten() {
+            let Some(number) = season["number"].as_i64().filter(|number| *number > 0) else {
+                continue;
+            };
+            for episode in season["episodes"].as_array().into_iter().flatten() {
+                let Some(episode) = episode["number"].as_i64() else {
+                    continue;
+                };
+                for alias in &aliases {
+                    ids.insert(format!("{alias}:{number}:{episode}"), Value::Bool(true));
+                }
+            }
+        }
+    }
+    Value::Object(ids)
+}
+
 pub(crate) fn simkl_watched_to_ids_json(shows_json: &str, movies_json: &str) -> Option<String> {
     let shows = simkl_entries(shows_json, "shows");
     let movies = simkl_entries(movies_json, "movies");

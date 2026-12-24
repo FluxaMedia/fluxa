@@ -8,7 +8,8 @@ const TYPES: [(&str, &str); 3] = [
     ("anime", "anime"),
 ];
 const FULL_RESYNC_SECONDS: i64 = 7 * 24 * 60 * 60;
-const SYNC_SCHEMA: i64 = 4;
+const SYNC_SCHEMA: i64 = 5;
+const ITEMS_QUERY: &str = "next_watch_info=yes&extended=full&episode_watched_at=yes";
 const STATUSES: [&str; 5] = ["plantowatch", "watching", "completed", "dropped", "hold"];
 
 fn with_rewatch(args: &Value, path: String) -> String {
@@ -114,7 +115,7 @@ pub(crate) fn simkl_sync_plan_json(args_json: &str) -> Option<String> {
                 keyed(
                     &args,
                     &format!("items_{kind}"),
-                    with_rewatch(&args, format!("/sync/all-items/{kind}?next_watch_info=yes")),
+                    with_rewatch(&args, format!("/sync/all-items/{kind}?{ITEMS_QUERY}")),
                 )
             })
             .collect();
@@ -132,8 +133,8 @@ pub(crate) fn simkl_sync_plan_json(args_json: &str) -> Option<String> {
         }
         let since = stamp(saved, Some(domain), "all").or_else(|| stamp(saved, None, "all"));
         let path = match since {
-            Some(since) => format!("/sync/all-items/{kind}?next_watch_info=yes&date_from={since}"),
-            None => format!("/sync/all-items/{kind}?next_watch_info=yes"),
+            Some(since) => format!("/sync/all-items/{kind}?{ITEMS_QUERY}&date_from={since}"),
+            None => format!("/sync/all-items/{kind}?{ITEMS_QUERY}"),
         };
         requests.push(keyed(
             &args,

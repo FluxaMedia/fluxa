@@ -56,12 +56,24 @@ pub(crate) fn simkl_library_snapshot(_args: &Value, responses: &Value) -> Value 
         &watching.to_string(),
         &response_str(responses, "playback"),
     ));
+    let watched_episodes =
+        |status: &str| simkl_watched_episodes(&simkl_bucket(responses, status).0);
+    let dropped = items("dropped");
+    let mut continue_watching = continue_watching;
+    if let (Some(items), Some(dropped)) = (continue_watching.as_array_mut(), dropped.as_array()) {
+        items.retain(|item| !dropped.iter().any(|entry| entry["id"] == item["id"]));
+    }
     json!({
         "watchlist": items("plantowatch"),
         "liked": [],
         "completed": items("completed"),
-        "watched": parsed(simkl_watched_to_ids_json(&completed_shows, &completed_movies)),
-        "dropped": items("dropped"),
+        "watched": merge_maps(&[
+            parsed(simkl_watched_to_ids_json(&completed_shows, &completed_movies)),
+            watched_episodes("watching"),
+            watched_episodes("hold"),
+            watched_episodes("dropped"),
+        ]),
+        "dropped": dropped,
         "onHold": items("hold"),
         "continueWatching": continue_watching,
     })

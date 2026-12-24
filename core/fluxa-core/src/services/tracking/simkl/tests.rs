@@ -395,3 +395,26 @@ fn watching_items_are_ordered_by_last_watched_across_shows_and_anime() {
         .collect();
     assert_eq!(names, ["Recent Show", "Middle Anime", "Old Show"]);
 }
+
+#[test]
+fn paused_titles_outside_the_watching_list_reach_continue_watching() {
+    let playback = json!([
+        {"progress": 30, "paused_at": "2026-02-02T00:00:00Z", "movie": {"title": "Interstellar", "ids": {"imdb": "tt0816692"}}},
+        {"progress": 40, "paused_at": "2026-02-03T00:00:00Z", "show": {"title": "The Sopranos", "ids": {"imdb": "tt0141842"}}, "episode": {"season": 1, "number": 2}}
+    ]);
+    let items: Value = serde_json::from_str(
+        &simkl_merge_playback_progress_json("[]", &playback.to_string()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(items[0]["lastVideoId"], "tt0141842:1:2");
+    assert_eq!(items[1]["id"], "tt0816692");
+    assert_eq!(items[1]["resumeProgressPercent"], 30.0);
+}
+
+#[test]
+fn episodes_of_an_unfinished_show_count_as_watched() {
+    let shows = json!({"shows": [{"show": {"ids": {"imdb": "tt0944947"}}, "seasons": [{"number": 1, "episodes": [{"number": 1}]}]}]});
+    let watched = simkl_watched_episodes(&shows.to_string());
+    assert_eq!(watched["tt0944947:1:1"], true);
+    assert!(watched.get("tt0944947").is_none());
+}
