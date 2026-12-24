@@ -899,6 +899,34 @@ fn rounded_row(shapes: &[Rounded], scale: f32) -> Ramp {
     row
 }
 
+fn painted(ramp: &Ramp, [x, y, w, h]: [f32; 4], clip: [f32; 4]) -> [f32; 4] {
+    let at = |stop: usize| ramp.stops[stop / 4][stop % 4];
+    let clear = |stop: &usize| ramp.colors[*stop][3] <= 0.0;
+    let leading = (0..MAX_STOPS).take_while(clear).count();
+    if leading == MAX_STOPS {
+        return [clip[0], clip[1], clip[0], clip[1]];
+    }
+    let trailing = (0..MAX_STOPS).rev().take_while(clear).count();
+    let from = if leading > 0 { at(leading - 1) } else { 0.0 };
+    let to = if trailing > 0 { at(MAX_STOPS - trailing) } else { 1.0 };
+    let [dx, dy, ..] = ramp.dir;
+    let (axis, start, length) = if dx.abs() < 1e-4 {
+        (dy, y, h)
+    } else if dy.abs() < 1e-4 {
+        (dx, x, w)
+    } else {
+        return clip;
+    };
+    let (from, to) = if axis > 0.0 { (from, to) } else { (1.0 - to, 1.0 - from) };
+    let low = if from > 0.0 { (start + from * length).floor() } else { f32::MIN };
+    let high = if to < 1.0 { (start + to * length).ceil() } else { f32::MAX };
+    let mut out = clip;
+    let across = usize::from(dx.abs() < 1e-4);
+    out[across] = out[across].max(low);
+    out[across + 2] = out[across + 2].min(high).max(out[across]);
+    out
+}
+
 fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built {
     let clip = [
         node.clip.x * scale,
@@ -971,6 +999,10 @@ fn build_primitive(
                     ],
                 ),
                 None => (MODE_FILL, [0.0; 4]),
+            };
+            let clip = match (&ramp, mode == MODE_FILL && border.is_none()) {
+                (Some(ramp), true) => painted(ramp, physical(*rect, scale), clip),
+                _ => clip,
             };
             Built {
                 instances: vec![Instance {
