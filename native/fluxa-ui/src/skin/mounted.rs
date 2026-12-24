@@ -43,6 +43,7 @@ struct Widget {
 }
 
 const AHEAD: usize = 2;
+const REVEAL_MARGIN: f32 = 20.0;
 
 const FIXED: u16 = 1;
 const RAIL: u16 = 2;
@@ -1473,6 +1474,10 @@ fn step(widgets: &mut [Widget]) -> (bool, bool) {
     (active, moved)
 }
 
+fn focusable(widget: &Widget) -> bool {
+    widget.skin.action.is_some() || widget.children.iter().any(focusable)
+}
+
 fn pending_above<'a>(mut siblings: &'a [Widget], path: &[&'a Widget], view: f32) -> f32 {
     let mut pending = 0.0;
     for step in path {
@@ -2383,6 +2388,14 @@ impl MountedSkin {
             Pos2::new(target.left(), target.top() - pending),
             Pos2::new(target.right(), target.bottom() - pending),
         );
+        let framed = self
+            .framed(&path, target, viewport.height - REVEAL_MARGIN * 2.0)
+            .map_or(target, |(top, bottom)| {
+                Rect::from_min_max(
+                    Pos2::new(target.left(), top - pending),
+                    Pos2::new(target.right(), bottom - pending),
+                )
+            });
         let regions = self.scroll_regions();
         let mut steps: Vec<crate::Reveal> = ancestors
             .iter()
@@ -2403,7 +2416,7 @@ impl MountedSkin {
                     id,
                     axis: region.axis,
                     view: *self.placed.get(&widget.id)?,
-                    target,
+                    target: if region.axis == crate::ScrollAxis::Vertical { framed } else { target },
                     max: region.max,
                 })
             })
@@ -2414,11 +2427,35 @@ impl MountedSkin {
                 id: crate::ScrollId::Screen,
                 axis: crate::ScrollAxis::Vertical,
                 view: Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height)),
-                target,
+                target: framed,
                 max: (self.content_height() - viewport.height).max(0.0),
             });
         }
         steps
+    }
+
+    fn framed(&self, path: &[&Widget], focused: Rect, view: f32) -> Option<(f32, f32)> {
+        let at = path.iter().rposition(|widget| {
+            widget
+                .skin
+                .style
+                .as_deref()
+                .is_some_and(|style| style.split_whitespace().any(|word| word == "section"))
+        })?;
+        let section = *self.placed.get(&path[at].id)?;
+        let below = path[at.checked_sub(1)?]
+            .children
+            .iter()
+            .skip_while(|widget| widget.id != path[at].id)
+            .skip(1);
+        let trailing = !below.clone().any(focusable);
+        let end = below
+            .filter(|_| trailing)
+            .filter_map(|widget| self.placed.get(&widget.id))
+            .fold(focused.bottom().max(section.bottom()), |end, rect| end.max(rect.bottom()));
+        let wanted = if trailing { end } else { focused.bottom() };
+        let top = section.top().max(wanted - view).min(focused.top());
+        Some((top, end.min(top + view).max(focused.bottom())))
     }
 
     fn scroll_key(&self, id: crate::ScrollId) -> Option<String> {
