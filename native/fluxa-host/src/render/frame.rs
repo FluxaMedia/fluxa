@@ -438,6 +438,8 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
     });
 }
 
+const CONTROLS_REDRAW: Duration = Duration::from_millis(50);
+
 /// Whether the player needs a frame now: always, unless the "Video redraw"
 /// test setting is on new pictures only, the controls and stats are hidden
 /// and no new picture is waiting (then it checks again every 4 ms).
@@ -445,14 +447,16 @@ fn player_frame_due(state: &RendererState) -> bool {
     let Some(player) = state.player.as_ref() else {
         return false;
     };
-    if player.controls_visible() || player.stats_visible {
-        return true;
-    }
-    state
+    let picture = state
         .video
         .as_ref()
         .and_then(|video| video.picture_ready())
-        .unwrap_or(true)
+        .unwrap_or(true);
+    // Controls over a video that is not in this window: only the clock and the bar move.
+    // Drawing them 60 times a second took the GPU from the pictures just after a jump.
+    // Animations and keys ask for their own frames.
+    let controls = player.controls_visible() || player.stats_visible;
+    picture || (controls && state.last_frame.elapsed() >= CONTROLS_REDRAW)
 }
 
 fn video_closing(state: &RendererState) -> bool {
