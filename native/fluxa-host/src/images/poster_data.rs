@@ -163,7 +163,7 @@ pub(crate) fn tick(state: &mut RendererState) {
         && data.cert_rx.len() < 2
     {
         let mut titles = Vec::new();
-        for card in state.home.rows.iter().flat_map(|row| &row.cards) {
+        for card in state.home.rows.iter().flat_map(|row| row.cards.iter()) {
             let Some(key) = card.overlay.art_key() else {
                 continue;
             };
@@ -195,7 +195,7 @@ pub(crate) fn tick(state: &mut RendererState) {
     {
         let language = state.settings.str_value("language").unwrap_or("en");
         let mut titles = Vec::new();
-        for card in state.home.rows.iter().flat_map(|row| &row.cards) {
+        for card in state.home.rows.iter().flat_map(|row| row.cards.iter()) {
             let Some(key) = card.overlay.art_key() else {
                 continue;
             };
@@ -235,7 +235,7 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     let mut movies = Vec::new();
     let mut shows = Vec::new();
-    for card in state.home.rows.iter().flat_map(|row| &row.cards) {
+    for card in state.home.rows.iter().flat_map(|row| row.cards.iter()) {
         let Some(imdb) = card.overlay.imdb.as_deref() else {
             continue;
         };

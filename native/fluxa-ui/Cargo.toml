@@ -14,7 +14,7 @@ fluxa-scene = { path = "../fluxa-scene" }
 fluxa-text = { path = "../fluxa-text" }
 fluxa-theme = { path = "../fluxa-theme" }
 fluxa-skin = { path = "../fluxa-skin" }
-serde = { version = "1.0", features = ["derive"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = "1.0"
 web-time = "1"
 taffy = { version = "=0.15.1", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "content_size", "taffy_tree", "calc"] }

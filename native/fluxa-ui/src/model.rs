@@ -246,7 +246,7 @@ pub struct HomeModel {
     pub show_hero_section: bool,
     #[serde(rename = "gifAutoplayEnabled")]
     pub gif_autoplay_enabled: bool,
-    pub cards: Vec<HomeCard>,
+    pub cards: std::sync::Arc<[HomeCard]>,
     #[serde(skip)]
     pub resume_ids: std::sync::Arc<std::collections::HashMap<String, usize>>,
     #[serde(skip_serializing)]
@@ -354,7 +354,8 @@ impl Default for HomeModel {
                     progress: 0.43,
                     ..Default::default()
                 },
-            ],
+            ]
+            .into(),
             ..Self::default_empty()
         }
     }
@@ -395,7 +396,7 @@ impl HomeModel {
             show_hero_section: true,
             gif_autoplay_enabled: true,
             resume_ids: Default::default(),
-            cards: Vec::new(),
+            cards: Default::default(),
             rows: Vec::new().into(),
             form_factor: UiFormFactorJson::Desktop,
             platform: UiPlatform::default(),
@@ -453,7 +454,7 @@ pub struct HomeRow {
     pub title: String,
     #[serde(rename = "typeLabel")]
     pub type_label: Option<String>,
-    pub cards: Vec<HomeCard>,
+    pub cards: std::sync::Arc<[HomeCard]>,
     pub kind: HomeRowKind,
     #[serde(rename = "canLoadMore")]
     pub can_load_more: bool,
@@ -977,8 +978,8 @@ impl HomeModel {
         let Some(focus) = self.hero_source() else {
             return Vec::new();
         };
-        let lines: Vec<&[HomeCard]> = std::iter::once(self.cards.as_slice())
-            .chain(self.rows.iter().map(|row| row.cards.as_slice()))
+        let lines: Vec<&[HomeCard]> = std::iter::once(&*self.cards)
+            .chain(self.rows.iter().map(|row| &row.cards[..]))
             .filter(|cards| !cards.is_empty())
             .collect();
         let Some((line, column)) = lines.iter().enumerate().find_map(|(line, cards)| {

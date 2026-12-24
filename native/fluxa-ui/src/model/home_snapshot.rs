@@ -17,17 +17,17 @@ impl HomeModel {
     ) -> impl Iterator<Item = (&str, &[HomeCard], HomeRowKind)> + '_ {
         let continue_row = std::iter::once((
             "Continue Watching",
-            self.cards.as_slice(),
+            &self.cards[..],
             HomeRowKind::Continue,
         ))
         .filter(|(_, cards, _)| !cards.is_empty() || self.continue_pending);
         let rows = self
             .rows
             .iter()
-            .map(|row| (row.title.as_str(), row.cards.as_slice(), row.kind));
+            .map(|row| (row.title.as_str(), &row.cards[..], row.kind));
         let fallback = std::iter::once((
             "Continue Watching",
-            self.cards.as_slice(),
+            &self.cards[..],
             HomeRowKind::Continue,
         ))
         .filter(|_| self.cards.is_empty() && self.rows.is_empty());
@@ -35,10 +35,9 @@ impl HomeModel {
     }
 
     pub fn apply_logos(&mut self, logos: &serde_json::Map<String, serde_json::Value>) {
-        let cards = self
-            .cards
-            .iter_mut()
-            .chain(self.rows.iter_mut().flat_map(|row| row.cards.iter_mut()));
+        let cards = std::iter::once(&mut self.cards)
+            .chain(self.rows.iter_mut().map(|row| &mut row.cards))
+            .flat_map(|cards| std::sync::Arc::make_mut(cards));
         for card in cards {
             if card.logo_url.is_some() {
                 continue;
@@ -269,7 +268,8 @@ pub fn home_model_with_rows(
             items,
             0,
             HomeRowKind::Continue,
-        );
+        )
+        .into();
     }
     {
         // `continueWatching` is rendered from its dedicated list above. Some
@@ -289,7 +289,8 @@ pub fn home_model_with_rows(
                 items,
                 0,
                 HomeRowKind::Continue,
-            );
+            )
+            .into();
         }
         let language = model.language.clone();
         let show_catalog_type = snapshot
@@ -391,7 +392,7 @@ fn apply_row_layout(model: &mut HomeModel) {
     let hidden = fluxa_theme::user::hidden_rows();
     let order = fluxa_theme::user::row_order();
     if hidden.iter().any(|key| key == "continue-watching") {
-        model.cards.clear();
+        model.cards = Default::default();
     }
     model
         .rows
@@ -414,7 +415,7 @@ fn finish_continue_cards(model: &mut HomeModel, snapshot: &impl crate::Root) {
         .pointer("/settings/values/continueProgressLabel")
         .and_then(serde_json::Value::as_str)
         == Some("percent");
-    for card in &mut model.cards {
+    for card in std::sync::Arc::make_mut(&mut model.cards) {
         (card.detail, card.episodes) = continue_detail(&card.raw, &language, show_percent);
     }
     let separate = snapshot
@@ -424,10 +425,9 @@ fn finish_continue_cards(model: &mut HomeModel, snapshot: &impl crate::Root) {
     if !separate || !model.cards.iter().any(|card| card.upcoming) {
         return;
     }
-    let (upcoming, watching): (Vec<_>, Vec<_>) = std::mem::take(&mut model.cards)
-        .into_iter()
-        .partition(|card| card.upcoming);
-    model.cards = watching;
+    let (upcoming, watching): (Vec<_>, Vec<_>) =
+        model.cards.iter().cloned().partition(|card| card.upcoming);
+    model.cards = watching.into();
     model.rows.insert(
         0,
         HomeRow {
@@ -435,7 +435,7 @@ fn finish_continue_cards(model: &mut HomeModel, snapshot: &impl crate::Root) {
             catalog_page: None,
             title: localized("calendar.upcoming", &language),
             type_label: None,
-            cards: upcoming,
+            cards: upcoming.into(),
             kind: HomeRowKind::Continue,
             can_load_more: false,
         },

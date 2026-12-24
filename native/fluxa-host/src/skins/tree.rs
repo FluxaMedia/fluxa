@@ -528,9 +528,7 @@ fn build_rows(
 
 fn index_home(home: &HomeModel) -> fluxa_ui::CardIndex {
     fluxa_ui::index_cards(
-        home.cards
-            .iter()
-            .chain(home.rows.iter().flat_map(|row| row.cards.iter())),
+        std::iter::once(&home.cards).chain(home.rows.iter().map(|row| &row.cards)),
     )
 }
 
@@ -572,7 +570,7 @@ fn redecorate(rows: &mut Value, home: &HomeModel, personal: &fluxa_ui::PersonalI
             .as_array_mut()
             .into_iter()
             .flatten()
-            .zip(&row.cards)
+            .zip(row.cards.iter())
         {
             decorate(card, source, personal);
         }
