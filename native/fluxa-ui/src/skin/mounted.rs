@@ -1915,6 +1915,14 @@ fn same_box(a: &Resolved, b: &Resolved) -> bool {
             .eq(b.props.iter().filter(|(name, _)| !unsized_by(name)))
 }
 
+fn art_request(node: &Resolved, size: Vec2, width: f32, scale: f32) -> ([u32; 2], ArtworkPriority) {
+    if prop(node, "fit") == "cover" && size.x >= width * 0.5 {
+        (crate::backdrop_target_size(width, scale), ArtworkPriority::Hero)
+    } else {
+        (crate::artwork_target_size(size, scale), ArtworkPriority::Visible)
+    }
+}
+
 fn card_art(context: &crate::gfx::Context, node: &Resolved) -> Option<String> {
     let logo_of = prop(node, "logoOf");
     if !logo_of.is_empty() {
@@ -2699,10 +2707,12 @@ impl MountedSkin {
                     Pos2::new(-viewport.width * 0.25, -viewport.height * 0.5),
                     Pos2::new(viewport.width * 1.25, viewport.height * 1.5),
                 );
-                if node.kind == "image" && prop(node, "fit") != "cover" && soon.intersects(rect) {
-                    let source = card_art(input_state.context, node).or_else(|| node.src.clone());
-                    let target = crate::artwork_target_size(rect.size(), scale);
-                    assets.prefetch_for(source.as_deref(), target, ArtworkPriority::Prefetch);
+                if node.kind == "image" && soon.intersects(rect) {
+                    let (target, priority) = art_request(node, laid.size(), viewport.width, scale);
+                    if priority != ArtworkPriority::Hero {
+                        let source = card_art(input_state.context, node).or_else(|| node.src.clone());
+                        assets.prefetch_for(source.as_deref(), target, ArtworkPriority::Prefetch);
+                    }
                 }
                 if let Some(target) = focus_target(node) {
                     frame.layout.focusable.push((id, rect));
@@ -3004,17 +3014,7 @@ impl MountedSkin {
             }
             let fade = input_state.opacity * alpha;
             let art = if node.kind == "image" {
-                let cover = prop(node, "fit") == "cover";
-                let target = if cover {
-                    crate::backdrop_target_size(viewport.width, scale)
-                } else {
-                    crate::artwork_target_size(rect.size(), scale)
-                };
-                let priority = if cover {
-                    ArtworkPriority::Hero
-                } else {
-                    ArtworkPriority::Visible
-                };
+                let (target, priority) = art_request(node, laid.size(), viewport.width, scale);
                 let mut source = card_art(input_state.context, node).or_else(|| node.src.clone());
                 let mut texture = assets
                     .texture_for(source.as_deref(), target, priority)

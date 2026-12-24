@@ -23,7 +23,7 @@ impl Ticket {
 
     fn order(&self) -> (u8, u64, Reverse<u64>) {
         let rank = self.rank.load(Relaxed);
-        let seen = if rank == 0 { 0 } else { self.seen.load(Relaxed) };
+        let seen = self.seen.load(Relaxed);
         (rank, seen, Reverse(self.sequence.load(Relaxed)))
     }
 }

@@ -64,7 +64,7 @@ pub(crate) fn artwork_target_size(size: Vec2, pixels_per_point: f32) -> [u32; 2]
         1.0
     };
     fluxa_artwork::bounded_target([
-        (size.x.max(1.0) * scale).ceil() as u32,
-        (size.y.max(1.0) * scale).ceil() as u32,
+        (size.x.max(1.0) * scale - 0.01).ceil() as u32,
+        (size.y.max(1.0) * scale - 0.01).ceil() as u32,
     ])
 }

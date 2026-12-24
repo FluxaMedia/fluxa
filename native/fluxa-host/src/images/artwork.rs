@@ -27,6 +27,23 @@ const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
 const LOW_MEMORY_TEXTURE_SHARE: u64 = 10;
 const LOW_MEMORY_DECODED_SHARE: u64 = 7;
 
+fn pixels(prepared: &mut fluxa_artwork::PreparedArtwork) -> (Pixels, u32, u32) {
+    let packed = prepared.packed.take();
+    let (width, height) = packed.as_ref().map_or_else(
+        || (prepared.image.width(), prepared.image.height()),
+        |packed| (packed.width, packed.height),
+    );
+    let raw = std::mem::replace(&mut prepared.image, image::RgbaImage::new(0, 0)).into_raw();
+    let image = match packed {
+        Some(packed) => Pixels::Packed(packed),
+        None => Pixels::Color(Arc::new(color_image(
+            [width as usize, height as usize],
+            raw,
+        ))),
+    };
+    (image, width, height)
+}
+
 fn color_image(size: [usize; 2], raw: Vec<u8>) -> fluxa_ui::gfx::ColorImage {
     let pixels =
         bytemuck::try_cast_vec(raw).unwrap_or_else(|(_, raw)| bytemuck::cast_slice(&raw).to_vec());
@@ -95,7 +112,6 @@ pub(crate) struct ArtworkLoader {
     latest_keys: HashMap<String, String>,
     texture_last_used: HashMap<String, u64>,
     texture_frame: HashMap<String, u64>,
-    prefetch_keys: HashSet<String>,
     decoded: DecodedCache,
     context: Option<fluxa_ui::gfx::Context>,
     frame: u64,
@@ -218,7 +234,6 @@ impl ArtworkLoader {
             latest_keys: HashMap::new(),
             texture_last_used: HashMap::new(),
             texture_frame: HashMap::new(),
-            prefetch_keys: HashSet::new(),
             decoded: DecodedCache::with_config(
                 clru::CLruCacheConfig::new(
                     std::num::NonZeroUsize::new(if low_memory {
@@ -297,6 +312,16 @@ impl ArtworkLoader {
         false
     }
 
+    fn keep(&mut self, mut prepared: fluxa_artwork::PreparedArtwork) {
+        let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
+        let (image, ..) = pixels(&mut prepared);
+        self.transparent_pixel_ratio
+            .insert(key.clone(), prepared.transparent_ratio);
+        self.tones.insert(key.clone(), prepared.tones);
+        self.focus.insert(key.clone(), prepared.focus);
+        let _ = self.decoded.put_with_weight(key, image);
+    }
+
     pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context, gate: impl FnOnce()) -> bool {
         let budget = if self.uploads_held() {
             0
@@ -306,22 +331,17 @@ impl ArtworkLoader {
             UPLOAD_BYTES
         };
         let room = MAX_WAITING_UPLOADS.saturating_sub(self.converted.len());
-        for mut prepared in self.fetcher.poll(room) {
+        let (warmed, polled): (Vec<_>, Vec<_>) = self
+            .fetcher
+            .poll(room)
+            .into_iter()
+            .partition(|prepared| prepared.prefetch && prepared.animation_source.is_none());
+        for prepared in warmed {
+            self.keep(prepared);
+        }
+        for mut prepared in polled {
             let animation_source = prepared.animation_source.take();
-            let packed = prepared.packed.take();
-            let (width, height) = packed.as_ref().map_or_else(
-                || (prepared.image.width(), prepared.image.height()),
-                |packed| (packed.width, packed.height),
-            );
-            let raw =
-                std::mem::replace(&mut prepared.image, image::RgbaImage::new(0, 0)).into_raw();
-            let image = match packed {
-                Some(packed) => Pixels::Packed(packed),
-                None => Pixels::Color(Arc::new(color_image(
-                    [width as usize, height as usize],
-                    raw,
-                ))),
-            };
+            let (image, width, height) = pixels(&mut prepared);
             self.converted.push_back(ConvertedArtwork {
                 source_url: prepared.source_url,
                 target_size: prepared.target_size,
@@ -341,10 +361,7 @@ impl ArtworkLoader {
             let Some(converted) = self.converted.pop_front() else {
                 break;
             };
-            let key = fluxa_artwork::request_key(&converted.source_url, converted.target_size);
-            if converted.animation_requested || !self.prefetch_keys.contains(&key) {
-                uploading += converted.image.bytes();
-            }
+            uploading += converted.image.bytes();
             ready.push(converted);
         }
         let arrived = !ready.is_empty();
@@ -390,12 +407,8 @@ impl ArtworkLoader {
                     .insert(key.clone(), transparent_ratio);
                 self.tones.insert(key.clone(), tones);
                 self.focus.insert(key.clone(), focus);
-                let prefetched = self.prefetch_keys.remove(&key);
-                if prefetched || !fluxa_artwork::low_memory() {
+                if !fluxa_artwork::low_memory() {
                     let _ = self.decoded.put_with_weight(key.clone(), image.clone());
-                }
-                if prefetched {
-                    continue;
                 }
             }
             let Some(texture) = self.create_texture(context, &key, image, animated) else {
@@ -792,13 +805,16 @@ impl ArtworkLoader {
             }
             return Some(texture.id());
         }
+        if self.converted.iter().any(|waiting| {
+            fluxa_artwork::request_key(&waiting.source_url, waiting.target_size) == key
+        }) {
+            return None;
+        }
         if priority == ArtworkFetchPriority::Prefetch {
             if self.decoded.contains(&key) {
                 return None;
             }
-            self.prefetch_keys.insert(key);
         } else {
-            self.prefetch_keys.remove(&key);
             if let Some(context) = self.context.clone()
                 && let Some(image) = if fluxa_artwork::low_memory() {
                     self.decoded.pop(&key)

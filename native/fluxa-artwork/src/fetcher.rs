@@ -22,6 +22,12 @@ pub struct ArtworkFetcher {
         bool,
         Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
     )>,
+    pub(super) landed: std::collections::VecDeque<(
+        String,
+        [u32; 2],
+        bool,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+    )>,
     /// Covers both queued and active work, so repeated immediate-mode draws
     /// coalesce into one fetch instead of filling the queue with duplicates.
     pub(super) pending: HashMap<String, Arc<Ticket>>,
@@ -84,6 +90,7 @@ impl ArtworkFetcher {
             read_slots: Gate::new(MAX_CACHE_READS_IN_FLIGHT),
             sender,
             receiver,
+            landed: Default::default(),
             pending: HashMap::new(),
             in_flight: HashSet::new(),
             in_flight_prefetch: HashSet::new(),
@@ -258,17 +265,26 @@ impl ArtworkFetcher {
 
     pub fn poll(&mut self, limit: usize) -> Vec<PreparedArtwork> {
         self.epoch = self.epoch.wrapping_add(1);
+        while let Ok(landed) = self.receiver.try_recv() {
+            self.landed.push_back(landed);
+        }
         let mut ready = Vec::new();
-        for _ in 0..limit {
-            let Ok((source_url, target_size, animated, result)) = self.receiver.try_recv() else {
-                break;
-            };
+        let mut shown = 0;
+        for (source_url, target_size, animated, result) in std::mem::take(&mut self.landed) {
             let raster_key = request_key(&source_url, target_size);
             let key = if animated {
                 format!("{raster_key}#animated")
             } else {
                 raster_key
             };
+            let prefetch = self.in_flight_prefetch.contains(&key);
+            if !prefetch {
+                if shown >= limit {
+                    self.landed.push_back((source_url, target_size, animated, result));
+                    continue;
+                }
+                shown += 1;
+            }
             self.pending.remove(&key);
             self.in_flight.remove(&key);
             self.in_flight_prefetch.remove(&key);
@@ -288,6 +304,7 @@ impl ArtworkFetcher {
                         tones,
                         focus,
                         animation_requested: animated,
+                        prefetch,
                     });
                 }
                 Err(error) => {
@@ -381,11 +398,10 @@ pub(super) fn next_queued_index(queued: &[QueuedArtwork]) -> Option<usize> {
         .iter()
         .enumerate()
         .max_by_key(|(_, item)| {
-            let foreground = item.priority != Priority::Prefetch;
             (
                 priority_rank(item.priority),
                 item.animated,
-                if foreground { item.epoch } else { 0 },
+                item.epoch,
                 Reverse(item.sequence),
             )
         })
