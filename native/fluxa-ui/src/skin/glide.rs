@@ -1,11 +1,16 @@
 #[derive(Clone, Copy, Default)]
 pub(super) struct Track {
+    to: f32,
     delta: f32,
     start: f64,
     seconds: f64,
 }
 
 impl Track {
+    pub(super) fn offset(&self) -> f32 {
+        -self.to
+    }
+
     fn pending(&self, now: f64) -> Option<f32> {
         let progress = (now - self.start) / self.seconds;
         (self.seconds > 0.0 && progress < 1.0)
@@ -27,7 +32,7 @@ impl Motion {
                 let offset = tracks.map(|track| {
                     let pending = track.pending(now);
                     moving |= pending.is_some();
-                    pending.unwrap_or(0.0)
+                    pending.unwrap_or(0.0) + track.offset()
                 });
                 (*group, offset)
             })
@@ -58,8 +63,13 @@ impl Glide {
         self.to - self.shown
     }
 
+    pub(super) fn shown(&self) -> f32 {
+        self.shown
+    }
+
     pub(super) fn track(&self, seconds: f64) -> Track {
         Track {
+            to: self.to,
             delta: self.to - self.from,
             start: self.start,
             seconds: if self.shown == self.to { 0.0 } else { seconds },

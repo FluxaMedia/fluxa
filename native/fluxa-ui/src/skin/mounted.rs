@@ -2549,12 +2549,16 @@ impl MountedSkin {
         Some(crate::skin::Motion { groups })
     }
 
+    fn shown(&self, key: &str) -> f32 {
+        self.glides.borrow().get(key).map_or(0.0, Glide::shown)
+    }
+
     pub fn offsets(&self) -> Vec<(usize, [f32; 2])> {
-        let page = self.pending("");
+        let page = -self.shown("");
         let mut offsets = vec![(PAGE_GROUP, [0.0, page])];
         offsets.extend(self.groups.borrow().iter().map(|(key, group)| {
             let down = if group.paged { page } else { 0.0 };
-            (group.index, [self.pending(key), down])
+            (group.index, [-self.shown(key), down])
         }));
         offsets
     }
@@ -2623,6 +2627,10 @@ impl MountedSkin {
         let mut floating = false;
         let mut floats: Option<(&Widget, Vec2, Placed)> = None;
         let mut rail_hot: Option<bool> = None;
+        let mut bases = [Vec2::ZERO; fluxa_scene::MAX_GROUPS];
+        if layered {
+            bases[PAGE_GROUP] = page;
+        }
         let mut rail_surface: Option<Rect> = None;
         let mut beneath: Vec<usize> = Vec::new();
         let mut railed: IdMap<()> = IdMap::default();
@@ -2694,7 +2702,10 @@ impl MountedSkin {
                         .then(|| self.group(&widget.skin.key, group == PAGE_GROUP))
                         .flatten();
                     match own {
-                        Some(own) => child_group = own,
+                        Some(own) => {
+                            child_group = own;
+                            bases[own] = bases[group] - Vec2::new(shift.x, 0.0);
+                        }
                         None => {
                             child_lag.x += pending;
                             shift.x = shown;
@@ -3213,6 +3224,30 @@ impl MountedSkin {
                     .parse::<f32>()
                     .ok()
                     .map_or(fallback, |share| share.clamp(0.0, 1.0))
+            };
+            let base = bases[group];
+            let rect = rect.translate(-base);
+            let paint_clip = if paint_clip == unbounded() {
+                paint_clip
+            } else {
+                paint_clip.translate(-base)
+            };
+            let rounded = match rounded {
+                Some(shapes) if base != Vec2::ZERO => Some(Shared::from(
+                    shapes
+                        .iter()
+                        .map(|shape| Rounded {
+                            rect: fluxa_scene::Rect::new(
+                                shape.rect.x - base.x,
+                                shape.rect.y - base.y,
+                                shape.rect.w,
+                                shape.rect.h,
+                            ),
+                            radii: shape.radii,
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+                rounded => rounded,
             };
             let (start, span) = if widget.role & SPLIT != 0 {
                 (share("start", 0.0), share("span", 1.0))
@@ -3868,10 +3903,13 @@ impl MountedSkin {
                         Pos2::new(point.x / viewport.width.max(1.0), point.y / viewport.height.max(1.0))
                     };
                     input_state.context.data_mut(|data| {
-                        data.insert_temp(Id::new("skin-video-area"), rect.intersect(paint_clip));
+                        data.insert_temp(
+                            Id::new("skin-video-area"),
+                            rect.intersect(paint_clip).translate(base),
+                        );
                         data.insert_temp(
                             Id::new("skin-video-origin"),
-                            Rect::from_min_max(part(rect.min), part(rect.max)),
+                            Rect::from_min_max(part(rect.min + base), part(rect.max + base)),
                         );
                     });
                 }
