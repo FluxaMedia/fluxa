@@ -66,6 +66,17 @@ fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 pub(super) async fn send(client: &Client, plan: &Value) -> Result<(u16, Value), String> {
+    let (status, body, _) = send_paged(client, plan).await?;
+    Ok((status, body))
+}
+
+#[derive(Default)]
+struct PageHeaders {
+    page_count: Option<u64>,
+    next_cursor: Option<String>,
+}
+
+async fn send_paged(client: &Client, plan: &Value) -> Result<(u16, Value, PageHeaders), String> {
     let method = Method::from_bytes(str_field(plan, "method").as_bytes())
         .map_err(|error| error.to_string())?;
     let mut request = client.request(method, str_field(plan, "url"));
@@ -95,8 +106,17 @@ pub(super) async fn send(client: &Client, plan: &Value) -> Result<(u16, Value), 
     }
     let response = request.send().await.map_err(|error| error.to_string())?;
     let status = response.status().as_u16();
+    let header = |name: &str| response.headers().get(name)?.to_str().ok();
+    let headers = PageHeaders {
+        page_count: header("x-pagination-page-count").and_then(|count| count.parse().ok()),
+        next_cursor: header("x-next-cursor").map(str::to_owned),
+    };
     let text = response.text().await.unwrap_or_default();
-    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+    Ok((
+        status,
+        serde_json::from_str(&text).unwrap_or(Value::Null),
+        headers,
+    ))
 }
 
 impl EffectExecutor {

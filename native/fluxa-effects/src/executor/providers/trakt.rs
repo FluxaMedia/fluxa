@@ -10,32 +10,10 @@ impl EffectExecutor {
         let client = http_client()?;
         let mut responses = Map::new();
         for request in requests {
-            let key = str_field(request, "key").to_owned();
-            let body = if key == "history" {
-                Self::trakt_history(&client, request).await?
-            } else {
-                Self::provider_get(&client, request, "Trakt").await?
-            };
-            responses.insert(key, body);
+            let body = Self::provider_get_all(&client, request, "Trakt").await?;
+            responses.insert(str_field(request, "key").to_owned(), body);
         }
         Ok(responses)
-    }
-
-    pub(super) async fn trakt_history(client: &Client, request: &Value) -> Result<Value, String> {
-        let mut items = Vec::new();
-        for page in 1..=20 {
-            let mut request = request.clone();
-            let url = str_field(&request, "url").replace("page=1", &format!("page={page}"));
-            request["url"] = json!(url);
-            let body = Self::provider_get(client, &request, "Trakt").await?;
-            let batch = body.as_array().cloned().unwrap_or_default();
-            let last = batch.len() < 100;
-            items.extend(batch);
-            if last {
-                break;
-            }
-        }
-        Ok(Value::Array(items))
     }
 
     pub(in super::super) async fn trakt_seasons_for_detail(

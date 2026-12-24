@@ -192,9 +192,9 @@ pub(crate) fn mdblist_library_requests(args: &Value) -> Option<Vec<Value>> {
     let watchlist_url = match list_id {
         Some(id) => crate::services::mdblist::mdblist_list_items_url(
             &json!({"listId": id}).to_string(),
-            "{}",
+            r#"{"limit":1000}"#,
         )?,
-        None => crate::services::mdblist::mdblist_watchlist_items_url(None, "{}"),
+        None => crate::services::mdblist::mdblist_watchlist_items_url(None, r#"{"limit":1000}"#),
     };
     Some(vec![
         get("watchlist", watchlist_url),
@@ -204,7 +204,7 @@ pub(crate) fn mdblist_library_requests(args: &Value) -> Option<Vec<Value>> {
         ),
         get(
             "dropped",
-            crate::services::mdblist::mdblist_sync_get_url("dropped", "{}")?,
+            crate::services::mdblist::mdblist_sync_get_url("dropped", r#"{"limit":1000}"#)?,
         ),
         get(
             "playback",
@@ -212,7 +212,7 @@ pub(crate) fn mdblist_library_requests(args: &Value) -> Option<Vec<Value>> {
         ),
         get(
             "upnext",
-            crate::services::mdblist::mdblist_upnext_url(None, "{}")?,
+            crate::services::mdblist::mdblist_upnext_url(None, r#"{"limit":100}"#)?,
         ),
     ])
 }

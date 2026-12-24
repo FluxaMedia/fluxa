@@ -1,5 +1,56 @@
 use super::*;
 
+const MAX_PAGES: u64 = 20;
+
+pub(super) fn next_page(
+    url: &str,
+    page: u64,
+    last: &Value,
+    headers: &PageHeaders,
+) -> Option<String> {
+    let mut url = reqwest::Url::parse(url).ok()?;
+    let (key, value) = if headers.page_count.is_some_and(|count| page <= count) {
+        ("page", page.to_string())
+    } else if let Some(cursor) = last
+        .pointer("/pagination/next_cursor")
+        .or_else(|| last.get("next_cursor"))
+        .and_then(Value::as_str)
+        .or(headers.next_cursor.as_deref())
+        .filter(|cursor| !cursor.is_empty())
+    {
+        ("cursor", cursor.to_owned())
+    } else if last.get("has_more").and_then(Value::as_bool) == Some(true) {
+        let limit = last.get("limit").and_then(Value::as_u64)?;
+        ("offset", (limit * (page - 1)).to_string())
+    } else {
+        return None;
+    };
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(name, _)| name != key)
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    url.query_pairs_mut()
+        .clear()
+        .extend_pairs(kept)
+        .append_pair(key, &value);
+    Some(url.into())
+}
+
+fn append_page(body: &mut Value, page: &Value) {
+    match (body, page) {
+        (Value::Array(items), Value::Array(more)) => items.extend(more.iter().cloned()),
+        (Value::Object(body), Value::Object(page)) => {
+            for (key, more) in page {
+                if let (Some(Value::Array(items)), Value::Array(more)) = (body.get_mut(key), more) {
+                    items.extend(more.iter().cloned());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 impl EffectExecutor {
     pub(super) fn provider_cache_key(provider: &str, profile_id: &str) -> String {
         format!("provider_library_{provider}_{}", sanitize_key(profile_id))
@@ -62,7 +113,7 @@ impl EffectExecutor {
                 async move {
                     (
                         str_field(request, "key").to_owned(),
-                        send(client, request).await,
+                        Self::provider_get_all(client, request, provider).await,
                     )
                 }
             }))
@@ -71,10 +122,9 @@ impl EffectExecutor {
             let mut failures = Vec::new();
             for (key, result) in results {
                 match result {
-                    Ok((status, body)) if (200..300).contains(&status) => {
+                    Ok(body) => {
                         responses.insert(key, body);
                     }
-                    Ok((status, _)) => failures.push(format!("{key}: {status}")),
                     Err(error) => failures.push(format!("{key}: {error}")),
                 }
             }
@@ -102,11 +152,40 @@ impl EffectExecutor {
         plan: &Value,
         name: &str,
     ) -> Result<Value, String> {
+        Self::provider_page(client, plan, name)
+            .await
+            .map(|(body, _)| body)
+    }
+
+    pub(super) async fn provider_get_all(
+        client: &Client,
+        plan: &Value,
+        name: &str,
+    ) -> Result<Value, String> {
+        let (mut body, mut headers) = Self::provider_page(client, plan, name).await?;
+        let mut last = body.clone();
+        for page in 2..=MAX_PAGES {
+            let Some(next) = next_page(str_field(plan, "url"), page, &last, &headers) else {
+                break;
+            };
+            let mut request = plan.clone();
+            request["url"] = json!(next);
+            (last, headers) = Self::provider_page(client, &request, name).await?;
+            append_page(&mut body, &last);
+        }
+        Ok(body)
+    }
+
+    async fn provider_page(
+        client: &Client,
+        plan: &Value,
+        name: &str,
+    ) -> Result<(Value, PageHeaders), String> {
         let mut delay = 1;
         for attempt in 0..4 {
-            let (status, body) = send(client, plan).await?;
+            let (status, body, headers) = send_paged(client, plan).await?;
             match status {
-                200..=299 => return Ok(body),
+                200..=299 => return Ok((body, headers)),
                 401 => return Err(format!("{name} access was revoked, sign in again")),
                 429 | 500 | 502 | 503 | 504 if attempt < 3 => {
                     #[cfg(not(target_arch = "wasm32"))]

@@ -48,3 +48,34 @@ fn revoked_token_is_not_retried() {
 fn gives_up_after_four_attempts() {
     assert!(get(vec![500, 500, 500, 500]).unwrap_err().contains("500"));
 }
+
+#[test]
+fn trakt_pages_until_the_reported_page_count() {
+    let headers = PageHeaders {
+        page_count: Some(2),
+        next_cursor: None,
+    };
+    let url = "https://api.trakt.tv/sync/progress/watched?extended=full,images&page=1&limit=250";
+    let next = super::library::next_page(url, 2, &json!([]), &headers).unwrap();
+    assert!(next.ends_with("limit=250&page=2"), "{next}");
+    assert_eq!(
+        super::library::next_page(url, 3, &json!([]), &headers),
+        None
+    );
+}
+
+#[test]
+fn mdblist_follows_cursors_and_offsets() {
+    let none = PageHeaders::default();
+    let url = "https://api.mdblist.com/sync/watched?limit=1000";
+    let body = json!({"pagination": {"next_cursor": "a b"}});
+    let next = super::library::next_page(url, 2, &body, &none).unwrap();
+    assert!(next.ends_with("limit=1000&cursor=a+b"), "{next}");
+
+    let upnext = json!({"items": [], "limit": 100, "has_more": true});
+    let next = super::library::next_page(url, 3, &upnext, &none).unwrap();
+    assert!(next.ends_with("offset=200"), "{next}");
+
+    let done = json!({"pagination": {"next_cursor": null}});
+    assert_eq!(super::library::next_page(url, 2, &done, &none), None);
+}

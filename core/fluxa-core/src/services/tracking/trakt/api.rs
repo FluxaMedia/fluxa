@@ -92,15 +92,15 @@ pub(crate) fn trakt_library_requests(args: &Value) -> Option<Vec<Value>> {
     ));
     requests.push(get(
         "progress",
-        format!("{TRAKT_API}/sync/progress/watched?extended=full,images&limit=1000"),
+        format!("{TRAKT_API}/sync/progress/watched?extended=full,images&page=1&limit=250"),
     ));
     requests.push(get(
         "history",
-        format!("{TRAKT_API}/sync/history/episodes?page=1&limit=100"),
+        format!("{TRAKT_API}/sync/history/episodes?page=1&limit=250"),
     ));
     requests.push(get(
         "hidden_dropped",
-        format!("{TRAKT_API}/users/hidden/dropped?type=show&extended=full,images&limit=1000"),
+        format!("{TRAKT_API}/users/hidden/dropped?type=show&extended=full,images&page=1&limit=250"),
     ));
     requests.push(get(
         "playback",
