@@ -40,21 +40,32 @@ override IMAGE: bool = true;
 override RAMP: bool = true;
 override ROUNDED: bool = true;
 override SHADOW: bool = true;
+override EDGES: bool = true;
+override TURNED: bool = true;
 
 const MARGIN: f32 = 1.0;
 
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     let corner = vec2<f32>(f32(vertex & 1u), f32((vertex >> 1u) & 1u));
-    let reach = MARGIN + select(0.0, instance.params.x, instance.params.y > 3.5 && instance.params.y < 4.5);
-    let min_xy = instance.rect.xy - vec2<f32>(reach);
-    let max_xy = instance.rect.xy + instance.rect.zw + vec2<f32>(reach);
+    var reach = 0.0;
+    if (EDGES) {
+        reach = MARGIN + select(0.0, instance.params.x, instance.params.y > 3.5 && instance.params.y < 4.5);
+    }
+    var min_xy = instance.rect.xy - vec2<f32>(reach);
+    var max_xy = instance.rect.xy + instance.rect.zw + vec2<f32>(reach);
+    if (!TURNED) {
+        min_xy = max(min_xy, instance.clip.xy);
+        max_xy = max(min(max_xy, instance.clip.zw), min_xy);
+    }
     let pixel = mix(min_xy, max_xy, corner);
     let center = instance.rect.xy + instance.rect.zw * 0.5;
     let arm = pixel - center;
-    let turn = vec2<f32>(cos(instance.angle), sin(instance.angle));
-    let spun = center + vec2<f32>(arm.x * turn.x - arm.y * turn.y, arm.x * turn.y + arm.y * turn.x);
-    let screen = select(spun, pixel, instance.angle == 0.0);
+    var screen = pixel;
+    if (TURNED && instance.angle != 0.0) {
+        let turn = vec2<f32>(cos(instance.angle), sin(instance.angle));
+        screen = center + vec2<f32>(arm.x * turn.x - arm.y * turn.y, arm.x * turn.y + arm.y * turn.x);
+    }
     let ndc = vec2<f32>(screen.x / globals.size.x * 2.0 - 1.0, 1.0 - screen.y / globals.size.y * 2.0);
     var out: Varying;
     out.position = vec4<f32>(ndc, 0.0, 1.0);
@@ -131,29 +142,39 @@ fn ramp_color(row: i32, t: f32) -> vec4<f32> {
 
 @fragment
 fn fs(in: Varying) -> @location(0) vec4<f32> {
-    if (in.screen.x < in.clip.x || in.screen.y < in.clip.y || in.screen.x >= in.clip.z || in.screen.y >= in.clip.w) {
-        discard;
+    var at = in.pixel;
+    if (TURNED) {
+        at = in.screen;
+        if (at.x < in.clip.x || at.y < in.clip.y || at.x >= in.clip.z || at.y >= in.clip.w) {
+            discard;
+        }
     }
     let mode = in.params.y;
-    let shape = coverage_of(in.pixel, in.rect, in.radii);
+    var shape = vec2<f32>(1.0, -1.0e4);
+    if (EDGES) {
+        shape = coverage_of(in.pixel, in.rect, in.radii);
+    }
     let distance = shape.y;
     var clipped = 1.0;
     if (ROUNDED) {
-        clipped = rounded_clip(in.screen, i32(in.params.w) - 1);
+        clipped = rounded_clip(at, i32(in.params.w) - 1);
     }
     let coverage = shape.x * clipped;
 
     let unit = (in.pixel - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0));
     let quad_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
-    let sample_uv = select(quad_uv, in.screen / globals.size, mode > 2.5 && mode < 3.5);
+    let sample_uv = select(quad_uv, at / globals.size, mode > 2.5 && mode < 3.5);
     var sampled = vec4<f32>(0.0);
     if (IMAGE || GLYPH) {
         sampled = textureSample(tex, samp, sample_uv);
     }
     if (GLYPH && mode > 4.5) {
         let glyph_color = textureSampleLevel(emoji, samp, quad_uv, 0.0);
-        let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
-            * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
+        var inside = 1.0;
+        if (EDGES) {
+            inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
+                * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
+        }
         return to_linear(glyph_color) * (in.color.a * inside * clipped);
     }
     if (SHADOW && mode > 3.5 && mode < 4.5) {
@@ -161,8 +182,11 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
         return to_linear(in.color) * ((1.0 - smoothstep(-soft, soft, distance)) * clipped);
     }
     if (GLYPH && mode > 1.5 && mode < 2.5) {
-        let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
-            * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
+        var inside = 1.0;
+        if (EDGES) {
+            inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
+                * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
+        }
         return to_linear(in.color) * (sampled.r * inside * clipped);
     }
     var color = in.color;

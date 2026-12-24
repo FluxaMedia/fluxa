@@ -395,6 +395,8 @@ pub const IMAGES: u32 = 2;
 pub const RAMPS_USED: u32 = 4;
 pub const ROUNDED_CLIP: u32 = 8;
 pub const SHADOWS: u32 = 16;
+pub const SOFT_EDGES: u32 = 32;
+pub const TURNED_QUADS: u32 = 64;
 
 pub struct Batch {
     pub features: u32,
@@ -848,6 +850,16 @@ fn features_of(built: &Built) -> u32 {
             features |= IMAGES;
         } else if mode == MODE_SHADOW {
             features |= SHADOWS;
+        }
+        if instance.angle != 0.0 {
+            features |= TURNED_QUADS | SOFT_EDGES;
+        }
+        if mode == MODE_SHADOW
+            || instance.params[0] > 0.0
+            || instance.radii != [0.0; 4]
+            || instance.rect.iter().any(|edge| edge.fract() != 0.0)
+        {
+            features |= SOFT_EDGES;
         }
     }
     features

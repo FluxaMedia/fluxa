@@ -600,7 +600,10 @@ fn build_pipeline(
             vertex: wgpu::VertexState {
                 module: shader,
                 entry_point: Some("vs"),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants,
+                    ..Default::default()
+                },
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
@@ -656,6 +659,8 @@ fn specialised(
             ("RAMP", has(fluxa_scene::RAMPS_USED)),
             ("ROUNDED", has(fluxa_scene::ROUNDED_CLIP)),
             ("SHADOW", has(fluxa_scene::SHADOWS)),
+            ("EDGES", has(fluxa_scene::SOFT_EDGES)),
+            ("TURNED", has(fluxa_scene::TURNED_QUADS)),
         ],
     )
 }
