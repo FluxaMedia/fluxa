@@ -56,6 +56,8 @@ pub(crate) struct PlayerSession {
     pub(super) load_progress: f32,
     pub(super) scrub: Option<(f64, Instant)>,
     pub(super) scrub_streak: u32,
+    /// The remote is on the seek bar, also while the bar is not on screen yet.
+    pub(super) on_seek_bar: bool,
     /// A jump on its way: to, from, when.
     pub(super) jump: Option<(f64, f64, Instant)>,
     pub(super) passthrough: bool,
@@ -216,6 +218,7 @@ impl PlayerSession {
             manual: false,
             scrub: None,
             scrub_streak: 0,
+            on_seek_bar: false,
             jump: None,
             overlay: Overlay::default(),
             panel: None,
@@ -320,6 +323,7 @@ impl PlayerSession {
 
     pub(super) fn hide(&mut self) {
         self.scrub = None;
+        self.on_seek_bar = false;
         if let Some(past) = Instant::now().checked_sub(CONTROLS_TIMEOUT) {
             self.last_activity = past;
         }

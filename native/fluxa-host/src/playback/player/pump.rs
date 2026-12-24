@@ -36,6 +36,7 @@ pub(super) fn pick_another_source(state: &mut RendererState) {
 
 pub(crate) fn pump(state: &mut RendererState) {
     fall_back_to_sources(state);
+    input::keep_seek_focus(state);
     if let Some((time, _)) = state
         .player
         .as_mut()

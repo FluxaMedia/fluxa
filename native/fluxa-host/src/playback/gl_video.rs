@@ -472,6 +472,19 @@ pub struct GlVideo {
     speed: f64,
 }
 
+/// Whether there is memory to keep some 20 s of what was played. mpv's own 50 MB are
+/// 10 to 12 s at 35 Mbit/s: one step back just missed them and was fetched again.
+fn more_behind() -> bool {
+    const NEEDED_KB: u64 = 350 * 1024;
+    let free = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| {
+        let line = text.lines().find_map(|line| line.strip_prefix("MemAvailable:"))?;
+        line.split_whitespace().next()?.parse::<u64>().ok()
+    });
+    let more = free.is_some_and(|free| free >= NEEDED_KB);
+    eprintln!("kept behind the picture: {} MB ({} MB free)", if more { 90 } else { 50 }, free.unwrap_or(0) / 1024);
+    more
+}
+
 /// Says which step kept the thread of the UI waiting.
 fn slow(step: &str, began: Instant) {
     let took = began.elapsed().as_millis();
@@ -861,6 +874,7 @@ impl VideoBackend for GlVideo {
             .into_iter()
             .chain((!languages.is_empty()).then_some(("alang", languages.as_str())))
             .chain(subtitles.iter().map(|(k, v)| (*k, v.as_str())))
+            .chain(more_behind().then_some(("demuxer-max-back-bytes", "90MiB")))
             .collect();
         self.open(device, url, &extra, false);
     }

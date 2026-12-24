@@ -369,7 +369,7 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
     use crate::KeyInput;
     use fluxa_renderer::ui::{GamepadButton, Key};
     let focused = state.ui.focused().map(crate::skins::canonical);
-    let on_seek = focused == Some(fluxa_ui::NODE_PLAYER_SEEK);
+    let mut on_seek = focused == Some(fluxa_ui::NODE_PLAYER_SEEK);
     let on_layer = matches!(
         focused,
         Some(fluxa_ui::NODE_PLAYER_CONTROLS | fluxa_ui::NODE_PLAYER_HIDE_CONTROLS)
@@ -387,6 +387,10 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
         KeyInput::Key(Key::Enter) | KeyInput::Gamepad(GamepadButton::South)
     );
     let visible = player.controls_visible();
+    if direction == 0.0 && !ok && visible {
+        player.on_seek_bar = false;
+    }
+    on_seek |= visible && player.on_seek_bar;
     if ok && !visible {
         if let Some(node) = player.overlay.card_node() {
             activate(state, node);
@@ -410,8 +414,29 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
     } else {
         player.touch();
     }
+    if let Some(player) = state.player.as_mut() {
+        player.on_seek_bar = true;
+    }
     focus_node(state, fluxa_ui::NODE_PLAYER_SEEK);
     KeyOutcome::Handled
+}
+
+/// The first press with the controls hidden comes before there is a bar to focus.
+/// Without this the next press moved the focus instead of the video.
+pub(super) fn keep_seek_focus(state: &mut RendererState) {
+    let Some(player) = state.player.as_mut() else {
+        return;
+    };
+    if !player.on_seek_bar {
+        return;
+    }
+    if !player.controls_visible() || player.panel.is_some() {
+        player.on_seek_bar = false;
+        return;
+    }
+    if state.ui.focused().map(crate::skins::canonical) != Some(fluxa_ui::NODE_PLAYER_SEEK) {
+        focus_node(state, fluxa_ui::NODE_PLAYER_SEEK);
+    }
 }
 
 fn open_menu(state: &mut RendererState, kind: menu::Menu) {
