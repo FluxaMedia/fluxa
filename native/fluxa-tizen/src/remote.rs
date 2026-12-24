@@ -8,6 +8,7 @@
 //! - `/cmd/profile` picks the last profile on "Who's watching?" (not a PIN one)
 //! - `/cmd/mpv?name=<property>&value=<value>` sets an mpv property (sid=1)
 //! - `/cmd/surface?op=get|destroy` the window's video sub-surface (a test)
+//! - `/cmd/memory?value=trim` what the memory holds; trim gives freed memory back
 //! - `/cmd/exit` closes the app
 //!
 //! The launcher's thread queues them; the UI thread runs them at its next
@@ -73,7 +74,7 @@ pub extern "C" fn fluxa_busy_ms() -> c_int {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
     let (kind, value) = (text(kind), text(value));
-    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "handover", "planes", "rate", "gpumeter", "gpukick", "exit"]
+    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "handover", "planes", "rate", "gpumeter", "gpukick", "memory", "exit"]
         .contains(&kind.as_str());
     if !known || (kind == "play" && !value.contains("://")) {
         return -1;
@@ -128,6 +129,10 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
                     eprintln!("network command: GPU load read every {ms} ms");
                     crate::gpu::METER_MS.store(ms.max(5), std::sync::atomic::Ordering::Relaxed);
                 }
+            }
+            "memory" => {
+                #[cfg(target_os = "linux")]
+                crate::memory::show(value == "trim");
             }
             "gpukick" => {
                 eprintln!("network command: GPU measurement from the start of a picture: {value}");

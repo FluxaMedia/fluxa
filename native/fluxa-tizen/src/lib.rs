@@ -10,6 +10,8 @@ mod ffi;
 mod gpu;
 #[cfg(target_os = "linux")]
 mod ime;
+#[cfg(any(target_os = "linux", test))]
+mod memory;
 #[cfg(target_os = "linux")]
 mod prof;
 #[cfg(target_os = "linux")]
