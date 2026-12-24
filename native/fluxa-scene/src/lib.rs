@@ -411,7 +411,6 @@ pub struct Scene {
     order: BTreeSet<(i32, NodeId)>,
     restructure: bool,
     pending: Range<u32>,
-    moved: Vec<NodeId>,
 }
 
 impl Scene {
@@ -451,16 +450,9 @@ impl Scene {
                 if entry.texture != texture {
                     self.restructure = true;
                 }
-                let slid = entry
-                    .built
-                    .as_mut()
-                    .filter(|_| repaint && entry.node.layer == node.layer)
-                    .is_some_and(|built| slide(built, &entry.node, &node, self.scale));
                 entry.node = node;
                 entry.texture = texture;
-                if slid {
-                    self.moved.push(id);
-                } else if repaint {
+                if repaint {
                     entry.built = None;
                 }
             }
@@ -649,20 +641,6 @@ impl Scene {
             if atlas.generation() == generation {
                 break;
             }
-        }
-        for id in std::mem::take(&mut self.moved) {
-            let Some(entry) = self.entries.get_mut(&id) else {
-                continue;
-            };
-            let Some(built) = entry.built.as_ref().filter(|_| entry.visible) else {
-                continue;
-            };
-            let bounds = bounds_of(&built.instances);
-            for touched in [entry.bounds, bounds].into_iter().flatten() {
-                self.damage.add(touched);
-            }
-            entry.bounds = bounds;
-            rebuilt.push(id);
         }
         self.restructure = self.restructure || !rebuilt.into_iter().all(|id| self.patch(id));
         if self.restructure {
@@ -873,88 +851,6 @@ fn rounded_row(shapes: &[Rounded], scale: f32) -> Ramp {
     }
     row.stops[0][0] = shapes.len() as f32;
     row
-}
-
-fn shifted(from: &Primitive, to: &Primitive) -> Option<[f32; 2]> {
-    let same = |a: &Rect, b: &Rect| (a.w - b.w).abs() < 0.001 && (a.h - b.h).abs() < 0.001;
-    match (from, to) {
-        (
-            Primitive::Quad {
-                rect,
-                radii,
-                fill,
-                border,
-                picture,
-                backdrop,
-            },
-            Primitive::Quad {
-                rect: new_rect,
-                radii: new_radii,
-                fill: new_fill,
-                border: new_border,
-                picture: new_picture,
-                backdrop: new_backdrop,
-            },
-        ) => (same(rect, new_rect)
-            && radii == new_radii
-            && fill == new_fill
-            && border == new_border
-            && picture == new_picture
-            && backdrop == new_backdrop)
-            .then(|| [new_rect.x - rect.x, new_rect.y - rect.y]),
-        (
-            Primitive::Shadow {
-                rect,
-                radius,
-                blur,
-                color,
-            },
-            Primitive::Shadow {
-                rect: new_rect,
-                radius: new_radius,
-                blur: new_blur,
-                color: new_color,
-            },
-        ) => (same(rect, new_rect) && radius == new_radius && blur == new_blur && color == new_color)
-            .then(|| [new_rect.x - rect.x, new_rect.y - rect.y]),
-        (
-            Primitive::Text {
-                origin,
-                shaped,
-                color,
-            },
-            Primitive::Text {
-                origin: new_origin,
-                shaped: new_shaped,
-                color: new_color,
-            },
-        ) => (Arc::ptr_eq(shaped, new_shaped) && color == new_color)
-            .then(|| [new_origin[0] - origin[0], new_origin[1] - origin[1]]),
-        _ => None,
-    }
-}
-
-fn slide(built: &mut Built, from: &Node, to: &Node, scale: f32) -> bool {
-    let Some(by) = shifted(&from.primitive, &to.primitive) else {
-        return false;
-    };
-    let by = by.map(|axis| axis * scale);
-    if by.iter().any(|axis| (axis - axis.round()).abs() > 0.01) {
-        return false;
-    }
-    let clip = [
-        to.clip.x * scale,
-        to.clip.y * scale,
-        to.clip.right() * scale,
-        to.clip.bottom() * scale,
-    ];
-    for instance in &mut built.instances {
-        instance.rect[0] += by[0].round();
-        instance.rect[1] += by[1].round();
-        instance.clip = clip;
-    }
-    built.rounded = to.rounded.as_deref().map(|shapes| rounded_row(shapes, scale));
-    true
 }
 
 fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built {
@@ -1185,29 +1081,6 @@ mod tests {
                 backdrop: 0.0,
             },
         }
-    }
-
-    #[test]
-    fn a_node_that_only_moved_matches_a_fresh_build() {
-        let (mut slid, mut atlas) = settled();
-        let mut fresh = Scene::new();
-        for scene in [&mut slid, &mut fresh] {
-            scene.set(1, quad(34.0, 9));
-            scene.set(2, quad(100.0, 9));
-            scene.prepare(1.0, &mut atlas);
-        }
-        slid.take_damage();
-        slid.set(1, quad(41.0, 9));
-        fresh.clear();
-        fresh.set(1, quad(41.0, 9));
-        fresh.set(2, quad(100.0, 9));
-        slid.prepare(1.0, &mut atlas);
-        fresh.prepare(1.0, &mut atlas);
-        assert_eq!(
-            bytemuck::cast_slice::<_, u8>(slid.instances()),
-            bytemuck::cast_slice::<_, u8>(fresh.instances())
-        );
-        assert!(!slid.take_damage().scissors([200, 100]).is_empty());
     }
 
     fn frosted(radius: f32) -> Node {

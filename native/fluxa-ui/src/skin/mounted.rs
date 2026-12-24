@@ -2537,8 +2537,7 @@ impl MountedSkin {
         let mut drifts: IdMap<Vec2> = IdMap::with_capacity_and_hasher(self.placed.len(), Default::default());
         let past_opacity = crate::vars::px("scrolled-past-opacity");
         let mut dimmed: IdMap<f32> = IdMap::default();
-        let whole = |offset: f32| (offset * scale).round() / scale;
-        let page = Vec2::new(0.0, -whole(scroll_y));
+        let page = Vec2::new(0.0, -scroll_y);
         let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
             .roots
             .iter()
@@ -2623,7 +2622,7 @@ impl MountedSkin {
                     }
                     gliding |= pending != 0.0;
                     child_lag.x += pending;
-                    shift.x = whole(shown);
+                    shift.x = shown;
                     if past_opacity < 1.0 && row_keys.contains_key(widget.skin.key.as_str()) {
                         let slot = widget
                             .children
