@@ -121,3 +121,44 @@ fn stop_comes_after_the_file_it_stops() {
     }
     assert_eq!(mpv.query_property("idle-active").as_deref(), Some("yes"));
 }
+
+#[test]
+#[ignore = "needs libmpv"]
+fn a_refused_track_does_not_stay_chosen() {
+    let words = b"1\n00:00:00,000 --> 00:01:00,000\nhello\n";
+    let (sound, one, two) = (file("t.wav", &wav(300)), file("1.srt", words), file("2.srt", words));
+    let (mut mpv, _render) = player(&[]);
+    mpv.load(sound.to_str().unwrap(), None).unwrap();
+    wait_for(&mut mpv, "playing", plays);
+    for sub in [&one, &two] {
+        mpv.command_args(&["sub-add", sub.to_str().unwrap(), "auto"]).unwrap();
+    }
+    wait_for(&mut mpv, "two tracks", |mpv| mpv.track_options("sub").len() == 2);
+    let chosen = |mpv: &MpvClientHandle| -> Vec<String> {
+        let tracks = mpv.track_options("sub").into_iter();
+        tracks.filter(|track| track.selected).map(|track| track.id).collect()
+    };
+    let settle = |mpv: &mut MpvClientHandle| {
+        for _ in 0..60 {
+            mpv.poll_events();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    mpv.select_track("sid", "1").unwrap();
+    mpv.select_track("secondary-sid", "2").unwrap();
+    assert_eq!(chosen(&mpv), ["1", "2"], "at once");
+    settle(&mut mpv);
+    assert_eq!(chosen(&mpv), ["1", "2"]);
+    // In use as the second subtitles already: mpv refuses it.
+    mpv.select_track("sid", "2").unwrap();
+    assert_eq!(chosen(&mpv), ["2"], "at once");
+    settle(&mut mpv);
+    let truth: Vec<String> = ["sid", "secondary-sid"]
+        .iter()
+        .filter_map(|name| mpv.query_property(name).filter(|id| id != "no" && id != "auto"))
+        .collect();
+    let mut shown = chosen(&mpv);
+    shown.sort();
+    println!("mpv plays {truth:?}, shown {shown:?}");
+    assert_ne!(shown, ["2"], "the refused choice stayed");
+}

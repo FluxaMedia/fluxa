@@ -65,6 +65,8 @@ const MPV_FORMAT_NODE_ARRAY: c_int = 7;
 const PAUSE_OBSERVE_ID: u64 = 1001;
 const TRACK_LIST_OBSERVE_ID: u64 = 1099;
 const CHAPTER_LIST_OBSERVE_ID: u64 = 1098;
+/// Plus the number of the choice it was asked after.
+const TRACK_LIST_REPLY_BASE: u64 = 1 << 32;
 const STATIC_OBSERVE_BASE: u64 = 1100;
 const DIAGNOSTIC_REPLY_BASE: u64 = 1300;
 const LAST_ERROR_REPLY_ID: u64 = 1400;
@@ -420,6 +422,7 @@ pub struct MpvClientHandle {
     /// What mpv last reported, with the choices already sent to it.
     tracks: Mutex<Vec<tracks::Track>>,
     tracks_version: AtomicU64,
+    choices: AtomicU64,
     chapters: Vec<(f64, Option<String>)>,
     chapters_changed: bool,
     /// Commands mpv has not answered yet.

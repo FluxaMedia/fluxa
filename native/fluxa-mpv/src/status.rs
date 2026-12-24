@@ -277,6 +277,17 @@ impl MpvClientHandle {
                     } {
                         self.start_without_resume("this source cannot jump");
                     }
+                    // Only the answer to the last choice: an earlier one does not know
+                    // of the choices still on their way.
+                    let choice = self.choices.load(Ordering::Relaxed);
+                    if event.reply_userdata == TRACK_LIST_REPLY_BASE + choice && event.error >= 0 {
+                        let tracks = tracks::parse(&unsafe { tracks::read_property(property) });
+                        let mut shown = self.tracks.lock().unwrap();
+                        if *shown != tracks {
+                            *shown = tracks;
+                            self.tracks_version.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
                     if event.reply_userdata == LAST_ERROR_REPLY_ID {
                         let said = (event.error >= 0
                             && property.format == MPV_FORMAT_STRING
@@ -527,10 +538,14 @@ impl MpvClientHandle {
 
     /// Asks mpv for a property without waiting; the answer comes with the events.
     fn ask(&self, id: u64, name: &str) -> bool {
+        self.ask_as(id, name, MPV_FORMAT_STRING)
+    }
+
+    pub(super) fn ask_as(&self, id: u64, name: &str, format: c_int) -> bool {
         let (Some(ask), Ok(name)) = (self.api.mpv_get_property_async, CString::new(name)) else {
             return false;
         };
-        unsafe { ask(self.handle, id, name.as_ptr(), MPV_FORMAT_STRING) >= 0 }
+        unsafe { ask(self.handle, id, name.as_ptr(), format) >= 0 }
     }
 
     /// Asks mpv for the log's numbers without waiting; the answers arrive with

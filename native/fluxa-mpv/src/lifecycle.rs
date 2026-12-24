@@ -40,6 +40,7 @@ impl MpvClientHandle {
             stats_asked: Mutex::new(None),
             tracks: Mutex::new(Vec::new()),
             tracks_version: AtomicU64::new(0),
+            choices: AtomicU64::new(0),
             chapters: Vec::new(),
             chapters_changed: false,
             asked: Mutex::new(HashMap::new()),

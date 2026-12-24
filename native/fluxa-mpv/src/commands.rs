@@ -99,10 +99,13 @@ impl MpvClientHandle {
     }
 
     /// Chooses a track (`aid`, `sid` or `secondary-sid`). `track_options` shows
-    /// the choice at once.
+    /// the choice at once, and what mpv made of it once that is known: it may refuse
+    /// a track without calling it an error, and then reports no change either.
     pub fn select_track(&self, property: &str, id: &str) -> Result<(), String> {
         self.command_args(&["set", property, id])?;
         tracks::choose(&mut self.tracks.lock().unwrap(), property, id);
+        let choice = self.choices.fetch_add(1, Ordering::Relaxed) + 1;
+        self.ask_as(TRACK_LIST_REPLY_BASE + choice, "track-list", MPV_FORMAT_NODE);
         Ok(())
     }
 
