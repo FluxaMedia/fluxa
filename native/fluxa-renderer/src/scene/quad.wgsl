@@ -35,6 +35,12 @@ struct Varying {
     @location(9) screen: vec2<f32>,
 };
 
+override GLYPH: bool = true;
+override IMAGE: bool = true;
+override RAMP: bool = true;
+override ROUNDED: bool = true;
+override SHADOW: bool = true;
+
 const MARGIN: f32 = 1.0;
 
 @vertex
@@ -131,37 +137,43 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let mode = in.params.y;
     let shape = coverage_of(in.pixel, in.rect, in.radii);
     let distance = shape.y;
-    let clipped = rounded_clip(in.screen, i32(in.params.w) - 1);
+    var clipped = 1.0;
+    if (ROUNDED) {
+        clipped = rounded_clip(in.screen, i32(in.params.w) - 1);
+    }
     let coverage = shape.x * clipped;
 
     let unit = (in.pixel - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0));
     let quad_uv = mix(in.uv.xy, in.uv.zw, clamp(unit, vec2<f32>(0.0), vec2<f32>(1.0)));
     let sample_uv = select(quad_uv, in.screen / globals.size, mode > 2.5 && mode < 3.5);
-    let sampled = textureSample(tex, samp, sample_uv);
-    let glyph_color = textureSampleLevel(emoji, samp, quad_uv, 0.0);
-    if (mode > 4.5) {
+    var sampled = vec4<f32>(0.0);
+    if (IMAGE || GLYPH) {
+        sampled = textureSample(tex, samp, sample_uv);
+    }
+    if (GLYPH && mode > 4.5) {
+        let glyph_color = textureSampleLevel(emoji, samp, quad_uv, 0.0);
         let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
             * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
         return to_linear(glyph_color) * (in.color.a * inside * clipped);
     }
-    if (mode > 3.5) {
+    if (SHADOW && mode > 3.5 && mode < 4.5) {
         let soft = max(in.params.x * 0.5, 0.5);
         return to_linear(in.color) * ((1.0 - smoothstep(-soft, soft, distance)) * clipped);
     }
-    if (mode > 1.5 && mode < 2.5) {
+    if (GLYPH && mode > 1.5 && mode < 2.5) {
         let inside = step(in.rect.x, in.pixel.x) * step(in.pixel.x, in.rect.x + in.rect.z)
             * step(in.rect.y, in.pixel.y) * step(in.pixel.y, in.rect.y + in.rect.w);
         return to_linear(in.color) * (sampled.r * inside * clipped);
     }
     var color = in.color;
     let ramp = i32(in.params.z) - 1;
-    if (ramp >= 0) {
+    if (RAMP && ramp >= 0) {
         let dir = textureLoad(ramps, vec2<i32>(10, ramp), 0).xy;
         let line = max(abs(in.rect.z * dir.x) + abs(in.rect.w * dir.y), 1.0);
         let t = dot((unit - vec2<f32>(0.5)) * in.rect.zw, dir) / line + 0.5;
         color = ramp_color(ramp, t);
     }
-    if (mode > 0.5 && mode < 1.5) {
+    if (IMAGE && mode > 0.5 && mode < 1.5) {
         color = vec4<f32>(sampled.rgb * color.rgb, sampled.a * color.a);
     }
     color = to_linear(color);
@@ -170,7 +182,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
         let inner = clamp(0.5 - (distance + width), 0.0, 1.0);
         color = to_linear(in.border) * (1.0 - inner) + color * inner;
     }
-    if (mode > 2.5) {
+    if (IMAGE && mode > 2.5) {
         color = color + sampled * (1.0 - color.a);
     }
     return color * coverage;

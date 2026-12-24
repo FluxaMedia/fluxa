@@ -31,7 +31,9 @@ pub struct Stats {
 }
 
 pub struct SceneRenderer {
-    pipeline: wgpu::RenderPipeline,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    pipelines: HashMap<u32, wgpu::RenderPipeline>,
     replace: wgpu::RenderPipeline,
     erase: wgpu::RenderPipeline,
     format: wgpu::TextureFormat,
@@ -115,61 +117,20 @@ impl SceneRenderer {
             ],
             immediate_size: 0,
         });
-        let attributes = wgpu::vertex_attr_array![
-            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32
-        ];
-        let build = |blend: Option<wgpu::BlendState>| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("fluxa-scene"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let over = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let pipeline = build(Some(wgpu::BlendState {
-            color: over,
-            alpha: over,
-        }));
-        let replace = build(None);
+        let replace = build_pipeline(device, &layout, &shader, format, None, &[]);
         let cut = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let erase = build(Some(wgpu::BlendState {
-            color: cut,
-            alpha: cut,
-        }));
+        let erase = build_pipeline(
+            device,
+            &layout,
+            &shader,
+            format,
+            Some(wgpu::BlendState { color: cut, alpha: cut }),
+            &[],
+        );
         let globals = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fluxa-scene-globals"),
             contents: bytemuck::bytes_of(&Globals {
@@ -206,7 +167,9 @@ impl SceneRenderer {
         let emoji = atlas_texture(device, COLOR_SIDE, wgpu::TextureFormat::Rgba8Unorm);
         let (ramp_texture, ramp_bind) = ramp_resources(device, &ramp_layout, 1, &emoji);
         let mut renderer = Self {
-            pipeline,
+            shader,
+            layout,
+            pipelines: HashMap::new(),
             replace,
             erase,
             format,
@@ -500,6 +463,11 @@ impl SceneRenderer {
             }
         }
         ranges.push(start..batches.len());
+        for batch in batches {
+            self.pipelines.entry(batch.features).or_insert_with(|| {
+                specialised(device, &self.layout, &self.shader, self.format, batch.features)
+            });
+        }
         for (index, range) in ranges.into_iter().enumerate() {
             if let (Some(pass), Some(chain)) = (
                 &backdrop,
@@ -550,11 +518,14 @@ impl SceneRenderer {
                     if runs.is_empty() {
                         continue;
                     }
-                    pass.set_pipeline(if batch.erase {
-                        &self.erase
+                    let Some(pipeline) = (if batch.erase {
+                        Some(&self.erase)
                     } else {
-                        &self.pipeline
-                    });
+                        self.pipelines.get(&batch.features)
+                    }) else {
+                        continue;
+                    };
+                    pass.set_pipeline(pipeline);
                     let bind = if batch.backdrop.is_some() {
                         backdrop.as_ref().map(backdrop::Backdrop::blurred)
                     } else if fluxa_scene::is_external(batch.texture) {
@@ -609,6 +580,84 @@ impl SceneRenderer {
         let view = texture.create_view(&Default::default());
         Retained { texture, view, size }
     }
+}
+
+fn build_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+    constants: &[(&str, f64)],
+) -> wgpu::RenderPipeline {
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32
+        ];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("fluxa-scene"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attributes,
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants,
+                    ..Default::default()
+                },
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+    })
+}
+
+fn specialised(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+    features: u32,
+) -> wgpu::RenderPipeline {
+    let has = |feature: u32| f64::from(u8::from(features & feature != 0));
+    let over = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    build_pipeline(
+        device,
+        layout,
+        shader,
+        format,
+        Some(wgpu::BlendState { color: over, alpha: over }),
+        &[
+            ("GLYPH", has(fluxa_scene::GLYPHS)),
+            ("IMAGE", has(fluxa_scene::IMAGES)),
+            ("RAMP", has(fluxa_scene::RAMPS_USED)),
+            ("ROUNDED", has(fluxa_scene::ROUNDED_CLIP)),
+            ("SHADOW", has(fluxa_scene::SHADOWS)),
+        ],
+    )
 }
 
 fn overlaps(a: [u32; 4], b: [u32; 4]) -> bool {

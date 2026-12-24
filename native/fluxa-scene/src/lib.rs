@@ -374,6 +374,7 @@ struct Slot {
     rounded: Option<u32>,
     backdrop: Option<Backdrop>,
     erase: bool,
+    features: u32,
 }
 
 struct Built {
@@ -389,7 +390,14 @@ pub struct Backdrop {
     pub radius: f32,
 }
 
+pub const GLYPHS: u32 = 1;
+pub const IMAGES: u32 = 2;
+pub const RAMPS_USED: u32 = 4;
+pub const ROUNDED_CLIP: u32 = 8;
+pub const SHADOWS: u32 = 16;
+
 pub struct Batch {
+    pub features: u32,
     pub texture: TextureKey,
     pub range: Range<u32>,
     pub backdrop: Option<Backdrop>,
@@ -660,6 +668,7 @@ impl Scene {
         };
         if built.instances.len() != slot.len as usize
             || built.ramp.is_some() != slot.ramp.is_some()
+            || features_of(built) != slot.features
             || built.rounded != slot.rounded.map(|at| self.ramps[at as usize])
             || backdrop(&entry.node, self.glass, self.scale) != slot.backdrop
             || matches!(entry.node.primitive, Primitive::Hole { .. }) != slot.erase
@@ -764,7 +773,9 @@ impl Scene {
             let end = self.instances.len() as u32;
             let backdrop = backdrop(&entry.node, self.glass, self.scale);
             let erase = matches!(entry.node.primitive, Primitive::Hole { .. });
+            let features = features_of(built);
             entry.slot = Some(Slot {
+                features,
                 start,
                 len: end - start,
                 ramp,
@@ -780,11 +791,13 @@ impl Scene {
                     if backdrop.is_none()
                         && last.backdrop.is_none()
                         && last.texture == entry.texture
+                        && last.features == features
                         && last.erase == erase =>
                 {
                     last.range.end = end
                 }
                 _ => self.batches.push(Batch {
+                    features,
                     texture: entry.texture,
                     range: start..end,
                     backdrop,
@@ -817,6 +830,27 @@ fn backdrop(node: &Node, glass: bool, scale: f32) -> Option<Backdrop> {
         region: [x0, y0, x1, y1],
         radius: backdrop * scale,
     })
+}
+
+fn features_of(built: &Built) -> u32 {
+    let mut features = 0;
+    if built.ramp.is_some() {
+        features |= RAMPS_USED;
+    }
+    if built.rounded.is_some() {
+        features |= ROUNDED_CLIP;
+    }
+    for instance in &built.instances {
+        let mode = instance.params[1];
+        if mode == MODE_GLYPH || mode == MODE_EMOJI {
+            features |= GLYPHS;
+        } else if mode == MODE_PICTURE || mode == MODE_BACKDROP {
+            features |= IMAGES;
+        } else if mode == MODE_SHADOW {
+            features |= SHADOWS;
+        }
+    }
+    features
 }
 
 fn bounds_of(instances: &[Instance]) -> Option<Rect> {
