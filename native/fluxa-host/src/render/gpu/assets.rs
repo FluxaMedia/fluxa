@@ -128,6 +128,9 @@ impl HomeAssets for HostAssets<'_> {
     fn texture_size(&self, url: Option<&str>) -> Option<[u32; 2]> {
         self.artwork.size(url)
     }
+    fn texture_opaque(&self, url: Option<&str>) -> bool {
+        self.artwork.opaque(url)
+    }
     fn dom_images(&self) -> bool {
         crate::images::dom_images::enabled()
     }

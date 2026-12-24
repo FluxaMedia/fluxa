@@ -46,6 +46,9 @@ pub trait HomeAssets {
     fn texture_size(&self, _url: Option<&str>) -> Option<[u32; 2]> {
         None
     }
+    fn texture_opaque(&self, _url: Option<&str>) -> bool {
+        false
+    }
     fn dom_images(&self) -> bool {
         false
     }

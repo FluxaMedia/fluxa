@@ -3290,7 +3290,14 @@ impl MountedSkin {
                     },
                 ));
             }
-            if fill != Fill::NONE || border.is_some() || look.backdrop > 0.0 {
+            let hidden = node.kind == "image"
+                && fade >= 1.0
+                && border.is_none()
+                && look.backdrop <= 0.0
+                && !matches!(prop(node, "fit").as_ref(), "contain" | "intrinsic")
+                && art.0.is_some()
+                && assets.texture_opaque(art.1.as_deref());
+            if !hidden && (fill != Fill::NONE || border.is_some() || look.backdrop > 0.0) {
                 push(
                     0,
                     Primitive::Quad {

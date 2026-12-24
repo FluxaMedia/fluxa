@@ -831,6 +831,14 @@ impl ArtworkLoader {
             .map(|texture| texture.size().map(|side| side as u32))
     }
 
+    pub(crate) fn opaque(&self, url: Option<&str>) -> bool {
+        url.and_then(fluxa_artwork::normalize_url)
+            .and_then(|url| self.latest_keys.get(&url))
+            .filter(|key| self.textures.contains_key(*key))
+            .and_then(|key| self.transparent_pixel_ratio.get(key))
+            .is_some_and(|ratio| *ratio <= 0.0)
+    }
+
     pub(crate) fn tones(&self, url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         let url = fluxa_artwork::normalize_url(url?)?;
         self.latest_keys
