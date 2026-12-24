@@ -49,6 +49,7 @@ const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_LOG_MESSAGE: c_int = 2;
 const MPV_EVENT_GET_PROPERTY_REPLY: c_int = 3;
 const MPV_EVENT_COMMAND_REPLY: c_int = 5;
+const MPV_EVENT_START_FILE: c_int = 6;
 const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_FILE_LOADED: c_int = 8;
 const MPV_EVENT_PLAYBACK_RESTART: c_int = 21;
@@ -411,6 +412,7 @@ pub struct MpvClientHandle {
     pending_unpause: bool,
     hold_unpause: bool,
     pending_seek_seconds: Option<f64>,
+    replacing: Replacing,
     current_url: Option<String>,
     static_properties: HashMap<String, Option<String>>,
     diagnostics: HashMap<&'static str, Option<String>>,
@@ -429,9 +431,19 @@ pub struct MpvClientHandle {
     next_async_command_id: AtomicU64,
 }
 
+/// How far mpv is with the file of the last `load`. What it reports before
+/// `Started` is still about the file before.
+#[derive(Clone, Copy, PartialEq)]
+enum Replacing {
+    Sent,
+    Taken,
+    Started,
+}
+
 enum Asked {
     /// Its name, for the log.
     Command(String),
+    Load,
     /// The jump to where a file is resumed.
     Resume,
     Thumbnail(f64),

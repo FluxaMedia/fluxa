@@ -33,6 +33,7 @@ impl MpvClientHandle {
             pending_unpause: false,
             hold_unpause: false,
             pending_seek_seconds: None,
+            replacing: Replacing::Started,
             current_url: None,
             static_properties: HashMap::new(),
             diagnostics: HashMap::new(),
@@ -348,7 +349,12 @@ impl MpvClientHandle {
         if let Some(provider) = REQUEST_HEADERS.get() {
             let _ = self.set_http_headers(&provider(url));
         }
-        self.command_args(&["loadfile", url, "replace"])?;
+        self.asked
+            .lock()
+            .unwrap()
+            .retain(|_, asked| !matches!(asked, Asked::Load));
+        self.send(&["loadfile", url, "replace"], Asked::Load)?;
+        self.replacing = Replacing::Sent;
         self.command_args(&["set", "pause", "yes"])?;
         self.frame_state.loaded.store(true, Ordering::Release);
         Ok(())

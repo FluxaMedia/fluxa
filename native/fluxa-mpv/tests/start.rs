@@ -81,3 +81,19 @@ fn plays_from_the_start_when_it_cannot_resume() {
         wait_for(&mut mpv, cache, plays);
     }
 }
+
+/// What a refused audio format does: the same file again, at the same place, while
+/// the restart of the first one is still unread.
+#[test]
+#[ignore = "needs libmpv"]
+fn a_replaced_file_does_not_use_up_the_resume_point() {
+    let (first, second) = (file("first.wav", &wav(300)), file("second.wav", &wav(300)));
+    let (mut mpv, _render) = player(&[]);
+    mpv.load(first.to_str().unwrap(), None).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    mpv.load(second.to_str().unwrap(), Some(100)).unwrap();
+    wait_for(&mut mpv, "the second file, playing", |mpv| {
+        plays(mpv) && mpv.cached_static_status().path.as_deref() == second.to_str()
+    });
+    assert!(position(&mpv).unwrap() >= 100.0, "{:?}", position(&mpv));
+}

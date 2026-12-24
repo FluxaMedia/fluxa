@@ -183,6 +183,9 @@ impl MpvClientHandle {
                         }
                     }
                 }
+                MPV_EVENT_START_FILE if self.replacing == Replacing::Taken => {
+                    self.replacing = Replacing::Started;
+                }
                 MPV_EVENT_FILE_LOADED => events.push(PlayerEvent::FileLoaded),
                 MPV_EVENT_END_FILE if !event.data.is_null() => {
                     let end_file = unsafe { &*(event.data as *const MpvEventEndFile) };
@@ -308,6 +311,13 @@ impl MpvClientHandle {
                                 });
                             self.thumbnails.push_back((time, picture));
                         }
+                        Some(Asked::Load) if event.error >= 0 => {
+                            self.replacing = Replacing::Taken;
+                        }
+                        Some(Asked::Load) => events.push(PlayerEvent::EndFile {
+                            eof: false,
+                            error: Some(self.api.error_string(event.error)),
+                        }),
                         Some(Asked::Resume) if event.error < 0 => {
                             self.start_without_resume(&self.api.error_string(event.error));
                         }
@@ -318,6 +328,8 @@ impl MpvClientHandle {
                         _ => {}
                     }
                 }
+                // Of the file being replaced: it must not use up the resume point.
+                MPV_EVENT_PLAYBACK_RESTART if self.replacing != Replacing::Started => {}
                 MPV_EVENT_PLAYBACK_RESTART => {
                     if let Some(secs) = self.pending_seek_seconds.take() {
                         self.frame_state
