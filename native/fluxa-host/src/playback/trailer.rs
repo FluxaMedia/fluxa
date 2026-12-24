@@ -937,8 +937,8 @@ fn play(state: &mut RendererState) {
         .map(|cue| cue.text.clone());
     let plane = crate::images::dom_images::plane();
     if plane {
-        let drew_frame = video.render(&gpu.device).is_some();
-        active.texture = (status.has_frame || drew_frame).then_some(fluxa_ui::DOM_TRAILER);
+        video.render(&gpu.device);
+        active.texture = status.has_frame.then_some(fluxa_ui::DOM_TRAILER);
     } else if crate::images::dom_images::enabled() {
         active.texture = status.has_frame.then_some(fluxa_ui::DOM_TRAILER);
     } else if let Some(view) = video.render(&gpu.device) {
