@@ -248,12 +248,17 @@ pub(crate) fn mdblist_library_snapshot(_args: &Value, responses: &Value) -> Valu
         .unwrap_or(json!([]));
     let playback = mdblist_playback(&playback);
     let up_next = mdblist_up_next(responses.get("upnext").unwrap_or(&empty), watched_body);
+    let (on_hold, dropped): (Vec<Value>, Vec<Value>) =
+        mdblist_entries(responses.get("dropped").unwrap_or(&empty), "shows")
+            .into_iter()
+            .partition(|entry| entry.get("on_hold").and_then(Value::as_bool) == Some(true));
     json!({
         "watchlist": parsed(crate::services::mdblist::mdblist_list_items_response_to_metas_json(&response_str(responses, "watchlist"))),
         "liked": [],
         "completed": completed,
         "watched": watched,
-        "dropped": mdblist_items(responses.get("dropped").unwrap_or(&empty)),
+        "dropped": mdblist_items(&json!({"shows": dropped})),
+        "onHold": mdblist_items(&json!({"shows": on_hold})),
         "continueWatching": trakt_continue_watching(&playback, &up_next),
     })
 }
