@@ -113,6 +113,7 @@ pub(crate) struct ArtworkLoader {
     texture_last_used: HashMap<String, u64>,
     texture_frame: HashMap<String, u64>,
     decoded: DecodedCache,
+    backdrop: Option<String>,
     context: Option<fluxa_ui::gfx::Context>,
     frame: u64,
     transparent_pixel_ratio: HashMap<String, f32>,
@@ -234,6 +235,7 @@ impl ArtworkLoader {
             latest_keys: HashMap::new(),
             texture_last_used: HashMap::new(),
             texture_frame: HashMap::new(),
+            backdrop: None,
             decoded: DecodedCache::with_config(
                 clru::CLruCacheConfig::new(
                     std::num::NonZeroUsize::new(if low_memory {
@@ -312,6 +314,16 @@ impl ArtworkLoader {
         false
     }
 
+    fn keep(&mut self, mut prepared: fluxa_artwork::PreparedArtwork) {
+        let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
+        let (image, ..) = pixels(&mut prepared);
+        self.transparent_pixel_ratio
+            .insert(key.clone(), prepared.transparent_ratio);
+        self.tones.insert(key.clone(), prepared.tones);
+        self.focus.insert(key.clone(), prepared.focus);
+        let _ = self.decoded.put_with_weight(key, image);
+    }
+
     pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context, gate: impl FnOnce()) -> bool {
         let budget = if self.uploads_held() {
             0
@@ -322,9 +334,19 @@ impl ArtworkLoader {
         };
         let room = MAX_WAITING_UPLOADS.saturating_sub(self.converted.len());
         for mut prepared in self.fetcher.poll(room) {
+            if prepared.prefetch && prepared.animation_source.is_none() {
+                self.keep(prepared);
+                continue;
+            }
             let animation_source = prepared.animation_source.take();
             let (image, width, height) = pixels(&mut prepared);
-            self.converted.push_back(ConvertedArtwork {
+            let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
+            let slot = if self.backdrop.as_ref() == Some(&key) {
+                0
+            } else {
+                self.converted.len()
+            };
+            self.converted.insert(slot, ConvertedArtwork {
                 source_url: prepared.source_url,
                 target_size: prepared.target_size,
                 animation_requested: prepared.animation_requested,
@@ -339,7 +361,13 @@ impl ArtworkLoader {
         }
         let mut ready = Vec::new();
         let mut uploading = 0;
-        while uploading < budget {
+        while let Some(next) = self.converted.front() {
+            let backdrop = self.backdrop.as_ref().is_some_and(|key| {
+                fluxa_artwork::request_key(&next.source_url, next.target_size) == *key
+            });
+            if uploading >= budget && !backdrop {
+                break;
+            }
             let Some(converted) = self.converted.pop_front() else {
                 break;
             };
@@ -787,9 +815,15 @@ impl ArtworkLoader {
             }
             return Some(texture.id());
         }
-        if self.converted.iter().any(|waiting| {
+        if priority == ArtworkFetchPriority::Hero {
+            self.backdrop = Some(key.clone());
+        }
+        if let Some(at) = self.converted.iter().position(|waiting| {
             fluxa_artwork::request_key(&waiting.source_url, waiting.target_size) == key
         }) {
+            if priority == ArtworkFetchPriority::Hero {
+                self.converted.swap(0, at);
+            }
             return None;
         }
         if priority == ArtworkFetchPriority::Prefetch {
