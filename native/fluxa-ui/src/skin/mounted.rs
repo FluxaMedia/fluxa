@@ -2695,6 +2695,15 @@ impl MountedSkin {
                 !beneath_rail || self.rail_surface.get().is_none_or(|rail| !rail.contains(*at))
             });
             if !rect.intersects(inherited) && node.kind != "fixed" {
+                let soon = Rect::from_min_max(
+                    Pos2::new(-viewport.width * 0.25, -viewport.height * 0.5),
+                    Pos2::new(viewport.width * 1.25, viewport.height * 1.5),
+                );
+                if node.kind == "image" && prop(node, "fit") != "cover" && soon.intersects(rect) {
+                    let source = card_art(input_state.context, node).or_else(|| node.src.clone());
+                    let target = crate::artwork_target_size(rect.size(), scale);
+                    assets.prefetch_for(source.as_deref(), target, ArtworkPriority::Prefetch);
+                }
                 if let Some(target) = focus_target(node) {
                     frame.layout.focusable.push((id, rect));
                     frame.targets.push((id, target));
