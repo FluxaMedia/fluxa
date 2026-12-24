@@ -313,6 +313,9 @@ pub struct Ramp {
 pub const RAMP_TEXELS: u32 = 11;
 
 const RUN_GAP: u32 = 4;
+const COVER_AREA: f32 = 160_000.0;
+
+type Order = (i32, NodeId);
 
 impl Instance {
     fn extent(&self) -> [f32; 4] {
@@ -419,6 +422,7 @@ pub struct Scene {
     ramps: Vec<Ramp>,
     batches: Vec<Batch>,
     order: BTreeSet<(i32, NodeId)>,
+    covers: Vec<(Order, [f32; 4])>,
     restructure: bool,
     pending: Range<u32>,
 }
@@ -621,7 +625,7 @@ impl Scene {
         for built in self.entries.values().filter_map(|entry| entry.built.as_ref()) {
             atlas.touch(built.pages);
         }
-        let mut rebuilt = Vec::new();
+        let mut rebuilt: Vec<NodeId> = Vec::new();
         loop {
             let generation = atlas.generation();
             if self.generation != generation {
@@ -635,16 +639,6 @@ impl Scene {
                 if entry.visible && entry.built.is_none() {
                     rebuilt.push(*id);
                     let built = build(&entry.node, scale, self.glass, atlas);
-                    let bounds = bounds_of(&built.instances);
-                    if entry.bounds != bounds {
-                        if let Some(old) = entry.bounds {
-                            self.damage.add(old);
-                        }
-                        entry.bounds = bounds;
-                    }
-                    if let Some(new) = bounds {
-                        self.damage.add(new);
-                    }
                     entry.built = Some(built);
                 }
             }
@@ -652,6 +646,34 @@ impl Scene {
                 break;
             }
         }
+        rebuilt.sort_unstable();
+        rebuilt.dedup();
+        let covers = self.covering();
+        let moved = covers != self.covers;
+        self.covers = covers;
+        for (id, entry) in &mut self.entries {
+            let fresh = rebuilt.binary_search(id).is_ok();
+            let Some(built) = entry.built.as_ref().filter(|_| fresh || moved && entry.visible) else {
+                continue;
+            };
+            let bounds = bounds_of(&uncovered(
+                &built.instances,
+                (entry.node.layer, *id),
+                &self.covers,
+            ));
+            if entry.bounds != bounds {
+                if let Some(old) = entry.bounds {
+                    self.damage.add(old);
+                }
+                entry.bounds = bounds;
+            } else if !fresh {
+                continue;
+            }
+            if let Some(new) = bounds {
+                self.damage.add(new);
+            }
+        }
+        self.restructure = self.restructure || moved;
         self.restructure = self.restructure || !rebuilt.into_iter().all(|id| self.patch(id));
         if self.restructure {
             self.assemble();
@@ -659,6 +681,23 @@ impl Scene {
         }
         self.dirty = false;
         true
+    }
+
+    fn covering(&self) -> Vec<(Order, [f32; 4])> {
+        let frosted = self
+            .entries
+            .values()
+            .any(|entry| entry.visible && backdrop(&entry.node, self.glass, self.scale).is_some());
+        if frosted {
+            return Vec::new();
+        }
+        self.order
+            .iter()
+            .filter_map(|&key| {
+                let entry = self.entries.get(&key.1).filter(|entry| entry.visible)?;
+                Some((key, cover_of(entry.built.as_ref()?)?))
+            })
+            .collect()
     }
 
     fn patch(&mut self, id: NodeId) -> bool {
@@ -681,8 +720,11 @@ impl Scene {
             return true;
         }
         let range = slot.start..slot.start + slot.len;
-        self.instances[range.start as usize..range.end as usize]
-            .copy_from_slice(&built.instances);
+        self.instances[range.start as usize..range.end as usize].copy_from_slice(&uncovered(
+            &built.instances,
+            (entry.node.layer, id),
+            &self.covers,
+        ));
         if let Some(at) = slot.rounded {
             for instance in &mut self.instances[range.start as usize..range.end as usize] {
                 instance.params[3] = (at + 1) as f32;
@@ -742,7 +784,7 @@ impl Scene {
         self.ramps.clear();
         self.batches.clear();
         let mut rounded_row: Option<usize> = None;
-        for (_, id) in &self.order {
+        for &(layer, ref id) in &self.order {
             let Some(entry) = self.entries.get_mut(id) else {
                 continue;
             };
@@ -751,7 +793,11 @@ impl Scene {
                 continue;
             };
             let start = self.instances.len() as u32;
-            self.instances.extend_from_slice(&built.instances);
+            self.instances.extend_from_slice(&uncovered(
+                &built.instances,
+                (layer, *id),
+                &self.covers,
+            ));
             let mut row_at = None;
             if let Some(rounded) = built.rounded {
                 if rounded_row.is_none_or(|row| self.ramps[row] != rounded) {
@@ -863,6 +909,62 @@ fn features_of(built: &Built) -> u32 {
         }
     }
     features
+}
+
+fn cover_of(built: &Built) -> Option<[f32; 4]> {
+    let [quad] = built.instances.as_slice() else {
+        return None;
+    };
+    let opaque = quad.params[1] == MODE_FILL
+        && quad.params[0] == 0.0
+        && quad.color[3] >= 1.0
+        && quad.radii == [0.0; 4]
+        && quad.angle == 0.0;
+    if !opaque || built.ramp.is_some() || built.rounded.is_some() {
+        return None;
+    }
+    let [x, y, w, h] = quad.rect;
+    let left = x.max(quad.clip[0]).ceil();
+    let top = y.max(quad.clip[1]).ceil();
+    let right = (x + w).min(quad.clip[2]).floor();
+    let bottom = (y + h).min(quad.clip[3]).floor();
+    ((right - left).max(0.0) * (bottom - top).max(0.0) >= COVER_AREA)
+        .then_some([left, top, right, bottom])
+}
+
+fn uncovered<'a>(
+    instances: &'a [Instance],
+    key: Order,
+    covers: &[(Order, [f32; 4])],
+) -> std::borrow::Cow<'a, [Instance]> {
+    let mut above = covers.iter().filter(|(over, _)| *over > key).peekable();
+    if above.peek().is_none() {
+        return instances.into();
+    }
+    let mut out = instances.to_vec();
+    for (_, [left, top, right, bottom]) in above {
+        for instance in &mut out {
+            let [x0, y0, x1, y1] = instance.extent();
+            let clip = &mut instance.clip;
+            let (x0, y0) = (x0.max(clip[0]), y0.max(clip[1]));
+            let (x1, y1) = (x1.min(clip[2]), y1.min(clip[3]));
+            let wide = *left <= x0 && *right >= x1;
+            let tall = *top <= y0 && *bottom >= y1;
+            if wide && tall {
+                clip[2] = clip[0];
+                clip[3] = clip[1];
+            } else if wide && *top <= y0 && *bottom > y0 {
+                clip[1] = *bottom;
+            } else if wide && *bottom >= y1 && *top < y1 {
+                clip[3] = *top;
+            } else if tall && *left <= x0 && *right > x0 {
+                clip[0] = *right;
+            } else if tall && *right >= x1 && *left < x1 {
+                clip[2] = *left;
+            }
+        }
+    }
+    out.into()
 }
 
 fn bounds_of(instances: &[Instance]) -> Option<Rect> {
@@ -1185,6 +1287,39 @@ mod tests {
         scene.prepare(1.0, &mut atlas);
         assert!(scene.take_damage().is_full());
         (scene, atlas)
+    }
+
+    fn panel(rect: Rect) -> Node {
+        Node {
+            layer: 1,
+            clip: Rect::new(0.0, 0.0, 1000.0, 1000.0),
+            rounded: None,
+            primitive: Primitive::Quad {
+                rect,
+                radii: [0.0; 4],
+                fill: Fill::Solid(Rgba([0, 0, 0, 255])),
+                border: None,
+                picture: None,
+                backdrop: 0.0,
+            },
+        }
+    }
+
+    #[test]
+    fn content_under_an_opaque_panel_is_neither_drawn_nor_damaged() {
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        scene.set(1, quad(20.0, 1));
+        scene.set(2, panel(Rect::new(0.0, 0.0, 600.0, 600.0)));
+        scene.prepare(1.0, &mut atlas);
+        scene.take_damage();
+        scene.set(1, quad(60.0, 1));
+        scene.prepare(1.0, &mut atlas);
+        assert!(scene.take_damage().is_empty());
+        scene.remove(2);
+        scene.prepare(1.0, &mut atlas);
+        assert!(!scene.take_damage().is_empty());
+        assert_eq!(scene.instances()[0].clip, [0.0, 0.0, 200.0, 100.0]);
     }
 
     #[test]
