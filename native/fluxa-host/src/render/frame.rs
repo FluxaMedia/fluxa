@@ -1,14 +1,6 @@
 use crate::*;
 
 pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
-    let at = next_wanted_redraw(state)?;
-    // What a key or an animation asks for is drawn at once.
-    let calm = state.wake_cause == "player" && state.player.is_some();
-    let paused = calm.then(|| crate::playback::video_path::window_pause(state.last_frame)).flatten();
-    Some(paused.map_or(at, |until| at.max(until)))
-}
-
-fn next_wanted_redraw(state: &mut RendererState) -> Option<Instant> {
     let now = Instant::now();
     let (all, cause) = wake(state, true)?;
     if all > now {
@@ -463,6 +455,10 @@ fn player_frame_due(state: &RendererState) -> bool {
     // Controls over a video that is not in this window: only the clock and the bar move.
     // Drawing them 60 times a second took the GPU from the pictures just after a jump.
     // Animations and keys ask for their own frames.
+    // Just after a jump even fewer; everything else that wants a frame still gets it.
+    if crate::playback::video_path::window_pause(state.last_frame).is_some_and(|until| Instant::now() < until) {
+        return false;
+    }
     let controls = player.controls_visible() || player.stats_visible;
     picture || (controls && state.last_frame.elapsed() >= CONTROLS_REDRAW)
 }

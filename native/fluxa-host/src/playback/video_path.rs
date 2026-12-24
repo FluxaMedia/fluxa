@@ -76,15 +76,24 @@ pub(crate) static SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// Whether our pictures there get the TV's colour space (the TV colours setting).
 pub(crate) static TV_COLORS: AtomicBool = AtomicBool::new(true);
 
-/// Where playback was last and when it jumped, for window_pause().
-static JUMP: std::sync::Mutex<(f64, Option<Instant>)> = std::sync::Mutex::new((0.0, None));
+/// Where playback was last, when that was, and when it jumped, for window_pause().
+static JUMP: std::sync::Mutex<(f64, Option<Instant>, Option<Instant>)> =
+    std::sync::Mutex::new((0.0, None, None));
+
+/// Whether playback cannot have got from one position to the other by itself. With the
+/// controls hidden the position comes only every two seconds, so the time gone by counts.
+fn is_jump(from: f64, to: f64, gone: Duration) -> bool {
+    let moved = to - from;
+    moved < -0.5 || moved > gone.as_secs_f64() * 2.0 + 1.0
+}
 
 pub(crate) fn note_position(position: f64, buffering: bool) {
     if let Ok(mut jump) = JUMP.lock() {
-        if buffering || (position - jump.0).abs() > 2.0 {
-            jump.1 = Some(Instant::now());
+        let now = Instant::now();
+        if buffering || jump.1.is_none_or(|at| is_jump(jump.0, position, now - at)) {
+            jump.2 = Some(now);
         }
-        jump.0 = position;
+        (jump.0, jump.1) = (position, Some(now));
     }
 }
 
@@ -98,7 +107,7 @@ pub(crate) fn window_pause(last: Instant) -> Option<Instant> {
     if !OUTSIDE.load(Ordering::Relaxed) {
         return None;
     }
-    let jumped = JUMP.lock().ok()?.1?;
+    let jumped = JUMP.lock().ok()?.2?;
     (jumped.elapsed() < Duration::from_millis(1500)).then(|| last + Duration::from_millis(250))
 }
 
@@ -682,7 +691,17 @@ impl VideoPath {
 
 #[cfg(test)]
 mod tests {
-    use super::fit;
+    use super::{fit, is_jump};
+    use std::time::Duration;
+
+    #[test]
+    fn playing_on_is_no_jump() {
+        let secs = Duration::from_secs_f64;
+        assert!(!is_jump(606.106, 608.108, secs(2.0)));
+        assert!(!is_jump(10.0, 10.0, secs(60.0)));
+        assert!(is_jump(100.0, 110.0, secs(2.0)));
+        assert!(is_jump(100.0, 90.0, secs(2.0)));
+    }
 
     #[test]
     fn film_fits_the_screen() {
