@@ -158,6 +158,15 @@ pub(crate) fn pump(state: &mut RendererState) {
         player.pin_volume();
         restart_at = recover::tick(player, &snapshot);
         player.subtitle = video.subtitle();
+        // mpv does what was chosen a moment later (a subtitle from an add-on is
+        // fetched first) and then says so.
+        let version = video.tracks_version();
+        if version != player.tracks_version {
+            player.tracks_version = version;
+            if !player.tracks.is_empty() {
+                player.tracks = video.tracks();
+            }
+        }
         if player.status.has_frame && player.loaded_url.is_some() && !player.tracks_restored {
             player.tracks_restored = true;
             menu::restore_tracks(player, video.as_mut(), settings);

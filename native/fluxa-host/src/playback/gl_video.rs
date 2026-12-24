@@ -53,7 +53,7 @@ fn place(client: &MpvClientHandle, size: [u32; 2], rect: Option<[f32; 4]>) {
     ] {
         let property = format!("video-margin-ratio-{side}");
         let value = margin.clamp(0.0, 1.0).to_string();
-        if let Err(error) = client.command(&["set", &property, &value]) {
+        if let Err(error) = client.command_args(&["set", &property, &value]) {
             eprintln!("fluxa: could not place video: {error}");
         }
     }
@@ -256,13 +256,15 @@ impl Player {
         if !on_plane || self.advanced {
             return true;
         }
-        let at = self
+        let Some(at) = self
             .session
             .client()
             .fast_position_status()
             .time_pos
             .and_then(|value| value.parse::<f64>().ok())
-            .unwrap_or(0.0);
+        else {
+            return false;
+        };
         let from = *self.started_at.get_or_insert(at);
         self.advanced = at > from + 0.1;
         self.advanced
@@ -504,8 +506,8 @@ impl GlVideo {
         };
         let outside = player.thread.as_ref().is_some_and(|thread| thread.outside());
         if outside && !player.outside {
-            let fps = player.session.client().query_property("container-fps");
-            player.fps = fps.and_then(|fps| fps.parse().ok()).unwrap_or(24000.0 / 1001.0);
+            let fps = player.session.client().frame_rate();
+            player.fps = fps.unwrap_or(24000.0 / 1001.0);
         }
         let second = super::video_path::on_second_plane();
         if outside != player.outside && !second {
@@ -1048,8 +1050,14 @@ impl VideoBackend for GlVideo {
             .unwrap_or_default()
     }
 
+    fn tracks_version(&self) -> u64 {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.tracks_version())
+    }
+
     fn stats(&mut self) -> Option<PlaybackStats> {
-        Some(self.player.as_ref()?.session.stats())
+        Some(self.player.as_mut()?.session.stats())
     }
 
     fn analyze_audio(

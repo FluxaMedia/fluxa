@@ -49,26 +49,29 @@ pub fn set_fit(client: &fluxa_mpv::MpvClientHandle, mode: &str) -> Result<(), St
         "original" => ("yes", "0"),
         _ => ("yes", "0"),
     };
-    client.command(&["set", "keepaspect", keepaspect])?;
-    client.command(&["set", "panscan", panscan])
+    client.command_args(&["set", "keepaspect", keepaspect])?;
+    client.command_args(&["set", "panscan", panscan])
 }
 
+/// Nothing here waits for mpv: its core can be busy for 0.4 s, and this is the
+/// thread of the UI. mpv runs the commands in the order they are sent, which is
+/// also why none of them may go another way.
 pub fn command(client: &fluxa_mpv::MpvClientHandle, command: VideoCommand) -> Result<(), String> {
     match command {
-        VideoCommand::TogglePause => client.command(&["cycle", "pause"]),
-        VideoCommand::ToggleMute => client.command(&["cycle", "mute"]),
-        VideoCommand::Seek(delta) => client.command(&["seek", &delta.to_string(), "relative"]),
-        VideoCommand::SeekTo(position) => client.seek_to(position),
+        VideoCommand::TogglePause => client.command_args(&["cycle", "pause"]),
+        VideoCommand::ToggleMute => client.command_args(&["cycle", "mute"]),
+        VideoCommand::Seek(delta) => client.command_args(&["seek", &delta.to_string(), "relative"]),
+        VideoCommand::SeekTo(position) => {
+            client.command_args(&["seek", &format!("{position:.3}"), "absolute+exact"])
+        }
         VideoCommand::SelectTracks(selection) => select_tracks(client, &selection),
-        VideoCommand::SetVolume(volume) => client.command(&["set", "volume", &volume.to_string()]),
-        VideoCommand::SetSpeed(rate) => client.command(&["set", "speed", &rate.to_string()]),
-        VideoCommand::MpvLater(args) => {
+        VideoCommand::SetVolume(volume) => {
+            client.command_args(&["set", "volume", &volume.to_string()])
+        }
+        VideoCommand::SetSpeed(rate) => client.command_args(&["set", "speed", &rate.to_string()]),
+        VideoCommand::MpvLater(args) | VideoCommand::Mpv(args) => {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             client.command_args(&args)
-        }
-        VideoCommand::Mpv(args) => {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            client.command(&args)
         }
         VideoCommand::Fit(mode) => set_fit(client, &mode),
         VideoCommand::Shaders(_) | VideoCommand::Motion(_) => Ok(()),
@@ -80,24 +83,34 @@ pub fn select_tracks(
     selection: &TrackSelection,
 ) -> Result<(), String> {
     if let Some(audio) = &selection.audio {
-        client.command(&["set", "aid", audio])?;
+        client.select_track("aid", audio)?;
     }
     match (&selection.subtitle, selection.subtitles_off) {
-        (Some(subtitle), _) => client.command(&["set", "sid", subtitle])?,
-        (None, true) => client.command(&["set", "sid", "no"])?,
+        (Some(subtitle), _) => client.select_track("sid", subtitle)?,
+        (None, true) => client.select_track("sid", "no")?,
         (None, false) => {}
     }
     let secondary = selection.secondary_subtitle.as_deref().unwrap_or("no");
-    client.command(&["set", "secondary-sid", secondary])
+    client.select_track("secondary-sid", secondary)
 }
 
+/// `playing`: does not wait for mpv, whose core may be busy, and so cannot tell
+/// whether this libmpv has thumbnails.
 pub fn enable_thumbnails(
     client: &fluxa_mpv::MpvClientHandle,
     url: &str,
     plan: &ThumbnailPlan,
+    playing: bool,
 ) -> bool {
+    let set = |name: &str, value: &str| {
+        if playing {
+            client.command_args(&["set", name, value])
+        } else {
+            client.set_option(name, value)
+        }
+    };
     if !plan.enabled {
-        let _ = client.set_option("thumbnails", "no");
+        let _ = set("thumbnails", "no");
         return false;
     }
     let source = plan
@@ -106,7 +119,7 @@ pub fn enable_thumbnails(
         .filter(|source| source != url)
         .unwrap_or_else(|| thumbnail_url(url));
     if source != url {
-        if client.set_option("thumbnail-url", &source).is_err() {
+        if set("thumbnail-url", &source).is_err() {
             return false;
         }
         let headers = plan
@@ -115,7 +128,7 @@ pub fn enable_thumbnails(
             .map(|(name, value)| format!("{name}: {value}").replace(',', "\\,"))
             .collect::<Vec<_>>()
             .join(",");
-        let _ = client.set_option("thumbnail-http-header-fields", &headers);
+        let _ = set("thumbnail-http-header-fields", &headers);
     }
     let tuning = [
         ("thumbnail-width", Some(THUMBNAIL_WIDTH.to_owned())),
@@ -135,10 +148,10 @@ pub fn enable_thumbnails(
     ];
     for (name, value) in tuning {
         if let Some(value) = value {
-            let _ = client.set_option(name, &value);
+            let _ = set(name, &value);
         }
     }
-    match client.set_option("thumbnails", "yes") {
+    match set("thumbnails", "yes") {
         Ok(()) => true,
         Err(error) => {
             eprintln!("[fluxa] seek thumbnails unavailable: {error}");
@@ -151,7 +164,8 @@ pub fn enable_thumbnails(
 pub struct SeekPreview {
     wanted: Option<(f64, Instant)>,
     tried: Option<Instant>,
-    ready: Option<Thumbnail>,
+    /// Questions mpv has not answered yet.
+    asked: usize,
 }
 
 impl SeekPreview {
@@ -160,12 +174,29 @@ impl SeekPreview {
         self.attempt(client);
     }
 
-    pub fn take(&mut self, client: &fluxa_mpv::MpvClientHandle) -> Option<Thumbnail> {
+    pub fn take(&mut self, client: &mut fluxa_mpv::MpvClientHandle) -> Option<Thumbnail> {
+        let mut ready = None;
+        while ready.is_none()
+            && let Some((time, found)) = client.take_thumbnail()
+        {
+            self.asked = self.asked.saturating_sub(1);
+            let Some(found) = found else {
+                continue;
+            };
+            if found.exact && self.wanted.is_some_and(|(wanted, _)| wanted == time) {
+                self.wanted = None;
+            }
+            ready = Some(Thumbnail {
+                time: found.time,
+                size: [found.width, found.height],
+                rgba: found.rgba,
+            });
+        }
         let due = self.tried.is_none_or(|at| at.elapsed() >= THUMBNAIL_RETRY);
-        if due && self.wanted.is_some() {
+        if due && self.asked == 0 && self.wanted.is_some() {
             self.attempt(client);
         }
-        self.ready.take()
+        ready
     }
 
     pub fn clear(&mut self) {
@@ -181,16 +212,7 @@ impl SeekPreview {
             return;
         }
         self.tried = Some(Instant::now());
-        if let Some(found) = client.thumbnail(time) {
-            if found.exact {
-                self.wanted = None;
-            }
-            self.ready = Some(Thumbnail {
-                time: found.time,
-                size: [found.width, found.height],
-                rgba: found.rgba,
-            });
-        }
+        self.asked += usize::from(client.ask_thumbnail(time));
     }
 }
 
@@ -200,24 +222,10 @@ pub struct Chapters {
 }
 
 impl Chapters {
-    pub fn load(&mut self, client: &fluxa_mpv::MpvClientHandle) {
-        self.list = client
-            .chapters_json()
-            .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
-            .and_then(|value| {
-                value.get("chapters")?.as_array().map(|chapters| {
-                    chapters
-                        .iter()
-                        .filter_map(|chapter| {
-                            Some((
-                                chapter.get("startMs")?.as_u64()? as f64 / 1000.0,
-                                chapter.get("title")?.as_str()?.to_owned(),
-                            ))
-                        })
-                        .collect()
-                })
-            })
-            .unwrap_or_default();
+    fn update(&mut self, client: &mut fluxa_mpv::MpvClientHandle) {
+        if let Some(list) = client.take_chapters() {
+            self.list = list;
+        }
     }
 
     pub fn list(&self) -> &[(f64, String)] {
@@ -262,11 +270,13 @@ pub fn status(
     }
 }
 
-pub fn stats(client: &fluxa_mpv::MpvClientHandle) -> PlaybackStats {
+/// From mpv's last answers, and asks for the next ones: none of this waits.
+pub fn stats(client: &mut fluxa_mpv::MpvClientHandle) -> PlaybackStats {
+    client.ask_stats();
     let status = client.status();
     let node = |name: &str| {
         client
-            .query_property(name)
+            .answer(name)
             .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
             .and_then(|value| value.as_object().cloned())
     };
@@ -305,7 +315,7 @@ pub fn stats(client: &fluxa_mpv::MpvClientHandle) -> PlaybackStats {
         avsync: number(&status.avsync),
         dovi,
         video_decoder: client
-            .query_property("current-tracks/video/decoder")
+            .answer("current-tracks/video/decoder")
             .filter(|name| !name.is_empty()),
         audio: node("audio-status").map(serde_json::Value::Object),
     }
@@ -360,7 +370,7 @@ impl MpvSession {
         plan: &ThumbnailPlan,
     ) -> Result<Self, String> {
         if !preview {
-            let active = enable_thumbnails(&client, url, plan);
+            let active = enable_thumbnails(&client, url, plan, false);
             client.hold_start(plan.hold && active);
             if active && plan.url.as_deref().is_some_and(|source| source != url) {
                 let _ = client.reload_thumbnails();
@@ -405,13 +415,11 @@ impl MpvSession {
                     }
                     return Err(error);
                 }
-                fluxa_mpv::PlayerEvent::FileLoaded => {
-                    self.chapters.load(&self.client);
-                    loaded = true;
-                }
+                fluxa_mpv::PlayerEvent::FileLoaded => loaded = true,
                 _ => {}
             }
         }
+        self.chapters.update(&mut self.client);
         Ok(loaded)
     }
 
@@ -427,8 +435,12 @@ impl MpvSession {
         status(&mut self.client, has_frame, &self.chapters, error)
     }
 
-    pub fn stats(&self) -> PlaybackStats {
-        stats(&self.client)
+    pub fn tracks_version(&self) -> u64 {
+        self.client.tracks_version()
+    }
+
+    pub fn stats(&mut self) -> PlaybackStats {
+        stats(&mut self.client)
     }
 
     pub fn set_thumbnails(&mut self, plan: &ThumbnailPlan) {
@@ -439,7 +451,7 @@ impl MpvSession {
         if self.preview {
             return;
         }
-        enable_thumbnails(&self.client, &self.url, plan);
+        enable_thumbnails(&self.client, &self.url, plan, true);
         let _ = self.client.reload_thumbnails();
     }
 
@@ -461,13 +473,15 @@ impl MpvSession {
         if self.preview {
             return None;
         }
-        self.seek_preview.take(&self.client)
+        self.seek_preview.take(&mut self.client)
     }
 
     pub fn release_start(&mut self) {
         self.client.release_start();
     }
 
+    /// Waits for mpv, unlike everything else here: closing needs its core, which
+    /// may in turn need the main loop, and only this wait keeps that loop going.
     pub fn stop(&mut self) {
         let _ = self.client.command(&["stop"]);
         self.seek_preview.clear();

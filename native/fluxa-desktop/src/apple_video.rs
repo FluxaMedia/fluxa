@@ -236,8 +236,14 @@ impl VideoBackend for AppleBackend {
         player.session.status(has_frame, self.error.clone())
     }
 
+    fn tracks_version(&self) -> u64 {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.tracks_version())
+    }
+
     fn stats(&mut self) -> Option<fluxa_host::PlaybackStats> {
-        Some(self.player.as_ref()?.session.stats())
+        Some(self.player.as_mut()?.session.stats())
     }
 
     fn analyze_audio(

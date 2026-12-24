@@ -36,7 +36,14 @@ impl MpvClientHandle {
             current_url: None,
             static_properties: HashMap::new(),
             diagnostics: HashMap::new(),
-            track_list_cache: Mutex::new(None),
+            stats_asked: Mutex::new(None),
+            tracks: Mutex::new(Vec::new()),
+            tracks_version: AtomicU64::new(0),
+            chapters: Vec::new(),
+            chapters_changed: false,
+            asked: Mutex::new(HashMap::new()),
+            thumbnails: std::collections::VecDeque::new(),
+            failed: None,
             audio_policy: Mutex::new(MpvAudioPolicyState::default()),
             next_async_command_id: AtomicU64::new(2000),
         };
@@ -229,20 +236,19 @@ impl MpvClientHandle {
                 );
             }
         }
-        let track_count_name = CString::new("track-list/count").unwrap();
-        let result = unsafe {
-            (client.api.mpv_observe_property)(
-                client.handle,
-                TRACK_LIST_OBSERVE_ID,
-                track_count_name.as_ptr(),
-                MPV_FORMAT_INT64,
-            )
-        };
-        if result < 0 {
-            log::debug!(
-                "mpv: failed to observe track-list/count: {}",
-                client.api.error_string(result)
-            );
+        for (id, name) in [
+            (TRACK_LIST_OBSERVE_ID, c"track-list"),
+            (CHAPTER_LIST_OBSERVE_ID, c"chapter-list"),
+        ] {
+            let result = unsafe {
+                (client.api.mpv_observe_property)(client.handle, id, name.as_ptr(), MPV_FORMAT_NODE)
+            };
+            if result < 0 {
+                log::warn!(
+                    "mpv: failed to observe {name:?}: {}",
+                    client.api.error_string(result)
+                );
+            }
         }
 
         Ok((client, render))
@@ -300,8 +306,10 @@ impl MpvClientHandle {
             self.audio_policy.lock().unwrap().fallback_attempted = false;
             self.audio_refusals = 0;
         }
-        self.static_properties.clear();
-        *self.track_list_cache.lock().unwrap() = None;
+        for name in POSITION_PROPERTIES {
+            self.static_properties.remove(*name);
+        }
+        self.failed = None;
         self.log_ring.clear();
         self.frame_state.frames_rendered.store(0, Ordering::Relaxed);
         self.frame_state
@@ -340,8 +348,8 @@ impl MpvClientHandle {
         if let Some(provider) = REQUEST_HEADERS.get() {
             let _ = self.set_http_headers(&provider(url));
         }
-        self.command(&["loadfile", url, "replace"])?;
-        self.command_string("set pause yes")?;
+        self.command_args(&["loadfile", url, "replace"])?;
+        self.command_args(&["set", "pause", "yes"])?;
         self.frame_state.loaded.store(true, Ordering::Release);
         Ok(())
     }

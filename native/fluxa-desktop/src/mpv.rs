@@ -231,8 +231,14 @@ impl VideoBackend for MpvBackend {
         player.session.status(has_frame, self.error.clone())
     }
 
+    fn tracks_version(&self) -> u64 {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.tracks_version())
+    }
+
     fn stats(&mut self) -> Option<PlaybackStats> {
-        Some(self.player.as_ref()?.session.stats())
+        Some(self.player.as_mut()?.session.stats())
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {

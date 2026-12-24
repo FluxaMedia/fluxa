@@ -79,7 +79,7 @@ pub enum VideoCommand {
     Fit(String),
     SelectTracks(TrackSelection),
     Mpv(Vec<String>),
-    /// The same without waiting for mpv to have done it.
+    /// The same; since no command waits for mpv any more.
     MpvLater(Vec<String>),
 }
 
@@ -133,6 +133,10 @@ pub trait VideoBackend: Send {
     fn status(&mut self) -> VideoStatus;
     fn tracks(&mut self) -> Vec<VideoTrack> {
         Vec::new()
+    }
+    /// Changes when `tracks` may tell something new.
+    fn tracks_version(&self) -> u64 {
+        0
     }
     fn analyze_audio(
         &mut self,

@@ -28,10 +28,19 @@ pub fn serve_main_loop_while_waiting(serve: ServeMainLoop) {
     let _ = SERVE.set((std::thread::current().id(), serve));
 }
 
+#[track_caller]
 pub(crate) fn blocking<R>(call: impl FnOnce() -> R) -> R {
     match SERVE.get() {
         Some((main_loop, serve)) if *main_loop == std::thread::current().id() => {
-            elsewhere(call, *serve)
+            let began = std::time::Instant::now();
+            let answer = elsewhere(call, *serve);
+            let took = began.elapsed().as_millis();
+            if took >= 10 {
+                let from = std::panic::Location::caller();
+                let (file, line) = (from.file(), from.line());
+                log::warn!("UI thread: waited {took} ms for mpv's core ({file}:{line})");
+            }
+            answer
         }
         _ => call(),
     }

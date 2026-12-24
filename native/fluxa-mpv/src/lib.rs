@@ -58,18 +58,31 @@ const MPV_END_FILE_REASON_ERROR: c_int = 4;
 const MPV_FORMAT_FLAG: c_int = 3;
 const MPV_FORMAT_STRING: c_int = 1;
 const MPV_FORMAT_INT64: c_int = 4;
+const MPV_FORMAT_DOUBLE: c_int = 5;
+const MPV_FORMAT_NODE: c_int = 6;
+const MPV_FORMAT_NODE_ARRAY: c_int = 7;
 const PAUSE_OBSERVE_ID: u64 = 1001;
 const TRACK_LIST_OBSERVE_ID: u64 = 1099;
+const CHAPTER_LIST_OBSERVE_ID: u64 = 1098;
 const STATIC_OBSERVE_BASE: u64 = 1100;
 const DIAGNOSTIC_REPLY_BASE: u64 = 1300;
-/// Read for the log only, without waiting (see `ask_diagnostics`).
+const LAST_ERROR_REPLY_ID: u64 = 1400;
+/// Read without waiting (see `ask`): the first for the log, the others only for
+/// the player's numbers.
 const DIAGNOSTIC_PROPERTIES: &[&str] = &[
     "video-bitrate",
     "audio-bitrate",
     "frame-drop-count",
     "decoder-frame-drop-count",
     "vo-delayed-frame-count",
+    "avsync",
+    "mistimed-frame-count",
+    "dolby-vision-summary",
+    "dolby-vision-status",
+    "current-tracks/video/decoder",
+    "audio-status",
 ];
+const LOG_DIAGNOSTICS: usize = 5;
 
 const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "path",
@@ -109,7 +122,14 @@ const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "paused-for-cache",
     "cache-buffering-state",
     "seeking",
+    "thumbnail-info/count",
+    "thumbnail-info/done",
 ];
+
+/// Gone with the old file at once. The others keep mpv's last report until its
+/// next: it reports changes only, so one that is the same in the new file would
+/// never come again.
+const POSITION_PROPERTIES: &[&str] = &["time-pos", "percent-pos", "eof-reached"];
 
 #[repr(C)]
 struct MpvEvent {
@@ -124,6 +144,11 @@ struct MpvEventProperty {
     name: *const c_char,
     format: c_int,
     data: *mut c_void,
+}
+
+#[repr(C)]
+struct MpvEventCommand {
+    result: MpvNode,
 }
 
 #[repr(C)]
@@ -274,9 +299,6 @@ type MpvSetOptionString =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
 type MpvCommand = unsafe extern "C" fn(*mut MpvHandle, *const *const c_char) -> c_int;
 type MpvCommandString = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> c_int;
-type MpvCommandRet =
-    unsafe extern "C" fn(*mut MpvHandle, *const *const c_char, *mut MpvNode) -> c_int;
-type MpvFreeNodeContents = unsafe extern "C" fn(*mut MpvNode);
 type MpvCommandAsync = unsafe extern "C" fn(*mut MpvHandle, u64, *const *const c_char) -> c_int;
 type MpvGetProperty =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
@@ -390,9 +412,32 @@ pub struct MpvClientHandle {
     current_url: Option<String>,
     static_properties: HashMap<String, Option<String>>,
     diagnostics: HashMap<&'static str, Option<String>>,
-    track_list_cache: Mutex<Option<(bool, bool)>>,
+    stats_asked: Mutex<Option<std::time::Instant>>,
+    /// What mpv last reported, with the choices already sent to it.
+    tracks: Mutex<Vec<tracks::Track>>,
+    tracks_version: AtomicU64,
+    chapters: Vec<(f64, Option<String>)>,
+    chapters_changed: bool,
+    /// Commands mpv has not answered yet.
+    asked: Mutex<HashMap<u64, Asked>>,
+    thumbnails: std::collections::VecDeque<(f64, Option<SeekThumbnail>)>,
+    /// A file that ended with an error, until mpv has said what it was.
+    failed: Option<FailedFile>,
     audio_policy: Mutex<MpvAudioPolicyState>,
     next_async_command_id: AtomicU64,
+}
+
+enum Asked {
+    /// Its name, for the log.
+    Command(String),
+    Thumbnail(f64),
+}
+
+struct FailedFile {
+    message: String,
+    details: Vec<String>,
+    error_code: c_int,
+    url: Option<String>,
 }
 
 unsafe impl Send for MpvClientHandle {}
@@ -674,6 +719,7 @@ mod context;
 mod frame;
 mod lifecycle;
 mod status;
+mod tracks;
 
 fn load_error(error: libloading::Error) -> String {
     error.to_string()
