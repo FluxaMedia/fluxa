@@ -257,7 +257,7 @@ pub(in super::super) fn tick_subtitle_lift(state: &mut RendererState) {
     }
     player.sub_pos = Some(value.clone());
     if let Some(video) = state.video.as_mut() {
-        video.command(VideoCommand::Mpv(vec![
+        video.command(VideoCommand::MpvLater(vec![
             "set".to_owned(),
             "sub-pos".to_owned(),
             value,

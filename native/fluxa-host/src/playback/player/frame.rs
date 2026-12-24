@@ -84,8 +84,16 @@ pub(super) fn refresh_stats(
     video: &mut dyn VideoBackend,
     snapshot: &Snapshot,
 ) {
+    // Each look waits for mpv some 25 times over: up to 60 ms of the thread that shows
+    // the pictures. Hidden, it is enough to know once what is playing.
+    let known = player
+        .last_stats
+        .as_ref()
+        .is_some_and(|stats| stats.video_codec.is_some() && stats.audio_codec.is_some());
     let interval = if player.stats_visible {
         stats::REFRESH
+    } else if known {
+        stats::SELDOM
     } else {
         stats::SAMPLE
     };

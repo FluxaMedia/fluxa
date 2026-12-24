@@ -79,6 +79,8 @@ pub enum VideoCommand {
     Fit(String),
     SelectTracks(TrackSelection),
     Mpv(Vec<String>),
+    /// The same without waiting for mpv to have done it.
+    MpvLater(Vec<String>),
 }
 
 pub type DeviceOpener = Arc<

@@ -6,6 +6,7 @@ use serde_json::Value;
 
 pub(super) const REFRESH: Duration = Duration::from_millis(500);
 pub(super) const SAMPLE: Duration = Duration::from_secs(2);
+pub(super) const SELDOM: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug, Default)]
 pub struct PlaybackStats {

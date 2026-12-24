@@ -62,6 +62,10 @@ pub fn command(client: &fluxa_mpv::MpvClientHandle, command: VideoCommand) -> Re
         VideoCommand::SelectTracks(selection) => select_tracks(client, &selection),
         VideoCommand::SetVolume(volume) => client.command(&["set", "volume", &volume.to_string()]),
         VideoCommand::SetSpeed(rate) => client.command(&["set", "speed", &rate.to_string()]),
+        VideoCommand::MpvLater(args) => {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            client.command_args(&args)
+        }
         VideoCommand::Mpv(args) => {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             client.command(&args)

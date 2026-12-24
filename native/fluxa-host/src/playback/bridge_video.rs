@@ -237,7 +237,7 @@ impl VideoBackend for BridgeVideo {
                     "subtitlesOff": selection.subtitles_off,
                 })
             }
-            VideoCommand::Mpv(args) => json!({"type": "mpv", "args": args}),
+            VideoCommand::Mpv(args) | VideoCommand::MpvLater(args) => json!({"type": "mpv", "args": args}),
             VideoCommand::Shaders(profile) => json!({"type": "shaders", "profile": profile}),
             VideoCommand::Motion(profile) => json!({"type": "motion", "profile": profile}),
             VideoCommand::Fit(mode) => json!({"type": "fit", "mode": mode}),
