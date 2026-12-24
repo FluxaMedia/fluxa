@@ -5,15 +5,34 @@ pub(super) const TRAKT_SEASONS_TTL: i64 = 24 * 60 * 60;
 impl EffectExecutor {
     pub(super) async fn read_trakt_library(
         &self,
+        profile_id: &str,
+        credentials: &Value,
         requests: &[Value],
-    ) -> Result<Map<String, Value>, String> {
+    ) -> Result<Value, String> {
+        let failed = || "Something went wrong. Please try again.".to_owned();
         let client = http_client()?;
+        let state_key = format!("trakt_sync_{}", sanitize_key(profile_id));
+        let state = self.storage.read_json(&state_key).ok().flatten();
+        let request =
+            core_value("traktActivitiesRequest", credentials.clone()).ok_or_else(failed)?;
+        let activities = Self::provider_get(&client, &request, "Trakt").await?;
+        let plan = core_value(
+            "traktSyncPlan",
+            json!({"state": state, "activities": activities, "requests": requests, "nowSeconds": unix_seconds()}),
+        )
+        .ok_or_else(failed)?;
         let mut responses = Map::new();
-        for request in requests {
+        for request in plan["requests"].as_array().into_iter().flatten() {
             let body = Self::provider_get_all(&client, request, "Trakt").await?;
             responses.insert(str_field(request, "key").to_owned(), body);
         }
-        Ok(responses)
+        let mut applied = core_value(
+            "traktSyncApply",
+            json!({"state": state, "full": plan["full"], "activities": activities, "responses": responses, "nowSeconds": unix_seconds()}),
+        )
+        .ok_or_else(failed)?;
+        let _ = self.storage.write_json(&state_key, &applied);
+        Ok(applied["responses"].take())
     }
 
     pub(in super::super) async fn trakt_seasons_for_detail(

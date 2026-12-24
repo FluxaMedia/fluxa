@@ -24,6 +24,11 @@ pub fn serve(world: &World) -> FakeTrakt {
         world.respond(HOST, "GET", path, 200, json!([]));
     }
     let list = watchlist.clone();
+    world.on(HOST, "GET", "/sync/last_activities", move |_| {
+        let stamp = list.lock().unwrap().len().to_string();
+        Reply::json(200, json!({"movies": {"watchlisted_at": stamp}}))
+    });
+    let list = watchlist.clone();
     world.on(HOST, "GET", "/sync/watchlist/movies", move |_| {
         Reply::json(200, Value::Array(list.lock().unwrap().clone()))
     });

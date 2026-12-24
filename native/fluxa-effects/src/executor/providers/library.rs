@@ -93,12 +93,16 @@ impl EffectExecutor {
         if provider == "simkl" {
             return self.read_simkl_library(profile_id, credentials).await;
         }
-        let requests = core_value("providerLibraryRequests", credentials)
+        let requests = core_value("providerLibraryRequests", credentials.clone())
             .and_then(|requests| requests.as_array().cloned())
             .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
         let responses = if provider == "trakt" {
-            match self.read_trakt_library(&requests).await {
-                Ok(responses) => responses,
+            match self
+                .read_trakt_library(profile_id, &credentials, &requests)
+                .await
+            {
+                Ok(Value::Object(responses)) => responses,
+                Ok(_) => Map::new(),
                 Err(error) => {
                     crate::report!("[fluxa-native] trakt library sync failed: {error}");
                     return self

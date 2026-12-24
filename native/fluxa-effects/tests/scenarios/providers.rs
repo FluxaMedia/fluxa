@@ -162,6 +162,21 @@ fn watchlist_toggle_adds_then_removes_on_trakt() {
 }
 
 #[test]
+fn unchanged_trakt_lists_are_not_read_again() {
+    let scenario = Scenario::start();
+    trakt::serve(&scenario.world);
+    let app = scenario.app_with_profile(trakt_library_profile());
+
+    app.dispatch(json!({"type": "libraryHydrateRequested"}));
+    app.dispatch(json!({"type": "libraryHydrateRequested"}));
+
+    let reads = |path: &str| scenario.world.calls(trakt::HOST, "GET", path).len();
+    assert_eq!(reads("/sync/watchlist/movies"), 1);
+    assert_eq!(reads("/sync/progress/watched"), 1);
+    assert!(reads("/sync/last_activities") >= 2);
+}
+
+#[test]
 fn marking_watched_posts_trakt_history() {
     let scenario = Scenario::start();
     trakt::serve(&scenario.world);
