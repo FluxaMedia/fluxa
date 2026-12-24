@@ -22,6 +22,10 @@ pub mod textures;
 pub mod ui;
 pub use fluxa_theme::{Color, theme};
 
+pub const SMALL_BLOCKS: wgpu::MemoryHints = wgpu::MemoryHints::Manual {
+    suballocated_device_memory_block_size: 8 << 20..16 << 20,
+};
+
 const QUAD_VERTICES: &[f32] = &[0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
 
 const QUAD_INDICES: &[u16] = &[0, 1, 2, 0, 2, 3];
@@ -398,7 +402,7 @@ impl WgpuRenderer {
                 label: Some("fluxa-native-renderer-device"),
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::Performance,
+                memory_hints: SMALL_BLOCKS,
                 trace: wgpu::Trace::Off,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
             })

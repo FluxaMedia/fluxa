@@ -171,7 +171,7 @@ impl Gpu {
             label: Some("fluxa-host-device"),
             required_features,
             required_limits,
-            memory_hints: wgpu::MemoryHints::Performance,
+            memory_hints: fluxa_renderer::SMALL_BLOCKS,
             trace: wgpu::Trace::Off,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
         };
