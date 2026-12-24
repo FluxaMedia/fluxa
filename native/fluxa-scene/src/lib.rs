@@ -300,7 +300,10 @@ pub struct Instance {
     params: [f32; 4],
     uv: [f32; 4],
     angle: f32,
+    group: f32,
 }
+
+pub const MAX_GROUPS: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -315,8 +318,9 @@ pub const RAMP_TEXELS: u32 = 11;
 const RUN_GAP: u32 = 4;
 
 impl Instance {
-    fn extent(&self) -> [f32; 4] {
+    fn extent(&self, [dx, dy]: [f32; 2]) -> [f32; 4] {
         let [x, y, w, h] = self.rect;
+        let (x, y) = (x + dx, y + dy);
         let (sin, cos) = self.angle.sin_cos();
         let wide = (w * cos).abs() + (h * sin).abs();
         let tall = (w * sin).abs() + (h * cos).abs();
@@ -330,8 +334,8 @@ impl Instance {
         [left, top, left + wide + reach * 2.0, top + tall + reach * 2.0]
     }
 
-    fn touches(&self, [x, y, w, h]: [u32; 4]) -> bool {
-        let [left, top, right, bottom] = self.extent();
+    fn touches(&self, [x, y, w, h]: [u32; 4], by: [f32; 2]) -> bool {
+        let [left, top, right, bottom] = self.extent(by);
         let [clip_left, clip_top, clip_right, clip_bottom] = self.clip;
         left.max(clip_left) < (x + w) as f32
             && right.min(clip_right) > x as f32
@@ -364,6 +368,7 @@ struct Entry {
     built: Option<Built>,
     bounds: Option<Rect>,
     slot: Option<Slot>,
+    group: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -396,7 +401,6 @@ pub struct Batch {
     pub erase: bool,
 }
 
-#[derive(Default)]
 pub struct Scene {
     entries: BTreeMap<NodeId, Entry>,
     scale: f32,
@@ -411,16 +415,81 @@ pub struct Scene {
     order: BTreeSet<(i32, NodeId)>,
     restructure: bool,
     pending: Range<u32>,
+    wanted: BTreeMap<usize, [f32; 2]>,
+    offsets: [[f32; 2]; MAX_GROUPS],
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            scale: 0.0,
+            glass: true,
+            generation: 0,
+            dirty: true,
+            damage: Damage::everything(),
+            outside: Vec::new(),
+            instances: Vec::new(),
+            ramps: Vec::new(),
+            batches: Vec::new(),
+            order: BTreeSet::new(),
+            restructure: false,
+            pending: 0..0,
+            wanted: BTreeMap::new(),
+            offsets: [[0.0; 2]; MAX_GROUPS],
+        }
+    }
 }
 
 impl Scene {
     pub fn new() -> Self {
-        Self {
-            dirty: true,
-            damage: Damage::everything(),
-            glass: true,
-            ..Self::default()
+        Self::default()
+    }
+
+    pub fn assign(&mut self, id: NodeId, group: usize) {
+        let group = if group < MAX_GROUPS { group } else { 0 };
+        if let Some(entry) = self.entries.get_mut(&id)
+            && entry.group != group
+        {
+            entry.group = group;
+            entry.built = None;
+            self.dirty = true;
+            self.restructure = true;
         }
+    }
+
+    pub fn set_offset(&mut self, group: usize, logical: [f32; 2]) {
+        if group > 0 && group < MAX_GROUPS {
+            self.wanted.insert(group, logical);
+        }
+    }
+
+    pub fn offsets(&self) -> &[[f32; 2]; MAX_GROUPS] {
+        &self.offsets
+    }
+
+    fn shift(&mut self, scale: f32) {
+        let mut moved = [false; MAX_GROUPS];
+        for (&group, logical) in &self.wanted {
+            let offset = logical.map(|axis| (axis * scale).round());
+            moved[group] = self.offsets[group] != offset;
+            self.offsets[group] = offset;
+        }
+        if !moved.contains(&true) {
+            return;
+        }
+        for entry in self.entries.values_mut() {
+            let Some(built) = entry.built.as_ref().filter(|_| moved[entry.group]) else {
+                continue;
+            };
+            let bounds = bounds_of(&built.instances, self.offsets[entry.group]);
+            for touched in [entry.bounds, bounds].into_iter().flatten() {
+                self.damage.add(touched);
+            }
+            entry.bounds = bounds;
+            self.restructure |= entry.slot.is_some_and(|slot| slot.backdrop.is_some());
+        }
+        self.dirty = true;
     }
 
     pub fn set_glass(&mut self, glass: bool) {
@@ -468,6 +537,7 @@ impl Scene {
                         built: None,
                         bounds: None,
                         slot: None,
+                        group: 0,
                     },
                 );
             }
@@ -539,6 +609,7 @@ impl Scene {
     }
 
     pub fn holes(&self) -> impl Iterator<Item = (Rect, f32, Rect, &Plane)> {
+        let scale = if self.scale > 0.0 { self.scale } else { 1.0 };
         let mut holes: Vec<_> = self
             .entries
             .iter()
@@ -548,7 +619,11 @@ impl Scene {
                     rect,
                     radius,
                     plane,
-                } => Some(((entry.node.layer, *id), (*rect, *radius, entry.node.clip, &**plane))),
+                } => {
+                    let [dx, dy] = self.offsets[entry.group];
+                    let shown = Rect::new(rect.x + dx / scale, rect.y + dy / scale, rect.w, rect.h);
+                    Some(((entry.node.layer, *id), (shown, *radius, entry.node.clip, &**plane)))
+                }
                 _ => None,
             })
             .collect();
@@ -575,7 +650,8 @@ impl Scene {
     pub fn runs(&self, range: Range<u32>, scissor: [u32; 4]) -> Vec<Range<u32>> {
         let mut runs: Vec<Range<u32>> = Vec::new();
         for at in range {
-            if !self.instances[at as usize].touches(scissor) {
+            let instance = &self.instances[at as usize];
+            if !instance.touches(scissor, self.offsets[instance.group as usize]) {
                 continue;
             }
             match runs.last_mut() {
@@ -604,6 +680,7 @@ impl Scene {
                 rect.h * scale,
             ));
         }
+        self.shift(scale);
         if !self.dirty && self.generation == atlas.generation() {
             return false;
         }
@@ -625,7 +702,7 @@ impl Scene {
                 if entry.visible && entry.built.is_none() {
                     rebuilt.push(*id);
                     let built = build(&entry.node, scale, self.glass, atlas);
-                    let bounds = bounds_of(&built.instances);
+                    let bounds = bounds_of(&built.instances, self.offsets[entry.group]);
                     if entry.bounds != bounds {
                         if let Some(old) = entry.bounds {
                             self.damage.add(old);
@@ -661,7 +738,8 @@ impl Scene {
         if built.instances.len() != slot.len as usize
             || built.ramp.is_some() != slot.ramp.is_some()
             || built.rounded != slot.rounded.map(|at| self.ramps[at as usize])
-            || backdrop(&entry.node, self.glass, self.scale) != slot.backdrop
+            || backdrop(&entry.node, self.glass, self.scale, self.offsets[entry.group])
+                != slot.backdrop
             || matches!(entry.node.primitive, Primitive::Hole { .. }) != slot.erase
         {
             return false;
@@ -672,6 +750,9 @@ impl Scene {
         let range = slot.start..slot.start + slot.len;
         self.instances[range.start as usize..range.end as usize]
             .copy_from_slice(&built.instances);
+        for instance in &mut self.instances[range.start as usize..range.end as usize] {
+            instance.group = entry.group as f32;
+        }
         if let Some(at) = slot.rounded {
             for instance in &mut self.instances[range.start as usize..range.end as usize] {
                 instance.params[3] = (at + 1) as f32;
@@ -741,6 +822,9 @@ impl Scene {
             };
             let start = self.instances.len() as u32;
             self.instances.extend_from_slice(&built.instances);
+            for instance in &mut self.instances[start as usize..] {
+                instance.group = entry.group as f32;
+            }
             let mut row_at = None;
             if let Some(rounded) = built.rounded {
                 if rounded_row.is_none_or(|row| self.ramps[row] != rounded) {
@@ -762,7 +846,7 @@ impl Scene {
                 instance.params[2] = self.ramps.len() as f32;
             }
             let end = self.instances.len() as u32;
-            let backdrop = backdrop(&entry.node, self.glass, self.scale);
+            let backdrop = backdrop(&entry.node, self.glass, self.scale, self.offsets[entry.group]);
             let erase = matches!(entry.node.primitive, Primitive::Hole { .. });
             entry.slot = Some(Slot {
                 start,
@@ -796,7 +880,7 @@ impl Scene {
     }
 }
 
-fn backdrop(node: &Node, glass: bool, scale: f32) -> Option<Backdrop> {
+fn backdrop(node: &Node, glass: bool, scale: f32, [dx, dy]: [f32; 2]) -> Option<Backdrop> {
     let Primitive::Quad {
         rect,
         picture: None,
@@ -809,21 +893,21 @@ fn backdrop(node: &Node, glass: bool, scale: f32) -> Option<Backdrop> {
     if !glass || *backdrop <= 0.0 {
         return None;
     }
-    let x0 = rect.x.max(node.clip.x) * scale;
-    let y0 = rect.y.max(node.clip.y) * scale;
-    let x1 = rect.right().min(node.clip.right()) * scale;
-    let y1 = rect.bottom().min(node.clip.bottom()) * scale;
+    let x0 = (rect.x * scale + dx).max(node.clip.x * scale);
+    let y0 = (rect.y * scale + dy).max(node.clip.y * scale);
+    let x1 = (rect.right() * scale + dx).min(node.clip.right() * scale);
+    let y1 = (rect.bottom() * scale + dy).min(node.clip.bottom() * scale);
     (x1 > x0 && y1 > y0).then_some(Backdrop {
         region: [x0, y0, x1, y1],
         radius: backdrop * scale,
     })
 }
 
-fn bounds_of(instances: &[Instance]) -> Option<Rect> {
+fn bounds_of(instances: &[Instance], by: [f32; 2]) -> Option<Rect> {
     instances
         .iter()
         .filter_map(|instance| {
-            let [x0, y0, x1, y1] = instance.extent();
+            let [x0, y0, x1, y1] = instance.extent(by);
             let [left, top, right, bottom] = instance.clip;
             damage::intersect(
                 Rect::new(x0, y0, x1 - x0, y1 - y0),
@@ -936,6 +1020,7 @@ fn build_primitive(
                     params: [border.map_or(0.0, |b| b.width * scale), mode, 0.0, 0.0],
                     uv,
                     angle: 0.0,
+                    group: 0.0,
                 }],
                 ramp,
                 rounded,
@@ -976,6 +1061,7 @@ fn build_primitive(
                 params: [blur * scale, MODE_SHADOW, 0.0, 0.0],
                 uv: [0.0; 4],
                 angle: 0.0,
+                group: 0.0,
             }],
             ramp: None,
             rounded,
@@ -1012,6 +1098,7 @@ fn build_primitive(
                             (slot.y + slot.height) as f32 / side,
                         ],
                         angle: 0.0,
+                        group: 0.0,
                     })
                 })
                 .collect();
@@ -1081,6 +1168,20 @@ mod tests {
                 backdrop: 0.0,
             },
         }
+    }
+
+    #[test]
+    fn a_moved_group_damages_both_places_and_uploads_nothing() {
+        let (mut scene, mut atlas) = settled();
+        scene.assign(1, 1);
+        scene.prepare(1.0, &mut atlas);
+        scene.take_damage();
+        scene.take_upload();
+        scene.set_offset(1, [50.0, 0.0]);
+        scene.prepare(1.0, &mut atlas);
+        assert!(scene.take_upload().is_empty());
+        assert_eq!(scene.take_damage().scissors([200, 100]).len(), 2);
+        assert_eq!(scene.runs(0..2, [50, 10, 10, 10]), vec![0..1]);
     }
 
     fn frosted(radius: f32) -> Node {

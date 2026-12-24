@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use fluxa_text::{COLOR_SIDE, GlyphAtlas, MASK_SIDE};
 use wgpu::util::DeviceExt;
 
-use fluxa_scene::{Damage, GLYPH_TEXTURE, Instance, RAMP_TEXELS, Ramp, Rect, Scene, TextureKey};
+use fluxa_scene::{Damage, GLYPH_TEXTURE, Instance, MAX_GROUPS, RAMP_TEXELS, Ramp, Rect, Scene, TextureKey};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -13,6 +13,7 @@ struct Globals {
     size: [f32; 2],
     srgb: f32,
     pad: f32,
+    offsets: [[f32; 4]; MAX_GROUPS],
 }
 
 struct Retained {
@@ -117,7 +118,7 @@ impl SceneRenderer {
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32, 8 => Float32
         ];
         let build = |blend: Option<wgpu::BlendState>| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fluxa-scene"),
@@ -176,6 +177,7 @@ impl SceneRenderer {
                 size: [1.0; 2],
                 srgb: 0.0,
                 pad: 0.0,
+                offsets: [[0.0; 4]; MAX_GROUPS],
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -479,6 +481,7 @@ impl SceneRenderer {
                 size: [size_px[0] as f32, size_px[1] as f32],
                 srgb: if self.srgb { 1.0 } else { 0.0 },
                 pad: 0.0,
+                offsets: scene.offsets().map(|[x, y]| [x, y, 0.0, 0.0]),
             }),
         );
         let first_clear = (scene_bytes.len() / size_of::<Instance>()) as u32;
