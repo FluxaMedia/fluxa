@@ -54,6 +54,8 @@ pub struct SceneRenderer {
     gradient_texture: wgpu::Texture,
     ramp_bind: wgpu::BindGroup,
     ramp_rows: u32,
+    ramps_sent: Vec<Ramp>,
+    globals_sent: [f32; 3],
     glyphs: wgpu::Texture,
     emoji: wgpu::Texture,
     uploaded: bool,
@@ -203,6 +205,8 @@ impl SceneRenderer {
             gradient_texture,
             ramp_bind,
             ramp_rows: 1,
+            ramps_sent: Vec::new(),
+            globals_sent: [f32::NAN; 3],
             glyphs: glyphs.clone(),
             emoji,
             uploaded: false,
@@ -426,9 +430,11 @@ impl SceneRenderer {
             self.ramp_rows = needed.next_power_of_two();
             (self.ramp_texture, self.gradient_texture, self.ramp_bind) =
                 ramp_resources(device, &self.ramp_layout, self.ramp_rows, &self.emoji);
-            upload = true;
+            self.ramps_sent.clear();
         }
-        if upload && !ramps.is_empty() {
+        if ramps != self.ramps_sent && !ramps.is_empty() {
+            self.ramps_sent.clear();
+            self.ramps_sent.extend_from_slice(ramps);
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.ramp_texture,
@@ -464,15 +470,19 @@ impl SceneRenderer {
                 },
             );
         }
-        queue.write_buffer(
-            &self.globals,
-            0,
-            bytemuck::bytes_of(&Globals {
-                size: [size_px[0] as f32, size_px[1] as f32],
-                srgb: if self.srgb { 1.0 } else { 0.0 },
-                pad: 0.0,
-            }),
-        );
+        let globals = [size_px[0] as f32, size_px[1] as f32, if self.srgb { 1.0 } else { 0.0 }];
+        if self.globals_sent != globals {
+            self.globals_sent = globals;
+            queue.write_buffer(
+                &self.globals,
+                0,
+                bytemuck::bytes_of(&Globals {
+                    size: [size_px[0] as f32, size_px[1] as f32],
+                    srgb: if self.srgb { 1.0 } else { 0.0 },
+                    pad: 0.0,
+                }),
+            );
+        }
         let first_clear = (scene_bytes.len() / size_of::<Instance>()) as u32;
         let view = &self.frame.as_ref()?.view;
         let mut draws = 0;

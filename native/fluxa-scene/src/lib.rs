@@ -320,7 +320,11 @@ type Order = (i32, NodeId);
 impl Instance {
     fn extent(&self) -> [f32; 4] {
         let [x, y, w, h] = self.rect;
-        let (sin, cos) = self.angle.sin_cos();
+        let (sin, cos) = if self.angle == 0.0 {
+            (0.0, 1.0)
+        } else {
+            self.angle.sin_cos()
+        };
         let wide = (w * cos).abs() + (h * sin).abs();
         let tall = (w * sin).abs() + (h * cos).abs();
         let reach = if self.params[1] == MODE_SHADOW {
@@ -937,7 +941,16 @@ fn uncovered<'a>(
     key: Order,
     covers: &[(Order, [f32; 4])],
 ) -> std::borrow::Cow<'a, [Instance]> {
-    let mut above = covers.iter().filter(|(over, _)| *over > key).peekable();
+    let mut above = covers
+        .iter()
+        .filter(|(over, [left, top, right, bottom])| {
+            *over > key
+                && instances.iter().any(|instance| {
+                    let [x0, y0, x1, y1] = instance.extent();
+                    x0 < *right && x1 > *left && y0 < *bottom && y1 > *top
+                })
+        })
+        .peekable();
     if above.peek().is_none() {
         return instances.into();
     }
