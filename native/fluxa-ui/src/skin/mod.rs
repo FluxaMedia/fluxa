@@ -17,7 +17,6 @@ mod lazy;
 mod media;
 mod mounted;
 pub use mounted::{EditView, MountedSkin, PaintInput, SharedShaper, prime, set_edit_view};
-pub use glide::Motion;
 pub(crate) use mounted::{ID_STRIDE, rgba, scene_quad, scene_rect, texture_key};
 mod style;
 mod window;

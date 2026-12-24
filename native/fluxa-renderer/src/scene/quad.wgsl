@@ -2,7 +2,6 @@ struct Globals {
     size: vec2<f32>,
     srgb: f32,
     pad: f32,
-    offsets: array<vec4<f32>, 64>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -20,7 +19,6 @@ struct Instance {
     @location(5) params: vec4<f32>,
     @location(6) uv: vec4<f32>,
     @location(7) angle: f32,
-    @location(8) group: f32,
 };
 
 struct Varying {
@@ -35,7 +33,6 @@ struct Varying {
     @location(7) @interpolate(flat, either) params: vec4<f32>,
     @location(8) @interpolate(flat, either) uv: vec4<f32>,
     @location(9) screen: vec2<f32>,
-    @location(10) @interpolate(flat, either) offset: vec2<f32>,
 };
 
 const MARGIN: f32 = 1.0;
@@ -44,12 +41,10 @@ const MARGIN: f32 = 1.0;
 fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     let corner = vec2<f32>(f32(vertex & 1u), f32((vertex >> 1u) & 1u));
     let reach = MARGIN + select(0.0, instance.params.x, instance.params.y > 3.5 && instance.params.y < 4.5);
-    let offset = globals.offsets[u32(instance.group)].xy;
-    let rect = vec4<f32>(instance.rect.xy + offset, instance.rect.zw);
-    let min_xy = rect.xy - vec2<f32>(reach);
-    let max_xy = rect.xy + rect.zw + vec2<f32>(reach);
+    let min_xy = instance.rect.xy - vec2<f32>(reach);
+    let max_xy = instance.rect.xy + instance.rect.zw + vec2<f32>(reach);
     let pixel = mix(min_xy, max_xy, corner);
-    let center = rect.xy + rect.zw * 0.5;
+    let center = instance.rect.xy + instance.rect.zw * 0.5;
     let arm = pixel - center;
     let turn = vec2<f32>(cos(instance.angle), sin(instance.angle));
     let spun = center + vec2<f32>(arm.x * turn.x - arm.y * turn.y, arm.x * turn.y + arm.y * turn.x);
@@ -60,9 +55,8 @@ fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     out.pixel = pixel;
     out.screen = screen;
     out.index = 0u;
-    out.rect = rect;
-    out.offset = offset;
-    out.clip = instance.clip + vec4<f32>(offset, offset);
+    out.rect = instance.rect;
+    out.clip = instance.clip;
     out.radii = instance.radii;
     out.color = instance.color;
     out.border = instance.border;
@@ -137,7 +131,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let mode = in.params.y;
     let shape = coverage_of(in.pixel, in.rect, in.radii);
     let distance = shape.y;
-    let clipped = rounded_clip(in.screen - in.offset, i32(in.params.w) - 1);
+    let clipped = rounded_clip(in.screen, i32(in.params.w) - 1);
     let coverage = shape.x * clipped;
 
     let unit = (in.pixel - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0));

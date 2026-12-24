@@ -11,8 +11,10 @@ const PRESENT_WAIT: Duration = Duration::from_millis(4);
 
 pub(super) struct MountedWelcome {
     skin: fluxa_ui::MountedSkin,
-    stage: Arc<std::sync::Mutex<presenter::Stage>>,
+    scene: Scene,
+    atlas: GlyphAtlas,
     shaper: fluxa_ui::SharedShaper,
+    renderer: SceneRenderer,
     mounted: HashMap<u64, Vec<u32>>,
     route: Option<Route>,
     overlays: Vec<layers::Overlay>,
@@ -98,17 +100,11 @@ impl MountedWelcome {
                 image.width() as f32 / image.height() as f32
             });
         Self {
-            skin: {
-                let mut skin = fluxa_ui::MountedSkin::default();
-                skin.layered = true;
-                skin
-            },
-            stage: Arc::new(std::sync::Mutex::new(presenter::Stage {
-                scene: Scene::new(),
-                atlas: GlyphAtlas::new(),
-                renderer,
-            })),
+            skin: fluxa_ui::MountedSkin::default(),
+            scene: Scene::new(),
+            atlas: GlyphAtlas::new(),
             shaper,
+            renderer,
             mounted: HashMap::new(),
             overlays: layers::Overlay::stack(),
             wordmark,
@@ -164,7 +160,7 @@ impl Gpu {
             )
         });
         let scale = self.density;
-        let mut updates: Vec<(u64, usize, Option<Vec<(u32, Node)>>)> = Vec::new();
+        let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
         let mut stacked: Vec<(bool, fluxa_ui::SkinFrame)> = Vec::new();
         if mounted.route != Some(route) {
@@ -173,7 +169,9 @@ impl Gpu {
         }
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
         mounted.skin.set_pane_offsets(&home.pane_scroll_offsets);
-        let glass = !fluxa_ui::reduce_motion() && home.form_factor != fluxa_ui::UiFormFactorJson::Tv;
+        mounted.scene.set_glass(
+            !fluxa_ui::reduce_motion() && home.form_factor != fluxa_ui::UiFormFactorJson::Tv,
+        );
         for event in &events {
             match event {
                 fluxa_input::Event::PointerMoved(at) => mounted.pointer = Some(*at),
@@ -217,19 +215,19 @@ impl Gpu {
             };
             if let Some(player) = player {
                 updates.push((
-                    PLAYER_BASE, 0,
+                    PLAYER_BASE,
                     Some(fluxa_ui::player_base(&context, viewport, player)),
                 ));
                 if bare {
                     updates.push((
-                        PLAYER_CUE, 0,
+                        PLAYER_CUE,
                         Some(fluxa_ui::player_cue(viewport, player, &mounted.shaper)),
                     ));
                 }
             }
             if let Some(view) = ambient {
                 updates.push((
-                    AMBIENT, 0,
+                    AMBIENT,
                     Some(fluxa_ui::ambient_nodes(
                         &context,
                         viewport,
@@ -248,7 +246,7 @@ impl Gpu {
             launching = fluxa_ui::launch_holds(elapsed);
             if elapsed < fluxa_ui::LAUNCH_SECONDS {
                 let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, elapsed);
-                updates.push((LAUNCH, 0, Some(fluxa_ui::launch_nodes(viewport, frame, elapsed))));
+                updates.push((LAUNCH, Some(fluxa_ui::launch_nodes(viewport, frame, elapsed))));
                 context.request_repaint();
             } else {
                 fluxa_ui::HomeAssets::release_launch(&mut assets);
@@ -300,7 +298,7 @@ impl Gpu {
                     down,
                     opacity: 1.0,
                 },
-                |id, group, nodes| updates.push((id, group, nodes)),
+                |id, nodes| updates.push((id, nodes)),
             ));
             if scene_stats_enabled() && arranged {
                 host_log(format!(
@@ -339,7 +337,7 @@ impl Gpu {
                         down,
                         opacity,
                     },
-                    |id, group, nodes| updates.push((id, group, nodes)),
+                    |id, nodes| updates.push((id, nodes)),
                 )));
             }
         });
@@ -347,18 +345,14 @@ impl Gpu {
         if !output.textures.set.is_empty() || !output.textures.free.is_empty() {
             self.presenter.settle();
         }
-        let shared = mounted.stage.clone();
-        let mut stage = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let presenter::Stage { scene, renderer, atlas } = &mut *stage;
-        scene.set_glass(glass);
         {
             let mut backend = self.textures.lock();
             backend.apply(&self.device, &self.queue, &output.textures);
             for (id, _) in &output.textures.set {
-                scene.invalidate_texture(id.key());
+                mounted.scene.invalidate_texture(id.key());
             }
             for id in &output.textures.free {
-                scene.invalidate_texture(id.key());
+                mounted.scene.invalidate_texture(id.key());
             }
             let live = player
                 .and_then(|model| model.video)
@@ -367,7 +361,7 @@ impl Gpu {
                 .chain(fluxa_ui::player_video(&self.ui))
                 .chain(fluxa_ui::playing_video(&self.ui).map(|playing| playing.texture));
             for id in live {
-                scene.invalidate_texture(id.key());
+                mounted.scene.invalidate_texture(id.key());
             }
         }
         let repaint = output.repaint_after;
@@ -417,7 +411,7 @@ impl Gpu {
                 .map(|(id, rect)| (*id, *rect));
         }
         let mut seen = std::collections::HashSet::new();
-        for (widget, group, nodes) in updates {
+        for (widget, nodes) in updates {
             seen.insert(widget);
             let Some(nodes) = nodes else {
                 continue;
@@ -425,16 +419,12 @@ impl Gpu {
             let previous = mounted.mounted.remove(&widget).unwrap_or_default();
             let slots: Vec<u32> = nodes.iter().map(|(slot, _)| *slot).collect();
             for slot in previous.iter().filter(|slot| !slots.contains(slot)) {
-                scene.remove(node_id(widget, *slot));
+                mounted.scene.remove(node_id(widget, *slot));
             }
             for (slot, node) in nodes {
-                scene.set(node_id(widget, slot), node);
-                scene.assign(node_id(widget, slot), group);
+                mounted.scene.set(node_id(widget, slot), node);
             }
             mounted.mounted.insert(widget, slots);
-        }
-        for (group, offset) in mounted.skin.offsets() {
-            scene.set_offset(group, offset);
         }
         let gone: Vec<u64> = mounted
             .mounted
@@ -444,7 +434,7 @@ impl Gpu {
             .collect();
         for widget in gone {
             for slot in mounted.mounted.remove(&widget).unwrap_or_default() {
-                scene.remove(node_id(widget, slot));
+                mounted.scene.remove(node_id(widget, slot));
             }
         }
         if let Some(id) = focused
@@ -473,35 +463,34 @@ impl Gpu {
             }
         }
         if crate::images::dom_images::enabled() {
-            crate::images::dom_images::lift(scene);
+            crate::images::dom_images::lift(&mounted.scene);
         } else if crate::images::dom_images::plane() {
-            crate::images::dom_images::lift_plane(scene, scale);
+            crate::images::dom_images::lift_plane(&mounted.scene, scale);
         }
         if let Some(hdr) = self.hdr.as_mut() {
-            hdr.set_video_rect(crate::images::dom_images::video_rect(scene, scale));
+            hdr.set_video_rect(crate::images::dom_images::video_rect(&mounted.scene, scale));
             hdr.report_first_video(&self.adapter.get_info());
             mounted.stale |= std::mem::take(&mut hdr.dirty);
         }
         self.artwork.hold_uploads(mounted.skin.moving());
         timer.mark("scene");
         let started = web_time::Instant::now();
-        let clear = if player.is_some_and(|model| model.passthrough || model.video_hole) {
-            wgpu::Color::TRANSPARENT
-        } else {
-            clear_value(fluxa_ui::background(), false)
-        };
         let free = self.presenter.idle();
         let mut drawn = if !free {
             None
         } else {
             let backend = self.textures.lock();
-            renderer.render(
+            mounted.renderer.render(
                 &self.device,
                 &self.queue,
-                scene,
-                atlas,
+                &mut mounted.scene,
+                &mut mounted.atlas,
                 scale,
-                clear,
+                if player.is_some_and(|model| model.passthrough || model.video_hole) {
+                    wgpu::Color::TRANSPARENT
+                } else {
+                    clear_value(fluxa_ui::background(), false)
+                },
                 [self.config.width, self.config.height],
                 &backend,
             )
@@ -510,7 +499,7 @@ impl Gpu {
         mounted.stale |= drawn.is_some();
         if drawn.is_some() {
             if scene_stats_enabled() {
-                let stats = renderer.stats();
+                let stats = mounted.renderer.stats();
                 let total = u64::from(self.config.width) * u64::from(self.config.height);
                 host_log(format!(
                     "Scene frame: {} px ({:.1}%), {} rects, {} draws, {} instances, {} backdrops, {:.2} ms encode, {} idle before",
@@ -555,7 +544,8 @@ impl Gpu {
                     };
                     let target =
                         hdr.ui_target(&self.device, [self.config.width, self.config.height]);
-                    let copy = renderer
+                    let copy = mounted
+                        .renderer
                         .present(&self.device, &target)
                         .ok_or("Welcome frame is missing")?;
                     let view = frame.texture.create_view(&Default::default());
@@ -574,7 +564,8 @@ impl Gpu {
             } else {
                 self.presenter.show(presenter::Frame {
                     surface: surface.clone(),
-                    source: renderer
+                    source: mounted
+                        .renderer
                         .frame()
                         .ok_or("Welcome frame is missing")?
                         .clone(),
@@ -584,21 +575,6 @@ impl Gpu {
             }
             timer.mark("present");
             mounted.stale = false;
-        }
-        let motion = mounted.skin.motion().filter(|_| self.hdr.is_none());
-        match (motion, self.surface.as_ref()) {
-            (Some(motion), Some(surface)) => self.presenter.follow(Some(presenter::Coast {
-                motion,
-                stage: shared.clone(),
-                textures: self.textures.clone(),
-                surface: surface.clone(),
-                hook: pre_present.cloned(),
-                started: self.started_at,
-                scale,
-                clear,
-                size: [self.config.width, self.config.height],
-            })),
-            _ => self.presenter.follow(None),
         }
         Ok(FrameOutput {
             layout,
