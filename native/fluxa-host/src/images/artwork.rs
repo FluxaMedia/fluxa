@@ -113,7 +113,7 @@ pub(crate) struct ArtworkLoader {
     texture_last_used: HashMap<String, u64>,
     texture_frame: HashMap<String, u64>,
     decoded: DecodedCache,
-    backdrop: Option<String>,
+    backdrop: Option<(String, String, [u32; 2])>,
     context: Option<fluxa_ui::gfx::Context>,
     frame: u64,
     transparent_pixel_ratio: HashMap<String, f32>,
@@ -314,6 +314,16 @@ impl ArtworkLoader {
         false
     }
 
+    fn is_backdrop(&self, key: &str) -> bool {
+        self.backdrop.as_ref().is_some_and(|(wanted, ..)| wanted == key)
+    }
+
+    pub(crate) fn backdrop_loading(&self) -> bool {
+        self.backdrop.as_ref().is_some_and(|(key, url, size)| {
+            !self.textures.contains_key(key) && !self.failed(url, *size)
+        })
+    }
+
     fn keep(&mut self, mut prepared: fluxa_artwork::PreparedArtwork) {
         let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
         let (image, ..) = pixels(&mut prepared);
@@ -341,7 +351,7 @@ impl ArtworkLoader {
             let animation_source = prepared.animation_source.take();
             let (image, width, height) = pixels(&mut prepared);
             let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
-            let slot = if self.backdrop.as_ref() == Some(&key) {
+            let slot = if self.is_backdrop(&key) {
                 0
             } else {
                 self.converted.len()
@@ -362,9 +372,10 @@ impl ArtworkLoader {
         let mut ready = Vec::new();
         let mut uploading = 0;
         while let Some(next) = self.converted.front() {
-            let backdrop = self.backdrop.as_ref().is_some_and(|key| {
-                fluxa_artwork::request_key(&next.source_url, next.target_size) == *key
-            });
+            let backdrop = self.is_backdrop(&fluxa_artwork::request_key(
+                &next.source_url,
+                next.target_size,
+            ));
             if uploading >= budget && !backdrop {
                 break;
             }
@@ -816,7 +827,7 @@ impl ArtworkLoader {
             return Some(texture.id());
         }
         if priority == ArtworkFetchPriority::Hero {
-            self.backdrop = Some(key.clone());
+            self.backdrop = Some((key.clone(), url.clone(), target_size));
         }
         if let Some(at) = self.converted.iter().position(|waiting| {
             fluxa_artwork::request_key(&waiting.source_url, waiting.target_size) == key

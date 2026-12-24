@@ -745,10 +745,32 @@ pub(crate) fn tick(state: &mut RendererState) {
         active.next = 0;
         active.failed = false;
     }
+    hold_for_backdrop(state);
     resolve(state);
     play(state);
     sound(state);
     publish(state);
+}
+
+fn hold_for_backdrop(state: &mut RendererState) {
+    let loading = state
+        .gpu
+        .as_ref()
+        .is_some_and(|gpu| gpu.artwork.backdrop_loading());
+    let Some(active) = state
+        .trailers
+        .active
+        .as_mut()
+        .filter(|active| loading && !active.loaded && !active.poster && !active.ambient)
+    else {
+        return;
+    };
+    let delay = state
+        .settings
+        .number_value("autoplayTrailerDelaySecs")
+        .unwrap_or(2.0)
+        .max(0.0);
+    active.due = Instant::now() + Duration::from_secs_f64(delay);
 }
 
 fn sound(state: &mut RendererState) {
