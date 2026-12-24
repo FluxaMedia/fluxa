@@ -145,22 +145,43 @@ impl EffectExecutor {
             args["metaType"] = payload.get("metaType").cloned().unwrap_or(Value::Null);
             args["progress"] = payload.get("progress").cloned().unwrap_or(Value::Null);
             args["providerIds"] = payload.get("providerIds").cloned().unwrap_or(Value::Null);
+            let mut item_id = str_field(payload, "itemId").to_owned();
+            let mut addon_episodes = payload["addonEpisodes"].clone();
+            if matches!(provider, "trakt" | "mdblist") && is_anime_id(&item_id) {
+                let content_type = str_field(payload, "metaType");
+                match self
+                    .anime_to_imdb(&anime_show_id(&item_id), content_type, &json!([item_id]))
+                    .await
+                {
+                    Ok((ids, videos)) => {
+                        item_id = ids[0].as_str().unwrap_or_default().to_owned();
+                        args["itemId"] = ids[0].clone();
+                        addon_episodes = videos;
+                    }
+                    Err(error) => {
+                        crate::report!("[fluxa-native] {provider} scrobble skipped: {error}");
+                        continue;
+                    }
+                }
+            }
             if provider == "trakt" && str_field(payload, "metaType") != "movie" {
-                let item_id = str_field(payload, "itemId");
                 let series_id = core_value("traktShowIdFromEpisodeId", json!({"videoId": item_id}))
                     .and_then(|id| id.as_str().map(str::to_owned))
                     .unwrap_or_default();
                 let remapped = self
-                    .remap_trakt_video_ids(
-                        &args,
-                        &series_id,
-                        &json!([item_id]),
-                        &payload["addonEpisodes"],
-                    )
+                    .remap_trakt_video_ids(&args, &series_id, &json!([item_id]), &addon_episodes)
                     .await;
                 if let Some(id) = remapped.as_ref().and_then(|ids| ids.get(0)) {
                     args["itemId"] = id.clone();
                 }
+            }
+            if provider == "mdblist"
+                && str_field(payload, "metaType") != "movie"
+                && let Some(ids) = self
+                    .remap_mdblist_video_ids(&args, &json!([item_id]), &addon_episodes)
+                    .await
+            {
+                args["itemId"] = ids[0].clone();
             }
             let intent = (provider == "simkl" && str_field(payload, "actionName") == "stop")
                 .then(|| rewatch_intent(&self.storage, &profile_id, str_field(payload, "itemId")))

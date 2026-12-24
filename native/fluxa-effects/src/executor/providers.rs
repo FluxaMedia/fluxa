@@ -1,6 +1,8 @@
 mod auth;
 pub(super) use auth::{client_id, random_hex, token_field};
 mod account;
+mod anime;
+use anime::*;
 mod simkl;
 use simkl::*;
 mod rewatch;

@@ -286,8 +286,19 @@ impl EffectExecutor {
         let rewatch =
             provider == "simkl" && command.get("rewatch").and_then(Value::as_bool) == Some(true);
         let mut command = command.clone();
+        if matches!(provider, "trakt" | "mdblist") {
+            self.use_imdb_ids(&mut command).await?;
+        }
         if provider == "trakt" {
             self.remap_trakt_episodes(&args, &mut command).await;
+        }
+        if provider == "mdblist"
+            && str_field(&command, "type") == "markWatched"
+            && let Some(video_ids) = self
+                .remap_mdblist_video_ids(&args, &command["videoIds"], &command["addonEpisodes"])
+                .await
+        {
+            command["videoIds"] = video_ids;
         }
         if rewatch {
             self.ensure_simkl_rewatch(profile, &args).await?;
@@ -304,6 +315,9 @@ impl EffectExecutor {
             let (status, body) = send(&client, request).await?;
             if !(200..300).contains(&status) {
                 return Err(format!("{provider} rejected the change ({status}): {body}"));
+            }
+            if unknown_titles(&body) {
+                return Err(format!("{provider} could not find this title"));
             }
             if rewatch && let Some(id) = find_key(&body, "rewatch_id").and_then(Value::as_i64) {
                 self.pin_rewatch_id(

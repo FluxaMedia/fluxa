@@ -4,6 +4,13 @@ use serde_json::json;
 
 pub(crate) fn route_mdblist(method: &str, args_json: &str) -> Outcome {
     match method {
+        "mdblistShowRequest" => opt_json(services::mdblist::mdblist_show_request_json(args_json)),
+        "mdblistSeasonRequests" => {
+            opt_json(services::mdblist::mdblist_season_requests_json(args_json))
+        }
+        "mdblistRemapVideoIds" => {
+            opt_json(services::mdblist::mdblist_remap_video_ids_json(args_json))
+        }
         "mdblistMediaInfoBatchPlan" => {
             let args = object(args_json)?;
             let ids: Vec<String> = field(&args, "ids")?
