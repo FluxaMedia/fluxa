@@ -46,6 +46,13 @@ pub(crate) fn blocking<R>(call: impl FnOnce() -> R) -> R {
     }
 }
 
+/// Runs something that waits for mpv elsewhere, while the calling main loop keeps
+/// serving the platform. For closing only.
+#[track_caller]
+pub fn while_serving<R>(call: impl FnOnce() -> R) -> R {
+    blocking(call)
+}
+
 type Job = Box<dyn FnOnce() + Send>;
 
 fn worker() -> Option<&'static Sender<Job>> {

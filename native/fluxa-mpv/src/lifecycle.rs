@@ -433,7 +433,7 @@ impl Drop for MpvClientHandle {
     fn drop(&mut self) {
         unsafe {
             if !self.handle.is_null() {
-                (self.api.mpv_terminate_destroy)(self.handle);
+                blocking(|| (self.api.mpv_terminate_destroy)(self.handle));
             }
         }
     }

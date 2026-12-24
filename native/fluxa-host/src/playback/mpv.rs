@@ -480,10 +480,10 @@ impl MpvSession {
         self.client.release_start();
     }
 
-    /// Waits for mpv, unlike everything else here: closing needs its core, which
-    /// may in turn need the main loop, and only this wait keeps that loop going.
+    /// In its turn like every command: overtaking a `loadfile` still on its way, the
+    /// file was opened after all, while closing.
     pub fn stop(&mut self) {
-        let _ = self.client.command(&["stop"]);
+        let _ = self.client.command_args(&["stop"]);
         self.seek_preview.clear();
     }
 }

@@ -97,3 +97,27 @@ fn a_replaced_file_does_not_use_up_the_resume_point() {
     });
     assert!(position(&mpv).unwrap() >= 100.0, "{:?}", position(&mpv));
 }
+
+/// Closing right after opening, while mpv's core stands still (it opens a pipe
+/// nobody reads yet): the file must not be opened any more.
+#[test]
+#[ignore = "needs libmpv"]
+fn stop_comes_after_the_file_it_stops() {
+    let pipe = std::env::temp_dir().join(format!("fluxa-{}-stop.pipe", std::process::id()));
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let (first, second) = (file("a.wav", &wav(30)), file("b.wav", &wav(30)));
+    let (mut mpv, _render) = player(&[("ao", "pcm"), ("ao-pcm-file", pipe.to_str().unwrap())]);
+    mpv.load(first.to_str().unwrap(), None).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    mpv.load(second.to_str().unwrap(), None).unwrap();
+    mpv.command_args(&["stop"]).unwrap();
+    std::thread::spawn(move || std::io::copy(&mut std::fs::File::open(pipe).unwrap(), &mut std::io::sink()));
+    std::thread::sleep(Duration::from_millis(500));
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_millis(500) {
+        mpv.poll_events();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(mpv.query_property("idle-active").as_deref(), Some("yes"));
+}

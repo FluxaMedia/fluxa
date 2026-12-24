@@ -350,7 +350,8 @@ impl RenderThread {
             return;
         }
         if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
+            // It waits for mpv's core, which may need the main loop to get there.
+            let _ = fluxa_mpv::while_serving(|| handle.join());
         }
     }
 }
