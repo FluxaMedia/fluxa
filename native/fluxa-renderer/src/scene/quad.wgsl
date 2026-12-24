@@ -62,7 +62,7 @@ fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     out.index = 0u;
     out.rect = rect;
     out.offset = offset;
-    out.clip = instance.clip;
+    out.clip = instance.clip + vec4<f32>(offset, offset);
     out.radii = instance.radii;
     out.color = instance.color;
     out.border = instance.border;

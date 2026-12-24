@@ -100,7 +100,11 @@ impl MountedWelcome {
                 image.width() as f32 / image.height() as f32
             });
         Self {
-            skin: fluxa_ui::MountedSkin::default(),
+            skin: {
+                let mut skin = fluxa_ui::MountedSkin::default();
+                skin.layered = true;
+                skin
+            },
             scene: Scene::new(),
             atlas: GlyphAtlas::new(),
             shaper,
@@ -160,7 +164,7 @@ impl Gpu {
             )
         });
         let scale = self.density;
-        let mut updates: Vec<(u64, Option<Vec<(u32, Node)>>)> = Vec::new();
+        let mut updates: Vec<(u64, usize, Option<Vec<(u32, Node)>>)> = Vec::new();
         let mut painted = None;
         let mut stacked: Vec<(bool, fluxa_ui::SkinFrame)> = Vec::new();
         if mounted.route != Some(route) {
@@ -215,19 +219,19 @@ impl Gpu {
             };
             if let Some(player) = player {
                 updates.push((
-                    PLAYER_BASE,
+                    PLAYER_BASE, 0,
                     Some(fluxa_ui::player_base(&context, viewport, player)),
                 ));
                 if bare {
                     updates.push((
-                        PLAYER_CUE,
+                        PLAYER_CUE, 0,
                         Some(fluxa_ui::player_cue(viewport, player, &mounted.shaper)),
                     ));
                 }
             }
             if let Some(view) = ambient {
                 updates.push((
-                    AMBIENT,
+                    AMBIENT, 0,
                     Some(fluxa_ui::ambient_nodes(
                         &context,
                         viewport,
@@ -246,7 +250,7 @@ impl Gpu {
             launching = fluxa_ui::launch_holds(elapsed);
             if elapsed < fluxa_ui::LAUNCH_SECONDS {
                 let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, elapsed);
-                updates.push((LAUNCH, Some(fluxa_ui::launch_nodes(viewport, frame, elapsed))));
+                updates.push((LAUNCH, 0, Some(fluxa_ui::launch_nodes(viewport, frame, elapsed))));
                 context.request_repaint();
             } else {
                 fluxa_ui::HomeAssets::release_launch(&mut assets);
@@ -298,7 +302,7 @@ impl Gpu {
                     down,
                     opacity: 1.0,
                 },
-                |id, nodes| updates.push((id, nodes)),
+                |id, group, nodes| updates.push((id, group, nodes)),
             ));
             if scene_stats_enabled() && arranged {
                 host_log(format!(
@@ -337,7 +341,7 @@ impl Gpu {
                         down,
                         opacity,
                     },
-                    |id, nodes| updates.push((id, nodes)),
+                    |id, group, nodes| updates.push((id, group, nodes)),
                 )));
             }
         });
@@ -411,7 +415,7 @@ impl Gpu {
                 .map(|(id, rect)| (*id, *rect));
         }
         let mut seen = std::collections::HashSet::new();
-        for (widget, nodes) in updates {
+        for (widget, group, nodes) in updates {
             seen.insert(widget);
             let Some(nodes) = nodes else {
                 continue;
@@ -423,8 +427,12 @@ impl Gpu {
             }
             for (slot, node) in nodes {
                 mounted.scene.set(node_id(widget, slot), node);
+                mounted.scene.assign(node_id(widget, slot), group);
             }
             mounted.mounted.insert(widget, slots);
+        }
+        for (group, offset) in mounted.skin.offsets() {
+            mounted.scene.set_offset(group, offset);
         }
         let gone: Vec<u64> = mounted
             .mounted

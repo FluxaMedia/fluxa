@@ -334,9 +334,14 @@ impl Instance {
         [left, top, left + wide + reach * 2.0, top + tall + reach * 2.0]
     }
 
+    fn clip_at(&self, [dx, dy]: [f32; 2]) -> [f32; 4] {
+        let [left, top, right, bottom] = self.clip;
+        [left + dx, top + dy, right + dx, bottom + dy]
+    }
+
     fn touches(&self, [x, y, w, h]: [u32; 4], by: [f32; 2]) -> bool {
         let [left, top, right, bottom] = self.extent(by);
-        let [clip_left, clip_top, clip_right, clip_bottom] = self.clip;
+        let [clip_left, clip_top, clip_right, clip_bottom] = self.clip_at(by);
         left.max(clip_left) < (x + w) as f32
             && right.min(clip_right) > x as f32
             && top.max(clip_top) < (y + h) as f32
@@ -622,7 +627,9 @@ impl Scene {
                 } => {
                     let [dx, dy] = self.offsets[entry.group];
                     let shown = Rect::new(rect.x + dx / scale, rect.y + dy / scale, rect.w, rect.h);
-                    Some(((entry.node.layer, *id), (shown, *radius, entry.node.clip, &**plane)))
+                    let clip = entry.node.clip;
+                    let clip = Rect::new(clip.x + dx / scale, clip.y + dy / scale, clip.w, clip.h);
+                    Some(((entry.node.layer, *id), (shown, *radius, clip, &**plane)))
                 }
                 _ => None,
             })
@@ -893,10 +900,10 @@ fn backdrop(node: &Node, glass: bool, scale: f32, [dx, dy]: [f32; 2]) -> Option<
     if !glass || *backdrop <= 0.0 {
         return None;
     }
-    let x0 = (rect.x * scale + dx).max(node.clip.x * scale);
-    let y0 = (rect.y * scale + dy).max(node.clip.y * scale);
-    let x1 = (rect.right() * scale + dx).min(node.clip.right() * scale);
-    let y1 = (rect.bottom() * scale + dy).min(node.clip.bottom() * scale);
+    let x0 = rect.x.max(node.clip.x) * scale + dx;
+    let y0 = rect.y.max(node.clip.y) * scale + dy;
+    let x1 = rect.right().min(node.clip.right()) * scale + dx;
+    let y1 = rect.bottom().min(node.clip.bottom()) * scale + dy;
     (x1 > x0 && y1 > y0).then_some(Backdrop {
         region: [x0, y0, x1, y1],
         radius: backdrop * scale,
@@ -908,7 +915,7 @@ fn bounds_of(instances: &[Instance], by: [f32; 2]) -> Option<Rect> {
         .iter()
         .filter_map(|instance| {
             let [x0, y0, x1, y1] = instance.extent(by);
-            let [left, top, right, bottom] = instance.clip;
+            let [left, top, right, bottom] = instance.clip_at(by);
             damage::intersect(
                 Rect::new(x0, y0, x1 - x0, y1 - y0),
                 Rect::new(left, top, right - left, bottom - top),

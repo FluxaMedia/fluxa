@@ -95,6 +95,17 @@ type PaintKey = (
     (u64, Option<Color32>, u64),
 );
 
+const PAGE_GROUP: usize = 1;
+
+fn unbounded() -> Rect {
+    Rect::from_min_max(Pos2::new(-1.0e5, -1.0e5), Pos2::new(1.0e5, 1.0e5))
+}
+
+struct Group {
+    index: usize,
+    paged: bool,
+}
+
 struct Painted {
     key: PaintKey,
     order: i32,
@@ -255,6 +266,8 @@ pub struct MountedSkin {
     frame: Cell<u64>,
     scrolled: HashMap<String, Vec2>,
     glides: RefCell<HashMap<String, Glide>>,
+    groups: RefCell<HashMap<String, Group>>,
+    pub layered: bool,
     states: std::cell::RefCell<IdMap<(Rect, u8)>>,
     focused_styles: std::cell::RefCell<IdMap<Style>>,
     hover: RefCell<Hovers>,
@@ -2262,6 +2275,7 @@ impl MountedSkin {
 
     pub fn stop_glides(&mut self) {
         self.glides.get_mut().clear();
+        self.groups.get_mut().clear();
     }
 
     fn apply_row_offsets(&mut self) {
@@ -2494,6 +2508,33 @@ impl MountedSkin {
             .fold(0.0, f32::max)
     }
 
+    fn group(&self, key: &str, paged: bool) -> Option<usize> {
+        let mut groups = self.groups.borrow_mut();
+        if let Some(group) = groups.get_mut(key) {
+            group.paged = paged;
+            return Some(group.index);
+        }
+        let index = PAGE_GROUP + 1 + groups.len();
+        (index < fluxa_scene::MAX_GROUPS).then(|| {
+            groups.insert(key.to_string(), Group { index, paged });
+            index
+        })
+    }
+
+    fn pending(&self, key: &str) -> f32 {
+        self.glides.borrow().get(key).map_or(0.0, Glide::pending)
+    }
+
+    pub fn offsets(&self) -> Vec<(usize, [f32; 2])> {
+        let page = self.pending("");
+        let mut offsets = vec![(PAGE_GROUP, [0.0, page])];
+        offsets.extend(self.groups.borrow().iter().map(|(key, group)| {
+            let down = if group.paged { page } else { 0.0 };
+            (group.index, [self.pending(key), down])
+        }));
+        offsets
+    }
+
     pub fn paint(
         &self,
         shaper: &SharedShaper,
@@ -2502,7 +2543,7 @@ impl MountedSkin {
         wordmark: Option<TextureKey>,
         assets: &mut impl HomeAssets,
         input_state: PaintInput<'_>,
-        mut submit: impl FnMut(u64, Option<Vec<(u32, Node)>>),
+        mut submit: impl FnMut(u64, usize, Option<Vec<(u32, Node)>>),
     ) -> SkinFrame {
         let viewport = self
             .viewport
@@ -2537,14 +2578,21 @@ impl MountedSkin {
         let mut drifts: IdMap<Vec2> = IdMap::with_capacity_and_hasher(self.placed.len(), Default::default());
         let past_opacity = crate::vars::px("scrolled-past-opacity");
         let mut dimmed: IdMap<f32> = IdMap::default();
-        let page = Vec2::new(0.0, -scroll_y);
-        let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>)> = self
+        let layered = self.layered;
+        let page = Vec2::new(0.0, -if layered { viewport.scroll_y } else { scroll_y });
+        let mut stack: Vec<(&Widget, Vec2, Rect, Option<usize>, usize)> = self
             .roots
             .iter()
             .rev()
-            .map(|root| (root, page, clip, None))
+            .map(|root| {
+                if layered && root.skin.kind != "fixed" && root.role & FIXED == 0 {
+                    (root, page, unbounded(), None, PAGE_GROUP)
+                } else {
+                    (root, page, clip, None, 0)
+                }
+            })
             .collect();
-        let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
+        let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>, usize)> = Vec::new();
         let mut alphas: IdMap<f32> = IdMap::default();
         let mut rounds: IdMap<Shared<[Rounded]>> = IdMap::default();
         let mut zooms: IdMap<Zoom> = IdMap::default();
@@ -2562,11 +2610,11 @@ impl MountedSkin {
         let metrics = crate::geometry::metrics::active_key();
         let mut paned: IdMap<()> = IdMap::default();
         loop {
-            let Some((widget, offset, inherited, parent)) = stack.pop() else {
+            let Some((widget, offset, inherited, parent, group)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
                     if !floating && let Some((root, at, _)) = &floats {
                         floating = true;
-                        stack.push((*root, *at, clip, None));
+                        stack.push((*root, *at, clip, None, 0));
                         continue;
                     }
                     break;
@@ -2577,7 +2625,7 @@ impl MountedSkin {
                 continue;
             };
             if widget.role & FIXED != 0 && !overlay {
-                deferred.push((widget, Vec2::ZERO, clip, parent));
+                deferred.push((widget, Vec2::ZERO, clip, parent, 0));
                 continue;
             }
             let Some(&laid) = self.placed.get(&widget.id).or_else(|| {
@@ -2601,9 +2649,10 @@ impl MountedSkin {
             let lag = match parent.and_then(|owner| drifts.get(&owner)) {
                 Some(&lag) => lag,
                 None if widget.skin.kind == "fixed" => Vec2::ZERO,
-                None => Vec2::new(0.0, screen_pending),
+                None => Vec2::new(0.0, if layered { 0.0 } else { screen_pending }),
             };
             let mut child_lag = lag;
+            let mut child_group = group;
             if widget.skin.kind == "scroll" {
                 let mut shift = self
                     .scrolled
@@ -2621,8 +2670,16 @@ impl MountedSkin {
                         );
                     }
                     gliding |= pending != 0.0;
-                    child_lag.x += pending;
-                    shift.x = shown;
+                    let own = (layered && inherited == unbounded())
+                        .then(|| self.group(&widget.skin.key, group == PAGE_GROUP))
+                        .flatten();
+                    match own {
+                        Some(own) => child_group = own,
+                        None => {
+                            child_lag.x += pending;
+                            shift.x = shown;
+                        }
+                    }
                     if past_opacity < 1.0 && row_keys.contains_key(widget.skin.key.as_str()) {
                         let slot = widget
                             .children
@@ -2634,7 +2691,7 @@ impl MountedSkin {
                             let Some(placed) = self.placed.get(&child.id) else {
                                 continue;
                             };
-                            let past = (slot - placed.left() + shown) / placed.width().max(1.0);
+                            let past = (slot - placed.left() + shift.x) / placed.width().max(1.0);
                             if past > 0.0 {
                                 dimmed.insert(child.id, 1.0 - (1.0 - past_opacity) * past.min(1.0));
                             }
@@ -2651,7 +2708,7 @@ impl MountedSkin {
             }
             drifts.insert(widget.id, child_lag);
             for child in widget.children.iter().rev() {
-                stack.push((child, child_offset, child_clip, Some(widget.id)));
+                stack.push((child, child_offset, child_clip, Some(widget.id), child_group));
             }
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
@@ -2694,7 +2751,23 @@ impl MountedSkin {
             let pointer = input_state.pointer.filter(|at| {
                 !beneath_rail || self.rail_surface.get().is_none_or(|rail| !rail.contains(*at))
             });
-            if !rect.intersects(inherited) && node.kind != "fixed" {
+            let shown_in = if inherited == unbounded() { clip } else { inherited };
+            let drift = match group {
+                0 => Vec2::ZERO,
+                PAGE_GROUP => Vec2::new(0.0, screen_pending),
+                _ => {
+                    let groups = self.groups.borrow();
+                    let own = groups.iter().find(|(_, own)| own.index == group);
+                    own.map_or(Vec2::ZERO, |(key, own)| {
+                        let down = if own.paged { screen_pending } else { 0.0 };
+                        Vec2::new(self.pending(key), down)
+                    })
+                }
+            };
+            if !rect.intersects(shown_in)
+                && !rect.translate(drift).intersects(shown_in)
+                && node.kind != "fixed"
+            {
                 if let Some(target) = focus_target(node) {
                     frame.layout.focusable.push((id, rect));
                     frame.targets.push((id, target));
@@ -3190,7 +3263,7 @@ impl MountedSkin {
                     }
                     was.relayered(layer);
                     was.frame = drawn;
-                    submit(id, (!untouched).then(|| was.parts.clone()));
+                    submit(id, group, (!untouched).then(|| was.parts.clone()));
                     continue;
                 }
             }
@@ -3965,7 +4038,7 @@ impl MountedSkin {
                 line.clip = clip_rect;
                 parts.push((30, line));
             }
-            submit(id, Some(parts));
+            submit(id, group, Some(parts));
         }
         if let Some((node, rect, radius)) = ring
             && !viewport.is_compact()
@@ -3980,6 +4053,7 @@ impl MountedSkin {
             );
             submit(
                 NODE_SKIN_BASE - 1 - (self.layer_base + LAYER_STRIDE) as u64,
+                0,
                 Some(vec![(
                     0,
                     Node {

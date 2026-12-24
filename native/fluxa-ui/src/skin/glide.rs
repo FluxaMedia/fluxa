@@ -16,6 +16,10 @@ impl Glide {
         }
     }
 
+    pub(super) fn pending(&self) -> f32 {
+        self.to - self.shown
+    }
+
     pub(super) fn follow(&mut self, to: f32, now: f64, seconds: f64) -> f32 {
         if to != self.to {
             self.from = self.shown;
