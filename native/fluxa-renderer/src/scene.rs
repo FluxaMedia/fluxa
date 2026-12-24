@@ -51,6 +51,7 @@ pub struct SceneRenderer {
     capacity: u64,
     ramp_layout: wgpu::BindGroupLayout,
     ramp_texture: wgpu::Texture,
+    gradient_texture: wgpu::Texture,
     ramp_bind: wgpu::BindGroup,
     ramp_rows: u32,
     glyphs: wgpu::Texture,
@@ -88,7 +89,7 @@ impl SceneRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -99,6 +100,16 @@ impl SceneRenderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -166,7 +177,8 @@ impl SceneRenderer {
         });
         let glyphs = atlas_texture(device, MASK_SIDE, wgpu::TextureFormat::R8Unorm);
         let emoji = atlas_texture(device, COLOR_SIDE, wgpu::TextureFormat::Rgba8Unorm);
-        let (ramp_texture, ramp_bind) = ramp_resources(device, &ramp_layout, 1, &emoji);
+        let (ramp_texture, gradient_texture, ramp_bind) =
+            ramp_resources(device, &ramp_layout, 1, &emoji);
         let mut renderer = Self {
             shader,
             layout,
@@ -188,6 +200,7 @@ impl SceneRenderer {
             capacity,
             ramp_layout,
             ramp_texture,
+            gradient_texture,
             ramp_bind,
             ramp_rows: 1,
             glyphs: glyphs.clone(),
@@ -411,7 +424,7 @@ impl SceneRenderer {
         let needed = (ramps.len() as u32).max(1);
         if needed > self.ramp_rows {
             self.ramp_rows = needed.next_power_of_two();
-            (self.ramp_texture, self.ramp_bind) =
+            (self.ramp_texture, self.gradient_texture, self.ramp_bind) =
                 ramp_resources(device, &self.ramp_layout, self.ramp_rows, &self.emoji);
             upload = true;
         }
@@ -431,6 +444,21 @@ impl SceneRenderer {
                 },
                 wgpu::Extent3d {
                     width: RAMP_TEXELS,
+                    height: ramps.len() as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+            let texels: Vec<[u8; 4]> = ramps.iter().flat_map(gradient_row).collect();
+            queue.write_texture(
+                self.gradient_texture.as_image_copy(),
+                bytemuck::cast_slice(&texels),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(GRADIENT_TEXELS * 4),
+                    rows_per_image: Some(ramps.len() as u32),
+                },
+                wgpu::Extent3d {
+                    width: GRADIENT_TEXELS,
                     height: ramps.len() as u32,
                     depth_or_array_layers: 1,
                 },
@@ -705,7 +733,21 @@ fn ramp_resources(
     layout: &wgpu::BindGroupLayout,
     rows: u32,
     emoji: &wgpu::Texture,
-) -> (wgpu::Texture, wgpu::BindGroup) {
+) -> (wgpu::Texture, wgpu::Texture, wgpu::BindGroup) {
+    let gradients = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("fluxa-scene-gradients"),
+        size: wgpu::Extent3d {
+            width: GRADIENT_TEXELS,
+            height: rows,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
     debug_assert_eq!(size_of::<Ramp>(), RAMP_TEXELS as usize * 16);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("fluxa-scene-ramps"),
@@ -736,9 +778,33 @@ fn ramp_resources(
                     &emoji.create_view(&Default::default()),
                 ),
             },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(
+                    &gradients.create_view(&Default::default()),
+                ),
+            },
         ],
     });
-    (texture, bind)
+    (texture, gradients, bind)
+}
+
+const GRADIENT_TEXELS: u32 = 256;
+
+fn gradient_row(ramp: &Ramp) -> impl Iterator<Item = [u8; 4]> + '_ {
+    (0..GRADIENT_TEXELS).map(|texel| {
+        let t = texel as f32 / (GRADIENT_TEXELS - 1) as f32;
+        let at = |stop: usize| ramp.stops[stop / 4][stop % 4];
+        let last = ramp.colors.len() - 1;
+        let segment = (1..last).rev().find(|stop| t >= at(*stop)).unwrap_or(0);
+        let span = (at(segment + 1) - at(segment)).max(0.00001);
+        let mix = ((t - at(segment)) / span).clamp(0.0, 1.0);
+        let (low, high) = (ramp.colors[segment], ramp.colors[segment + 1]);
+        std::array::from_fn(|channel| {
+            let value = low[channel] + (high[channel] - low[channel]) * mix;
+            (value.clamp(0.0, 1.0) * 255.0).round() as u8
+        })
+    })
 }
 
 fn atlas_texture(device: &wgpu::Device, side: u32, format: wgpu::TextureFormat) -> wgpu::Texture {

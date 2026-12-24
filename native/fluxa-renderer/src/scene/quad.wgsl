@@ -9,6 +9,7 @@ struct Globals {
 @group(1) @binding(1) var samp: sampler;
 @group(2) @binding(0) var ramps: texture_2d<f32>;
 @group(2) @binding(1) var emoji: texture_2d<f32>;
+@group(2) @binding(2) var gradients: texture_2d<f32>;
 
 struct Instance {
     @location(0) rect: vec4<f32>,
@@ -33,6 +34,7 @@ struct Varying {
     @location(7) @interpolate(flat, either) params: vec4<f32>,
     @location(8) @interpolate(flat, either) uv: vec4<f32>,
     @location(9) screen: vec2<f32>,
+    @location(10) ramp_at: vec2<f32>,
 };
 
 override GLYPH: bool = true;
@@ -79,6 +81,16 @@ fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     out.border = instance.border;
     out.params = instance.params;
     out.uv = instance.uv;
+    out.ramp_at = vec2<f32>(0.0);
+    if (RAMP && instance.params.z > 0.5) {
+        let row = i32(instance.params.z) - 1;
+        let dir = textureLoad(ramps, vec2<i32>(10, row), 0).xy;
+        let line = max(abs(instance.rect.z * dir.x) + abs(instance.rect.w * dir.y), 1.0);
+        let unit = (pixel - instance.rect.xy) / max(instance.rect.zw, vec2<f32>(1.0));
+        let t = dot((unit - vec2<f32>(0.5)) * instance.rect.zw, dir) / line + 0.5;
+        let size = vec2<f32>(textureDimensions(gradients));
+        out.ramp_at = vec2<f32>((t * (size.x - 1.0) + 0.5) / size.x, (f32(row) + 0.5) / size.y);
+    }
     return out;
 }
 
@@ -121,23 +133,6 @@ fn rounded_clip(pixel: vec2<f32>, row: i32) -> f32 {
         coverage *= coverage_of(pixel, rect, radii).x;
     }
     return coverage;
-}
-
-fn ramp_color(row: i32, t: f32) -> vec4<f32> {
-    let first = textureLoad(ramps, vec2<i32>(8, row), 0);
-    let second = textureLoad(ramps, vec2<i32>(9, row), 0);
-    var segment = 0;
-    var span = first.xy;
-    if (t >= first.y) { segment = 1; span = first.yz; }
-    if (t >= first.z) { segment = 2; span = first.zw; }
-    if (t >= first.w) { segment = 3; span = vec2<f32>(first.w, second.x); }
-    if (t >= second.x) { segment = 4; span = second.xy; }
-    if (t >= second.y) { segment = 5; span = second.yz; }
-    if (t >= second.z) { segment = 6; span = second.zw; }
-    let fraction = clamp((t - span.x) / max(span.y - span.x, 0.00001), 0.0, 1.0);
-    let low = textureLoad(ramps, vec2<i32>(segment, row), 0);
-    let high = textureLoad(ramps, vec2<i32>(segment + 1, row), 0);
-    return mix(low, high, fraction);
 }
 
 @fragment
@@ -190,12 +185,8 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
         return to_linear(in.color) * (sampled.r * inside * clipped);
     }
     var color = in.color;
-    let ramp = i32(in.params.z) - 1;
-    if (RAMP && ramp >= 0) {
-        let dir = textureLoad(ramps, vec2<i32>(10, ramp), 0).xy;
-        let line = max(abs(in.rect.z * dir.x) + abs(in.rect.w * dir.y), 1.0);
-        let t = dot((unit - vec2<f32>(0.5)) * in.rect.zw, dir) / line + 0.5;
-        color = ramp_color(ramp, t);
+    if (RAMP && in.params.z > 0.5) {
+        color = textureSampleLevel(gradients, samp, in.ramp_at, 0.0);
     }
     if (IMAGE && mode > 0.5 && mode < 1.5) {
         color = vec4<f32>(sampled.rgb * color.rgb, sampled.a * color.a);
