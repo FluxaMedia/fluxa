@@ -327,11 +327,14 @@ pub(crate) fn trakt_write(args: &Value, command: &Value) -> Option<Vec<Value>> {
         command, "seriesId",
     ))?)
     .ok()?;
-    let id = ids.as_object()?.values().next().map(|value| {
-        value
-            .as_str()
-            .map_or_else(|| value.to_string(), str::to_owned)
-    })?;
+    let id = ["imdb", "slug", "trakt"]
+        .iter()
+        .find_map(|key| ids.get(*key))
+        .map(|value| {
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned)
+        })?;
     Some(vec![request(
         "trakt",
         args,
