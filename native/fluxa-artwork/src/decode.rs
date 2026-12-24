@@ -1,5 +1,7 @@
 use super::*;
 
+const BACKDROP_WIDTH: u32 = 1000;
+
 fn block_format_for(image: &RgbaImage) -> Option<BlockFormat> {
     crate::blocks::selected().filter(|_| crate::blocks::eligible(image))
 }
@@ -67,7 +69,9 @@ pub(super) async fn prepare_raster(
         }
     }
     let download_permit = download_slots.acquire(ticket).await;
+    ticket.wanted()?;
     let bytes = fetch_bytes(client, &fetch_url(source_url, target_size)).await?;
+    ticket.wanted()?;
     let (decode_permit, prefetch_permit, _) = acquire_decode_permits(
         decode_slots,
         animation_decode_slots,
@@ -78,10 +82,13 @@ pub(super) async fn prepare_raster(
     )
     .await;
     drop(download_permit);
+    let ticket = Arc::clone(ticket);
     blocking(move || {
         let _decode_permit = decode_permit;
         let _prefetch_permit = prefetch_permit;
+        ticket.wanted()?;
         let image = decode_target(&bytes, target_size)?;
+        ticket.wanted()?;
         if let Some(format) = block_format_for(&image) {
             let cooked = cook(&image, format);
             if let Some(path) = cache_path {
@@ -248,7 +255,12 @@ pub(super) fn decode_target(bytes: &[u8], target_size: [u32; 2]) -> Result<RgbaI
     }
     #[cfg(target_os = "linux")]
     if let Some(image) = crate::turbojpeg::decode(bytes, Some(target_size)) {
-        return Ok(resize_premultiplied(image, target_size));
+        let filter = if target_size[0] >= BACKDROP_WIDTH {
+            FilterType::Triangle
+        } else {
+            FilterType::Lanczos3
+        };
+        return Ok(resize_premultiplied_with_filter(image, target_size, filter));
     }
     #[cfg(target_os = "linux")]
     if let Some(image) = crate::libwebp::decode(bytes, target_size) {

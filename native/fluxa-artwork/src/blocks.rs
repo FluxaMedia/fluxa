@@ -132,7 +132,21 @@ fn fit(texels: &[[i32; 3]; 16], flip: bool, second: bool, base: [i32; 3]) -> Hal
         table: 0,
         indices: 0,
     };
-    for (table, [small, large]) in MODIFIERS.into_iter().enumerate() {
+    let spread = (0..16)
+        .filter(|&index| second_half(index, flip) == second)
+        .map(|index| ((0..3).map(|c| texels[index][c] - base[c]).sum::<i32>() / 3).abs())
+        .max()
+        .unwrap_or(0);
+    let covering = MODIFIERS
+        .iter()
+        .position(|[_, large]| *large >= spread)
+        .unwrap_or(MODIFIERS.len() - 1);
+    for (table, [small, large]) in MODIFIERS
+        .into_iter()
+        .enumerate()
+        .take(covering + 1)
+        .skip(covering.saturating_sub(1))
+    {
         let mut error = 0;
         let mut indices = 0u64;
         for (index, texel) in texels.iter().enumerate() {
@@ -161,44 +175,49 @@ fn fit(texels: &[[i32; 3]; 16], flip: bool, second: bool, base: [i32; 3]) -> Hal
     best
 }
 
+fn scatter(texels: &[[i32; 3]; 16], flip: bool) -> i32 {
+    let halves = [false, true].map(|second| average(texels, flip, second));
+    texels
+        .iter()
+        .enumerate()
+        .map(|(index, texel)| {
+            let mean = halves[second_half(index, flip) as usize];
+            (0..3).map(|c| (texel[c] - mean[c]).pow(2)).sum::<i32>()
+        })
+        .sum()
+}
+
 fn etc2_block(texels: &[[i32; 3]; 16]) -> u64 {
-    let mut best = (i32::MAX, 0);
-    for flip in [false, true] {
-        let first = average(texels, flip, false);
-        let second = average(texels, flip, true);
-        let five = first.map(|v| (v * 31 + 127) / 255);
-        let delta: [i32; 3] =
-            std::array::from_fn(|c| (second[c] * 31 + 127) / 255 - five[c]);
-        let (colors, bases, differential) = if delta.iter().all(|d| (-4..=3).contains(d)) {
-            let expand = |v: i32| (v << 3) | (v >> 2);
-            let colors = (0..3).fold(0u64, |bits, c| {
-                bits << 8 | (five[c] as u64) << 3 | (delta[c] & 7) as u64
-            });
-            let other = std::array::from_fn(|c| expand(five[c] + delta[c]));
-            (colors, [five.map(expand), other], 1)
-        } else {
-            let one = first.map(|v| (v * 15 + 127) / 255);
-            let two = second.map(|v| (v * 15 + 127) / 255);
-            let colors = (0..3).fold(0u64, |bits, c| {
-                bits << 8 | (one[c] as u64) << 4 | two[c] as u64
-            });
-            (colors, [one.map(|v| v * 17), two.map(|v| v * 17)], 0)
-        };
-        let a = fit(texels, flip, false, bases[0]);
-        let b = fit(texels, flip, true, bases[1]);
-        let error = a.error + b.error;
-        if error < best.0 {
-            let block = colors << 40
-                | a.table << 37
-                | b.table << 34
-                | differential << 33
-                | (flip as u64) << 32
-                | a.indices
-                | b.indices;
-            best = (error, block);
-        }
-    }
-    best.1
+    let flip = scatter(texels, true) < scatter(texels, false);
+    let first = average(texels, flip, false);
+    let second = average(texels, flip, true);
+    let five = first.map(|v| (v * 31 + 127) / 255);
+    let delta: [i32; 3] =
+        std::array::from_fn(|c| (second[c] * 31 + 127) / 255 - five[c]);
+    let (colors, bases, differential) = if delta.iter().all(|d| (-4..=3).contains(d)) {
+        let expand = |v: i32| (v << 3) | (v >> 2);
+        let colors = (0..3).fold(0u64, |bits, c| {
+            bits << 8 | (five[c] as u64) << 3 | (delta[c] & 7) as u64
+        });
+        let other = std::array::from_fn(|c| expand(five[c] + delta[c]));
+        (colors, [five.map(expand), other], 1)
+    } else {
+        let one = first.map(|v| (v * 15 + 127) / 255);
+        let two = second.map(|v| (v * 15 + 127) / 255);
+        let colors = (0..3).fold(0u64, |bits, c| {
+            bits << 8 | (one[c] as u64) << 4 | two[c] as u64
+        });
+        (colors, [one.map(|v| v * 17), two.map(|v| v * 17)], 0)
+    };
+    let a = fit(texels, flip, false, bases[0]);
+    let b = fit(texels, flip, true, bases[1]);
+    colors << 40
+        | a.table << 37
+        | b.table << 34
+        | differential << 33
+        | (flip as u64) << 32
+        | a.indices
+        | b.indices
 }
 
 fn to_565(color: [i32; 3]) -> u64 {

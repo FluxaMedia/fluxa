@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::oneshot;
 
@@ -8,13 +8,27 @@ pub(super) struct Ticket {
     rank: AtomicU8,
     seen: AtomicU64,
     sequence: AtomicU64,
+    passed: AtomicBool,
 }
 
 impl Ticket {
     pub(super) fn refresh(&self, rank: u8, seen: u64, sequence: u64) {
         self.rank.fetch_max(rank, Relaxed);
+        self.passed.store(false, Relaxed);
         self.seen.store(seen, Relaxed);
         self.sequence.store(sequence, Relaxed);
+    }
+
+    pub(super) fn pass_over(&self) {
+        self.passed.store(true, Relaxed);
+    }
+
+    pub(super) fn wanted(&self) -> Result<(), String> {
+        if self.passed.load(Relaxed) {
+            Err(crate::PASSED_OVER.to_owned())
+        } else {
+            Ok(())
+        }
     }
 
     pub(super) fn is_prefetch(&self) -> bool {

@@ -117,6 +117,8 @@ pub const MAX_CACHE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub const MAX_CACHE_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const FAILED_REQUEST_RETRY_DELAY: Duration = Duration::from_secs(60);
 
+const PASSED_OVER: &str = "passed over";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Priority {
     Hero,

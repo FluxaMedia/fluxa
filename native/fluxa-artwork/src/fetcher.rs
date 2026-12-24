@@ -36,6 +36,7 @@ pub struct ArtworkFetcher {
     pub(super) queued: Vec<QueuedArtwork>,
     pub(super) next_sequence: u64,
     pub(super) epoch: u64,
+    backdrop: Option<([u32; 2], String)>,
     pub(super) failed: HashMap<String, Instant>,
     pub(super) cache_dir: Option<PathBuf>,
 }
@@ -84,7 +85,7 @@ impl ArtworkFetcher {
             runtime,
             download_slots: Gate::new(MAX_DOWNLOADS_IN_FLIGHT),
             decode_slots: Gate::new(decode_concurrency),
-            hero_decode_slots: Gate::new(1),
+            hero_decode_slots: Gate::new(2),
             animation_decode_slots: Gate::new(MAX_ANIMATION_DECODE_IN_FLIGHT),
             prefetch_decode_slots: Gate::new(MAX_PREFETCH_DECODE_IN_FLIGHT),
             read_slots: Gate::new(MAX_CACHE_READS_IN_FLIGHT),
@@ -97,6 +98,7 @@ impl ArtworkFetcher {
             queued: Vec::new(),
             next_sequence: 0,
             epoch: 0,
+            backdrop: None,
             failed: HashMap::new(),
             cache_dir,
         }
@@ -128,6 +130,23 @@ impl ArtworkFetcher {
         self.request_mode(source_url, target_size, Priority::Prefetch, true)
     }
 
+    fn pass_over_backdrop(&mut self, key: &str, size: [u32; 2]) {
+        let Some((previous_size, previous)) = self.backdrop.replace((size, key.to_owned())) else {
+            return;
+        };
+        if previous == key || previous_size != size {
+            return;
+        }
+        self.queued.retain(|queued| queued.key != previous);
+        if self.in_flight.contains(&previous) {
+            if let Some(ticket) = self.pending.get(&previous) {
+                ticket.pass_over();
+            }
+        } else {
+            self.pending.remove(&previous);
+        }
+    }
+
     pub(super) fn request_mode(
         &mut self,
         source_url: Option<&str>,
@@ -151,6 +170,9 @@ impl ArtworkFetcher {
             return Some(raster_key);
         }
         self.failed.remove(&key);
+        if priority == Priority::Hero && !animated {
+            self.pass_over_backdrop(&key, target_size);
+        }
 
         if let Some(ticket) = self.pending.get(&key) {
             ticket.refresh(priority_rank(priority), self.epoch, self.next_sequence);
@@ -306,6 +328,11 @@ impl ArtworkFetcher {
                         animation_requested: animated,
                         prefetch,
                     });
+                }
+                Err(error) if error == crate::PASSED_OVER => {
+                    if self.backdrop.as_ref().is_some_and(|(_, wanted)| *wanted == key) {
+                        self.request_mode(Some(&source_url), target_size, Priority::Hero, false);
+                    }
                 }
                 Err(error) => {
                     self.failed.insert(key, Instant::now());
