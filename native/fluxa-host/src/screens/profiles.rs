@@ -567,7 +567,7 @@ pub(crate) fn clear_typed_settings(state: &mut RendererState) {
 }
 
 pub(crate) fn activate(state: &mut RendererState, storage: &Storage, id: &str) {
-    write(storage, "active_profile_id", &json!(id));
+    storage.write_json_later("active_profile_id", json!(id));
     if stored_profiles(storage)
         .iter()
         .find(|profile| profile.get("id").and_then(Value::as_str) == Some(id))

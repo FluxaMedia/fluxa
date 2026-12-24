@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, mpsc};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, mpsc};
 
 const MAGIC: &[u8] = b"FXE1";
 const DATABASE_FILE: &str = "fluxa-storage.sqlite3";
@@ -25,6 +25,8 @@ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Storage {
     dir: PathBuf,
     key: Key<Aes256Gcm>,
+    reader: Arc<Mutex<Connection>>,
+    writer: Arc<Mutex<Connection>>,
 }
 
 impl Storage {
@@ -36,9 +38,15 @@ impl Storage {
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         let key = load_or_create_key(&dir)?;
-        let storage = Self { dir, key };
-        storage.initialize_database()?;
-        Ok(storage)
+        let writer = connect(&dir)?;
+        initialize_database(&writer)?;
+        let reader = connect(&dir)?;
+        Ok(Self {
+            dir,
+            key,
+            reader: Arc::new(Mutex::new(reader)),
+            writer: Arc::new(Mutex::new(writer)),
+        })
     }
 
     pub fn dir(&self) -> &Path {
@@ -49,15 +57,13 @@ impl Storage {
         if let Some(value) = held(&QUEUED).get(&self.slot(key)) {
             return Ok(Some(value.clone()));
         }
-        let connection = self.connection()?;
-        let storage_key = sanitize_key(key);
-        let bytes: Option<Vec<u8>> = connection
-            .query_row(
-                "SELECT value FROM kv_store WHERE key = ?1",
-                [storage_key],
-                |row| row.get(0),
-            )
-            .optional()
+        let bytes: Option<Vec<u8>> = held(&self.reader)
+            .prepare_cached("SELECT value FROM kv_store WHERE key = ?1")
+            .and_then(|mut select| {
+                select
+                    .query_row([sanitize_key(key)], |row| row.get(0))
+                    .optional()
+            })
             .map_err(|error| error.to_string())?;
         let Some(bytes) = bytes else {
             return Ok(None);
@@ -110,9 +116,8 @@ impl Storage {
     }
 
     fn commit(&self, key: &str, value: &Value) -> Result<(), String> {
-        let connection = self.connection()?;
         let encrypted = self.encrypt(value.to_string().as_bytes())?;
-        connection
+        held(&self.writer)
             .execute(
                 "INSERT INTO kv_store (key, value, updated_at) VALUES (?1, ?2, unixepoch())
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -120,30 +125,6 @@ impl Storage {
             )
             .map_err(|error| error.to_string())?;
         Ok(())
-    }
-
-    fn connection(&self) -> Result<Connection, String> {
-        let connection =
-            Connection::open(self.dir.join(DATABASE_FILE)).map_err(|error| error.to_string())?;
-        connection
-            .busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(|error| error.to_string())?;
-        Ok(connection)
-    }
-
-    fn initialize_database(&self) -> Result<(), String> {
-        let connection = self.connection()?;
-        connection
-            .execute_batch(
-                "PRAGMA journal_mode = WAL;
-                 PRAGMA synchronous = FULL;
-                 CREATE TABLE IF NOT EXISTS kv_store (
-                   key TEXT PRIMARY KEY NOT NULL,
-                   value BLOB NOT NULL,
-                   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-                 ) STRICT;",
-            )
-            .map_err(|error| error.to_string())
     }
 
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
@@ -174,6 +155,29 @@ impl Storage {
             .map_err(|error| error.to_string())?;
         String::from_utf8(plaintext).map_err(|error| error.to_string())
     }
+}
+
+fn connect(dir: &Path) -> Result<Connection, String> {
+    let connection =
+        Connection::open(dir.join(DATABASE_FILE)).map_err(|error| error.to_string())?;
+    connection
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| error.to_string())?;
+    Ok(connection)
+}
+
+fn initialize_database(connection: &Connection) -> Result<(), String> {
+    connection
+        .execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;
+             CREATE TABLE IF NOT EXISTS kv_store (
+               key TEXT PRIMARY KEY NOT NULL,
+               value BLOB NOT NULL,
+               updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+             ) STRICT;",
+        )
+        .map_err(|error| error.to_string())
 }
 
 pub fn data_dir() -> Result<PathBuf, String> {

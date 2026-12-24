@@ -19,7 +19,9 @@ pub(crate) fn poll_catalog(state: &mut RendererState) {
         return;
     };
     if let Some(session) = state.session.as_ref() {
-        write(session.storage(), "nuvio_avatar_packs", &value);
+        session
+            .storage()
+            .write_json_later("nuvio_avatar_packs", value.clone());
     }
     if let Some(model) = state.profiles.as_mut() {
         model.catalog = catalog_packs(value);

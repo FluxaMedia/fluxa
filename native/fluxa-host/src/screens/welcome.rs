@@ -46,7 +46,7 @@ pub(crate) fn required(storage: &Storage) -> bool {
 }
 
 pub(crate) fn choose_offline(storage: &Storage) {
-    profiles::write(storage, OFFLINE_KEY, &json!(true));
+    storage.write_json_later(OFFLINE_KEY, json!(true));
 }
 
 pub(crate) fn signed_in(profile: &Value) -> bool {
