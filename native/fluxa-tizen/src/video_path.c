@@ -1028,7 +1028,7 @@ static void *drawn_fence(void)
         F.finish = (void (*)(void))proc("glFinish");
         F.create = (void *(*)(void *, unsigned, const int *))proc("eglCreateSyncKHR");
     }
-    void *fence = F.display && F.create && F.drop && F.wait && F.flush ? F.create(F.display, 0x30F9, NULL) : NULL;
+    void *fence = F.display && F.create && F.drop && F.wait && F.flush && F.finish ? F.create(F.display, 0x30F9, NULL) : NULL;
     if (fence) {
         F.flush();
         measure_from_here();
@@ -1038,13 +1038,15 @@ static void *drawn_fence(void)
 }
 
 
-static void wait_for_gpu(void *fence, int chip)
+/* Whether the picture is done; not after 1 s, or when the path closes. */
+static int wait_for_gpu(void *fence, int chip)
 {
     int64_t from = now_ns();
+    int state;
     /* 0x30F5: not yet. Buffers the TV gives back meanwhile are taken note of. A
      * picture that is not done is not shown: it was half the one before (the GPU
      * took 100 ms at a sign of 1700 shapes, and this used to stop there). */
-    while (F.wait(F.display, fence, 0, 2000000) == 0x30F5 && now_ns() - from < 1000000000 && !P.stop) {
+    while ((state = F.wait(F.display, fence, 0, 2000000)) == 0x30F5 && now_ns() - from < 1000000000 && !P.stop) {
         pump(now_ns(), 0);
         if (chip)
             fluxa_chip_free();
@@ -1056,6 +1058,7 @@ static void wait_for_gpu(void *fence, int chip)
     S.gpu += took;
     if (took > S.gpu_worst)
         S.gpu_worst = took;
+    return state != 0x30F5;
 }
 
 static void show_pictures(void *gfx, void *egl)
@@ -1208,8 +1211,16 @@ static void show_pictures(void *gfx, void *egl)
                 fluxa_chip_free();
             continue;
         }
-        if (finished)
-            wait_for_gpu(finished, chip);
+        if (finished && !wait_for_gpu(finished, chip)) {
+            /* The last one stays. The GPU keeps its order, so the next picture in this
+             * buffer comes after the rest of this one. */
+            if (!P.stop)
+                SAY("a picture was not done after 1 s, not shown");
+            pthread_mutex_lock(&P.lock);
+            P.use[index] = FREE;
+            pthread_mutex_unlock(&P.lock);
+            continue;
+        }
         if (rate_wanted != rate_now) {
             rate_now = rate_wanted;
             tell_buffers(wayland, count, rate_now ? rate_now : P.fps_x100);
@@ -1241,7 +1252,9 @@ static void show_pictures(void *gfx, void *egl)
                 in_use |= (unsigned)(busy(i) != 0) << i;
             int swapped = swap(dpy, surface);
             if (done) {
-                wait_fence(done, 1, 100000000);
+                /* 0x911B: not yet. */
+                int64_t from = now_ns();
+                while (wait_fence(done, 1, 100000000) == 0x911B && now_ns() - from < 1000000000 && !P.stop) {}
                 delete_fence(done);
             }
             pthread_mutex_lock(&P.lock);
@@ -1503,12 +1516,17 @@ int fluxa_video_path_take(void)
 void fluxa_video_path_give(int index, int drawn, int64_t due_in)
 {
     int64_t due = now_ns() + due_in;
-    void *fence = drawn && P.direct ? drawn_fence() : NULL;
+    void *fence = drawn ? drawn_fence() : NULL;
     if (fence && !P.second && !wait_elsewhere) {
         int64_t from = now_ns();
-        F.wait(F.display, fence, 0, 100000000);
-        F.drop(F.display, fence);
-        fence = NULL;
+        int state = F.wait(F.display, fence, 0, 100000000);
+        /* Not done yet: the hand-over thread goes on waiting. It was shown unfinished. */
+        if (state != 0x30F5) {
+            if (state != 0x30F6)
+                F.finish(); /* the fence could not be asked */
+            F.drop(F.display, fence);
+            fence = NULL;
+        }
         if (now_ns() - from > 20000000)
             SAY("the GPU took %.0f ms more for a picture", (now_ns() - from) / 1e6);
     }

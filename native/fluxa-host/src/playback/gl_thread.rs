@@ -727,7 +727,7 @@ fn run(
             if let Ok(mut cpu) = cpu_ns.lock() {
                 cpu.push(began.elapsed().as_nanos() as u64);
             }
-            path.give(&gl, index, due);
+            path.give(index, due);
             render.report_swap();
             continue;
         }
