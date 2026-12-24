@@ -212,6 +212,7 @@ unsafe extern "C" fn on_key_up(_: *mut c_void, _: c_int, event: *mut c_void) -> 
 }
 
 unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 {
+    crate::memory::on_key();
     let name = unsafe { CStr::from_ptr((*event.cast::<KeyEvent>()).keyname) };
     if crate::ime::active() {
         if unsafe { crate::ime::filter(event, true) } {

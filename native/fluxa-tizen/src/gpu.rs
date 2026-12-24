@@ -116,6 +116,18 @@ fn run() {
     }
 }
 
+/// Pages this process had to wait for since the last call, because they were swapped out
+/// or not read from storage yet (major faults).
+fn pages_read_back() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let now = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().nth(9)?.parse::<u64>().ok())
+        .unwrap_or(0);
+    now.saturating_sub(LAST.swap(now, std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The TV's available memory and Fluxa's own resident and virtual size.
 fn memory() -> String {
     let field = |text: &str, name: &str| {
@@ -129,11 +141,13 @@ fn memory() -> String {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let show = |value: Option<u64>| value.map_or("?".to_owned(), |mb| format!("{mb} MB"));
     format!(
-        " | memory: TV available {} of {}, Fluxa resident {}, virtual {}",
+        " | memory: TV available {} of {}, Fluxa resident {}, virtual {}, swapped out {}, {} pages read back",
         show(field(&meminfo, "MemAvailable:")),
         show(field(&meminfo, "MemTotal:")),
         show(field(&status, "VmRSS:")),
         show(field(&status, "VmSize:")),
+        show(field(&status, "VmSwap:")),
+        pages_read_back(),
     )
 }
 
