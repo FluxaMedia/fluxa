@@ -300,6 +300,11 @@ struct SimklPlaybackEntry {
     episode_title: Option<String>,
     simkl_id: Option<i64>,
     is_anime: bool,
+    paused_at: String,
+    movie: bool,
+    title: String,
+    poster: Option<String>,
+    ids: Value,
 }
 
 fn simkl_playback_progress_entries(playback_json: &str) -> Vec<SimklPlaybackEntry> {
@@ -318,7 +323,9 @@ fn simkl_playback_progress_entries(playback_json: &str) -> Vec<SimklPlaybackEntr
             let id = simkl_content_id(source)?;
             let episode = entry.get("episode").and_then(|e| {
                 Some((
-                    e.get("season").and_then(Value::as_i64)?,
+                    e.get("season")
+                        .and_then(Value::as_i64)
+                        .or(is_anime.then_some(1))?,
                     e.get("number").and_then(Value::as_i64)?,
                 ))
             });
@@ -335,6 +342,19 @@ fn simkl_playback_progress_entries(playback_json: &str) -> Vec<SimklPlaybackEntr
                 episode_title,
                 simkl_id: simkl_numeric_id(source),
                 is_anime,
+                paused_at: entry
+                    .get("paused_at")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                movie: entry.get("movie").is_some(),
+                title: source
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                poster: simkl_poster_url(source),
+                ids: source.get("ids").cloned().unwrap_or(Value::Null),
             })
         })
         .collect()
@@ -345,45 +365,80 @@ pub(crate) fn simkl_merge_playback_progress_json(
     playback_json: &str,
 ) -> Option<String> {
     let mut items: Vec<Value> = serde_json::from_str(items_json).ok()?;
-    let playback = simkl_playback_progress_entries(playback_json);
+    let mut playback = simkl_playback_progress_entries(playback_json);
+    playback.sort_by(|a, b| b.paused_at.cmp(&a.paused_at));
     for entry in &playback {
-        let SimklPlaybackEntry {
-            id,
-            episode,
-            progress,
-            episode_title,
-            simkl_id,
-            is_anime,
-        } = entry;
-        for item in items.iter_mut() {
-            if item.get("id").and_then(Value::as_str) != Some(id.as_str()) {
+        let found = items
+            .iter()
+            .position(|item| item.get("id").and_then(Value::as_str) == Some(entry.id.as_str()));
+        let index = found.unwrap_or_else(|| {
+            items.push(simkl_playback_item(entry));
+            items.len() - 1
+        });
+        let Some(item) = items[index].as_object_mut() else {
+            continue;
+        };
+        if let Some((season, number)) = entry.episode
+            && (item.get("lastEpisodeSeason").and_then(Value::as_i64) != Some(season)
+                || item.get("lastEpisodeNumber").and_then(Value::as_i64) != Some(number))
+        {
+            let saved_at = item.get("savedAt").and_then(Value::as_str).unwrap_or("");
+            if entry.paused_at.as_str() <= saved_at {
                 continue;
             }
-            if let Some((season, number)) = episode {
-                let matches_episode = item.get("lastEpisodeSeason").and_then(Value::as_i64)
-                    == Some(*season)
-                    && item.get("lastEpisodeNumber").and_then(Value::as_i64) == Some(*number);
-                if !matches_episode {
-                    continue;
-                }
-            }
-            let Some(obj) = item.as_object_mut() else {
-                continue;
-            };
-            if let Some(simkl_id) = simkl_id {
-                obj.insert("simklId".to_string(), json!(simkl_id));
-            }
-            if *is_anime {
-                obj.insert("isAnime".to_string(), json!(true));
-            }
-            obj.insert("resumeProgressPercent".to_string(), json!(progress));
-            obj.insert("continueWatchingBadge".to_string(), Value::Null);
-            if let Some(title) = episode_title {
-                obj.insert("lastEpisodeName".to_string(), json!(title));
-            }
+            item.insert(
+                "lastVideoId".to_string(),
+                json!(format!("{}:{season}:{number}", entry.id)),
+            );
+            item.insert("lastEpisodeSeason".to_string(), json!(season));
+            item.insert("lastEpisodeNumber".to_string(), json!(number));
+            item.insert("lastEpisodeName".to_string(), Value::Null);
+        }
+        if let Some(simkl_id) = entry.simkl_id {
+            item.insert("simklId".to_string(), json!(simkl_id));
+        }
+        if entry.is_anime {
+            item.insert("isAnime".to_string(), json!(true));
+        }
+        item.insert("resumeProgressPercent".to_string(), json!(entry.progress));
+        item.insert("continueWatchingBadge".to_string(), Value::Null);
+        if let Some(title) = &entry.episode_title {
+            item.insert("lastEpisodeName".to_string(), json!(title));
+        }
+        if item.get("savedAt").and_then(Value::as_str) < Some(entry.paused_at.as_str()) {
+            item.insert("savedAt".to_string(), json!(entry.paused_at));
         }
     }
+    items.sort_by(|a, b| {
+        let saved = |item: &Value| {
+            item.get("savedAt")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        saved(b).cmp(&saved(a))
+    });
     serde_json::to_string(&items).ok()
+}
+
+fn simkl_playback_item(entry: &SimklPlaybackEntry) -> Value {
+    let video_id = match entry.episode {
+        Some((season, number)) => format!("{}:{season}:{number}", entry.id),
+        None => entry.id.clone(),
+    };
+    json!({
+        "id": entry.id,
+        "type": if entry.movie { "movie" } else { "series" },
+        "name": entry.title,
+        "poster": entry.poster,
+        "lastVideoId": video_id,
+        "lastEpisodeSeason": entry.episode.map(|(season, _)| season),
+        "lastEpisodeNumber": entry.episode.map(|(_, number)| number),
+        "savedAt": entry.paused_at,
+        "reason": "simkl",
+        "source": "simkl",
+        "isAnime": entry.is_anime,
+        "providerIds": entry.ids
+    })
 }
 
 pub(crate) fn simkl_library_to_items_json(shows_json: &str, movies_json: &str) -> Option<String> {
