@@ -25,7 +25,6 @@ class FluxaAndroidRustPlugin : Plugin<Project> {
             "FLUXA_SYNC_KEY",
             "FLUXA_SENTRY_DSN",
             "FLUXA_TRAKT_CLIENT_ID",
-            "FLUXA_TRAKT_CLIENT_SECRET",
             "FLUXA_SIMKL_CLIENT_ID",
             "FLUXA_SIMKL_CLIENT_SECRET",
             "FLUXA_MDBLIST_CLIENT_ID",

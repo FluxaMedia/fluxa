@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 pub const HOST: &str = "api.trakt.tv";
+pub const AUTH_HOST: &str = "auth.trakt.tv";
 
 pub struct FakeTrakt {
     pub watchlist: Arc<Mutex<Vec<Value>>>,

@@ -231,13 +231,16 @@ pub(crate) fn trakt_auth_request(args: &Value, operation: &str) -> Option<Value>
 }
 
 pub(crate) fn trakt_authorize_url(args: &Value) -> Option<String> {
+    let challenge = crate::services::auth::oauth::pkce_challenge(str_field(args, "codeVerifier"))?;
     let url = url::Url::parse_with_params(
-        "https://trakt.tv/oauth/authorize",
+        "https://auth.trakt.tv/oauth/authorize",
         [
             ("response_type", "code"),
             ("client_id", str_field(args, "clientId")),
             ("redirect_uri", TRAKT_REDIRECT_URI),
             ("state", str_field(args, "state")),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
         ],
     )
     .ok()?;

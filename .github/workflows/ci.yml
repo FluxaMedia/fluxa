@@ -12,7 +12,6 @@ env:
   # job never calls the services, and dummies keep the workflow working on fork PRs
   # where repository secrets are unavailable.
   FLUXA_TRAKT_CLIENT_ID: ci
-  FLUXA_TRAKT_CLIENT_SECRET: ci
   FLUXA_ANILIST_CLIENT_ID: ci
   FLUXA_ANILIST_CLIENT_SECRET: ci
   FLUXA_SIMKL_CLIENT_ID: ci

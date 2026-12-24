@@ -23,20 +23,20 @@ pub(crate) fn oauth_request_plan_json(request_json: &str) -> Option<String> {
         .unwrap_or("");
     let (url, body) = match (service, operation) {
         ("trakt", "device_start") => (
-            "https://api.trakt.tv/oauth/device/code",
+            "https://auth.trakt.tv/oauth/device/code",
             json!({"client_id": client_id}),
         ),
         ("trakt", "device_poll") => (
-            "https://api.trakt.tv/oauth/device/token",
+            "https://auth.trakt.tv/oauth/device/token",
             json!({"code": code, "client_id": client_id}),
         ),
         ("trakt", "exchange") => (
-            "https://api.trakt.tv/oauth/token",
-            json!({"code": code, "client_id": client_id, "client_secret": client_secret, "redirect_uri": "fluxa://oauth/trakt", "grant_type": "authorization_code"}),
+            "https://auth.trakt.tv/oauth/token",
+            json!({"code": code, "client_id": client_id, "code_verifier": code_verifier, "redirect_uri": "fluxa://oauth/trakt", "grant_type": "authorization_code"}),
         ),
         ("trakt", "refresh") => (
-            "https://api.trakt.tv/oauth/token",
-            json!({"refresh_token": refresh_token, "client_id": client_id, "client_secret": client_secret, "redirect_uri": "fluxa://oauth/trakt", "grant_type": "refresh_token"}),
+            "https://auth.trakt.tv/oauth/token",
+            json!({"refresh_token": refresh_token, "client_id": client_id, "redirect_uri": "fluxa://oauth/trakt", "grant_type": "refresh_token"}),
         ),
         ("anilist", "exchange") => (
             "https://anilist.co/api/v2/oauth/token",
@@ -67,6 +67,14 @@ pub(crate) fn oauth_request_plan_json(request_json: &str) -> Option<String> {
     serde_json::to_string(&json!({"url": url, "body": body})).ok()
 }
 
+pub(crate) fn pkce_challenge(verifier: &str) -> Option<String> {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    (verifier.len() >= 43).then(|| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+    })
+}
+
 pub(crate) fn oauth_response_outcome(service: &str, operation: &str, status: u16) -> &'static str {
     if (200..300).contains(&status) {
         return "success";
@@ -87,8 +95,10 @@ mod tests {
 
     #[test]
     fn plans_provider_requests_and_poll_outcomes() {
-        let plan: Value = serde_json::from_str(&oauth_request_plan_json(r#"{"service":"trakt","operation":"exchange","clientId":"id","clientSecret":"secret","code":"code"}"#).unwrap()).unwrap();
-        assert_eq!(plan["url"], "https://api.trakt.tv/oauth/token");
+        let plan: Value = serde_json::from_str(&oauth_request_plan_json(r#"{"service":"trakt","operation":"exchange","clientId":"id","codeVerifier":"verifier","code":"code"}"#).unwrap()).unwrap();
+        assert_eq!(plan["url"], "https://auth.trakt.tv/oauth/token");
+        assert_eq!(plan["body"]["code_verifier"], "verifier");
+        assert!(plan["body"].get("client_secret").is_none());
         assert_eq!(plan["body"]["redirect_uri"], "fluxa://oauth/trakt");
         assert_eq!(
             oauth_response_outcome("trakt", "device_poll", 429),

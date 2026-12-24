@@ -177,14 +177,7 @@ pub(crate) fn simkl_token_state(status: u16, body: &Value) -> &'static str {
 }
 
 pub(crate) fn simkl_authorize_url(args: &Value) -> Option<String> {
-    use base64::Engine;
-    use sha2::{Digest, Sha256};
-    let verifier = str_field(args, "codeVerifier");
-    if verifier.len() < 43 {
-        return None;
-    }
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(Sha256::digest(verifier.as_bytes()));
+    let challenge = crate::services::auth::oauth::pkce_challenge(str_field(args, "codeVerifier"))?;
     let url = url::Url::parse_with_params(
         "https://simkl.com/oauth2/authorize",
         [

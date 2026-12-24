@@ -53,7 +53,7 @@ async fn forward(
 async fn trakt_exchange(body: ExchangeBody) -> Result<String, (StatusCode, String)> {
     let client = client().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let res = client
-        .post("https://api.trakt.tv/oauth/token")
+        .post("https://auth.trakt.tv/oauth/token")
         .json(&serde_json::json!({
             "code": body.code,
             "client_id": env_or_empty("FLUXA_TRAKT_CLIENT_ID"),

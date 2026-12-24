@@ -14,7 +14,7 @@ fn exchange(provider: &str, profile: Value) -> Value {
 fn trakt_device_flow_signs_the_profile_in() {
     let scenario = Scenario::start();
     scenario.world.respond(
-        trakt::HOST,
+        trakt::AUTH_HOST,
         "POST",
         "/oauth/device/code",
         200,
@@ -23,7 +23,7 @@ fn trakt_device_flow_signs_the_profile_in() {
             "verification_url": "https://trakt.tv/activate", "expires_in": 600, "interval": 5
         }),
     );
-    scenario.world.respond(trakt::HOST, "POST", "/oauth/device/token", 200, json!({
+    scenario.world.respond(trakt::AUTH_HOST, "POST", "/oauth/device/token", 200, json!({
         "access_token": "new", "refresh_token": "ref", "expires_in": 7200, "created_at": 1_700_000_000
     }));
     let app = scenario.app_with_profile(guest());
@@ -39,7 +39,7 @@ fn trakt_device_flow_signs_the_profile_in() {
     assert_eq!(app.at("/profile/active/traktTokenExpiresAt"), 1_700_007_200);
     let poll = &scenario
         .world
-        .calls(trakt::HOST, "POST", "/oauth/device/token")[0];
+        .calls(trakt::AUTH_HOST, "POST", "/oauth/device/token")[0];
     assert_eq!(poll.json()["client_id"], "test-trakt");
     assert_eq!(poll.json()["code"], "dc");
 }
@@ -47,7 +47,7 @@ fn trakt_device_flow_signs_the_profile_in() {
 #[test]
 fn trakt_refresh_swaps_in_the_new_tokens() {
     let scenario = Scenario::start();
-    scenario.world.respond(trakt::HOST, "POST", "/oauth/token", 200, json!({
+    scenario.world.respond(trakt::AUTH_HOST, "POST", "/oauth/token", 200, json!({
         "access_token": "fresh", "refresh_token": "ref2", "expires_in": 7200, "created_at": 1_700_000_000
     }));
     let profile =
@@ -55,8 +55,18 @@ fn trakt_refresh_swaps_in_the_new_tokens() {
     let app = scenario.app_with_profile(profile.clone());
 
     app.dispatch(json!({"type": "authRefreshRequested", "provider": "trakt", "profile": profile}));
+    app.dispatch(json!({"type": "authRefreshRequested", "provider": "trakt", "profile": profile}));
 
-    let call = &scenario.world.calls(trakt::HOST, "POST", "/oauth/token")[0];
+    assert_eq!(
+        scenario
+            .world
+            .calls(trakt::AUTH_HOST, "POST", "/oauth/token")
+            .len(),
+        1
+    );
+    let call = &scenario
+        .world
+        .calls(trakt::AUTH_HOST, "POST", "/oauth/token")[0];
     assert_eq!(call.json()["refresh_token"], "ref");
     assert_eq!(app.at("/profile/active/traktAccessToken"), "fresh");
     assert_eq!(app.at("/profile/active/traktRefreshToken"), "ref2");
@@ -66,7 +76,7 @@ fn trakt_refresh_swaps_in_the_new_tokens() {
 fn rejected_refresh_keeps_the_old_token_and_reports_an_error() {
     let scenario = Scenario::start();
     scenario.world.respond(
-        trakt::HOST,
+        trakt::AUTH_HOST,
         "POST",
         "/oauth/token",
         401,
@@ -156,7 +166,11 @@ fn browser_flow_hands_back_an_authorize_url_without_touching_the_network() {
     let scenario = Scenario::start();
     let app = scenario.app_with_profile(guest());
 
-    for (provider, host) in [("anilist", "anilist.co"), ("simkl", "simkl.com")] {
+    for (provider, host) in [
+        ("anilist", "anilist.co"),
+        ("simkl", "simkl.com"),
+        ("trakt", "auth.trakt.tv"),
+    ] {
         app.dispatch(json!({"type": "authFlowRequested", "provider": provider, "mode": "pkce"}));
         assert_eq!(app.at("/auth/result/state"), "redirect");
         let url = app.at("/auth/result/url");

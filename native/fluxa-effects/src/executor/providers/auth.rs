@@ -31,7 +31,6 @@ pub(super) fn auth_client_ids(provider: &str, operation: &str) -> Vec<&'static s
 
 pub(super) fn client_secret(provider: &str) -> &'static str {
     match provider {
-        "trakt" => option_env!("FLUXA_TRAKT_CLIENT_SECRET").unwrap_or(""),
         "simkl" => option_env!("FLUXA_SIMKL_CLIENT_SECRET").unwrap_or(""),
         "anilist" => option_env!("FLUXA_ANILIST_CLIENT_SECRET").unwrap_or(""),
         _ => "",
