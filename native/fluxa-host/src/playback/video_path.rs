@@ -76,55 +76,30 @@ pub(crate) static SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// Whether our pictures there get the TV's colour space (the TV colours setting).
 pub(crate) static TV_COLORS: AtomicBool = AtomicBool::new(true);
 
-/// Whether mpv draws the next picture's subtitles while no buffer is free.
-pub(crate) static PREPARE: AtomicBool = AtomicBool::new(true);
-
-/// Test: the frames of our own window around a jump. While pictures go past the
-/// window, both need the GPU, and it gives each a turn of up to 100 ms.
-struct Window {
-    jumped: Option<Instant>,
-    position: f64,
-    since: Option<Instant>,
-    frames: Vec<(&'static str, u32)>,
-}
-static WINDOW: std::sync::Mutex<Window> =
-    std::sync::Mutex::new(Window { jumped: None, position: 0.0, since: None, frames: Vec::new() });
-/// Milliseconds between two window frames just after a jump, 0: as ever.
-pub static WINDOW_PAUSE: AtomicU32 = AtomicU32::new(250);
+/// Where playback was last and when it jumped, for window_pause().
+static JUMP: std::sync::Mutex<(f64, Option<Instant>)> = std::sync::Mutex::new((0.0, None));
 
 pub(crate) fn note_position(position: f64, buffering: bool) {
-    if let Ok(mut window) = WINDOW.lock() {
-        if buffering || (position - window.position).abs() > 2.0 {
-            window.jumped = Some(Instant::now());
+    if let Ok(mut jump) = JUMP.lock() {
+        if buffering || (position - jump.0).abs() > 2.0 {
+            jump.1 = Some(Instant::now());
         }
-        window.position = position;
+        jump.0 = position;
     }
 }
 
-pub(crate) fn note_window_frame(cause: &'static str) {
-    let Ok(mut window) = WINDOW.lock() else { return };
-    let now = Instant::now();
-    if window.jumped.is_none_or(|at| now - at > Duration::from_secs(4)) {
-        return;
-    }
-    match window.frames.iter_mut().find(|(name, _)| *name == cause) {
-        Some((_, count)) => *count += 1,
-        None => window.frames.push((cause, 1)),
-    }
-    let since = *window.since.get_or_insert(now);
-    if now - since >= Duration::from_millis(500) {
-        eprintln!("window frames after a jump, {} ms: {:?}", (now - since).as_millis(), window.frames);
-        window.since = None;
-        window.frames.clear();
-    }
-}
+/// Whether the open video's pictures go past our window.
+pub(crate) static OUTSIDE: AtomicBool = AtomicBool::new(false);
 
-/// The earliest moment for the next window frame.
+/// The earliest moment for the next frame of our window, just after a jump. While
+/// pictures go past the window both need the GPU, and it gives each a turn of up to
+/// 100 ms: with the window drawn 20 times a second, 13 pictures in 20 jumps were held.
 pub(crate) fn window_pause(last: Instant) -> Option<Instant> {
-    let pause = WINDOW_PAUSE.load(Ordering::Relaxed);
-    let jumped = WINDOW.lock().ok()?.jumped?;
-    (pause > 0 && jumped.elapsed() < Duration::from_millis(1500))
-        .then(|| last + Duration::from_millis(pause.into()))
+    if !OUTSIDE.load(Ordering::Relaxed) {
+        return None;
+    }
+    let jumped = JUMP.lock().ok()?.1?;
+    (jumped.elapsed() < Duration::from_millis(1500)).then(|| last + Duration::from_millis(250))
 }
 
 /// Whether the open video is on the second plane right now.
@@ -132,9 +107,6 @@ pub(crate) fn on_second_plane() -> bool {
     ON_SECOND_PLANE.load(Ordering::Relaxed)
 }
 
-pub fn prepare_subtitles(on: bool) {
-    PREPARE.store(on, Ordering::Relaxed);
-}
 /// Whether one does now. The TV's own clock then times pictures and sound, so
 /// the speed stays as it is.
 static ON_SECOND_PLANE: AtomicBool = AtomicBool::new(false);

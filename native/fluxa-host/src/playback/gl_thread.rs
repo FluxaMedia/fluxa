@@ -406,13 +406,6 @@ fn see_through(gl: &glow::Context, framebuffer: glow::NativeFramebuffer, slots: 
         gl.disable(glow::SCISSOR_TEST);
         gl.clear_color(0.0, 0.0, 0.0, 0.0);
         gl.clear(glow::COLOR_BUFFER_BIT);
-        for ([x, y, w, h], [r, g, b]) in super::tv_look::patches().1 {
-            gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(x, y, w, h);
-            gl.clear_color(r, g, b, 1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT);
-        }
-        gl.disable(glow::SCISSOR_TEST);
         gl.bind_framebuffer(glow::FRAMEBUFFER, None);
         let fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0);
         gl.flush();
@@ -565,7 +558,6 @@ fn run(
     // The window still covers the video plane, until our first picture is there.
     let mut covered = false;
     let mut colors = 0;
-    let mut patches = 0;
     let mut one_pass_failed = false;
     let mut probe = None;
     let mut probe_tried = !super::video_path::Probe::wanted();
@@ -575,13 +567,6 @@ fn run(
             covered = false;
             outside.store(true, Ordering::Relaxed);
             see_through(&gl, framebuffers[0], &slots);
-        }
-        if !covered && path.as_ref().is_some_and(|path| path.second_plane()) {
-            let now = super::tv_look::patches().0;
-            if now != patches {
-                patches = now;
-                see_through(&gl, framebuffers[0], &slots);
-            }
         }
         // The TV can take the second plane back while nothing moves.
         let gone = path.as_ref().is_some_and(|path| path.second_plane() && !path.alive());
@@ -667,7 +652,6 @@ fn run(
                 render.service_opengl_requests();
                 // Most of a heavy picture is its subtitles, and they need no buffer.
                 if path.one_pass()
-                    && super::video_path::PREPARE.load(Ordering::Relaxed)
                     && render.prepare_next_frame()
                 {
                     unsafe { gl.flush() };

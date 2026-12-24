@@ -484,9 +484,6 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     let retiring = video_closing(state);
     state.last_frame = Instant::now();
     count_cause(state.wake_cause);
-    if state.player.is_some() {
-        crate::playback::video_path::note_window_frame(state.wake_cause);
-    }
     fluxa_effects::flow(|| format!("frame start (woke by {})", state.wake_cause));
     let mut timer = FrameTimer::start();
     crate::render::preview::reload_tokens();

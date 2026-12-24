@@ -7,7 +7,6 @@
 //! - `/cmd/action?json=<NativeAction JSON>` any host action
 //! - `/cmd/profile` picks the last profile on "Who's watching?" (not a PIN one)
 //! - `/cmd/mpv?name=<property>&value=<value>` sets an mpv property (sid=1)
-//!   (also `patches`, `second-plane-colours=on|off` and `prepare-subtitles=on|off`)
 //! - `/cmd/surface?op=get|destroy` the window's video sub-surface (a test)
 //! - `/cmd/exit` closes the app
 //!
@@ -111,29 +110,8 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
             },
             "mpv" => {
                 let (name, setting) = value.split_once(' ').unwrap_or((&value, ""));
-                match name {
-                    "patches" => eprintln!(
-                        "network command: {} colour patches over the second plane",
-                        fluxa_host::tv_look::set_patches(setting)
-                    ),
-                    "second-plane-colours" => {
-                        eprintln!("network command: second plane colours {setting}");
-                        fluxa_host::tv_look::leave_second_plane_as_is(setting == "off");
-                    }
-                    "window-pause" => {
-                        eprintln!("network command: window frames after a jump every {setting} ms");
-                        fluxa_host::video_path::WINDOW_PAUSE
-                            .store(setting.parse().unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
-                    }
-                    "prepare-subtitles" => {
-                        eprintln!("network command: subtitles before a free buffer {setting}");
-                        fluxa_host::video_path::prepare_subtitles(setting != "off");
-                    }
-                    _ => {
-                        eprintln!("network command: mpv set {name} {setting}");
-                        tv.host.mpv_set(name, setting);
-                    }
-                }
+                eprintln!("network command: mpv set {name} {setting}");
+                tv.host.mpv_set(name, setting);
             }
             "planes" => {
                 #[cfg(target_os = "linux")]
