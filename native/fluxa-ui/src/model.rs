@@ -996,7 +996,8 @@ impl HomeModel {
             .backdrop_url
             .clone()
             .or_else(|| card.artwork_url.clone());
-        hero.logo_url.clone_from(&card.logo_url);
+        crate::widgets::card_logos::want(card);
+        hero.logo_url = crate::widgets::card_logos::logo_of(card);
         hero.item_id.clone_from(&card.id);
         hero.item_type.clone_from(&card.item_type);
         Some(hero)
