@@ -44,7 +44,7 @@ impl MpvClientHandle {
         self.send(args, Asked::Command(label(args))).map(|_| ())
     }
 
-    fn send(&self, args: &[&str], asked: Asked) -> Result<(), String> {
+    pub(super) fn send(&self, args: &[&str], asked: Asked) -> Result<(), String> {
         let c_args = args
             .iter()
             .map(|arg| CString::new(*arg).map_err(|error| error.to_string()))
@@ -112,15 +112,7 @@ impl MpvClientHandle {
 
     pub fn release_start(&mut self) {
         self.hold_unpause = false;
-        if self.pending_unpause
-            && !self
-                .frame_state
-                .waiting_for_seek_restart
-                .load(Ordering::Acquire)
-        {
-            self.pending_unpause = false;
-            let _ = self.command_args(&["set", "pause", "no"]);
-        }
+        self.unpause_when_ready();
     }
 
     pub fn set_option(&self, name: &str, value: &str) -> Result<(), String> {

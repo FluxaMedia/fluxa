@@ -1,0 +1,83 @@
+//! Resuming, replacing and closing a file, against a real libmpv:
+//! cargo test -p fluxa-mpv --test start -- --ignored
+#![cfg(target_os = "linux")]
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use fluxa_mpv::{MpvClientHandle, MpvRenderState};
+
+const SPARE: &[(&str, &str)] = &[("vid", "no"), ("ao", "null")];
+
+fn wav(seconds: u32) -> Vec<u8> {
+    let (rate, bytes) = (8000u32, 16000 * seconds);
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + bytes).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(rate.to_le_bytes());
+    wav.extend((rate * 2).to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(bytes.to_le_bytes());
+    wav.resize(wav.len() + bytes as usize, 0);
+    wav
+}
+
+fn file(name: &str, content: &[u8]) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("fluxa-{}-{name}", std::process::id()));
+    std::fs::write(&path, content).unwrap();
+    path
+}
+
+fn player(more: &[(&str, &str)]) -> (MpvClientHandle, MpvRenderState) {
+    MpvClientHandle::new_embedded(&[SPARE, more].concat()).unwrap()
+}
+
+fn wait_for(mpv: &mut MpvClientHandle, what: &str, done: impl Fn(&MpvClientHandle) -> bool) {
+    let began = Instant::now();
+    while !done(mpv) {
+        let now = (position(mpv), mpv.cached_static_status().pause);
+        assert!(began.elapsed() < Duration::from_secs(5), "never: {what}; {now:?}");
+        mpv.poll_events();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn position(mpv: &MpvClientHandle) -> Option<f64> {
+    mpv.fast_position_status().time_pos?.parse().ok()
+}
+
+fn plays(mpv: &MpvClientHandle) -> bool {
+    mpv.cached_static_status().pause.as_deref() == Some("no")
+        && position(mpv).is_some_and(|at| at > 0.1)
+}
+
+#[test]
+#[ignore = "needs libmpv"]
+fn resumes_where_it_was_told_to() {
+    let sound = file("resume.wav", &wav(300));
+    let (mut mpv, _render) = player(&[]);
+    mpv.load(sound.to_str().unwrap(), Some(100)).unwrap();
+    wait_for(&mut mpv, "playing at 100 s", |mpv| {
+        plays(mpv) && position(mpv).is_some_and(|at| at >= 100.0)
+    });
+}
+
+/// A source that cannot jump: a pipe.
+#[test]
+#[ignore = "needs libmpv"]
+fn plays_from_the_start_when_it_cannot_resume() {
+    for cache in ["no", "yes"] {
+        let pipe = std::env::temp_dir().join(format!("fluxa-{}-{cache}.pipe", std::process::id()));
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let writer = pipe.clone();
+        std::thread::spawn(move || {
+            let mut pipe = std::fs::OpenOptions::new().write(true).open(writer).unwrap();
+            let _ = pipe.write_all(&wav(600));
+        });
+        let (mut mpv, _render) = player(&[("cache", cache), ("demuxer-max-bytes", "1MiB")]);
+        mpv.load(pipe.to_str().unwrap(), Some(500)).unwrap();
+        wait_for(&mut mpv, cache, plays);
+    }
+}

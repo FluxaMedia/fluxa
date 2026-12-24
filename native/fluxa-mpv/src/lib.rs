@@ -67,6 +67,8 @@ const CHAPTER_LIST_OBSERVE_ID: u64 = 1098;
 const STATIC_OBSERVE_BASE: u64 = 1100;
 const DIAGNOSTIC_REPLY_BASE: u64 = 1300;
 const LAST_ERROR_REPLY_ID: u64 = 1400;
+const SEEKABLE_REPLY_ID: u64 = 1401;
+const PARTIALLY_SEEKABLE_REPLY_ID: u64 = 1402;
 /// Read without waiting (see `ask`): the first for the log, the others only for
 /// the player's numbers.
 const DIAGNOSTIC_PROPERTIES: &[&str] = &[
@@ -430,6 +432,8 @@ pub struct MpvClientHandle {
 enum Asked {
     /// Its name, for the log.
     Command(String),
+    /// The jump to where a file is resumed.
+    Resume,
     Thumbnail(f64),
 }
 

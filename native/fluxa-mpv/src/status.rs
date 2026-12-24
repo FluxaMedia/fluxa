@@ -261,6 +261,19 @@ impl MpvClientHandle {
                 }
                 MPV_EVENT_GET_PROPERTY_REPLY if !event.data.is_null() => {
                     let property = unsafe { &*(event.data as *const MpvEventProperty) };
+                    let said_yes = || {
+                        event.error >= 0
+                            && property.format == MPV_FORMAT_STRING
+                            && unsafe { (property.data as *const *const c_char).as_ref() }
+                                .is_some_and(|text| cstr_or(*text, "") == "yes")
+                    };
+                    if match event.reply_userdata {
+                        SEEKABLE_REPLY_ID => !said_yes(),
+                        PARTIALLY_SEEKABLE_REPLY_ID => said_yes(),
+                        _ => false,
+                    } {
+                        self.start_without_resume("this source cannot jump");
+                    }
                     if event.reply_userdata == LAST_ERROR_REPLY_ID {
                         let said = (event.error >= 0
                             && property.format == MPV_FORMAT_STRING
@@ -295,6 +308,9 @@ impl MpvClientHandle {
                                 });
                             self.thumbnails.push_back((time, picture));
                         }
+                        Some(Asked::Resume) if event.error < 0 => {
+                            self.start_without_resume(&self.api.error_string(event.error));
+                        }
                         Some(Asked::Command(name)) if event.error < 0 => log::warn!(
                             "mpv command failed: {name}: {}",
                             self.api.error_string(event.error)
@@ -313,8 +329,16 @@ impl MpvClientHandle {
                         self.frame_state
                             .frame_ready_to_restore_audio
                             .store(false, Ordering::Release);
-                        let _ =
-                            self.command_args(&["seek", &format!("{secs:.3}"), "absolute+exact"]);
+                        let to = format!("{secs:.3}");
+                        match self.send(&["seek", &to, "absolute+exact"], Asked::Resume) {
+                            // mpv calls a jump in a source without one a success, and
+                            // then no restart follows it.
+                            Ok(()) => {
+                                self.ask(SEEKABLE_REPLY_ID, "seekable");
+                                self.ask(PARTIALLY_SEEKABLE_REPLY_ID, "partially-seekable");
+                            }
+                            Err(error) => self.start_without_resume(&error),
+                        }
                     } else if self
                         .frame_state
                         .waiting_for_seek_restart
@@ -327,16 +351,7 @@ impl MpvClientHandle {
                             .frame_ready_to_restore_audio
                             .store(false, Ordering::Release);
                     }
-                    if self.pending_unpause
-                        && !self.hold_unpause
-                        && !self
-                            .frame_state
-                            .waiting_for_seek_restart
-                            .load(Ordering::Acquire)
-                    {
-                        self.pending_unpause = false;
-                        let _ = self.command_args(&["set", "pause", "no"]);
-                    }
+                    self.unpause_when_ready();
                 }
                 _ => {}
             }
@@ -384,6 +399,29 @@ impl MpvClientHandle {
         let tracks = self.tracks.lock().unwrap();
         let video = tracks.iter().any(|track| track.kind == "video");
         (video, !tracks.is_empty())
+    }
+
+    pub(super) fn unpause_when_ready(&mut self) {
+        if self.pending_unpause
+            && !self.hold_unpause
+            && !self
+                .frame_state
+                .waiting_for_seek_restart
+                .load(Ordering::Acquire)
+        {
+            self.pending_unpause = false;
+            let _ = self.command_args(&["set", "pause", "no"]);
+        }
+    }
+
+    /// The jump to the resume point will not happen: plays from where the file is,
+    /// instead of waiting paused for a restart that never comes.
+    fn start_without_resume(&mut self, reason: &str) {
+        let waiting = &self.frame_state.waiting_for_seek_restart;
+        if waiting.swap(false, Ordering::AcqRel) {
+            log::warn!("mpv: not resumed: {reason}");
+            self.unpause_when_ready();
+        }
     }
 
     fn tell_failure(&mut self, said: Option<String>) -> Option<PlayerEvent> {
