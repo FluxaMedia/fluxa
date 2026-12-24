@@ -1,3 +1,41 @@
+#[derive(Clone, Copy, Default)]
+pub(super) struct Track {
+    delta: f32,
+    start: f64,
+    seconds: f64,
+}
+
+impl Track {
+    fn pending(&self, now: f64) -> Option<f32> {
+        let progress = (now - self.start) / self.seconds;
+        (self.seconds > 0.0 && progress < 1.0)
+            .then(|| self.delta * (1.0 - crate::theme::motion::cubic_out(progress.max(0.0) as f32)))
+    }
+}
+
+pub struct Motion {
+    pub(super) groups: Vec<(usize, [Track; 2])>,
+}
+
+impl Motion {
+    pub fn at(&self, now: f64) -> (Vec<(usize, [f32; 2])>, bool) {
+        let mut moving = false;
+        let offsets = self
+            .groups
+            .iter()
+            .map(|(group, tracks)| {
+                let offset = tracks.map(|track| {
+                    let pending = track.pending(now);
+                    moving |= pending.is_some();
+                    pending.unwrap_or(0.0)
+                });
+                (*group, offset)
+            })
+            .collect();
+        (offsets, moving)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Glide {
     from: f32,
@@ -18,6 +56,14 @@ impl Glide {
 
     pub(super) fn pending(&self) -> f32 {
         self.to - self.shown
+    }
+
+    pub(super) fn track(&self, seconds: f64) -> Track {
+        Track {
+            delta: self.to - self.from,
+            start: self.start,
+            seconds: if self.shown == self.to { 0.0 } else { seconds },
+        }
     }
 
     pub(super) fn follow(&mut self, to: f32, now: f64, seconds: f64) -> f32 {

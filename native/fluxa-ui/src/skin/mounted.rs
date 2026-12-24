@@ -97,6 +97,14 @@ type PaintKey = (
 
 const PAGE_GROUP: usize = 1;
 
+fn glide_seconds() -> f64 {
+    if crate::theme::motion::reduced() {
+        0.0
+    } else {
+        f64::from(crate::vars::px("scroll-glide"))
+    }
+}
+
 fn unbounded() -> Rect {
     Rect::from_min_max(Pos2::new(-1.0e5, -1.0e5), Pos2::new(1.0e5, 1.0e5))
 }
@@ -2525,6 +2533,22 @@ impl MountedSkin {
         self.glides.borrow().get(key).map_or(0.0, Glide::pending)
     }
 
+    pub fn motion(&self) -> Option<crate::skin::Motion> {
+        if !self.layered || !self.gliding.get() {
+            return None;
+        }
+        let seconds = glide_seconds();
+        let glides = self.glides.borrow();
+        let track = |key: &str| glides.get(key).map_or_else(Default::default, |glide| glide.track(seconds));
+        let page = track("");
+        let mut groups = vec![(PAGE_GROUP, [Default::default(), page])];
+        groups.extend(self.groups.borrow().iter().map(|(key, group)| {
+            let down = if group.paged { page } else { Default::default() };
+            (group.index, [track(key), down])
+        }));
+        Some(crate::skin::Motion { groups })
+    }
+
     pub fn offsets(&self) -> Vec<(usize, [f32; 2])> {
         let page = self.pending("");
         let mut offsets = vec![(PAGE_GROUP, [0.0, page])];
@@ -2561,11 +2585,7 @@ impl MountedSkin {
         let drawn = self.frame.get() + 1;
         self.frame.set(drawn);
         let now = input_state.context.input(|input| input.time());
-        let glide_seconds = if crate::theme::motion::reduced() {
-            0.0
-        } else {
-            f64::from(crate::vars::px("scroll-glide"))
-        };
+        let glide_seconds = glide_seconds();
         let scroll_y = self.glide("", viewport.scroll_y, now, glide_seconds);
         let screen_pending = viewport.scroll_y - scroll_y;
         crate::geometry::layout::set_screen_scroll_pending(input_state.context, screen_pending);

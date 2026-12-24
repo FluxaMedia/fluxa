@@ -1,8 +1,61 @@
 use crate::*;
+use crate::render::backend::SharedTextures;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 
 const ATTEMPTS: usize = 8;
+const GAP: Duration = Duration::from_millis(20);
+
+pub(super) struct Stage {
+    pub(super) scene: fluxa_scene::Scene,
+    pub(super) renderer: fluxa_renderer::scene::SceneRenderer,
+    pub(super) atlas: fluxa_text::GlyphAtlas,
+}
+
+pub(super) struct Coast {
+    pub(super) motion: fluxa_ui::Motion,
+    pub(super) stage: Arc<Mutex<Stage>>,
+    pub(super) textures: SharedTextures,
+    pub(super) surface: Arc<wgpu::Surface<'static>>,
+    pub(super) hook: Option<PrePresent>,
+    pub(super) started: Instant,
+    pub(super) scale: f32,
+    pub(super) clear: wgpu::Color,
+    pub(super) size: [u32; 2],
+}
+
+impl Coast {
+    fn draw(&self, output: &Output) -> (Option<Frame>, bool) {
+        let Ok(mut stage) = self.stage.try_lock() else {
+            return (None, true);
+        };
+        let (offsets, moving) = self.motion.at(self.started.elapsed().as_secs_f64());
+        let Stage { scene, renderer, atlas } = &mut *stage;
+        for (group, offset) in offsets {
+            scene.set_offset(group, offset);
+        }
+        let textures = self.textures.lock();
+        let commands = renderer.render(
+            &output.device,
+            &output.queue,
+            scene,
+            atlas,
+            self.scale,
+            self.clear,
+            self.size,
+            &textures,
+        );
+        let frame = commands.and_then(|commands| {
+            Some(Frame {
+                surface: self.surface.clone(),
+                source: renderer.frame()?.clone(),
+                hook: self.hook.clone(),
+                commands: Some(commands),
+            })
+        });
+        (frame, moving)
+    }
+}
 
 static WAKER: OnceLock<PrePresent> = OnceLock::new();
 
@@ -77,6 +130,9 @@ struct Slot {
     copying: bool,
     unsubmitted: bool,
     closed: bool,
+    coast: Option<Coast>,
+    coasts: u64,
+    shown: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -89,17 +145,59 @@ struct State {
 }
 
 impl State {
-    fn run(&self, output: Output) {
+    fn wait(&self) -> Option<bool> {
+        let mut slot = self.lock();
         loop {
-            {
-                let slot = self.slot.lock().unwrap_or_else(|error| error.into_inner());
-                let slot = self
-                    .wake
-                    .wait_while(slot, |slot| slot.next.is_none() && !slot.closed)
-                    .unwrap_or_else(|error| error.into_inner());
-                if slot.closed {
-                    return;
+            if slot.closed {
+                return None;
+            }
+            if slot.next.is_some() {
+                return Some(false);
+            }
+            slot = match (&slot.coast, slot.shown) {
+                (Some(_), Some(shown)) => {
+                    let Some(left) = GAP.checked_sub(shown.elapsed()).filter(|left| !left.is_zero()) else {
+                        return Some(true);
+                    };
+                    self.wake
+                        .wait_timeout(slot, left)
+                        .unwrap_or_else(|error| error.into_inner())
+                        .0
                 }
+                _ => self.wake.wait(slot).unwrap_or_else(|error| error.into_inner()),
+            };
+        }
+    }
+
+    fn coast(&self, output: &Output) {
+        let _busy = self.busy.lock().unwrap_or_else(|error| error.into_inner());
+        let (coast, generation) = {
+            let mut slot = self.lock();
+            if slot.next.is_some() {
+                return;
+            }
+            (slot.coast.take(), slot.coasts)
+        };
+        let Some(coast) = coast else {
+            return;
+        };
+        let (frame, moving) = coast.draw(output);
+        if let Some(mut frame) = frame {
+            output.submit(&mut frame);
+            output.show(&frame, || {});
+        }
+        let mut slot = self.lock();
+        slot.shown = Some(Instant::now());
+        if moving && slot.coasts == generation {
+            slot.coast = Some(coast);
+        }
+    }
+
+    fn run(&self, output: Output) {
+        while let Some(idle) = self.wait() {
+            if idle {
+                self.coast(&output);
+                continue;
             }
             for attempt in 1..=ATTEMPTS {
                 let busy = self.busy.lock().unwrap_or_else(|error| error.into_inner());
@@ -113,6 +211,7 @@ impl State {
                     wake();
                 };
                 if output.show(&frame, copied) {
+                    self.lock().shown = Some(Instant::now());
                     break;
                 }
                 let mut slot = self.lock();
@@ -211,6 +310,18 @@ impl Presenter {
         self.state.wake.notify_one();
     }
 
+    pub(super) fn follow(&self, coast: Option<Coast>) {
+        if self.thread.is_none() {
+            return;
+        }
+        {
+            let mut slot = self.state.lock();
+            slot.coasts += 1;
+            slot.coast = coast;
+        }
+        self.state.wake.notify_one();
+    }
+
     pub(super) fn settle(&self) {
         let slot = self.state.lock();
         drop(
@@ -233,6 +344,7 @@ impl Presenter {
             .busy
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        self.follow(None);
         let pending = self.state.lock().next.take();
         if let Some(commands) = pending.and_then(|frame| frame.commands) {
             let _queue = fluxa_renderer::queue_gate::guard();
@@ -253,6 +365,7 @@ impl Drop for Presenter {
             let mut slot = self.state.lock();
             slot.closed = true;
             slot.next = None;
+            slot.coast = None;
         }
         self.state.wake.notify_one();
         if let Some(thread) = self.thread.take() {
