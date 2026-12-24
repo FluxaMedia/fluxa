@@ -76,41 +76,6 @@ pub(crate) static SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// Whether our pictures there get the TV's colour space (the TV colours setting).
 pub(crate) static TV_COLORS: AtomicBool = AtomicBool::new(true);
 
-/// Where playback was last, when that was, and when it jumped, for window_pause().
-static JUMP: std::sync::Mutex<(f64, Option<Instant>, Option<Instant>)> =
-    std::sync::Mutex::new((0.0, None, None));
-
-/// Whether playback cannot have got from one position to the other by itself. With the
-/// controls hidden the position comes only every two seconds, so the time gone by counts.
-fn is_jump(from: f64, to: f64, gone: Duration) -> bool {
-    let moved = to - from;
-    moved < -0.5 || moved > gone.as_secs_f64() * 2.0 + 1.0
-}
-
-pub(crate) fn note_position(position: f64, buffering: bool) {
-    if let Ok(mut jump) = JUMP.lock() {
-        let now = Instant::now();
-        if buffering || jump.1.is_none_or(|at| is_jump(jump.0, position, now - at)) {
-            jump.2 = Some(now);
-        }
-        (jump.0, jump.1) = (position, Some(now));
-    }
-}
-
-/// Whether the open video's pictures go past our window.
-pub(crate) static OUTSIDE: AtomicBool = AtomicBool::new(false);
-
-/// The earliest moment for the next frame of our window, just after a jump. While
-/// pictures go past the window both need the GPU, and it gives each a turn of up to
-/// 100 ms: with the window drawn 20 times a second, 13 pictures in 20 jumps were held.
-pub(crate) fn window_pause(last: Instant) -> Option<Instant> {
-    if !OUTSIDE.load(Ordering::Relaxed) {
-        return None;
-    }
-    let jumped = JUMP.lock().ok()?.2?;
-    (jumped.elapsed() < Duration::from_millis(1500)).then(|| last + Duration::from_millis(250))
-}
-
 /// Whether the open video is on the second plane right now.
 pub(crate) fn on_second_plane() -> bool {
     ON_SECOND_PLANE.load(Ordering::Relaxed)
@@ -691,17 +656,7 @@ impl VideoPath {
 
 #[cfg(test)]
 mod tests {
-    use super::{fit, is_jump};
-    use std::time::Duration;
-
-    #[test]
-    fn playing_on_is_no_jump() {
-        let secs = Duration::from_secs_f64;
-        assert!(!is_jump(606.106, 608.108, secs(2.0)));
-        assert!(!is_jump(10.0, 10.0, secs(60.0)));
-        assert!(is_jump(100.0, 110.0, secs(2.0)));
-        assert!(is_jump(100.0, 90.0, secs(2.0)));
-    }
+    use super::fit;
 
     #[test]
     fn film_fits_the_screen() {

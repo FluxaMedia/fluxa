@@ -321,11 +321,6 @@ impl PlayerSession {
             || self.last_activity.elapsed() < CONTROLS_TIMEOUT
     }
 
-    /// The remote is in use or a jump is on its way: the controls move at full rate.
-    pub(crate) fn lively(&self) -> bool {
-        self.scrub.is_some() || self.jump.is_some() || self.last_activity.elapsed() < LIVELY
-    }
-
     pub(super) fn hide(&mut self) {
         self.scrub = None;
         self.on_seek_bar = false;
@@ -759,9 +754,6 @@ impl PlayerSession {
         }
     }
 }
-
-/// How long the controls stay at full rate after a press.
-const LIVELY: Duration = Duration::from_millis(1000);
 
 /// A jump that never gets nearer its target lets go of the bar after this.
 const JUMP_LIMIT: Duration = Duration::from_secs(4);

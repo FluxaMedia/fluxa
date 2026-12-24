@@ -518,7 +518,6 @@ impl GlVideo {
             }
         }
         player.outside = outside;
-        super::video_path::OUTSIDE.store(outside, std::sync::atomic::Ordering::Relaxed);
         self.match_screen(outside);
     }
 

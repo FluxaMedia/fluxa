@@ -153,7 +153,6 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
         log_status_change(&player.status, &status);
         player.had_frame |= status.has_frame;
-        crate::playback::video_path::note_position(status.position, status.buffering.is_some());
         player.status = status;
         player.settle_jump();
         player.pin_volume();
