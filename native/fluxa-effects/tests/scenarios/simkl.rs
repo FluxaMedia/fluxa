@@ -69,7 +69,7 @@ pub fn serve(world: &World) -> FakeSimkl {
     );
     world.respond(
         HOST,
-        "POST",
+        "GET",
         "/users/settings",
         200,
         json!({"account": {"type": "pro"}}),

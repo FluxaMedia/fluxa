@@ -258,8 +258,8 @@ pub(crate) fn simkl_write(args: &Value, command: &Value) -> Option<Vec<Value>> {
     Some(vec![request(
         "simkl",
         args,
-        "POST",
+        "GET",
         format!("{SIMKL_API}/users/settings"),
-        json!({}),
+        Value::Null,
     )])
 }
