@@ -53,6 +53,12 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     var onAppIcon: ((String) -> Unit)? = null
     var onOpenUrl: ((String) -> Boolean)? = null
     var onExternalPlay: ((String) -> Unit)? = null
+    fun externalFinished(positionMs: Long, durationMs: Long) {
+        if (nativeHandle != 0L) NativeRenderer.externalFinishedNative(nativeHandle, positionMs, durationMs)
+    }
+    fun externalFailed() {
+        if (nativeHandle != 0L) NativeRenderer.externalFailedNative(nativeHandle)
+    }
     var onInstallApk: ((String) -> Unit)? = null
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
@@ -921,6 +927,8 @@ private object NativeRenderer {
     @JvmStatic external fun takeOpenUrlNative(handle: Long): String?
     @JvmStatic external fun openUrlFailedNative(handle: Long)
     @JvmStatic external fun takeExternalPlayNative(handle: Long): String?
+    @JvmStatic external fun externalFinishedNative(handle: Long, positionMs: Long, durationMs: Long)
+    @JvmStatic external fun externalFailedNative(handle: Long)
     @JvmStatic external fun takeInstallApkNative(handle: Long): String?
     @JvmStatic external fun launcherFeedNative(handle: Long): String?
     @JvmStatic external fun canGoBackNative(handle: Long): Boolean

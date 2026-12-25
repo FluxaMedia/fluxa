@@ -69,9 +69,8 @@ class MainActivity : Activity() {
         host.renderer.onOpenUrl = { url ->
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
         }
-        host.renderer.onExternalPlay = { url ->
-            val view = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*")
-            runCatching { startActivity(Intent.createChooser(view, null)) }
+        host.renderer.onExternalPlay = { request ->
+            if (!ExternalPlayer.open(this, request)) host.renderer.externalFailed()
         }
         host.renderer.onInstallApk = { path -> ApkInstaller.install(this, path) }
         host.renderer.onNativeAction = { Log.i("FluxaNativeRenderer", "Unhandled native actions: $it") }
@@ -104,6 +103,15 @@ class MainActivity : Activity() {
             host.renderer.onBackAvailable?.invoke(true)
         }
         handleIntent(intent)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != ExternalPlayer.REQUEST) return
+        val position = ExternalPlayer.result(data) ?: return
+        host.renderer.externalFinished(position.positionMs, position.durationMs)
     }
 
     override fun onResume() {

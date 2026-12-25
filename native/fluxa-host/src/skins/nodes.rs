@@ -262,6 +262,7 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
             "info" => NODE_PLAYER_INFO,
             "cast" => NODE_PLAYER_CAST,
             "change_source" => NODE_PLAYER_CHANGE_SOURCE,
+            "external" => NODE_PLAYER_EXTERNAL,
             "watch" => NODE_PLAYER_WATCH,
             "minimize" => NODE_PLAYER_MINIMIZE,
             "show" => NODE_PLAYER_CONTROLS,

@@ -132,6 +132,15 @@ pub(super) fn load_resolved(
             player.panel = Some(Panel::Cast);
             return;
         }
+        if player.external.is_none()
+            && player.trailer.is_none()
+            && !player.local
+            && player.meta.get("playHere").is_none()
+            && crate::playback::external::preferred(settings)
+        {
+            handoff::queue(player, snapshot, url);
+            return;
+        }
         match (video.as_mut(), gpu.as_mut()) {
             (Some(video), Some(gpu)) => {
                 let trickplay = trickplay::from_snapshot(snapshot);

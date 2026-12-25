@@ -149,6 +149,10 @@ impl FluxaWeb {
             .filter(|actions| actions != "[]")
     }
 
+    pub fn take_external_play(&self) -> Option<String> {
+        self.host.take_external_play()
+    }
+
     pub fn add_font(&self, data: Vec<u8>) {
         self.host.add_font(data);
     }

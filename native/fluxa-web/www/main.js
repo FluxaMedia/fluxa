@@ -1,3 +1,4 @@
+import { openExternal } from "./external.js";
 import { mountAccessibility } from "./a11y.js";
 import { mountArtwork, place } from "./artwork.js";
 import init, { FluxaWeb } from "./pkg/fluxa_web.js";
@@ -75,6 +76,8 @@ const main = async () => {
         for (const handler of actionHandlers) handler(action);
       }
     }
+    const external = app.take_external_play();
+    if (external) openExternal(JSON.parse(external));
     const sound = app.take_launch_sound();
     if (sound) {
       const url = URL.createObjectURL(new Blob([sound], { type: "audio/mp4" }));

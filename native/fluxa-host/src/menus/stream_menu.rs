@@ -206,47 +206,17 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn play_external(state: &mut RendererState, url: &str, stream: &Value) {
-    let headers = stream
-        .pointer("/behaviorHints/proxyHeaders/request")
-        .and_then(Value::as_object)
-        .map(|headers| {
-            headers
-                .iter()
-                .filter_map(|(name, value)| Some(format!("{name}: {}", value.as_str()?)))
-                .collect::<Vec<_>>()
-                .join(",")
-        })
-        .filter(|headers| !headers.is_empty());
-    let mut mpv = std::process::Command::new("mpv");
-    mpv.arg(url);
-    if let Some(headers) = headers {
-        mpv.arg(format!("--http-header-fields={headers}"));
-    }
-    let mut vlc = std::process::Command::new("vlc");
-    vlc.arg(url);
-    let started = [mpv, vlc].into_iter().any(|mut command| {
-        command
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|mut child| {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            })
-            .is_ok()
-    });
-    if !started {
-        crate::state::sync::show_notice(state, "toast.external_player_not_found");
-    }
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-fn play_external(state: &mut RendererState, url: &str, _stream: &Value) {
-    state.external_play = Some(url.to_owned());
+    let launch = crate::playback::external::Launch {
+        url: url.to_owned(),
+        title: title(stream),
+        headers: crate::playback::external::headers(
+            stream.pointer("/behaviorHints/proxyHeaders/request"),
+        ),
+        subtitles: crate::playback::external::subtitles(stream),
+        position: 0.0,
+    };
+    crate::playback::external::open(state, &launch);
 }
 
 #[cfg(test)]

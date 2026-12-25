@@ -1,11 +1,32 @@
 use super::*;
 
-pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 10] = [
+#[cfg(target_arch = "wasm32")]
+const EXTERNAL_PLAYERS: &[&str] = &["auto", "vlc", "infuse"];
+#[cfg(target_os = "android")]
+const EXTERNAL_PLAYERS: &[&str] = &["auto", "vlc", "mxplayer", "justplayer", "mpv"];
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+const EXTERNAL_PLAYERS: &[&str] = &["auto", "vlc", "infuse"];
+#[cfg(target_os = "windows")]
+const EXTERNAL_PLAYERS: &[&str] = &["auto", "mpv", "vlc", "potplayer", "mpc-hc"];
+#[cfg(target_os = "macos")]
+const EXTERNAL_PLAYERS: &[&str] = &["auto", "mpv", "iina", "vlc"];
+#[cfg(not(any(
+    target_arch = "wasm32",
+    target_os = "android",
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "windows",
+    target_os = "macos"
+)))]
+const EXTERNAL_PLAYERS: &[&str] = &["auto", "mpv", "vlc"];
+
+pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 11] = [
     row(
         "Playback destination",
         "preferredPlayer",
         &["mpv", "external"],
     ),
+    row("External player app", "externalPlayer", EXTERNAL_PLAYERS),
     row(
         "Playback speed",
         "playbackSpeed",
@@ -34,7 +55,7 @@ pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 10] = [
 ];
 
 pub(in super::super) const BASICS_GROUPS: [(usize, &str); 3] = [
-    (4, "settings.group.playback"),
+    (5, "settings.group.playback"),
     (3, "settings.group.episodes"),
     (3, "settings.group.player_controls"),
 ];

@@ -36,6 +36,12 @@ pub(super) fn pick_another_source(state: &mut RendererState) {
 
 pub(crate) fn pump(state: &mut RendererState) {
     fall_back_to_sources(state);
+    handoff::tick(state);
+    let external_supported =
+        fluxa_ui::external_player_applies(crate::controls::input::logical_viewport(state));
+    if let Some(player) = state.player.as_mut() {
+        player.external_supported = external_supported;
+    }
     if let Some((time, _)) = state
         .player
         .as_mut()

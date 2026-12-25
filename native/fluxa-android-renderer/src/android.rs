@@ -671,6 +671,30 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_takeExte
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_externalFinishedNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    position_ms: jlong,
+    duration_ms: jlong,
+) {
+    if let Some(host) = host(handle) {
+        host.external_finished(position_ms as f64 / 1000.0, duration_ms as f64 / 1000.0);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_externalFailedNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) {
+    if let Some(host) = host(handle) {
+        host.external_failed();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_takeInstallApkNative(
     mut env: EnvUnowned<'_>,
     _class: JClass<'_>,

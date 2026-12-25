@@ -2,6 +2,8 @@ use super::*;
 use crate::Snapshot;
 
 pub(crate) struct PlayerSession {
+    pub(crate) external: Option<handoff::Handoff>,
+    pub(crate) external_supported: bool,
     pub(crate) stale: Option<Value>,
     pub(super) stale_until: Instant,
     pub(super) snapshot_logo: Option<String>,
@@ -111,6 +113,7 @@ pub(crate) struct PlayerSession {
 pub(super) enum Panel {
     Submit(submit::Submit),
     Cast,
+    External,
     Menu(menu::Menu),
 }
 
@@ -120,6 +123,13 @@ impl PlayerSession {
         player.trailer = Some(trailer::TrailerPlay::new(urls));
         player.started = true;
         player
+    }
+
+    pub(super) fn external_url(&self) -> Option<&str> {
+        self.loaded_url
+            .as_deref()
+            .or(self.failed_url.as_deref())
+            .filter(|url| url.starts_with("http") && self.trailer.is_none() && !self.local)
     }
 
     pub(super) fn model_logo_from_meta(&self) -> Option<&str> {
@@ -142,6 +152,8 @@ impl PlayerSession {
 
     pub(crate) fn new(meta: Value) -> Self {
         Self {
+            external: None,
+            external_supported: false,
             stale: None,
             stale_until: Instant::now() + STALE_GRACE,
             snapshot_logo: None,
@@ -619,7 +631,9 @@ impl PlayerSession {
             .is_some_and(|p| p.holding().is_some());
         let waiting = self.status.stalled && self.recovery.stalled_for() >= BUFFERING_SHOWN_AFTER;
         let showing = self.had_frame && (self.texture.is_some() || self.passthrough);
-        let status = if showing && (holding || !waiting) {
+        let status = if self.external.as_ref().is_some_and(handoff::Handoff::takes_over) {
+            Some((String::new(), String::new()))
+        } else if showing && (holding || !waiting) {
             None
         } else if self.torrent_link.is_some() {
             Some(self.torrent_lines())
@@ -721,6 +735,7 @@ impl PlayerSession {
             panel: self.panel.as_ref().map(|panel| match panel {
                 Panel::Submit(submit) => submit.model(&self.language),
                 Panel::Cast => self.cast.model(&self.language),
+                Panel::External => handoff::model(&self.language),
                 Panel::Menu(menu) => menu::model(self, *menu),
             }),
             has_next: self.overlay.upcoming().is_some(),
@@ -731,6 +746,9 @@ impl PlayerSession {
             pip: false,
             has_episodes: menu::has_episodes(self),
             can_change_source: !self.local && self.trailer.is_none(),
+            can_open_externally: self.external_supported
+                && self.external_url().is_some()
+                && (self.error.is_some() || self.status.error.is_some()),
             can_watch: self.watch_content().is_some(),
             dim: 1.0 - self.brightness,
             options: fluxa_ui::PlayerOptions::default(),

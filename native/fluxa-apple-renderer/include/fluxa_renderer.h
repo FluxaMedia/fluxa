@@ -57,6 +57,8 @@ char *fluxa_renderer_accessibility_tree(const FluxaRenderer *renderer);
 char *fluxa_renderer_poll_actions(const FluxaRenderer *renderer);
 char *fluxa_renderer_take_app_icon(const FluxaRenderer *renderer);
 char *fluxa_renderer_take_open_url(const FluxaRenderer *renderer);
+char *fluxa_renderer_take_external_play(const FluxaRenderer *renderer);
+void fluxa_renderer_external_failed(const FluxaRenderer *renderer);
 
 void fluxa_renderer_scroll(const FluxaRenderer *renderer, float delta_y);
 void fluxa_renderer_pointer(const FluxaRenderer *renderer, uint32_t phase, float x, float y);

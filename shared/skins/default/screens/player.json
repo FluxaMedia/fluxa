@@ -87,6 +87,23 @@
               "props": {
                 "lines": 3
               }
+            },
+            {
+              "type": "row",
+              "class": "btn primary",
+              "when": "player.error && player.openExternally",
+              "action": {
+                "name": "player",
+                "args": {
+                  "op": "external"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "{player.openExternallyLabel}"
+                }
+              ]
             }
           ],
           "class": "fill-space centered splash"

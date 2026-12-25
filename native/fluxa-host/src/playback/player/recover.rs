@@ -205,6 +205,9 @@ pub(super) fn restart(state: &mut RendererState, at: f64, snapshot: &Snapshot) {
     let mut item = player.meta.clone();
     if let Some(fields) = item.as_object_mut() {
         fields.remove("pickSource");
+        if player.external.as_ref().is_some_and(|handoff| !handoff.takes_over()) {
+            fields.insert("playHere".to_owned(), true.into());
+        }
         fields.insert("timeOffset".to_owned(), json!(at as i64));
         fields.insert(
             "lastVideoId".to_owned(),

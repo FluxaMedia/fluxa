@@ -134,12 +134,20 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         "navLayout" | "navMode" | "navSidebarMode" | "homeCategoryBar" | "interfaceDensity" => {
             !viewport.is_compact()
         }
+        "preferredPlayer" | "externalPlayer" => external_player_applies(viewport),
         "automaticUpdates" => matches!(
             viewport.platform,
             UiPlatform::Android | UiPlatform::Windows | UiPlatform::Macos | UiPlatform::Linux
         ),
         _ => true,
     }
+}
+
+pub fn external_player_applies(viewport: Viewport) -> bool {
+    !matches!(
+        (viewport.platform, viewport.is_tv()),
+        (UiPlatform::Webos, _) | (UiPlatform::Linux, true)
+    )
 }
 
 pub fn section_applies(title: &str, viewport: Viewport) -> bool {
@@ -430,6 +438,17 @@ pub fn subtitle_style_rows(language: &str) -> Vec<(&'static str, String, &'stati
 pub fn option_label(key: &str, value: &str, language: &str) -> String {
     let named = match (key, value) {
         (_, "off") => Some("settings.off"),
+        ("preferredPlayer", "mpv") => return "Fluxa".to_owned(),
+        ("preferredPlayer", "external") => Some("common.external_player"),
+        ("externalPlayer", "auto") => Some("settings.auto"),
+        ("externalPlayer", "mpv") => return "mpv".to_owned(),
+        ("externalPlayer", "vlc") => return "VLC".to_owned(),
+        ("externalPlayer", "iina") => return "IINA".to_owned(),
+        ("externalPlayer", "potplayer") => return "PotPlayer".to_owned(),
+        ("externalPlayer", "mpc-hc") => return "MPC-HC".to_owned(),
+        ("externalPlayer", "mxplayer") => return "MX Player".to_owned(),
+        ("externalPlayer", "justplayer") => return "Just Player".to_owned(),
+        ("externalPlayer", "infuse") => return "Infuse".to_owned(),
         ("themeId", _) => match fluxa_theme::user::pack_name(value) {
             Some(name) => return name,
             None if fluxa_theme::theme::is_builtin(value) => {

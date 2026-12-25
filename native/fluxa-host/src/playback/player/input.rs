@@ -76,6 +76,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
         }
         fluxa_ui::NODE_PLAYER_INFO => toggle_stats(state),
         fluxa_ui::NODE_PLAYER_CHANGE_SOURCE => pump::pick_another_source(state),
+        fluxa_ui::NODE_PLAYER_EXTERNAL => handoff::start(state),
         fluxa_ui::NODE_PLAYER_TRACKS => open_menu(state, menu::Menu::Tracks),
         fluxa_ui::NODE_PLAYER_SPEED => open_menu(state, menu::Menu::Speed),
         fluxa_ui::NODE_PLAYER_EPISODES => open_menu(state, menu::Menu::Episodes),
@@ -85,9 +86,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
         fluxa_ui::NODE_PLAYER_NEXT => start_next(state, true),
         fluxa_ui::NODE_PLAYER_PREVIOUS => menu::previous(state),
         fluxa_ui::NODE_PLAYER_PANEL_CLOSE | fluxa_ui::NODE_PLAYER_PANEL_DISMISS => {
-            if let Some(player) = state.player.as_mut() {
-                player.panel = None;
-            }
+            dismiss_panel(state);
         }
         node if (fluxa_ui::NODE_PLAYER_PANEL_ROW_BASE
             ..fluxa_ui::NODE_PLAYER_PANEL_ROW_BASE + fluxa_ui::PLAYER_PANEL_ROW_LIMIT as u64)
@@ -100,6 +99,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
                 .and_then(|player| player.panel.as_ref())
             {
                 Some(Panel::Cast) => casting::activate_row(state, row),
+                Some(Panel::External) => handoff::activate_row(state, row),
                 Some(Panel::Menu(kind)) => menu::activate_row(state, *kind, row),
                 _ => submit::activate_row(state, row),
             }
@@ -284,7 +284,9 @@ pub(crate) fn key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutco
             .player
             .as_ref()
             .is_some_and(|player| player.panel.is_some());
-        if paneled {
+        if handed_off(state) {
+            close(state);
+        } else if paneled {
             if let Some(player) = state.player.as_mut()
                 && !menu::back(player)
             {
@@ -497,4 +499,21 @@ pub(super) fn download_source(state: &mut RendererState, index: usize) {
         .cloned();
     crate::system::downloads::request(state, meta, stream, video);
     crate::state::sync::show_notice(state, "downloads.queued");
+}
+
+fn handed_off(state: &RendererState) -> bool {
+    state.player.as_ref().is_some_and(|player| {
+        player
+            .external
+            .as_ref()
+            .is_some_and(handoff::Handoff::takes_over)
+    })
+}
+
+fn dismiss_panel(state: &mut RendererState) {
+    if handed_off(state) {
+        close(state);
+    } else if let Some(player) = state.player.as_mut() {
+        player.panel = None;
+    }
 }

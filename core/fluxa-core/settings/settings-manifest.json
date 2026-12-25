@@ -1045,6 +1045,13 @@
       "category": "subtitles"
     },
     {
+      "key": "externalPlayer",
+      "type": "string",
+      "default": "auto",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "preferredPlayer",
       "type": "string",
       "default": "mpv",

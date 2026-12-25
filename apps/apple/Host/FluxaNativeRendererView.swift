@@ -126,10 +126,48 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         if let icon = take(fluxa_renderer_take_app_icon(renderer)) {
             applyAppIcon(icon)
         }
+        if let request = take(fluxa_renderer_take_external_play(renderer)) {
+            openExternal(request)
+        }
         if let link = take(fluxa_renderer_take_open_url(renderer)), let url = URL(string: link) {
             #if os(iOS)
             UIApplication.shared.open(url)
             #endif
+        }
+    }
+
+    private func openExternal(_ request: String) {
+        guard let data = request.data(using: .utf8),
+              let launch = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let video = launch["url"] as? String else { return }
+        let app = launch["app"] as? String ?? "auto"
+        let title = launch["title"] as? String ?? ""
+        let seconds = (launch["positionMs"] as? Int ?? 0) / 1000
+        let subtitle = (launch["subtitles"] as? [String])?.first
+
+        var infuse = URLComponents(string: "infuse://x-callback-url/play")
+        infuse?.queryItems = [URLQueryItem(name: "url", value: video), URLQueryItem(name: "filename", value: title)]
+        if seconds > 0 { infuse?.queryItems?.append(URLQueryItem(name: "position", value: String(seconds))) }
+        if let subtitle { infuse?.queryItems?.append(URLQueryItem(name: "sub", value: subtitle)) }
+        var vlc = URLComponents(string: "vlc-x-callback://x-callback-url/stream")
+        vlc?.queryItems = [URLQueryItem(name: "url", value: video)]
+
+        let links: [URL?]
+        switch app {
+        case "infuse": links = [infuse?.url]
+        case "vlc": links = [vlc?.url]
+        default: links = [infuse?.url, vlc?.url]
+        }
+        open(links.compactMap { $0 })
+    }
+
+    private func open(_ links: [URL]) {
+        guard let link = links.first else {
+            fluxa_renderer_external_failed(renderer)
+            return
+        }
+        UIApplication.shared.open(link, options: [:]) { [weak self] opened in
+            if !opened { self?.open(Array(links.dropFirst())) }
         }
     }
 

@@ -952,6 +952,16 @@ impl FluxaHost {
         self.peek(|state| state.external_play.take()).flatten()
     }
 
+    pub fn external_finished(&self, position: f64, duration: f64) {
+        self.with_state(|state| playback::player::external_finished(state, position, duration));
+    }
+
+    pub fn external_failed(&self) {
+        self.with_state(|state| {
+            state::sync::show_notice(state, "toast.external_player_not_found")
+        });
+    }
+
     pub fn take_open_url(&self) -> Option<String> {
         self.peek(|state| state.open_url.take()).flatten()
     }

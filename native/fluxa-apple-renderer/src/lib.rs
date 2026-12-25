@@ -320,6 +320,20 @@ pub unsafe extern "C" fn fluxa_renderer_take_open_url(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_take_external_play(
+    renderer: *const FluxaRenderer,
+) -> *mut c_char {
+    owned(unsafe { renderer.as_ref() }.and_then(FluxaHost::take_external_play))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_external_failed(renderer: *const FluxaRenderer) {
+    if let Some(renderer) = unsafe { renderer.as_ref() } {
+        renderer.external_failed();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_renderer_take_app_icon(
     renderer: *const FluxaRenderer,
 ) -> *mut c_char {
