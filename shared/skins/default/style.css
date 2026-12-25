@@ -1337,9 +1337,9 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .sidebar .rail-item { height: 46px; padding: 0 15px; }
   .sidebar .rail-icon { width: 22px; height: 22px; }
   .rail-account .rail-avatar, .rail-account .avatar-img, .rail-account .avatar-blank { width: 24px; height: 24px; }
-  .feed { overlap: 0vh; padding-top: var(--space-4); }
+  .feed { overlap: 0vh; padding-top: 0; }
   .hero-clear { height: 0; }
-  .hero .hero-content { padding: 0 gutter var(--step-48); gap: var(--step-16); }
+  .hero .hero-content { padding: 0 gutter var(--step-16); gap: var(--step-16); }
   .hero-dots { justify-content: flex-end; align-items: flex-end; gap: 8px; padding: 0 48px 48px 0; }
   .hero-dot { width: 8px; height: 8px; border-radius: var(--radius-pill); background: #FFFFFF59; }
   .hero-dot.current { width: 28px; background: #FFFFFF; }
