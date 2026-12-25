@@ -575,7 +575,11 @@ impl<'a> Resolver<'a> {
         let first = out.len();
         let count = items.len().min(limit);
         out.reserve(count);
-        let auto = self.cache.lazy && node.window != Some(false);
+        let filtered = template.when.as_deref().is_some_and(|when| {
+            when.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+                .any(|word| word.split('.').next() == Some(alias))
+        });
+        let auto = self.cache.lazy && (node.window == Some(true) || node.window.is_none() && !filtered);
         let flow = node.flow
             || auto
                 && self.vertical_ok
@@ -1256,6 +1260,23 @@ mod tests {
         assert_eq!(strip[1].kind, "text");
         assert_eq!(strip[4].kind, "text");
         assert_eq!(strip[5].run(), 24);
+    }
+
+    #[test]
+    fn a_long_list_filtered_to_one_item_is_not_virtualized() {
+        let data = json!({"options": (0..20).collect::<Vec<_>>(), "chosen": 3});
+        let root: Node = serde_json::from_value(json!({"type": "column", "children": [{
+            "each": "options", "as": "opt",
+            "template": {"type": "text", "text": "{opt}", "when": "opt == chosen"}
+        }]}))
+        .unwrap();
+        let mut cache = ResolveCache {
+            lazy: true,
+            ..Default::default()
+        };
+        let out = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
+        assert_eq!(out[0].children.len(), 1);
+        assert_eq!(out[0].children[0].kind, "text");
     }
 
     #[test]
