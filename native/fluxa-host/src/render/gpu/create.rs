@@ -217,7 +217,7 @@ impl Gpu {
             } else {
                 wgpu::PresentMode::Fifo
             },
-            alpha_mode: surface_alpha_mode(&capabilities.alpha_modes),
+            alpha_mode: surface_alpha_mode(adapter.get_info().backend, &capabilities.alpha_modes),
             view_formats: super::surface::view_formats(format),
             desired_maximum_frame_latency: 3,
         };

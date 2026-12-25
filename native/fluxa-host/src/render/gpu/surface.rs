@@ -1,8 +1,13 @@
 use super::*;
 
-pub(crate) fn surface_alpha_mode(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeAlphaMode {
+pub(crate) fn surface_alpha_mode(
+    backend: wgpu::Backend,
+    modes: &[wgpu::CompositeAlphaMode],
+) -> wgpu::CompositeAlphaMode {
+    if backend == wgpu::Backend::BrowserWebGpu {
+        return wgpu::CompositeAlphaMode::PreMultiplied;
+    }
     if cfg!(any(
-        target_arch = "wasm32",
         target_os = "android",
         target_os = "ios",
         target_os = "tvos",
