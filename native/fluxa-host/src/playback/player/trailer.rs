@@ -1,3 +1,4 @@
+use super::browser::NO_AUDIO;
 use crate::Snapshot;
 use std::time::Duration;
 use web_time::Instant;
@@ -76,7 +77,7 @@ pub(super) fn tick(
         return;
     };
     if trailer.loaded {
-        if video.status().error.is_some() {
+        if video.status().error.is_some_and(|error| error != NO_AUDIO) {
             video.stop();
             playback_failed(trailer);
             return;

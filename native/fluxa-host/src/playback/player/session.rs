@@ -28,6 +28,7 @@ pub(crate) struct PlayerSession {
     pub(super) torrent_rx: Option<Receiver<Value>>,
     pub(super) torrent_status: Option<Value>,
     pub(super) error: Option<String>,
+    pub(super) audio_warned: Option<String>,
     pub(crate) status: VideoStatus,
     pub(super) language: String,
     pub(super) description: Option<String>,
@@ -241,6 +242,7 @@ impl PlayerSession {
             stats: Vec::new(),
             stats_at: None,
             last_stats: None,
+            audio_warned: None,
             playing_badges: Vec::new(),
             minimized: false,
         }

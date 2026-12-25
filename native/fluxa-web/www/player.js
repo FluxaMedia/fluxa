@@ -2,6 +2,9 @@
 const HLS_MODULE = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.mjs";
 const STATUS_INTERVAL = 250;
 const TRACK_INTERVAL = 1000;
+const PROBE_AFTER_SECONDS = 3;
+const NO_VIDEO = "browser:video";
+const NO_AUDIO = "browser:audio";
 
 const isHls = (url) => /\.m3u8(\?|#|$)/i.test(url) || /[?&]type=hls\b/i.test(url);
 
@@ -125,6 +128,20 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     });
   };
 
+  const played = () => {
+    let total = 0;
+    for (let i = 0; i < video.played.length; i++) total += video.played.end(i) - video.played.start(i);
+    return total;
+  };
+
+  const problem = () => {
+    if (error) return error;
+    if (played() < PROBE_AFTER_SECONDS) return null;
+    if (video.videoWidth === 0) return NO_VIDEO;
+    if (video.webkitAudioDecodedByteCount === 0 || video.mozHasAudio === false) return NO_AUDIO;
+    return null;
+  };
+
   const report = () => {
     const duration = Number.isFinite(video.duration) ? video.duration : 0;
     const ranges = video.buffered;
@@ -141,7 +158,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       video.readyState >= 2 && video.videoWidth > 0,
       waiting || (video.readyState < 3 && !video.paused) ? 0 : -1,
       buffered,
-      error,
+      problem(),
     );
     const now = performance.now();
     if (now - trackAt > TRACK_INTERVAL) {
@@ -211,6 +228,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       return;
     }
     const code = video.error?.code;
+    const unsupported = [MediaError.MEDIA_ERR_DECODE, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED];
+    if (unsupported.includes(code)) return fail(NO_VIDEO);
     fail(video.error?.message || `media error ${code ?? ""}`.trim());
   });
 

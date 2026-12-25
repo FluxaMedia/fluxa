@@ -68,6 +68,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         settings,
         core_snapshot,
         pending_native_actions,
+        notice,
         ..
     } = state;
     let Some(player) = player.as_mut() else {
@@ -120,7 +121,9 @@ pub(crate) fn pump(state: &mut RendererState) {
     if player.trailer.is_some() {
         trailer::tick(player, session, video, gpu, &snapshot);
         if let Some(video) = video.as_mut() {
-            player.status = video.status();
+            let mut status = video.status();
+            browser::explain(player, &mut status, &snapshot);
+            player.status = status;
         }
         player.language =
             profile_language(snapshot.pointer("/profile/active").unwrap_or(&Value::Null));
@@ -149,6 +152,9 @@ pub(crate) fn pump(state: &mut RendererState) {
         let mut status = video.status();
         if player.loaded_url.is_none() {
             status = VideoStatus::default();
+        }
+        if let Some(message) = browser::explain(player, &mut status, &snapshot) {
+            *notice = Some((message, Instant::now()));
         }
         log_status_change(&player.status, &status);
         player.had_frame |= status.has_frame;
@@ -201,7 +207,8 @@ pub(crate) fn pump(state: &mut RendererState) {
             }
         }
         if let (Some(thumbnail), Some(gpu)) = (thumbnail, gpu.as_ref()) {
-            let image = fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
+            let image =
+                fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
             match player.thumbnail.as_mut() {
                 Some((time, texture)) => {
                     texture.set(image, fluxa_ui::gfx::TextureOptions::LINEAR);
@@ -210,10 +217,8 @@ pub(crate) fn pump(state: &mut RendererState) {
                 None => {
                     player.thumbnail = Some((
                         thumbnail.time,
-                        gpu.ui.load_texture(
-                            image,
-                            fluxa_ui::gfx::TextureOptions::LINEAR,
-                        ),
+                        gpu.ui
+                            .load_texture(image, fluxa_ui::gfx::TextureOptions::LINEAR),
                     ))
                 }
             }

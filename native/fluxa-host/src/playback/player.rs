@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod backend;
+mod browser;
 mod casting;
 mod external_audio;
 mod filmstrip;
