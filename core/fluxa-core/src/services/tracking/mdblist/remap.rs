@@ -26,7 +26,7 @@ fn numbers(video: &Value) -> Option<(i64, i64)> {
     ))
 }
 
-fn released_day<'a>(videos: &'a [Value], season: i64, episode: i64) -> Option<&'a str> {
+fn released_day(videos: &[Value], season: i64, episode: i64) -> Option<&str> {
     let video = videos
         .iter()
         .find(|video| numbers(video) == Some((season, episode)))?;
