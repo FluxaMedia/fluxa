@@ -4,6 +4,7 @@ pub(crate) fn poster_facts(item: &serde_json::Value) -> PosterFacts {
     PosterFacts {
         rating: rating(item),
         status: status(item, today()),
+        cinema_candidate: cinema_candidate(item, today()),
         caption: caption(item),
         genre: genre(item).unwrap_or_default(),
         year: year(item).unwrap_or_default(),
@@ -266,6 +267,7 @@ pub struct Enrichment {
     pub(super) graded: HashMap<String, Graded>,
     pub(super) textless: HashMap<String, Textless>,
     pub(super) certifications: HashMap<String, String>,
+    cinemas: std::collections::HashSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -406,6 +408,14 @@ impl Enrichment {
         }
     }
 
+    pub fn add_cinema_releases(&mut self, items: &[serde_json::Value]) {
+        self.cinemas.extend(
+            items
+                .iter()
+                .filter_map(|item| item.get("key")?.as_str().map(str::to_owned)),
+        );
+    }
+
     pub fn clear_certifications(&mut self) {
         self.certifications.clear();
     }
@@ -420,6 +430,17 @@ impl Enrichment {
 
     pub fn has_graded(&self, imdb: &str) -> bool {
         self.graded.contains_key(imdb)
+    }
+
+    pub(super) fn status(&self, facts: &PosterFacts) -> Option<PosterStatus> {
+        let playing = !facts.series
+            && matches!(facts.status, None | Some(PosterStatus::NewRelease))
+            && facts.art_key().is_some_and(|key| self.cinemas.contains(&key));
+        if playing {
+            Some(PosterStatus::InCinemas)
+        } else {
+            facts.status
+        }
     }
 
     pub(super) fn trending(&self, facts: &PosterFacts) -> Option<u32> {
@@ -465,6 +486,18 @@ pub(super) fn status(item: &serde_json::Value, today: i64) -> Option<PosterStatu
         Some(PosterStatus::NewRelease)
     } else {
         None
+    }
+}
+
+pub(super) fn cinema_candidate(item: &serde_json::Value, today: i64) -> bool {
+    let released = ["released", "releaseDate"]
+        .iter()
+        .find_map(|key| item.get(*key)?.as_str().and_then(day_number));
+    match released {
+        Some(day) => (0..=CINEMA_CANDIDATE_DAYS).contains(&(today - day)),
+        None => year(item)
+            .and_then(|year| day_number(&format!("{year}-01-01")))
+            .is_some_and(|start| (0..=CINEMA_CANDIDATE_DAYS + 365).contains(&(today - start))),
     }
 }
 

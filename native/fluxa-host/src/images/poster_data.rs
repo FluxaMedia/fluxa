@@ -21,6 +21,8 @@ pub(crate) struct PosterData {
     textless_requested: HashSet<String>,
     cert_rx: Vec<Receiver<Vec<Value>>>,
     cert_requested: HashSet<String>,
+    cinema_rx: Vec<Receiver<Vec<Value>>>,
+    cinema_requested: HashSet<String>,
     cert_country: String,
     requested: HashSet<String>,
     mdblist_key: String,
@@ -114,6 +116,15 @@ pub(crate) fn tick(state: &mut RendererState) {
         Err(std::sync::mpsc::TryRecvError::Empty) => true,
         Err(_) => false,
     });
+    data.cinema_rx.retain(|rx| match rx.try_recv() {
+        Ok(items) => {
+            Arc::make_mut(&mut data.enrichment).add_cinema_releases(&items);
+            changed = true;
+            false
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => true,
+        Err(_) => false,
+    });
     data.cert_rx.retain(|rx| match rx.try_recv() {
         Ok(items) => {
             Arc::make_mut(&mut data.enrichment).add_certifications(&items);
@@ -200,6 +211,33 @@ pub(crate) fn tick(state: &mut RendererState) {
                 country.to_owned(),
                 titles,
             ));
+        }
+    }
+
+    if state.settings.bool_value("posterStatusBadge")
+        && !tmdb_key.is_empty()
+        && data.cinema_rx.len() < 2
+    {
+        let mut titles = Vec::new();
+        fluxa_ui::each_card(|card| {
+            let Some(key) = card.overlay.art_key() else {
+                return;
+            };
+            if titles.len() >= TEXTLESS_BATCH
+                || card.overlay.series
+                || !card.overlay.cinema_candidate
+                || !data.cinema_requested.insert(key.clone())
+            {
+                return;
+            }
+            titles.push((key, card.overlay.tmdb, card.overlay.imdb.clone()));
+        });
+        if !titles.is_empty() {
+            data.cinema_rx.push(
+                session
+                    .executor()
+                    .fetch_cinema_releases(tmdb_key.to_owned(), titles),
+            );
         }
     }
 

@@ -132,9 +132,10 @@ pub struct SashRow {
     pub enabled: bool,
 }
 
-pub(crate) fn label_keys() -> [(&'static str, &'static str); 35] {
+pub(crate) fn label_keys() -> [(&'static str, &'static str); 36] {
     [
         ("upcoming", "poster.badge.upcoming"),
+        ("in_cinemas", "poster.badge.in_cinemas"),
         ("new_season", "poster.badge.new_season"),
         ("new_episode", "poster.badge.new_episode"),
         ("new_release", "poster.badge.new_release"),

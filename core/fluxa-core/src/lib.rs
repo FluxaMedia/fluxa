@@ -15,6 +15,7 @@ mod catalog;
 pub mod debrid;
 pub mod detail_sections;
 pub mod poster_ratings;
+pub mod poster_release;
 pub mod poster_sashes;
 mod headless_engine;
 mod home;

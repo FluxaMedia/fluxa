@@ -276,6 +276,33 @@ impl EffectExecutor {
         })
     }
 
+    pub fn fetch_cinema_releases(
+        &self,
+        api_key: String,
+        titles: Vec<(String, Option<u64>, Option<String>)>,
+    ) -> std::sync::mpsc::Receiver<Vec<Value>> {
+        detached(async move {
+            let Ok(client) = Client::builder()
+                .bundled_roots()
+                .native_timeout(Duration::from_secs(10))
+                .build()
+            else {
+                return Vec::new();
+            };
+            let today = web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
+                .map(|elapsed| (elapsed.as_secs() / 86_400) as i64)
+                .unwrap_or(0);
+            futures::future::join_all(titles.iter().map(|(key, tmdb, imdb)| {
+                cinema_release(&client, &api_key, key, *tmdb, imdb.as_deref(), today)
+            }))
+            .await
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+    }
+
     pub fn fetch_textless_art(
         &self,
         api_key: String,
@@ -561,6 +588,20 @@ async fn certification(
             .as_str()?
     };
     (!rating.is_empty()).then(|| json!({"key": key, "certification": rating}))
+}
+
+async fn cinema_release(
+    client: &Client,
+    api_key: &str,
+    key: &str,
+    tmdb: Option<u64>,
+    imdb: Option<&str>,
+    today: i64,
+) -> Option<Value> {
+    let id = resolve_tmdb_id(client, api_key, "movie", tmdb, imdb).await?;
+    let url = format!("https://api.themoviedb.org/3/movie/{id}/release_dates?api_key={api_key}");
+    let body = fetch_json(client, &url).await.ok()?;
+    fluxa_core::poster_release::in_cinemas(&body, today).then(|| json!({"key": key}))
 }
 
 async fn textless_art(

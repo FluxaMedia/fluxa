@@ -270,6 +270,7 @@ pub(super) fn sash_colors(status: PosterStatus) -> (Color32, Color32) {
     let ([r, g, b], [br, bg, bb]) = match status {
         PosterStatus::NewSeason => ([30, 130, 120], [100, 220, 210]),
         PosterStatus::NewEpisode => ([50, 110, 190], [160, 220, 255]),
+        PosterStatus::InCinemas => ([170, 45, 50], [255, 130, 130]),
         PosterStatus::Upcoming => ([170, 100, 20], [255, 190, 90]),
         PosterStatus::NewRelease => ([160, 130, 40], [212, 175, 55]),
         PosterStatus::Premiere => ([120, 60, 170], [200, 150, 255]),

@@ -28,10 +28,12 @@ pub use top_numbers::*;
 const NEW_EPISODE_DAYS: i64 = 7;
 const NEW_RELEASE_DAYS: i64 = 30;
 const NEW_PREMIERE_DAYS: i64 = 14;
+const CINEMA_CANDIDATE_DAYS: i64 = 180;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PosterStatus {
     Upcoming,
+    InCinemas,
     NewSeason,
     NewEpisode,
     NewRelease,
@@ -46,6 +48,7 @@ impl PosterStatus {
     fn slug(self) -> &'static str {
         match self {
             PosterStatus::Upcoming => "upcoming",
+            PosterStatus::InCinemas => "in_cinemas",
             PosterStatus::NewSeason => "new_season",
             PosterStatus::NewEpisode => "new_episode",
             PosterStatus::NewRelease => "new_release",
@@ -78,6 +81,7 @@ pub struct PosterFacts {
     pub series: bool,
     pub structure: Structure,
     pub release: Option<(u8, u8)>,
+    pub cinema_candidate: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -534,10 +538,16 @@ pub(crate) fn paint(
     let Some(overlays) = current(canvas.context) else {
         return;
     };
-    let facts = &card.overlay;
     let enrichment = canvas
         .context
         .data(|data| data.get_temp::<Arc<Enrichment>>(enrichment_id()));
+    let mut facts = std::borrow::Cow::Borrowed(&card.overlay);
+    if let Some(status) = enrichment.as_deref().and_then(|data| data.status(&facts))
+        && facts.status != Some(status)
+    {
+        facts.to_mut().status = Some(status);
+    }
+    let facts = facts.as_ref();
     let graded = enrichment
         .as_deref()
         .and_then(|enrichment| enrichment.graded(facts));
@@ -941,6 +951,23 @@ mod tests {
     }
 
     use serde_json::json;
+
+    #[test]
+    fn cinema_release_replaces_new_for_films_only() {
+        let mut enrichment = Enrichment::default();
+        enrichment.add_cinema_releases(&[serde_json::json!({"key": "tt1"})]);
+        let film = PosterFacts {
+            imdb: Some("tt1".into()),
+            status: Some(PosterStatus::NewRelease),
+            ..Default::default()
+        };
+        assert_eq!(enrichment.status(&film), Some(PosterStatus::InCinemas));
+        let series = PosterFacts {
+            series: true,
+            ..film
+        };
+        assert_eq!(enrichment.status(&series), Some(PosterStatus::NewRelease));
+    }
 
     #[test]
     fn day_number_matches_unix_epoch() {
