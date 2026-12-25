@@ -49,18 +49,25 @@ pub(crate) fn addon_resource_request_plan_json(request_json: &str) -> Option<Str
     serde_json::to_string(&json!({ "urls": urls })).ok()
 }
 
-pub(crate) fn addon_streams_with_provider_json(streams_json: &str, addon_name: &str) -> String {
+pub(crate) fn addon_streams_with_provider_json(
+    streams_json: &str,
+    addon_name: &str,
+    usenet: bool,
+) -> String {
     let streams = serde_json::from_str::<Vec<Value>>(streams_json)
         .unwrap_or_default()
         .into_iter()
-        .filter(|stream| !is_unsupported_source(stream))
+        .filter(|stream| !is_unsupported_source(stream, usenet))
         .map(|stream| normalize_stream(stream, addon_name))
         .collect::<Vec<_>>();
     Value::Array(streams).to_string()
 }
 
-pub(crate) fn is_unsupported_source(stream: &Value) -> bool {
+pub(crate) fn is_unsupported_source(stream: &Value, usenet: bool) -> bool {
     let has = |key| stream.get(key).is_some_and(|value| !value.is_null());
+    if usenet && has("nzbUrl") {
+        return false;
+    }
     let archive_only = [
         "nzbUrl", "rarUrls", "zipUrls", "7zipUrls", "tgzUrls", "tarUrls",
     ]

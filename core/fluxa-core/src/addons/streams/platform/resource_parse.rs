@@ -30,6 +30,7 @@ fn resource_parse_plan_value(
     addon_name: Option<&str>,
     season: Option<i64>,
     resource_url: Option<&str>,
+    usenet: bool,
 ) -> Value {
     match kind {
         "catalogPage" | "discover" | "search" => {
@@ -54,6 +55,7 @@ fn resource_parse_plan_value(
             let normalized = addon_streams_with_provider_json(
                 &Value::Array(streams).to_string(),
                 addon_name.unwrap_or(""),
+                usenet,
             );
             json!({ "streams": serde_json::from_str::<Value>(&normalized).unwrap_or(Value::Array(vec![])) })
         }
@@ -100,6 +102,29 @@ pub fn parse_and_plan_addon_resource(
     addon_name: Option<&str>,
     season: Option<i64>,
 ) -> Value {
+    parse_and_plan(
+        resource,
+        url,
+        status_code,
+        body,
+        kind,
+        addon_name,
+        season,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn parse_and_plan(
+    resource: &str,
+    url: &str,
+    status_code: i32,
+    body: Option<&str>,
+    kind: &str,
+    addon_name: Option<&str>,
+    season: Option<i64>,
+    usenet: bool,
+) -> Value {
     match crate::addons::streams::resource::parse_addon_body(resource, url, status_code, body) {
         crate::addons::streams::resource::ParsedAddonBody::Error(err_json) => {
             serde_json::from_str(&err_json).unwrap_or(Value::Null)
@@ -108,7 +133,7 @@ pub fn parse_and_plan_addon_resource(
             let wrapped = crate::addons::streams::resource::wrap_addon_resource_response_value(
                 resource, payload,
             );
-            let value = resource_parse_plan_value(kind, wrapped, addon_name, season, Some(url));
+            let value = resource_parse_plan_value(kind, wrapped, addon_name, season, Some(url), usenet);
             json!({
                 "kind": "success",
                 "url": url,
@@ -127,9 +152,18 @@ pub(crate) fn parse_and_plan_addon_resource_json(
     kind: &str,
     addon_name: Option<&str>,
     season: Option<i64>,
+    usenet: bool,
 ) -> String {
-    let mut result =
-        parse_and_plan_addon_resource(resource, url, status_code, body, kind, addon_name, season);
+    let mut result = parse_and_plan(
+        resource,
+        url,
+        status_code,
+        body,
+        kind,
+        addon_name,
+        season,
+        usenet,
+    );
     if result.get("kind").and_then(Value::as_str) == Some("success") {
         let value = &result["value"];
         let key = match kind {

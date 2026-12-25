@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use content::Content;
+use content::{Content, Reader};
 use fetch::Fetcher;
 
 pub use fetch::probe;
@@ -90,6 +90,10 @@ impl Stream {
         self.fetcher.downloads()
     }
 
+    pub fn failure(&self) -> Option<UsenetError> {
+        self.fetcher.failure()
+    }
+
     pub fn cached_bytes(&self) -> usize {
         self.fetcher.cached_bytes()
     }
@@ -112,6 +116,9 @@ pub async fn open(
     let shutdown = CancellationToken::new();
     let opened = async {
         let content = Arc::new(Content::open(&fetcher, files).await?);
+        Reader::new(content.clone(), fetcher.clone(), content.size - 1)
+            .chunk(1)
+            .await?;
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| UsenetError::Connection(e.to_string()))?;

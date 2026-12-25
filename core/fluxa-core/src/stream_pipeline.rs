@@ -362,6 +362,7 @@ pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -
     let output = pipeline.run(context, parsed);
     let format = formatting(prefs);
     let user = UserLists::default();
+    let usenet = prefs.get("usenetReady").and_then(Value::as_bool) == Some(true);
     let kit_name = prefs
         .get("streamkitName")
         .and_then(Value::as_str)
@@ -372,7 +373,7 @@ pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -
         .into_iter()
         .filter_map(|stream| {
             let mut value = normalize_stream(stream.original.clone()?, &stream.addon.name);
-            if is_unsupported_source(&value) {
+            if is_unsupported_source(&value, usenet) {
                 return None;
             }
             if let Some(name) = kit_name {

@@ -55,6 +55,9 @@ pub(crate) fn stream_playable_url(stream: &Value) -> Option<String> {
     if let Some(yt_id) = stream_text(stream, "yt_ID") {
         return Some(format!("https://www.youtube.com/watch?v={yt_id}"));
     }
+    if let Some(nzb) = stream_text(stream, "nzbUrl") {
+        return Some(format!("{NZB_SCHEME}{nzb}"));
+    }
     let info_hash = stream_text(stream, "infoHash")?;
     match stream.get("fileIdx").and_then(Value::as_i64) {
         Some(file_idx) => Some(format!("stremio://torrent/{info_hash}/{file_idx}")),
@@ -132,6 +135,12 @@ pub(crate) fn form_encode(value: &str) -> String {
     }
     encoded
 }
+pub const NZB_SCHEME: &str = "nzb:";
+
+pub(crate) fn needs_local_engine(value: &str) -> bool {
+    is_torrent_playback_url(value) || value.starts_with(NZB_SCHEME)
+}
+
 pub(crate) fn is_torrent_playback_url(value: &str) -> bool {
     value.starts_with("stremio://torrent/")
         || value.starts_with("magnet:")
@@ -149,7 +158,7 @@ pub(crate) fn stream_is_likely_player_compatible(
         return false;
     };
     let normalized = candidate.to_ascii_lowercase();
-    if is_torrent_playback_url(&normalized) {
+    if needs_local_engine(&normalized) {
         return true;
     }
     if !normalized.starts_with("http://") && !normalized.starts_with("https://") {

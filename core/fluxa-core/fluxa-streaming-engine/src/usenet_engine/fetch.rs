@@ -229,6 +229,7 @@ pub struct Fetcher {
     wake: Notify,
     closed: CancellationToken,
     downloads: AtomicUsize,
+    failure: Mutex<Option<UsenetError>>,
 }
 
 pub async fn probe(server: &NntpServer) -> Result<(), UsenetError> {
@@ -271,6 +272,7 @@ impl Fetcher {
             wake: Notify::new(),
             closed: CancellationToken::new(),
             downloads: AtomicUsize::new(0),
+            failure: Mutex::default(),
         });
         for (provider, count) in connections.into_iter().enumerate() {
             for _ in 0..count {
@@ -302,6 +304,18 @@ impl Fetcher {
 
     pub fn downloads(&self) -> usize {
         self.downloads.load(Ordering::Relaxed)
+    }
+
+    pub fn record(&self, error: UsenetError) {
+        let mut failure = self.failure.lock().unwrap_or_else(|e| e.into_inner());
+        failure.get_or_insert(error);
+    }
+
+    pub fn failure(&self) -> Option<UsenetError> {
+        self.failure
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn cached_bytes(&self) -> usize {

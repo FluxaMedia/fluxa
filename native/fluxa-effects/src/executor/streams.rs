@@ -376,7 +376,11 @@ impl EffectExecutor {
         let scrapers = self.enabled_scrapers(request).await;
         #[cfg(target_arch = "wasm32")]
         let scrapers: Vec<Value> = Vec::new();
-        let prefs = self.stream_prefs();
+        let usenet = !self.usenet_config().providers.is_empty();
+        let mut prefs = self.stream_prefs();
+        if let Some(prefs) = prefs.as_object_mut() {
+            prefs.insert("usenetReady".to_owned(), json!(usenet));
+        }
         let kit_addons = if stream_pipeline::enabled(&prefs) {
             stream_pipeline::kit_addons(&prefs)
         } else {
@@ -454,6 +458,7 @@ impl EffectExecutor {
                         "kind": kind,
                         "addonName": item.get("addonName"),
                         "season": Value::Null,
+                        "usenet": usenet,
                     }),
                 )
                 .and_then(|parsed| {

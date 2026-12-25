@@ -324,6 +324,15 @@ impl EffectExecutor {
                 self.prefetch_next_episode_streams(&payload).await
             }
             fluxa_core::runtime::EffectKind::StartTorrentStream => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(nzb) = payload
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .and_then(|url| url.strip_prefix("nzb:"))
+                {
+                    return self.start_usenet_stream(nzb, &payload).await;
+                }
+                crate::usenet::stop();
                 match self.debrid_playback(&payload).await {
                     Some(result) => result,
                     None => self.start_torrent_stream(&payload),
@@ -366,6 +375,23 @@ impl EffectExecutor {
                 "effect {effect_type} has no native implementation yet"
             )),
         }
+    }
+
+    fn usenet_config(&self) -> crate::usenet::Config {
+        let profile = self
+            .storage
+            .read_json("active_profile_id")
+            .ok()
+            .flatten()
+            .and_then(|value| value.as_str().map(ToOwned::to_owned))
+            .unwrap_or_else(|| "guest".to_owned());
+        crate::usenet::load(&self.storage, &profile)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn start_usenet_stream(&self, nzb: &str, payload: &Value) -> Result<Value, String> {
+        let url = crate::usenet::start(self.usenet_config(), nzb).await?;
+        Ok(json!({"url": url, "stream": payload.get("stream").cloned().unwrap_or(Value::Null)}))
     }
 
     async fn read_calendar_month(&self, payload: &Value) -> Result<Value, String> {

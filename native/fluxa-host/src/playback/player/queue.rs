@@ -86,10 +86,27 @@ pub(super) fn start_next(state: &mut RendererState, any: bool) {
 }
 
 pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<Value> {
-    let failing = player.loaded_url.clone()?;
-    let failed = !player.status.has_frame
-        && (player.error.is_some() || player.status.error.is_some())
+    let unopened = usenet_error(player, snapshot);
+    let failing = match (&player.loaded_url, unopened) {
+        (Some(url), _) => url.clone(),
+        (None, Some(_)) => snapshot
+            .pointer("/player/currentUrl")
+            .and_then(Value::as_str)?
+            .to_owned(),
+        (None, None) => return None,
+    };
+    let status = &player.status;
+    let broken = fluxa_effects::usenet::failure(&failing)
+        .filter(|_| !status.has_frame || status.stalled || status.ended || status.error.is_some());
+    let failed = (unopened.is_some()
+        || broken.is_some()
+        || (!status.has_frame && (player.error.is_some() || status.error.is_some())))
         && player.failed_url.as_deref() != Some(failing.as_str());
+    let code = broken
+        .or(unopened)
+        .map(str::to_owned)
+        .or_else(|| player.error.clone())
+        .or_else(|| status.error.clone());
     let enabled = snapshot
         .pointer("/profile/active/autoRetryNextSource")
         .and_then(Value::as_bool)
@@ -101,13 +118,23 @@ pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) 
     if !failed || !enabled || streams < 2 {
         return None;
     }
+    if status.has_frame && status.position > 1.0 {
+        player.resume_at = Some(status.position);
+    }
     player.failed_url = Some(failing);
     Some(json!({
         "type": "playerPlaybackFailed",
-        "errorCode": player.error.clone().or_else(|| player.status.error.clone()),
+        "errorCode": code,
         "title": player.title(),
         "failover": true,
     }))
+}
+
+pub(super) fn usenet_error<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -> Option<&'a str> {
+    snapshot
+        .pointer("/player/playerError")
+        .and_then(Value::as_str)
+        .filter(|code| player.loaded_url.is_none() && code.starts_with("usenet_"))
 }
 
 pub(super) fn load_resolved(

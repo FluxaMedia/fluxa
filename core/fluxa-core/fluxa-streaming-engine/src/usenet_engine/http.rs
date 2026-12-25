@@ -104,18 +104,26 @@ async fn stream(
         let mut reader = Reader::new(served.content.clone(), served.fetcher.clone(), start);
         let first = match reader.chunk(length).await {
             Ok(chunk) => chunk,
-            Err(error) => return (StatusCode::BAD_GATEWAY, error.to_string()).into_response(),
+            Err(error) => {
+                served.fetcher.record(error.clone());
+                return (StatusCode::BAD_GATEWAY, error.to_string()).into_response();
+            }
         };
         let left = length - first.len() as u64;
-        let rest =
-            futures_util::stream::try_unfold((reader, left), |(mut reader, left)| async move {
+        let rest = futures_util::stream::try_unfold(
+            (reader, left, served.fetcher.clone()),
+            |(mut reader, left, fetcher)| async move {
                 if left == 0 {
                     return Ok::<_, UsenetError>(None);
                 }
-                let chunk = reader.chunk(left).await?;
+                let chunk = reader
+                    .chunk(left)
+                    .await
+                    .inspect_err(|error| fetcher.record(error.clone()))?;
                 let left = left - chunk.len() as u64;
-                Ok(Some((chunk, (reader, left))))
-            });
+                Ok(Some((chunk, (reader, left, fetcher))))
+            },
+        );
         let head = futures_util::stream::iter([Ok(first)]);
         Body::from_stream(futures_util::StreamExt::chain(head, rest))
     };

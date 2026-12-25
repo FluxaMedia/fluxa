@@ -21,10 +21,8 @@ fn addon_resource_plan_builds_subtitle_and_catalog_urls() {
 
 #[test]
 fn stream_provider_normalization_merges_headers_and_hints_without_reordering() {
-    let streams = addon_streams_with_provider_json(
-        r#"[{"title":"A","headers":{"Referer":"https://hdfilmizle.example/"},"behaviorHints":{"videoHash":"abc","videoSize":12,"proxyHeaders":{"request":{"X-Proxy":"1"}}}},{"title":"B"}]"#,
-        "Addon",
-    );
+    let streams = addon_streams_with_provider_json(r#"[{"title":"A","headers":{"Referer":"https://hdfilmizle.example/"},"behaviorHints":{"videoHash":"abc","videoSize":12,"proxyHeaders":{"request":{"X-Proxy":"1"}}}},{"title":"B"}]"#,
+        "Addon", false);
     let value: Value = serde_json::from_str(&streams).unwrap();
     assert_eq!(value[0]["title"].as_str(), Some("A"));
     assert_eq!(value[0]["addonName"].as_str(), Some("Addon"));
@@ -43,20 +41,16 @@ fn stream_provider_normalization_merges_headers_and_hints_without_reordering() {
 
 #[test]
 fn usenet_and_archive_only_streams_are_dropped() {
-    let value: Value = serde_json::from_str(&addon_streams_with_provider_json(
-        r#"[{"nzbUrl":"https://x/a.nzb","servers":["nntps://h"]},{"rarUrls":[{"url":"https://x/a.rar"}]},{"url":"https://x/a.mkv","rarUrls":[]},{"infoHash":"abc"}]"#,
-        "Addon",
-    ))
+    let value: Value = serde_json::from_str(&addon_streams_with_provider_json(r#"[{"nzbUrl":"https://x/a.nzb","servers":["nntps://h"]},{"rarUrls":[{"url":"https://x/a.rar"}]},{"url":"https://x/a.mkv","rarUrls":[]},{"infoHash":"abc"}]"#,
+        "Addon", false))
     .unwrap();
     assert_eq!(value.as_array().unwrap().len(), 2);
 }
 
 #[test]
 fn stream_provider_normalization_uses_legacy_title_as_description() {
-    let streams = addon_streams_with_provider_json(
-        r#"[{"name":"4k DV","title":"ExampleAddon details"},{"name":"1080p","title":"Legacy","description":"Original description"}]"#,
-        "ExampleAddon",
-    );
+    let streams = addon_streams_with_provider_json(r#"[{"name":"4k DV","title":"ExampleAddon details"},{"name":"1080p","title":"Legacy","description":"Original description"}]"#,
+        "ExampleAddon", false);
     let value: Value = serde_json::from_str(&streams).unwrap();
     assert_eq!(value[0]["title"].as_str(), Some("ExampleAddon details"));
     assert_eq!(
@@ -66,5 +60,19 @@ fn stream_provider_normalization_uses_legacy_title_as_description() {
     assert_eq!(
         value[1]["description"].as_str(),
         Some("Original description")
+    );
+}
+
+#[test]
+fn nzb_streams_are_kept_and_playable_once_a_provider_exists() {
+    let streams = addon_streams_with_provider_json(
+        r#"[{"name":"A","nzbUrl":"https://x/a.nzb"}]"#,
+        "Addon",
+        true,
+    );
+    let value: Value = serde_json::from_str(&streams).unwrap();
+    assert_eq!(
+        crate::player::streams::stream_policy::stream_playable_url(&value[0]).as_deref(),
+        Some("nzb:https://x/a.nzb")
     );
 }

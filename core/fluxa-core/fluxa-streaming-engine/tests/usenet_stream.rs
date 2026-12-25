@@ -85,7 +85,7 @@ async fn plain_file_reads_and_seeks() {
     );
     let (stream, mock) = open(post, Behaviour::default(), Settings::default()).await;
     assert_eq!(stream.name, "Some Movie.mkv");
-    assert_eq!(stream.articles_downloaded(), 1);
+    assert_eq!(stream.articles_downloaded(), 2);
     check_seeks(&stream, &data, 40 * ARTICLE).await;
     assert!(mock.counters.peak.load(Ordering::SeqCst) <= 4);
 }
