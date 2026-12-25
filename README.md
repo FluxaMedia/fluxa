@@ -12,9 +12,9 @@
 </p>
 
 <p align="center">
-  <a href="https://fluxamedia.github.io/fluxa-web/"><img src="https://img.shields.io/badge/Website-1c1c1e?style=for-the-badge&logo=googlechrome&logoColor=fafafa" alt="Website"></a>
+  <a href="https://fluxamedia.pages.dev/"><img src="https://img.shields.io/badge/Website-1c1c1e?style=for-the-badge&logo=googlechrome&logoColor=fafafa" alt="Website"></a>
   &nbsp;
-  <a href="https://fluxamedia.github.io/fluxa-web/docs"><img src="https://img.shields.io/badge/Wiki-1c1c1e?style=for-the-badge&logo=mdbook&logoColor=fafafa" alt="Wiki"></a>
+  <a href="https://fluxamedia.pages.dev/docs"><img src="https://img.shields.io/badge/Wiki-1c1c1e?style=for-the-badge&logo=mdbook&logoColor=fafafa" alt="Wiki"></a>
   &nbsp;
   <a href="https://discord.gg/wan9FeDEfe"><img src="https://img.shields.io/badge/Discord-1c1c1e?style=for-the-badge&logo=discord&logoColor=fafafa" alt="Discord"></a>
 </p>
