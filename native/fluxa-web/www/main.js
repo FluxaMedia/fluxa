@@ -12,14 +12,31 @@ const formFactor = /smart-tv|smarttv/i.test(navigator.userAgent)
 const query = new URLSearchParams(location.search);
 const crash = createCrashReporter();
 
+const setFavicon = (source) => {
+  const holder = document.createElement("div");
+  holder.style.cssText = "position:absolute;visibility:hidden";
+  holder.innerHTML = source;
+  document.body.append(holder);
+  const svg = holder.querySelector("svg");
+  const { x, y, width, height } = svg.getBBox();
+  const side = Math.max(width, height);
+  svg.setAttribute("viewBox", `${x - (side - width) / 2} ${y - (side - height) / 2} ${side} ${side}`);
+  const markup = new XMLSerializer().serializeToString(svg);
+  holder.remove();
+  document.querySelector("link[rel=icon]").href = `data:image/svg+xml,${encodeURIComponent(markup)}`;
+};
+
 const main = async () => {
   const proxy = query.get("proxy") ?? query.get("imageProxy");
 
   const webgpu = Boolean(navigator.gpu && (await navigator.gpu.requestAdapter().catch(() => null)));
 
+  setFavicon(await (await fetch("favicon.svg")).text());
+
   await init();
   const app = new FluxaWeb("fluxa", formFactor, "web", webgpu, proxy);
   const syncAccessibility = mountAccessibility(app, document.getElementById("fluxa"), document.getElementById("a11y"));
+  const canvas = document.getElementById("fluxa");
   const artwork = document.getElementById("artwork");
   const trailer = createTrailer({ app, layer: artwork, place });
   const syncArtwork = mountArtwork(app, artwork, document.getElementById("artwork-top"), trailer);
@@ -40,6 +57,8 @@ const main = async () => {
     player.poll();
     const actions = app.frame();
     syncArtwork();
+    const cursor = app.cursor();
+    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
     if (actions) {
       for (const action of JSON.parse(actions)) {
         for (const handler of actionHandlers) handler(action);
@@ -52,7 +71,7 @@ const main = async () => {
     }
     const iconSvg = app.take_app_icon_svg();
     if (iconSvg) {
-      document.querySelector("link[rel=icon]").href = `data:image/svg+xml,${encodeURIComponent(iconSvg)}`;
+      setFavicon(iconSvg);
     }
     requestAnimationFrame(tick);
   };

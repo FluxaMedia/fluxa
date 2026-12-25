@@ -10,7 +10,7 @@ use std::{
 };
 
 use fluxa_host::{
-    BridgeVideo, FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase,
+    BridgeVideo, CursorIcon, FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase,
     VideoBridge, VideoStatus,
 };
 use fluxa_renderer::platform::GraphicsBackend;
@@ -141,6 +141,16 @@ impl FluxaWeb {
         self.host
             .take_actions_json()
             .filter(|actions| actions != "[]")
+    }
+
+    pub fn cursor(&self) -> String {
+        match self.host.cursor() {
+            CursorIcon::PointingHand => "pointer",
+            CursorIcon::Text => "text",
+            CursorIcon::None => "none",
+            _ => "default",
+        }
+        .to_owned()
     }
 
     pub fn take_launch_sound(&self) -> Option<Vec<u8>> {

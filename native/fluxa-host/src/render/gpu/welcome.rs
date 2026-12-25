@@ -580,9 +580,14 @@ impl Gpu {
             timer.mark("present");
             mounted.stale = false;
         }
+        let cursor = match layout.hovered {
+            Some((node, _)) if crate::skins::is_field(node) => fluxa_ui::gfx::CursorIcon::Text,
+            Some(_) => fluxa_ui::gfx::CursorIcon::PointingHand,
+            None => fluxa_ui::gfx::CursorIcon::Default,
+        };
         Ok(FrameOutput {
             layout,
-            cursor: fluxa_ui::gfx::CursorIcon::Default,
+            cursor,
             copied: None,
             wants_keyboard: focused.is_some_and(crate::skins::is_field),
             text_runs: Vec::new(),
