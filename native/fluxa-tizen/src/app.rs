@@ -105,7 +105,6 @@ fn start(app: App) -> Result<Tv, String> {
             ("wid", window.to_string()),
             ("ao", "esplus".into()),
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
-            ("audio-channels", "stereo".into()),
             ("demuxer-hold-subs", "yes".into()),
             ("scale", "bilinear".into()),
             ("cscale", "bilinear".into()),
@@ -115,7 +114,8 @@ fn start(app: App) -> Result<Tv, String> {
             ("deband", "no".into()),
         ],
     );
-    host.set_video_backend(Box::new(ThreadedVideo::new(video.on_plane(), None)));
+    let video = video.audio_output(crate::audio::output).on_plane();
+    host.set_video_backend(Box::new(ThreadedVideo::new(video, None)));
     let call = ecore.ecore_main_loop_thread_safe_call_async;
     host.on_presentable(Arc::new(move || unsafe { call(on_presentable, null()) }));
     host.start_session(data)?;

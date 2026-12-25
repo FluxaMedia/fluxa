@@ -2510,6 +2510,7 @@ dependencies = [
  "libloading 0.9.0",
  "mimalloc",
  "raw-window-handle",
+ "serde_json",
  "wgpu",
 ]
 
