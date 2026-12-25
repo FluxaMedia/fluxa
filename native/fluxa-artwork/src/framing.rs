@@ -166,6 +166,42 @@ pub(super) fn frost(image: &RgbaImage) -> std::sync::Arc<[u8]> {
     out.into()
 }
 
+fn luma([r, g, b]: [f32; 3]) -> f32 {
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
+fn accent(image: &RgbaImage) -> [u8; 3] {
+    let (mut vivid, mut plain) = ([0.0f64; 4], [0.0f64; 4]);
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if x % 4 != 0 || y % 4 != 0 || pixel.0[3] < 128 {
+            continue;
+        }
+        let [r, g, b, _] = pixel.0.map(f64::from);
+        let chroma = r.max(g).max(b) - r.min(g).min(b);
+        let weight = (chroma / 255.0).powi(3) * (r.max(g).max(b) / 255.0);
+        for (sum, weight) in [(&mut vivid, weight), (&mut plain, 1.0)] {
+            sum[0] += r * weight;
+            sum[1] += g * weight;
+            sum[2] += b * weight;
+            sum[3] += weight;
+        }
+    }
+    let colorful = vivid[3] > plain[3] * 0.002;
+    let sum = if colorful { vivid } else { plain };
+    let color = [0, 1, 2].map(|channel| (sum[channel] / sum[3].max(1.0)) as f32);
+    let (low, high) = if colorful { (135.0, 175.0) } else { (175.0, 215.0) };
+    let now = luma(color);
+    let target = now.clamp(low, high);
+    color.map(|channel| {
+        let moved = if target > now {
+            channel + (255.0 - channel) * (target - now) / (255.0 - now)
+        } else {
+            channel * target / now.max(1.0)
+        };
+        moved.round().clamp(0.0, 255.0) as u8
+    })
+}
+
 pub(super) fn edge_tones(image: &RgbaImage) -> [[u8; 3]; 2] {
     let (width, height) = image.dimensions();
     let average = |rows: std::ops::Range<u32>| {
@@ -183,7 +219,27 @@ pub(super) fn edge_tones(image: &RgbaImage) -> [[u8; 3]; 2] {
         [0, 1, 2].map(|channel| (sum[channel] * 255 / alpha).min(255) as u8)
     };
     [
-        average(0..height / 4),
+        accent(image),
         average(height - height * 3 / 10..height),
     ]
+}
+
+#[cfg(test)]
+mod accent_tests {
+    use super::*;
+
+    #[test]
+    fn small_vivid_patch_wins_over_a_dark_grey_poster() {
+        let image = RgbaImage::from_fn(64, 64, |x, _| {
+            image::Rgba(if x < 8 { [220, 120, 20, 255] } else { [30, 30, 34, 255] })
+        });
+        let [r, g, b] = accent(&image);
+        assert!(r > g && g > b, "{r} {g} {b}");
+    }
+
+    #[test]
+    fn greyscale_poster_gets_a_light_neutral() {
+        let image = RgbaImage::from_pixel(64, 64, image::Rgba([60, 60, 60, 255]));
+        assert_eq!(accent(&image), [175; 3]);
+    }
 }

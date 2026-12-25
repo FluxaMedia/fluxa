@@ -359,12 +359,11 @@ fn look(kind: NotchLook, tint: Option<[u8; 3]>, accent: Color32) -> Look {
         },
         NotchLook::Tinted => {
             let [r, g, b] = tint.unwrap_or([accent.r(), accent.g(), accent.b()]);
-            let dim = |c: u8| (c as f32 * 0.45) as u8;
             Look {
                 frost: None,
-                fill: Color32::from_rgba_unmultiplied(dim(r), dim(g), dim(b), 238),
-                border: Some(Color32::from_rgba_unmultiplied(r, g, b, 150)),
-                text: Color32::WHITE,
+                fill: Color32::from_rgb(r, g, b),
+                border: None,
+                text: crate::vars::paint("meta-light-ink"),
             }
         }
     }
@@ -445,7 +444,12 @@ fn tab(
     let max = rect.width() * if style == SashStyle::Edge { 0.8 } else { 0.78 };
     let text_width = text.size().x.min(max - size * 1.6);
     let height = size * 2.1;
-    let width = text_width + size * 1.6;
+    let solid = overlays.notch_look == NotchLook::Tinted && style == SashStyle::Notch;
+    let width = if solid {
+        (text_width + size * 1.6).max(rect.width() * 0.5)
+    } else {
+        text_width + size * 1.6
+    };
     if text.size().x > text_width {
         text = canvas.bold_within(label, size, text_width);
     }
@@ -466,7 +470,8 @@ fn tab(
                 0.0,
             );
             let body = side.slide(body, rect, round);
-            let radii = [0.0, 0.0, round, round];
+            let corner = if solid { round * 0.5 } else { round };
+            let radii = [0.0, 0.0, corner, corner];
             canvas.fill_corners(
                 body.translate(Vec2::new(0.0, height * 0.12)),
                 radii,

@@ -552,7 +552,7 @@ pub(crate) fn paint(
     let vignette = |canvas: &mut Canvas| bottom_vignette(canvas, rect, overlays.fade, shade);
     let band_tint = tones
         .filter(|_| overlays.fade.tint || overlays.band_light)
-        .map(|[_, tint]| tint);
+        .map(|[accent, bottom]| if overlays.band_light { accent } else { bottom });
     if overlays.mute_unreleased && !facts.series && facts.status == Some(PosterStatus::Upcoming) {
         canvas.fill(rect, 0.0, crate::vars::paint("placeholder-fill"));
     }
@@ -604,7 +604,7 @@ pub(crate) fn paint(
             rect,
             &overlays,
             kind,
-            tones.map(|[_, tint]| tint),
+            tones.map(|[accent, _]| accent),
             frost,
         );
         match (overlays.sash_style, tab) {

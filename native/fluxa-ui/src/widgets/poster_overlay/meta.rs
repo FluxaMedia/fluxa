@@ -372,10 +372,7 @@ pub(super) fn score_band(
     );
     let light = overlays.band_light;
     let fill = match (tint, light) {
-        (Some([r, g, b]), true) => {
-            let lift = |c: u8| (c as f32 * 0.55 + 255.0 * 0.45) as u8;
-            Color32::from_rgb(lift(r), lift(g), lift(b))
-        }
+        (Some([r, g, b]), true) => Color32::from_rgb(r, g, b),
         (None, true) => crate::vars::paint("meta-light-fill"),
         (Some([r, g, b]), false) => {
             let dim = |c: u8| (c as f32 * 0.42) as u8;
