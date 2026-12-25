@@ -2,11 +2,15 @@ use crate::*;
 
 const WHEEL_GAIN: f32 = 1.65;
 
+fn page_locked(state: &RendererState) -> bool {
+    state.card_menu.is_some() || input_layer(state) == InputLayer::DetailModal
+}
+
 impl FluxaHost {
     pub fn scroll(&self, delta_y: f32) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state)
-                || input_layer(state) == InputLayer::DetailModal
+                || page_locked(state)
             {
                 return;
             }
@@ -26,7 +30,9 @@ impl FluxaHost {
         self.wheel(0.0, delta_y);
         self.with_state(|state| {
             crate::controls::input::hide_pointer(state);
-            crate::render::layout::follow_focus(state);
+            if !page_locked(state) {
+                crate::render::layout::follow_focus(state);
+            }
         });
     }
 
@@ -170,7 +176,7 @@ impl FluxaHost {
                 crate::screens::unified_search::wheel(state, delta_y);
                 return;
             }
-            if input_layer(state) == InputLayer::DetailModal {
+            if page_locked(state) {
                 return;
             }
             let gain = if state.home.form_factor == UiFormFactorJson::Desktop {
