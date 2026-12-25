@@ -6,7 +6,9 @@ import { createPlayer } from "./player.js";
 import { createTrailer } from "./trailer.js";
 import { installRemote } from "./remote.js";
 
-const formFactor = /smart-tv|smarttv/i.test(navigator.userAgent) ? "tv" : "mobile";
+const formFactor = /smart-tv|smarttv/i.test(navigator.userAgent)
+  ? "tv"
+  : matchMedia("(hover: none) and (pointer: coarse)").matches ? "mobile" : "desktop";
 const query = new URLSearchParams(location.search);
 const crash = createCrashReporter();
 
