@@ -542,7 +542,7 @@ jobs:
             --out release/latest.json \
             "${keys[@]}"
 
-      - name: Build SideStore source
+      - name: Build store source
         run: |
           ipa="$(ls release/fluxa-*-ios-unsigned.ipa)"
           unzip -p "$ipa" 'Payload/*.app/Info.plist' > ios-info.plist
@@ -555,7 +555,7 @@ jobs:
             --build "$build" \
             --min-os "$min_os" \
             --notes artifacts/notes/notes.md \
-            --out sidestore.json
+            --out store.json
           rm ios-info.plist
 
       - name: Create release
@@ -574,16 +574,16 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           path: default-branch
 
-      - name: Commit SideStore source
+      - name: Commit store source
         continue-on-error: true
         run: |
-          cp sidestore.json default-branch/sidestore.json
+          cp store.json default-branch/store.json
           cd default-branch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sidestore.json
+          git add store.json
           git diff --cached --quiet && exit 0
-          git commit -m "chore(release): update the SideStore source for $RELEASE_TAG"
+          git commit -m "chore(release): update the store source for $RELEASE_TAG"
           git pull --rebase
           git push
 

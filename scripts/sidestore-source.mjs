@@ -10,7 +10,7 @@ const { values } = parseArgs({
     build: { type: "string" },
     "min-os": { type: "string" },
     notes: { type: "string" },
-    out: { type: "string", default: "sidestore.json" },
+    out: { type: "string", default: "store.json" },
   },
 });
 
@@ -41,7 +41,7 @@ const source = {
   description: "Fluxa builds for SideStore.",
   iconURL: `https://raw.githubusercontent.com/${repo}/${tag}/packaging/icons/fluxa.png`,
   website: `https://github.com/${repo}`,
-  sourceURL: `https://raw.githubusercontent.com/${repo}/HEAD/sidestore.json`,
+  sourceURL: `https://raw.githubusercontent.com/${repo}/HEAD/store.json`,
   apps: [
     {
       name: "Fluxa",

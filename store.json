@@ -5,7 +5,7 @@
   "description": "Fluxa builds for SideStore.",
   "iconURL": "https://raw.githubusercontent.com/FluxaMedia/fluxa/v0.3.19/packaging/icons/fluxa.png",
   "website": "https://github.com/FluxaMedia/fluxa",
-  "sourceURL": "https://raw.githubusercontent.com/FluxaMedia/fluxa/HEAD/sidestore.json",
+  "sourceURL": "https://raw.githubusercontent.com/FluxaMedia/fluxa/HEAD/store.json",
   "apps": [
     {
       "name": "Fluxa",
