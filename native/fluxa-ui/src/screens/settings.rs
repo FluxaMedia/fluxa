@@ -881,7 +881,6 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                     settings.str_value(field.key).unwrap_or("").to_owned()
                 },
                 "kind": if field.key.ends_with("ApiKey") { "password" } else { "text" },
-                "save": localized("auto.save", language),
             })
         })
         .collect();

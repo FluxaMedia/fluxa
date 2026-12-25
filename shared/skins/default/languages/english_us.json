@@ -3,7 +3,7 @@
   "settings.logo_order_hint": "Posters show ratings in this order, up to the number set in Rating logos.",
   "settings.poster_sash_side": "Sash side",
   "settings.poster_style_code": "Poster style code",
-  "settings.poster_style_code_help": "Copy this code to share your poster style, or paste one and save to use it.",
+  "settings.poster_style_code_help": "Copy this code to share your poster style, or paste one to use it.",
   "settings.poster_style_code_hint": "Paste a style code",
   "settings.logo.imdb": "IMDb",
   "settings.poster_weight_imdb": "IMDb weight",

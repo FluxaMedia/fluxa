@@ -129,6 +129,60 @@ pub(crate) fn node_text(state: &RendererState, node: u64) -> Option<String> {
     })
 }
 
+pub(crate) fn commit_typed_fields(state: &mut RendererState) {
+    if state.welcome.is_some() {
+        return;
+    }
+    let editing = state
+        .access
+        .field
+        .as_ref()
+        .and_then(|field| field.mounted_node)
+        .or_else(|| state.ui.focused())
+        .and_then(crate::skins::field_name);
+    for (index, field) in fluxa_ui::POSTER_FIELDS.iter().enumerate() {
+        if field.kind == fluxa_ui::FieldKind::Action {
+            continue;
+        }
+        if editing.as_deref() == Some(field.key) {
+            if crate::skins::field_value(field.key).is_none() {
+                let current = if field.key == fluxa_ui::STYLE_CODE {
+                    state.settings.style_code.as_str()
+                } else {
+                    state.settings.str_value(field.key).unwrap_or("")
+                };
+                crate::skins::set_field(field.key, current.to_owned());
+            }
+            continue;
+        }
+        let Some(typed) = crate::skins::field_value(field.key) else {
+            continue;
+        };
+        crate::skins::take_field(field.key);
+        crate::skins::touch();
+        let value = typed.trim().to_owned();
+        state.settings.poster_fields[index].clone_from(&value);
+        if field.kind == fluxa_ui::FieldKind::Setup {
+            if !value.is_empty() {
+                import_setup(state, field.key, &value);
+            }
+        } else if state.settings.str_value(field.key).unwrap_or("") != value {
+            save_field(state, field.key, value);
+        }
+    }
+}
+
+fn save_field(state: &mut RendererState, key: &str, value: String) {
+    if let Some(values) = state.settings.values.as_object_mut() {
+        values.insert(key.to_owned(), Value::String(value.clone()));
+    }
+    state
+        .pending_native_actions
+        .push(NativeAction::CoreCommand {
+            command: json!({"type":"settingsChanged", "key":key, "value":value}),
+        });
+}
+
 pub(super) fn save_left_fields(state: &mut RendererState) {
     let focused = state.ui.focused();
     for (index, field) in fluxa_ui::POSTER_FIELDS.iter().enumerate() {
@@ -156,14 +210,7 @@ pub(super) fn save_left_fields(state: &mut RendererState) {
         {
             continue;
         }
-        if let Some(values) = state.settings.values.as_object_mut() {
-            values.insert(field.key.to_owned(), Value::String(value.clone()));
-        }
-        state
-            .pending_native_actions
-            .push(NativeAction::CoreCommand {
-                command: json!({"type":"settingsChanged", "key":field.key, "value":value}),
-            });
+        save_field(state, field.key, value);
     }
 }
 

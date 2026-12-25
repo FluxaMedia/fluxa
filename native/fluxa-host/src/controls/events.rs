@@ -6,6 +6,27 @@ fn page_locked(state: &RendererState) -> bool {
     state.card_menu.is_some() || input_layer(state) == InputLayer::DetailModal
 }
 
+fn blur_field_outside(state: &mut RendererState, position: Pos2) {
+    let outside = state
+        .ui
+        .focused()
+        .filter(|node| crate::skins::is_field(*node))
+        .and_then(|node| state.ui.node(node))
+        .is_some_and(|node| {
+            let bounds = node.bounds;
+            position.x < bounds.x
+                || position.y < bounds.y
+                || position.x > bounds.x + bounds.width
+                || position.y > bounds.y + bounds.height
+        });
+    if outside {
+        state.access.field = None;
+        state.focus_hint = None;
+        let actions = state.ui.set_focus(None).into_iter().collect();
+        remember_actions(state, actions);
+    }
+}
+
 impl FluxaHost {
     pub fn scroll(&self, delta_y: f32) {
         self.with_state(|state| {
@@ -130,6 +151,9 @@ impl FluxaHost {
                 let actions = state.ui.dispatch(event);
                 remember_actions(state, actions);
                 return;
+            }
+            if pressed && matches!(button, MouseButton::Primary) {
+                blur_field_outside(state, position);
             }
             state.input_events.push(fluxa_input::Event::PointerButton {
                 pos: position,

@@ -3,7 +3,7 @@
   "settings.logo_order_hint": "Posterler puanları bu sırayla, Puan logoları sayısına kadar gösterir.",
   "settings.poster_sash_side": "Şerit tarafı",
   "settings.poster_style_code": "Poster stil kodu",
-  "settings.poster_style_code_help": "Poster stilini paylaşmak için bu kodu kopyala ya da bir kod yapıştırıp kaydet.",
+  "settings.poster_style_code_help": "Poster stilini paylaşmak için bu kodu kopyala ya da kullanmak için bir kod yapıştır.",
   "settings.poster_style_code_hint": "Stil kodu yapıştır",
   "settings.logo.imdb": "IMDb",
   "settings.poster_weight_imdb": "IMDb ağırlığı",

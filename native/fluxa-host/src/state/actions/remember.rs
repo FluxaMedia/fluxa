@@ -628,6 +628,13 @@ pub(crate) fn submit_field(state: &mut RendererState, node: u64) -> bool {
         Some(crate::skins::Local::Profiles(op, index)) => {
             crate::screens::profiles::skin_op(state, &op, index)
         }
+        _ if crate::skins::field_name(node)
+            .is_some_and(|name| fluxa_ui::POSTER_FIELDS.iter().any(|field| field.key == name)) =>
+        {
+            state.access.field = None;
+            state.focus_hint = None;
+            let _ = state.ui.set_focus(None);
+        }
         _ => return false,
     }
     reset_ui(state);

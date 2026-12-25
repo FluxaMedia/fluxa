@@ -37,7 +37,7 @@ pub(crate) use self::keys::prepare_light;
 use self::keys::*;
 use self::nodes::*;
 pub(crate) use self::nodes::{
-    Local, action_for_node, canonical, detail_node, edit_field, field_text, field_value,
+    Local, action_for_node, canonical, detail_node, edit_field, field_name, field_text, field_value,
     fill_for_node, home_card_node, home_card_position, is_field, item_for_node, local_for_node,
     remember, remember_more, set_field, skin_action, submit_for_node, take_field,
 };

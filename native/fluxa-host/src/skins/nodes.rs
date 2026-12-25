@@ -343,7 +343,7 @@ fn home_card_target(target: &SkinTarget) -> Option<crate::controls::home_focus::
     })
 }
 
-pub(super) fn field_name(node: u64) -> Option<String> {
+pub(crate) fn field_name(node: u64) -> Option<String> {
     let targets = TARGETS.lock().ok()?;
     let from = targets.partition_point(|(id, _)| *id < node);
     targets[from..]

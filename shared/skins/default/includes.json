@@ -3368,23 +3368,6 @@
               "value": "{input.value}",
               "kind": "{input.kind}"
             }
-          },
-          {
-            "type": "row",
-            "tag": "button",
-            "action": {
-              "name": "save_field",
-              "args": {
-                "key": "{input.key}"
-              }
-            },
-            "children": [
-              {
-                "type": "text",
-                "tag": "span",
-                "text": "{input.save}"
-              }
-            ]
           }
         ]
       }

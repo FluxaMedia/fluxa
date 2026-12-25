@@ -614,7 +614,7 @@ hero-synopsis-size { font-size: 16; }
 .discover, .filters, .toolbar, .picker, .topbar, .shelves, .modal-stack, .or,
 .trailer-actions { gap: var(--gap-base); }
 
-.field-input { flex-grow: 1; max-width: 27.5rem; }
+.field-input { flex-grow: 1; }
 .chat-input { width: 15rem; }
 
 .corner { align-items: flex-end; justify-content: flex-end; flex-fill: 1; }
