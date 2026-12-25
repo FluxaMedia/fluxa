@@ -158,7 +158,9 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
     if state.player_full() {
         return open_stream(state, node, anchor, keyboard);
     }
-    if state.route == Route::Detail && open_mark(state, node, anchor, keyboard) {
+    if state.route == Route::Detail
+        && open_mark(state, crate::skins::canonical(node), anchor, keyboard)
+    {
         return true;
     }
     let Some(card) = card_for_node(state, node) else {
