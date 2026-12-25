@@ -240,11 +240,14 @@
       "children": [
         {
           "type": "column",
-          "class": "menu-focus",
+          "class": "menu-focus {menu.motion}",
           "children": [
             {
               "type": "column",
               "class": "continue menu-focus-card",
+              "props": {
+                "flyFrom": "{menu.origin}"
+              },
               "when": "menu.card.continue",
               "children": [
                 {

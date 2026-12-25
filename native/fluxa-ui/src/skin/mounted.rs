@@ -146,6 +146,7 @@ pub struct MountedSkin {
     rail_open: Cell<bool>,
     rail_surface: Cell<Option<Rect>>,
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
+    flights: RefCell<IdMap<(f64, u64)>>,
 }
 
 #[derive(Default)]

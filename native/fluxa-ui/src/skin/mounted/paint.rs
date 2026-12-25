@@ -2,6 +2,7 @@ use super::draw::{Brush, Field, Subject, contains, seek_marks};
 use super::*;
 
 const RING_GAP: f32 = 3.0;
+const FLIGHT_SECONDS: f64 = 0.32;
 
 #[derive(Clone, Copy)]
 struct Zoom {
@@ -29,6 +30,19 @@ impl Zoom {
         )
     }
 
+    fn flight(from: Rect, to: Rect, progress: f32) -> Self {
+        if progress >= 1.0 || to.width() <= 0.0 {
+            return Self::NONE;
+        }
+        let start = from.width() / to.width();
+        let scale = start + (1.0 - start) * progress;
+        let corner = from.min + (to.min - from.min) * progress;
+        Self {
+            scale,
+            shift: Vec2::new(corner.x - to.min.x * scale, corner.y - to.min.y * scale),
+        }
+    }
+
     fn around(self, rect: Rect, scale: f32) -> Self {
         let center = rect.center();
         Self {
@@ -36,6 +50,13 @@ impl Zoom {
             shift: Vec2::new(center.x, center.y) * ((1.0 - scale) * self.scale) + self.shift,
         }
     }
+}
+
+fn flight_origin(node: &Resolved) -> Option<Rect> {
+    let value = prop(node, "flyFrom");
+    let mut parts = value.split_whitespace().map(|part| part.parse::<f32>().ok());
+    let (x, y, width, height) = (parts.next()??, parts.next()??, parts.next()??, parts.next()??);
+    Some(Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height)))
 }
 
 fn first_image(widget: &Widget) -> Option<usize> {
@@ -644,7 +665,22 @@ impl MountedSkin {
                 self.focused_styles.borrow_mut().remove(&widget.id);
             }
             let style = &resolved;
-            let zoom = if style.scale == 1.0 {
+            let flight = flight_origin(&widget.skin);
+            let zoom = if let Some(from) = flight {
+                let mut flights = self.flights.borrow_mut();
+                let (start, seen) = flights.entry(widget.id).or_insert((now, drawn));
+                if drawn - *seen > 1 {
+                    *start = now;
+                }
+                *seen = drawn;
+                let progress = if crate::theme::motion::reduced() {
+                    1.0
+                } else {
+                    ((now - *start) / FLIGHT_SECONDS).clamp(0.0, 1.0) as f32
+                };
+                gliding |= progress < 1.0;
+                Zoom::flight(from, resting_rect, crate::theme::motion::cubic_out(progress))
+            } else if style.scale == 1.0 {
                 outer
             } else {
                 outer.around(resting_rect, style.scale)

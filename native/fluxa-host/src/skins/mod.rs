@@ -166,8 +166,14 @@ fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::Libra
         decorate(&mut card, source, &library.personal);
         card
     });
+    let origin = view
+        .origin
+        .filter(|_| card.as_ref().is_some_and(|card| card["continue"] == true))
+        .map(|[x, y, width, height]| format!("{x} {y} {width} {height}"));
     json!({
         "title": view.title,
+        "motion": if origin.is_some() { "menu-fly" } else { "menu-settle" },
+        "origin": origin,
         "card": card,
         "short": items.len() <= 9,
         "long": items.len() > 9,

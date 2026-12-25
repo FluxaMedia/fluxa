@@ -134,7 +134,7 @@ impl Size {
     }
 }
 
-const SHARED_PROPS: [&str; 43] = [
+const SHARED_PROPS: [&str; 44] = [
     "surface",
     "axis",
     "within",
@@ -156,6 +156,7 @@ const SHARED_PROPS: [&str; 43] = [
     "position",
     "popover",
     "modal",
+    "flyFrom",
     "hover",
     "float",
     "expand",

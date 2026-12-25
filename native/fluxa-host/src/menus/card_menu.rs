@@ -55,6 +55,7 @@ enum Target {
     Card {
         card: HomeCard,
         entries: Vec<Entry>,
+        origin: Option<[f32; 4]>,
     },
     Setting(&'static fluxa_ui::SettingsRow),
     Source {
@@ -107,6 +108,7 @@ pub(crate) struct MenuView {
     pub(crate) selected: Option<usize>,
     pub(crate) anchor: Pos2,
     pub(crate) card: Option<HomeCard>,
+    pub(crate) origin: Option<[f32; 4]>,
 }
 
 fn skin_card(state: &RendererState, node: u64) -> Option<HomeCard> {
@@ -210,8 +212,16 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
         entries.push(Entry::ClearProgress);
     }
     card.want_logo();
+    let origin = state.ui.node(node).map(|node| {
+        let bounds = node.bounds;
+        [bounds.x, bounds.y, bounds.width, bounds.height]
+    });
     state.card_menu = Some(CardMenu {
-        target: Target::Card { card, entries },
+        target: Target::Card {
+            card,
+            entries,
+            origin,
+        },
         selected: keyboard.then_some(0),
         anchor,
     });
@@ -589,6 +599,7 @@ pub(crate) fn quit_downloads_open(state: &RendererState) -> bool {
 pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
     let menu = state.card_menu.as_ref()?;
     let language = state.settings.language();
+    let mut origin = None;
     let (card, entries) = match &menu.target {
         Target::Profiles { entries, active } => {
             return Some(MenuView {
@@ -605,9 +616,17 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
-        Target::Card { card, entries } => (card, entries),
+        Target::Card {
+            card,
+            entries,
+            origin: from,
+        } => {
+            origin = *from;
+            (card, entries)
+        }
         Target::Mark { title, entries } => {
             let language = state.settings.language();
             return Some(MenuView {
@@ -624,6 +643,7 @@ avatar: None,
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
         Target::Setting(row) => {
@@ -647,6 +667,7 @@ avatar: None,
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
         Target::Choice(request) => {
@@ -669,6 +690,7 @@ avatar: None,
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
         Target::QuitDownloads => {
@@ -691,6 +713,7 @@ avatar: None,
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
         Target::Stream {
@@ -713,6 +736,7 @@ avatar: None,
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
         Target::CastDevices { then, .. } => {
@@ -750,6 +774,7 @@ avatar: None,
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
         Target::Source { key, title, .. } => {
@@ -768,6 +793,7 @@ avatar: None,
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
             });
         }
     };
@@ -803,6 +829,7 @@ avatar: None,
         selected: menu.selected,
         anchor: menu.anchor,
         card: Some(card.clone()),
+        origin,
     })
 }
 
@@ -818,7 +845,7 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
             }
             return;
         }
-        Target::Card { card, entries } => (card, entries),
+        Target::Card { card, entries, .. } => (card, entries),
         Target::Mark { entries, .. } => {
             if let Some(entry) = entries.into_iter().nth(index) {
                 if let Some(item) = entry.play {
