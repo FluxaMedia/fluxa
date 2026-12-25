@@ -12,7 +12,7 @@ mod analysis;
 mod api;
 mod clip;
 mod remux;
-pub use analysis::{SpeechEnergy, analyze_speech};
+pub use analysis::{SpeechEnergy, VoiceActivity, analyze_speech, analyze_voice};
 use api::MpvApi;
 pub use clip::{ClipFrame, MpvClip};
 pub use remux::{RemuxProgress, remux};

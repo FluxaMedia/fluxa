@@ -1,4 +1,5 @@
-use super::align::{Alignment, Source, align};
+use super::align::{Alignment, Segment, align};
+use super::voice::{Lock, Voice, Window};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -89,58 +90,73 @@ struct SubtitleSyncEstimateRequest {
 struct AudioWindow {
     start: f64,
     frame_seconds: f64,
-    energies: Vec<f64>,
+    probabilities: Vec<f64>,
 }
 
-const BRIDGE_TRUSTED_WITHIN: f64 = 0.6;
-
-fn speech_in(windows: &[AudioWindow]) -> Vec<Interval> {
-    windows
-        .iter()
-        .flat_map(|window| {
-            speech_intervals_from_energy(window.frame_seconds, &window.energies)
-                .into_iter()
-                .map(|interval| Interval {
-                    start: interval.start + window.start,
-                    end: interval.end + window.start,
-                })
-        })
-        .collect()
-}
-
-fn corrected_bridge(bridge: &str, speech: &[Interval]) -> Option<(f64, Vec<Interval>)> {
-    let found = align_subtitle_text(bridge, speech.to_vec(), Source::Audio)?;
-    let mut cues = parse_subtitle_cues_with_text(bridge);
-    if found.scale != 1.0 || found.delay_seconds.abs() >= BRIDGE_TRUSTED_WITHIN {
-        cues = retime(&cues, &found);
+fn locked(lock: Lock) -> Alignment {
+    Alignment {
+        delay_seconds: lock.delay,
+        scale: lock.scale,
+        confidence: lock.margin / (lock.margin + 1.0),
+        matched: 0,
+        segments: vec![Segment {
+            from: 0.0,
+            delay: lock.delay,
+        }],
     }
-    let intervals = cues
-        .into_iter()
-        .filter(|cue| spoken(&cue.text))
-        .map(|cue| Interval {
-            start: cue.start,
-            end: cue.end,
-        })
-        .collect();
-    Some((found.confidence, intervals))
+}
+
+fn anchored(subtitle: &str, anchor: &str, lock: Lock) -> Option<Alignment> {
+    let mut cues = parse_subtitle_cues_with_text(anchor);
+    if lock.scale != 1.0 || lock.delay != 0.0 {
+        cues = retime(&cues, &locked(lock));
+    }
+    align(spoken_intervals(subtitle), spoken(&cues))
+}
+
+fn by_voice(subtitle: &str, others: &[&str], voice: &Voice) -> Option<Alignment> {
+    let own = voice.lock(&spoken_intervals(subtitle));
+    let anchor = others
+        .iter()
+        .filter_map(|text| Some((*text, voice.lock(&spoken_intervals(text))?)))
+        .max_by(|a, b| a.1.margin.total_cmp(&b.1.margin));
+    match (anchor, own) {
+        (Some((text, lock)), own) if own.is_none_or(|own| lock.margin >= own.margin) => {
+            anchored(subtitle, text, lock).or_else(|| own.map(locked))
+        }
+        (anchor, Some(own)) => anchor
+            .and_then(|(text, lock)| anchored(subtitle, text, lock))
+            .filter(|found| found.segments.len() > 1)
+            .or_else(|| Some(locked(own))),
+        _ => None,
+    }
 }
 
 pub(crate) fn subtitle_sync_estimate_json(request_json: &str) -> Option<String> {
     let request = serde_json::from_str::<SubtitleSyncEstimateRequest>(request_json).ok()?;
     let subtitle = request.subtitle_text.as_str();
-    let alignment = match request.reference_text.as_deref() {
-        Some(text) => align_subtitle_text(subtitle, intervals_from_text(text), Source::Text),
-        None => {
-            let speech = speech_in(&request.windows);
-            request
-                .bridges
-                .iter()
-                .filter_map(|bridge| corrected_bridge(bridge, &speech))
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .and_then(|(_, reference)| align_subtitle_text(subtitle, reference, Source::Text))
-                .or_else(|| align_subtitle_text(subtitle, speech, Source::Audio))
-        }
-    }?;
+    let embedded = request
+        .reference_text
+        .as_deref()
+        .filter(|text| !text.trim().is_empty());
+    let windows = request
+        .windows
+        .into_iter()
+        .map(|window| Window {
+            start: window.start,
+            frame_seconds: window.frame_seconds,
+            probabilities: window.probabilities,
+        })
+        .collect::<Vec<_>>();
+    let heard = Voice::new(&windows).and_then(|voice| {
+        let others = embedded
+            .into_iter()
+            .chain(request.bridges.iter().map(String::as_str))
+            .collect::<Vec<_>>();
+        by_voice(subtitle, &others, &voice)
+    });
+    let alignment =
+        heard.or_else(|| align(spoken_intervals(subtitle), spoken_intervals(embedded?)))?;
     Some(
         json!({
             "delaySeconds": alignment.delay_seconds,
@@ -207,9 +223,8 @@ pub(crate) fn intervals_from_text(text: &str) -> Vec<Interval> {
 pub(crate) fn align_subtitle_text(
     subtitle_text: &str,
     reference: Vec<Interval>,
-    source: Source,
 ) -> Option<Alignment> {
-    align(spoken_intervals(subtitle_text), reference, source)
+    align(spoken_intervals(subtitle_text), reference)
 }
 
 pub(crate) fn retime(cues: &[SubtitleCue], alignment: &Alignment) -> Vec<SubtitleCue> {
@@ -230,21 +245,30 @@ pub(crate) fn retime(cues: &[SubtitleCue], alignment: &Alignment) -> Vec<Subtitl
         .collect()
 }
 
-fn spoken(text: &str) -> bool {
-    let text = text.trim();
-    let wrapped = |open: char, close: char| text.starts_with(open) && text.ends_with(close);
-    !(wrapped('[', ']') || wrapped('(', ')') || text.contains('♪'))
-}
+const SHORTEST_LINE: f64 = 0.3;
+const LONGEST_LINE: f64 = 12.0;
 
-fn spoken_intervals(text: &str) -> Vec<Interval> {
-    parse_subtitle_cues_with_text(text)
-        .into_iter()
-        .filter(|cue| spoken(&cue.text))
+fn spoken(cues: &[SubtitleCue]) -> Vec<Interval> {
+    let mut lines = cues
+        .iter()
+        .filter(|cue| {
+            let text = cue.text.trim();
+            let wrapped = |open: char, close: char| text.starts_with(open) && text.ends_with(close);
+            (SHORTEST_LINE..=LONGEST_LINE).contains(&(cue.end - cue.start))
+                && !(wrapped('[', ']') || wrapped('(', ')') || text.contains('♪'))
+        })
         .map(|cue| Interval {
             start: cue.start,
             end: cue.end,
         })
-        .collect()
+        .collect::<Vec<_>>();
+    lines.sort_by(|a, b| a.start.total_cmp(&b.start));
+    lines.dedup_by(|next, kept| next.start - kept.start < 0.1);
+    lines
+}
+
+fn spoken_intervals(text: &str) -> Vec<Interval> {
+    spoken(&parse_subtitle_cues_with_text(text))
 }
 
 #[expect(
@@ -649,24 +673,43 @@ mod tests {
         assert!(estimate(srt(other), srt(dialogue())).is_none());
     }
 
-    #[test]
-    fn another_language_carries_precise_timing_from_noisy_audio() {
-        let mut energies = vec![0.002; 40_000];
-        for (n, start) in dialogue().enumerate() {
-            let lag = (n % 5) as f64 * 0.06;
-            let from = ((start + lag) / 0.05) as usize;
-            if let Some(frames) = energies.get_mut(from..from + 30) {
-                frames.fill(0.1);
+    fn heard(subtitle: String, bridges: Vec<String>) -> Option<Value> {
+        let mut probabilities = vec![0.05; 40_000];
+        for start in dialogue() {
+            let from = (start / 0.05) as usize;
+            if let Some(frames) = probabilities.get_mut(from..from + 30) {
+                frames.fill(0.95);
             }
         }
         let request = serde_json::json!({
-            "subtitleText": srt(dialogue().map(|t| t - 8.0)),
-            "windows": [{"start": 0.0, "frameSeconds": 0.05, "energies": energies}],
-            "bridges": [srt(dialogue())],
+            "subtitleText": subtitle,
+            "windows": [{"start": 0.0, "frameSeconds": 0.05, "probabilities": probabilities}],
+            "bridges": bridges,
         });
-        let result = subtitle_sync_estimate_json(&request.to_string()).expect("estimate");
-        let result: Value = serde_json::from_str(&result).expect("valid estimate");
+        subtitle_sync_estimate_json(&request.to_string())
+            .and_then(|result| serde_json::from_str(&result).ok())
+    }
+
+    #[test]
+    fn the_bridge_the_audio_agrees_with_wins() {
+        let drifting = srt(dialogue()
+            .enumerate()
+            .map(|(n, t)| t + 3.0 + ((n * 37) % 11) as f64 * 0.3));
+        let result = heard(
+            srt(dialogue().map(|t| t - 8.0)),
+            vec![drifting, srt(dialogue())],
+        )
+        .expect("estimate");
         assert_eq!(result["delaySeconds"], 8.0);
+    }
+
+    #[test]
+    fn audio_without_a_clear_winner_changes_nothing() {
+        let other = (0..600_u64).scan(31.0, |time, n| {
+            *time += 1.7 + ((n * 6271 + 5) % 89) as f64 * 0.07;
+            Some(*time)
+        });
+        assert!(heard(srt(other), Vec::new()).is_none());
     }
 
     #[test]

@@ -255,6 +255,15 @@ impl VideoBackend for AppleBackend {
         Some(crate::mpv_common::analyze_audio(url, start, length))
     }
 
+    fn analyze_voice(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<std::sync::mpsc::Receiver<Option<fluxa_host::VoiceActivity>>> {
+        Some(crate::mpv_common::analyze_voice(url, start, length))
+    }
+
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {
         self.plan = plan.clone();
         if let Some(player) = self.player.as_mut() {

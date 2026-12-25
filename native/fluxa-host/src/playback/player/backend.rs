@@ -17,6 +17,13 @@ pub struct VideoStatus {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct VoiceActivity {
+    pub start: f64,
+    pub frame_seconds: f64,
+    pub probabilities: Vec<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct SpeechEnergy {
     pub start: f64,
     pub frame_seconds: f64,
@@ -128,6 +135,15 @@ pub trait VideoBackend: Send {
         _start: f64,
         _length: f64,
     ) -> Option<Receiver<Option<SpeechEnergy>>> {
+        None
+    }
+
+    fn analyze_voice(
+        &mut self,
+        _url: &str,
+        _start: f64,
+        _length: f64,
+    ) -> Option<Receiver<Option<VoiceActivity>>> {
         None
     }
     fn extracts_subtitles(&self) -> bool {

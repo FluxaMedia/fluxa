@@ -10,6 +10,9 @@ const MAX_CANDIDATES: usize = 48;
 const SWITCH_PENALTY: f64 = 6.0;
 const MIN_SEGMENT: usize = 8;
 const FULL_COVERAGE: f64 = 0.8;
+const MIN_CONFIDENCE: f64 = 0.35;
+const COLLISION: f64 = 1.0;
+const REGION_SHARE: f64 = 0.6;
 
 const FRAMERATE_SCALES: [f64; 9] = [
     1.0,
@@ -22,12 +25,6 @@ const FRAMERATE_SCALES: [f64; 9] = [
     30.0 / 29.97,
     29.97 / 30.0,
 ];
-
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Source {
-    Text,
-    Audio,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub(crate) struct Segment {
@@ -186,17 +183,15 @@ fn refine(cues: &[Interval], reference: &Reference, delay: f64) -> f64 {
     delay + median(residuals).unwrap_or(0.0)
 }
 
-fn candidates(cues: &[Interval], reference: &Reference, source: Source) -> Vec<f64> {
+fn candidates(cues: &[Interval], reference: &Reference) -> Vec<f64> {
     let mut found = peaks(cues, reference, 12);
-    if source == Source::Text {
-        for start in (0..cues.len()).step_by(CHUNK / 2) {
-            let chunk = cues.iter().skip(start).take(CHUNK).copied();
-            for offset in peaks(&chunk.collect::<Vec<_>>(), reference, 2) {
-                if found.len() < MAX_CANDIDATES
-                    && found.iter().all(|other| (other - offset).abs() >= 0.5)
-                {
-                    found.push(offset);
-                }
+    for start in (0..cues.len()).step_by(CHUNK / 2) {
+        let chunk = cues.iter().skip(start).take(CHUNK).copied();
+        for offset in peaks(&chunk.collect::<Vec<_>>(), reference, 2) {
+            if found.len() < MAX_CANDIDATES
+                && found.iter().all(|other| (other - offset).abs() >= 0.5)
+            {
+                found.push(offset);
             }
         }
     }
@@ -287,6 +282,33 @@ fn runs(cues: &[Interval], reference: &Reference, delays: &[f64], chosen: &[usiz
             _ => merged.push(run),
         }
     }
+    let mut index = 1;
+    while let (Some(prev), Some(next)) = (merged.get(index - 1), merged.get(index)) {
+        let collides = cues
+            .get(next.first)
+            .map(|cue| cue.start + next.delay + COLLISION)
+            .is_some_and(|first| {
+                cues.iter()
+                    .skip(prev.first)
+                    .take(prev.len)
+                    .filter(|cue| cue.start + prev.delay > first)
+                    .count()
+                    >= MIN_SEGMENT / 2
+            });
+        if !collides {
+            index += 1;
+            continue;
+        }
+        let (len, delay) = (next.len, next.delay);
+        if let Some(prev) = merged.get_mut(index - 1) {
+            if len > prev.len {
+                prev.delay = delay;
+            }
+            prev.len += len;
+        }
+        merged.remove(index);
+        index = 1;
+    }
     for run in &mut merged {
         let members = cues.iter().skip(run.first).take(run.len).copied();
         run.delay = refine(&members.collect::<Vec<_>>(), reference, run.delay);
@@ -299,7 +321,7 @@ struct Fit {
     gain: f64,
 }
 
-fn fit(cues: &[Interval], reference: &Reference, scale: f64, source: Source) -> Option<Fit> {
+fn fit(cues: &[Interval], reference: &Reference, scale: f64) -> Option<Fit> {
     let scaled = cues
         .iter()
         .map(|cue| Interval {
@@ -307,7 +329,7 @@ fn fit(cues: &[Interval], reference: &Reference, scale: f64, source: Source) -> 
             end: cue.end * scale,
         })
         .collect::<Vec<_>>();
-    let delays = candidates(&scaled, reference, source);
+    let delays = candidates(&scaled, reference);
     let strongest = *delays.first()?;
     let baseline = chance(&scaled, reference, strongest);
     let covered = scaled
@@ -315,39 +337,27 @@ fn fit(cues: &[Interval], reference: &Reference, scale: f64, source: Source) -> 
         .filter(|cue| reference.covers(cue.start + strongest))
         .count();
     let full = covered as f64 >= scaled.len() as f64 * FULL_COVERAGE;
-    let found = match source {
-        Source::Text if full => {
-            let chosen = path(&scaled, reference, &delays, baseline);
-            runs(&scaled, reference, &delays, &chosen)
-        }
-        _ => {
-            let total = |delay: f64| {
-                scaled
-                    .iter()
-                    .filter_map(|cue| reference.score(*cue, delay))
-                    .map(|score| score - baseline)
-                    .sum::<f64>()
-            };
-            let delay = delays
+    let found = if full {
+        let chosen = path(&scaled, reference, &delays, baseline);
+        runs(&scaled, reference, &delays, &chosen)
+    } else {
+        let total = |delay: f64| {
+            scaled
                 .iter()
-                .copied()
-                .max_by(|a, b| total(*a).total_cmp(&total(*b)))?;
-            vec![Run {
-                first: 0,
-                len: scaled.len(),
-                delay,
-            }]
-        }
+                .filter_map(|cue| reference.score(*cue, delay))
+                .map(|score| score - baseline)
+                .sum::<f64>()
+        };
+        let delay = delays
+            .iter()
+            .copied()
+            .max_by(|a, b| total(*a).total_cmp(&total(*b)))?;
+        vec![Run {
+            first: 0,
+            len: scaled.len(),
+            delay,
+        }]
     };
-    let floor = baseline + (1.0 - baseline) * 0.35;
-    if source == Source::Text
-        && !full
-        && !found
-            .first()
-            .is_some_and(|run| reference.agrees_everywhere(&scaled, run.delay, floor))
-    {
-        return None;
-    }
     let mut scores = Vec::new();
     for run in &found {
         scores.extend(
@@ -363,6 +373,14 @@ fn fit(cues: &[Interval], reference: &Reference, scale: f64, source: Source) -> 
         return None;
     }
     let mean = scores.iter().sum::<f64>() / scores.len() as f64;
+    let floor = baseline + (mean - baseline) * REGION_SHARE;
+    if !full
+        && !found
+            .first()
+            .is_some_and(|run| reference.agrees_everywhere(&scaled, run.delay, floor))
+    {
+        return None;
+    }
     let cuts = found.len().saturating_sub(1) as f64;
     let gain = (mean - baseline) * scores.len() as f64 - cuts * SWITCH_PENALTY;
     let segments = found
@@ -385,11 +403,7 @@ fn fit(cues: &[Interval], reference: &Reference, scale: f64, source: Source) -> 
     })
 }
 
-pub(crate) fn align(
-    cues: Vec<Interval>,
-    reference: Vec<Interval>,
-    source: Source,
-) -> Option<Alignment> {
+pub(crate) fn align(cues: Vec<Interval>, reference: Vec<Interval>) -> Option<Alignment> {
     let valid =
         |item: &Interval| item.start.is_finite() && item.end.is_finite() && item.end > item.start;
     let mut cues = cues.into_iter().filter(valid).collect::<Vec<_>>();
@@ -399,13 +413,9 @@ pub(crate) fn align(
         return None;
     }
     let reference = Reference::new(reference);
-    let minimum = match source {
-        Source::Text => 0.35,
-        Source::Audio => 0.12,
-    };
     let mut best: Option<Fit> = None;
     for scale in FRAMERATE_SCALES {
-        let Some(found) = fit(&cues, &reference, scale, source) else {
+        let Some(found) = fit(&cues, &reference, scale) else {
             continue;
         };
         if best
@@ -416,5 +426,5 @@ pub(crate) fn align(
         }
     }
     best.map(|best| best.alignment)
-        .filter(|alignment| alignment.confidence >= minimum)
+        .filter(|alignment| alignment.confidence >= MIN_CONFIDENCE)
 }

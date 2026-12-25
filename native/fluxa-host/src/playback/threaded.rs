@@ -10,7 +10,7 @@ use web_time::Instant;
 
 use crate::{
     DeviceOpener, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
-    TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack,
+    TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const TICK: Duration = Duration::from_millis(4);
@@ -45,6 +45,12 @@ enum Request {
         start: f64,
         length: f64,
         reply: Sender<Option<SpeechEnergy>>,
+    },
+    Listen {
+        url: String,
+        start: f64,
+        length: f64,
+        reply: Sender<Option<VoiceActivity>>,
     },
     Extract {
         url: String,
@@ -150,9 +156,7 @@ impl ThreadedVideo {
 
     fn supersede(&mut self) -> u64 {
         self.generation += 1;
-        self.shared
-            .latest
-            .store(self.generation, Ordering::Release);
+        self.shared.latest.store(self.generation, Ordering::Release);
         self.shared.stats_wanted.store(false, Ordering::Release);
         self.generation
     }
@@ -211,7 +215,8 @@ impl VideoBackend for ThreadedVideo {
     }
 
     fn preview_needs_render(&self) -> bool {
-        self.current().is_some_and(|snapshot| snapshot.view.is_some())
+        self.current()
+            .is_some_and(|snapshot| snapshot.view.is_some())
     }
 
     fn stop(&mut self) {
@@ -271,6 +276,22 @@ impl VideoBackend for ThreadedVideo {
     ) -> Option<Receiver<Option<SpeechEnergy>>> {
         let (reply, receiver) = mpsc::channel();
         self.send(Request::Analyze {
+            url: url.to_owned(),
+            start,
+            length,
+            reply,
+        });
+        Some(receiver)
+    }
+
+    fn analyze_voice(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<VoiceActivity>>> {
+        let (reply, receiver) = mpsc::channel();
+        self.send(Request::Listen {
             url: url.to_owned(),
             start,
             length,
@@ -469,6 +490,12 @@ impl Worker {
                 length,
                 reply,
             } => forward(self.backend.analyze_audio(&url, start, length), reply),
+            Request::Listen {
+                url,
+                start,
+                length,
+                reply,
+            } => forward(self.backend.analyze_voice(&url, start, length), reply),
             Request::Extract {
                 url,
                 track,

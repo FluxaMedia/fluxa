@@ -179,7 +179,7 @@ pub type PrePresent = Arc<dyn Fn() + Send + Sync>;
 
 pub use controls::semantics::{AccessNode, AccessTree, Role};
 pub use playback::player::{
-    DeviceOpener, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
+    DeviceOpener, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VoiceActivity,
     TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack,
 };
 

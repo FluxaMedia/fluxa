@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 const WINDOW_SECONDS: f64 = 90.0;
 const WINDOW_POSITIONS: [f64; 3] = [0.1, 0.45, 0.75];
 const AUTO_MIN_DURATION: f64 = 600.0;
-const BRIDGES: usize = 3;
+const BRIDGES: usize = 5;
 const TRACK_POLL: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
@@ -67,11 +67,13 @@ enum Stage {
     Audio {
         starts: Vec<f64>,
         length: f64,
-        pending: Option<Receiver<Option<SpeechEnergy>>>,
+        pending: Option<Receiver<Option<VoiceActivity>>>,
         windows: Vec<Value>,
         fetching: Vec<Receiver<Option<String>>>,
         bridges: Vec<String>,
+        embedded: String,
     },
+    Matching(Receiver<Option<Fix>>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -181,7 +183,7 @@ fn embedded_stage(player: &PlayerSession, index: Option<usize>) -> Option<Stage>
     })
 }
 
-fn audio_stage(player: &PlayerSession, active: &str) -> Stage {
+fn audio_stage(player: &PlayerSession, active: &str, embedded: String) -> Stage {
     let mut others: Vec<&Value> = player
         .overlay
         .addon_subtitles
@@ -189,7 +191,12 @@ fn audio_stage(player: &PlayerSession, active: &str) -> Stage {
         .filter(|entry| entry["url"].as_str().is_some_and(|url| url != active))
         .collect();
     others.sort_by_key(|entry| !english(entry["lang"].as_str()));
-    let fetching = others
+    let mut languages = HashSet::new();
+    let (mut chosen, repeats): (Vec<&Value>, Vec<&Value>) = others
+        .into_iter()
+        .partition(|entry| languages.insert(entry["lang"].as_str()));
+    chosen.extend(repeats);
+    let fetching = chosen
         .iter()
         .take(BRIDGES)
         .filter_map(|entry| entry["url"].as_str())
@@ -203,6 +210,7 @@ fn audio_stage(player: &PlayerSession, active: &str) -> Stage {
         windows: Vec::new(),
         fetching,
         bridges: Vec::new(),
+        embedded,
     }
 }
 
@@ -226,11 +234,11 @@ pub(super) fn begin(state: &mut RendererState, kind: Kind) {
         Kind::Reference(index) => extracts
             .then(|| embedded_stage(player, Some(index)))
             .flatten(),
-        Kind::Audio => Some(audio_stage(player, &url)),
+        Kind::Audio => Some(audio_stage(player, &url, String::new())),
         Kind::Auto => extracts
             .then(|| embedded_stage(player, None))
             .flatten()
-            .or_else(|| Some(audio_stage(player, &url))),
+            .or_else(|| Some(audio_stage(player, &url, String::new()))),
     };
     let Some(stage) = stage else {
         say(player, "player.sync_unavailable", None);
@@ -433,6 +441,7 @@ fn advance(state: &mut RendererState, job: &mut Job) -> Step {
         },
         Stage::Embedded { .. } => embedded(state, job),
         Stage::Audio { .. } => audio(state, job),
+        Stage::Matching(_) => matched(state, job),
     }
 }
 
@@ -496,20 +505,31 @@ fn embedded(state: &mut RendererState, job: &mut Job) -> Step {
             });
         return Step::Wait;
     }
+    let collected = std::mem::take(collected);
+    if job.kind == Kind::Auto {
+        let Some(player) = state.player.as_ref() else {
+            return Step::Done;
+        };
+        job.stage = audio_stage(player, &job.url, collected);
+        return Step::Wait;
+    }
     let Some(text) = job.text.as_deref() else {
         return Step::Wait;
     };
-    let request = json!({"subtitleText": text, "referenceText": collected});
-    match estimate(request) {
-        Some(fix) => finish(state, job, fix),
-        None if job.kind == Kind::Auto => {
-            let Some(player) = state.player.as_ref() else {
-                return Step::Done;
-            };
-            job.stage = audio_stage(player, &job.url);
-            Step::Wait
-        }
-        None => {
+    job.stage = Stage::Matching(estimate(
+        json!({"subtitleText": text, "referenceText": collected}),
+    ));
+    Step::Wait
+}
+
+fn matched(state: &mut RendererState, job: &mut Job) -> Step {
+    let Stage::Matching(receiver) = &job.stage else {
+        return Step::Done;
+    };
+    match poll(receiver) {
+        Ok(Some(fix)) => finish(state, job, fix),
+        Ok(None) => Step::Wait,
+        Err(()) => {
             fail(state, "player.sync_failed");
             Step::Done
         }
@@ -524,6 +544,7 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
         windows,
         fetching,
         bridges,
+        embedded,
     } = &mut job.stage
     else {
         return Step::Done;
@@ -539,10 +560,10 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
     if let Some(receiver) = pending.as_ref() {
         match poll(receiver) {
             Ok(None) => return Step::Wait,
-            Ok(Some(energy)) => windows.push(json!({
-                "start": energy.start,
-                "frameSeconds": energy.frame_seconds,
-                "energies": energy.energies,
+            Ok(Some(voice)) => windows.push(json!({
+                "start": voice.start,
+                "frameSeconds": voice.frame_seconds,
+                "probabilities": voice.probabilities,
             })),
             Err(()) => {}
         }
@@ -553,7 +574,7 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
             .player
             .as_ref()
             .and_then(|player| player.loaded_url.clone())
-            .and_then(|url| state.video.as_mut()?.analyze_audio(&url, start, *length));
+            .and_then(|url| state.video.as_mut()?.analyze_voice(&url, start, *length));
         if pending.is_some()
             && let Some(player) = state.player.as_mut()
         {
@@ -561,7 +582,7 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
         }
         return Step::Wait;
     }
-    if windows.is_empty() {
+    if windows.is_empty() && embedded.is_empty() {
         fail(state, "player.sync_unavailable_audio");
         return Step::Done;
     }
@@ -571,17 +592,29 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
     let Some(text) = job.text.as_deref() else {
         return Step::Wait;
     };
-    let request = json!({"subtitleText": text, "windows": windows, "bridges": bridges});
-    match estimate(request) {
-        Some(fix) => finish(state, job, fix),
-        None => {
-            fail(state, "player.sync_failed");
-            Step::Done
-        }
-    }
+    let request = json!({
+        "subtitleText": text,
+        "referenceText": embedded,
+        "windows": windows,
+        "bridges": bridges,
+    });
+    job.stage = Stage::Matching(estimate(request));
+    Step::Wait
 }
 
-fn estimate(request: Value) -> Option<Fix> {
+fn estimate(request: Value) -> Receiver<Option<Fix>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let work = move || {
+        let _ = sender.send(solve(request));
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(work);
+    #[cfg(target_arch = "wasm32")]
+    work();
+    receiver
+}
+
+fn solve(request: Value) -> Option<Fix> {
     let plan = core_value("subtitleSyncEstimate", request)?;
     let segments = plan["segments"]
         .as_array()?

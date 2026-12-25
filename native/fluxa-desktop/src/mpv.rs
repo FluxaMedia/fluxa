@@ -211,6 +211,15 @@ impl VideoBackend for MpvBackend {
         Some(crate::mpv_common::analyze_audio(url, start, length))
     }
 
+    fn analyze_voice(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<std::sync::mpsc::Receiver<Option<fluxa_host::VoiceActivity>>> {
+        Some(crate::mpv_common::analyze_voice(url, start, length))
+    }
+
     fn extract_subtitle(
         &mut self,
         url: &str,

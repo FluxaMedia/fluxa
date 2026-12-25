@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use crate::{
     PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, TrackSelection,
-    VideoCommand, VideoStatus, VideoTrack,
+    VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const THUMBNAIL_WIDTH: &str = "320";
@@ -317,6 +317,20 @@ pub fn analyze_audio(url: &str, start: f64, length: f64) -> Receiver<Option<Spee
             energies: energy.energies,
         });
         let _ = sender.send(energy);
+    });
+    receiver
+}
+
+pub fn analyze_voice(url: &str, start: f64, length: f64) -> Receiver<Option<VoiceActivity>> {
+    let analysis = fluxa_mpv::analyze_voice(url, start, length);
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        let voice = analysis.recv().ok().flatten().map(|voice| VoiceActivity {
+            start: voice.start,
+            frame_seconds: voice.frame_seconds,
+            probabilities: voice.probabilities,
+        });
+        let _ = sender.send(voice);
     });
     receiver
 }

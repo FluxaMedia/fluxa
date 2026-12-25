@@ -15,7 +15,7 @@ use crate::playback::audio::{audio_options, audio_plan};
 use crate::playback::mpv::{self, MpvSession};
 use crate::{
     PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend,
-    VideoCommand, VideoStatus, VideoTrack,
+    VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const OPTIONS: [(&str, &str); 9] = [
@@ -70,9 +70,7 @@ pub fn prepare_config(directory: &Path, system_fonts: &[&str]) {
         let copied = system_fonts
             .iter()
             .any(|font| std::fs::copy(font, &target).is_ok());
-        if !copied
-            && let Err(error) = std::fs::write(&target, epaint_default_fonts::UBUNTU_LIGHT)
-        {
+        if !copied && let Err(error) = std::fs::write(&target, epaint_default_fonts::UBUNTU_LIGHT) {
             eprintln!("fluxa: no subtitle font: {error}");
         }
     }
@@ -110,14 +108,19 @@ impl Gl {
                 .map_err(|error| format!("EGL context query failed: {error}"))
         };
         let config = instance
-            .choose_first_config(display, &[egl::CONFIG_ID, query(egl::CONFIG_ID)?, egl::NONE])
+            .choose_first_config(
+                display,
+                &[egl::CONFIG_ID, query(egl::CONFIG_ID)?, egl::NONE],
+            )
             .ok()
             .flatten()
             .ok_or("no EGL config for the video context")?;
         instance
             .bind_api(query(egl::CONTEXT_CLIENT_TYPE)? as egl::Enum)
             .map_err(|error| format!("EGL API unavailable: {error}"))?;
-        let attributes = adapter.context_attributes().ok_or("no EGL context attributes")?;
+        let attributes = adapter
+            .context_attributes()
+            .ok_or("no EGL context attributes")?;
         let context = instance
             .create_context(display, config, Some(shared), attributes)
             .map_err(|error| format!("no shared video context: {error}"))?;
@@ -149,12 +152,9 @@ impl Gl {
 
     fn enter(&self) {
         self.with_instance(|instance| {
-            if let Err(error) = instance.make_current(
-                self.display,
-                self.surface,
-                self.surface,
-                Some(self.context),
-            ) {
+            if let Err(error) =
+                instance.make_current(self.display, self.surface, self.surface, Some(self.context))
+            {
                 eprintln!("fluxa: video context lost: {error}");
             }
         });
@@ -340,10 +340,7 @@ impl Player {
             return Ok(None);
         }
         let frame = &self.frames[self.next];
-        let size = [
-            frame.texture.width() as i32,
-            frame.texture.height() as i32,
-        ];
+        let size = [frame.texture.width() as i32, frame.texture.height() as i32];
         gl.enter();
         if !self
             .render
@@ -622,6 +619,15 @@ impl VideoBackend for GlVideo {
         length: f64,
     ) -> Option<Receiver<Option<SpeechEnergy>>> {
         Some(mpv::analyze_audio(url, start, length))
+    }
+
+    fn analyze_voice(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<VoiceActivity>>> {
+        Some(mpv::analyze_voice(url, start, length))
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {
