@@ -277,6 +277,12 @@ pub enum Refusal {
     Login481,
 }
 
+#[derive(Clone, Copy)]
+pub enum Flood {
+    Line,
+    Body,
+}
+
 #[derive(Clone, Default)]
 pub struct Behaviour {
     pub delay: Duration,
@@ -288,6 +294,7 @@ pub struct Behaviour {
     pub corrupt: Option<Arc<AtomicUsize>>,
     pub stall: Option<Arc<AtomicUsize>>,
     pub missing_reply: Option<&'static str>,
+    pub flood: Option<Flood>,
 }
 
 #[derive(Default)]
@@ -403,6 +410,13 @@ async fn session(
             tokio::time::sleep(behaviour.delay).await;
             match articles.get(id.trim_matches(['<', '>'])) {
                 _ if !authenticated => reply.extend(b"480 authentication required\r\n"),
+                Some(_) if behaviour.flood.is_some() => {
+                    reply.extend(b"220 article follows\r\n");
+                    match behaviour.flood {
+                        Some(Flood::Line) => reply.resize(3 << 20, b'x'),
+                        _ => reply.extend(b"xxxxxxxxxxxxxxx\r\n".repeat(2 << 20)),
+                    }
+                }
                 Some(body) => {
                     reply.extend(b"220 article follows\r\nSubject: fixture\r\n\r\n");
                     let start = reply.len();

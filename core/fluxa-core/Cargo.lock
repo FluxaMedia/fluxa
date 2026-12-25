@@ -3054,8 +3054,6 @@ dependencies = [
 [[package]]
 name = "nzb-nntp"
 version = "0.2.26"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18fc33c48c8afa90cf86668f8ad9491a8ae110f128c1099196975291db0b2973"
 dependencies = [
  "anyhow",
  "arc-swap",

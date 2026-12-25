@@ -6,7 +6,7 @@ a license that is compatible with GPL-3.0; where a component offers a choice of
 licenses, the one marked "used under" is the one Fluxa relies on.
 
 Contents
-  1. Code vendored into native/vendor
+  1. Vendored code
   2. Code derived from third-party sources
   3. Libraries used for text, layout and rendering
   4. All Rust dependencies by license
@@ -14,7 +14,7 @@ Contents
   6. Compatibility review
 
 ==============================================================================
-1. Code vendored into native/vendor
+1. Vendored code
 ==============================================================================
 wgpu-hal
   Project   https://github.com/gfx-rs/wgpu
@@ -29,6 +29,13 @@ librqbit-dualstack-sockets
   License   Apache-2.0
   Copyright Copyright 2025 Igor Katson
   Location  native/vendor/librqbit-dualstack-sockets (LICENSE)
+
+nzb-nntp
+  Project   https://github.com/TheDancingDeveloper-org/nzb-nntp
+  Version   0.2.26 (crates.io release, locally patched)
+  License   MIT
+  Copyright Copyright (c) 2026 TheDancingDeveloper
+  Location  core/fluxa-core/vendor/nzb-nntp (LICENSE)
 
 ==============================================================================
 2. Code derived from third-party sources

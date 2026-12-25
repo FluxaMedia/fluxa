@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use fluxa_streaming_engine::usenet_engine::{self, NntpServer, Settings, Stream, UsenetError};
-use support::{Behaviour, Forged, Mock, Post, Rar, Refusal};
+use support::{Behaviour, Flood, Forged, Mock, Post, Rar, Refusal};
 
 const ARTICLE: usize = 16 * 1024;
 
@@ -383,4 +383,22 @@ async fn volume_number_at_the_integer_limit_is_not_a_volume() {
     let opened =
         usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
     assert_eq!(opened.err(), Some(UsenetError::NoVideo));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn endless_replies_are_cut_off() {
+    for flood in [Flood::Line, Flood::Body] {
+        let post = support::post(&[("a.mkv".into(), support::payload(1000, 3))], ARTICLE);
+        let behaviour = Behaviour {
+            flood: Some(flood),
+            ..Behaviour::default()
+        };
+        let mock = support::serve(post.articles, behaviour, 0).await;
+        let opened =
+            usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+        let Some(UsenetError::Connection(why)) = opened.err() else {
+            panic!("the reply was accepted");
+        };
+        assert!(why.contains("byte bound"), "{why}");
+    }
 }

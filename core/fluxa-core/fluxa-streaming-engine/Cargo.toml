@@ -35,7 +35,7 @@ fluxa_core = { workspace = true, optional = true }
 fluxa_media = { workspace = true, optional = true }
 memchr = "2"
 nzb-decode = { version = "=0.1.5", optional = true }
-nzb-nntp = { version = "=0.2.26", optional = true }
+nzb-nntp = { path = "../vendor/nzb-nntp", optional = true }
 crc32fast = { version = "1", optional = true }
 quick-xml = { version = "0.41", optional = true }
 librqbit = { git = "https://github.com/KhooLy/rqbit.git", rev = "b9811216", package = "librqbit", default-features = false, features = ["rust-tls", "disable-upload"], optional = true }
