@@ -2569,6 +2569,7 @@ dependencies = [
  "fluxa-host",
  "fluxa-input",
  "fluxa-renderer",
+ "js-sys",
  "raw-window-handle",
  "serde_json",
  "wasm-bindgen",

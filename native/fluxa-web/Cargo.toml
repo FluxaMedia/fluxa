@@ -15,6 +15,7 @@ fluxa-input = { path = "../fluxa-input" }
 raw-window-handle = "0.6"
 serde_json = "1.0"
 wasm-bindgen = "0.2"
+js-sys = "0.3"
 wgpu = { version = "30", default-features = false, features = ["webgpu", "webgl", "wgsl"] }
 web-sys = { version = "0.3", features = [
     "Document",

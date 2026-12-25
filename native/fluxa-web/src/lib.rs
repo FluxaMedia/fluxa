@@ -1,5 +1,8 @@
 #![cfg(target_arch = "wasm32")]
 
+mod glide;
+
+use glide::Glide;
 use std::{
     cell::RefCell,
     ffi::c_void,
@@ -66,6 +69,7 @@ fn key_input(event: &KeyboardEvent) -> Option<KeyInput> {
 pub struct FluxaWeb {
     host: FluxaHost,
     canvas: HtmlCanvasElement,
+    glide: Rc<RefCell<Glide>>,
     _listeners: Vec<Closure<dyn FnMut(JsValue)>>,
 }
 
@@ -103,6 +107,7 @@ impl FluxaWeb {
         let mut web = FluxaWeb {
             host,
             canvas,
+            glide: Rc::default(),
             _listeners: Vec::new(),
         };
         let [width, height] = web.physical_size();
@@ -137,6 +142,7 @@ impl FluxaWeb {
     }
 
     pub fn frame(&self) -> Option<String> {
+        self.glide.borrow_mut().step(&self.host);
         self.host.render_due();
         self.host
             .take_actions_json()
@@ -352,6 +358,7 @@ impl FluxaWeb {
         let host = self.host.clone();
         self.listen(&canvas, "pointerleave", move |_| host.mouse_left())?;
         let host = self.host.clone();
+        let glide = self.glide.clone();
         self.listen(&canvas, "wheel", move |event| {
             let Ok(event) = event.dyn_into::<WheelEvent>() else {
                 return;
@@ -363,10 +370,13 @@ impl FluxaWeb {
                 _ => 1.0,
             };
             host.set_modifiers(modifiers(&event));
-            host.wheel(
+            let delta = (
                 (event.delta_x() * scale) as f32,
                 (event.delta_y() * scale) as f32,
             );
+            glide
+                .borrow_mut()
+                .push(&host, delta, event.delta_mode() != 0);
         })?;
         let host = self.host.clone();
         self.listen(&window, "keydown", move |event| {
