@@ -68,6 +68,17 @@ impl Reference {
         }
     }
 
+    fn agrees_everywhere(&self, cues: &[Interval], delay: f64, floor: f64) -> bool {
+        self.coverage.iter().all(|region| {
+            let scores = cues
+                .iter()
+                .filter(|cue| (region.start..=region.end).contains(&(cue.start + delay)))
+                .filter_map(|cue| self.score(*cue, delay))
+                .collect::<Vec<_>>();
+            scores.len() < MIN_SEGMENT || scores.iter().sum::<f64>() / scores.len() as f64 >= floor
+        })
+    }
+
     fn covers(&self, time: f64) -> bool {
         let index = self.coverage.partition_point(|region| region.end < time);
         self.coverage
@@ -328,6 +339,15 @@ fn fit(cues: &[Interval], reference: &Reference, scale: f64, source: Source) -> 
             }]
         }
     };
+    let floor = baseline + (1.0 - baseline) * 0.35;
+    if source == Source::Text
+        && !full
+        && !found
+            .first()
+            .is_some_and(|run| reference.agrees_everywhere(&scaled, run.delay, floor))
+    {
+        return None;
+    }
     let mut scores = Vec::new();
     for run in &found {
         scores.extend(

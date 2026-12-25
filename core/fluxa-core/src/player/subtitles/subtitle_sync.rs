@@ -79,31 +79,68 @@ struct SubtitleSyncEstimateRequest {
     #[serde(default)]
     reference_text: Option<String>,
     #[serde(default)]
+    windows: Vec<AudioWindow>,
+    #[serde(default)]
+    bridges: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioWindow {
+    start: f64,
     frame_seconds: f64,
-    #[serde(default)]
     energies: Vec<f64>,
-    #[serde(default)]
-    energy_start: f64,
+}
+
+const BRIDGE_TRUSTED_WITHIN: f64 = 0.6;
+
+fn speech_in(windows: &[AudioWindow]) -> Vec<Interval> {
+    windows
+        .iter()
+        .flat_map(|window| {
+            speech_intervals_from_energy(window.frame_seconds, &window.energies)
+                .into_iter()
+                .map(|interval| Interval {
+                    start: interval.start + window.start,
+                    end: interval.end + window.start,
+                })
+        })
+        .collect()
+}
+
+fn corrected_bridge(bridge: &str, speech: &[Interval]) -> Option<(f64, Vec<Interval>)> {
+    let found = align_subtitle_text(bridge, speech.to_vec(), Source::Audio)?;
+    let mut cues = parse_subtitle_cues_with_text(bridge);
+    if found.scale != 1.0 || found.delay_seconds.abs() >= BRIDGE_TRUSTED_WITHIN {
+        cues = retime(&cues, &found);
+    }
+    let intervals = cues
+        .into_iter()
+        .filter(|cue| spoken(&cue.text))
+        .map(|cue| Interval {
+            start: cue.start,
+            end: cue.end,
+        })
+        .collect();
+    Some((found.confidence, intervals))
 }
 
 pub(crate) fn subtitle_sync_estimate_json(request_json: &str) -> Option<String> {
     let request = serde_json::from_str::<SubtitleSyncEstimateRequest>(request_json).ok()?;
-    let source = if request.reference_text.is_some() {
-        Source::Text
-    } else {
-        Source::Audio
-    };
-    let reference = match request.reference_text.as_deref() {
-        Some(text) => intervals_from_text(text),
-        None => speech_intervals_from_energy(request.frame_seconds, &request.energies)
-            .into_iter()
-            .map(|interval| Interval {
-                start: interval.start + request.energy_start,
-                end: interval.end + request.energy_start,
-            })
-            .collect(),
-    };
-    let alignment = align_subtitle_text(&request.subtitle_text, reference, source)?;
+    let subtitle = request.subtitle_text.as_str();
+    let alignment = match request.reference_text.as_deref() {
+        Some(text) => align_subtitle_text(subtitle, intervals_from_text(text), Source::Text),
+        None => {
+            let speech = speech_in(&request.windows);
+            request
+                .bridges
+                .iter()
+                .filter_map(|bridge| corrected_bridge(bridge, &speech))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .and_then(|(_, reference)| align_subtitle_text(subtitle, reference, Source::Text))
+                .or_else(|| align_subtitle_text(subtitle, speech, Source::Audio))
+        }
+    }?;
     Some(
         json!({
             "delaySeconds": alignment.delay_seconds,
@@ -610,5 +647,47 @@ mod tests {
             Some(*time)
         });
         assert!(estimate(srt(other), srt(dialogue())).is_none());
+    }
+
+    #[test]
+    fn another_language_carries_precise_timing_from_noisy_audio() {
+        let mut energies = vec![0.002; 40_000];
+        for (n, start) in dialogue().enumerate() {
+            let lag = (n % 5) as f64 * 0.06;
+            let from = ((start + lag) / 0.05) as usize;
+            if let Some(frames) = energies.get_mut(from..from + 30) {
+                frames.fill(0.1);
+            }
+        }
+        let request = serde_json::json!({
+            "subtitleText": srt(dialogue().map(|t| t - 8.0)),
+            "windows": [{"start": 0.0, "frameSeconds": 0.05, "energies": energies}],
+            "bridges": [srt(dialogue())],
+        });
+        let result = subtitle_sync_estimate_json(&request.to_string()).expect("estimate");
+        let result: Value = serde_json::from_str(&result).expect("valid estimate");
+        assert_eq!(result["delaySeconds"], 8.0);
+    }
+
+    #[test]
+    fn a_translation_that_merges_and_shifts_lines_still_matches() {
+        let translated = dialogue()
+            .enumerate()
+            .filter(|(n, _)| n % 4 != 0)
+            .map(|(n, t)| t + 12.0 + ((n * 37) % 11) as f64 * 0.05 - 0.25);
+        let result = estimate(srt(translated), srt(dialogue())).expect("estimate");
+        let delay = result["delaySeconds"].as_f64().expect("delay");
+        assert!((delay + 12.0).abs() <= 0.2, "delay was {delay}");
+        assert_eq!(result["segments"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn samples_that_disagree_about_the_delay_are_refused() {
+        let half = dialogue().nth(300).expect("cue");
+        let subtitle = srt(dialogue().map(|t| if t < half { t + 2.0 } else { t + 47.0 }));
+        let sampled = [200.0, 800.0, 2000.0]
+            .into_iter()
+            .flat_map(|from| dialogue().filter(move |t| (from..from + 90.0).contains(t)));
+        assert!(estimate(subtitle, srt(sampled)).is_none());
     }
 }
