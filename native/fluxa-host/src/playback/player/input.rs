@@ -387,10 +387,24 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
         KeyInput::Key(Key::Enter) | KeyInput::Gamepad(GamepadButton::South)
     );
     let visible = player.controls_visible();
+    player.left_seek_bar &= visible;
     if direction == 0.0 && !ok && visible {
         player.on_seek_bar = false;
+        player.left_seek_bar = true;
     }
     on_seek |= visible && player.on_seek_bar;
+    // The controls also come up without a press (at the start, after a change of
+    // track), and then nothing has the focus: every press moved it and kept them up.
+    let on_card = matches!(
+        focused,
+        Some(fluxa_ui::NODE_PLAYER_NEXT_PLAY | fluxa_ui::NODE_PLAYER_NEXT_DISMISS)
+    );
+    on_seek |= visible
+        && direction != 0.0
+        && player.status.has_frame
+        && player.panel.is_none()
+        && !player.left_seek_bar
+        && !on_card;
     if ok && !visible {
         if let Some(node) = player.overlay.card_node() {
             activate(state, node);
@@ -405,7 +419,7 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
         player.scrub(direction);
     } else if ok && visible {
         match player.scrub.take() {
-            Some((time, _)) => command(state, VideoCommand::SeekTo(time)),
+            Some((time, _)) => send_scrub(state, time),
             None => command(state, VideoCommand::TogglePause),
         }
     } else if visible && !on_layer {
@@ -421,12 +435,21 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
     KeyOutcome::Handled
 }
 
+pub(super) fn send_scrub(state: &mut RendererState, to: f64) {
+    if let Some(player) = state.player.as_ref() {
+        let from = player.status.position;
+        crate::host_log(format!("seek bar: from {from:.1} to {to:.1} s"));
+    }
+    command(state, VideoCommand::SeekTo(to));
+}
+
 /// The first press with the controls hidden comes before there is a bar to focus.
 /// Without this the next press moved the focus instead of the video.
 pub(super) fn keep_seek_focus(state: &mut RendererState) {
     let Some(player) = state.player.as_mut() else {
         return;
     };
+    player.left_seek_bar &= player.controls_visible();
     if !player.on_seek_bar {
         return;
     }
@@ -522,4 +545,92 @@ pub(super) fn download_source(state: &mut RendererState, index: usize) {
         .cloned();
     crate::system::downloads::request(state, meta, stream, video);
     crate::state::sync::show_notice(state, "downloads.queued");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FluxaHost, KeyInput};
+    use fluxa_renderer::ui::Key;
+
+    /// A video that has played for a while, its controls hidden.
+    fn playing() -> FluxaHost {
+        let host = FluxaHost::new(1.0, None);
+        host.with_state(|state| {
+            let mut player = PlayerSession::new(json!({}));
+            player.status.has_frame = true;
+            player.status.duration = 1448.0;
+            player.status.position = 20.0;
+            player.hide();
+            state.player = Some(player);
+            state.home.form_factor = fluxa_ui::UiFormFactorJson::Tv;
+        });
+        host
+    }
+
+    fn target(host: &FluxaHost) -> Option<f64> {
+        host.with_state(|state| state.player.as_ref()?.scrub.map(|(to, _)| to))
+            .flatten()
+    }
+
+    fn change_track(host: &FluxaHost) {
+        host.with_state(|state| {
+            let args = ["set", "sid", "1"].map(str::to_owned).to_vec();
+            command(state, VideoCommand::Mpv(args));
+        });
+    }
+
+    #[test]
+    fn a_held_key_seeks_with_the_controls_hidden() {
+        let host = playing();
+        host.key_down(KeyInput::Key(Key::Right));
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(40.0));
+    }
+
+    #[test]
+    fn a_held_key_seeks_right_after_a_change_of_track() {
+        let host = playing();
+        change_track(&host);
+        host.key_down(KeyInput::Key(Key::Right));
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(40.0));
+    }
+
+    #[test]
+    fn a_key_held_while_loading_seeks_once_the_picture_is_there() {
+        let host = playing();
+        let picture = |there| {
+            host.with_state(|state| state.player.as_mut().unwrap().status.has_frame = there);
+        };
+        picture(false);
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), None);
+        picture(true);
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(30.0));
+    }
+
+    #[test]
+    fn up_and_down_lead_to_the_buttons() {
+        let host = playing();
+        change_track(&host);
+        host.key_down(KeyInput::Key(Key::Down));
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), None);
+        // Until the controls have gone.
+        host.with_state(|state| state.player.as_mut().unwrap().hide());
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(30.0));
+    }
+
+    #[test]
+    fn left_and_right_stay_in_an_open_menu() {
+        let host = playing();
+        host.with_state(|state| {
+            state.player.as_mut().unwrap().panel = Some(Panel::Menu(menu::Menu::Tracks));
+        });
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), None);
+    }
 }

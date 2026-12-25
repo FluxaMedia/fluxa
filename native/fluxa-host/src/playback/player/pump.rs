@@ -42,7 +42,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         .as_mut()
         .and_then(|player| player.scrub.take_if(|(_, at)| at.elapsed() >= SCRUB_COMMIT))
     {
-        command(state, VideoCommand::SeekTo(time));
+        input::send_scrub(state, time);
     }
     if let Some(Panel::Submit(submit)) = state
         .player

@@ -58,6 +58,8 @@ pub(crate) struct PlayerSession {
     pub(super) scrub_streak: u32,
     /// The remote is on the seek bar, also while the bar is not on screen yet.
     pub(super) on_seek_bar: bool,
+    /// The user went to another button since the controls came up.
+    pub(super) left_seek_bar: bool,
     /// A jump on its way: to, from, when.
     pub(super) jump: Option<(f64, f64, Instant)>,
     pub(super) passthrough: bool,
@@ -220,6 +222,7 @@ impl PlayerSession {
             scrub: None,
             scrub_streak: 0,
             on_seek_bar: false,
+            left_seek_bar: false,
             jump: None,
             overlay: Overlay::default(),
             panel: None,
