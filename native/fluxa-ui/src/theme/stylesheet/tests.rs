@@ -443,6 +443,18 @@ fn folded_one_off_classes_still_restyle_the_shared_class() {
 }
 
 #[test]
+fn default_sheet_never_styles_a_folded_class_name() {
+    for (legacy, canonical) in ALIASES.iter().filter(|(legacy, canonical)| legacy != canonical) {
+        let selector = format!(".{legacy}");
+        let used = DEFAULT_SHEET.match_indices(&selector).any(|(at, _)| {
+            !DEFAULT_SHEET[at + selector.len()..]
+                .starts_with(|next: char| next.is_alphanumeric() || next == '-' || next == '_')
+        });
+        assert!(!used, "{selector} would restyle every .{canonical}");
+    }
+}
+
+#[test]
 fn missing_transition_uses_the_fast_token() {
     assert_eq!(seconds(None), crate::theme::motion::fast());
     assert_eq!(seconds(Some("0s")), 0.0);

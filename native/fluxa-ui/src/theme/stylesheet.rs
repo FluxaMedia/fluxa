@@ -681,7 +681,6 @@ const ALIASES: &[(&str, &str)] = &[
     ("action-secondary", "btn-secondary"),
     ("menu-title", "hero-meta"),
     ("slide", "grow"),
-    ("sources-list", "grow"),
     ("search-fill", "grow"),
     ("modal-scroll", "grow"),
     ("center", "fill-space"),
