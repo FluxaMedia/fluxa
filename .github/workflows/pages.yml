@@ -24,6 +24,9 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v7
 
@@ -56,6 +59,10 @@ jobs:
         run: |
           export FLUXA_VERSION="${GITHUB_REF_NAME#v}"
           ./scripts/build-web.sh dist-web/site
+
+      - name: Deploy to Cloudflare Pages
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npx --yes wrangler@4.177.0 pages deploy dist-web/site --project-name fluxamedia --branch web
 
       - uses: actions/configure-pages@v5
 
