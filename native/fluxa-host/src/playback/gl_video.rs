@@ -16,10 +16,11 @@ use crate::{
     VideoCommand, VideoStatus, VideoTrack,
 };
 
-const OPTIONS: [(&str, &str); 8] = [
+const OPTIONS: [(&str, &str); 9] = [
     ("hwdec", "no"),
     ("vd-queue-enable", "yes"),
     ("vd-queue-max-secs", "2"),
+    ("video-timing-offset", "0"),
     ("gapless-audio", "no"),
     ("hr-seek", "no"),
     ("sub-font-provider", "none"),
