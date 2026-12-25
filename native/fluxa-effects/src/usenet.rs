@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod search;
+
 use crate::storage::Storage;
 
 pub const DEFAULT_CONNECTIONS: usize = 10;
@@ -20,6 +23,14 @@ pub struct Provider {
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub providers: Vec<Provider>,
+    pub indexers: Vec<Indexer>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Indexer {
+    pub url: String,
+    pub api_key: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,11 +101,8 @@ mod playback {
     use std::sync::{Mutex, MutexGuard};
     use std::time::Duration;
 
+    use super::{Config, search};
     use fluxa_streaming_engine::usenet_engine::{self, Settings, Stream, UsenetError};
-    use reqwest::Client;
-
-    use super::Config;
-    use crate::executor::BundledRoots;
 
     const MAX_NZB_BYTES: usize = 64 << 20;
 
@@ -119,44 +127,24 @@ mod playback {
         }
     }
 
-    async fn download(url: &str) -> Result<Vec<u8>, String> {
-        let client = Client::builder()
-            .bundled_roots()
-            .user_agent("Fluxa/1.0")
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|error| error.to_string())?;
-        let mut response = client
-            .get(url)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| error.without_url().to_string())?;
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| error.without_url().to_string())?
-        {
-            if body.len() + chunk.len() > MAX_NZB_BYTES {
-                return Err("the NZB is larger than 64 MiB".to_owned());
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(body)
-    }
-
     pub(crate) async fn start(config: Config, nzb_url: &str) -> Result<String, String> {
         stop();
         let ticket = TICKET.load(Ordering::SeqCst);
         if config.providers.is_empty() {
             return Err("usenet_unconfigured".to_owned());
         }
-        let nzb = download(nzb_url).await.map_err(|error| {
-            crate::log!("[fluxa-native] NZB download failed: {error}");
-            "usenet_nzb".to_owned()
-        })?;
-        let servers = config.providers.iter().map(super::Provider::server).collect();
+        let nzb_url = search::with_key(&config.indexers, nzb_url);
+        let nzb = search::fetch(&nzb_url, MAX_NZB_BYTES, Duration::from_secs(30))
+            .await
+            .map_err(|error| {
+                crate::log!("[fluxa-native] NZB download failed: {error}");
+                "usenet_nzb".to_owned()
+            })?;
+        let servers = config
+            .providers
+            .iter()
+            .map(super::Provider::server)
+            .collect();
         let stream = usenet_engine::open(&nzb, servers, Settings::default())
             .await
             .map_err(|error| {
@@ -196,4 +184,14 @@ pub fn stop() {}
 #[cfg(target_arch = "wasm32")]
 pub fn failure(_url: &str) -> Option<&'static str> {
     None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn test_indexer(indexer: Indexer) -> std::sync::mpsc::Receiver<Result<(), Fault>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let outcome = crate::executor::runtime().block_on(search::check(&indexer));
+        let _ = sender.send(outcome);
+    });
+    receiver
 }

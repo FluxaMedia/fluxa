@@ -2372,6 +2372,7 @@ dependencies = [
  "libc",
  "log",
  "reqwest",
+ "roxmltree 0.20.0",
  "rusqlite",
  "rustls",
  "serde",

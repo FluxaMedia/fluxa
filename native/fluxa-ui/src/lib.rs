@@ -22,27 +22,26 @@ use geometry::flex::*;
 pub use geometry::layout::*;
 pub use geometry::metrics::*;
 pub use input::interact::{
-    Dir, Neighbors, begin_focus_frame, is_auto_node, set_auto_focus,
-    take_focus_barrier, take_focus_neighbors, take_focus_targets,
+    Dir, Neighbors, begin_focus_frame, is_auto_node, set_auto_focus, take_focus_barrier,
+    take_focus_neighbors, take_focus_targets,
 };
 pub use input::navigation::*;
 pub use input::nodes::*;
 pub use input::scroll_physics::{ScrollFeel, ScrollMotion, VelocityTracker, drag as scroll_drag};
 pub use input::scroll_region::{
-    Reveal, ScrollAxis, ScrollId, ScrollRegion, report_scroll_region, set_strip_offset, take_scroll_regions,
+    Reveal, ScrollAxis, ScrollId, ScrollRegion, report_scroll_region, set_strip_offset,
+    take_scroll_regions,
 };
 pub use model::*;
 use render::paint::*;
 pub use screens::home::*;
 pub use screens::home_category::{HomeCategory, home_category, set_home_category};
 pub use skin::{
-    backdrop_size, episode_still_size,
-    EditView, MountedSkin, PaintInput, PlayingVideo, SharedShaper,
-    SkinFrame, SkinTarget, VideoRequest,
-    expanded_trailer, grid_windows, pager_swipe,
-    reveal_shelf_card, set_expanded_trailer, SeekPreview, set_seek_preview, player_video, playing_video, set_player_video, set_playing_video,
-    set_edit_view, set_realizer, skin_group_rect, take_video_request, transient_opacity,
-    over_video, video_playing, prime,
+    EditView, MountedSkin, PaintInput, PlayingVideo, SeekPreview, SharedShaper, SkinFrame,
+    SkinTarget, VideoRequest, backdrop_size, episode_still_size, expanded_trailer, grid_windows,
+    over_video, pager_swipe, player_video, playing_video, prime, reveal_shelf_card, set_edit_view,
+    set_expanded_trailer, set_player_video, set_playing_video, set_realizer, set_seek_preview,
+    skin_group_rect, take_video_request, transient_opacity, video_playing,
 };
 use theme::style::*;
 pub(crate) use theme::stylesheet::vars;
@@ -54,7 +53,8 @@ pub use widgets::components::{
     set_screen_covered, set_ui_settled, take_detail_modal_outcome,
 };
 pub use widgets::sidebar::{
-    nav_hot, set_immersive, set_nav_focus, set_nav_hot, take_nav_hot_changed, set_nav_live, set_nav_search, set_nav_sidebar, take_nav_search,
+    nav_hot, set_immersive, set_nav_focus, set_nav_hot, set_nav_live, set_nav_search,
+    set_nav_sidebar, take_nav_hot_changed, take_nav_search,
 };
 pub fn metric(name: &str) -> f32 {
     vars::px(name)
@@ -71,23 +71,20 @@ pub use screens::ambient::{
 pub use screens::calendar::calendar_data;
 pub use theme::motion::{reduce_motion, set_reduce_motion};
 pub use widgets::card_registry::{
-    CardIndex, card_preview, card_raw, each_card, index_cards, publish_cards,
-    preview_cards, publish_screen_cards,
-    register_cards,
+    CardIndex, card_preview, card_raw, each_card, index_cards, preview_cards, publish_cards,
+    publish_screen_cards, register_cards,
 };
 pub use widgets::components::{
-    ActionMenuItem, DOM_TRAILER, FocusedField, Glass, InputKind,
-    LAUNCH_SECONDS, NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook,
-    caret_flip_after, caret_rect, discover_recent, dismiss_text_toolbar, launch_nodes,
-    focused_field, input_kind, is_text_node, keyboard_inset, launch_elapsed, launch_holds,
-    launch_waiting, request_field_focus, set_input_caret, set_keyboard_inset, set_liquid_glass,
-    set_pending_field, text_grip_hit,
+    ActionMenuItem, DOM_TRAILER, FocusedField, Glass, InputKind, LAUNCH_SECONDS,
+    NODE_DISCOVER_RECENT_BASE, PendingField, SubtitleLook, caret_flip_after, caret_rect,
+    discover_recent, dismiss_text_toolbar, focused_field, input_kind, is_text_node, keyboard_inset,
+    launch_elapsed, launch_holds, launch_nodes, launch_waiting, request_field_focus,
+    set_input_caret, set_keyboard_inset, set_liquid_glass, set_pending_field, text_grip_hit,
 };
 pub use widgets::poster_overlay::{
-    Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, RATING_LOGOS, SashRow, SashType,
-    TopNumbers,
-    poster_rank, set_poster_enrichment, set_poster_landscape, set_poster_overlays,
-    set_poster_personal, set_rating_logos, set_top_numbers, top_numbers_key,
+    Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, RATING_LOGOS,
+    SashRow, SashType, TopNumbers, poster_rank, set_poster_enrichment, set_poster_landscape,
+    set_poster_overlays, set_poster_personal, set_rating_logos, set_top_numbers, top_numbers_key,
 };
 
 pub use screens::detail::detail_data;
@@ -99,10 +96,10 @@ pub use screens::guide::{
 pub use screens::player::{
     ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerModel, PlayerOptions, PlayerPanel,
     PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind, SourceBadge, StatsSection,
-    SyncRole, ToastGauge, content_warning_duration, format_time, player_base, player_cue, set_skin_cue,
-    has_recommendations_view, has_sources_view, is_sources_modal, player_data, player_data_for,
-    player_skinnable, player_toast_data, recommendations_data, sources_data, subtitle_lift,
-    torrent_status_lines,
+    SyncRole, ToastGauge, content_warning_duration, format_time, has_recommendations_view,
+    has_sources_view, is_sources_modal, player_base, player_cue, player_data, player_data_for,
+    player_skinnable, player_toast_data, recommendations_data, set_skin_cue, sources_data,
+    subtitle_lift, torrent_status_lines,
 };
 pub use screens::profiles::{
     PinFailure, PinPrompt, PinPurpose, ProfileAvatar, ProfileAvatarPack, ProfileDraft,
@@ -115,15 +112,16 @@ pub use screens::settings::{
     FolderEdit, FormatterPresetRow, FormatterRow, POSTER_FIELDS, PlayerBadgeChoice,
     REPORT_BODY_LIMIT, REPORT_TITLE_LIMIT, SETTINGS_SECTIONS, STYLE_CODE, SettingsModel,
     SettingsRow, SettingsSearchEntry, SettingsSection, ShortcutRow, SpeedState, SpeedView,
-    UpdateState, UpdateView, UsenetModel, UsenetProviderAction, UsenetProviderRow, account_source,
-    account_source_state, addon_action, addon_action_node, addon_configure_url, addon_enabled,
-    addon_title, addon_tracking_consent, addon_transport_url, addons_page, badge_input,
-    badge_input_label, category_pages, collection_input, collection_input_label,
-    collection_view_modes, dialog_data, external_player_applies, kit_section, option_label,
-    plugin_config_fields, plugin_config_input, poster_field, server_index, server_input,
-    settings_data, settings_link_url, settings_model_from_core_snapshot, settings_page_for_node,
-    settings_row_by_index, settings_row_label, settings_search_entries, setup_accepts,
-    setup_export, subtitle_style_rows, usenet_field_label, usenet_input, usenet_provider_action,
+    UpdateState, UpdateView, UsenetIndexerRow, UsenetModel, UsenetProviderAction,
+    UsenetProviderRow, account_source, account_source_state, addon_action, addon_action_node,
+    addon_configure_url, addon_enabled, addon_title, addon_tracking_consent, addon_transport_url,
+    addons_page, badge_input, badge_input_label, category_pages, collection_input,
+    collection_input_label, collection_view_modes, dialog_data, external_player_applies,
+    kit_section, option_label, plugin_config_fields, plugin_config_input, poster_field,
+    server_index, server_input, settings_data, settings_link_url,
+    settings_model_from_core_snapshot, settings_page_for_node, settings_row_by_index,
+    settings_row_label, settings_search_entries, setup_accepts, setup_export, subtitle_style_rows,
+    usenet_field_label, usenet_indexer_action, usenet_input, usenet_provider_action,
 };
 pub use screens::watch_together::{
     WatchChatView, WatchMemberView, WatchTicket, WatchTogetherModel, WatchTogetherRequest,

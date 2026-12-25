@@ -1,8 +1,9 @@
 use crate::*;
-use fluxa_effects::usenet::{self, Config, Provider};
+use fluxa_effects::usenet::{self, Config, Indexer, Provider};
 use fluxa_ui::{
-    NODE_SETTINGS_USENET_ADD, NODE_SETTINGS_USENET_PLAIN, NODE_SETTINGS_USENET_TLS,
-    USENET_PROVIDER_LIMIT, UsenetProviderAction, UsenetProviderRow,
+    NODE_SETTINGS_USENET_ADD, NODE_SETTINGS_USENET_INDEXER_ADD, NODE_SETTINGS_USENET_PLAIN,
+    NODE_SETTINGS_USENET_TLS, USENET_INDEXER_LIMIT, USENET_PROVIDER_LIMIT, UsenetIndexerRow,
+    UsenetProviderAction, UsenetProviderRow,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -18,8 +19,12 @@ pub(crate) struct State {
 pub(crate) fn is_node(node: u64) -> bool {
     matches!(
         node,
-        NODE_SETTINGS_USENET_ADD | NODE_SETTINGS_USENET_TLS | NODE_SETTINGS_USENET_PLAIN
+        NODE_SETTINGS_USENET_ADD
+            | NODE_SETTINGS_USENET_INDEXER_ADD
+            | NODE_SETTINGS_USENET_TLS
+            | NODE_SETTINGS_USENET_PLAIN
     ) || fluxa_ui::usenet_provider_action(node).is_some()
+        || fluxa_ui::usenet_indexer_action(node).is_some()
 }
 
 fn profile_id(state: &RendererState) -> Option<String> {
@@ -53,6 +58,24 @@ fn show(state: &mut RendererState, config: &Config) {
             }
         })
         .collect();
+    state.settings.usenet.indexers = config
+        .indexers
+        .iter()
+        .map(|indexer| {
+            let status = state.usenet.status.get(&indexer.url);
+            UsenetIndexerRow {
+                name: indexer_name(&indexer.url),
+                url: indexer.url.clone(),
+                status: status.map(|status| status.0),
+                failed: status.is_some_and(|status| status.1),
+            }
+        })
+        .collect();
+}
+
+fn indexer_name(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?']).next().unwrap_or(rest).to_owned()
 }
 
 pub(crate) fn refresh(state: &mut RendererState) {
@@ -67,8 +90,22 @@ pub(crate) fn refresh_if_stale(state: &mut RendererState) {
     }
 }
 
-fn typed_provider(fields: &[String; 5], plain: bool) -> Option<Provider> {
-    let [host, port, username, password, connections] = fields;
+fn typed_indexer(fields: &[String; 7]) -> Option<Indexer> {
+    let [.., url, key] = fields;
+    let url = url.trim();
+    let url = match url.split_once("://") {
+        Some(_) => url.to_owned(),
+        None if url.is_empty() => return None,
+        None => format!("https://{url}"),
+    };
+    Some(Indexer {
+        url,
+        api_key: key.trim().to_owned(),
+    })
+}
+
+fn typed_provider(fields: &[String; 7], plain: bool) -> Option<Provider> {
+    let [host, port, username, password, connections, ..] = fields;
     let host = host.trim();
     if host.is_empty() {
         return None;
@@ -126,9 +163,41 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
             return;
         }
         config.providers.push(provider.clone());
-        state.settings.usenet.fields = Default::default();
+        state.settings.usenet.fields[..5]
+            .iter_mut()
+            .for_each(String::clear);
         store(state, &profile, &config);
         test(state, provider);
+        return;
+    }
+    if node == NODE_SETTINGS_USENET_INDEXER_ADD {
+        let Some(indexer) = typed_indexer(&state.settings.usenet.fields) else {
+            return;
+        };
+        config
+            .indexers
+            .retain(|existing| existing.url != indexer.url);
+        if config.indexers.len() >= USENET_INDEXER_LIMIT {
+            return;
+        }
+        config.indexers.push(indexer.clone());
+        state.settings.usenet.fields[5..]
+            .iter_mut()
+            .for_each(String::clear);
+        store(state, &profile, &config);
+        test_indexer(state, indexer);
+        return;
+    }
+    if let Some((index, remove)) = fluxa_ui::usenet_indexer_action(node) {
+        if index >= config.indexers.len() {
+            return;
+        }
+        if remove {
+            config.indexers.remove(index);
+            store(state, &profile, &config);
+        } else {
+            test_indexer(state, config.indexers[index].clone());
+        }
         return;
     }
     let Some((index, action)) = fluxa_ui::usenet_provider_action(node) else {
@@ -152,21 +221,32 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn test(state: &mut RendererState, provider: Provider) {
-    let id = provider.id.clone();
+fn track(state: &mut RendererState, id: String, receiver: Receiver<Result<(), usenet::Fault>>) {
     state
         .usenet
         .status
         .insert(id.clone(), ("settings.usenet.testing", false));
-    state
-        .usenet
-        .tests
-        .push((id, usenet::test_provider(provider)));
+    state.usenet.tests.push((id, receiver));
     refresh(state);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn test(state: &mut RendererState, provider: Provider) {
+    let id = provider.id.clone();
+    track(state, id, usenet::test_provider(provider));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn test_indexer(state: &mut RendererState, indexer: Indexer) {
+    let id = indexer.url.clone();
+    track(state, id, usenet::test_indexer(indexer));
 }
 
 #[cfg(target_arch = "wasm32")]
 fn test(_state: &mut RendererState, _provider: Provider) {}
+
+#[cfg(target_arch = "wasm32")]
+fn test_indexer(_state: &mut RendererState, _indexer: Indexer) {}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn busy(state: &RendererState) -> bool {

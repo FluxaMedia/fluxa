@@ -356,6 +356,26 @@ impl EffectExecutor {
         Ok(json!({ "streams": streams }))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn indexer_query(&self, prefs: &Value, request: &Value) -> crate::usenet::search::Query {
+        let content_type = request
+            .get("contentType")
+            .and_then(Value::as_str)
+            .unwrap_or("movie");
+        let ids = request
+            .get("requestIds")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str);
+        let mut query = crate::usenet::search::Query::from_ids(content_type, ids);
+        if query.imdb.is_none() {
+            let context = self.stream_context(prefs, request).await;
+            query.title = context.titles.first().map(|entry| entry.title.clone());
+        }
+        query
+    }
+
     pub(super) async fn fetch_streams(&self, request: &Value) -> Result<Vec<Value>, String> {
         self.fetch_streams_into(request, None).await
     }
@@ -376,7 +396,13 @@ impl EffectExecutor {
         let scrapers = self.enabled_scrapers(request).await;
         #[cfg(target_arch = "wasm32")]
         let scrapers: Vec<Value> = Vec::new();
-        let usenet = !self.usenet_config().providers.is_empty();
+        let usenet_config = self.usenet_config();
+        let usenet = !usenet_config.providers.is_empty();
+        let indexers = match request.get("resource").and_then(Value::as_str) {
+            Some("subtitles") => Vec::new(),
+            _ if usenet => usenet_config.indexers,
+            _ => Vec::new(),
+        };
         let mut prefs = self.stream_prefs();
         if let Some(prefs) = prefs.as_object_mut() {
             prefs.insert("usenetReady".to_owned(), json!(usenet));
@@ -391,7 +417,11 @@ impl EffectExecutor {
         let kit_requests = core_value("resourceFetchExecutionPolicy", kit_request)
             .and_then(|policy| policy.get("requests").and_then(Value::as_array).cloned())
             .unwrap_or_default();
-        if requests.is_empty() && kit_requests.is_empty() && scrapers.is_empty() {
+        if requests.is_empty()
+            && kit_requests.is_empty()
+            && scrapers.is_empty()
+            && indexers.is_empty()
+        {
             return Ok(Vec::new());
         }
         let kit_range = requests.len()..requests.len() + kit_requests.len();
@@ -519,6 +549,24 @@ impl EffectExecutor {
                         Some(target) => executor.run_plugin_scraper(scraper, target).await,
                         None => Vec::new(),
                     };
+                    if let Some(progress) = &progress {
+                        progress(index, streams.clone());
+                    }
+                    (index, streams)
+                }));
+            }
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if !indexers.is_empty() {
+            let query = self.indexer_query(&prefs, request).await;
+            let first = jobs.len();
+            for (offset, indexer) in indexers.into_iter().enumerate() {
+                let query = query.clone();
+                let progress = progress.clone();
+                let index = first + offset;
+                jobs.push(Box::pin(async move {
+                    let streams = crate::usenet::search::search(&indexer, &query).await;
                     if let Some(progress) = &progress {
                         progress(index, streams.clone());
                     }
