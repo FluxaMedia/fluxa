@@ -8,11 +8,19 @@ profile="${FLUXA_WEB_PROFILE:-release}"
 out="${1:-dist-web/site}"
 www=native/fluxa-web/www
 cargo_flags=()
-[ "$profile" = release ] && cargo_flags+=(--release)
+if [ "$profile" = release ]; then
+  cargo_flags+=(--release)
+  export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+  export CARGO_PROFILE_RELEASE_LTO=fat
+  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+  export CARGO_PROFILE_RELEASE_STRIP=true
+  export CARGO_PROFILE_RELEASE_DEBUG=false
+fi
 
 export RUSTFLAGS="${RUSTFLAGS:-} --cfg getrandom_backend=\"wasm_js\""
 cargo build --manifest-path native/Cargo.toml -p fluxa-web --target wasm32-unknown-unknown "${cargo_flags[@]}"
-wasm-bindgen --target web --out-dir "$www/pkg" "native/target/wasm32-unknown-unknown/$profile/fluxa_web.wasm"
+target_dir="$(cargo metadata --manifest-path native/Cargo.toml --format-version 1 --no-deps | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).target_directory')"
+wasm-bindgen --target web --out-dir "$www/pkg" "$target_dir/wasm32-unknown-unknown/$profile/fluxa_web.wasm"
 
 rm -rf "$out"
 mkdir -p "$out"
