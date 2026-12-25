@@ -2840,6 +2840,33 @@
       }
     ]
   },
+  "poster_preview": {
+    "type": "row",
+    "class": "poster-preview",
+    "when": "prefs.preview",
+    "children": [
+      {
+        "each": "prefs.preview",
+        "as": "sample",
+        "template": {
+          "type": "column",
+          "class": "poster {sample.shape}",
+          "children": [
+            {
+              "type": "image",
+              "src": "{sample.artworkUrl}",
+              "class": "poster-art {sample.shape} surface solid",
+              "props": {
+                "posterOnly": true,
+                "overlayCard": "{sample.id}",
+                "rank": "{sample.rank}"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
   "settings_content": {
     "type": "column",
     "class": "page",

@@ -72,7 +72,8 @@ pub use screens::calendar::calendar_data;
 pub use theme::motion::{reduce_motion, set_reduce_motion};
 pub use widgets::card_registry::{
     CardIndex, card_preview, card_raw, each_card, index_cards, publish_cards,
-    publish_screen_cards, register_cards,
+    preview_cards, publish_screen_cards,
+    register_cards,
 };
 pub use widgets::components::{
     ActionMenuItem, DOM_TRAILER, FocusedField, Glass, InputKind,

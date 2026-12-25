@@ -72,6 +72,32 @@ pub fn each_card(mut visit: impl FnMut(&HomeCard)) {
     }
 }
 
+pub fn preview_cards(count: usize, landscape: bool) -> Vec<serde_json::Value> {
+    let mut picked: Vec<(u8, serde_json::Value)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    each_card(|card| {
+        let (Some(id), Some(art)) = (&card.id, &card.artwork_url) else {
+            return;
+        };
+        if card.row_kind == crate::HomeRowKind::Collection || !seen.insert(id.clone()) {
+            return;
+        }
+        let interest = u8::from(card.overlay.status.is_some()) * 2
+            + u8::from(card.overlay.rating.is_some());
+        let shape = if landscape { "landscape" } else { "vertical" };
+        picked.push((
+            interest,
+            serde_json::json!({"id": id, "artworkUrl": art, "shape": shape}),
+        ));
+    });
+    picked.sort_by_key(|(interest, _)| std::cmp::Reverse(*interest));
+    let mut cards: Vec<_> = picked.into_iter().take(count).map(|(_, card)| card).collect();
+    if let Some(first) = cards.first_mut() {
+        first["rank"] = serde_json::json!(1);
+    }
+    cards
+}
+
 pub(crate) fn card(id: &str) -> Option<SharedCard> {
     let home = HOME.read().ok()?;
     if let Some(card) = home.as_ref().and_then(|index| index.by_id.get(id)) {

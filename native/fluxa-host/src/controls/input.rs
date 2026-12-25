@@ -300,7 +300,7 @@ fn swipe_pager(state: &RendererState, end: [f32; 2]) -> bool {
     if dx.abs() < 60.0 || dx.abs() < dy.abs() * 1.15 {
         return false;
     }
-    if !matches!(state.active_scroll, Some(ScrollKey::Screen(_))) {
+    if !matches!(state.active_scroll, Some(ScrollKey::Screen(Route::Home))) {
         return false;
     }
     let Some(gpu) = state.gpu.as_ref() else {

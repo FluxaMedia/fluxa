@@ -63,33 +63,26 @@ pub fn expanded_trailer(context: &crate::gfx::Context) -> Option<Value> {
     context.data(|data| data.get_temp::<Value>(Id::new("skin-video-expanded")))
 }
 
-pub(super) type PagerState = (usize, f64, Option<usize>, f64);
+const ACTIVE_PAGER: &str = "skin-pager-active";
+const PAGER_TURN: &str = "skin-pager-turn";
 
-pub(super) fn pager_step(state: PagerState, count: usize, delta: isize, now: f64) -> PagerState {
-    let (index, ..) = state;
-    let next = (index as isize + delta).rem_euclid(count as isize) as usize;
-    (next, now, Some(index), now)
+pub(super) fn offer_swipe(context: &crate::gfx::Context, area: crate::gfx::Rect) {
+    context.data_mut(|data| data.insert_temp(Id::new(ACTIVE_PAGER), area));
 }
 
-const ACTIVE_PAGER: &str = "skin-pager-active";
+pub(super) fn take_swipe(context: &crate::gfx::Context) -> Option<bool> {
+    context.data_mut(|data| data.remove_temp::<bool>(Id::new(PAGER_TURN)))
+}
 
 pub fn pager_swipe(context: &crate::gfx::Context, at: crate::gfx::Pos2, forward: bool) -> bool {
-    let Some((rect, id, count)) =
-        context.data(|data| data.get_temp::<(crate::gfx::Rect, Id, usize)>(Id::new(ACTIVE_PAGER)))
-    else {
-        return false;
-    };
-    if !rect.contains(at) {
-        return false;
+    let hit = context
+        .data(|data| data.get_temp::<crate::gfx::Rect>(Id::new(ACTIVE_PAGER)))
+        .is_some_and(|area| area.contains(at));
+    if hit {
+        context.data_mut(|data| data.insert_temp(Id::new(PAGER_TURN), forward));
+        context.request_repaint();
     }
-    let now = context.input(|input| input.time());
-    let current = context
-        .data(|data| data.get_temp::<PagerState>(id))
-        .unwrap_or((0, now, None, f64::NEG_INFINITY));
-    let delta = if forward { 1 } else { -1 };
-    context.data_mut(|data| data.insert_temp(id, pager_step(current, count, delta, now)));
-    context.request_repaint();
-    true
+    hit
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

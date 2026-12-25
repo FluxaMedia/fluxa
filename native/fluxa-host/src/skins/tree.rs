@@ -842,6 +842,12 @@ pub(super) fn prefs_data(
     {
         data["skins"] = manager_data(settings.language());
     }
+    if fluxa_ui::SETTINGS_SECTIONS
+        .get(settings.active_section)
+        .is_some_and(|section| matches!(section.title, "Posters" | "Poster Badges"))
+    {
+        data["preview"] = json!(fluxa_ui::preview_cards(3, settings.poster_landscape()));
+    }
     if let Some(inputs) = data["inputs"].as_array_mut() {
         for input in inputs {
             let typed = input["key"].as_str().and_then(|key| fields.get(key));

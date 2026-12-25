@@ -177,7 +177,9 @@ impl MountedSkin {
         key
     }
 
-    fn turn_page(&self, widget: &Widget, context: &crate::gfx::Context) {
+    fn turn_page(&self, widget: &Widget, area: Rect, context: &crate::gfx::Context) {
+        crate::skin::offer_swipe(context, area);
+        let swipe = crate::skin::take_swipe(context);
         let interval = prop(&widget.skin, "interval").parse::<f64>().unwrap_or(8.0).max(1.0);
         let now = web_time::Instant::now();
         let count = widget.children.len();
@@ -194,9 +196,10 @@ impl MountedSkin {
             Some(_) => true,
             None => now.duration_since(*since).as_secs_f64() >= interval,
         };
-        if advance {
+        if advance || swipe.is_some() {
             *since = now;
-            widget.page.set((widget.page.get() + 1) % count);
+            let step = if swipe == Some(false) { count - 1 } else { 1 };
+            widget.page.set((widget.page.get() + step) % count);
             self.invalid.borrow_mut().push(widget.id);
             context.request_repaint();
         } else {
@@ -626,7 +629,7 @@ impl MountedSkin {
             let interactive = node.action.is_some() || input;
             let hovered = pointer.is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
             if node.kind == "pager" && widget.children.len() > 1 {
-                self.turn_page(widget, input_state.context);
+                self.turn_page(widget, rect, input_state.context);
             }
             if widget.role & RAIL != 0 {
                 rail_surface = Some(rect);

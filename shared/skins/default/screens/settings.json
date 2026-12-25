@@ -34,6 +34,9 @@
           ]
         },
         {
+          "include": "poster_preview"
+        },
+        {
           "include": "settings_content"
         }
       ]
@@ -165,6 +168,9 @@
           "type": "column",
           "tag": "main",
           "children": [
+            {
+              "include": "poster_preview"
+            },
             {
               "type": "scroll",
               "props": {
