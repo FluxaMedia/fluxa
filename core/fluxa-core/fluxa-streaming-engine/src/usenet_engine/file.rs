@@ -130,21 +130,4 @@ impl RemoteFile {
         }
         Err(bad("no article covers the requested offset"))
     }
-
-    pub async fn read(
-        &self,
-        fetcher: &Fetcher,
-        mut offset: u64,
-        len: usize,
-    ) -> Result<Vec<u8>, UsenetError> {
-        let mut out = Vec::with_capacity(len);
-        while out.len() < len {
-            let (_, _, article, skip) = self.locate(fetcher, offset).await?;
-            let chunk = &article.data[skip as usize..];
-            let chunk = &chunk[..chunk.len().min(len - out.len())];
-            out.extend_from_slice(chunk);
-            offset += chunk.len() as u64;
-        }
-        Ok(out)
-    }
 }

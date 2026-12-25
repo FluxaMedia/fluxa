@@ -232,11 +232,42 @@ pub struct Mock {
     pub counters: Arc<Counters>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub enum Refusal {
+    #[default]
+    Greeting502,
+    Greeting400,
+    Login481,
+}
+
 #[derive(Clone, Default)]
 pub struct Behaviour {
     pub delay: Duration,
+    pub bytes_per_second: Option<u64>,
     pub tls: Option<TlsAcceptor>,
     pub max_connections: Option<usize>,
+    pub refusal: Refusal,
+    pub drop_after: Option<usize>,
+    pub corrupt: Option<Arc<AtomicUsize>>,
+    pub stall: Option<Arc<AtomicUsize>>,
+    pub missing_reply: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct Link(tokio::sync::Mutex<Option<tokio::time::Instant>>);
+
+impl Link {
+    async fn carry(&self, bytes: usize, per_second: u64) {
+        let done = {
+            let mut free = self.0.lock().await;
+            let now = tokio::time::Instant::now();
+            let start = free.map_or(now, |at| at.max(now));
+            let done = start + Duration::from_secs_f64(bytes as f64 / per_second as f64);
+            *free = Some(done);
+            done
+        };
+        tokio::time::sleep_until(done).await;
+    }
 }
 
 pub async fn serve(articles: HashMap<String, Vec<u8>>, behaviour: Behaviour, port: u16) -> Mock {
@@ -245,10 +276,15 @@ pub async fn serve(articles: HashMap<String, Vec<u8>>, behaviour: Behaviour, por
     let counters = Arc::new(Counters::default());
     let shared = counters.clone();
     let articles = Arc::new(articles);
+    let link = Arc::new(Link::default());
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
-            let (articles, counters, behaviour) =
-                (articles.clone(), shared.clone(), behaviour.clone());
+            let (articles, counters, behaviour, link) = (
+                articles.clone(),
+                shared.clone(),
+                behaviour.clone(),
+                link.clone(),
+            );
             tokio::spawn(async move {
                 let open = counters.open.fetch_add(1, Ordering::SeqCst) + 1;
                 let refused = behaviour.max_connections.is_some_and(|max| open > max);
@@ -258,10 +294,10 @@ pub async fn serve(articles: HashMap<String, Vec<u8>>, behaviour: Behaviour, por
                 match behaviour.tls.clone() {
                     Some(tls) => {
                         if let Ok(stream) = tls.accept(socket).await {
-                            session(stream, &articles, &counters, &behaviour, refused).await;
+                            session(stream, &articles, &counters, &behaviour, &link, refused).await;
                         }
                     }
-                    None => session(socket, &articles, &counters, &behaviour, refused).await,
+                    None => session(socket, &articles, &counters, &behaviour, &link, refused).await,
                 }
                 counters.open.fetch_sub(1, Ordering::SeqCst);
             });
@@ -275,17 +311,22 @@ async fn session(
     articles: &HashMap<String, Vec<u8>>,
     counters: &Counters,
     behaviour: &Behaviour,
+    link: &Link,
     refused: bool,
 ) {
     let mut stream = BufReader::new(socket);
-    let greeting: &[u8] = if refused {
-        b"502 too many connections\r\n"
-    } else {
-        b"200 ready\r\n"
+    let greeting: &[u8] = match behaviour.refusal {
+        Refusal::Greeting502 if refused => b"502 too many connections\r\n",
+        Refusal::Greeting400 if refused => b"400 go away\r\n",
+        _ => b"200 ready\r\n",
     };
-    if stream.write_all(greeting).await.is_err() || stream.flush().await.is_err() || refused {
+    if stream.write_all(greeting).await.is_err() || stream.flush().await.is_err() {
         return;
     }
+    if refused && !matches!(behaviour.refusal, Refusal::Login481) {
+        return;
+    }
+    let mut served = 0;
     let mut authenticated = false;
     let mut line = String::new();
     loop {
@@ -297,6 +338,8 @@ async fn session(
         let mut reply = Vec::new();
         if command.strip_prefix("AUTHINFO USER ") == Some(USER) {
             reply.extend(b"381 password required\r\n");
+        } else if command.starts_with("AUTHINFO PASS ") && refused {
+            reply.extend(b"481 Too many connections for your account\r\n");
         } else if let Some(password) = command.strip_prefix("AUTHINFO PASS ") {
             authenticated = password == PASSWORD;
             reply.extend(if authenticated {
@@ -304,23 +347,57 @@ async fn session(
             } else {
                 b"481 denied\r\n"
             });
-        } else if let Some(id) = command.strip_prefix("BODY ") {
+        } else if let Some(id) = command.strip_prefix("ARTICLE ") {
             counters.bodies.fetch_add(1, Ordering::SeqCst);
             if !stream.buffer().is_empty() {
                 counters.pipelined.fetch_add(1, Ordering::SeqCst);
+            }
+            if behaviour.drop_after.is_some_and(|limit| served >= limit) {
+                return;
+            }
+            served += 1;
+            let silent = behaviour.stall.as_ref().is_some_and(|left| {
+                left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_ok()
+            });
+            if silent {
+                return std::future::pending().await;
             }
             tokio::time::sleep(behaviour.delay).await;
             match articles.get(id.trim_matches(['<', '>'])) {
                 _ if !authenticated => reply.extend(b"480 authentication required\r\n"),
                 Some(body) => {
-                    reply.extend(b"222 body follows\r\n");
+                    reply.extend(b"220 article follows\r\nSubject: fixture\r\n\r\n");
+                    let start = reply.len();
                     reply.extend(body);
+                    let damage = behaviour.corrupt.as_ref().is_some_and(|left| {
+                        left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                            .is_ok()
+                    });
+                    if damage {
+                        let data = body.windows(2).position(|w| w == b"\r\n").unwrap_or(0);
+                        let data = start + data + 2;
+                        let data = data
+                            + reply[data..]
+                                .windows(2)
+                                .position(|w| w == b"\r\n")
+                                .unwrap_or(0);
+                        reply[data + 2] ^= 1;
+                    }
                     reply.extend(b".\r\n");
                 }
-                None => reply.extend(b"430 no such article\r\n"),
+                None => reply.extend(
+                    behaviour
+                        .missing_reply
+                        .unwrap_or("430 no such article\r\n")
+                        .as_bytes(),
+                ),
             }
         } else {
             reply.extend(b"500 unknown command\r\n");
+        }
+        if let Some(per_second) = behaviour.bytes_per_second {
+            link.carry(reply.len(), per_second).await;
         }
         if stream.write_all(&reply).await.is_err() || stream.flush().await.is_err() {
             return;

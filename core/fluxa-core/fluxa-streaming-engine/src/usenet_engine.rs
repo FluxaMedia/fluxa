@@ -2,12 +2,11 @@ mod content;
 mod fetch;
 mod file;
 mod http;
-mod nntp;
 mod nzb;
 mod rar;
-mod yenc;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -23,7 +22,7 @@ pub struct NntpServer {
     pub username: String,
     pub password: String,
     pub connections: usize,
-    pub roots: Option<Arc<tokio_rustls::rustls::RootCertStore>>,
+    pub trusted_fingerprint: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -31,6 +30,7 @@ pub struct Settings {
     pub cache_bytes: usize,
     pub read_ahead: usize,
     pub pipeline: usize,
+    pub stall: Duration,
 }
 
 impl Default for Settings {
@@ -39,6 +39,7 @@ impl Default for Settings {
             cache_bytes: 64 << 20,
             read_ahead: 24,
             pipeline: 4,
+            stall: Duration::from_secs(20),
         }
     }
 }

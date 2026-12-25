@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use fluxa_streaming_engine::usenet_engine::{self, NntpServer, Settings, Stream, UsenetError};
-use support::{Behaviour, Mock, Post, Rar};
+use support::{Behaviour, Mock, Post, Rar, Refusal};
 
 const ARTICLE: usize = 16 * 1024;
 
@@ -17,7 +17,7 @@ fn server(port: u16) -> NntpServer {
         username: support::USER.into(),
         password: support::PASSWORD.into(),
         connections: 4,
-        roots: None,
+        trusted_fingerprint: None,
     }
 }
 
@@ -130,6 +130,7 @@ async fn cache_stays_within_budget_and_commands_are_pipelined() {
         cache_bytes: 10 * ARTICLE,
         read_ahead: 16,
         pipeline: 4,
+        ..Settings::default()
     };
     let behaviour = Behaviour {
         delay: Duration::from_millis(5),
@@ -178,6 +179,89 @@ async fn provider_connection_limit_below_the_setting_still_plays() {
     assert!(mock.counters.peak.load(Ordering::SeqCst) <= 2);
 }
 
+async fn plays_through(behaviour: Behaviour) -> Mock {
+    let data = support::payload(600_000, 17);
+    let post = support::post(&[("a.mkv".into(), data.clone())], ARTICLE);
+    let (stream, mock) = open(post, behaviour, Settings::default()).await;
+    let (_, body) = fetch(&stream.url, None).await;
+    assert!(body == data);
+    mock
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connection_limit_reported_at_login_is_not_a_bad_password() {
+    plays_through(Behaviour {
+        max_connections: Some(2),
+        refusal: Refusal::Login481,
+        delay: Duration::from_millis(5),
+        ..Behaviour::default()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connection_limit_reported_as_400_greeting_still_plays() {
+    plays_through(Behaviour {
+        max_connections: Some(2),
+        refusal: Refusal::Greeting400,
+        delay: Duration::from_millis(5),
+        ..Behaviour::default()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sockets_closed_by_the_provider_are_replaced() {
+    plays_through(Behaviour {
+        drop_after: Some(5),
+        ..Behaviour::default()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn damaged_delivery_is_asked_for_again() {
+    let damaged = Arc::new(3.into());
+    let mock = plays_through(Behaviour {
+        corrupt: Some(Arc::clone(&damaged)),
+        ..Behaviour::default()
+    })
+    .await;
+    assert_eq!(damaged.load(Ordering::SeqCst), 0);
+    assert!(mock.counters.bodies.load(Ordering::SeqCst) > 37);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn silent_socket_is_given_up_on() {
+    let data = support::payload(600_000, 8);
+    let post = support::post(&[("a.mkv".into(), data.clone())], ARTICLE);
+    let behaviour = Behaviour {
+        stall: Some(Arc::new(2.into())),
+        ..Behaviour::default()
+    };
+    let settings = Settings {
+        stall: Duration::from_millis(300),
+        ..Settings::default()
+    };
+    let (stream, _mock) = open(post, behaviour, settings).await;
+    let (_, body) = fetch(&stream.url, None).await;
+    assert!(body == data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn article_refused_with_423_counts_as_missing() {
+    let mut post = support::post(&[("a.mkv".into(), support::payload(100_000, 2))], ARTICLE);
+    post.articles.remove("file0.part0@mock.invalid");
+    let behaviour = Behaviour {
+        missing_reply: Some("423 no article with that number\r\n"),
+        ..Behaviour::default()
+    };
+    let mock = support::serve(post.articles, behaviour, 0).await;
+    let gone =
+        usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+    assert!(matches!(gone.err(), Some(UsenetError::MissingArticle(_))));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn wrong_password_and_missing_article_are_reported() {
     let post = support::post(&[("a.mkv".into(), support::payload(100_000, 2))], ARTICLE);
@@ -196,9 +280,10 @@ async fn wrong_password_and_missing_article_are_reported() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn tls_provider_is_verified_against_the_roots() {
+async fn tls_provider_is_accepted_by_its_pinned_certificate() {
+    use sha2::Digest;
     use tokio_rustls::TlsAcceptor;
-    use tokio_rustls::rustls::{RootCertStore, ServerConfig, crypto, pki_types::PrivateKeyDer};
+    use tokio_rustls::rustls::{ServerConfig, crypto, pki_types::PrivateKeyDer};
 
     let identity = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
     let certificate = identity.cert.der().clone();
@@ -224,9 +309,8 @@ async fn tls_provider_is_verified_against_the_roots() {
         usenet_engine::open(post.nzb.as_bytes(), untrusted.clone(), Settings::default()).await;
     assert!(matches!(refused.err(), Some(UsenetError::Connection(_))));
 
-    let mut roots = RootCertStore::empty();
-    roots.add(certificate).unwrap();
-    untrusted.roots = Some(Arc::new(roots));
+    let fingerprint = sha2::Sha256::digest(&certificate);
+    untrusted.trusted_fingerprint = Some(fingerprint.iter().map(|b| format!("{b:02x}")).collect());
     let stream = usenet_engine::open(post.nzb.as_bytes(), untrusted, Settings::default())
         .await
         .unwrap();

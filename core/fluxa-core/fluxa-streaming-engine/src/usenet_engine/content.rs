@@ -103,7 +103,7 @@ impl Archive<'_> {
             .entries
             .into_iter()
             .next()
-            .filter(|e| e.before && e.name == name && e.stored && !e.encrypted)
+            .filter(|e| e.name == name && e.stored && !e.encrypted)
             .ok_or_else(|| bad("continuation does not match the video"))?;
         Ok((header.rar5, entry))
     }
@@ -121,9 +121,6 @@ impl Archive<'_> {
         }
         let (rar5, middle) = self.continuation(second, &first.name).await.ok()?;
         let (_, tail) = self.continuation(last, &first.name).await.ok()?;
-        if !middle.after || tail.after {
-            return None;
-        }
         let mut extents = vec![self.extent(start, first), self.extent(second, &middle)];
         let mut total = first.packed + middle.packed + tail.packed;
         for volume in second + 1..last {
@@ -144,11 +141,11 @@ impl Archive<'_> {
     async fn map(self) -> Result<(String, u64, Vec<Extent>), UsenetError> {
         let mut found = None;
         for (volume, file) in self.volumes.iter().enumerate().take(3) {
-            let header = read_volume(self.fetcher, file, volume, |_| false).await?;
+            let header = read_volume(self.fetcher, file, volume, Entry::partial).await?;
             let video = header
                 .entries
                 .into_iter()
-                .filter(|e| !e.directory && !e.before && is_video(&e.name))
+                .filter(|e| e.unpacked > 0 && is_video(&e.name))
                 .max_by_key(|e| e.unpacked);
             if let Some(entry) = video {
                 found = Some((volume, entry));
@@ -163,16 +160,18 @@ impl Archive<'_> {
             return Err(UsenetError::UnsupportedArchive("compressed video"));
         }
         let mut extents = vec![self.extent(start, &first)];
-        if first.after {
+        if first.partial() {
             if let Some(predicted) = self.predict(&first, start).await {
                 extents = predicted;
             } else {
+                let mut mapped = first.packed;
                 for volume in start + 1.. {
-                    let (_, entry) = self.continuation(volume, &first.name).await?;
-                    extents.push(self.extent(volume, &entry));
-                    if !entry.after {
+                    if mapped >= first.unpacked {
                         break;
                     }
+                    let (_, entry) = self.continuation(volume, &first.name).await?;
+                    mapped += entry.packed;
+                    extents.push(self.extent(volume, &entry));
                 }
             }
         }

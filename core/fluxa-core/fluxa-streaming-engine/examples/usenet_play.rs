@@ -16,7 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         username: var("NNTP_USER"),
         password: var("NNTP_PASSWORD"),
         connections: var("NNTP_CONNECTIONS").parse().unwrap_or(10),
-        roots: None,
+        trusted_fingerprint: None,
     };
     let nzb = std::fs::read(path)?;
     let stream = usenet_engine::open(&nzb, server, Settings::default()).await?;

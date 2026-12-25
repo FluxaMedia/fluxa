@@ -4,14 +4,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bytes::Bytes;
+use nzb_decode::decode_yenc;
+use nzb_nntp::pool::PooledConnection;
+use nzb_nntp::{ConnectionPool, NntpError, Pipeline, ServerConfig};
 use tokio::sync::{Notify, watch};
-use tokio_rustls::rustls::ClientConfig;
 use tokio_util::sync::CancellationToken;
 
-use super::nntp::{Body, Connection, tls_config};
 use super::{NntpServer, Settings, UsenetError};
 
-const IDLE: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: u32 = 4;
 const MAX_REFUSALS: u32 = 30;
 
@@ -118,10 +118,79 @@ impl State {
     }
 }
 
+fn connection_limit(reply: &str) -> bool {
+    let reply = reply.to_ascii_lowercase();
+    [
+        "too many connections",
+        "maximum connections",
+        "max connections",
+        "connection limit",
+        "connections limit",
+        "welcome code 400",
+    ]
+    .iter()
+    .any(|phrase| reply.contains(phrase))
+}
+
+fn failure(error: NntpError) -> UsenetError {
+    match error {
+        NntpError::Auth(reply)
+        | NntpError::AuthRequired(reply)
+        | NntpError::PermissionDenied(reply)
+        | NntpError::Protocol(reply)
+            if connection_limit(&reply) =>
+        {
+            UsenetError::TooManyConnections
+        }
+        NntpError::Auth(_) | NntpError::AuthRequired(_) | NntpError::PermissionDenied(_) => {
+            UsenetError::Authentication
+        }
+        NntpError::ServiceUnavailable(_) => UsenetError::TooManyConnections,
+        other => UsenetError::Connection(other.to_string()),
+    }
+}
+
+fn decode(raw: &[u8]) -> Result<Article, UsenetError> {
+    let bad = |why: String| UsenetError::BadArticle(why);
+    let part = decode_yenc(raw).map_err(|e| bad(e.to_string()))?;
+    let file_size = part.file_size.ok_or_else(|| bad("no file size".into()))?;
+    let len = part.data.len() as u64;
+    let begin = part.part_begin.unwrap_or(0);
+    let end = part.part_end.unwrap_or(file_size);
+    if len == 0 || end.checked_sub(begin) != Some(len) || end > file_size {
+        return Err(bad("inconsistent part range".into()));
+    }
+    Ok(Article {
+        file_size,
+        begin,
+        data: Bytes::from(part.data),
+    })
+}
+
+async fn unwanted(inflight: &VecDeque<Arc<Job>>) {
+    for job in inflight {
+        job.slot.closed().await;
+    }
+}
+
+fn server_config(server: &NntpServer, settings: Settings) -> ServerConfig {
+    let login = !server.username.is_empty();
+    let mut config = ServerConfig::new("usenet", &server.host);
+    config.port = server.port;
+    config.ssl = server.tls;
+    config.username = login.then(|| server.username.clone());
+    config.password = login.then(|| server.password.clone());
+    config.connections = server.connections.clamp(1, 100) as u16;
+    config.pipelining = settings.pipeline.clamp(1, 32) as u8;
+    config.ramp_up_delay_ms = 20;
+    config.trusted_fingerprint = server.trusted_fingerprint.clone();
+    config.connect_timeout_secs = 15;
+    config
+}
+
 pub struct Fetcher {
-    server: NntpServer,
+    pool: ConnectionPool,
     pub settings: Settings,
-    tls: Arc<ClientConfig>,
     state: Mutex<State>,
     wake: Notify,
     closed: CancellationToken,
@@ -130,14 +199,14 @@ pub struct Fetcher {
 
 impl Fetcher {
     pub fn start(server: NntpServer, settings: Settings) -> Result<Arc<Self>, UsenetError> {
-        let injected = |s: &str| s.contains(['\r', '\n']);
+        let injected = |s: &str| s.contains(['\r', '\n', '\0']);
         if injected(&server.username) || injected(&server.password) {
             return Err(UsenetError::Authentication);
         }
-        let connections = server.connections.clamp(1, 100);
+        let config = server_config(&server, settings);
+        let connections = config.connections;
         let fetcher = Arc::new(Self {
-            tls: tls_config(&server)?,
-            server,
+            pool: ConnectionPool::new(Arc::new(config)),
             settings,
             state: Mutex::default(),
             wake: Notify::new(),
@@ -249,20 +318,6 @@ impl Fetcher {
         state.fatal = Some(error);
     }
 
-    fn abandon(&self, inflight: &VecDeque<Arc<Job>>) -> bool {
-        if inflight.iter().any(|job| job.slot.receiver_count() > 0) {
-            return false;
-        }
-        let mut state = self.state();
-        if inflight.iter().any(|job| job.slot.receiver_count() > 0) {
-            return false;
-        }
-        for job in inflight {
-            state.pending.remove(&job.id);
-        }
-        true
-    }
-
     async fn next_job(&self) -> Arc<Job> {
         loop {
             let woken = self.wake.notified();
@@ -289,111 +344,107 @@ impl Fetcher {
     }
 
     async fn run(&self) {
-        let mut connection: Option<Connection> = None;
-        let mut inflight: VecDeque<Arc<Job>> = VecDeque::new();
+        let mut connection: Option<PooledConnection> = None;
         loop {
-            if inflight.is_empty() {
-                let job = match tokio::time::timeout(IDLE, self.next_job()).await {
-                    Ok(job) => job,
-                    Err(_) => {
-                        connection = None;
-                        self.next_job().await
+            let ready = self.state().take();
+            let job = match ready {
+                Some(job) => job,
+                None => {
+                    if let Some(idle) = connection.take() {
+                        self.pool.release(idle);
                     }
-                };
-                inflight.push_back(job);
-                if let Err(error) = self.start_batch(&mut connection, &mut inflight).await {
-                    self.recover(&mut connection, &mut inflight, error).await;
-                    continue;
+                    self.next_job().await
                 }
-            }
-            if let Err(error) = self.receive(&mut connection, &mut inflight).await {
-                self.recover(&mut connection, &mut inflight, error).await;
+            };
+            let mut inflight = VecDeque::from([job]);
+            if let Err(error) = self.transfer(&mut connection, &mut inflight).await {
+                if let Some(broken) = connection.take() {
+                    self.pool.discard(broken);
+                }
+                self.recover(inflight, error).await;
             }
         }
     }
 
-    async fn start_batch(
+    async fn transfer(
         &self,
-        connection: &mut Option<Connection>,
+        connection: &mut Option<PooledConnection>,
         inflight: &mut VecDeque<Arc<Job>>,
     ) -> Result<(), UsenetError> {
-        if connection.is_none() {
-            *connection = Some(Connection::open(&self.server, self.tls.clone()).await?);
-        }
-        let queued = inflight.len();
-        while inflight.len() < self.settings.pipeline.max(1) {
-            let Some(job) = self.extra_job() else { break };
-            inflight.push_back(job);
-        }
-        self.send(connection, inflight.range(queued - 1..)).await
-    }
-
-    async fn send(
-        &self,
-        connection: &mut Option<Connection>,
-        jobs: impl Iterator<Item = &Arc<Job>>,
-    ) -> Result<(), UsenetError> {
-        let commands: String = jobs.map(|job| format!("BODY <{}>\r\n", job.id)).collect();
-        match connection {
-            Some(connection) if !commands.is_empty() => connection.send(&commands).await,
-            _ => Ok(()),
-        }
-    }
-
-    async fn receive(
-        &self,
-        connection: &mut Option<Connection>,
-        inflight: &mut VecDeque<Arc<Job>>,
-    ) -> Result<(), UsenetError> {
-        let Some(open) = connection.as_mut() else {
-            return Err(UsenetError::Connection("no connection".into()));
+        let mut pooled = match connection.take() {
+            Some(pooled) => pooled,
+            None => self.pool.acquire().await.map_err(failure)?,
         };
-        let body = open.body(|| self.abandon(inflight)).await?;
-        if matches!(body, Body::Abandoned) {
-            *connection = None;
-            inflight.clear();
-            return Ok(());
+        let depth = self.settings.pipeline.clamp(1, 32);
+        let mut pipeline = Pipeline::new(depth as u8);
+        for job in inflight.iter() {
+            pipeline.submit(job.id.to_string(), 0);
         }
-        let Some(job) = inflight.pop_front() else {
-            return Ok(());
-        };
-        match body {
-            Body::Part(Ok(part)) => {
-                self.downloads.fetch_add(1, Ordering::Relaxed);
-                let article = Article {
-                    file_size: part.file_size,
-                    begin: part.begin,
-                    data: Bytes::from(part.data),
-                };
-                self.finish(&job, Ok(Arc::new(article)));
+        while !inflight.is_empty() {
+            while inflight.len() < depth {
+                let Some(job) = self.extra_job() else { break };
+                pipeline.submit(job.id.to_string(), 0);
+                inflight.push_back(job);
             }
-            Body::Part(Err(error)) => self.requeue(job, &error),
-            Body::Missing => {
-                let id = job.id.to_string();
-                self.finish(&job, Err(UsenetError::MissingArticle(id)));
+            pipeline
+                .flush_sends(&mut pooled.conn)
+                .await
+                .map_err(failure)?;
+            let received = tokio::select! {
+                received = tokio::time::timeout(
+                    self.settings.stall,
+                    pipeline.receive_one(&mut pooled.conn),
+                ) => received
+                    .map_err(|_| UsenetError::Connection("the provider stopped answering".into()))?,
+                () = unwanted(inflight) => {
+                    self.pool.discard(pooled);
+                    self.put_back(inflight.drain(..));
+                    return Ok(());
+                }
+            };
+            let Some(reply) = received.map_err(failure)? else {
+                return Err(UsenetError::Connection("lost a pipelined reply".into()));
+            };
+            match reply.result {
+                Ok(response) => {
+                    let Some(job) = inflight.pop_front() else {
+                        break;
+                    };
+                    match decode(&response.data.unwrap_or_default()) {
+                        Ok(article) => {
+                            self.downloads.fetch_add(1, Ordering::Relaxed);
+                            self.finish(&job, Ok(Arc::new(article)));
+                        }
+                        Err(error) => self.requeue(job, &error),
+                    }
+                }
+                Err(NntpError::ArticleNotFound(_) | NntpError::NoArticleSelected(_)) => {
+                    if let Some(job) = inflight.pop_front() {
+                        let id = job.id.to_string();
+                        self.finish(&job, Err(UsenetError::MissingArticle(id)));
+                    }
+                }
+                Err(error) => return Err(failure(error)),
             }
-            Body::Abandoned => {}
         }
-        let queued = inflight.len();
-        while inflight.len() < self.settings.pipeline.max(1) {
-            let Some(job) = self.extra_job() else { break };
-            inflight.push_back(job);
-        }
-        self.send(connection, inflight.range(queued..)).await
+        *connection = Some(pooled);
+        Ok(())
     }
 
-    async fn recover(
-        &self,
-        connection: &mut Option<Connection>,
-        inflight: &mut VecDeque<Arc<Job>>,
-        error: UsenetError,
-    ) {
-        *connection = None;
+    fn put_back(&self, jobs: impl Iterator<Item = Arc<Job>>) {
+        let mut state = self.state();
+        for job in jobs {
+            job.taken.store(false, Ordering::Relaxed);
+            state.urgent.push_back(job);
+        }
+        self.wake.notify_waiters();
+    }
+
+    async fn recover(&self, inflight: VecDeque<Arc<Job>>, error: UsenetError) {
         if error == UsenetError::Authentication {
-            inflight.clear();
             return self.fail_all(error);
         }
-        for job in inflight.drain(..) {
+        for job in inflight {
             self.requeue(job, &error);
         }
         let pause = if error == UsenetError::TooManyConnections {
