@@ -21,6 +21,12 @@
   --sash-foreign-text: #AABEF5;
   --sash-must-see-fill: #1E7850;
   --sash-must-see-text: #6EE1AA;
+  --sash-watchlist-fill: #2F5A8C;
+  --sash-watchlist-text: #A8CFF5;
+  --sash-true-story-fill: #7A4A28;
+  --sash-true-story-text: #EBC19C;
+  --sash-cult-fill: #6A2A62;
+  --sash-cult-text: #E7ABDD;
   --sash-black: #0A0A0CE8;
   --sash-frosted-fill: #222228CD;
   --sash-frosted-border: #FFFFFF50;
@@ -1271,11 +1277,11 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .episode-grid .thumb { width: 100%; }
   .episode-grid .episode-text { width: 100%; }
   .episode-strip { display: none; }
-  .detail-hero { height: 88vh; }
+  .detail-hero { height: 66vh; }
   .detail-hero .scrim-side { background: linear-gradient(to right, color-mix(in srgb, var(--color-background) 90%, transparent) 0%, color-mix(in srgb, var(--color-background) 45%, transparent) 40%, color-mix(in srgb, var(--color-background) 0%, transparent) 68%); }
   .detail-hero .scrim-bottom { height: 100%; background: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, color-mix(in srgb, var(--color-background) 0%, transparent) 64%, var(--color-background) 100%); }
   .detail-hero .synopsis { font-size: 16px; line-height: 1.5; width: 544px; color: #C3C6D0; }
-  .detail-hero header .icon-btn { width: 50px; height: 50px; border-radius: var(--radius-pill); background: #FFFFFF2E; }
+  .detail-hero header .icon-btn { width: 50px; height: 50px; border-radius: var(--radius-pill); background: transparent; }
   .detail-hero .actions span { max-width: 22rem; }
   .detail-hero .actions { gap: var(--step-12); }
   .detail-hero .actions .primary { height: 50px; padding: 0 28px; }

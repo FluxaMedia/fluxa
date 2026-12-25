@@ -84,7 +84,8 @@ pub use widgets::components::{
     set_pending_field, text_grip_hit,
 };
 pub use widgets::poster_overlay::{
-    Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, TopNumbers,
+    Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, SashRow, SashType,
+    TopNumbers,
     poster_rank, set_poster_enrichment, set_poster_landscape, set_poster_overlays,
     set_poster_personal, set_rating_logos, set_top_numbers, top_numbers_key,
 };

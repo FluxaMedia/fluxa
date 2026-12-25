@@ -15,6 +15,9 @@ pub(super) enum SashKind {
     Status(PosterStatus),
     Foreign,
     MustSee,
+    Watchlist,
+    TrueStory,
+    Cult,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,32 +61,61 @@ impl NotchLook {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SashPriority {
-    StatusFirst,
-    AwardsFirst,
-    TrendingFirst,
+pub enum SashType {
+    Status,
+    Trending,
+    Awards,
+    Watchlist,
+    MustSee,
+    TrueStory,
+    Cult,
+    Foreign,
+    Lifecycle,
 }
 
-impl SashPriority {
-    pub(super) fn parse(value: Option<&str>) -> Self {
-        match value {
-            Some("awards_first") => SashPriority::AwardsFirst,
-            Some("trending_first") => SashPriority::TrendingFirst,
-            _ => SashPriority::StatusFirst,
+impl SashType {
+    pub const ALL: [SashType; 9] = [
+        SashType::Status,
+        SashType::Trending,
+        SashType::Awards,
+        SashType::Watchlist,
+        SashType::MustSee,
+        SashType::TrueStory,
+        SashType::Cult,
+        SashType::Foreign,
+        SashType::Lifecycle,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SashType::Status => "status",
+            SashType::Trending => "trending",
+            SashType::Awards => "awards",
+            SashType::Watchlist => "watchlist",
+            SashType::MustSee => "must_see",
+            SashType::TrueStory => "true_story",
+            SashType::Cult => "cult",
+            SashType::Foreign => "foreign",
+            SashType::Lifecycle => "lifecycle",
         }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|sash| sash.key() == key)
+    }
+
+    pub fn title_key(self) -> String {
+        format!("settings.sash.{}", self.key())
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SashSources {
-    pub awards: bool,
-    pub trending: bool,
-    pub lifecycle: bool,
-    pub foreign: bool,
-    pub must_see: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SashRow {
+    pub sash: SashType,
+    pub enabled: bool,
 }
 
-pub(crate) fn label_keys() -> [(&'static str, &'static str); 33] {
+pub(crate) fn label_keys() -> [(&'static str, &'static str); 35] {
     [
         ("upcoming", "poster.badge.upcoming"),
         ("new_season", "poster.badge.new_season"),
@@ -106,6 +138,8 @@ pub(crate) fn label_keys() -> [(&'static str, &'static str); 33] {
         ("foreign", "poster.badge.foreign"),
         ("must_see", "poster.badge.must_see"),
         ("watchlist", "poster.badge.watchlist"),
+        ("true_story", "poster.badge.true_story"),
+        ("cult", "poster.badge.cult"),
         ("month1", "poster.month.1"),
         ("month2", "poster.month.2"),
         ("month3", "poster.month.3"),
@@ -136,6 +170,9 @@ impl SashKind {
             SashKind::Status(status) => status.slug(),
             SashKind::Foreign => "foreign",
             SashKind::MustSee => "must_see",
+            SashKind::Watchlist => "watchlist",
+            SashKind::TrueStory => "true_story",
+            SashKind::Cult => "cult",
         }
     }
 
@@ -156,6 +193,18 @@ impl SashKind {
                 crate::vars::paint("sash-foreign-fill"),
                 crate::vars::paint("sash-foreign-text"),
             ),
+            SashKind::Watchlist => (
+                crate::vars::paint("sash-watchlist-fill"),
+                crate::vars::paint("sash-watchlist-text"),
+            ),
+            SashKind::TrueStory => (
+                crate::vars::paint("sash-true-story-fill"),
+                crate::vars::paint("sash-true-story-text"),
+            ),
+            SashKind::Cult => (
+                crate::vars::paint("sash-cult-fill"),
+                crate::vars::paint("sash-cult-text"),
+            ),
             SashKind::MustSee => (
                 crate::vars::paint("sash-must-see-fill"),
                 crate::vars::paint("sash-must-see-text"),
@@ -169,74 +218,50 @@ pub(super) fn pick(
     facts: &PosterFacts,
     graded: Option<&Graded>,
     trending: Option<u32>,
+    saved: bool,
 ) -> Option<SashKind> {
-    let sources = overlays.sources;
-    let mut awards = Vec::new();
-    if sources.awards {
-        if let Some(won) = graded.and_then(|graded| graded.oscar) {
-            awards.push(SashKind::Award(Award::Oscar, won));
-        }
-        for (award, won) in graded.map(|graded| graded.awards.as_slice()).unwrap_or(&[]) {
-            let kind = SashKind::Award(*award, *won);
-            if !awards.contains(&kind) {
-                awards.push(kind);
-            }
-        }
-        awards.sort_by_key(|kind| match kind {
-            SashKind::Award(_, won) => !won,
-            _ => true,
-        });
-    }
-    let trending = trending
-        .filter(|_| sources.trending)
-        .map(SashKind::Trending);
-    let status = overlays
-        .status
-        .filter(|placement| *placement == Placement::Sash)
-        .and(facts.status)
-        .map(
-            |status| match (status, graded.is_some_and(|graded| graded.is_ended())) {
-                (PosterStatus::NewEpisode, true) => PosterStatus::Finale,
-                (status, _) => status,
-            },
-        )
-        .map(SashKind::Status);
-    let lifecycle = sources
-        .lifecycle
-        .then(|| graded.and_then(|graded| graded.lifecycle(facts)))
-        .flatten()
-        .map(SashKind::Status);
-    let foreign = (sources.foreign
-        && graded.is_some_and(|graded| graded.is_foreign(&overlays.language)))
-    .then_some(SashKind::Foreign);
-    let must_see = (sources.must_see
-        && graded.is_some_and(|graded| {
-            graded
-                .rating("metacritic")
-                .is_some_and(|score| score >= 81.0)
-        }))
-    .then_some(SashKind::MustSee);
+    overlays.sashes.iter().find_map(|sash| match sash {
+        SashType::Status => status(overlays, facts, graded),
+        SashType::Trending => trending.map(SashKind::Trending),
+        SashType::Awards => best_award(graded?),
+        SashType::Watchlist => saved.then_some(SashKind::Watchlist),
+        SashType::MustSee => graded
+            .and_then(|graded| graded.rating("metacritic"))
+            .filter(|score| *score >= 81.0)
+            .map(|_| SashKind::MustSee),
+        SashType::TrueStory => graded?.true_story.then_some(SashKind::TrueStory),
+        SashType::Cult => graded?.cult.then_some(SashKind::Cult),
+        SashType::Foreign => graded?
+            .is_foreign(&overlays.language)
+            .then_some(SashKind::Foreign),
+        SashType::Lifecycle => graded?.lifecycle(facts).map(SashKind::Status),
+    })
+}
 
-    let mut order: Vec<Option<SashKind>> = Vec::new();
-    match overlays.priority {
-        SashPriority::StatusFirst => {
-            order.push(status);
-            order.push(trending);
-            order.extend(awards.into_iter().map(Some));
-        }
-        SashPriority::AwardsFirst => {
-            order.extend(awards.into_iter().map(Some));
-            order.push(trending);
-            order.push(status);
-        }
-        SashPriority::TrendingFirst => {
-            order.push(trending);
-            order.extend(awards.into_iter().map(Some));
-            order.push(status);
-        }
-    }
-    order.extend([must_see, foreign, lifecycle]);
-    order.into_iter().flatten().next()
+fn status(
+    overlays: &PosterOverlays,
+    facts: &PosterFacts,
+    graded: Option<&Graded>,
+) -> Option<SashKind> {
+    overlays
+        .status
+        .filter(|placement| *placement == Placement::Sash)?;
+    Some(SashKind::Status(
+        match (facts.status?, graded.is_some_and(Graded::is_ended)) {
+            (PosterStatus::NewEpisode, true) => PosterStatus::Finale,
+            (status, _) => status,
+        },
+    ))
+}
+
+fn best_award(graded: &Graded) -> Option<SashKind> {
+    graded
+        .oscar
+        .map(|won| (Award::Oscar, won))
+        .into_iter()
+        .chain(graded.awards.iter().copied())
+        .min_by_key(|(_, won)| !won)
+        .map(|(award, won)| SashKind::Award(award, won))
 }
 
 impl Graded {

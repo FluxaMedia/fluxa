@@ -156,6 +156,8 @@ pub(super) struct Graded {
     pub(super) ratings: Vec<(&'static str, f32)>,
     pub(super) language: Option<String>,
     pub(super) status: Option<String>,
+    pub(super) true_story: bool,
+    pub(super) cult: bool,
 }
 
 const RATING_SOURCES: [&str; 12] = [
@@ -361,6 +363,10 @@ impl Enrichment {
                     ratings: ratings(item),
                     language: text(&["original_language", "language"]),
                     status: text(&["status"]),
+                    true_story: keywords.contains(&"based-on-true-story"),
+                    cult: keywords
+                        .iter()
+                        .any(|keyword| matches!(*keyword, "cult-film" | "cult-classic")),
                 },
             );
         }

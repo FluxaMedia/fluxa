@@ -80,6 +80,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 || crate::screens::ambient::activate_node(state, node)
                 || crate::screens::hero_catalogs::activate_node(state, node)
                 || crate::screens::detail_sections::activate_node(state, node)
+                || crate::screens::poster_sashes::activate_node(state, node)
                 || crate::system::downloads::activate_node(state, node)
                 || crate::screens::guide::activate_node(state, node)
             {

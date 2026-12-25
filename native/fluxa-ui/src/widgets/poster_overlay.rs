@@ -124,8 +124,7 @@ pub struct PosterOverlays {
     pub scale: f32,
     pub labels: Vec<(&'static str, String)>,
     pub language: String,
-    pub sources: SashSources,
-    pub priority: SashPriority,
+    pub sashes: Vec<SashType>,
     pub sash_style: SashStyle,
     pub notch_look: NotchLook,
     pub meta_order: MetaOrder,
@@ -182,10 +181,8 @@ pub(crate) fn setting_default(key: &str) -> Option<&'static serde_json::Value> {
                 "posterSavedBadge": false,
                 "posterFadeTint": false,
                 "posterFadeStrength": "high",
-                "posterTrendingBadge": true,
                 "posterSashStyle": "diagonal",
                 "posterNotchStyle": "frosted",
-                "posterSashPriority": "status_first",
                 "posterTextless": false,
                 "posterAgeCountry": "auto",
                 "posterTrendingSource": "week",
@@ -197,12 +194,8 @@ pub(crate) fn setting_default(key: &str) -> Option<&'static serde_json::Value> {
                 "posterMuteUnreleased": false,
                 "posterReleaseDisc": false,
                 "posterBandStyle": "light",
-                "posterLifecycleSash": false,
-                "posterForeignSash": false,
-                "posterMustSeeSash": false,
                 "posterQualityBadges": true,
                 "posterAgeRating": true,
-                "posterAwardBadge": true,
                 "posterRatingSource": "imdb",
                 "posterTopNumbers": false,
                 "posterTopNumbersRows": "trending",
@@ -217,6 +210,18 @@ pub(crate) fn setting_default(key: &str) -> Option<&'static serde_json::Value> {
 }
 
 impl crate::SettingsModel {
+    fn sash_rows(&self) -> Vec<SashRow> {
+        if !self.sash_order.is_empty() {
+            return self.sash_order.clone();
+        }
+        [SashType::Status, SashType::Trending, SashType::Awards]
+            .map(|sash| SashRow {
+                sash,
+                enabled: true,
+            })
+            .to_vec()
+    }
+
     pub fn poster_landscape(&self) -> bool {
         self.bool_value("posterLandscapeMode")
     }
@@ -251,14 +256,15 @@ impl crate::SettingsModel {
                     .to_vec()
             },
             language: self.str_value("language").unwrap_or("en").to_owned(),
-            sources: SashSources {
-                awards: enabled && self.bool_value("posterAwardBadge"),
-                trending: enabled && self.bool_value("posterTrendingBadge"),
-                lifecycle: enabled && self.bool_value("posterLifecycleSash"),
-                foreign: enabled && self.bool_value("posterForeignSash"),
-                must_see: enabled && self.bool_value("posterMustSeeSash"),
+            sashes: if enabled {
+                self.sash_rows()
+                    .into_iter()
+                    .filter(|row| row.enabled)
+                    .map(|row| row.sash)
+                    .collect()
+            } else {
+                Vec::new()
             },
-            priority: SashPriority::parse(self.str_value("posterSashPriority")),
             sash_style: SashStyle::parse(self.str_value("posterSashStyle")),
             notch_look: NotchLook::parse(self.str_value("posterNotchStyle")),
             meta_order: MetaOrder::parse(self.str_value("posterMetaOrder")),
@@ -537,7 +543,7 @@ pub(crate) fn paint(
         .as_deref()
         .and_then(|enrichment| enrichment.trending(facts));
     let mut drop = 0.0;
-    if let Some(kind) = sashes::pick(&overlays, facts, graded, trending) {
+    if let Some(kind) = sashes::pick(&overlays, facts, graded, trending, personal.saved) {
         let tab = sashes::draw(canvas, rect, &overlays, kind, tones.map(|[_, tint]| tint), frost);
         match (overlays.sash_style, tab) {
             (SashStyle::Diagonal, _) => stacks[Placement::TopRight as usize] = rect.width() * 0.34,
@@ -977,12 +983,12 @@ mod tests {
         let graded = enrichment.graded(&facts);
         let mut overlays = test_overlays();
         assert_eq!(
-            sashes::pick(&overlays, &facts, graded, None),
+            sashes::pick(&overlays, &facts, graded, None, false),
             Some(sashes::SashKind::Status(PosterStatus::NewEpisode))
         );
-        overlays.priority = SashPriority::AwardsFirst;
+        overlays.sashes = vec![SashType::Awards, SashType::Status];
         assert_eq!(
-            sashes::pick(&overlays, &facts, graded, None),
+            sashes::pick(&overlays, &facts, graded, None, false),
             Some(sashes::SashKind::Award(Award::Emmy, true))
         );
     }
@@ -998,7 +1004,7 @@ mod tests {
         };
         let overlays = test_overlays();
         assert_eq!(
-            sashes::pick(&overlays, &facts, enrichment.graded(&facts), None),
+            sashes::pick(&overlays, &facts, enrichment.graded(&facts), None, false),
             Some(sashes::SashKind::Status(PosterStatus::Finale))
         );
     }
@@ -1020,12 +1026,7 @@ mod tests {
             scale: 1.0,
             labels: Vec::new(),
             language: "en".into(),
-            sources: SashSources {
-                awards: true,
-                trending: true,
-                ..Default::default()
-            },
-            priority: SashPriority::StatusFirst,
+            sashes: vec![SashType::Status, SashType::Trending, SashType::Awards],
             sash_style: SashStyle::Diagonal,
             notch_look: NotchLook::Frosted,
             meta_order: MetaOrder::YearGenreScore,

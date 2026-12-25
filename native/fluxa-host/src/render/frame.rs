@@ -448,6 +448,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::screens::hero_badges::tick(state);
     crate::images::prefetch::tick(state);
     crate::screens::detail_sections::sync_settings(state);
+    crate::screens::poster_sashes::sync_settings(state);
     timer.mark("screens");
     crate::playback::trailer::tick(state);
     timer.mark("trailer");

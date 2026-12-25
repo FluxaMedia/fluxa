@@ -62,6 +62,7 @@ pub struct SettingsModel {
     pub ambient_minutes: u32,
     pub ambient_limit: usize,
     pub detail_sections: Vec<DetailSectionRow>,
+    pub sash_order: Vec<crate::SashRow>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -360,6 +361,7 @@ pub fn settings_model_from_core_snapshot(snapshot: &impl crate::Root) -> Setting
         ambient_minutes: 5,
         ambient_limit: 3,
         detail_sections: Vec::new(),
+        sash_order: Vec::new(),
         mdblist_lists: Vec::new(),
         tracker_names: Vec::new(),
         media_servers: Vec::new(),

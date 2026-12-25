@@ -9,6 +9,7 @@ mod blocks;
 mod collections;
 mod compact;
 mod detail_sections;
+mod sash_order;
 mod extended;
 mod fields;
 mod hero;

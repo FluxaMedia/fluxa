@@ -26,7 +26,7 @@ pub(in super::super) const STREAM_BADGES_SETTINGS: [SettingsRow; 9] = [
     row("Text formatter", "streamFormatterEnabled", &[]),
 ];
 
-pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
+pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 45] = [
     row(
         "Card corners",
         "cardCornerPreset",
@@ -128,7 +128,6 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
     row("Watched badge", "posterWatchedBadge", &[]),
     row("Progress bar", "posterProgressBar", &[]),
     row("Library badge", "posterSavedBadge", &[]),
-    row("Trending sash", "posterTrendingBadge", &[]),
     row("Band style", "posterBandStyle", &["light", "dark"]),
     row("Release date disc", "posterReleaseDisc", &[]),
     row(
@@ -146,7 +145,6 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
     ),
     row("Age rating", "posterAgeRating", &[]),
     row("Quality badges", "posterQualityBadges", &[]),
-    row("Award sash", "posterAwardBadge", &[]),
     row(
         "Sash style",
         "posterSashStyle",
@@ -157,14 +155,6 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
         "posterNotchStyle",
         &["frosted", "black", "silver", "gold", "tinted"],
     ),
-    row(
-        "Sash priority",
-        "posterSashPriority",
-        &["status_first", "awards_first", "trending_first"],
-    ),
-    row("Ended and cancelled", "posterLifecycleSash", &[]),
-    row("Foreign language", "posterForeignSash", &[]),
-    row("Must see", "posterMustSeeSash", &[]),
     row("Top numbers", "posterTopNumbers", &[]),
     row(
         "Numbered rows",
@@ -203,8 +193,8 @@ pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 7] = [
     (2, "settings.group.expanded_posters"),
     (8, "settings.group.poster_overlays"),
     (7, "settings.group.poster_rating"),
-    (13, "settings.group.poster_badges"),
-    (6, "settings.group.poster_sashes"),
+    (11, "settings.group.poster_badges"),
+    (2, "settings.group.poster_sashes"),
     (7, "settings.group.poster_top_numbers"),
 ];
 

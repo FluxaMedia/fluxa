@@ -22,8 +22,11 @@ resvg = "0.48"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tiny-skia = "0.12"
-wgpu = { version = "30", default-features = false, features = ["dx12", "gles", "metal", "vulkan", "wgsl"] }
+wgpu = { version = "30", default-features = false, features = ["gles", "wgsl"] }
 winit = { version = "0.30.13", optional = true }
+
+[target.'cfg(not(all(target_os = "linux", target_arch = "arm")))'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["dx12", "metal", "vulkan"] }
 
 [[example]]
 name = "native-home"
