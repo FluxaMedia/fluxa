@@ -20,6 +20,10 @@ native = [
     "dep:tokio-util",
     "dep:tower-http",
     "dep:url",
+    "dep:crc32fast",
+    "dep:quick-xml",
+    "dep:tokio-rustls",
+    "dep:webpki-roots",
 ]
 
 [dependencies]
@@ -30,6 +34,10 @@ tower-http = { version = "0.7", features = ["cors"], optional = true }
 fluxa_core = { workspace = true, optional = true }
 fluxa_media = { workspace = true, optional = true }
 memchr = "2"
+crc32fast = { version = "1", optional = true }
+quick-xml = { version = "0.41", optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "aws-lc-rs"], optional = true }
+webpki-roots = { version = "1", optional = true }
 librqbit = { git = "https://github.com/KhooLy/rqbit.git", rev = "b9811216", package = "librqbit", default-features = false, features = ["rust-tls", "disable-upload"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "form", "rustls", "stream"], optional = true }
 serde = { workspace = true }
@@ -40,3 +48,4 @@ url = { version = "2", optional = true }
 
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

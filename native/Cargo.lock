@@ -2683,18 +2683,22 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bytes",
+ "crc32fast",
  "fluxa_core",
  "fluxa_media",
  "futures-util",
  "librqbit",
  "memchr",
+ "quick-xml",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tower-http 0.7.1",
  "url",
+ "webpki-roots 1.0.10",
 ]
 
 [[package]]
