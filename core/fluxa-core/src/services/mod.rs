@@ -273,6 +273,15 @@ pub(crate) fn provider_calendar_plan_json(args_json: &str) -> Option<String> {
     (registry::provider(str_field(&args, "provider"))?.calendar_plan?)(args_json)
 }
 
+pub(crate) fn provider_calendar_follow_up_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let requests = match str_field(&args, "provider") {
+        "anilist" => anilist::anilist_calendar_follow_up(&args),
+        _ => Vec::new(),
+    };
+    serde_json::to_string(&requests).ok()
+}
+
 pub(crate) fn provider_library_snapshot_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
     let responses = args.get("responses").cloned().unwrap_or(json!({}));

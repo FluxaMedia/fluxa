@@ -67,38 +67,66 @@ pub(crate) fn anilist_snapshot(responses: &Value, now_ms: i64) -> Value {
     })
 }
 
+fn anilist_paged(args: &Value, key: &str, query: String) -> Value {
+    let mut plan = request(
+        "anilist",
+        args,
+        "POST",
+        ANILIST_GRAPHQL.to_owned(),
+        json!({"query": query, "variables": {"page": 1}}),
+    );
+    plan["key"] = json!(key);
+    plan
+}
+
+fn month_bounds(args: &Value) -> Option<(i64, i64)> {
+    let year = args.get("year")?.as_i64()?;
+    let month = args.get("month")?.as_i64()?;
+    let first = jiff::civil::Date::new(year.try_into().ok()?, month.try_into().ok()?, 1).ok()?;
+    let start = jiff::tz::TimeZone::UTC
+        .to_timestamp(first.at(0, 0, 0, 0))
+        .ok()?
+        .as_second();
+    Some((start, start + i64::from(first.days_in_month()) * 86_400))
+}
+
 pub(crate) fn anilist_calendar_plan_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
     let year = args.get("year")?.as_i64()?;
     let month = args.get("month")?.as_i64()?;
-    let plan = |key: &str, filter: String, schedule: &str| {
+    let plan = |key: &str, filter: String| {
         let query = format!(
-            "query{{Page(perPage:50){{media(type:ANIME,onList:true,{filter}){{id title{{romaji english}} coverImage{{large}} airingSchedule({schedule}perPage:50){{nodes{{airingAt episode}}}}}}}}}}"
+            "query($page:Int){{Page(page:$page,perPage:50){{pageInfo{{hasNextPage}} media(type:ANIME,onList:true,{filter}){{id}}}}}}"
         );
-        let mut plan = request(
-            "anilist",
-            &args,
-            "POST",
-            ANILIST_GRAPHQL.to_owned(),
-            json!({"query": query}),
-        );
-        plan["key"] = json!(key);
-        plan
+        anilist_paged(&args, key, query)
     };
     let month_start = year * 10_000 + month * 100;
     serde_json::to_string(&json!([
-        plan(
-            "releasing",
-            "status:RELEASING".to_owned(),
-            "notYetAired:true,"
-        ),
+        plan("releasing", "status:RELEASING".to_owned()),
         plan(
             "finished",
-            format!("status:FINISHED,endDate_greater:{month_start}"),
-            ""
+            format!("status:FINISHED,endDate_greater:{month_start}")
         ),
     ]))
     .ok()
+}
+
+pub(crate) fn anilist_calendar_follow_up(args: &Value) -> Vec<Value> {
+    let ids: Vec<i64> = ["releasing", "finished"]
+        .iter()
+        .filter_map(|key| args.pointer(&format!("/responses/{key}/data/Page/media")))
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|media| media.get("id")?.as_i64())
+        .collect();
+    let Some((start, end)) = month_bounds(args).filter(|_| !ids.is_empty()) else {
+        return Vec::new();
+    };
+    let after = start - 1;
+    let query = format!(
+        "query($page:Int){{Page(page:$page,perPage:50){{pageInfo{{hasNextPage}} airingSchedules(mediaId_in:{ids:?},airingAt_greater:{after},airingAt_lesser:{end},sort:TIME){{airingAt episode media{{id title{{romaji english}} coverImage{{large}}}}}}}}}}"
+    );
+    vec![anilist_paged(args, "airing", query)]
 }
 
 pub(crate) fn anilist_save(args: &Value, content_id: &str, fields: Value) -> Option<Value> {

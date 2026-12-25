@@ -138,15 +138,15 @@ fn mdblist_movie_releases_keep_their_own_event_id() {
 #[test]
 fn anilist_airings_outside_the_month_are_skipped_and_keep_a_numeric_offset() {
     let nodes = json!([
-        {"episode": 1, "airingAt": 1_796_083_199},
-        {"episode": 2, "airingAt": 1_796_083_200},
-        {"episode": 3, "airingAt": 1_798_761_599},
-        {"episode": 4, "airingAt": 1_798_761_600},
+        {"episode": 1, "airingAt": 1_796_083_199, "media": {"id": 5}},
+        {"episode": 2, "airingAt": 1_796_083_200, "media": {"id": 5}},
+        {"episode": 3, "airingAt": 1_798_761_599, "media": {"id": 5}},
+        {"episode": 4, "airingAt": 1_798_761_600, "media": {"id": 5}},
     ]);
     let items: Value = serde_json::from_str(
         &provider_calendar_items_json(
-            &json!({"provider": "anilist", "year": 2026, "month": 12, "anilist": {"releasing":
-            {"data": {"Page": {"media": [{"id": 5, "airingSchedule": {"nodes": nodes}}]}}}}})
+            &json!({"provider": "anilist", "year": 2026, "month": 12, "anilist": {"airing":
+            {"data": {"Page": {"airingSchedules": nodes}}}}})
             .to_string(),
         )
         .unwrap(),

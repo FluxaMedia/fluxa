@@ -24,6 +24,9 @@ pub(crate) fn route_provider_library(method: &str, args_json: &str) -> Outcome {
         "detailSimilarItems" => opt_json(crate::services::similar::detail_similar_items_json(
             args_json,
         )),
+        "providerCalendarFollowUp" => {
+            opt_json(crate::services::provider_calendar_follow_up_json(args_json))
+        }
         "providerCalendarPlan" => opt_json(crate::services::provider_calendar_plan_json(args_json)),
         "providerWriteRequests" => {
             opt_json(crate::services::provider_write_requests_json(args_json))

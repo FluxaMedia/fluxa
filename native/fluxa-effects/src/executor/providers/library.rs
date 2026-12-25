@@ -38,11 +38,16 @@ pub(super) fn next_page(
 }
 
 pub(super) fn next_chunk(plan: &Value, page: u64, last: &Value) -> Option<Value> {
-    if last.pointer("/data/MediaListCollection/hasNextChunk") != Some(&Value::Bool(true)) {
+    let more = |path: &str| last.pointer(path) == Some(&Value::Bool(true));
+    let variable = if more("/data/MediaListCollection/hasNextChunk") {
+        "/body/variables/chunk"
+    } else if more("/data/Page/pageInfo/hasNextPage") {
+        "/body/variables/page"
+    } else {
         return None;
-    }
+    };
     let mut request = plan.clone();
-    *request.pointer_mut("/body/variables/chunk")? = json!(page);
+    *request.pointer_mut(variable)? = json!(page);
     Some(request)
 }
 
@@ -228,7 +233,7 @@ impl EffectExecutor {
         credentials["year"] = json!(year);
         credentials["month"] = json!(month);
         credentials["provider"] = json!(provider);
-        let Some(plan) = core_value("providerCalendarPlan", credentials) else {
+        let Some(plan) = core_value("providerCalendarPlan", credentials.clone()) else {
             return json!([]);
         };
         let cache_key = format!(
@@ -245,20 +250,37 @@ impl EffectExecutor {
             .filter(|_| fresh);
         if responses.is_none() {
             let mut fetched = Map::new();
+            let mut expected = 0;
+            let mut complete = true;
             if let Ok(client) = http_client() {
-                for request in plan.as_array().into_iter().flatten() {
-                    match Self::provider_get(&client, request, provider).await {
-                        Ok(body) => {
-                            fetched.insert(str_field(request, "key").to_owned(), body);
+                let mut pending = plan.as_array().cloned().unwrap_or_default();
+                let mut followed = false;
+                while !pending.is_empty() {
+                    for request in std::mem::take(&mut pending) {
+                        match Self::provider_get_all(&client, &request, provider).await {
+                            Ok(body) => {
+                                fetched.insert(str_field(&request, "key").to_owned(), body);
+                                expected += 1;
+                            }
+                            Err(error) => {
+                                complete = false;
+                                crate::report!(
+                                    "[fluxa-native] {provider} calendar failed: {error}"
+                                );
+                            }
                         }
-                        Err(error) => {
-                            crate::report!("[fluxa-native] {provider} calendar failed: {error}");
-                            break;
-                        }
+                    }
+                    if complete && !followed {
+                        let mut args = credentials.clone();
+                        args["responses"] = Value::Object(fetched.clone());
+                        pending = core_value("providerCalendarFollowUp", args)
+                            .and_then(|requests| requests.as_array().cloned())
+                            .unwrap_or_default();
+                        followed = true;
                     }
                 }
             }
-            responses = if fetched.len() == plan.as_array().map_or(0, Vec::len) {
+            responses = if complete && expected > 0 {
                 let fetched = Value::Object(fetched);
                 let _ = self.storage.write_json(
                     &cache_key,

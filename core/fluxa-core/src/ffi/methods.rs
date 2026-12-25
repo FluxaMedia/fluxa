@@ -142,6 +142,7 @@ static METHODS: &[(&str, Router)] = &[
     ("providerAuthRequest", route_provider_library),
     ("providerAuthorizeUrl", route_provider_library),
     ("providerAvailabilityPlan", route_headless_adapter_plan),
+    ("providerCalendarFollowUp", route_provider_library),
     ("providerCalendarItems", route_external_sync),
     ("providerCalendarPlan", route_provider_library),
     ("providerLibraryRequests", route_provider_library),
