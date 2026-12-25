@@ -11,3 +11,4 @@ android-mobile-x86_64
 android-tv-arm64-v8a
 android-tv-armeabi-v7a
 android-tv-x86_64
+tizen-armv7
