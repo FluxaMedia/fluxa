@@ -65,7 +65,9 @@ impl FluxaHost {
             if !over_skip && let Some(player) = state.player.as_mut() {
                 player.touch();
             }
-            state.input_events.push(fluxa_input::Event::PointerMoved(position));
+            state
+                .input_events
+                .push(fluxa_input::Event::PointerMoved(position));
         });
     }
 
@@ -112,9 +114,7 @@ impl FluxaHost {
             {
                 return;
             }
-            if state.welcome.is_some()
-                && matches!(button, MouseButton::Primary)
-            {
+            if state.welcome.is_some() && matches!(button, MouseButton::Primary) {
                 let position = [position.x, position.y];
                 let event = if pressed {
                     UiEvent::PointerDown {
@@ -229,11 +229,19 @@ impl FluxaHost {
     }
 
     pub fn input_text(&self, text: &str) {
-        self.with_state(|state| state.input_events.push(fluxa_input::Event::Text(text.to_owned())));
+        self.with_state(|state| {
+            state
+                .input_events
+                .push(fluxa_input::Event::Text(text.to_owned()))
+        });
     }
 
     pub fn input_paste(&self, text: &str) {
-        self.with_state(|state| state.input_events.push(fluxa_input::Event::Paste(text.to_owned())));
+        self.with_state(|state| {
+            state
+                .input_events
+                .push(fluxa_input::Event::Paste(text.to_owned()))
+        });
     }
 
     pub fn take_copied(&self) -> Option<String> {
@@ -432,10 +440,8 @@ impl FluxaHost {
     }
 
     pub fn caret_bounds(&self) -> Option<[f32; 4]> {
-        self.peek(|state| {
-            state.access.caret.map(|[x, y, w, h]| [x, y, w, h])
-        })
-        .flatten()
+        self.peek(|state| state.access.caret.map(|[x, y, w, h]| [x, y, w, h]))
+            .flatten()
     }
 
     pub fn focused_bounds(&self) -> Option<[f32; 4]> {
