@@ -1,5 +1,4 @@
 use std::io::Cursor;
-use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use image_webp::WebPDecoder;
 
@@ -10,41 +9,63 @@ struct Decoded {
     image: fluxa_ui::gfx::ColorImage,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+type Frames = std::sync::mpsc::Receiver<Decoded>;
+#[cfg(target_arch = "wasm32")]
+type Frames = Box<dyn Iterator<Item = Decoded> + Send>;
+
 #[derive(Default)]
 pub(crate) struct LaunchClip {
-    frames: Option<Receiver<Decoded>>,
+    frames: Option<Frames>,
     texture: Option<fluxa_ui::gfx::TextureHandle>,
     shown_until: f32,
     last: f32,
 }
 
-fn decode_ahead() -> Receiver<Decoded> {
-    let (sender, receiver) = sync_channel(4);
-    std::thread::spawn(move || {
-        let Ok(mut decoder) = WebPDecoder::new(Cursor::new(CLIP)) else {
-            return;
-        };
-        let Some(length) = decoder.output_buffer_size() else {
-            return;
-        };
+fn clip() -> impl Iterator<Item = Decoded> {
+    let mut decoder = WebPDecoder::new(Cursor::new(CLIP)).ok();
+    std::iter::from_fn(move || {
+        let decoder = decoder.as_mut()?;
+        let mut pixels = vec![0; decoder.output_buffer_size()?];
+        let millis = decoder.read_frame(&mut pixels).ok()?;
         let (width, height) = decoder.dimensions();
         let size = [width as usize, height as usize];
-        loop {
-            let mut pixels = vec![0; length];
-            let Ok(millis) = decoder.read_frame(&mut pixels) else {
-                break;
-            };
-            let image = if decoder.has_alpha() {
-                fluxa_ui::gfx::ColorImage::from_rgba_premultiplied(size, &pixels)
-            } else {
-                fluxa_ui::gfx::ColorImage::from_rgb(size, &pixels)
-            };
-            if sender.send(Decoded { millis, image }).is_err() {
+        let image = if decoder.has_alpha() {
+            fluxa_ui::gfx::ColorImage::from_rgba_premultiplied(size, &pixels)
+        } else {
+            fluxa_ui::gfx::ColorImage::from_rgb(size, &pixels)
+        };
+        Some(Decoded { millis, image })
+    })
+    .fuse()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn decode_ahead() -> Frames {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+    std::thread::spawn(move || {
+        for frame in clip() {
+            if sender.send(frame).is_err() {
                 break;
             }
         }
     });
     receiver
+}
+
+#[cfg(target_arch = "wasm32")]
+fn decode_ahead() -> Frames {
+    Box::new(clip())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn ready(frames: &mut Frames) -> Option<Decoded> {
+    frames.try_recv().ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn ready(frames: &mut Frames) -> Option<Decoded> {
+    frames.next()
 }
 
 impl LaunchClip {
@@ -69,10 +90,8 @@ impl LaunchClip {
             match &mut self.texture {
                 Some(texture) => texture.set(image, fluxa_ui::gfx::TextureOptions::LINEAR),
                 None => {
-                    self.texture = Some(context.load_texture(
-                        image,
-                        fluxa_ui::gfx::TextureOptions::LINEAR,
-                    ));
+                    self.texture =
+                        Some(context.load_texture(image, fluxa_ui::gfx::TextureOptions::LINEAR));
                 }
             }
         }
@@ -80,16 +99,14 @@ impl LaunchClip {
     }
 
     fn advance(&mut self, elapsed: f32) -> Option<fluxa_ui::gfx::ColorImage> {
-        let frames = self.frames.as_ref()?;
+        let frames = self.frames.as_mut()?;
         let mut latest = None;
         while self.shown_until <= elapsed {
-            match frames.try_recv() {
-                Ok(frame) => {
-                    self.shown_until += frame.millis as f32 / 1000.0;
-                    latest = Some(frame.image);
-                }
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
+            let Some(frame) = ready(frames) else {
+                break;
+            };
+            self.shown_until += frame.millis as f32 / 1000.0;
+            latest = Some(frame.image);
         }
         latest
     }

@@ -79,6 +79,9 @@ impl FluxaWeb {
         webgpu: bool,
         image_proxy: Option<String>,
     ) -> Result<FluxaWeb, JsValue> {
+        std::panic::set_hook(Box::new(|info| {
+            web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
+        }));
         fluxa_host::set_logger(log);
         fluxa_host::dom_images::set_enabled(true);
         if let Some(proxy) = image_proxy.filter(|proxy| !proxy.is_empty()) {
