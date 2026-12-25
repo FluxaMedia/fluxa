@@ -14,7 +14,16 @@ pub(crate) fn ring_look(
     let color = skinned
         .filter(|style| style.border.a() > 0)
         .map_or_else(crate::accent, |style| style.border);
-    let (rect, radius) = slide(context, Id::new("fluxa-focus-ring"), node, scope, rect, radius);
+    let seconds = f64::from(crate::vars::px("focus-ring-slide"));
+    let (rect, radius) = slide(
+        context,
+        Id::new("fluxa-focus-ring"),
+        node,
+        scope,
+        rect,
+        radius,
+        seconds,
+    );
     (rect.expand(width), radius + width, width, color)
 }
 
@@ -46,12 +55,12 @@ fn slide(
     scope: u64,
     rect: Rect,
     radius: f32,
+    seconds: f64,
 ) -> (Rect, f32) {
     let now = context.input(|input| input.time());
     let previous = context
         .data(|data| data.get_temp::<RingState>(id))
         .filter(|state| state.scope == scope);
-    let seconds = f64::from(crate::vars::px("focus-ring-slide"));
     let snap = seconds <= 0.0 || crate::theme::motion::reduced();
     let state = match previous {
         Some(previous) if !snap => {
@@ -134,7 +143,7 @@ mod tests {
         };
         let mut shown = Rect::ZERO;
         context.run(input, |context| {
-            shown = slide(context, Id::new("ring"), node, scope, rect, 0.0).0;
+            shown = slide(context, Id::new("ring"), node, scope, rect, 0.0, 0.17).0;
         });
         shown
     }
