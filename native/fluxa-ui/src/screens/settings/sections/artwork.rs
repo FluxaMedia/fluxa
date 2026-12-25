@@ -9,7 +9,7 @@ pub(in super::super) const STREAM_BADGES_SETTINGS: [SettingsRow; 9] = [
         "Badge theme",
         "streamBadgeTheme",
         &[
-            "vivid", "classic", "soft", "neon", "gold", "sunset", "cinema",
+            "glass", "soft", "neon", "gold", "sunset", "cinema",
         ],
     ),
     row(

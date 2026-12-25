@@ -160,6 +160,7 @@ pub struct SourceBadge {
     pub text: Option<Color32>,
     pub border: Option<Color32>,
     pub outline: bool,
+    pub glass: bool,
     pub image: Option<String>,
     pub essential: bool,
 }
@@ -684,6 +685,7 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
                 .map(|badge| {
                     serde_json::json!({
                         "label": badge.label,
+                        "style": if badge.glass { "glass-badge" } else { "" },
                         "fill": if badge.outline { String::new() } else { hex(badge.fill) },
                         "text": hex(badge.text),
                         "border": hex(badge.border.or(badge.outline.then_some(badge.fill).flatten())),

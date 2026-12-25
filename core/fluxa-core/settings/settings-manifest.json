@@ -872,7 +872,7 @@
     {
       "key": "streamBadgeTheme",
       "type": "string",
-      "default": "vivid",
+      "default": "glass",
       "scope": "profile",
       "category": "playback"
     },

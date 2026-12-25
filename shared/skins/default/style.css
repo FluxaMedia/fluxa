@@ -452,6 +452,12 @@ hero-synopsis-size { font-size: 16; }
 
 .card-badge { background: rgba(0, 0, 0, 0.55); border-radius: var(--radius-sm); }
 
+.glass-badge {
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.08));
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: var(--radius-pill);
+}
+
 .badge-text { font-size: card-subtitle; font-weight: 700; }
 .continue { width: continue-width; gap: var(--step-6); }
 .continue-art { width: continue-width; height: continue-height; flex-grow: 0; }

@@ -2,9 +2,8 @@ use super::{BadgeKind, BadgeLook};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Theme {
-    Classic,
     #[default]
-    Vivid,
+    Glass,
     Soft,
     Neon,
     Gold,
@@ -15,13 +14,12 @@ pub enum Theme {
 impl Theme {
     pub fn from_name(name: &str) -> Self {
         match name {
-            "classic" => Self::Classic,
             "soft" => Self::Soft,
             "neon" => Self::Neon,
             "gold" => Self::Gold,
             "sunset" => Self::Sunset,
             "cinema" => Self::Cinema,
-            _ => Self::Vivid,
+            _ => Self::Glass,
         }
     }
 
@@ -41,17 +39,15 @@ impl Theme {
         };
         let outline = |color: u32| BadgeLook {
             fill: Some(color),
+            text: Some(color),
             outline: true,
             ..BadgeLook::default()
         };
         match self {
-            Self::Classic => BadgeLook::default(),
-            Self::Vivid => filled(
-                [
-                    0x2F6FEDFF, 0xE8742AFF, 0xC9A227FF, 0x7B4FD6FF, 0x1F9D6BFF, 0x3A3F4AFF,
-                    0x14919BFF,
-                ][index],
-            ),
+            Self::Glass => BadgeLook {
+                glass: true,
+                ..BadgeLook::default()
+            },
             Self::Soft => BadgeLook {
                 text: Some(0x1A1A1AFF),
                 ..filled(
