@@ -72,10 +72,8 @@ fn volume_of(name: &str) -> Option<(String, usize)> {
         return None;
     }
     let number: usize = digits.parse().ok()?;
-    Some((
-        stem.to_owned(),
-        (letter as usize - 'r' as usize) * 100 + number + 1,
-    ))
+    let index = number.checked_add((letter as usize - 'r' as usize) * 100 + 1)?;
+    Some((stem.to_owned(), index))
 }
 
 fn vint_len(mut value: usize) -> u64 {
@@ -103,7 +101,7 @@ impl Archive<'_> {
             .entries
             .into_iter()
             .next()
-            .filter(|e| e.name == name && e.stored && !e.encrypted)
+            .filter(|e| e.before && e.name == name && e.stored && !e.encrypted)
             .ok_or_else(|| bad("continuation does not match the video"))?;
         Ok((header.rar5, entry))
     }
@@ -121,8 +119,14 @@ impl Archive<'_> {
         }
         let (rar5, middle) = self.continuation(second, &first.name).await.ok()?;
         let (_, tail) = self.continuation(last, &first.name).await.ok()?;
+        if !middle.after || tail.after {
+            return None;
+        }
         let mut extents = vec![self.extent(start, first), self.extent(second, &middle)];
-        let mut total = first.packed + middle.packed + tail.packed;
+        let mut total = first
+            .packed
+            .checked_add(middle.packed)?
+            .checked_add(tail.packed)?;
         for volume in second + 1..last {
             let shift = if rar5 {
                 vint_len(volume) - vint_len(second)
@@ -130,7 +134,7 @@ impl Archive<'_> {
                 0
             };
             let len = middle.packed.checked_sub(shift)?;
-            total += len;
+            total = total.checked_add(len)?;
             let file = self.volumes[volume].clone();
             extents.push(Extent::new(file, volume, middle.data + shift, len, false));
         }
@@ -141,11 +145,11 @@ impl Archive<'_> {
     async fn map(self) -> Result<(String, u64, Vec<Extent>), UsenetError> {
         let mut found = None;
         for (volume, file) in self.volumes.iter().enumerate().take(3) {
-            let header = read_volume(self.fetcher, file, volume, Entry::partial).await?;
+            let header = read_volume(self.fetcher, file, volume, |_| false).await?;
             let video = header
                 .entries
                 .into_iter()
-                .filter(|e| e.unpacked > 0 && is_video(&e.name))
+                .filter(|e| !e.directory && !e.before && is_video(&e.name))
                 .max_by_key(|e| e.unpacked);
             if let Some(entry) = video {
                 found = Some((volume, entry));
@@ -160,18 +164,16 @@ impl Archive<'_> {
             return Err(UsenetError::UnsupportedArchive("compressed video"));
         }
         let mut extents = vec![self.extent(start, &first)];
-        if first.partial() {
+        if first.after {
             if let Some(predicted) = self.predict(&first, start).await {
                 extents = predicted;
             } else {
-                let mut mapped = first.packed;
                 for volume in start + 1.. {
-                    if mapped >= first.unpacked {
+                    let (_, entry) = self.continuation(volume, &first.name).await?;
+                    extents.push(self.extent(volume, &entry));
+                    if !entry.after {
                         break;
                     }
-                    let (_, entry) = self.continuation(volume, &first.name).await?;
-                    mapped += entry.packed;
-                    extents.push(self.extent(volume, &entry));
                 }
             }
         }
@@ -224,10 +226,12 @@ impl Content {
                 .collect(),
         };
         let (name, size, mut extents) = archive.map().await?;
-        let mut start = 0;
+        let mut start = 0u64;
         for extent in &mut extents {
             extent.start = start;
-            start += extent.len;
+            start = start
+                .checked_add(extent.len)
+                .ok_or_else(|| bad("stored data is larger than any file"))?;
         }
         if start != size || size == 0 {
             return Err(bad("stored data does not add up to the video size"));

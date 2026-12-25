@@ -190,6 +190,43 @@ fn rar_chunks(format: &Rar, data: &[u8], per_volume: usize) -> Vec<Vec<u8>> {
     chunks
 }
 
+pub enum Forged {
+    Rar4Header(u8, u16, Vec<u8>),
+    Rar5Header(Vec<u8>),
+}
+
+pub fn forged_volume(forged: Forged) -> Vec<u8> {
+    match forged {
+        Forged::Rar4Header(kind, flags, body) => {
+            let mut header = vec![kind];
+            header.extend(flags.to_le_bytes());
+            header.extend((7 + body.len() as u16).to_le_bytes());
+            header.extend(body);
+            let mut out = b"Rar!\x1a\x07\x00".to_vec();
+            out.extend((crc32fast::hash(&header) as u16).to_le_bytes());
+            out.extend(header);
+            out
+        }
+        Forged::Rar5Header(body) => {
+            let mut sized = vint(body.len() as u64);
+            sized.extend(body);
+            let mut out = b"Rar!\x1a\x07\x01\x00".to_vec();
+            out.extend(crc32fast::hash(&sized).to_le_bytes());
+            out.extend(sized);
+            out
+        }
+    }
+}
+
+pub fn rar5_file_header(data: u64, unpacked: u64, name_len: u64) -> Vec<u8> {
+    let mut body = Vec::new();
+    for value in [2, 2, data, 0, unpacked, 0, 0, 1, name_len] {
+        body.extend(vint(value));
+    }
+    body.extend(b"a.mkv");
+    body
+}
+
 pub fn rar_set(format: Rar, inner: &str, data: &[u8], per_volume: usize) -> Vec<(String, Vec<u8>)> {
     let chunks = rar_chunks(&format, data, per_volume);
     let count = chunks.len();

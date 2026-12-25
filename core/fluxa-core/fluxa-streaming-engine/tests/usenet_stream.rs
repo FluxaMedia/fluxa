@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use fluxa_streaming_engine::usenet_engine::{self, NntpServer, Settings, Stream, UsenetError};
-use support::{Behaviour, Mock, Post, Rar, Refusal};
+use support::{Behaviour, Forged, Mock, Post, Rar, Refusal};
 
 const ARTICLE: usize = 16 * 1024;
 
@@ -316,4 +316,71 @@ async fn tls_provider_is_accepted_by_its_pinned_certificate() {
         .unwrap();
     let (_, body) = fetch(&stream.url, None).await;
     assert!(body == data);
+}
+
+async fn refusal(name: &str, volume: Vec<u8>) -> String {
+    let post = support::post(&[(name.into(), volume)], ARTICLE);
+    let mock = support::serve(post.articles, Behaviour::default(), 0).await;
+    let opened =
+        usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+    match opened.err() {
+        Some(UsenetError::BadArchive(why)) => why,
+        other => panic!("expected a bad archive, got {other:?}"),
+    }
+}
+
+async fn forged(forged: Forged) -> String {
+    refusal("sample-set.rar", support::forged_volume(forged)).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rar5_sizes_past_the_volume_are_refused() {
+    let name = Forged::Rar5Header(support::rar5_file_header(5, 5, u64::MAX));
+    assert_eq!(forged(name).await, "oversized field");
+    let data = Forged::Rar5Header(support::rar5_file_header(u64::MAX, u64::MAX, 5));
+    assert_eq!(forged(data).await, "data runs past the volume");
+
+    let endless = [b"Rar!\x1a\x07\x01\x00".as_slice(), &[0; 4], &[0xff; 16]].concat();
+    assert_eq!(refusal("a.rar", endless).await, "invalid header size");
+    let mut number = vec![2, 2];
+    number.extend([0xff; 9]);
+    number.push(0x7f);
+    assert_eq!(forged(Forged::Rar5Header(number)).await, "oversized number");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rar4_sizes_past_the_header_or_volume_are_refused() {
+    let file = |packed: u32, name_len: u16| {
+        let mut body = packed.to_le_bytes().to_vec();
+        body.extend(5u32.to_le_bytes());
+        body.extend([0; 9]);
+        body.extend([29, 0x30]);
+        body.extend(name_len.to_le_bytes());
+        body.extend([0; 4]);
+        body.extend(b"a.mkv");
+        Forged::Rar4Header(0x74, 0x8000, body)
+    };
+    assert_eq!(forged(file(5, u16::MAX)).await, "oversized name");
+    assert_eq!(forged(file(5, 100)).await, "truncated header");
+    assert_eq!(forged(file(u32::MAX, 5)).await, "data runs past the volume");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flood_of_empty_headers_is_cut_off() {
+    let one = support::forged_volume(Forged::Rar4Header(0x7a, 0, Vec::new()));
+    let mut volume = one.clone();
+    for _ in 0..10_001 {
+        volume.extend(&one[7..]);
+    }
+    assert_eq!(refusal("a.rar", volume).await, "too many headers");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn volume_number_at_the_integer_limit_is_not_a_volume() {
+    let name = format!("a.r{}", usize::MAX);
+    let post = support::post(&[(name, support::payload(100, 1))], ARTICLE);
+    let mock = support::serve(post.articles, Behaviour::default(), 0).await;
+    let opened =
+        usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+    assert_eq!(opened.err(), Some(UsenetError::NoVideo));
 }

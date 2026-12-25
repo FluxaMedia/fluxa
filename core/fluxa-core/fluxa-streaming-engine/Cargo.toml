@@ -22,7 +22,7 @@ native = [
     "dep:url",
     "dep:nzb-decode",
     "dep:nzb-nntp",
-    "dep:nzbdav-rar",
+    "dep:crc32fast",
     "dep:quick-xml",
 ]
 
@@ -36,7 +36,7 @@ fluxa_media = { workspace = true, optional = true }
 memchr = "2"
 nzb-decode = { version = "=0.1.5", optional = true }
 nzb-nntp = { version = "=0.2.26", optional = true }
-nzbdav-rar = { version = "0.5.7", optional = true }
+crc32fast = { version = "1", optional = true }
 quick-xml = { version = "0.41", optional = true }
 librqbit = { git = "https://github.com/KhooLy/rqbit.git", rev = "b9811216", package = "librqbit", default-features = false, features = ["rust-tls", "disable-upload"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "form", "rustls", "stream"], optional = true }
@@ -47,7 +47,6 @@ tokio-util = { version = "0.7", features = ["io", "rt"], optional = true }
 url = { version = "2", optional = true }
 
 [dev-dependencies]
-crc32fast = "1"
 sha2 = "0.11"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "aws-lc-rs"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
