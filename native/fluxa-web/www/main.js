@@ -36,6 +36,10 @@ const main = async () => {
   await init();
   const app = new FluxaWeb("fluxa", formFactor, "web", webgpu, proxy);
   const syncAccessibility = mountAccessibility(app, document.getElementById("fluxa"), document.getElementById("a11y"));
+  fetch("fonts/twemoji_colr.ttf")
+    .then((response) => (response.ok ? response.arrayBuffer() : null))
+    .then((font) => font && app.add_font(new Uint8Array(font)))
+    .catch(() => {});
   const canvas = document.getElementById("fluxa");
   const artwork = document.getElementById("artwork");
   const trailer = createTrailer({ app, layer: artwork, place });

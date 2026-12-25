@@ -3530,6 +3530,7 @@
   "settings.about.credit.playback": "Playback engine: mpv, FFmpeg and libass, licensed under GPL and LGPL. Source: github.com/KhooLy/mpv",
   "settings.about.credit.phosphor": "Icons from Phosphor Icons, MIT License, © Phosphor Icons.",
   "settings.about.credit.fonts": "Manrope, Noto Sans Arabic and Noto Sans Hebrew, SIL Open Font License 1.1.",
+  "settings.about.credit.twemoji": "Emoji art © Twitter, Inc. and other contributors, CC BY 4.0. Font built by Mozilla (twemoji-colr).",
   "settings.about.credit.anime4k": "Anime4K shaders by bloc97, MIT License.",
   "settings.about.credit.librqbit": "librqbit-dualstack-sockets by Igor Katson, Apache-2.0 License.",
   "settings.about.credit.rust_crates": "Other open source Rust crates, each under its own license (MIT, Apache-2.0, BSD and others).",

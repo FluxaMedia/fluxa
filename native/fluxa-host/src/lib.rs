@@ -888,6 +888,15 @@ impl FluxaHost {
         self.peek(|state| state.pre_present = Some(hook));
     }
 
+    pub fn add_font(&self, data: Vec<u8>) {
+        render::gpu::keep_font(data.clone());
+        self.with_state(|state| {
+            if let Some(gpu) = state.gpu.as_mut() {
+                gpu.add_font(data);
+            }
+        });
+    }
+
     pub fn set_video_backend(&self, backend: Box<dyn VideoBackend>) {
         self.with_state(|state| state.video = Some(backend));
     }

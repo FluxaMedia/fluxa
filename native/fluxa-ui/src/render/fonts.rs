@@ -55,5 +55,11 @@ pub fn faces() -> Vec<Face> {
             data: bytes.to_vec(),
         });
     }
+    #[cfg(windows)]
+    faces.push(Face {
+        family: None,
+        weight: 400.0,
+        data: include_bytes!("../../fonts/twemoji_colr.ttf").to_vec(),
+    });
     faces
 }

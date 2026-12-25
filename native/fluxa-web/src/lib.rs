@@ -143,6 +143,10 @@ impl FluxaWeb {
             .filter(|actions| actions != "[]")
     }
 
+    pub fn add_font(&self, data: Vec<u8>) {
+        self.host.add_font(data);
+    }
+
     pub fn cursor(&self) -> String {
         match self.host.cursor() {
             CursorIcon::PointingHand => "pointer",

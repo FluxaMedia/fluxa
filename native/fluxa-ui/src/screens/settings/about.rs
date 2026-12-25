@@ -18,7 +18,7 @@ pub(super) fn credit_rows(language: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-const CREDITS: [Credit; 7] = [
+const CREDITS: [Credit; 8] = [
     Credit {
         logo: None,
         name: "Fluxa",
@@ -45,6 +45,11 @@ const CREDITS: [Credit; 7] = [
         logo: None,
         name: "Manrope / Noto Sans",
         notice: Notice::Key("settings.about.credit.fonts"),
+    },
+    Credit {
+        logo: None,
+        name: "Twemoji",
+        notice: Notice::Key("settings.about.credit.twemoji"),
     },
     Credit {
         logo: None,

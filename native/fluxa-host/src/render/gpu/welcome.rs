@@ -44,9 +44,20 @@ fn build_shaper() -> Shaper {
             None => shaper.register(face.data),
         }
     }
-    shaper.set_stack("Manrope, Noto Sans Arabic, Noto Sans Hebrew, emoji, system-ui, sans-serif");
+    for data in ADDED.lock().unwrap().iter() {
+        shaper.register(data.clone());
+    }
+    shaper.set_stack(
+        "Manrope, Noto Sans Arabic, Noto Sans Hebrew, Twemoji Mozilla, emoji, system-ui, sans-serif",
+    );
     shaper.warm();
     shaper
+}
+
+static ADDED: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn keep_font(data: Vec<u8>) {
+    ADDED.lock().unwrap().push(data);
 }
 
 static AHEAD: std::sync::Mutex<Option<std::thread::JoinHandle<Shaper>>> =
@@ -71,6 +82,15 @@ pub(super) fn take_shaper() -> fluxa_ui::SharedShaper {
 }
 
 impl super::Gpu {
+    pub(crate) fn add_font(&mut self, data: Vec<u8>) {
+        if let Some(mounted) = self.mounted_welcome.as_mut() {
+            if let Ok(mut shaper) = mounted.shaper.lock() {
+                shaper.add(data);
+            }
+            mounted.stale = true;
+        }
+    }
+
     pub(crate) fn reveal_chain(&self, node: u64) -> Vec<fluxa_ui::Reveal> {
         self.mounted_welcome
             .as_ref()

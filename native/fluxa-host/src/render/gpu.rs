@@ -13,6 +13,7 @@ mod presenter;
 mod surface;
 mod welcome;
 pub(crate) use surface::surface_alpha_mode;
+pub(crate) use welcome::keep_font;
 mod render;
 use render::*;
 

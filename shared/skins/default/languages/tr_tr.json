@@ -3530,6 +3530,7 @@
   "settings.about.credit.playback": "Oynatma motoru: mpv, FFmpeg ve libass, GPL ve LGPL altında lisanslıdır. Kaynak: github.com/KhooLy/mpv",
   "settings.about.credit.phosphor": "Phosphor Icons ikonları, MIT Lisansı, © Phosphor Icons.",
   "settings.about.credit.fonts": "Manrope, Noto Sans Arabic ve Noto Sans Hebrew, SIL Open Font License 1.1.",
+  "settings.about.credit.twemoji": "Emoji çizimleri © Twitter, Inc. ve diğer katkıcılar, CC BY 4.0. Font Mozilla tarafından derlendi (twemoji-colr).",
   "settings.about.credit.anime4k": "Anime4K shader'ları, bloc97, MIT Lisansı.",
   "settings.about.credit.librqbit": "librqbit-dualstack-sockets, Igor Katson, Apache-2.0 Lisansı.",
   "settings.about.credit.rust_crates": "Diğer açık kaynak Rust crate'leri, her biri kendi lisansı altında (MIT, Apache-2.0, BSD ve diğerleri).",

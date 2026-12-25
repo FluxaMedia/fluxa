@@ -3496,6 +3496,7 @@
   "settings.about.credit.fluxa": "فلوكسا برنامج حر مرخّص بموجب GPL-3.0.",
   "settings.about.credit.playback": "محرك التشغيل: mpv وFFmpeg وlibass، مرخّصة بموجب GPL وLGPL. المصدر: github.com/KhooLy/mpv",
   "settings.about.credit.fonts": "خطوط Manrope وNoto Sans Arabic وNoto Sans Hebrew، رخصة SIL Open Font License 1.1.",
+  "settings.about.credit.twemoji": "رسوم الإيموجي © Twitter, Inc. ومساهمون آخرون، رخصة CC BY 4.0. الخط من إعداد Mozilla (twemoji-colr).",
   "settings.about.credit.anime4k": "مظللات Anime4K لـ bloc97، رخصة MIT.",
   "settings.about.credit.librqbit": "librqbit-dualstack-sockets لـ Igor Katson، رخصة Apache-2.0.",
   "settings.about.credit.rust_crates": "حزم Rust مفتوحة المصدر الأخرى، لكل منها رخصتها (MIT وApache-2.0 وBSD وغيرها).",

@@ -155,6 +155,14 @@ impl Shaper {
         self.fonts.collection.register_fonts(data.into(), None);
     }
 
+    pub fn add(&mut self, data: Vec<u8>) {
+        self.register(data);
+        self.shapes.clear();
+        self.sizes.clear();
+        self.laid.now.clear();
+        self.laid.old.clear();
+    }
+
     pub fn register_as(&mut self, data: Vec<u8>, family: &str, weight: f32) {
         self.fonts.collection.register_fonts(
             data.into(),
