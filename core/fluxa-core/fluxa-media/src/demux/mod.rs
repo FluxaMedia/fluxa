@@ -85,6 +85,141 @@ impl IncrementalRemuxSession {
     }
 }
 
+/// Incremental MKV -> fragmented MP4 remux session, the AVFoundation-facing
+/// counterpart to [`IncrementalRemuxSession`]. Feed it the source bytes as
+/// they arrive and it hands back an fMP4 byte stream an AVPlayer can start
+/// playing before the download finishes.
+#[derive(Default)]
+pub struct IncrementalFmp4Session {
+    demuxer: mkv_demux::IncrementalDemuxer,
+    fragments: Option<fmp4_mux::FragmentWriter>,
+    start_seconds: Option<f64>,
+    started: bool,
+}
+
+impl IncrementalFmp4Session {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Requests a best-effort seek point for a remuxed stream. The demuxer
+    /// still reads from byte zero so Matroska headers and track metadata are
+    /// available; packets before the requested timestamp are discarded.
+    /// Callers should reopen the source for each seek.
+    pub fn set_start_position(&mut self, seconds: f64) {
+        if seconds <= 0.0 {
+            self.start_seconds = None;
+            return;
+        }
+        self.start_seconds = Some(seconds);
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<u8> {
+        let step = self.demuxer.push(chunk);
+        self.drain(step)
+    }
+
+    pub fn finish(&mut self) -> Vec<u8> {
+        let step = self.demuxer.flush();
+        let mut out = self.drain(step);
+        if let Some(writer) = self.fragments.as_mut()
+            && let Some(fragment) = writer.flush()
+        {
+            out.extend_from_slice(&fragment);
+        }
+        out
+    }
+
+    /// `None` until the source's Tracks element has been parsed; afterwards,
+    /// whether the tracks are ones we can copy into MP4 without re-encoding.
+    pub fn is_supported(&self) -> Option<bool> {
+        if self.demuxer.tracks.is_empty() {
+            return None;
+        }
+        let video_supported =
+            self.demuxer.tracks.iter().any(|track| {
+                track.kind == mkv_demux::TrackKind::Video && fmp4_mux::supports(track)
+            });
+        let audio_supported =
+            self.demuxer.tracks.iter().all(|track| {
+                track.kind != mkv_demux::TrackKind::Audio || fmp4_mux::supports(track)
+            });
+        Some(video_supported && audio_supported)
+    }
+
+    fn drain(&mut self, step: mkv_demux::IncrementalStep) -> Vec<u8> {
+        let mut out = Vec::new();
+        if step.tracks_ready && self.fragments.is_none() {
+            // Never silently drop an encoded audio track. A video-only fMP4
+            // can look healthy to AVPlayer and prevent the decoder fallback
+            // from running, leaving the user with a silent movie.
+            if self.demuxer.tracks.iter().any(|track| {
+                track.kind == mkv_demux::TrackKind::Audio && !fmp4_mux::supports(track)
+            }) {
+                return out;
+            }
+            let video = self.demuxer.tracks.iter().find(|track| {
+                track.kind == mkv_demux::TrackKind::Video && fmp4_mux::supports(track)
+            });
+            let audio = self.demuxer.tracks.iter().find(|track| {
+                track.kind == mkv_demux::TrackKind::Audio && fmp4_mux::supports(track)
+            });
+            if video.is_none() {
+                return out;
+            }
+            out.extend_from_slice(&fmp4_mux::write_init(
+                self.demuxer.timestamp_scale,
+                video,
+                audio,
+            ));
+            self.fragments = Some(fmp4_mux::FragmentWriter::new(
+                self.demuxer.timestamp_scale,
+                video,
+                audio,
+            ));
+        }
+        for packet in &step.packets {
+            if !self.should_emit(packet) {
+                continue;
+            }
+            if let Some(writer) = self.fragments.as_mut()
+                && let Some(fragment) = writer.push(packet)
+            {
+                out.extend_from_slice(&fragment);
+            }
+        }
+        out
+    }
+
+    fn should_emit(&mut self, packet: &mkv_demux::Packet) -> bool {
+        let Some(seconds) = self.start_seconds else {
+            return true;
+        };
+        let scale = if self.demuxer.timestamp_scale == 0 {
+            1_000_000
+        } else {
+            self.demuxer.timestamp_scale
+        } as f64;
+        let start = (seconds * 1_000_000_000.0 / scale).round() as i64;
+        if self.started {
+            return true;
+        }
+        let is_video = self.demuxer.tracks.iter().any(|track| {
+            track.number == packet.track_number && track.kind == mkv_demux::TrackKind::Video
+        });
+        if is_video {
+            if packet.timestamp < start || !packet.keyframe {
+                return false;
+            }
+            self.started = true;
+            return true;
+        }
+        // Do not enqueue audio before the first video keyframe. Once video
+        // starts, audio packets are allowed to establish the common clock.
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,140 +533,5 @@ mod tests {
         assert!(output.windows(2).any(|sample| sample == [0xDD, 0xEE]));
         assert!(!output.windows(3).any(|sample| sample == [0xAA, 0xBB, 0xCC]));
         assert!(!output.windows(2).any(|sample| sample == [0x11, 0x22]));
-    }
-}
-
-/// Incremental MKV -> fragmented MP4 remux session, the AVFoundation-facing
-/// counterpart to [`IncrementalRemuxSession`]. Feed it the source bytes as
-/// they arrive and it hands back an fMP4 byte stream an AVPlayer can start
-/// playing before the download finishes.
-#[derive(Default)]
-pub struct IncrementalFmp4Session {
-    demuxer: mkv_demux::IncrementalDemuxer,
-    fragments: Option<fmp4_mux::FragmentWriter>,
-    start_seconds: Option<f64>,
-    started: bool,
-}
-
-impl IncrementalFmp4Session {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Requests a best-effort seek point for a remuxed stream. The demuxer
-    /// still reads from byte zero so Matroska headers and track metadata are
-    /// available; packets before the requested timestamp are discarded.
-    /// Callers should reopen the source for each seek.
-    pub fn set_start_position(&mut self, seconds: f64) {
-        if seconds <= 0.0 {
-            self.start_seconds = None;
-            return;
-        }
-        self.start_seconds = Some(seconds);
-    }
-
-    pub fn push(&mut self, chunk: &[u8]) -> Vec<u8> {
-        let step = self.demuxer.push(chunk);
-        self.drain(step)
-    }
-
-    pub fn finish(&mut self) -> Vec<u8> {
-        let step = self.demuxer.flush();
-        let mut out = self.drain(step);
-        if let Some(writer) = self.fragments.as_mut()
-            && let Some(fragment) = writer.flush()
-        {
-            out.extend_from_slice(&fragment);
-        }
-        out
-    }
-
-    /// `None` until the source's Tracks element has been parsed; afterwards,
-    /// whether the tracks are ones we can copy into MP4 without re-encoding.
-    pub fn is_supported(&self) -> Option<bool> {
-        if self.demuxer.tracks.is_empty() {
-            return None;
-        }
-        let video_supported =
-            self.demuxer.tracks.iter().any(|track| {
-                track.kind == mkv_demux::TrackKind::Video && fmp4_mux::supports(track)
-            });
-        let audio_supported =
-            self.demuxer.tracks.iter().all(|track| {
-                track.kind != mkv_demux::TrackKind::Audio || fmp4_mux::supports(track)
-            });
-        Some(video_supported && audio_supported)
-    }
-
-    fn drain(&mut self, step: mkv_demux::IncrementalStep) -> Vec<u8> {
-        let mut out = Vec::new();
-        if step.tracks_ready && self.fragments.is_none() {
-            // Never silently drop an encoded audio track. A video-only fMP4
-            // can look healthy to AVPlayer and prevent the decoder fallback
-            // from running, leaving the user with a silent movie.
-            if self.demuxer.tracks.iter().any(|track| {
-                track.kind == mkv_demux::TrackKind::Audio && !fmp4_mux::supports(track)
-            }) {
-                return out;
-            }
-            let video = self.demuxer.tracks.iter().find(|track| {
-                track.kind == mkv_demux::TrackKind::Video && fmp4_mux::supports(track)
-            });
-            let audio = self.demuxer.tracks.iter().find(|track| {
-                track.kind == mkv_demux::TrackKind::Audio && fmp4_mux::supports(track)
-            });
-            if video.is_none() {
-                return out;
-            }
-            out.extend_from_slice(&fmp4_mux::write_init(
-                self.demuxer.timestamp_scale,
-                video,
-                audio,
-            ));
-            self.fragments = Some(fmp4_mux::FragmentWriter::new(
-                self.demuxer.timestamp_scale,
-                video,
-                audio,
-            ));
-        }
-        for packet in &step.packets {
-            if !self.should_emit(packet) {
-                continue;
-            }
-            if let Some(writer) = self.fragments.as_mut()
-                && let Some(fragment) = writer.push(packet)
-            {
-                out.extend_from_slice(&fragment);
-            }
-        }
-        out
-    }
-
-    fn should_emit(&mut self, packet: &mkv_demux::Packet) -> bool {
-        let Some(seconds) = self.start_seconds else {
-            return true;
-        };
-        let scale = if self.demuxer.timestamp_scale == 0 {
-            1_000_000
-        } else {
-            self.demuxer.timestamp_scale
-        } as f64;
-        let start = (seconds * 1_000_000_000.0 / scale).round() as i64;
-        if self.started {
-            return true;
-        }
-        let is_video = self.demuxer.tracks.iter().any(|track| {
-            track.number == packet.track_number && track.kind == mkv_demux::TrackKind::Video
-        });
-        if is_video {
-            if packet.timestamp < start || !packet.keyframe {
-                return false;
-            }
-            self.started = true;
-            return true;
-        }
-        // Do not enqueue audio before the first video keyframe. Once video
-        // starts, audio packets are allowed to establish the common clock.
-        false
     }
 }
