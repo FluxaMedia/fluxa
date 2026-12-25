@@ -141,6 +141,12 @@
                     },
                     {
                       "type": "input",
+                      "action": {
+                        "name": "profiles",
+                        "args": {
+                          "op": "save"
+                        }
+                      },
                       "props": {
                         "key": "profileName",
                         "placeholder": "{profiles.form.nameHint}",
@@ -162,6 +168,12 @@
                     },
                     {
                       "type": "input",
+                      "action": {
+                        "name": "profiles",
+                        "args": {
+                          "op": "save"
+                        }
+                      },
                       "props": {
                         "key": "profileUrl",
                         "placeholder": "{profiles.form.urlHint}",
@@ -177,6 +189,12 @@
                     },
                     {
                       "type": "input",
+                      "action": {
+                        "name": "profiles",
+                        "args": {
+                          "op": "save"
+                        }
+                      },
                       "props": {
                         "key": "profilePin",
                         "placeholder": "{profiles.form.pinHint}",
@@ -621,6 +639,12 @@
             },
             {
               "type": "input",
+              "action": {
+                "name": "profiles",
+                "args": {
+                  "op": "pack_add"
+                }
+              },
               "props": {
                 "key": "packRepository",
                 "placeholder": "{profiles.settings.repositoryHint}",
@@ -786,6 +810,12 @@
                 },
                 {
                   "type": "input",
+                  "action": {
+                    "name": "profiles",
+                    "args": {
+                      "op": "pin_unlock"
+                    }
+                  },
                   "fill": true,
                   "props": {
                     "key": "profileUnlock",

@@ -52,7 +52,7 @@ fn extension_actions_are_not_native() {
 #[test]
 fn field_edits_land_in_the_named_field() {
     remember(SkinFrame {
-        targets: vec![(40_000_001, SkinTarget::Field("query".to_owned()))],
+        targets: vec![(40_000_001, SkinTarget::Field("query".to_owned(), None))],
         layout: HomeLayout::default(),
     });
     assert!(is_field(40_000_001));

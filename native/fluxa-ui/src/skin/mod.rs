@@ -38,7 +38,7 @@ use self::style::*;
 #[derive(Clone, Debug, PartialEq)]
 pub enum SkinTarget {
     Action(Arc<ResolvedAction>),
-    Field(String),
+    Field(String, Option<Arc<ResolvedAction>>),
     Control,
 }
 

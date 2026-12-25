@@ -66,6 +66,12 @@
             },
             {
               "type": "input",
+              "action": {
+                "name": "welcome",
+                "args": {
+                  "op": "signin"
+                }
+              },
               "props": {
                 "key": "welcomeEmail",
                 "placeholder": "you@example.com",
@@ -88,6 +94,12 @@
             },
             {
               "type": "input",
+              "action": {
+                "name": "welcome",
+                "args": {
+                  "op": "signin"
+                }
+              },
               "props": {
                 "key": "welcomePassword",
                 "placeholder": "",
@@ -364,6 +376,12 @@
                 },
                 {
                   "type": "input",
+                  "action": {
+                    "name": "welcome",
+                    "args": {
+                      "op": "signin"
+                    }
+                  },
                   "props": {
                     "key": "welcomeEmail",
                     "placeholder": "you@example.com",
@@ -386,6 +404,12 @@
                 },
                 {
                   "type": "input",
+                  "action": {
+                    "name": "welcome",
+                    "args": {
+                      "op": "signin"
+                    }
+                  },
                   "props": {
                     "key": "welcomePassword",
                     "placeholder": "",

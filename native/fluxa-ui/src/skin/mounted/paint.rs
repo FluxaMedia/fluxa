@@ -79,7 +79,10 @@ pub struct PaintInput<'a> {
 
 fn focus_target(node: &Resolved) -> Option<SkinTarget> {
     if node.kind == "input" {
-        Some(SkinTarget::Field(prop(node, "key").into_owned()))
+        Some(SkinTarget::Field(
+            prop(node, "key").into_owned(),
+            node.action.clone(),
+        ))
     } else {
         node.action.clone().map(SkinTarget::Action)
     }

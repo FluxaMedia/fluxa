@@ -25,7 +25,7 @@ pub(crate) fn skin_action(node: u64) -> Option<fluxa_skin::ResolvedAction> {
     let targets = TARGETS.lock().ok()?;
     match find(&targets, node)? {
         SkinTarget::Action(action) => Some((**action).clone()),
-        SkinTarget::Field(_) | SkinTarget::Control => None,
+        SkinTarget::Field(..) | SkinTarget::Control => None,
     }
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn action_for_node(node: u64) -> Option<NativeAction> {
     let target = find(&targets, node)?;
     match target {
         SkinTarget::Action(action) => native_action(action),
-        SkinTarget::Field(_) | SkinTarget::Control => None,
+        SkinTarget::Field(..) | SkinTarget::Control => None,
     }
 }
 
@@ -74,6 +74,18 @@ pub(crate) fn local_for_node(node: u64) -> Option<Local> {
     let SkinTarget::Action(action) = target else {
         return None;
     };
+    local(action)
+}
+
+pub(crate) fn submit_for_node(node: u64) -> Option<Local> {
+    let targets = TARGETS.lock().ok()?;
+    match find(&targets, node)? {
+        SkinTarget::Field(_, submit) => local(submit.as_ref()?),
+        SkinTarget::Action(_) | SkinTarget::Control => None,
+    }
+}
+
+fn local(action: &fluxa_skin::ResolvedAction) -> Option<Local> {
     if let Some(rest) = action.name.strip_prefix("ext.")
         && let Some((id, method)) = rest.split_once('.')
     {
@@ -337,7 +349,7 @@ pub(super) fn field_name(node: u64) -> Option<String> {
         .iter()
         .take_while(|(id, _)| *id == node)
         .find_map(|(_, target)| match target {
-            SkinTarget::Field(name) => Some(name.clone()),
+            SkinTarget::Field(name, _) => Some(name.clone()),
             _ => None,
         })
 }

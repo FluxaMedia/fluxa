@@ -618,6 +618,17 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
         state.ime_engaged = None;
     }
     if matches!(input, KeyInput::Key(Key::Enter))
+        && let Some(node) = state
+            .access
+            .field
+            .as_ref()
+            .and_then(|field| field.mounted_node)
+            .or_else(|| state.ui.focused())
+        && crate::state::actions::submit_field(state, node)
+    {
+        return;
+    }
+    if matches!(input, KeyInput::Key(Key::Enter))
         && let Some(node) = state.ui.focused()
         && state
             .ui

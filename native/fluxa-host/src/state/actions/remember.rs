@@ -221,23 +221,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                     Local::Watch(op, index) => {
                         crate::screens::watch_together::act(state, &op, index)
                     }
-                    Local::Welcome(op) => {
-                        let request = match op.as_str() {
-                            "signin" => fluxa_ui::WelcomeRequest::SignIn,
-                            "pair" => fluxa_ui::WelcomeRequest::Pair,
-                            "cancel" => fluxa_ui::WelcomeRequest::CancelPair,
-                            _ => fluxa_ui::WelcomeRequest::Offline,
-                        };
-                        if request == fluxa_ui::WelcomeRequest::SignIn
-                            && let Some(model) = state.welcome.as_mut()
-                        {
-                            model.email =
-                                crate::skins::field_value("welcomeEmail").unwrap_or_default();
-                            model.password =
-                                crate::skins::field_value("welcomePassword").unwrap_or_default();
-                        }
-                        crate::screens::welcome::handle(state, request);
-                    }
+                    Local::Welcome(op) => welcome(state, &op),
                 }
                 reset_ui(state);
                 continue;
@@ -616,6 +600,37 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
         let drain_count = state.pending_native_actions.len() - MAX_PENDING_NATIVE_ACTIONS;
         state.pending_native_actions.drain(..drain_count);
     }
+}
+
+fn welcome(state: &mut RendererState, op: &str) {
+    let request = match op {
+        "signin" => fluxa_ui::WelcomeRequest::SignIn,
+        "pair" => fluxa_ui::WelcomeRequest::Pair,
+        "cancel" => fluxa_ui::WelcomeRequest::CancelPair,
+        _ => fluxa_ui::WelcomeRequest::Offline,
+    };
+    if request == fluxa_ui::WelcomeRequest::SignIn
+        && let Some(model) = state.welcome.as_mut()
+    {
+        if model.busy {
+            return;
+        }
+        model.email = crate::skins::field_value("welcomeEmail").unwrap_or_default();
+        model.password = crate::skins::field_value("welcomePassword").unwrap_or_default();
+    }
+    crate::screens::welcome::handle(state, request);
+}
+
+pub(crate) fn submit_field(state: &mut RendererState, node: u64) -> bool {
+    match crate::skins::submit_for_node(node) {
+        Some(crate::skins::Local::Welcome(op)) => welcome(state, &op),
+        Some(crate::skins::Local::Profiles(op, index)) => {
+            crate::screens::profiles::skin_op(state, &op, index)
+        }
+        _ => return false,
+    }
+    reset_ui(state);
+    true
 }
 
 fn activate_welcome(state: &mut RendererState, node: u64) -> bool {
