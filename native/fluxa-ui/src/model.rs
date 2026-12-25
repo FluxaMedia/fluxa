@@ -282,6 +282,8 @@ pub struct HomeModel {
     #[serde(skip)]
     pub focus_driven: bool,
     #[serde(skip)]
+    pub glide_scroll: bool,
+    #[serde(skip)]
     pub focus_card: Option<String>,
     pub hero_card: Option<String>,
     #[serde(skip)]
@@ -414,6 +416,7 @@ impl HomeModel {
             follow_focus_hero: false,
             hero_open: false,
             focus_driven: false,
+            glide_scroll: false,
             focus_card: None,
             hero_card: None,
             expanded_posters: false,

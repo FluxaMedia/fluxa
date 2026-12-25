@@ -117,6 +117,7 @@ pub struct MountedSkin {
     animating: bool,
     behind: bool,
     gliding: Cell<bool>,
+    glide_scroll: bool,
     source: Option<Arc<Vec<Resolved>>>,
     roots: Vec<Widget>,
     viewport: Option<Viewport>,

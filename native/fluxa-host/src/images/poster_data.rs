@@ -163,15 +163,15 @@ pub(crate) fn tick(state: &mut RendererState) {
         && data.cert_rx.len() < 2
     {
         let mut titles = Vec::new();
-        for card in state.home.rows.iter().flat_map(|row| row.cards.iter()) {
+        fluxa_ui::each_card(|card| {
             let Some(key) = card.overlay.art_key() else {
-                continue;
+                return;
             };
             if titles.len() >= TEXTLESS_BATCH
                 || data.enrichment.has_certification(&key)
                 || !data.cert_requested.insert(key.clone())
             {
-                continue;
+                return;
             }
             titles.push((
                 key,
@@ -179,7 +179,7 @@ pub(crate) fn tick(state: &mut RendererState) {
                 card.overlay.tmdb,
                 card.overlay.imdb.clone(),
             ));
-        }
+        });
         if !titles.is_empty() {
             data.cert_rx.push(session.executor().fetch_certifications(
                 tmdb_key.to_owned(),
@@ -195,15 +195,15 @@ pub(crate) fn tick(state: &mut RendererState) {
     {
         let language = state.settings.str_value("language").unwrap_or("en");
         let mut titles = Vec::new();
-        for card in state.home.rows.iter().flat_map(|row| row.cards.iter()) {
+        fluxa_ui::each_card(|card| {
             let Some(key) = card.overlay.art_key() else {
-                continue;
+                return;
             };
             if titles.len() >= TEXTLESS_BATCH
                 || data.enrichment.has_textless(&key)
                 || !data.textless_requested.insert(key.clone())
             {
-                continue;
+                return;
             }
             titles.push((
                 key,
@@ -211,7 +211,7 @@ pub(crate) fn tick(state: &mut RendererState) {
                 card.overlay.tmdb,
                 card.overlay.imdb.clone(),
             ));
-        }
+        });
         if !titles.is_empty() {
             data.textless_rx.push(session.executor().fetch_textless_art(
                 tmdb_key.to_owned(),
@@ -235,12 +235,12 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     let mut movies = Vec::new();
     let mut shows = Vec::new();
-    for card in state.home.rows.iter().flat_map(|row| row.cards.iter()) {
+    fluxa_ui::each_card(|card| {
         let Some(imdb) = card.overlay.imdb.as_deref() else {
-            continue;
+            return;
         };
         if data.enrichment.has_graded(imdb) || !data.requested.insert(imdb.to_owned()) {
-            continue;
+            return;
         }
         let series = matches!(card.item_type.as_deref(), Some("series" | "tv" | "show"));
         let batch = if series { &mut shows } else { &mut movies };
@@ -249,7 +249,7 @@ pub(crate) fn tick(state: &mut RendererState) {
         } else {
             data.requested.remove(imdb);
         }
-    }
+    });
     for (media_type, ids) in [("movie", movies), ("show", shows)] {
         if !ids.is_empty() {
             data.graded_rx.push(session.executor().fetch_mdblist_media(

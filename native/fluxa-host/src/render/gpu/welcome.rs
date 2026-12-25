@@ -189,6 +189,7 @@ impl Gpu {
             mounted.route = Some(route);
             mounted.skin.stop_glides();
         }
+        mounted.skin.set_glide_scroll(home.glide_scroll);
         mounted.skin.set_row_offsets(&home.row_scroll_offsets);
         mounted.skin.set_pane_offsets(&home.pane_scroll_offsets);
         mounted.scene.set_glass(
@@ -344,6 +345,7 @@ impl Gpu {
                     scale,
                     mounted.wordmark.unwrap_or(1.0),
                 );
+                overlay.skin.set_glide_scroll(true);
                 if let Some(node) = focused {
                     overlay.skin.reveal(node);
                 }

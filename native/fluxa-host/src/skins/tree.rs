@@ -452,6 +452,26 @@ pub(crate) fn tree(
                     decorate_list(&mut row["cards"], &source.cards, library);
                 }
             }
+            match slot {
+                Some("library") => {
+                    fluxa_ui::publish_screen_cards(screen, &[library.cards(library_tab)])
+                }
+                Some("discover") => {
+                    fluxa_ui::publish_screen_cards(screen, &[&discover.results])
+                }
+                Some("detail") => fluxa_ui::publish_screen_cards(
+                    screen,
+                    &[&detail.similar, &detail.franchise],
+                ),
+                _ => {}
+            }
+            if let Extra::Folder(model, tab) = extra {
+                let tab = tab.min(model.tabs.len().saturating_sub(1));
+                let rows = model.home_rows();
+                let mut lists = vec![model.cards(tab)];
+                lists.extend(rows.iter().map(|row| &row.cards[..]));
+                fluxa_ui::publish_screen_cards(screen, &lists);
+            }
             let data = Arc::new(data);
             if let Ok(mut cache) = DATA.lock()
                 && let Some(old) = cache.insert(

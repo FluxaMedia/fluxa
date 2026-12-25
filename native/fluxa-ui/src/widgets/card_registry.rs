@@ -3,10 +3,14 @@ use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::{Arc, RwLock};
 
-static CARDS: RwLock<Option<CardIndex>> = RwLock::new(None);
+static HOME: RwLock<Option<CardIndex>> = RwLock::new(None);
+static SCREENS: RwLock<Vec<(String, CardIndex)>> = RwLock::new(Vec::new());
 
 #[derive(Default)]
-pub struct CardIndex(HashMap<String, SharedCard, crate::util::fast::Build>);
+pub struct CardIndex {
+    by_id: HashMap<String, SharedCard, crate::util::fast::Build>,
+    lists: Vec<Arc<[HomeCard]>>,
+}
 
 #[derive(Clone)]
 pub(crate) struct SharedCard {
@@ -23,22 +27,31 @@ impl Deref for SharedCard {
 }
 
 pub fn index_cards<'a>(lists: impl IntoIterator<Item = &'a Arc<[HomeCard]>>) -> CardIndex {
-    CardIndex(
-        lists
-            .into_iter()
-            .flat_map(|list| {
-                list.iter().enumerate().filter_map(|(at, card)| {
-                    let list = list.clone();
-                    Some((card.id.clone()?, SharedCard { list, at }))
-                })
+    let lists: Vec<_> = lists.into_iter().cloned().collect();
+    let by_id = lists
+        .iter()
+        .flat_map(|list| {
+            list.iter().enumerate().filter_map(|(at, card)| {
+                let list = list.clone();
+                Some((card.id.clone()?, SharedCard { list, at }))
             })
-            .collect(),
-    )
+        })
+        .collect();
+    CardIndex { by_id, lists }
 }
 
 pub fn publish_cards(index: CardIndex) {
-    if let Ok(mut slot) = CARDS.write() {
+    if let Ok(mut slot) = HOME.write() {
         *slot = Some(index);
+    }
+}
+
+pub fn publish_screen_cards(screen: &str, lists: &[&[HomeCard]]) {
+    let lists: Vec<Arc<[HomeCard]>> = lists.iter().map(|list| Arc::from(*list)).collect();
+    let index = index_cards(&lists);
+    if let Ok(mut screens) = SCREENS.write() {
+        screens.retain(|(name, _)| name != screen);
+        screens.push((screen.to_owned(), index));
     }
 }
 
@@ -46,8 +59,30 @@ pub fn register_cards<'a>(lists: impl IntoIterator<Item = &'a Arc<[HomeCard]>>) 
     publish_cards(index_cards(lists));
 }
 
+pub fn each_card(mut visit: impl FnMut(&HomeCard)) {
+    if let Ok(screens) = SCREENS.read() {
+        for (_, index) in screens.iter().rev() {
+            index.lists.iter().flat_map(|list| list.iter()).for_each(&mut visit);
+        }
+    }
+    if let Ok(home) = HOME.read()
+        && let Some(index) = home.as_ref()
+    {
+        index.lists.iter().flat_map(|list| list.iter()).for_each(&mut visit);
+    }
+}
+
 pub(crate) fn card(id: &str) -> Option<SharedCard> {
-    CARDS.read().ok()?.as_ref()?.0.get(id).cloned()
+    let home = HOME.read().ok()?;
+    if let Some(card) = home.as_ref().and_then(|index| index.by_id.get(id)) {
+        return Some(card.clone());
+    }
+    SCREENS
+        .read()
+        .ok()?
+        .iter()
+        .rev()
+        .find_map(|(_, index)| index.by_id.get(id).cloned())
 }
 
 pub fn card_preview(id: &str) -> Option<serde_json::Value> {

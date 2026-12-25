@@ -79,11 +79,13 @@ impl RendererState {
     }
 
     pub(crate) fn scroll_set(&mut self, key: ScrollKey, value: f32) {
+        self.home.glide_scroll = false;
         self.scroll.offsets.insert(key, value);
         self.scroll_mirror(key, value);
     }
 
     pub(crate) fn scroll_reset(&mut self, key: ScrollKey) {
+        self.home.glide_scroll = false;
         self.scroll.offsets.remove(&key);
         self.scroll_mirror(key, 0.0);
     }

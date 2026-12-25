@@ -389,7 +389,7 @@ impl MountedSkin {
         let drawn = self.frame.get() + 1;
         self.frame.set(drawn);
         let now = input_state.context.input(|input| input.time());
-        let glide_seconds = if crate::theme::motion::reduced() {
+        let glide_seconds = if crate::theme::motion::reduced() || !self.glide_scroll {
             0.0
         } else {
             f64::from(crate::vars::px("scroll-glide"))

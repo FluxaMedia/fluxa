@@ -4,6 +4,7 @@ pub(super) struct Glide {
     to: f32,
     start: f64,
     shown: f32,
+    seconds: f64,
 }
 
 impl Glide {
@@ -13,6 +14,7 @@ impl Glide {
             to,
             start: 0.0,
             shown: to,
+            seconds: 0.0,
         }
     }
 
@@ -21,9 +23,10 @@ impl Glide {
             self.from = self.shown;
             self.to = to;
             self.start = now;
+            self.seconds = seconds;
         }
-        let progress = if seconds > 0.0 {
-            ((now - self.start) / seconds).clamp(0.0, 1.0) as f32
+        let progress = if self.seconds > 0.0 {
+            ((now - self.start) / self.seconds).clamp(0.0, 1.0) as f32
         } else {
             1.0
         };
@@ -39,6 +42,14 @@ impl Glide {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pointer_scroll_cuts_the_glide_but_a_mouse_twitch_does_not() {
+        let mut glide = Glide::at(0.0);
+        glide.follow(100.0, 1.0, 1.0);
+        assert!(glide.follow(100.0, 1.5, 0.0) < 100.0);
+        assert_eq!(glide.follow(130.0, 1.6, 0.0), 130.0);
+    }
 
     #[test]
     fn a_second_press_mid_glide_continues_from_where_it_is() {

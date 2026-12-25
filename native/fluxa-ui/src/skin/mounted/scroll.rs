@@ -34,6 +34,10 @@ impl MountedSkin {
         to
     }
 
+    pub fn set_glide_scroll(&mut self, glide: bool) {
+        self.glide_scroll = glide;
+    }
+
     pub fn stop_glides(&mut self) {
         self.glides.get_mut().clear();
     }

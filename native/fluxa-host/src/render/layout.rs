@@ -682,6 +682,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     if is_navigation {
         if state.route == Route::Home && state.home.form_factor == UiFormFactorJson::Tv {
             state.scroll_reset(ScrollKey::Screen(Route::Home));
+            state.home.glide_scroll = true;
         }
         return;
     }
@@ -702,6 +703,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         && state.route == Route::Detail
     {
         state.scroll_reset(ScrollKey::Screen(active_route(state)));
+        state.home.glide_scroll = true;
         return;
     }
     let chain = state
@@ -733,6 +735,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
             pane_shift += next;
         }
     }
+    state.home.glide_scroll = true;
 }
 
 fn is_pointer_only(id: u64) -> bool {
