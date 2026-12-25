@@ -3,6 +3,9 @@ package com.fluxa.app.ui.rust
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -28,7 +31,14 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
     private var videoAspect = 0.0
     private var videoSize = 0 to 0
     private var audioFilter = ""
-    private var passthrough = false
+    private var audioSpdif = ""
+    private var audioChannels = ""
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val audioDevices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = reportAudioOutput()
+
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = reportAudioOutput()
+    }
     private var videoOptions = emptyMap<String, String>()
     private var audioLanguage: String? = null
     private var subtitleLanguage: String? = null
@@ -78,6 +88,15 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
         addView(videoSurface, match)
         addView(renderer, LayoutParams(match))
         renderer.onVideoRequest = ::onVideoRequest
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        audioManager?.registerAudioDeviceCallback(audioDevices, handler)
+    }
+
+    private fun reportAudioOutput() {
+        audioManager?.let { renderer.reportAudioOutput(it.outputCapability()) }
     }
 
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -163,7 +182,8 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
                 "configure" -> {
                     mpvOptions = request.optString("mpvOptions")
                     audioFilter = request.optString("audioFilter")
-                    passthrough = request.optBoolean("passthrough")
+                    audioSpdif = request.optString("audioSpdif")
+                    audioChannels = request.optString("audioChannels")
                     videoOptions = mapOf(
                         "hwdec-dolby-vision" to request.optString("dolbyVisionMode"),
                         "android-dovi-tonemap" to request.optString("dolbyVisionTonemap"),
@@ -222,7 +242,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
     private fun load(url: String, headers: List<Pair<String, String>>) {
         if (url.isBlank()) return
         stop()
-        val player = runCatching { MpvVideo(context, mpvOptions, audioFilter, passthrough, videoOptions, thumbnailPlan) }.getOrNull() ?: return
+        val player = runCatching { MpvVideo(context, mpvOptions, audioFilter, audioSpdif, audioChannels, videoOptions, thumbnailPlan) }.getOrNull() ?: return
         this.player = player
         player.setShaders(shaders)
         player.setMotion(motion)
@@ -275,6 +295,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
+        audioManager?.unregisterAudioDeviceCallback(audioDevices)
         stop()
         super.onDetachedFromWindow()
     }

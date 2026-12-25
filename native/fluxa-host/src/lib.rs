@@ -165,6 +165,7 @@ struct AccessFrame {
 use controls::input::*;
 use controls::scroll::*;
 use images::artwork::*;
+pub use playback::audio::{audio_options, audio_plan};
 pub use playback::bridge_video::{BridgeVideo, VideoBridge};
 use render::frame::*;
 use render::gpu::*;

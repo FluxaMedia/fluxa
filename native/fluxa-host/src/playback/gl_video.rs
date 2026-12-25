@@ -7,9 +7,11 @@ use std::sync::mpsc::Receiver;
 use fluxa_mpv::{MpvClientHandle, MpvRenderState};
 use glow::HasContext;
 use khronos_egl as egl;
+use serde_json::Value;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
+use crate::playback::audio::{audio_options, audio_plan};
 use crate::playback::mpv::{self, MpvSession};
 use crate::{
     PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend,
@@ -18,9 +20,9 @@ use crate::{
 
 const OPTIONS: [(&str, &str); 9] = [
     ("hwdec", "no"),
+    ("video-timing-offset", "0"),
     ("vd-queue-enable", "yes"),
     ("vd-queue-max-secs", "2"),
-    ("video-timing-offset", "0"),
     ("gapless-audio", "no"),
     ("hr-seek", "no"),
     ("sub-font-provider", "none"),
@@ -287,6 +289,7 @@ impl Player {
         extra: &[(&str, &str)],
         preview: bool,
         plan: &ThumbnailPlan,
+        audio: &[(String, String)],
     ) -> Result<Self, String> {
         let options: Vec<(&str, &str)> = OPTIONS
             .iter()
@@ -300,6 +303,7 @@ impl Player {
         gl.enter();
         let (client, mut render) = MpvClientHandle::new_embedded(&options)?;
         render.create_opengl_context(proc_address)?;
+        client.apply_options(audio)?;
         client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
         let session = MpvSession::open(client, url, None, preview, plan)?;
         Ok(Self {
@@ -369,6 +373,8 @@ pub struct GlVideo {
     plan: ThumbnailPlan,
     rect: Option<[f32; 4]>,
     start: Option<String>,
+    device_audio: fn() -> Value,
+    audio: Vec<(String, String)>,
 }
 
 impl GlVideo {
@@ -386,7 +392,14 @@ impl GlVideo {
             plan: ThumbnailPlan::default(),
             rect: None,
             start: None,
+            device_audio: || Value::Null,
+            audio: Vec::new(),
         }
+    }
+
+    pub fn audio_output(mut self, output: fn() -> Value) -> Self {
+        self.device_audio = output;
+        self
     }
 
     pub fn on_plane(mut self) -> Self {
@@ -420,6 +433,7 @@ impl GlVideo {
             extra,
             preview,
             &self.plan,
+            &self.audio,
         ) {
             Ok(player) => {
                 if self.rect.is_some() {
@@ -469,6 +483,12 @@ impl GlVideo {
 }
 
 impl VideoBackend for GlVideo {
+    fn configure(&mut self, settings: &Value) {
+        if let Some(plan) = audio_plan(settings, &(self.device_audio)()) {
+            self.audio = audio_options(&plan);
+        }
+    }
+
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         let start = self.start.take();
         let extra: Vec<(&str, &str)> = start

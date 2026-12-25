@@ -1,9 +1,6 @@
 package com.fluxa.app.ui.rust
 
 import android.content.Context
-import android.media.AudioDeviceInfo
-import android.media.AudioFormat
-import android.media.AudioManager
 import android.os.Build
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -14,7 +11,8 @@ class MpvVideo(
     context: Context,
     options: String,
     audioFilter: String,
-    passthrough: Boolean,
+    audioSpdif: String,
+    audioChannels: String,
     videoOptions: Map<String, String>,
     thumbnails: JSONObject?,
 ) {
@@ -56,7 +54,8 @@ class MpvVideo(
         options.lines().filter { it.isNotEmpty() }.forEach { line ->
             Mpv.setOption(mpv, line.substringBefore('='), line.substringAfter('='))
         }
-        if (passthrough) spdif()?.let { Mpv.setOption(mpv, "audio-spdif", it) }
+        if (audioSpdif.isNotEmpty()) Mpv.setOption(mpv, "audio-spdif", audioSpdif)
+        if (audioChannels.isNotEmpty()) Mpv.setOption(mpv, "audio-channels", audioChannels)
         if (audioFilter.isNotEmpty()) Mpv.setOption(mpv, "af", audioFilter)
         check(Mpv.initialize(mpv) >= 0) { "libmpv could not be initialized" }
         if (thumbnailOptions(thumbnails)["thumbnail-url"].orEmpty().isNotEmpty()) Mpv.command(mpv, arrayOf("thumbnail-reload"))
@@ -251,22 +250,6 @@ class MpvVideo(
     fun release() {
         detach()
         Mpv.destroy(mpv)
-    }
-
-    private fun spdif(): String? {
-        val encodings = appContext.getSystemService(AudioManager::class.java)
-            ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            ?.filter { it.type == AudioDeviceInfo.TYPE_HDMI || it.type == AudioDeviceInfo.TYPE_HDMI_ARC || (Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_HDMI_EARC) }
-            ?.flatMap { it.encodings.toList() }
-            ?.toSet()
-            .orEmpty()
-        return buildList {
-            if (AudioFormat.ENCODING_DOLBY_TRUEHD in encodings) add("truehd")
-            if (AudioFormat.ENCODING_E_AC3 in encodings) add("eac3")
-            if (AudioFormat.ENCODING_AC3 in encodings) add("ac3")
-            if (AudioFormat.ENCODING_DTS_HD in encodings) add("dts-hd")
-            if (AudioFormat.ENCODING_DTS in encodings) add("dts")
-        }.takeIf { it.isNotEmpty() }?.joinToString(",")
     }
 }
 

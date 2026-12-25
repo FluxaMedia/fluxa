@@ -230,6 +230,10 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         NativeRenderer.videoThumbnailProgressNative(done, count)
     }
 
+    fun reportAudioOutput(json: String) {
+        NativeRenderer.audioOutputNative(json)
+    }
+
     fun reportVideoChapters(json: String) {
         NativeRenderer.videoChaptersNative(json)
     }
@@ -939,6 +943,7 @@ private object NativeRenderer {
     @JvmStatic external fun videoTracksNative(json: String)
     @JvmStatic external fun videoStatsNative(json: String)
     @JvmStatic external fun videoChaptersNative(json: String)
+    @JvmStatic external fun audioOutputNative(json: String)
     @JvmStatic external fun videoThumbnailNative(data: ByteArray)
     @JvmStatic external fun videoThumbnailProgressNative(done: Int, count: Int)
     @JvmStatic external fun accessibilityTreeNative(handle: Long): String?

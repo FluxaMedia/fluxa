@@ -1,3 +1,4 @@
+pub mod audio;
 pub(crate) mod bridge_video;
 pub(crate) mod cast;
 #[cfg(feature = "gl-video")]

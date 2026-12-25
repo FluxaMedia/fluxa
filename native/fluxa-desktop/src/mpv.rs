@@ -25,6 +25,7 @@ pub struct MpvBackend {
     error: Option<String>,
     url: Option<String>,
     plan: ThumbnailPlan,
+    audio: Vec<(String, String)>,
     shaders: String,
     motion: String,
     preview: bool,
@@ -39,6 +40,7 @@ impl MpvBackend {
             error: None,
             url: None,
             plan: ThumbnailPlan::default(),
+            audio: Vec::new(),
             shaders: String::new(),
             motion: String::new(),
             preview: false,
@@ -59,9 +61,18 @@ impl MpvBackend {
         let url = url.to_owned();
         let target = url.clone();
         let plan = self.plan.clone();
+        let audio = self.audio.clone();
         let wake = self.wake.clone();
         std::thread::spawn(move || {
-            let player = MpvPlayer::new(&instance, &device, &target, preview, &plan, wake.clone());
+            let player = MpvPlayer::new(
+                &instance,
+                &device,
+                &target,
+                preview,
+                &plan,
+                &audio,
+                wake.clone(),
+            );
             let _ = sender.send(player);
             wake();
         });
@@ -71,7 +82,21 @@ impl MpvBackend {
     }
 }
 
+fn device_audio() -> serde_json::Value {
+    if cfg!(target_os = "windows") {
+        serde_json::json!({"passthrough": ["truehd", "dts-hd", "eac3", "ac3", "dts"]})
+    } else {
+        serde_json::json!({})
+    }
+}
+
 impl VideoBackend for MpvBackend {
+    fn configure(&mut self, settings: &serde_json::Value) {
+        if let Some(plan) = fluxa_host::audio_plan(settings, &device_audio()) {
+            self.audio = fluxa_host::audio_options(&plan);
+        }
+    }
+
     fn device_opener(&self) -> Option<DeviceOpener> {
         Some(Arc::new(open_shared_device))
     }
@@ -435,6 +460,7 @@ impl MpvPlayer {
         url: &str,
         preview: bool,
         plan: &ThumbnailPlan,
+        audio: &[(String, String)],
         wake: Wake,
     ) -> Result<Self, String> {
         let local =
@@ -447,7 +473,7 @@ impl MpvPlayer {
         };
         #[cfg(target_os = "windows")]
         if crate::mpv_d3d11::is_dx12(device) {
-            return Self::new_d3d11(device, client, render, url, preview, plan, wake, hdr);
+            return Self::new_d3d11(device, client, render, url, preview, plan, audio, wake, hdr);
         }
         let handles = vulkan_handles(instance, device)?;
         if let Err(error) = render.create_vulkan_context(
@@ -473,7 +499,7 @@ impl MpvPlayer {
             .map(|_| Target::new(device, hdr))
             .collect::<Result<Vec<_>, _>>()?;
         let sync = VulkanSync::new(device)?;
-        let session = Self::begin(client, url, preview, plan, hdr)?;
+        let session = Self::begin(client, url, preview, plan, audio, hdr)?;
         let frames = Arc::new(FrameSlot::default());
         let thread = {
             let frames = frames.clone();
@@ -499,8 +525,10 @@ impl MpvPlayer {
         url: &str,
         preview: bool,
         plan: &ThumbnailPlan,
+        audio: &[(String, String)],
         hdr: bool,
     ) -> Result<MpvSession, String> {
+        client.apply_options(audio)?;
         if hdr {
             client.apply_options(&hdr_target_options())?;
         }
@@ -529,6 +557,7 @@ impl MpvPlayer {
         url: &str,
         preview: bool,
         plan: &ThumbnailPlan,
+        audio: &[(String, String)],
         wake: Wake,
         hdr: bool,
     ) -> Result<Self, String> {
@@ -544,7 +573,7 @@ impl MpvPlayer {
             }
             return Err(error);
         }
-        let session = Self::begin(client, url, preview, plan, hdr)?;
+        let session = Self::begin(client, url, preview, plan, audio, hdr)?;
         let frames = Arc::new(FrameSlot::default());
         let thread = {
             let frames = frames.clone();

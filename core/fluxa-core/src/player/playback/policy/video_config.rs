@@ -15,6 +15,49 @@ fn audio_filter(mode: &str) -> &'static str {
     }
 }
 
+const BITSTREAMS: [&str; 5] = ["truehd", "dts-hd", "eac3", "ac3", "dts"];
+
+struct AudioOutput {
+    spdif: String,
+    channels: &'static str,
+    filter: String,
+}
+
+fn audio_output(settings: &Value, mode: &str) -> AudioOutput {
+    let device = &settings["audioOutput"];
+    let accepts = |codec: &str| {
+        device["passthrough"]
+            .as_array()
+            .is_some_and(|codecs| codecs.iter().any(|value| value == codec))
+    };
+    let max_channels = device["maxChannels"].as_u64().filter(|count| *count > 0);
+    let encode = device["ac3Encode"] == true
+        && max_channels.is_some_and(|count| count <= 2)
+        && accepts("ac3");
+    let channels = match max_channels {
+        _ if encode => "5.1,stereo",
+        Some(8..) => "7.1,5.1,stereo",
+        Some(6..) => "5.1,stereo",
+        Some(_) => "stereo",
+        None => "auto-safe",
+    };
+    let spdif = BITSTREAMS
+        .into_iter()
+        .filter(|codec| accepts(codec) && (mode == "reference" || encode && *codec == "ac3"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let filter = [audio_filter(mode), if encode { "lavcac3enc" } else { "" }]
+        .into_iter()
+        .filter(|filter| !filter.is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
+    AudioOutput {
+        spdif,
+        channels,
+        filter,
+    }
+}
+
 fn custom_options(text: &str) -> String {
     text.lines()
         .filter_map(|line| {
@@ -45,10 +88,13 @@ pub(crate) fn video_config_plan_json(input: &str) -> Option<String> {
         value => value,
     };
     let mode = safe_audio_processing_mode(Some(text("audioProcessingMode")));
+    let audio = audio_output(&settings, mode);
     Some(
         json!({
             "mpvOptions": custom_options(text("mpvCustomOptions")),
-            "audioFilter": audio_filter(mode),
+            "audioFilter": audio.filter,
+            "audioSpdif": audio.spdif,
+            "audioChannels": audio.channels,
             "passthrough": mode == "reference",
             "dolbyVisionMode": or("dolbyVisionMode", "auto").replace('_', "-"),
             "dolbyVisionTonemap": or("dolbyVisionTonemap", "auto"),
@@ -89,6 +135,39 @@ mod tests {
         let unknown = plan(json!({"audioProcessingMode": "bogus"}));
         assert_eq!(unknown["audioFilter"], "");
         assert_eq!(unknown["passthrough"], true);
+    }
+
+    #[test]
+    fn surround_sink_keeps_lossless_bitstreams() {
+        let plan = plan(json!({
+            "audioOutput": {"passthrough": ["ac3", "truehd"], "maxChannels": 8, "ac3Encode": true}
+        }));
+        assert_eq!(plan["audioSpdif"], "truehd,ac3");
+        assert_eq!(plan["audioChannels"], "7.1,5.1,stereo");
+        assert_eq!(plan["audioFilter"], "");
+    }
+
+    #[test]
+    fn stereo_only_link_encodes_surround_as_dolby_digital() {
+        let plan = plan(json!({
+            "audioProcessingMode": "night",
+            "audioOutput": {"passthrough": ["ac3", "eac3"], "maxChannels": 2, "ac3Encode": true}
+        }));
+        assert_eq!(plan["audioSpdif"], "ac3");
+        assert_eq!(plan["audioChannels"], "5.1,stereo");
+        assert!(
+            plan["audioFilter"]
+                .as_str()
+                .unwrap()
+                .ends_with(",lavcac3enc")
+        );
+    }
+
+    #[test]
+    fn unknown_output_is_left_to_the_player() {
+        let plan = plan(json!({}));
+        assert_eq!(plan["audioSpdif"], "");
+        assert_eq!(plan["audioChannels"], "auto-safe");
     }
 
     #[test]

@@ -1,15 +1,17 @@
 use std::sync::{Arc, Mutex};
 
+use crate::playback::audio::audio_plan;
 use crate::{
     PlaybackStats, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend, VideoCommand,
     VideoStatus, VideoTrack,
 };
-use fluxa_effects::core_value;
 use serde_json::{Value, json};
 
 #[derive(Default)]
 pub struct VideoBridge {
     requests: Vec<Value>,
+    settings: Value,
+    audio_output: Value,
     status: VideoStatus,
     tracks: Vec<VideoTrack>,
     subtitle: Option<String>,
@@ -21,6 +23,22 @@ pub struct VideoBridge {
 impl VideoBridge {
     pub fn take_requests(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.requests)
+    }
+
+    pub fn set_audio_output_json(&mut self, json: &str) {
+        let Ok(output) = serde_json::from_str(json) else {
+            return;
+        };
+        self.audio_output = output;
+        self.push_config();
+    }
+
+    fn push_config(&mut self) {
+        let Some(Value::Object(mut plan)) = audio_plan(&self.settings, &self.audio_output) else {
+            return;
+        };
+        plan.insert("type".to_owned(), json!("configure"));
+        self.requests.push(Value::Object(plan));
     }
 
     pub fn set_status(&mut self, mut status: VideoStatus) {
@@ -156,11 +174,10 @@ impl BridgeVideo {
 
 impl VideoBackend for BridgeVideo {
     fn configure(&mut self, settings: &Value) {
-        let Some(Value::Object(mut plan)) = core_value("videoConfigPlan", settings.clone()) else {
-            return;
-        };
-        plan.insert("type".to_owned(), json!("configure"));
-        self.send(Value::Object(plan));
+        if let Ok(mut bridge) = self.0.lock() {
+            bridge.settings = settings.clone();
+            bridge.push_config();
+        }
     }
 
     fn load(&mut self, _instance: &wgpu::Instance, _device: &wgpu::Device, url: &str) {
