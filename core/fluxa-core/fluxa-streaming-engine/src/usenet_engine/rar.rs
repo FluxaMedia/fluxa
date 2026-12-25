@@ -1,12 +1,22 @@
+use std::sync::Arc;
+
 use super::UsenetError;
+use super::crypt::{Key, Keyring, Recipe};
+use super::data::Data;
 use super::fetch::Fetcher;
-use super::file::RemoteFile;
 
 const MAX_BLOCKS: usize = 10_000;
 const MAX_NAME: usize = 4096;
 const MAX_HEADER: u64 = 1 << 20;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
+pub struct Crypt {
+    pub recipe: Recipe,
+    pub iv: Option<[u8; 16]>,
+    pub check: Option<[u8; 8]>,
+}
+
+#[derive(Clone)]
 pub struct Entry {
     pub name: String,
     pub data: u64,
@@ -15,16 +25,15 @@ pub struct Entry {
     pub before: bool,
     pub after: bool,
     pub stored: bool,
-    pub encrypted: bool,
+    pub crypt: Option<Crypt>,
     pub directory: bool,
 }
 
-#[derive(Debug)]
 enum Block {
     Main(Option<u64>),
     File(Entry),
     End,
-    Encrypted,
+    Headers(Option<Crypt>),
     Other,
 }
 
@@ -37,9 +46,33 @@ enum Parsed {
     },
 }
 
-pub struct Volume {
+pub struct Listing {
     pub rar5: bool,
+    pub sealed: bool,
     pub entries: Vec<Entry>,
+}
+
+pub struct Volume {
+    pub data: Arc<Data>,
+    pub keys: Arc<Keyring>,
+    pub index: usize,
+    pub offset: u64,
+    pub len: u64,
+}
+
+impl Volume {
+    pub async fn verify(&self, fetcher: &Fetcher) -> Result<(), UsenetError> {
+        let header =
+            read_volume(fetcher, &self.keys, &self.data, Some(self.index), |_| true).await?;
+        let matches = header
+            .entries
+            .first()
+            .is_some_and(|e| e.data == self.offset && e.packed == self.len);
+        if !matches {
+            return Err(bad("a volume does not match the predicted layout"));
+        }
+        Ok(())
+    }
 }
 
 fn bad(why: &str) -> UsenetError {
@@ -124,7 +157,7 @@ fn parse_rar4(bytes: &[u8]) -> Result<Parsed, UsenetError> {
         data = u64::from(Cursor { bytes: x.bytes }.u32()?);
     }
     let block = match kind {
-        0x73 if flags & 0x80 != 0 => Block::Encrypted,
+        0x73 if flags & 0x80 != 0 => Block::Headers(None),
         0x73 => Block::Main(None),
         0x7b => Block::End,
         0x74 => {
@@ -144,6 +177,20 @@ fn parse_rar4(bytes: &[u8]) -> Result<Parsed, UsenetError> {
             }
             let name = x.take(name_len)?;
             let name = name.split(|&b| b == 0).next().unwrap_or_default();
+            let crypt = if flags & 4 != 0 {
+                if flags & 0x400 == 0 {
+                    return Err(UsenetError::UnsupportedArchive("old RAR encryption"));
+                }
+                let mut salt = [0; 8];
+                salt.copy_from_slice(x.take(8)?);
+                Some(Crypt {
+                    recipe: Recipe::Rar4 { salt },
+                    iv: None,
+                    check: None,
+                })
+            } else {
+                None
+            };
             data = u64::from(packed) | u64::from(high_packed) << 32;
             Block::File(Entry {
                 name: String::from_utf8_lossy(name).into_owned(),
@@ -153,7 +200,7 @@ fn parse_rar4(bytes: &[u8]) -> Result<Parsed, UsenetError> {
                 before: flags & 1 != 0,
                 after: flags & 2 != 0,
                 stored: method == 0x30,
-                encrypted: flags & 4 != 0,
+                crypt,
                 directory: flags & 0xe0 == 0xe0,
             })
         }
@@ -163,6 +210,34 @@ fn parse_rar4(bytes: &[u8]) -> Result<Parsed, UsenetError> {
         block,
         header: size as u64,
         data,
+    })
+}
+
+fn rar5_crypt(x: &mut Cursor, has_iv: bool) -> Result<Crypt, UsenetError> {
+    if x.vint()? != 0 {
+        return Err(UsenetError::UnsupportedArchive("unknown RAR encryption"));
+    }
+    let flags = x.vint()?;
+    let kdf = x.u8()?;
+    let mut salt = [0; 16];
+    salt.copy_from_slice(x.take(16)?);
+    let mut iv = None;
+    if has_iv {
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(x.take(16)?);
+        iv = Some(bytes);
+    }
+    let mut check = None;
+    if flags & 1 != 0 {
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(x.take(8)?);
+        x.take(4)?;
+        check = Some(bytes);
+    }
+    Ok(Crypt {
+        recipe: Recipe::Rar5 { salt, kdf },
+        iv,
+        check,
     })
 }
 
@@ -228,13 +303,15 @@ fn parse_rar5(bytes: &[u8]) -> Result<Parsed, UsenetError> {
             let mut records = Cursor {
                 bytes: &x.bytes[records..],
             };
-            let mut encrypted = false;
+            let mut crypt = None;
             while !records.bytes.is_empty() {
                 let len = records.length(records.bytes.len())?;
                 let mut record = Cursor {
                     bytes: records.take(len)?,
                 };
-                encrypted |= record.vint()? == 1;
+                if record.vint()? == 1 {
+                    crypt = Some(rar5_crypt(&mut record, true)?);
+                }
             }
             Block::File(Entry {
                 name,
@@ -244,11 +321,11 @@ fn parse_rar5(bytes: &[u8]) -> Result<Parsed, UsenetError> {
                 before: flags & 8 != 0,
                 after: flags & 16 != 0,
                 stored: compression & 0x380 == 0,
-                encrypted,
+                crypt,
                 directory: file & 1 != 0,
             })
         }
-        4 => Block::Encrypted,
+        4 => Block::Headers(Some(rar5_crypt(&mut x, false)?)),
         5 => Block::End,
         _ => Block::Other,
     };
@@ -259,14 +336,60 @@ fn parse_rar5(bytes: &[u8]) -> Result<Parsed, UsenetError> {
     })
 }
 
+enum Sealing {
+    Open,
+    Rar4,
+    Rar5(Key),
+}
+
+async fn header_bytes(
+    fetcher: &Fetcher,
+    keys: &Keyring,
+    data: &Data,
+    sealing: &Sealing,
+    position: u64,
+    size: u64,
+    want: usize,
+) -> Result<(Vec<u8>, u64), UsenetError> {
+    let clamp = |from: u64, len: usize| (size - from.min(size)).min(len as u64) as usize;
+    let (prefix, mut key) = match sealing {
+        Sealing::Open => {
+            let len = clamp(position, want);
+            return Ok((data.read(fetcher, position, len).await?, 0));
+        }
+        Sealing::Rar4 => {
+            let mut salt = [0; 8];
+            if clamp(position, 8) < 8 {
+                return Err(bad("truncated header"));
+            }
+            salt.copy_from_slice(&data.read(fetcher, position, 8).await?);
+            (8, keys.key(Recipe::Rar4 { salt }, None, None).await?)
+        }
+        Sealing::Rar5(key) => (16, key.clone()),
+    };
+    if prefix == 16 {
+        if clamp(position, 16) < 16 {
+            return Err(bad("truncated header"));
+        }
+        key.iv
+            .copy_from_slice(&data.read(fetcher, position, 16).await?);
+    }
+    let from = position + prefix;
+    let len = clamp(from, want.next_multiple_of(16)) / 16 * 16;
+    let mut bytes = data.read(fetcher, from, len).await?;
+    key.cipher.cbc(key.iv, &mut bytes);
+    Ok((bytes, prefix))
+}
+
 pub async fn read_volume(
     fetcher: &Fetcher,
-    file: &RemoteFile,
-    index: usize,
-    enough: impl Fn(&Entry) -> bool,
-) -> Result<Volume, UsenetError> {
-    let size = file.size(fetcher).await?;
-    let signature = file.read(fetcher, 0, size.min(8) as usize).await?;
+    keys: &Keyring,
+    data: &Data,
+    index: Option<usize>,
+    mut enough: impl FnMut(&Entry) -> bool,
+) -> Result<Listing, UsenetError> {
+    let size = data.len(fetcher).await?;
+    let signature = data.read(fetcher, 0, size.min(8) as usize).await?;
     let (rar5, mut position) = if signature.starts_with(b"Rar!\x1a\x07\x01\x00") {
         (true, 8)
     } else if signature.starts_with(b"Rar!\x1a\x07\x00") {
@@ -276,41 +399,55 @@ pub async fn read_volume(
     };
     let mut entries = Vec::new();
     let mut blocks = 0;
+    let mut sealing = Sealing::Open;
     while position < size {
         blocks += 1;
         if blocks > MAX_BLOCKS {
             return Err(bad("too many headers"));
         }
+        let sealed = !matches!(sealing, Sealing::Open);
+        let wrong = |error| match error {
+            UsenetError::BadArchive(_) if sealed => UsenetError::Password,
+            other => other,
+        };
         let mut want = 64;
-        let (block, header, data) = loop {
-            let len = (size - position).min(want as u64) as usize;
-            let bytes = file.read(fetcher, position, len).await?;
+        let (block, header, stored, prefix) = loop {
+            let (bytes, prefix) =
+                header_bytes(fetcher, keys, data, &sealing, position, size, want).await?;
             let parsed = if rar5 {
-                parse_rar5(&bytes)?
+                parse_rar5(&bytes).map_err(wrong)?
             } else {
-                parse_rar4(&bytes)?
+                parse_rar4(&bytes).map_err(wrong)?
             };
             match parsed {
                 Parsed::Block {
                     block,
                     header,
                     data,
-                } => break (block, header, data),
-                Parsed::Need(more) if more > len && len as u64 == want as u64 => want = more,
-                Parsed::Need(_) => return Err(bad("truncated header")),
+                } => break (block, header, data, prefix),
+                Parsed::Need(more) if more > want && bytes.len() >= want => want = more,
+                Parsed::Need(_) => return Err(wrong(bad("truncated header"))),
             }
+        };
+        let header = if sealed {
+            prefix + header.next_multiple_of(16)
+        } else {
+            header
         };
         let next = position
             .checked_add(header)
-            .and_then(|start| start.checked_add(data))
+            .and_then(|start| start.checked_add(stored))
             .filter(|&next| next <= size)
             .ok_or_else(|| bad("data runs past the volume"))?;
         match block {
             Block::End => break,
-            Block::Encrypted => {
-                return Err(UsenetError::UnsupportedArchive("encrypted headers"));
+            Block::Headers(crypt) => {
+                sealing = match crypt {
+                    Some(crypt) => Sealing::Rar5(keys.key(crypt.recipe, None, crypt.check).await?),
+                    None => Sealing::Rar4,
+                };
             }
-            Block::Main(Some(number)) if number != index as u64 => {
+            Block::Main(Some(number)) if index.is_some_and(|index| number != index as u64) => {
                 return Err(bad("volumes are out of order"));
             }
             Block::File(mut entry) => {
@@ -325,5 +462,9 @@ pub async fn read_volume(
         }
         position = next;
     }
-    Ok(Volume { rar5, entries })
+    Ok(Listing {
+        rar5,
+        sealed: !matches!(sealing, Sealing::Open),
+        entries,
+    })
 }

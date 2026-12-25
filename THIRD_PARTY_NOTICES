@@ -57,14 +57,17 @@ egui key names
             name table behind Key::from_name follow egui's Key and
             Key::from_name.
 
-Usenet streaming design and RAR header layout
-  Source    https://github.com/NuvioMedia/nuvio-usenet-engine, which adapts
-            https://github.com/kipsilabs/altmount (MIT, Copyright Javier
-            Blanco)
+Usenet streaming engine, archive handling and archive test fixtures
+  Source    https://github.com/NuvioMedia/nuvio-usenet-engine (aaaf67e),
+            which adapts https://github.com/kipsilabs/altmount (MIT,
+            Copyright Javier Blanco)
   License   GPL-3.0
   Used in   core/fluxa-core/fluxa-streaming-engine/src/usenet_engine: a Rust
             rewrite that follows the engine's offset search, stored-volume
-            prediction and RAR4/RAR5 header parsing. No Go code is included.
+            prediction, RAR4/RAR5 header parsing and key schedules, stored 7z
+            and nested archive mapping, and missing-article filling. No Go
+            code is included. The archives in tests/fixtures are copied from
+            its testdata.
 
 No code from gpui, slint or iced was found in the repository or its history
 (searched source, WGSL, and commit subjects). The retained renderer, scene

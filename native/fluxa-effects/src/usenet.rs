@@ -124,6 +124,7 @@ mod playback {
             | UsenetError::Authentication
             | UsenetError::TooManyConnections => "usenet_provider",
             UsenetError::MissingArticle(_) | UsenetError::BadArticle(_) => "usenet_missing",
+            UsenetError::Password => "usenet_password",
         }
     }
 

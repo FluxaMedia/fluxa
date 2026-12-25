@@ -1,45 +1,46 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
+use futures_util::future::{BoxFuture, try_join_all};
 
 use super::UsenetError;
+use super::crypt::Keyring;
+use super::data::Data;
 use super::fetch::{Fetcher, Pending};
 use super::file::RemoteFile;
 use super::nzb::NzbFile;
-use super::rar::{Entry, read_volume};
+use super::rar::{self, Crypt, Entry, read_volume};
+use super::sevenz;
 
-struct Extent {
-    file: Arc<RemoteFile>,
-    volume: usize,
-    offset: u64,
-    len: u64,
-    start: u64,
-    verified: AtomicBool,
-}
-
-impl Extent {
-    fn new(file: Arc<RemoteFile>, volume: usize, offset: u64, len: u64, verified: bool) -> Self {
-        Self {
-            file,
-            volume,
-            offset,
-            len,
-            start: 0,
-            verified: AtomicBool::new(verified),
-        }
-    }
-}
+const DEPTH: u8 = 2;
 
 pub struct Content {
     pub name: String,
     pub size: u64,
-    extents: Vec<Extent>,
+    data: Arc<Data>,
+}
+
+struct Member {
+    name: String,
+    size: u64,
+    wire: u64,
+    data: Arc<Data>,
+}
+
+enum Archive {
+    Video(Member),
+    Split(Vec<Member>),
+    Rar(Vec<Member>),
+    Seven(Vec<Member>),
 }
 
 fn bad(why: &str) -> UsenetError {
     UsenetError::BadArchive(why.to_owned())
+}
+
+fn base_name(name: &str) -> &str {
+    name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
 
 fn is_video(name: &str) -> bool {
@@ -54,7 +55,19 @@ fn is_video(name: &str) -> bool {
             .any(|w| w == "sample")
 }
 
-fn volume_of(name: &str) -> Option<(String, usize)> {
+fn looks_like(name: &str, head: &[u8]) -> bool {
+    let at = |offset: usize, magic: &[u8]| head.get(offset..offset + magic.len()) == Some(magic);
+    let name = name.to_ascii_lowercase();
+    match name.rsplit_once('.').map_or("", |(_, e)| e) {
+        "mkv" | "webm" => at(0, b"\x1a\x45\xdf\xa3"),
+        "mp4" | "m4v" | "mov" => at(4, b"ftyp") || at(4, b"moov") || at(4, b"mdat"),
+        "avi" => at(0, b"RIFF"),
+        "ts" => at(0, b"\x47"),
+        _ => true,
+    }
+}
+
+fn rar_volume(name: &str) -> Option<(String, usize)> {
     let lower = name.to_ascii_lowercase();
     let (stem, extension) = lower.rsplit_once('.')?;
     if extension == "rar" {
@@ -76,6 +89,50 @@ fn volume_of(name: &str) -> Option<(String, usize)> {
     Some((stem.to_owned(), index))
 }
 
+fn split_part(name: &str) -> Option<(String, usize)> {
+    let lower = name.to_ascii_lowercase();
+    let (stem, digits) = lower.rsplit_once('.')?;
+    if digits.len() != 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let part = digits.parse::<usize>().ok()?.checked_sub(1)?;
+    (stem.ends_with(".7z") || is_video(stem)).then(|| (stem.to_owned(), part))
+}
+
+fn best_set(members: Vec<Member>) -> Result<Archive, UsenetError> {
+    let mut sets: HashMap<(u8, String), Vec<(usize, Member)>> = HashMap::new();
+    for member in members {
+        let name = base_name(&member.name).to_owned();
+        let key = if let Some((set, index)) = rar_volume(&name) {
+            ((0, set), index)
+        } else if let Some((set, index)) = split_part(&name) {
+            ((if set.ends_with(".7z") { 1 } else { 2 }, set), index)
+        } else if name.to_ascii_lowercase().ends_with(".7z") {
+            ((1, name.to_ascii_lowercase()), 0)
+        } else if is_video(&name) {
+            ((3, name), 0)
+        } else {
+            continue;
+        };
+        sets.entry(key.0).or_default().push((key.1, member));
+    }
+    let ((kind, _), mut set) = sets
+        .into_iter()
+        .max_by_key(|(_, set)| set.iter().map(|(_, m)| m.wire).sum::<u64>())
+        .ok_or(UsenetError::NoVideo)?;
+    set.sort_by_key(|(index, _)| *index);
+    if set.iter().enumerate().any(|(i, (index, _))| i != *index) {
+        return Err(bad("the NZB is missing volumes"));
+    }
+    let mut set = set.into_iter().map(|(_, member)| member);
+    Ok(match kind {
+        0 => Archive::Rar(set.collect()),
+        1 => Archive::Seven(set.collect()),
+        2 => Archive::Split(set.collect()),
+        _ => Archive::Video(set.next().ok_or(UsenetError::NoVideo)?),
+    })
+}
+
 fn vint_len(mut value: usize) -> u64 {
     let mut len = 1;
     while value >= 0x80 {
@@ -85,178 +142,364 @@ fn vint_len(mut value: usize) -> u64 {
     len
 }
 
-struct Archive<'a> {
-    fetcher: &'a Fetcher,
-    volumes: Vec<Arc<RemoteFile>>,
+struct Stored {
+    volume: usize,
+    offset: u64,
+    len: u64,
+    checked: bool,
 }
 
-impl Archive<'_> {
-    async fn continuation(&self, volume: usize, name: &str) -> Result<(bool, Entry), UsenetError> {
-        let file = self
+struct Found {
+    name: String,
+    unpacked: u64,
+    crypt: Option<Crypt>,
+    parts: Vec<Stored>,
+}
+
+impl Found {
+    fn new(volume: usize, entry: Entry) -> Self {
+        Self {
+            parts: vec![Stored::of(volume, &entry)],
+            name: entry.name,
+            unpacked: entry.unpacked,
+            crypt: entry.crypt,
+        }
+    }
+
+    fn packed(&self) -> u64 {
+        match self.crypt {
+            Some(_) => self.unpacked.saturating_add(15) / 16 * 16,
+            None => self.unpacked,
+        }
+    }
+}
+
+impl Stored {
+    fn of(volume: usize, entry: &Entry) -> Self {
+        Self {
+            volume,
+            offset: entry.data,
+            len: entry.packed,
+            checked: true,
+        }
+    }
+}
+
+struct Rar<'a> {
+    fetcher: &'a Fetcher,
+    keys: &'a Arc<Keyring>,
+    volumes: Vec<Member>,
+}
+
+impl Rar<'_> {
+    async fn continuation(
+        &self,
+        volume: usize,
+        name: &str,
+    ) -> Result<(rar::Listing, Entry), UsenetError> {
+        let data = &self
             .volumes
             .get(volume)
-            .ok_or_else(|| bad("missing volume"))?;
-        let header = read_volume(self.fetcher, file, volume, |_| true).await?;
-        let entry = header
-            .entries
+            .ok_or_else(|| bad("missing volume"))?
+            .data;
+        let mut header = read_volume(self.fetcher, self.keys, data, Some(volume), |_| true).await?;
+        let entry = std::mem::take(&mut header.entries)
             .into_iter()
             .next()
-            .filter(|e| e.before && e.name == name && e.stored && !e.encrypted)
+            .filter(|e| e.before && e.name == name && e.stored)
             .ok_or_else(|| bad("continuation does not match the video"))?;
-        Ok((header.rar5, entry))
+        Ok((header, entry))
     }
 
-    fn extent(&self, volume: usize, entry: &Entry) -> Extent {
-        let file = self.volumes[volume].clone();
-        Extent::new(file, volume, entry.data, entry.packed, true)
-    }
-
-    async fn predict(&self, first: &Entry, start: usize) -> Option<Vec<Extent>> {
+    async fn predict(&self, found: &Found, start: usize) -> Option<Vec<Stored>> {
         let second = start + 1;
         let last = self.volumes.len() - 1;
         if last <= second {
             return None;
         }
-        let (rar5, middle) = self.continuation(second, &first.name).await.ok()?;
-        let (_, tail) = self.continuation(last, &first.name).await.ok()?;
+        let (listing, middle) = self.continuation(second, &found.name).await.ok()?;
+        let (_, tail) = self.continuation(last, &found.name).await.ok()?;
         if !middle.after || tail.after {
             return None;
         }
-        let mut extents = vec![self.extent(start, first), self.extent(second, &middle)];
-        let mut total = first
-            .packed
-            .checked_add(middle.packed)?
-            .checked_add(tail.packed)?;
-        for volume in second + 1..last {
-            let shift = if rar5 {
-                vint_len(volume) - vint_len(second)
-            } else {
-                0
-            };
-            let len = middle.packed.checked_sub(shift)?;
-            total = total.checked_add(len)?;
-            let file = self.volumes[volume].clone();
-            extents.push(Extent::new(file, volume, middle.data + shift, len, false));
-        }
-        extents.push(self.extent(last, &tail));
-        (total == first.unpacked).then_some(extents)
+        let first = &found.parts[0];
+        let shifts: &[bool] = match (listing.rar5, listing.sealed) {
+            (true, false) => &[true],
+            (true, true) => &[false, true],
+            (false, _) => &[false],
+        };
+        shifts.iter().find_map(|&shifting| {
+            let mut parts = vec![
+                Stored {
+                    volume: start,
+                    ..*first
+                },
+                Stored::of(second, &middle),
+            ];
+            let mut total = first
+                .len
+                .checked_add(middle.packed)?
+                .checked_add(tail.packed)?;
+            for volume in second + 1..last {
+                let shift = match shifting {
+                    true => vint_len(volume) - vint_len(second),
+                    false => 0,
+                };
+                let len = middle.packed.checked_sub(shift)?;
+                total = total.checked_add(len)?;
+                parts.push(Stored {
+                    volume,
+                    offset: middle.data + shift,
+                    len,
+                    checked: false,
+                });
+            }
+            parts.push(Stored::of(last, &tail));
+            (total == found.packed()).then_some(parts)
+        })
     }
 
-    async fn map(self) -> Result<(String, u64, Vec<Extent>), UsenetError> {
-        let mut found = None;
-        for (volume, file) in self.volumes.iter().enumerate().take(3) {
-            let header = read_volume(self.fetcher, file, volume, |_| false).await?;
+    async fn find(&self) -> Result<Option<Found>, UsenetError> {
+        for (volume, member) in self.volumes.iter().enumerate().take(3) {
+            let header = read_volume(self.fetcher, self.keys, &member.data, Some(volume), |e| {
+                is_video(&e.name)
+            })
+            .await?;
             let video = header
                 .entries
                 .into_iter()
                 .filter(|e| !e.directory && !e.before && is_video(&e.name))
                 .max_by_key(|e| e.unpacked);
-            if let Some(entry) = video {
-                found = Some((volume, entry));
-                break;
+            let Some(entry) = video else {
+                continue;
+            };
+            if !entry.stored {
+                return Err(UsenetError::UnsupportedArchive("compressed video"));
             }
-        }
-        let (start, first) = found.ok_or(UsenetError::NoVideo)?;
-        if first.encrypted {
-            return Err(UsenetError::UnsupportedArchive("encrypted video"));
-        }
-        if !first.stored {
-            return Err(UsenetError::UnsupportedArchive("compressed video"));
-        }
-        let mut extents = vec![self.extent(start, &first)];
-        if first.after {
-            if let Some(predicted) = self.predict(&first, start).await {
-                extents = predicted;
-            } else {
-                for volume in start + 1.. {
-                    let (_, entry) = self.continuation(volume, &first.name).await?;
-                    extents.push(self.extent(volume, &entry));
-                    if !entry.after {
-                        break;
+            let continues = entry.after;
+            let mut found = Found::new(volume, entry);
+            if continues {
+                match self.predict(&found, volume).await {
+                    Some(parts) => found.parts = parts,
+                    None => {
+                        for next in volume + 1.. {
+                            let (_, entry) = self.continuation(next, &found.name).await?;
+                            found.parts.push(Stored::of(next, &entry));
+                            if !entry.after {
+                                break;
+                            }
+                        }
                     }
                 }
             }
+            return Ok(Some(found));
         }
-        let name = first.name.rsplit(['/', '\\']).next().unwrap_or_default();
-        Ok((name.to_owned(), first.unpacked, extents))
+        Ok(None)
+    }
+
+    async fn list(&self) -> Result<Vec<Found>, UsenetError> {
+        let mut files: Vec<Found> = Vec::new();
+        for (volume, member) in self.volumes.iter().enumerate() {
+            let header = read_volume(self.fetcher, self.keys, &member.data, Some(volume), |_| {
+                false
+            })
+            .await?;
+            for entry in header.entries {
+                if entry.directory || !entry.stored {
+                    continue;
+                }
+                match files.last_mut() {
+                    Some(file) if entry.before && file.name == entry.name => {
+                        file.parts.push(Stored::of(volume, &entry));
+                    }
+                    _ if entry.before => return Err(bad("a volume continues an unknown file")),
+                    _ => files.push(Found::new(volume, entry)),
+                }
+            }
+        }
+        Ok(files)
+    }
+
+    async fn member(&self, found: Found) -> Result<(Member, bool), UsenetError> {
+        let total = found
+            .parts
+            .iter()
+            .try_fold(0u64, |total, part| total.checked_add(part.len));
+        if total != Some(found.packed()) || found.unpacked == 0 {
+            return Err(bad("stored data does not add up to the file size"));
+        }
+        let wire = found.unpacked;
+        let mut data = Data::join(found.parts.iter().map(|part| {
+            let volume = self.volumes[part.volume].data.clone();
+            let check = (!part.checked).then(|| rar::Volume {
+                data: volume.clone(),
+                keys: self.keys.clone(),
+                index: part.volume,
+                offset: part.offset,
+                len: part.len,
+            });
+            (Data::slice(volume, part.offset, part.len), part.len, check)
+        }))?;
+        let mut unproven = false;
+        if let Some(crypt) = found.crypt {
+            unproven = crypt.check.is_none();
+            let key = self.keys.key(crypt.recipe, crypt.iv, crypt.check).await?;
+            data = Arc::new(Data::Cbc {
+                of: data,
+                key,
+                len: found.unpacked,
+            });
+        }
+        let member = Member {
+            name: found.name,
+            size: found.unpacked,
+            wire,
+            data,
+        };
+        Ok((member, unproven))
     }
 }
 
-impl Content {
-    pub async fn open(fetcher: &Fetcher, files: Vec<NzbFile>) -> Result<Self, UsenetError> {
-        let mut videos = Vec::new();
-        let mut sets: HashMap<String, Vec<(usize, NzbFile)>> = HashMap::new();
-        for file in files {
-            if let Some((set, volume)) = volume_of(&file.name) {
-                sets.entry(set).or_default().push((volume, file));
-            } else if is_video(&file.name) {
-                videos.push(file);
+async fn prove(fetcher: &Fetcher, member: &Member) -> Result<(), UsenetError> {
+    let head = member
+        .data
+        .read(fetcher, 0, member.size.min(16) as usize)
+        .await?;
+    match looks_like(&member.name, &head) {
+        true => Ok(()),
+        false => Err(UsenetError::Password),
+    }
+}
+
+async fn join(fetcher: &Fetcher, parts: Vec<Member>) -> Result<Member, UsenetError> {
+    let sizes = try_join_all(parts.iter().map(|part| part.data.len(fetcher))).await?;
+    let name = parts
+        .first()
+        .and_then(|part| base_name(&part.name).rsplit_once('.'))
+        .map(|(stem, _)| stem.to_owned())
+        .ok_or(UsenetError::NoVideo)?;
+    let wire = parts.iter().map(|part| part.wire).sum();
+    let data = Data::join(
+        parts
+            .into_iter()
+            .zip(&sizes)
+            .map(|(part, &size)| (part.data, size, None)),
+    )?;
+    let size = data.len(fetcher).await?;
+    Ok(Member {
+        name,
+        size,
+        wire,
+        data,
+    })
+}
+
+fn resolve<'a>(
+    fetcher: &'a Fetcher,
+    keys: &'a Arc<Keyring>,
+    archive: Archive,
+    depth: u8,
+) -> BoxFuture<'a, Result<Member, UsenetError>> {
+    Box::pin(async move {
+        let members = match archive {
+            Archive::Video(mut video) => {
+                video.size = video.data.len(fetcher).await?;
+                return Ok(video);
             }
-        }
-        let video = videos.into_iter().max_by_key(NzbFile::wire_size);
-        let set = sets
-            .into_values()
-            .max_by_key(|set| set.iter().map(|(_, f)| f.wire_size()).sum::<u64>());
-        let video_size = video.as_ref().map_or(0, NzbFile::wire_size);
-        let set_size = set
-            .as_ref()
-            .map_or(0, |s| s.iter().map(|(_, f)| f.wire_size()).sum());
-        if video_size > set_size
-            && let Some(video) = video
-        {
-            let name = video.name.clone();
-            let file = Arc::new(RemoteFile::new(video));
-            let size = file.size(fetcher).await?;
-            return Ok(Self {
-                name,
-                size,
-                extents: vec![Extent::new(file, 0, 0, size, true)],
-            });
-        }
-        let mut set = set.ok_or(UsenetError::NoVideo)?;
-        set.sort_by_key(|(volume, _)| *volume);
-        if set.iter().enumerate().any(|(i, (volume, _))| i != *volume) {
-            return Err(bad("the NZB is missing volumes"));
-        }
-        let archive = Archive {
-            fetcher,
-            volumes: set
-                .into_iter()
-                .map(|(_, f)| Arc::new(RemoteFile::new(f)))
-                .collect(),
+            Archive::Split(parts) => return join(fetcher, parts).await,
+            Archive::Rar(volumes) => {
+                let rar = Rar {
+                    fetcher,
+                    keys,
+                    volumes,
+                };
+                if let Some(found) = rar.find().await? {
+                    let (member, unproven) = rar.member(found).await?;
+                    if unproven {
+                        prove(fetcher, &member).await?;
+                    }
+                    return Ok(member);
+                }
+                if depth == 0 {
+                    return Err(UsenetError::NoVideo);
+                }
+                let mut members = Vec::new();
+                for found in rar.list().await? {
+                    members.push(rar.member(found).await?.0);
+                }
+                members
+            }
+            Archive::Seven(mut parts) => {
+                let data = match parts.len() {
+                    1 => parts.remove(0).data,
+                    _ => join(fetcher, parts).await?.data,
+                };
+                let listed = sevenz::members(fetcher, keys, &data).await?;
+                let largest = listed
+                    .iter()
+                    .filter(|member| is_video(&member.name))
+                    .max_by_key(|member| member.size);
+                if let Some(video) = largest {
+                    let data = video
+                        .data
+                        .clone()
+                        .ok_or(UsenetError::UnsupportedArchive("compressed video"))?;
+                    let member = Member {
+                        name: video.name.clone(),
+                        size: video.size,
+                        wire: video.size,
+                        data,
+                    };
+                    if video.encrypted {
+                        prove(fetcher, &member).await?;
+                    }
+                    return Ok(member);
+                }
+                if depth == 0 {
+                    return Err(UsenetError::NoVideo);
+                }
+                listed
+                    .into_iter()
+                    .filter_map(|member| {
+                        Some(Member {
+                            data: member.data?,
+                            name: member.name,
+                            size: member.size,
+                            wire: member.size,
+                        })
+                    })
+                    .collect()
+            }
         };
-        let (name, size, mut extents) = archive.map().await?;
-        let mut start = 0u64;
-        for extent in &mut extents {
-            extent.start = start;
-            start = start
-                .checked_add(extent.len)
-                .ok_or_else(|| bad("stored data is larger than any file"))?;
-        }
-        if start != size || size == 0 {
-            return Err(bad("stored data does not add up to the video size"));
+        resolve(fetcher, keys, best_set(members)?, depth - 1).await
+    })
+}
+
+impl Content {
+    pub async fn open(
+        fetcher: &Fetcher,
+        files: Vec<NzbFile>,
+        password: Option<String>,
+    ) -> Result<Self, UsenetError> {
+        let members = files
+            .into_iter()
+            .map(|file| Member {
+                name: file.name.clone(),
+                size: 0,
+                wire: file.wire_size(),
+                data: Data::file(Arc::new(RemoteFile::new(file))),
+            })
+            .collect();
+        let keys = Arc::new(Keyring::new(password));
+        let member = resolve(fetcher, &keys, best_set(members)?, DEPTH).await?;
+        if member.size == 0 {
+            return Err(bad("the video is empty"));
         }
         Ok(Self {
-            name,
-            size,
-            extents,
+            name: base_name(&member.name).to_owned(),
+            size: member.size,
+            data: member.data,
         })
-    }
-
-    async fn verify(&self, fetcher: &Fetcher, extent: &Extent) -> Result<(), UsenetError> {
-        if extent.verified.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        let header = read_volume(fetcher, &extent.file, extent.volume, |_| true).await?;
-        let matches = header
-            .entries
-            .first()
-            .is_some_and(|e| e.data == extent.offset && e.packed == extent.len);
-        if !matches {
-            return Err(bad("a volume does not match the predicted layout"));
-        }
-        extent.verified.store(true, Ordering::Relaxed);
-        Ok(())
     }
 }
 
@@ -279,48 +522,33 @@ impl Reader {
 
     pub async fn chunk(&mut self, limit: u64) -> Result<Bytes, UsenetError> {
         let content = self.content.clone();
-        let at = content
-            .extents
-            .partition_point(|e| e.start + e.len <= self.position);
-        let extent = content
-            .extents
-            .get(at)
-            .ok_or_else(|| bad("read past the end"))?;
-        content.verify(&self.fetcher, extent).await?;
-        let into = self.position - extent.start;
-        let (index, _, article, skip) = extent
-            .file
-            .locate(&self.fetcher, extent.offset + into)
-            .await?;
-        self.read_ahead(at, index, article.data.len());
-        let available = (article.data.len() as u64 - skip)
-            .min(extent.len - into)
-            .min(limit);
-        self.position += available;
-        Ok(article
+        if self.position >= content.size {
+            return Err(bad("read past the end"));
+        }
+        let chunk = content
             .data
-            .slice(skip as usize..(skip + available) as usize))
+            .chunk(&self.fetcher, self.position, limit)
+            .await?;
+        self.read_ahead();
+        self.position += chunk.len() as u64;
+        Ok(chunk)
     }
 
-    fn read_ahead(&mut self, at: usize, index: usize, article_len: usize) {
+    fn read_ahead(&mut self) {
         let settings = self.fetcher.settings;
-        let affordable = settings.cache_bytes / 2 / article_len.max(1);
+        let affordable = settings.cache_bytes / 2 / self.fetcher.article_len().max(1);
         let count = settings.read_ahead.min(affordable);
-        let upcoming = self.content.extents[at..]
-            .iter()
-            .enumerate()
-            .flat_map(|(i, extent)| {
-                let from = if i == 0 { index + 1 } else { 0 };
-                extent.file.ids.iter().skip(from)
-            })
-            .take(count);
+        let mut upcoming = Vec::with_capacity(count);
+        self.content
+            .data
+            .upcoming(Some(self.position), count, &mut upcoming);
         let mut window = HashMap::with_capacity(count);
         for id in upcoming {
             let pending = self
                 .window
-                .remove(id)
-                .unwrap_or_else(|| self.fetcher.request(id, false));
-            window.insert(id.clone(), pending);
+                .remove(&id)
+                .unwrap_or_else(|| self.fetcher.request(&id, false));
+            window.insert(id, pending);
         }
         self.window = window;
     }

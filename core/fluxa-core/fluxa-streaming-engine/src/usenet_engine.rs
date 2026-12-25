@@ -1,9 +1,12 @@
 mod content;
+mod crypt;
+mod data;
 mod fetch;
 mod file;
 mod http;
 mod nzb;
 mod rar;
+mod sevenz;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,6 +60,7 @@ pub enum UsenetError {
     BadArticle(String),
     BadArchive(String),
     UnsupportedArchive(&'static str),
+    Password,
 }
 
 impl std::fmt::Display for UsenetError {
@@ -69,8 +73,9 @@ impl std::fmt::Display for UsenetError {
             Self::TooManyConnections => write!(f, "Usenet provider refused more connections"),
             Self::MissingArticle(id) => write!(f, "article {id} is missing from the provider"),
             Self::BadArticle(why) => write!(f, "bad article: {why}"),
-            Self::BadArchive(why) => write!(f, "bad RAR archive: {why}"),
-            Self::UnsupportedArchive(what) => write!(f, "unsupported RAR archive: {what}"),
+            Self::BadArchive(why) => write!(f, "bad archive: {why}"),
+            Self::UnsupportedArchive(what) => write!(f, "unsupported archive: {what}"),
+            Self::Password => write!(f, "the archive password is missing or wrong"),
         }
     }
 }
@@ -111,14 +116,15 @@ pub async fn open(
     providers: Vec<NntpServer>,
     settings: Settings,
 ) -> Result<Stream, UsenetError> {
-    let files = nzb::parse(nzb)?;
+    let nzb = nzb::parse(nzb)?;
     let fetcher = Fetcher::start(providers, settings)?;
     let shutdown = CancellationToken::new();
     let opened = async {
-        let content = Arc::new(Content::open(&fetcher, files).await?);
+        let content = Arc::new(Content::open(&fetcher, nzb.files, nzb.password).await?);
         Reader::new(content.clone(), fetcher.clone(), content.size - 1)
             .chunk(1)
             .await?;
+        fetcher.fill_holes();
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| UsenetError::Connection(e.to_string()))?;

@@ -1009,6 +1009,7 @@
   "player.error_network": "לא ניתן להתחבר לאינטרנט.",
   "player.error_source": "שגיאת מקור",
   "player.error_load": "שגיאת טעינה: %s",
+  "player.error_usenet_password": "הגרסה הזו מוגנת בסיסמה וקובץ ה-NZB אינו מכיל סיסמה שעובדת.",
   "player.error_usenet_nzb": "לא ניתן היה לקרוא את קובץ ה-NZB.",
   "player.error_usenet_archive": "לא ניתן לנגן את הגרסה הזו: אין בה וידאו או שהארכיון שלה אינו נתמך.",
   "player.error_usenet_provider": "לא ניתן היה להגיע לאף ספק Usenet או להתחבר אליו.",

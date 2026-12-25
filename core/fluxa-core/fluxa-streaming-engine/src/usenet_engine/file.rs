@@ -94,6 +94,52 @@ impl RemoteFile {
         index.clamp(low, high)
     }
 
+    pub fn upcoming(&self, offset: Option<u64>, count: usize, ids: &mut Vec<Arc<str>>) {
+        let from = match offset {
+            Some(offset) => self.estimate(offset, 0, self.ids.len() - 1) + 1,
+            None => 0,
+        };
+        let room = count.saturating_sub(ids.len());
+        ids.extend(self.ids.iter().skip(from).take(room).cloned());
+    }
+
+    async fn patch(
+        &self,
+        fetcher: &Fetcher,
+        index: usize,
+        error: UsenetError,
+    ) -> Result<Arc<Article>, UsenetError> {
+        let lost = matches!(
+            error,
+            UsenetError::MissingArticle(_) | UsenetError::BadArticle(_)
+        );
+        let shape = {
+            let layout = self.layout();
+            layout.size.zip(layout.known.get(&0).map(|&(_, end)| end))
+        };
+        let Some((size, part)) = shape.filter(|_| lost && index > 0) else {
+            return Err(error);
+        };
+        let begin = part.saturating_mul(index as u64).min(size);
+        let end = match index + 1 == self.ids.len() {
+            true => size,
+            false => begin.saturating_add(part).min(size),
+        };
+        if end <= begin || end - begin > part.saturating_mul(2) {
+            return Err(error);
+        }
+        if !fetcher.may_fill(&self.ids, index) {
+            return Err(error);
+        }
+        let article = Arc::new(Article {
+            file_size: size,
+            begin,
+            data: vec![0; (end - begin) as usize].into(),
+        });
+        fetcher.plant(&self.ids[index], article.clone());
+        Ok(article)
+    }
+
     pub async fn size(&self, fetcher: &Fetcher) -> Result<u64, UsenetError> {
         if let Some(size) = self.layout().size {
             return Ok(size);
@@ -115,7 +161,10 @@ impl RemoteFile {
         while low <= high {
             let index = self.estimate(offset, low, high);
             let mut pending = fetcher.request(&self.ids[index], true);
-            let article = pending.article().await?;
+            let article = match pending.article().await {
+                Ok(article) => article,
+                Err(error) => self.patch(fetcher, index, error).await?,
+            };
             let (begin, end) = self.learn(index, &article)?;
             if offset < begin {
                 let Some(below) = index.checked_sub(1) else {
@@ -129,22 +178,5 @@ impl RemoteFile {
             }
         }
         Err(bad("no article covers the requested offset"))
-    }
-
-    pub async fn read(
-        &self,
-        fetcher: &Fetcher,
-        mut offset: u64,
-        len: usize,
-    ) -> Result<Vec<u8>, UsenetError> {
-        let mut out = Vec::with_capacity(len);
-        while out.len() < len {
-            let (_, _, article, skip) = self.locate(fetcher, offset).await?;
-            let chunk = &article.data[skip as usize..];
-            let chunk = &chunk[..chunk.len().min(len - out.len())];
-            out.extend_from_slice(chunk);
-            offset += chunk.len() as u64;
-        }
-        Ok(out)
     }
 }

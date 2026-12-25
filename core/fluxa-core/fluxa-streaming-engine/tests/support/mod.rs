@@ -190,6 +190,54 @@ fn rar_chunks(format: &Rar, data: &[u8], per_volume: usize) -> Vec<Vec<u8>> {
     chunks
 }
 
+pub fn rar_of_volumes(inner: &[(String, Vec<u8>)], per_volume: usize) -> Vec<(String, Vec<u8>)> {
+    let mut volumes: Vec<Vec<u8>> = Vec::new();
+    let mut room = 0;
+    for (name, data) in inner {
+        let mut written = 0;
+        while written < data.len() {
+            if room == 0 {
+                let mut volume = b"Rar!\x1a\x07\x01\x00".to_vec();
+                let mut main = vec![1, 0];
+                if volumes.is_empty() {
+                    main.extend(vint(1));
+                } else {
+                    main.extend(vint(3));
+                    main.extend(vint(volumes.len() as u64));
+                }
+                volume.extend(rar5_header(&main));
+                volumes.push(volume);
+                room = per_volume;
+            }
+            let take = room.min(data.len() - written);
+            let flags = 2
+                | if written > 0 { 8 } else { 0 }
+                | if written + take < data.len() { 16 } else { 0 };
+            let mut file = vec![2];
+            file.extend(vint(flags));
+            file.extend(vint(take as u64));
+            file.extend(vint(0));
+            file.extend(vint(data.len() as u64));
+            file.extend([0, 0, 1]);
+            file.extend(vint(name.len() as u64));
+            file.extend(name.as_bytes());
+            let volume = volumes.last_mut().unwrap();
+            volume.extend(rar5_header(&file));
+            volume.extend(&data[written..written + take]);
+            written += take;
+            room -= take;
+        }
+    }
+    volumes
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut volume)| {
+            volume.extend(rar5_header(&[5, 0, 0]));
+            (format!("outer.part{:02}.rar", i + 1), volume)
+        })
+        .collect()
+}
+
 pub enum Forged {
     Rar4Header(u8, u16, Vec<u8>),
     Rar5Header(Vec<u8>),

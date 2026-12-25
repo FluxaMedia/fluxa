@@ -1009,6 +1009,7 @@
   "player.error_network": "تعذّر الاتصال بالإنترنت.",
   "player.error_source": "خطأ في المصدر",
   "player.error_load": "خطأ في التحميل: %s",
+  "player.error_usenet_password": "هذا الإصدار محمي بكلمة مرور ولا يحتوي ملف NZB على كلمة مرور صالحة.",
   "player.error_usenet_nzb": "تعذّرت قراءة ملف NZB.",
   "player.error_usenet_archive": "لا يمكن تشغيل هذا الإصدار: لا يحتوي على فيديو أو يستخدم أرشيفًا غير مدعوم.",
   "player.error_usenet_provider": "تعذّر الوصول إلى أي مزوّد Usenet أو تسجيل الدخول إليه.",

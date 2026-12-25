@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -14,6 +14,9 @@ use super::{NntpServer, Settings, UsenetError};
 
 const MAX_ATTEMPTS: u32 = 4;
 const MAX_REFUSALS: u32 = 30;
+const MAX_HOLES: usize = 5;
+const MAX_HOLE_RUN: usize = 2;
+const TYPICAL_ARTICLE: usize = 700_000;
 const MAX_FAILURES: u32 = 8;
 const DOWN_FOR: Duration = Duration::from_secs(30);
 
@@ -230,6 +233,14 @@ pub struct Fetcher {
     closed: CancellationToken,
     downloads: AtomicUsize,
     failure: Mutex<Option<UsenetError>>,
+    holes: Mutex<Holes>,
+    article_len: AtomicUsize,
+}
+
+#[derive(Default)]
+struct Holes {
+    allowed: bool,
+    filled: HashSet<Arc<str>>,
 }
 
 pub async fn probe(server: &NntpServer) -> Result<(), UsenetError> {
@@ -273,6 +284,8 @@ impl Fetcher {
             closed: CancellationToken::new(),
             downloads: AtomicUsize::new(0),
             failure: Mutex::default(),
+            holes: Mutex::default(),
+            article_len: AtomicUsize::new(0),
         });
         for (provider, count) in connections.into_iter().enumerate() {
             for _ in 0..count {
@@ -304,6 +317,44 @@ impl Fetcher {
 
     pub fn downloads(&self) -> usize {
         self.downloads.load(Ordering::Relaxed)
+    }
+
+    fn holes(&self) -> MutexGuard<'_, Holes> {
+        self.holes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn fill_holes(&self) {
+        self.holes().allowed = true;
+    }
+
+    pub fn may_fill(&self, ids: &[Arc<str>], index: usize) -> bool {
+        let mut holes = self.holes();
+        if !holes.allowed {
+            return false;
+        }
+        if holes.filled.contains(&ids[index]) {
+            return true;
+        }
+        let filled = |i: &usize| ids.get(*i).is_some_and(|id| holes.filled.contains(id));
+        let before = (0..index).rev().take_while(filled).count();
+        let after = (index + 1..ids.len()).take_while(filled).count();
+        if holes.filled.len() >= MAX_HOLES || before + after >= MAX_HOLE_RUN {
+            return false;
+        }
+        holes.filled.insert(ids[index].clone());
+        true
+    }
+
+    pub fn plant(&self, id: &Arc<str>, article: Arc<Article>) {
+        let budget = self.settings.cache_bytes;
+        self.state().cache.insert(id.clone(), article, budget);
+    }
+
+    pub fn article_len(&self) -> usize {
+        match self.article_len.load(Ordering::Relaxed) {
+            0 => TYPICAL_ARTICLE,
+            len => len,
+        }
     }
 
     pub fn record(&self, error: UsenetError) {
@@ -365,6 +416,8 @@ impl Fetcher {
         let mut state = self.state();
         state.pending.remove(&job.id);
         if let Ok(article) = &result {
+            self.article_len
+                .store(article.data.len(), Ordering::Relaxed);
             state
                 .cache
                 .insert(job.id.clone(), article.clone(), self.settings.cache_bytes);

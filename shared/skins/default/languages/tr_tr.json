@@ -1087,6 +1087,7 @@
   "player.error_network": "İnternet bağlantısı kurulamadı.",
   "player.error_source": "kaynak hatası",
   "player.error_load": "Yükleme hatası: %s",
+  "player.error_usenet_password": "Bu sürüm parola korumalı ve NZB içinde çalışan bir parola yok.",
   "player.error_usenet_nzb": "Bu NZB okunamadı.",
   "player.error_usenet_archive": "Bu sürüm oynatılamıyor: video içermiyor veya desteklenmeyen bir arşiv kullanıyor.",
   "player.error_usenet_provider": "Hiçbir Usenet sağlayıcısına ulaşılamadı veya oturum açılamadı.",
