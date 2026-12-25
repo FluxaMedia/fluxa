@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -23,13 +24,18 @@ pub fn analyze_speech(url: &str, start: f64, length: f64) -> Receiver<Option<Spe
 }
 
 fn run(url: &str, start: f64, length: f64) -> Option<SpeechEnergy> {
-    let output = std::env::temp_dir().join(format!("fluxa-speech-{}.txt", std::process::id()));
+    static RUNS: AtomicU32 = AtomicU32::new(0);
+    let output = std::env::temp_dir().join(format!(
+        "fluxa-speech-{}-{}.txt",
+        std::process::id(),
+        RUNS.fetch_add(1, Ordering::Relaxed)
+    ));
     let escaped = output
         .to_string_lossy()
         .replace('\\', "/")
         .replace(':', "\\:");
     let graph = format!(
-        "lavfi=[aformat=sample_rates={SAMPLE_RATE}:channel_layouts=mono,asetnsamples=n={FRAME_SAMPLES}:p=0,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file={escaped}]"
+        "lavfi=[aformat=sample_rates={SAMPLE_RATE}:channel_layouts=mono,highpass=f=250,lowpass=f=3400,asetnsamples=n={FRAME_SAMPLES}:p=0,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file={escaped}]"
     );
     let _ = std::fs::remove_file(&output);
     let api = MpvApi::load().ok()?;

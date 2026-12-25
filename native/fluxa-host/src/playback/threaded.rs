@@ -279,6 +279,10 @@ impl VideoBackend for ThreadedVideo {
         Some(receiver)
     }
 
+    fn extracts_subtitles(&self) -> bool {
+        self.extracts_subtitles
+    }
+
     fn extract_subtitle(
         &mut self,
         url: &str,
