@@ -52,6 +52,10 @@ pub(crate) fn logo_of(card: &HomeCard) -> Option<String> {
 }
 
 impl HomeCard {
+    pub fn want_logo(&self) {
+        want(self);
+    }
+
     pub fn preview(&self) -> serde_json::Value {
         let mut preview = self.raw.cloned();
         if let Some(fields) = preview.as_object_mut()

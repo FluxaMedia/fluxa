@@ -212,6 +212,12 @@ fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, personal: &fluxa_ui::
             .or(source.backdrop_url.as_deref())
             .or(source.artwork_url.as_deref())
     );
+    card["continue"] = json!(source.row_kind == fluxa_ui::HomeRowKind::Continue);
+    card["logoArt"] = source
+        .preview()
+        .get("logo")
+        .cloned()
+        .unwrap_or_default();
     card["sheetArt"] = json!(
         source
             .artwork_url

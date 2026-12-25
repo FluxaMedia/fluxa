@@ -243,7 +243,27 @@
           "class": "menu-focus",
           "children": [
             {
+              "type": "column",
+              "class": "continue menu-focus-card",
+              "when": "menu.card.continue",
+              "children": [
+                {
+                  "include": "continue_art",
+                  "with": {
+                    "card": "menu.card"
+                  }
+                },
+                {
+                  "include": "continue_meta",
+                  "with": {
+                    "card": "menu.card"
+                  }
+                }
+              ]
+            },
+            {
               "type": "stack",
+              "when": "!menu.card.continue",
               "class": "menu-focus-art",
               "children": [
                 {
@@ -293,7 +313,18 @@
                       }
                     },
                     {
+                      "when": "menu.card.logoArt",
+                      "type": "image",
+                      "src": "{menu.card.logoArt}",
+                      "class": "menu-focus-logo",
+                      "props": {
+                        "fit": "contain",
+                        "position": "start"
+                      }
+                    },
+                    {
                       "type": "text",
+                      "when": "!menu.card.logoArt",
                       "class": "menu-focus-title",
                       "text": "{menu.card.title}",
                       "props": {

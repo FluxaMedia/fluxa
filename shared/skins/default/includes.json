@@ -2560,6 +2560,171 @@
     ],
     "class": "title-slot"
   },
+  "continue_art": {
+    "type": "stack",
+    "class": "continue-art",
+    "children": [
+      {
+        "type": "image",
+        "src": "{card.artworkUrl}",
+        "class": "continue-img fill-space"
+      },
+      {
+        "type": "column",
+        "class": "continue-scrim fill-space"
+      },
+      {
+        "type": "row",
+        "tag": "header",
+        "class": "badges fill-space",
+        "children": [
+          {
+            "type": "row",
+            "when": "card.episodes",
+            "class": "card-badge",
+            "children": [
+              {
+                "type": "text",
+                "class": "badge-text",
+                "text": "{card.episodes}"
+              }
+            ]
+          },
+          {
+            "type": "spacer",
+            "class": "grow"
+          },
+          {
+            "type": "row",
+            "class": "continue-more centred mobile-only",
+            "action": {
+              "name": "card_menu",
+              "args": {
+                "id": "{card.id}"
+              }
+            },
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "DotsThree",
+                  "size": 20
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "continue-center mobile-only fill-space",
+        "children": [
+          {
+            "type": "row",
+            "class": "continue-go centred",
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "PlayFilled",
+                  "size": 18
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "tag": "footer",
+        "class": "layer bottom continue-foot fill-space",
+        "children": [
+          {
+            "type": "row",
+            "class": "continue-row",
+            "children": [
+              {
+                "type": "row",
+                "class": "continue-go desktop-only",
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": {
+                      "name": "PlayFilled",
+                      "size": 16
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "image",
+                "props": {
+                  "fit": "contain",
+                  "position": "start",
+                  "logoOf": "{card.id}"
+                },
+                "class": "continue-mark"
+              },
+              {
+                "type": "spacer",
+                "class": "grow"
+              },
+              {
+                "type": "text",
+                "class": "continue-left",
+                "when": "card.detail",
+                "text": "{card.detail}"
+              }
+            ]
+          },
+          {
+            "type": "stack",
+            "tag": "span",
+            "class": "bar",
+            "children": [
+              {
+                "type": "column",
+                "class": "progress-track fill-space"
+              },
+              {
+                "type": "column",
+                "class": "progress-bar fill-space",
+                "props": {
+                  "span": "{card.progress}"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "include": "card_preview"
+      }
+    ]
+  },
+  "continue_meta": {
+    "type": "column",
+    "class": "continue-meta no-tv",
+    "children": [
+      {
+        "type": "text",
+        "class": "card-title",
+        "text": "{card.title}",
+        "props": {
+          "lines": 1
+        }
+      },
+      {
+        "type": "text",
+        "when": "card.subtitle",
+        "class": "card-subtitle",
+        "text": "{card.subtitle}",
+        "props": {
+          "lines": 1
+        }
+      }
+    ]
+  },
   "continue_card": {
     "type": "column",
     "class": "continue",
@@ -2574,169 +2739,10 @@
     },
     "children": [
       {
-        "type": "stack",
-        "class": "continue-art",
-        "children": [
-          {
-            "type": "image",
-            "src": "{card.artworkUrl}",
-            "class": "continue-img fill-space"
-          },
-          {
-            "type": "column",
-            "class": "continue-scrim fill-space"
-          },
-          {
-            "type": "row",
-            "tag": "header",
-            "class": "badges fill-space",
-            "children": [
-              {
-                "type": "row",
-                "when": "card.episodes",
-                "class": "card-badge",
-                "children": [
-                  {
-                    "type": "text",
-                    "class": "badge-text",
-                    "text": "{card.episodes}"
-                  }
-                ]
-              },
-              {
-                "type": "spacer",
-                "class": "grow"
-              },
-              {
-                "type": "row",
-                "class": "continue-more centred mobile-only",
-                "action": {
-                  "name": "card_menu",
-                  "args": {
-                    "id": "{card.id}"
-                  }
-                },
-                "children": [
-                  {
-                    "type": "icon",
-                    "props": {
-                      "name": "DotsThree",
-                      "size": 20
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "type": "column",
-            "class": "continue-center mobile-only fill-space",
-            "children": [
-              {
-                "type": "row",
-                "class": "continue-go centred",
-                "children": [
-                  {
-                    "type": "icon",
-                    "props": {
-                      "name": "PlayFilled",
-                      "size": 18
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "type": "column",
-            "tag": "footer",
-            "class": "layer bottom continue-foot fill-space",
-            "children": [
-              {
-                "type": "row",
-                "class": "continue-row",
-                "children": [
-                  {
-                    "type": "row",
-                    "class": "continue-go desktop-only",
-                    "children": [
-                      {
-                        "type": "icon",
-                        "props": {
-                          "name": "PlayFilled",
-                          "size": 16
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "type": "image",
-                    "props": {
-                      "fit": "contain",
-                      "position": "start",
-                      "logoOf": "{card.id}"
-                    },
-                    "class": "continue-mark tv-only"
-                  },
-                  {
-                    "type": "spacer",
-                    "class": "grow"
-                  },
-                  {
-                    "type": "text",
-                    "class": "continue-left",
-                    "when": "card.detail",
-                    "text": "{card.detail}"
-                  }
-                ]
-              },
-              {
-                "type": "stack",
-                "tag": "span",
-                "class": "bar",
-                "children": [
-                  {
-                    "type": "column",
-                    "class": "progress-track fill-space"
-                  },
-                  {
-                    "type": "column",
-                    "class": "progress-bar fill-space",
-                    "props": {
-                      "span": "{card.progress}"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "include": "card_preview"
-          }
-        ]
+        "include": "continue_art"
       },
       {
-        "type": "column",
-        "class": "continue-meta no-tv",
-        "children": [
-          {
-            "type": "text",
-            "class": "card-title",
-            "text": "{card.title}",
-            "props": {
-              "lines": 1
-            }
-          },
-          {
-            "type": "text",
-            "when": "card.subtitle",
-            "class": "card-subtitle",
-            "text": "{card.subtitle}",
-            "props": {
-              "lines": 1
-            }
-          }
-        ]
+        "include": "continue_meta"
       }
     ],
     "props": {

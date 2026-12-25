@@ -209,6 +209,7 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
     if card.progress > 0.0 || personal.is_some_and(|personal| personal.progress > 0.0) {
         entries.push(Entry::ClearProgress);
     }
+    card.want_logo();
     state.card_menu = Some(CardMenu {
         target: Target::Card { card, entries },
         selected: keyboard.then_some(0),

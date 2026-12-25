@@ -278,6 +278,9 @@ impl Widget {
             .or_else(|| calc_size(style.width_calc, view, None))
         {
             layout = layout.width(width + spread + lead);
+            if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
+                layout = layout.aspect(ratio);
+            }
         } else if let Some(share) = style.width_vw {
             layout = layout.width(share * view.x + spread + lead);
             if let Some(ratio) = style.aspect.filter(|_| skin.height.or(style.height).is_none()) {
