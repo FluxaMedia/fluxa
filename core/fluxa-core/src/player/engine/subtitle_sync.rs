@@ -1,4 +1,5 @@
 use crate::headless_engine::HeadlessEngine;
+use crate::player::subtitles::align::Source;
 use crate::player::subtitles::subtitle_sync::{
     Interval, SubtitleCue, align_subtitle_text, delay_for_cue, intervals_from_text,
     parse_subtitle_cues_with_text, retime, speech_intervals_from_energy,
@@ -68,16 +69,21 @@ pub(crate) fn dispatch_estimate(
     reference_text: Option<String>,
     speech_intervals: Vec<Interval>,
 ) -> Vec<EffectEnvelope> {
+    let source = if reference_text.is_some() {
+        Source::Text
+    } else {
+        Source::Audio
+    };
     let reference = match reference_text {
         Some(text) => intervals_from_text(&text),
         None => speech_intervals,
     };
-    if let Some(alignment) = align_subtitle_text(&subtitle_text, reference) {
+    if let Some(alignment) = align_subtitle_text(&subtitle_text, reference, source) {
         let sync = &mut engine.state.player.subtitle_sync;
         sync.delay_seconds = alignment.delay_seconds;
         sync.scale = alignment.scale;
         sync.confidence = Some(alignment.confidence);
-        sync.retimed_cues = if alignment.scale == 1.0 {
+        sync.retimed_cues = if alignment.scale == 1.0 && alignment.segments.len() == 1 {
             Vec::new()
         } else {
             retime(&parse_subtitle_cues_with_text(&subtitle_text), &alignment)

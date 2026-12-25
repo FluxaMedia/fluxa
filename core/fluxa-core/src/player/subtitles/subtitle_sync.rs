@@ -1,3 +1,4 @@
+use super::align::{Alignment, Source, align};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -87,6 +88,11 @@ struct SubtitleSyncEstimateRequest {
 
 pub(crate) fn subtitle_sync_estimate_json(request_json: &str) -> Option<String> {
     let request = serde_json::from_str::<SubtitleSyncEstimateRequest>(request_json).ok()?;
+    let source = if request.reference_text.is_some() {
+        Source::Text
+    } else {
+        Source::Audio
+    };
     let reference = match request.reference_text.as_deref() {
         Some(text) => intervals_from_text(text),
         None => speech_intervals_from_energy(request.frame_seconds, &request.energies)
@@ -97,13 +103,14 @@ pub(crate) fn subtitle_sync_estimate_json(request_json: &str) -> Option<String> 
             })
             .collect(),
     };
-    let alignment = align_subtitle_text(&request.subtitle_text, reference)?;
+    let alignment = align_subtitle_text(&request.subtitle_text, reference, source)?;
     Some(
         json!({
             "delaySeconds": alignment.delay_seconds,
             "scale": alignment.scale,
             "confidence": alignment.confidence,
-            "matched": alignment.matched
+            "matched": alignment.matched,
+            "segments": alignment.segments
         })
         .to_string(),
     )
@@ -115,13 +122,6 @@ pub(crate) fn delay_for_cue(captured_time: f64, cue_start: f64) -> Option<f64> {
     }
     let delay = (captured_time - cue_start).clamp(-10_000.0, 10_000.0);
     Some((delay * 10.0).round() / 10.0)
-}
-
-pub(crate) struct Alignment {
-    pub(crate) delay_seconds: f64,
-    pub(crate) scale: f64,
-    pub(crate) confidence: f64,
-    pub(crate) matched: usize,
 }
 
 pub(crate) fn speech_intervals_from_energy(frame_seconds: f64, energies: &[f64]) -> Vec<Interval> {
@@ -164,189 +164,45 @@ pub(crate) fn speech_intervals_from_energy(frame_seconds: f64, energies: &[f64])
 }
 
 pub(crate) fn intervals_from_text(text: &str) -> Vec<Interval> {
-    parse_subtitle_cues(text)
+    spoken_intervals(text)
 }
 
 pub(crate) fn align_subtitle_text(
     subtitle_text: &str,
     reference: Vec<Interval>,
+    source: Source,
 ) -> Option<Alignment> {
-    align(parse_subtitle_cues(subtitle_text), reference)
+    align(spoken_intervals(subtitle_text), reference, source)
 }
 
 pub(crate) fn retime(cues: &[SubtitleCue], alignment: &Alignment) -> Vec<SubtitleCue> {
     cues.iter()
-        .map(|cue| SubtitleCue {
-            start: cue.start * alignment.scale + alignment.delay_seconds,
-            end: cue.end * alignment.scale + alignment.delay_seconds,
-            text: cue.text.clone(),
+        .map(|cue| {
+            let delay = alignment
+                .segments
+                .iter()
+                .rev()
+                .find(|segment| segment.from <= cue.start)
+                .map_or(alignment.delay_seconds, |segment| segment.delay);
+            SubtitleCue {
+                start: cue.start * alignment.scale + delay,
+                end: cue.end * alignment.scale + delay,
+                text: cue.text.clone(),
+            }
         })
         .collect()
 }
 
-fn align(subtitle_cues: Vec<Interval>, reference: Vec<Interval>) -> Option<Alignment> {
-    let subtitle_cues = normalize_intervals(subtitle_cues);
-    let mut reference = normalize_intervals(reference);
-    reference.sort_by(|a, b| a.start.total_cmp(&b.start));
-    let window = (
-        reference.first()?.start - SEARCH_SECONDS,
-        reference
-            .iter()
-            .map(|item| item.end)
-            .fold(f64::MIN, f64::max)
-            + SEARCH_SECONDS,
-    );
-    FRAMERATE_SCALES
-        .iter()
-        .filter_map(|&scale| {
-            let scaled = subtitle_cues
-                .iter()
-                .map(|cue| Interval {
-                    start: cue.start * scale,
-                    end: cue.end * scale,
-                })
-                .collect::<Vec<_>>();
-            let in_range = scaled
-                .iter()
-                .filter(|cue| cue.start >= window.0 && cue.start <= window.1)
-                .cloned()
-                .collect::<Vec<_>>();
-            let (coarse, confidence) = estimate_delay(&in_range, &reference)?;
-            align_from(&subtitle_cues, &reference, scale, coarse, confidence)
-        })
-        .max_by_key(|alignment| alignment.matched)
+fn spoken(text: &str) -> bool {
+    let text = text.trim();
+    let wrapped = |open: char, close: char| text.starts_with(open) && text.ends_with(close);
+    !(wrapped('[', ']') || wrapped('(', ')') || text.contains('♪'))
 }
 
-const SEARCH_SECONDS: f64 = 60.0;
-
-const FRAMERATE_SCALES: [f64; 9] = [
-    1.0,
-    25.0 / 23.976,
-    23.976 / 25.0,
-    24.0 / 23.976,
-    23.976 / 24.0,
-    25.0 / 24.0,
-    24.0 / 25.0,
-    30.0 / 29.97,
-    29.97 / 30.0,
-];
-
-fn align_from(
-    subtitle_cues: &[Interval],
-    reference: &[Interval],
-    scale: f64,
-    coarse: f64,
-    confidence: f64,
-) -> Option<Alignment> {
-    let mut fit = (scale, coarse);
-    let mut pairs = Vec::new();
-    for tolerance in [3.0, 2.0, 1.0, 0.6, 0.6] {
-        let matched = subtitle_cues
-            .iter()
-            .filter_map(|cue| {
-                let target = cue.start * fit.0 + fit.1;
-                let index = reference.partition_point(|item| item.start < target);
-                let nearest = [index.checked_sub(1), Some(index)]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|i| reference.get(i))
-                    .min_by(|a, b| {
-                        (a.start - target)
-                            .abs()
-                            .total_cmp(&(b.start - target).abs())
-                    })?;
-                ((nearest.start - target).abs() <= tolerance).then_some((cue.start, nearest.start))
-            })
-            .collect::<Vec<_>>();
-        if matched.len() < 3 {
-            break;
-        }
-        let Some(next) = fit_line(&matched) else {
-            break;
-        };
-        pairs = matched;
-        fit = next;
-    }
-    if pairs.len() < 3 {
-        return None;
-    }
-    let (scale, offset) = if (fit.0 - 1.0).abs() < 0.0005 || !(0.9..=1.1).contains(&fit.0) {
-        let mut diffs = pairs.iter().map(|(x, y)| y - x).collect::<Vec<_>>();
-        diffs.sort_by(f64::total_cmp);
-        (1.0, *diffs.get(diffs.len() / 2)?)
-    } else {
-        fit
-    };
-    Some(Alignment {
-        delay_seconds: (offset * 10.0).round() / 10.0,
-        scale,
-        confidence,
-        matched: pairs.len(),
-    })
-}
-
-fn fit_line(pairs: &[(f64, f64)]) -> Option<(f64, f64)> {
-    let n = pairs.len() as f64;
-    let mean_x = pairs.iter().map(|p| p.0).sum::<f64>() / n;
-    let mean_y = pairs.iter().map(|p| p.1).sum::<f64>() / n;
-    let variance = pairs.iter().map(|p| (p.0 - mean_x).powi(2)).sum::<f64>();
-    if variance < 1e-6 {
-        return None;
-    }
-    let covariance = pairs
-        .iter()
-        .map(|p| (p.0 - mean_x) * (p.1 - mean_y))
-        .sum::<f64>();
-    let slope = covariance / variance;
-    Some((slope, mean_y - slope * mean_x))
-}
-
-fn estimate_delay(subtitle_cues: &[Interval], speech_intervals: &[Interval]) -> Option<(f64, f64)> {
-    if subtitle_cues.len() < 3 || speech_intervals.len() < 3 {
-        return None;
-    }
-
-    let speech = Speech::new(speech_intervals);
-    let mut scores = Vec::new();
-    for step in -240..=240 {
-        let delay = step as f64 * 0.25;
-        scores.push((delay, overlap_score(subtitle_cues, &speech, delay)));
-    }
-    let (best_delay, best_score) = scores
-        .iter()
-        .copied()
-        .max_by(|left, right| left.1.total_cmp(&right.1))?;
-    let second_score = scores
-        .iter()
-        .filter(|(delay, _)| (delay - best_delay).abs() >= 1.0)
-        .map(|(_, score)| *score)
-        .max_by(f64::total_cmp)
-        .unwrap_or(0.0);
-
-    let refinement_start = best_delay - 0.25;
-    let refinement_end = best_delay + 0.25;
-    let mut refined_delay = best_delay;
-    let mut refined_score = best_score;
-    for step in 0..=20 {
-        let delay = refinement_start + step as f64 * (refinement_end - refinement_start) / 20.0;
-        let score = overlap_score(subtitle_cues, &speech, delay);
-        if score > refined_score {
-            refined_score = score;
-            refined_delay = delay;
-        }
-    }
-
-    let confidence =
-        ((refined_score - second_score.max(0.0)) / refined_score.max(0.001)).clamp(0.0, 1.0);
-    if refined_score < 0.18 || confidence < 0.08 {
-        return None;
-    }
-    Some((refined_delay, confidence))
-}
-
-fn parse_subtitle_cues(text: &str) -> Vec<Interval> {
+fn spoken_intervals(text: &str) -> Vec<Interval> {
     parse_subtitle_cues_with_text(text)
         .into_iter()
+        .filter(|cue| spoken(&cue.text))
         .map(|cue| Interval {
             start: cue.start,
             end: cue.end,
@@ -538,84 +394,6 @@ fn parse_timestamp(value: &str) -> Option<f64> {
     Some(hours * 3600.0 + minutes * 60.0 + seconds)
 }
 
-fn normalize_intervals(intervals: Vec<Interval>) -> Vec<Interval> {
-    intervals
-        .into_iter()
-        .filter(|item| item.start.is_finite() && item.end.is_finite() && item.end > item.start)
-        .collect()
-}
-
-struct Speech {
-    spans: Vec<Interval>,
-    boundaries: Vec<f64>,
-    longest: f64,
-}
-
-impl Speech {
-    fn new(intervals: &[Interval]) -> Self {
-        let mut spans = intervals.to_vec();
-        spans.sort_by(|a, b| a.start.total_cmp(&b.start));
-        let mut boundaries = spans
-            .iter()
-            .flat_map(|span| [span.start, span.end])
-            .collect::<Vec<_>>();
-        boundaries.sort_by(f64::total_cmp);
-        let longest = spans
-            .iter()
-            .map(|span| span.end - span.start)
-            .fold(0.0, f64::max);
-        Self {
-            spans,
-            boundaries,
-            longest,
-        }
-    }
-
-    fn overlapping(&self, start: f64, end: f64) -> &[Interval] {
-        let from = self
-            .spans
-            .partition_point(|span| span.start < start - self.longest);
-        let to = self.spans.partition_point(|span| span.start < end);
-        &self.spans[from..to.max(from)]
-    }
-
-    fn nearest_boundary(&self, time: f64) -> f64 {
-        let index = self.boundaries.partition_point(|boundary| *boundary < time);
-        [index.checked_sub(1), Some(index)]
-            .into_iter()
-            .flatten()
-            .filter_map(|i| self.boundaries.get(i))
-            .map(|boundary| (time - boundary).abs())
-            .fold(f64::INFINITY, f64::min)
-    }
-}
-
-fn overlap_score(subtitles: &[Interval], speech: &Speech, delay: f64) -> f64 {
-    let subtitle_duration = subtitles
-        .iter()
-        .map(|cue| cue.end - cue.start)
-        .sum::<f64>()
-        .max(0.001);
-    let overlap = subtitles
-        .iter()
-        .map(|cue| {
-            let start = cue.start + delay;
-            let end = cue.end + delay;
-            speech
-                .overlapping(start, end)
-                .iter()
-                .map(|activity| (end.min(activity.end) - start.max(activity.start)).max(0.0))
-                .sum::<f64>()
-        })
-        .sum::<f64>();
-    let boundary_alignment = subtitles
-        .iter()
-        .map(|cue| (-speech.nearest_boundary(cue.start + delay) / 0.5).exp())
-        .sum::<f64>()
-        / subtitles.len() as f64;
-    overlap / subtitle_duration * 0.7 + boundary_alignment * 0.3
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -768,5 +546,69 @@ mod tests {
         let result: Value = serde_json::from_str(&result).expect("valid estimate");
         let delay = result["delaySeconds"].as_f64().expect("delay");
         assert!((delay + 3.0).abs() < 0.2, "delay was {delay}");
+    }
+
+    fn srt(times: impl Iterator<Item = f64>) -> String {
+        times
+            .enumerate()
+            .map(|(n, start)| {
+                let stamp = |t: f64| {
+                    format!(
+                        "{:02}:{:02}:{:06.3}",
+                        (t / 3600.0) as u32,
+                        (t / 60.0) as u32 % 60,
+                        t % 60.0
+                    )
+                };
+                format!("{n}\n{} --> {}\nline\n\n", stamp(start), stamp(start + 1.5))
+            })
+            .collect()
+    }
+
+    fn dialogue() -> impl Iterator<Item = f64> {
+        (0..600_u64).scan(20.0, |time, n| {
+            *time += 2.0 + ((n * 7919 + 13) % 97) as f64 * 0.06;
+            Some(*time)
+        })
+    }
+
+    fn estimate(subtitle: String, reference: String) -> Option<Value> {
+        let request = serde_json::json!({
+            "subtitleText": subtitle,
+            "referenceText": reference,
+        });
+        subtitle_sync_estimate_json(&request.to_string())
+            .and_then(|result| serde_json::from_str(&result).ok())
+    }
+
+    #[test]
+    fn a_removed_break_gives_two_delays() {
+        let half = dialogue().nth(300).expect("cue");
+        let subtitle = srt(dialogue().map(|t| if t < half { t + 2.0 } else { t + 47.0 }));
+        let result = estimate(subtitle, srt(dialogue())).expect("estimate");
+        let delays = result["segments"]
+            .as_array()
+            .expect("segments")
+            .iter()
+            .filter_map(|segment| segment["delay"].as_f64())
+            .collect::<Vec<_>>();
+        assert_eq!(delays, vec![-2.0, -47.0]);
+    }
+
+    #[test]
+    fn framerate_drift_is_undone() {
+        let subtitle = srt(dialogue().map(|t| t * 25.0 / 23.976 + 5.0));
+        let result = estimate(subtitle, srt(dialogue())).expect("estimate");
+        let scale = result["scale"].as_f64().expect("scale");
+        assert!((scale - 23.976 / 25.0).abs() < 0.001, "scale was {scale}");
+    }
+
+    #[test]
+    fn unrelated_subtitle_is_refused() {
+        let other = (0..600_u64).scan(31.0, |time, n| {
+            *time += 1.7 + ((n * 6271 + 5) % 89) as f64 * 0.07;
+            Some(*time)
+        });
+        assert!(estimate(srt(other), srt(dialogue())).is_none());
     }
 }
