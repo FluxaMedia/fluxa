@@ -265,7 +265,7 @@ async fn download(
     }
 
     let mut done = have;
-    let mut last = std::time::Instant::now() - TICK;
+    let mut last = web_time::Instant::now() - TICK;
     loop {
         match response.chunk().await.map_err(|error| error.to_string())? {
             Some(chunk) => {
@@ -280,7 +280,7 @@ async fn download(
             None => break,
         }
         if last.elapsed() >= TICK {
-            last = std::time::Instant::now();
+            last = web_time::Instant::now();
             downloads.emit(json!({
                 "type": "offlineDownloadProgressed",
                 "id": id,
@@ -331,10 +331,10 @@ async fn hls(
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let (url, output) = (url.to_owned(), target.to_path_buf());
     let worker = tokio::task::spawn_blocking(move || {
-        let mut last = std::time::Instant::now() - TICK;
+        let mut last = web_time::Instant::now() - TICK;
         fluxa_mpv::remux(&url, &headers, &output, &flag, |progress| {
             if last.elapsed() >= TICK {
-                last = std::time::Instant::now();
+                last = web_time::Instant::now();
                 let _ = sender.send(progress);
             }
         })

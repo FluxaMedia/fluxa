@@ -1,7 +1,8 @@
 use fluxa_aggmeta::search::encode_component;
 use regex::Regex;
 use rquickjs::{Context, Runtime};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 pub(crate) fn decipher_signature(player_js: &str, signature: &str) -> Option<String> {
     let function = signature_function(player_js)?;

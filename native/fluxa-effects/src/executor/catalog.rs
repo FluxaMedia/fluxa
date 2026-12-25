@@ -8,8 +8,8 @@ const DISCOVER_PAGES_AHEAD: i64 = 4;
 
 type PageCell = std::sync::Arc<tokio::sync::OnceCell<Result<Vec<Value>, String>>>;
 
-fn discover_pages() -> &'static std::sync::Mutex<HashMap<String, (std::time::Instant, PageCell)>> {
-    static PAGES: OnceLock<std::sync::Mutex<HashMap<String, (std::time::Instant, PageCell)>>> =
+fn discover_pages() -> &'static std::sync::Mutex<HashMap<String, (web_time::Instant, PageCell)>> {
+    static PAGES: OnceLock<std::sync::Mutex<HashMap<String, (web_time::Instant, PageCell)>>> =
         OnceLock::new();
     PAGES.get_or_init(Default::default)
 }
@@ -377,7 +377,7 @@ impl EffectExecutor {
                 extra.insert("search".to_owned(), json!(search));
             }
         }
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let items = self
             .fetch_addon_catalog_items(
                 transport_url,
@@ -528,7 +528,7 @@ impl EffectExecutor {
             }
             pages
                 .entry(key.clone())
-                .or_insert_with(|| (std::time::Instant::now(), Default::default()))
+                .or_insert_with(|| (web_time::Instant::now(), Default::default()))
                 .1
                 .clone()
         };

@@ -1,6 +1,7 @@
 use crate::executor::BundledRoots;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 pub const INTERNET_URL: &str = "https://speed.cloudflare.com/__down?bytes=200000000";
 

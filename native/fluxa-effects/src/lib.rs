@@ -76,13 +76,13 @@ macro_rules! report {
     };
 }
 
-pub(crate) struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] std::time::Instant);
+pub(crate) struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] web_time::Instant);
 
 impl Stopwatch {
     pub(crate) fn start() -> Self {
         Self(
             #[cfg(not(target_arch = "wasm32"))]
-            std::time::Instant::now(),
+            web_time::Instant::now(),
         )
     }
 
