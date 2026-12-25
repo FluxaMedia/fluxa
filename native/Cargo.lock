@@ -2406,6 +2406,7 @@ dependencies = [
  "fluxa-updater",
  "fluxa_aggmeta",
  "fluxa_core",
+ "futures",
  "glow",
  "image",
  "image-webp",

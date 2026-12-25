@@ -6,28 +6,18 @@ const LOGO_LOOKUPS: usize = 4;
 impl EffectExecutor {
     pub fn fetch_json(&self, url: String) -> std::sync::mpsc::Receiver<Option<Value>> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        let task = async move {
-            let response = async {
-                Client::builder()
-                    .bundled_roots()
-                    .native_timeout(Duration::from_secs(10))
-                    .build()?
-                    .get(&url)
-                    .header("User-Agent", "Fluxa")
-                    .send()
-                    .await?
-                    .error_for_status()?
-                    .json::<Value>()
-                    .await
-            }
-            .await;
-            let _ = sender.send(response.ok());
-        };
-        #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(task);
-        #[cfg(not(target_arch = "wasm32"))]
-        super::runtime().spawn(task);
+        request_json(url, move |value| {
+            let _ = sender.send(value);
+        });
         receiver
+    }
+
+    pub fn json(&self, url: String) -> impl Future<Output = Option<Value>> + Send + 'static {
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        request_json(url, move |value| {
+            let _ = sender.send(value);
+        });
+        async move { receiver.await.ok().flatten() }
     }
 
     pub fn fetch_bytes(&self, url: String) -> std::sync::mpsc::Receiver<Option<Vec<u8>>> {
@@ -738,4 +728,28 @@ pub(super) async fn youtube_request(payload: &Value) -> Result<Value, String> {
     let status = response.status().as_u16();
     let body = response.text().await.map_err(|error| error.to_string())?;
     Ok(json!({"statusCode": status, "body": body}))
+}
+
+fn request_json(url: String, done: impl FnOnce(Option<Value>) + Send + 'static) {
+    let task = async move {
+        let response = async {
+            Client::builder()
+                .bundled_roots()
+                .native_timeout(Duration::from_secs(10))
+                .build()?
+                .get(&url)
+                .header("User-Agent", "Fluxa")
+                .send()
+                .await?
+                .error_for_status()?
+                .json::<Value>()
+                .await
+        }
+        .await;
+        done(response.ok());
+    };
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(task);
+    #[cfg(not(target_arch = "wasm32"))]
+    super::runtime().spawn(task);
 }

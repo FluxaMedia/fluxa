@@ -498,7 +498,7 @@ fn current(tag: &str) -> bool {
 }
 
 pub(super) fn start(skin: &Skin) {
-    if skin.scripts().is_empty() || !consent::allowed(skin) {
+    if cfg!(target_arch = "wasm32") || skin.scripts().is_empty() || !consent::allowed(skin) {
         return;
     }
     let tag = format!("{}@{}", skin.manifest.id, skin.manifest.version);

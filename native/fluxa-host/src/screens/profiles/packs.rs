@@ -35,26 +35,28 @@ pub(super) fn spawn_discovery(
     adding: bool,
 ) -> PackJob {
     let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let fetch = |url: &str| executor.fetch_json(url.to_owned()).recv().ok().flatten();
-        let results = repositories
-            .into_iter()
-            .map(|repository| {
-                let packs = discover(&fetch, &repository);
-                (repository, packs)
-            })
-            .collect();
+    let task = async move {
+        let fetch = |url: String| executor.json(url);
+        let mut results = Vec::new();
+        for repository in repositories {
+            let packs = discover(&fetch, &repository).await;
+            results.push((repository, packs));
+        }
         let _ = sender.send(results);
-    });
+    };
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(task);
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(move || pollster::block_on(task));
     PackJob { adding, receiver }
 }
 
-pub(super) fn parse_pack(
-    fetch: &(impl Fn(&str) -> Option<Value> + Sync),
+pub(super) async fn parse_pack<F: Future<Output = Option<Value>>>(
+    fetch: &impl Fn(String) -> F,
     manifest_url: &str,
     repository: &str,
 ) -> Option<ProfileAvatarPack> {
-    let pack = fetch(manifest_url)?;
+    let pack = fetch(manifest_url.to_owned()).await?;
     let parsed = core_value(
         "profileAvatarPackParse",
         json!({"manifestUrl": manifest_url, "pack": pack}),
@@ -71,8 +73,8 @@ pub(super) fn parse_pack(
     (!pack.avatars.is_empty()).then_some(pack)
 }
 
-pub(super) fn discover(
-    fetch: &(impl Fn(&str) -> Option<Value> + Sync),
+pub(super) async fn discover<F: Future<Output = Option<Value>>>(
+    fetch: &impl Fn(String) -> F,
     repository: &str,
 ) -> Result<Vec<ProfileAvatarPack>, String> {
     if let Some(plan) = core_value(
@@ -81,6 +83,7 @@ pub(super) fn discover(
     ) && let Some(manifest) = plan.get("manifestUrl").and_then(Value::as_str)
     {
         return parse_pack(fetch, manifest, repository)
+            .await
             .map(|pack| vec![pack])
             .ok_or_else(|| "no_valid_avatars".to_owned());
     }
@@ -93,7 +96,7 @@ pub(super) fn discover(
         .get("repositoryApiUrl")
         .and_then(Value::as_str)
         .ok_or("invalid_url")?;
-    let info = fetch(api).ok_or("repository_not_found")?;
+    let info = fetch(api.to_owned()).await.ok_or("repository_not_found")?;
     let plan = core_value(
         "profileAvatarPackDiscoveryPlan",
         json!({"repositoryUrl": repository, "repository": info}),
@@ -104,7 +107,9 @@ pub(super) fn discover(
         .get("treeApiUrl")
         .and_then(Value::as_str)
         .ok_or("repository_not_found")?;
-    let tree = fetch(tree_url).ok_or("repository_not_found")?;
+    let tree = fetch(tree_url.to_owned())
+        .await
+        .ok_or("repository_not_found")?;
     let catalog = core_value(
         "profileAvatarPackCatalog",
         json!({"repositoryUrl": repository, "reference": reference, "tree": tree}),
@@ -124,15 +129,15 @@ pub(super) fn discover(
     if manifests.is_empty() {
         return Err("no_packs_found".to_owned());
     }
-    let packs = std::thread::scope(|scope| {
+    let packs = futures::future::join_all(
         manifests
             .iter()
-            .map(|manifest| scope.spawn(|| parse_pack(fetch, manifest, repository)))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .filter_map(|handle| handle.join().ok().flatten())
-            .collect::<Vec<_>>()
-    });
+            .map(|manifest| parse_pack(fetch, manifest, repository)),
+    )
+    .await
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     if packs.is_empty() {
         return Err("no_valid_avatars".to_owned());
     }
