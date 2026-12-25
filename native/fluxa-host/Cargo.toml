@@ -9,6 +9,7 @@ description = "Platform-neutral host for the Fluxa renderer: screen state, input
 gl-video = ["dep:glow", "dep:khronos-egl", "wgpu/gles"]
 
 [dependencies]
+base64 = "0.22"
 glow = { version = "0.17", optional = true }
 khronos-egl = { version = "6", features = ["dynamic"], optional = true }
 raw-window-handle = "0.6"

@@ -4,6 +4,7 @@ use crate::Snapshot;
 pub(crate) struct PlayerSession {
     pub(crate) external: Option<handoff::Handoff>,
     pub(crate) external_supported: bool,
+    pub(crate) send_outside: bool,
     pub(crate) stale: Option<Value>,
     pub(super) stale_until: Instant,
     pub(super) snapshot_logo: Option<String>,
@@ -125,6 +126,12 @@ impl PlayerSession {
         player
     }
 
+    pub(crate) fn open_outside(&mut self, index: usize) {
+        self.send_outside = true;
+        self.chosen = Some(index);
+        self.sources = None;
+    }
+
     pub(super) fn external_url(&self) -> Option<&str> {
         self.loaded_url
             .as_deref()
@@ -154,6 +161,7 @@ impl PlayerSession {
         Self {
             external: None,
             external_supported: false,
+            send_outside: false,
             stale: None,
             stale_until: Instant::now() + STALE_GRACE,
             snapshot_logo: None,

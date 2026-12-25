@@ -7,6 +7,7 @@ pub(crate) struct Handoff {
     launch: Launch,
     pending: bool,
     here: bool,
+    report: external::Report,
 }
 
 pub(super) fn queue(player: &mut PlayerSession, snapshot: &Snapshot, url: &str) {
@@ -25,6 +26,7 @@ pub(super) fn queue(player: &mut PlayerSession, snapshot: &Snapshot, url: &str) 
         },
         pending: true,
         here: false,
+        report: None,
     });
     player.loaded_url = Some(url.to_owned());
     player.panel = Some(Panel::External);
@@ -46,25 +48,41 @@ pub(super) fn start(state: &mut RendererState) {
 }
 
 pub(super) fn tick(state: &mut RendererState) {
-    let Some(launch) = state
+    let Some(handoff) = state
         .player
         .as_mut()
         .and_then(|player| player.external.as_mut())
-        .filter(|handoff| handoff.pending)
-        .map(|handoff| {
-            handoff.pending = false;
-            Launch {
-                url: handoff.launch.url.clone(),
-                title: handoff.launch.title.clone(),
-                headers: handoff.launch.headers.clone(),
-                subtitles: handoff.launch.subtitles.clone(),
-                position: handoff.launch.position,
-            }
-        })
+        .filter(|handoff| handoff.takes_over())
     else {
         return;
     };
-    external::open(state, &launch);
+    if let Some((position, duration)) = handoff
+        .report
+        .as_ref()
+        .and_then(|report| report.try_recv().ok())
+    {
+        external_finished(state, position, duration);
+        return;
+    }
+    if !handoff.pending {
+        return;
+    }
+    handoff.pending = false;
+    let launch = Launch {
+        url: handoff.launch.url.clone(),
+        title: handoff.launch.title.clone(),
+        headers: handoff.launch.headers.clone(),
+        subtitles: handoff.launch.subtitles.clone(),
+        position: handoff.launch.position,
+    };
+    let report = external::open(state, &launch);
+    if let Some(handoff) = state
+        .player
+        .as_mut()
+        .and_then(|player| player.external.as_mut())
+    {
+        handoff.report = report;
+    }
 }
 
 pub(super) fn model(language: &str) -> PlayerPanel {
@@ -110,6 +128,11 @@ impl Handoff {
 }
 
 pub(crate) fn external_finished(state: &mut RendererState, position: f64, duration: f64) {
+    let duration = if duration > 0.0 {
+        duration
+    } else {
+        runtime(state).unwrap_or(0.0)
+    };
     let Some(player) = state.player.as_mut() else {
         return;
     };
@@ -122,4 +145,16 @@ pub(crate) fn external_finished(state: &mut RendererState, position: f64, durati
         player.status.duration = duration;
     }
     lifecycle::close(state);
+}
+
+fn runtime(state: &RendererState) -> Option<f64> {
+    let player = state.player.as_ref()?;
+    state
+        .core_snapshot
+        .as_ref()
+        .and_then(|snapshot| overlay::current_video(&player.meta, snapshot))
+        .and_then(|video| video.get("runtime"))
+        .or_else(|| player.meta.get("runtime"))
+        .and_then(Value::as_str)
+        .and_then(external::runtime_seconds)
 }

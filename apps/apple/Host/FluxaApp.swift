@@ -60,6 +60,10 @@ final class FluxaHostView: UIView {
     }
 
     private func open(_ url: URL) {
+        if url.host == "external-return" {
+            renderer.externalReturned(url)
+            return
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: ["type": "openLink", "url": url.absoluteString]),
               let json = String(data: data, encoding: .utf8) else { return }
         renderer.pushAction(json)

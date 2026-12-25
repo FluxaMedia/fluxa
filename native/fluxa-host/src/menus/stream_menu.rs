@@ -96,29 +96,12 @@ pub(crate) fn run(state: &mut RendererState, stream: &Value, index: usize, entry
             state.copied = magnet(stream);
             crate::state::sync::show_notice(state, "sources.copied");
         }
-        Entry::External => match http_url(stream) {
-            Some(url) => play_external(state, url, stream),
-            None => resolve_torrent(state, stream),
-        },
+        Entry::External => {
+            if let Some(player) = state.player.as_mut() {
+                player.open_outside(index);
+            }
+        }
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn resolve_torrent(state: &mut RendererState, _stream: &Value) {
-    crate::state::sync::show_notice(state, "toast.external_player_not_found");
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn resolve_torrent(state: &mut RendererState, stream: &Value) {
-    let Some(executor) = state.session.as_ref().map(|session| session.executor()) else {
-        return;
-    };
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let (stream, title) = (stream.clone(), title(stream));
-    std::thread::spawn(move || {
-        let _ = sender.send(executor.torrent_http_url(&stream, &title));
-    });
-    state.external_pending = Some(receiver);
 }
 
 pub(crate) fn cast_to(
@@ -188,35 +171,6 @@ fn tick_cast(state: &mut RendererState) {
 
 pub(crate) fn tick(state: &mut RendererState) {
     tick_cast(state);
-    let Some(receiver) = state.external_pending.as_ref() else {
-        return;
-    };
-    match receiver.try_recv() {
-        Ok(Ok(url)) => {
-            state.external_pending = None;
-            play_external(state, &url, &Value::Null);
-        }
-        Ok(Err(error)) => {
-            state.external_pending = None;
-            host_log(format!("torrent external play failed: {error}"));
-            crate::state::sync::show_notice(state, "toast.external_player_not_found");
-        }
-        Err(std::sync::mpsc::TryRecvError::Empty) => {}
-        Err(std::sync::mpsc::TryRecvError::Disconnected) => state.external_pending = None,
-    }
-}
-
-fn play_external(state: &mut RendererState, url: &str, stream: &Value) {
-    let launch = crate::playback::external::Launch {
-        url: url.to_owned(),
-        title: title(stream),
-        headers: crate::playback::external::headers(
-            stream.pointer("/behaviorHints/proxyHeaders/request"),
-        ),
-        subtitles: crate::playback::external::subtitles(stream),
-        position: 0.0,
-    };
-    crate::playback::external::open(state, &launch);
 }
 
 #[cfg(test)]

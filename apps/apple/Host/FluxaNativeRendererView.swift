@@ -60,6 +60,12 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         fluxa_renderer_start_session(renderer, dataDir)
     }
 
+    func externalReturned(_ url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        guard let seconds = items?.first(where: { $0.name == "position" })?.value.flatMap(Double.init) else { return }
+        fluxa_renderer_external_finished(renderer, seconds)
+    }
+
     func pushAction(_ json: String) {
         fluxa_renderer_push_action(renderer, json)
     }
@@ -147,6 +153,7 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
 
         var infuse = URLComponents(string: "infuse://x-callback-url/play")
         infuse?.queryItems = [URLQueryItem(name: "url", value: video), URLQueryItem(name: "filename", value: title)]
+        infuse?.queryItems?.append(URLQueryItem(name: "x-success", value: "fluxa://external-return"))
         if seconds > 0 { infuse?.queryItems?.append(URLQueryItem(name: "position", value: String(seconds))) }
         if let subtitle { infuse?.queryItems?.append(URLQueryItem(name: "sub", value: subtitle)) }
         var vlc = URLComponents(string: "vlc-x-callback://x-callback-url/stream")

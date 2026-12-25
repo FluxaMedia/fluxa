@@ -135,8 +135,9 @@ pub(super) fn load_resolved(
         if player.external.is_none()
             && player.trailer.is_none()
             && !player.local
-            && player.meta.get("playHere").is_none()
-            && crate::playback::external::preferred(settings)
+            && (player.send_outside
+                || (player.meta.get("playHere").is_none()
+                    && crate::playback::external::preferred(settings)))
         {
             handoff::queue(player, snapshot, url);
             return;

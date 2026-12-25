@@ -212,7 +212,7 @@ fn without_nulls(value: Value) -> Value {
     }
 }
 
-fn current_video<'a>(meta: &'a Value, snapshot: &Snapshot) -> Option<&'a Value> {
+pub(super) fn current_video<'a>(meta: &'a Value, snapshot: &Snapshot) -> Option<&'a Value> {
     let id = snapshot.pointer("/player/currentVideoId")?.as_str()?;
     meta.get("videos")?
         .as_array()?

@@ -327,6 +327,16 @@ pub unsafe extern "C" fn fluxa_renderer_take_external_play(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_external_finished(
+    renderer: *const FluxaRenderer,
+    position: f64,
+) {
+    if let Some(renderer) = unsafe { renderer.as_ref() } {
+        renderer.external_finished(position, 0.0);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_renderer_external_failed(renderer: *const FluxaRenderer) {
     if let Some(renderer) = unsafe { renderer.as_ref() } {
         renderer.external_failed();

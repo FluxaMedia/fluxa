@@ -333,7 +333,6 @@ struct RendererState {
     speedtest: system::speedtest::State,
     open_url: Option<String>,
     external_play: Option<String>,
-    external_pending: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     cast_scan: playback::cast::Cast,
     cast_next: Option<playback::cast::Device>,
     cast_pending: Option<(
@@ -635,7 +634,6 @@ impl FluxaHost {
             speedtest: Default::default(),
             open_url: None,
             external_play: None,
-            external_pending: None,
             cast_scan: Default::default(),
             cast_next: None,
             cast_pending: None,
