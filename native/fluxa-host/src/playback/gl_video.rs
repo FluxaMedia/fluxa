@@ -830,7 +830,9 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     }
     let mut options = vec![
         ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
-        ("vd-lavc-dr", if direct { "yes" } else { "no" }.to_owned()),
+        // Without it the decoder never asks for the TV's buffers. "auto" leaves other videos
+        // in ordinary memory where mapped memory is slow to read.
+        ("vd-lavc-dr", if direct { "yes" } else if zero_copy { "auto" } else { "no" }.to_owned()),
         ("audio-channels", if surround { "auto" } else { "stereo" }.to_owned()),
         // The second plane shows each picture at its time by itself, so mpv may
         // let go of one 20 ms early. The next is then drawn that much sooner;
