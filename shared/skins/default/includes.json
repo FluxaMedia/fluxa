@@ -2906,6 +2906,15 @@
         }
       },
       {
+        "type": "column",
+        "tag": "ul",
+        "class": "rows",
+        "when": "prefs.leadInputs",
+        "children": [
+          { "each": "prefs.leadInputs", "as": "input", "template": { "include": "setting_input" } }
+        ]
+      },
+      {
         "each": "prefs.groups",
         "as": "group",
         "template": {

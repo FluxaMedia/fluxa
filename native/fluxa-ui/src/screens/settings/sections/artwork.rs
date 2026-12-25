@@ -26,7 +26,7 @@ pub(in super::super) const STREAM_BADGES_SETTINGS: [SettingsRow; 9] = [
     row("Text formatter", "streamFormatterEnabled", &[]),
 ];
 
-pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 10] = [
+pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
     row(
         "Card corners",
         "cardCornerPreset",
@@ -53,14 +53,6 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 10] = [
         "expandedPostersDelay",
         &["0", "1", "2", "3"],
     ),
-];
-
-pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 2] = [
-    (8, "settings.group.cards"),
-    (2, "settings.group.expanded_posters"),
-];
-
-pub(in super::super) const POSTER_BADGES_SETTINGS: [SettingsRow; 41] = [
     row("Poster overlays", "posterOverlaysEnabled", &[]),
     row(
         "Overlay preset",
@@ -205,7 +197,9 @@ pub(in super::super) const POSTER_BADGES_SETTINGS: [SettingsRow; 41] = [
     ),
 ];
 
-pub(in super::super) const POSTER_BADGES_GROUPS: [(usize, &str); 5] = [
+pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 7] = [
+    (8, "settings.group.cards"),
+    (2, "settings.group.expanded_posters"),
     (8, "settings.group.poster_overlays"),
     (7, "settings.group.poster_rating"),
     (13, "settings.group.poster_badges"),

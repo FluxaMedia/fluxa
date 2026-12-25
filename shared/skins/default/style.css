@@ -1513,7 +1513,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .icon-picker { max-width: 740px; }
 }
 
-.season-strip { gap: var(--gap-base); }
+.season-strip { gap: var(--gap-base); padding-bottom: var(--space-4); }
 .season-card { width: 104px; gap: var(--gap-tight); align-items: center; border-radius: var(--radius-md); }
 .season-art { width: 104px; height: 156px; border-radius: var(--radius-md); }
 .season-card:selected .season-art { border: 3px solid var(--color-text-primary); }

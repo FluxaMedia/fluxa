@@ -15,7 +15,7 @@ pub(super) use metadata::{
 };
 mod artwork;
 pub(super) use artwork::{
-    BADGES_GROUPS, POSTER_BADGES_GROUPS, POSTER_BADGES_SETTINGS, POSTERS_GROUPS, POSTERS_SETTINGS,
+    BADGES_GROUPS, POSTERS_GROUPS, POSTERS_SETTINGS,
     PREVIEWS_GROUPS, PREVIEWS_SETTINGS, STREAM_BADGES_SETTINGS,
 };
 mod playback;
@@ -118,7 +118,7 @@ pub struct SettingsSection {
 }
 
 pub(super) const EMPTY_SETTINGS: [SettingsRow; 0] = [];
-pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
+pub const SETTINGS_SECTIONS: [SettingsSection; 37] = [
     SettingsSection {
         title: "General",
         category: "General",
@@ -206,16 +206,9 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
     SettingsSection {
         title: "Posters",
         category: "Appearance",
-        description: "Card shape, size and previews",
+        description: "Card shape, size, badges and poster sources",
         rows: &POSTERS_SETTINGS,
         groups: &POSTERS_GROUPS,
-    },
-    SettingsSection {
-        title: "Poster Badges",
-        category: "Appearance",
-        description: "Badges drawn on top of poster artwork",
-        rows: &POSTER_BADGES_SETTINGS,
-        groups: &POSTER_BADGES_GROUPS,
     },
     SettingsSection {
         title: "Playback",

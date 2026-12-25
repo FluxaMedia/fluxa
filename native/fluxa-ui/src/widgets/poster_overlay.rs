@@ -225,9 +225,10 @@ impl crate::SettingsModel {
             .map(str::trim)
             .filter(|template| !template.is_empty())
             .map(str::to_owned);
-        let enabled = template.is_none() && self.bool_value("posterOverlaysEnabled");
+        let overlays_on = self.bool_value("posterOverlaysEnabled");
+        let enabled = template.is_none() && overlays_on;
         let textless = template.is_none() && self.bool_value("posterTextless");
-        if !enabled && !textless && template.is_none() {
+        if !overlays_on && !textless && template.is_none() {
             return None;
         }
         let placement = |toggle: &str, position: &str| {
@@ -269,15 +270,15 @@ impl crate::SettingsModel {
             mute_unreleased: enabled && self.bool_value("posterMuteUnreleased"),
             release_disc: enabled && self.bool_value("posterReleaseDisc"),
             band_light: self.str_value("posterBandStyle") != Some("dark"),
-            watched: enabled && self.bool_value("posterWatchedBadge"),
-            progress: enabled && self.bool_value("posterProgressBar"),
-            saved: enabled && self.bool_value("posterSavedBadge"),
+            watched: overlays_on && self.bool_value("posterWatchedBadge"),
+            progress: overlays_on && self.bool_value("posterProgressBar"),
+            saved: overlays_on && self.bool_value("posterSavedBadge"),
             textless,
             age_country: self
                 .str_value("posterAgeCountry")
                 .filter(|country| *country != "auto")
                 .map(str::to_owned),
-            quality: enabled && self.bool_value("posterQualityBadges"),
+            quality: overlays_on && self.bool_value("posterQualityBadges"),
             age: enabled && self.bool_value("posterAgeRating"),
             rating_source: RatingSource::parse(self.str_value("posterRatingSource")),
             weights: Weights::parse(self.str_value("posterWeights")),

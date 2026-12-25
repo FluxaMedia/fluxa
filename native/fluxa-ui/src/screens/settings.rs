@@ -47,7 +47,6 @@ fn section_icon(title: &'static str, category: &'static str) -> &'static str {
         "Subtitles" => "AudioSubtitles",
         "Services" => "Users",
         "Continue Watching" => "PlayFilled",
-        "Poster Badges" => "Flag",
         "Basics" => "PlayFilled",
         "Sources" => "List",
         "Video and Audio" => "Film",
@@ -276,7 +275,32 @@ fn tmdb_ready(settings: &SettingsModel) -> bool {
         .is_some_and(|key| !key.trim().is_empty())
 }
 
+const BAKED_BY_POSTER_SERVICE: [&str; 3] = ["posterTextless", "posterFadeTint", "posterFadeStrength"];
+
+const DRAWN_OVER_ANY_POSTER: [&str; 6] = [
+    "posterOverlaysEnabled",
+    "posterBadgeSize",
+    "posterWatchedBadge",
+    "posterProgressBar",
+    "posterSavedBadge",
+    "posterQualityBadges",
+];
+
+fn replaced_by_poster_url(key: &str) -> bool {
+    BAKED_BY_POSTER_SERVICE.contains(&key)
+        || sections::POSTERS_SETTINGS[10..]
+            .iter()
+            .any(|row| row.key == key && !DRAWN_OVER_ANY_POSTER.contains(&key))
+            && !key.starts_with("posterTopNumbers")
+}
+
 fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
+    let external = settings
+        .str_value("posterUrlTemplate")
+        .is_some_and(|template| !template.trim().is_empty());
+    if external && replaced_by_poster_url(key) {
+        return false;
+    }
     match key {
         "reuseLastStreamTtlHours" => settings.bool_value("reuseLastStream"),
         "posterHoverPreviewDelay" => settings.bool_value("posterHoverPreview"),
@@ -826,7 +850,7 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
         "TMDB" => vec![1],
         "MDBList" => vec![2],
         "Skip Segments" => vec![3, 4, 5],
-        "Poster Badges" => vec![0],
+        "Posters" => vec![0],
         "Previews" => vec![6, 7],
         title => field_slots(settings, title)
             .iter()
@@ -881,9 +905,15 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
     } else {
         Vec::new()
     };
+    let (lead_inputs, inputs) = if section.title == "Posters" {
+        (inputs, Vec::new())
+    } else {
+        (Vec::new(), inputs)
+    };
     serde_json::json!({
         "lists": lists,
         "lead": lead,
+        "leadInputs": lead_inputs,
         "blocks": blocks,
         "inputs": inputs,
         "categories": categories,
