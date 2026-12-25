@@ -668,7 +668,10 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
     let t = |key: &str| localized(key, language);
     let hex = |color: Option<Color32>| {
         color
-            .map(|color| format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b()))
+            .map(|color| {
+                let [r, g, b, a] = color.to_srgba_unmultiplied();
+                format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+            })
             .unwrap_or_default()
     };
     let show_addon = player.source_filter.is_none();

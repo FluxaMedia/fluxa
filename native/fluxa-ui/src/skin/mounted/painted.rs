@@ -9,7 +9,7 @@ pub(super) type PaintKey = (
     Option<(u8, u64)>,
     u32,
     u64,
-    (u64, Option<Color32>, u64),
+    (u64, [Option<Color32>; 3], u64),
 );
 
 pub(super) struct Painted {

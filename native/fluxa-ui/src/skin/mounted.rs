@@ -108,7 +108,7 @@ fn role(skin: &Resolved) -> u16 {
         | u16::from(skin.props.contains_key("hover")) * HOVERS
         | u16::from(skin.props.get("surface").is_some_and(truthy)) * SURFACE
         | u16::from(skin.props.contains_key("start") || skin.props.contains_key("span")) * SPLIT
-        | u16::from(skin.props.contains_key("tint")) * TINTED
+        | u16::from(["tint", "color", "border"].iter().any(|key| skin.props.contains_key(*key))) * TINTED
         | u16::from(skin.props.get("disabled").is_some_and(truthy)) * DISABLED
 }
 

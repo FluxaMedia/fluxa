@@ -872,9 +872,11 @@ impl MountedSkin {
                 Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
                 Vec2::new(rect.width() * span, rect.height()),
             );
-            let tint = (widget.role & TINTED != 0)
-                .then(|| crate::skin::typography::hex_color(&prop(node, "tint")))
-                .flatten();
+            let [tint, ink, edge] = ["tint", "color", "border"].map(|key| {
+                (widget.role & TINTED != 0)
+                    .then(|| crate::skin::typography::hex_color(&prop(node, key)))
+                    .flatten()
+            });
             let dressing = (node.kind == "image")
                 .then(|| {
                     let card = crate::widgets::card_registry::card(&prop(node, "overlayCard"));
@@ -913,7 +915,7 @@ impl MountedSkin {
                 art_key,
                 fade.to_bits(),
                 edit_key,
-                (dressing_key, tint, video_key),
+                (dressing_key, [tint, ink, edge], video_key),
             );
             if let Some(was) = widget.painted.borrow_mut().as_mut()
                 && was.key == paint_key
@@ -955,6 +957,14 @@ impl MountedSkin {
             if let Some(tint) = tint {
                 look.fill = tint;
                 look.gradient = None;
+            }
+            if let Some(ink) = ink {
+                look.text = ink;
+                look.text_declared = true;
+            }
+            if let Some(edge) = edge {
+                look.border = edge;
+                look.stroke = look.stroke.max(1.0);
             }
             let radius = if search {
                 rect.height() * crate::vars::px("pill-ratio")
