@@ -85,7 +85,7 @@
                     "type": "text",
                     "text": "{item.label}",
                     "props": {
-                      "lines": 1
+                      "lines": 2
                     }
                   }
                 ]
@@ -401,7 +401,7 @@
                             "type": "text",
                             "text": "{item.label}",
                             "props": {
-                              "lines": 1
+                              "lines": 2
                             }
                           }
                         ]
