@@ -8,7 +8,8 @@
 //! - `/cmd/profile` picks the last profile on "Who's watching?" (not a PIN one)
 //! - `/cmd/mpv?name=<property>&value=<value>` sets an mpv property (sid=1)
 //! - `/cmd/surface?op=get|destroy` the window's video sub-surface (a test)
-//! - `/cmd/memory?value=trim` what the memory holds; trim gives freed memory back
+//! - `/cmd/memory` what the memory holds; value=trim gives back what the C library freed,
+//!   value=collect what Rust freed
 //! - `/cmd/exit` closes the app
 //!
 //! The launcher's thread queues them; the UI thread runs them at its next
@@ -132,7 +133,7 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
             }
             "memory" => {
                 #[cfg(target_os = "linux")]
-                crate::memory::show(value == "trim");
+                crate::memory::show(&value);
             }
             "gpukick" => {
                 eprintln!("network command: GPU measurement from the start of a picture: {value}");

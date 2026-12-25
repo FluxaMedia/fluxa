@@ -16,7 +16,7 @@ use crate::{
     VideoCommand, VideoStatus, VideoTrack,
 };
 
-const OPTIONS: [(&str, &str); 8] = [
+const OPTIONS: [(&str, &str); 9] = [
     ("hwdec", "no"),
     ("vd-queue-enable", "yes"),
     ("vd-queue-max-secs", "2"),
@@ -25,6 +25,9 @@ const OPTIONS: [(&str, &str); 8] = [
     ("sub-font-provider", "none"),
     ("cache-secs", "20"),
     ("demuxer-max-bytes", "48MiB"),
+    // Of what was played, more than this many seconds only while the TV has memory to spare.
+    // By size alone (below, and mpv adds what is not used ahead) it was 90 s of a Hi10P video.
+    ("demuxer-spare-back-secs", "30"),
 ];
 
 const PREVIEW_OPTIONS: [(&str, &str); 2] = [("mute", "yes"), ("loop-file", "inf")];

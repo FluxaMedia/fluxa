@@ -129,6 +129,37 @@ pub(crate) fn bring_back(all: bool) {
     });
 }
 
+/// The unnamed areas by their size, from the text of /proc/self/smaps: size of one, how
+/// many, resident and swapped-out kB together. The most first. Thread stacks, the memory
+/// of Rust, .NET and the C library each have sizes of their own.
+fn unnamed(smaps: &str) -> Vec<(usize, usize, u64)> {
+    let mut sizes: BTreeMap<usize, (usize, u64)> = BTreeMap::new();
+    let mut size = None;
+    for line in smaps.lines() {
+        let first = line.split_whitespace().next().unwrap_or_default();
+        if let (Some(kb), Some(size)) = (line.strip_prefix("Rss:").or(line.strip_prefix("Swap:")), size) {
+            let kb: u64 = kb.split_whitespace().next().and_then(|kb| kb.parse().ok()).unwrap_or(0);
+            sizes.entry(size).or_default().1 += kb;
+        } else if let Some((start, end)) = first.split_once('-').filter(|_| !first.ends_with(':')) {
+            let named = line.split_whitespace().nth(5).is_some();
+            let len = usize::from_str_radix(end, 16).ok().zip(usize::from_str_radix(start, 16).ok());
+            size = len.filter(|_| !named).map(|(end, start)| end.saturating_sub(start) / 1024);
+            if let Some(size) = size {
+                sizes.entry(size).or_default().0 += 1;
+            }
+        }
+    }
+    let mut sizes: Vec<_> = sizes.into_iter().map(|(size, (count, kb))| (size, count, kb)).collect();
+    sizes.sort_by_key(|&(_, _, kb)| std::cmp::Reverse(kb));
+    sizes
+}
+
+#[cfg(target_os = "linux")]
+unsafe extern "C" {
+    // Of mimalloc, Rust's allocator here (lib.rs).
+    fn mi_collect(force: bool);
+}
+
 #[cfg(target_os = "linux")]
 fn report(when: &str) {
     let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default();
@@ -143,15 +174,26 @@ fn report(when: &str) {
          free areas {} MB (most of it given back already), large blocks {} MB",
         rss / 1024, swap / 1024, (rss + swap) / 1024, kinds.join(", "), mb(info.uordblks), mb(info.fordblks), mb(info.hblkhd)
     );
+    let areas: Vec<String> = unnamed(&smaps)
+        .iter()
+        .take(16)
+        .map(|(size, count, kb)| format!("{count}x {size} kB: {:.1} MB", *kb as f32 / 1024.0))
+        .collect();
+    eprintln!("memory {when}: unnamed areas by size, with what is in use of them: {}", areas.join(", "));
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn show(trim: bool) {
+pub(crate) fn show(value: &str) {
+    let (trim, collect) = (value == "trim", value == "collect");
     std::thread::spawn(move || {
         report("now");
-        if trim {
+        if trim || collect {
             let began = std::time::Instant::now();
-            unsafe { libc::malloc_trim(0) };
+            if trim {
+                unsafe { libc::malloc_trim(0) };
+            } else {
+                unsafe { mi_collect(true) };
+            }
             eprintln!("memory: giving freed memory back took {} ms", began.elapsed().as_millis());
             report("after giving back");
         }
@@ -160,7 +202,16 @@ pub(crate) fn show(trim: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_kind, fitting, swapped};
+    use super::{by_kind, fitting, swapped, unnamed};
+
+    #[test]
+    fn sorts_unnamed_by_use() {
+        let text = "a000-b000 rw-p 00000000 00:00 0 \nRss:   1 kB\nSwap:   1 kB\n\
+            b000-d000 rw-p 00000000 00:00 0          [heap]\nRss:   30 kB\n\
+            d000-e000 rw-p 00000000 00:00 0 \nRss:   2 kB\nSwap:   0 kB\n\
+            e000-10000 rw-p 00000000 00:00 0 \nRss:   8 kB\nSwap:   0 kB\n";
+        assert_eq!(unnamed(text), [(8, 1, 8), (4, 2, 4)]);
+    }
 
     #[test]
     fn brings_back_only_what_fits() {
