@@ -41,6 +41,7 @@ pub fn faces() -> Vec<Face> {
             data,
         });
     }
+    #[cfg(not(target_arch = "wasm32"))]
     for bytes in [
         &include_bytes!("../../fonts/noto_sans_arabic_regular.ttf")[..],
         &include_bytes!("../../fonts/noto_sans_arabic_medium.ttf")[..],

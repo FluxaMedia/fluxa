@@ -9,6 +9,11 @@ import { installRemote } from "./remote.js";
 const formFactor = /smart-tv|smarttv/i.test(navigator.userAgent)
   ? "tv"
   : matchMedia("(hover: none) and (pointer: coarse)").matches ? "mobile" : "desktop";
+const FONTS = [
+  ...["arabic", "hebrew"].flatMap((script) =>
+    ["regular", "medium", "bold"].map((weight) => `noto_sans_${script}_${weight}`)),
+  "twemoji_colr",
+];
 const query = new URLSearchParams(location.search);
 const crash = createCrashReporter();
 
@@ -36,10 +41,12 @@ const main = async () => {
   await init();
   const app = new FluxaWeb("fluxa", formFactor, "web", webgpu, proxy);
   const syncAccessibility = mountAccessibility(app, document.getElementById("fluxa"), document.getElementById("a11y"));
-  fetch("fonts/twemoji_colr.ttf")
-    .then((response) => (response.ok ? response.arrayBuffer() : null))
-    .then((font) => font && app.add_font(new Uint8Array(font)))
-    .catch(() => {});
+  for (const name of FONTS) {
+    fetch(`fonts/${name}.ttf`)
+      .then((response) => (response.ok ? response.arrayBuffer() : null))
+      .then((font) => font && app.add_font(new Uint8Array(font)))
+      .catch(() => {});
+  }
   const canvas = document.getElementById("fluxa");
   const artwork = document.getElementById("artwork");
   const trailer = createTrailer({ app, layer: artwork, place });

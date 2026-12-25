@@ -27,7 +27,7 @@ mkdir -p "$out"
 cp -r "$www"/. "$out"/
 rm -f "$out/pkg/.gitignore"
 mkdir -p "$out/fonts"
-cp native/fluxa-ui/fonts/twemoji_colr.ttf "$out/fonts/"
+cp native/fluxa-ui/fonts/{noto_sans_arabic_*,noto_sans_hebrew_*,twemoji_colr}.ttf "$out/fonts/"
 version="$(cat "$out"/*.js "$out"/pkg/fluxa_web.js "$out"/pkg/fluxa_web_bg.wasm | sha1sum | cut -c1-10)"
 sed -i -E "s#from \"\./([a-z0-9_/]+\.js)\"#from \"./\1?v=$version\"#; s#await init\(\)#await init({ module_or_path: \"./pkg/fluxa_web_bg.wasm?v=$version\" })#" "$out/main.js"
 sed -i "s#src=\"main.js\"#src=\"main.js?v=$version\"#" "$out/index.html"
