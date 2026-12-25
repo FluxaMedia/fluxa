@@ -14,6 +14,7 @@ static METHODS: &[(&str, Router)] = &[
     ("activeProfilePlan", route_profile_contract),
     ("addonReleaseItems", route_calendar),
     ("addonResourceRequestPlan", route_resource_plan),
+    ("anilistListChange", route_provider_library),
     ("anime4kProfile", route_player_policy),
     ("animeImdbIds", route_provider_library),
     ("annotateCatalogItems", route_library_state),

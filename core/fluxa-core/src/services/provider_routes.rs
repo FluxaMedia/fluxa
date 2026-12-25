@@ -31,6 +31,9 @@ pub(crate) fn route_provider_library(method: &str, args_json: &str) -> Outcome {
         "providerWriteRequests" => {
             opt_json(crate::services::provider_write_requests_json(args_json))
         }
+        "anilistListChange" => opt_json(crate::services::anilist::anilist_list_change_json(
+            args_json,
+        )),
         "animeImdbIds" => opt_json(crate::services::tracking::anime::anime_imdb_ids_json(
             args_json,
         )),

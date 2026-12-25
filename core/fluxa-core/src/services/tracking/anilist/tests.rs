@@ -1,4 +1,5 @@
 use super::anilist_entries_to_sync;
+use super::anilist_list_change_json;
 use serde_json::{Value, json};
 
 fn entry(status: &str, progress: i64, episodes: Option<i64>) -> Value {
@@ -128,4 +129,24 @@ fn lookup_asks_for_the_media_and_the_viewers_entry() {
             .unwrap()
             .contains("mediaListEntry")
     );
+}
+
+fn change(change: &str, episode: Option<i64>, lookup: Value) -> Value {
+    let args =
+        json!({"token": "t", "mediaId": 5, "change": change, "episode": episode, "lookup": lookup});
+    let out = anilist_list_change_json(&args.to_string()).unwrap();
+    serde_json::from_str::<Value>(&out).unwrap()["body"]["variables"].take()
+}
+
+#[test]
+fn unwatching_an_episode_steps_progress_back() {
+    let lookup = json!({"data": {"Media": {"episodes": 12, "mediaListEntry": {"id": 9, "status": "CURRENT", "progress": 4}}}});
+    assert_eq!(change("unwatched", Some(3), lookup)["progress"], 2);
+}
+
+#[test]
+fn leaving_the_watchlist_deletes_only_an_unstarted_entry() {
+    let lookup = |progress: i64| json!({"data": {"Media": {"mediaListEntry": {"id": 9, "status": "PLANNING", "progress": progress}}}});
+    assert_eq!(change("unlist", None, lookup(0))["id"], 9);
+    assert_eq!(change("unlist", None, lookup(2))["status"], "CURRENT");
 }

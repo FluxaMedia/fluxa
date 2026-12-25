@@ -3,6 +3,7 @@ use crate::services::*;
 pub(crate) const ANILIST_GRAPHQL: &str = "https://graphql.anilist.co";
 pub(crate) const ANILIST_REDIRECT_URI: &str = "fluxa://oauth/anilist";
 pub(crate) const ANILIST_SAVE_MUTATION: &str = "mutation($mediaId:Int,$status:MediaListStatus,$progress:Int){SaveMediaListEntry(mediaId:$mediaId,status:$status,progress:$progress){id}}";
+const ANILIST_DELETE_MUTATION: &str = "mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}";
 pub(crate) const ANILIST_LIST_QUERY: &str = "query($userId:Int,$chunk:Int){MediaListCollection(userId:$userId,type:ANIME,forceSingleCompletedList:true,chunk:$chunk,perChunk:500){hasNextChunk lists{isCustomList entries{status progress updatedAt media{id idMal format episodes nextAiringEpisode{episode airingAt} seasonYear genres title{english romaji native} coverImage{extraLarge large} bannerImage}}}}}";
 
 pub(crate) const ANILIST_VIEWER_QUERY: &str = "query{Viewer{name avatar{large}}}";
@@ -167,42 +168,12 @@ pub(crate) fn anilist_library_snapshot(args: &Value, responses: &Value) -> Value
     )
 }
 
-pub(crate) fn anilist_toggle_watchlist(
-    args: &Value,
-    _item: &Value,
-    id: &str,
-    remove: bool,
-) -> Option<Value> {
-    if remove {
-        return None;
-    }
-    anilist_save(args, id, json!({"status": "PLANNING"}))
-}
-
-pub(crate) fn anilist_mark_watched(args: &Value, change: &WatchedChange) -> Option<Value> {
-    if !change.watched {
-        return None;
-    }
-    let episode = change
-        .video_ids
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter(|id| id.matches(':').count() >= 2)
-        .filter_map(|id| id.rsplit(':').next()?.parse::<i64>().ok())
-        .max();
-    let fields = match episode {
-        Some(episode) => json!({"status": "CURRENT", "progress": episode}),
-        None => json!({"status": "COMPLETED"}),
-    };
-    anilist_save(args, change.series_id, fields)
-}
-
 pub(crate) const ANILIST_ENTRY_QUERY: &str =
-    "query($id:Int){Media(id:$id){episodes mediaListEntry{status progress}}}";
+    "query($id:Int){Media(id:$id){episodes mediaListEntry{id status progress score notes}}}";
 
 struct AnilistEntry {
+    id: Option<i64>,
+    annotated: bool,
     total: i64,
     status: Option<String>,
     progress: i64,
@@ -214,6 +185,13 @@ fn anilist_entry(lookup: &Value) -> AnilistEntry {
         .and_then(|data| data.pointer("/Media/mediaListEntry"))
         .filter(|list| list.is_object());
     AnilistEntry {
+        id: list.and_then(|list| list.get("id")?.as_i64()),
+        annotated: list.is_some_and(|list| {
+            list["score"].as_f64().is_some_and(|score| score > 0.0)
+                || list["notes"]
+                    .as_str()
+                    .is_some_and(|notes| !notes.is_empty())
+        }),
         total: data
             .and_then(|data| data.pointer("/Media/episodes"))
             .and_then(Value::as_i64)
@@ -258,6 +236,45 @@ fn anilist_scrobble_fields(
         }
         _ => None,
     }
+}
+
+fn anilist_delete(args: &Value, entry_id: i64) -> Value {
+    request(
+        "anilist",
+        args,
+        "POST",
+        ANILIST_GRAPHQL.to_owned(),
+        json!({"query": ANILIST_DELETE_MUTATION, "variables": {"id": entry_id}}),
+    )
+}
+
+pub(crate) fn anilist_list_change_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let media = format!("anilist:{}", args.get("mediaId")?.as_i64()?);
+    let entry = anilist_entry(args.get("lookup")?);
+    let episode = args.get("episode").and_then(Value::as_i64);
+    let save = |fields: Value| anilist_save(&args, &media, fields);
+    let status = entry.status.as_deref();
+    let plan = match str_field(&args, "change") {
+        "list" if status != Some("PLANNING") => save(json!({"status": "PLANNING"})),
+        "unlist" if status == Some("PLANNING") && entry.progress > 0 => {
+            save(json!({"status": "CURRENT"}))
+        }
+        "unlist" if status == Some("PLANNING") => Some(anilist_delete(&args, entry.id?)),
+        "watched" => anilist_scrobble_fields("stop", episode, &entry).and_then(save),
+        "unwatched" => match (entry.id, episode) {
+            (Some(_), Some(episode)) if entry.progress >= episode => {
+                save(json!({"status": "CURRENT", "progress": (episode - 1).max(0)}))
+            }
+            (Some(_), None) if entry.annotated => {
+                save(json!({"status": "PLANNING", "progress": 0}))
+            }
+            (Some(id), None) => Some(anilist_delete(&args, id)),
+            _ => None,
+        },
+        _ => None,
+    };
+    serde_json::to_string(&plan).ok()
 }
 
 pub(crate) fn anilist_scrobble(args: &Value, action: &str, _progress: f64) -> Option<Value> {

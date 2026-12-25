@@ -341,8 +341,16 @@ impl EffectExecutor {
                 .pinned_rewatch_id(str_field(profile, "id"), str_field(&command, "seriesId"))
                 .map_or(Value::Null, |id| json!(id));
         }
-        args["command"] = command.clone();
         let client = http_client()?;
+        if provider == "anilist"
+            && matches!(
+                str_field(&command, "type"),
+                "toggleWatchlist" | "markWatched"
+            )
+        {
+            return self.anilist_write_change(&client, args, &command).await;
+        }
+        args["command"] = command.clone();
         let requests = if provider == "simkl"
             && str_field(&command, "type") == "toggleWatchlist"
             && command["remove"] == true

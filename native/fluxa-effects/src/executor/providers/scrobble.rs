@@ -40,6 +40,76 @@ impl EffectExecutor {
         Ok(json!({}))
     }
 
+    pub(super) async fn anilist_write_change(
+        &self,
+        client: &Client,
+        args: Value,
+        command: &Value,
+    ) -> Result<(), String> {
+        let item = &command["item"];
+        let series_id = str_field(command, "seriesId");
+        let (change, ids) = match str_field(command, "type") {
+            "toggleWatchlist" => (
+                if command["remove"] == true {
+                    "unlist"
+                } else {
+                    "list"
+                },
+                vec![str_field(item, "id")],
+            ),
+            _ => (
+                if command["watched"] == false {
+                    "unwatched"
+                } else {
+                    "watched"
+                },
+                command["videoIds"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect(),
+            ),
+        };
+        let resolver = self.anime_id_resolver(client).await;
+        let mut targets = std::collections::BTreeMap::<u64, Option<u32>>::new();
+        for id in ids {
+            let is_movie = item["type"] == "movie" || id == series_id;
+            let Some(target) =
+                fluxa_aggmeta::anilist_target::anilist_target(&resolver, id, is_movie)
+            else {
+                continue;
+            };
+            let episode = targets.entry(target.media_id).or_insert(target.episode);
+            *episode = if change == "unwatched" {
+                (*episode).min(target.episode)
+            } else {
+                (*episode).max(target.episode)
+            };
+        }
+        if targets.is_empty() {
+            return Err("This title has no AniList match, so it cannot be synced".to_owned());
+        }
+        for (media_id, episode) in targets {
+            let mut args = args.clone();
+            args["mediaId"] = json!(media_id);
+            args["episode"] = json!(episode);
+            args["change"] = json!(change);
+            args["stage"] = json!("lookup");
+            let lookup = core_value("providerScrobbleRequest", {
+                let mut args = args.clone();
+                args["action"] = json!("stop");
+                args
+            })
+            .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
+            args["lookup"] = anilist_send(client, &lookup).await?;
+            if let Some(request) = core_value("anilistListChange", args).filter(Value::is_object) {
+                anilist_send(client, &request).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) async fn anilist_scrobble(
         &self,
         client: &Client,
@@ -228,4 +298,12 @@ impl EffectExecutor {
         }
         Ok(json!({}))
     }
+}
+
+async fn anilist_send(client: &Client, plan: &Value) -> Result<Value, String> {
+    let (status, body) = send(client, plan).await?;
+    if !(200..300).contains(&status) || body["errors"].is_array() {
+        return Err(format!("anilist rejected the change ({status}): {body}"));
+    }
+    Ok(body)
 }
