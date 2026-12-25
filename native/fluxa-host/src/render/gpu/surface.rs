@@ -2,6 +2,7 @@ use super::*;
 
 pub(crate) fn surface_alpha_mode(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeAlphaMode {
     if cfg!(any(
+        target_arch = "wasm32",
         target_os = "android",
         target_os = "ios",
         target_os = "tvos",
