@@ -1115,8 +1115,11 @@ static void show_pictures(void *gfx, void *egl)
     const char *straight = getenv("FLUXA_VIDEO_CHIP");
     int chip = straight && *straight == '1' &&
                fluxa_chip_open(wayland, count, P.second, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
-    /* Where the safest moment is depends on who takes the pictures (measured). */
-    into_refresh = chip ? 14000000 : 8000000;
+    /* In the middle of the refresh, for the window system and the chip alike. For the
+     * chip it was 14 ms, which left 2.7: one picture in 200 came too late, when both
+     * threads woke late. The slips once seen at 8 to 12 ms were the watcher's own
+     * (plane_watch.c), it read after the next picture was handed over. */
+    into_refresh = 8000000;
     if (chip)
         on_release(wayland, fluxa_chip_released);
     int direct = P.direct;
@@ -1291,11 +1294,10 @@ static void show_pictures(void *gfx, void *egl)
                 int64_t at = shown + (int64_t)(ahead * screen.period) + into_refresh;
                 planned = at;
                 if (chip)
-                    fluxa_chip_arm(buffer, at);
+                    fluxa_chip_arm(buffer, at, shown + (int64_t)((ahead + 1) * screen.period));
                 int64_t from = now_ns();
-                /* The connection has a lock that other threads take too, and 14 ms
-                 * into the refresh there are 2.7 ms left. Pictures for the chip do
-                 * not need it: leave it alone for the last 7 ms. */
+                /* The connection has a lock that other threads take too. Pictures for
+                 * the chip do not need it: leave it alone for the last 7 ms. */
                 int64_t until = chip ? at - 7000000 : at;
                 while (chip && direct && from < until - 3000000) {
                     pump(from + 3000000, 0);

@@ -91,7 +91,7 @@ static struct {
     unsigned turn;
     atomic_uint state;
     uint32_t crtc, fb;
-    int64_t at, done;
+    int64_t at, end, done;
     int result, why;
     int saved, late; /* since the last report */
     int64_t latest;
@@ -337,7 +337,7 @@ static void report(void)
     if (now - C.since < 10000000000LL)
         return;
     SAY("10s: %d pictures handed over, worst %.1f ms, %d over 4 ms | %d times the plane had another picture | "
-        "%d by the second thread | up to %.1f ms after the planned moment, %d over 2.6 ms",
+        "%d by the second thread | up to %.1f ms after the planned moment, %d missed their refresh",
         C.shown, C.worst / 1e6, C.slow, C.taken_back, B.saved, B.latest / 1e6, B.late);
     B.saved = B.late = 0;
     B.latest = 0;
@@ -386,13 +386,15 @@ static void *backup(void *unused)
     return unused;
 }
 
-void fluxa_chip_arm(int i, int64_t at)
+/* `end`: when that refresh ends. Later the picture comes a refresh late. */
+void fluxa_chip_arm(int i, int64_t at, int64_t end)
 {
     if (!C.on || !C.usable || !B.running || !B.crtc || i < 0 || i >= C.count)
         return;
     pthread_mutex_lock(&B.lock);
     B.fb = C.fb[i];
     B.at = at;
+    B.end = end;
     B.core = sched_getcpu();
     B.turn = (B.turn + 1) & 0xffffff;
     atomic_store(&B.state, B.turn * 4 + ARMED);
@@ -449,7 +451,7 @@ int fluxa_chip_show(int i, double period)
     if (was_armed) {
         int64_t late = (done ? B.done : now) - B.at;
         B.saved += done;
-        B.late += late > 2600000;
+        B.late += B.at + late > B.end;
         if (late > B.latest)
             B.latest = late;
     }

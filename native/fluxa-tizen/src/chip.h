@@ -10,7 +10,7 @@ void fluxa_chip_released(int buffer);
 void fluxa_chip_free(void);
 /* Before the wait for `at`: a second thread shows it then, should this one wake
  * late. fluxa_chip_show must follow. */
-void fluxa_chip_arm(int buffer, int64_t at);
+void fluxa_chip_arm(int buffer, int64_t at, int64_t end);
 int fluxa_chip_show(int buffer, double period_ns);
 int fluxa_chip_end(void);
 void fluxa_chip_close(void);

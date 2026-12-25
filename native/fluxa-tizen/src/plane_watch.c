@@ -123,7 +123,7 @@ static void *watch(void *unused)
         D.free_list(list);
     fluxa_read_marks = 1;
     /* 30 s: at each refresh, the picture on each plane. */
-    uint32_t start = 0, last = 0, missed = 0;
+    uint32_t start = 0, last = 0, missed = 0, late_looks = 0;
     for (;;) {
         struct { uint32_t kind, sequence; long seconds, micros; } wait = { 1, 1, 0, 0 };
         if (ioctl(card, (3u << 30) | (sizeof wait << 16) | ('d' << 8) | 0x3a, &wait))
@@ -134,6 +134,15 @@ static void *watch(void *unused)
         last = wait.sequence;
         /* Look between two refreshes, when the change has settled. */
         usleep(2000);
+        /* Woken late, it would see the next picture, handed over but not shown yet, and
+         * take it for one that came early. The next look has it right. */
+        struct timespec t;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        long long after = (t.tv_sec - (long long)wait.seconds) * 1000000 + t.tv_nsec / 1000 - wait.micros;
+        if (after > 5000 && after < 1000000) {
+            late_looks++;
+            continue;
+        }
         for (int i = 0; i < count; i++) {
             struct seen *s = &planes[i];
             struct plane *p = D.plane(card, s->id);
@@ -172,9 +181,9 @@ static void *watch(void *unused)
     for (int i = 0; i < count; i++)
         if (planes[i].changes)
             SAY("plane %u: %d changes in %u refreshes, %d pictures in turn | refreshes each 1/2/3/4/5/6+: "
-                "%d/%d/%d/%d/%d/%d | %d out of turn | %u refreshes not looked at", planes[i].id, planes[i].changes, last - start,
+                "%d/%d/%d/%d/%d/%d | %d out of turn | %u refreshes not looked at, %u looks came too late", planes[i].id, planes[i].changes, last - start,
                 planes[i].known, planes[i].gaps[1], planes[i].gaps[2], planes[i].gaps[3], planes[i].gaps[4],
-                planes[i].gaps[5], planes[i].gaps[6], planes[i].out_of_turn, missed);
+                planes[i].gaps[5], planes[i].gaps[6], planes[i].out_of_turn, missed, late_looks);
     SAY("done");
 end:
     fluxa_read_marks = 0;
