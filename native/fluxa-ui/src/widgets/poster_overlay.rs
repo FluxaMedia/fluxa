@@ -143,6 +143,8 @@ pub struct PosterOverlays {
     pub age: bool,
     pub rating_source: RatingSource,
     pub weights: Weights,
+    pub logos: Vec<&'static str>,
+    pub sash_side: SashSide,
     pub badge_count: usize,
     pub template: Option<String>,
 }
@@ -187,6 +189,16 @@ pub(crate) fn setting_default(key: &str) -> Option<&'static serde_json::Value> {
                 "posterAgeCountry": "auto",
                 "posterTrendingSource": "week",
                 "posterWeights": "balanced",
+                "posterSashSide": "auto",
+                "posterWeightImdb": "30",
+                "posterWeightTomatoes": "10",
+                "posterWeightLetterboxd": "20",
+                "posterWeightMetacritic": "10",
+                "posterWeightTrakt": "10",
+                "posterWeightPopcorn": "0",
+                "posterWeightTmdb": "0",
+                "posterWeightRogerebert": "0",
+                "posterWeightMyanimelist": "0",
                 "posterRatingBadges": "0",
                 "posterMetaOrder": "year_genre_score",
                 "posterScoreScale": "ten",
@@ -209,7 +221,30 @@ pub(crate) fn setting_default(key: &str) -> Option<&'static serde_json::Value> {
         .get(key)
 }
 
+pub use meta::RATING_LOGOS;
+
 impl crate::SettingsModel {
+    fn weights(&self) -> Weights {
+        match Weights::parse(self.str_value("posterWeights")) {
+            Weights::Custom(_) => Weights::Custom(meta::WEIGHT_KEYS.map(|(_, key)| {
+                self.str_value(key)
+                    .and_then(|weight| weight.parse().ok())
+                    .unwrap_or(0)
+            })),
+            preset => preset,
+        }
+    }
+
+    fn logo_sources(&self) -> Vec<&'static str> {
+        if self.logo_order.is_empty() {
+            return RATING_LOGOS[..5].to_vec();
+        }
+        self.logo_order
+            .iter()
+            .filter_map(|(source, on)| on.then_some(*source))
+            .collect()
+    }
+
     fn sash_rows(&self) -> Vec<SashRow> {
         if !self.sash_order.is_empty() {
             return self.sash_order.clone();
@@ -289,7 +324,9 @@ impl crate::SettingsModel {
             quality: overlays_on && self.bool_value("posterQualityBadges"),
             age: enabled && self.bool_value("posterAgeRating"),
             rating_source: RatingSource::parse(self.str_value("posterRatingSource")),
-            weights: Weights::parse(self.str_value("posterWeights")),
+            weights: self.weights(),
+            logos: self.logo_sources(),
+            sash_side: SashSide::parse(self.str_value("posterSashSide")),
             badge_count: self
                 .str_value("posterRatingBadges")
                 .and_then(|count| count.parse().ok())
@@ -398,7 +435,10 @@ pub(crate) fn revision(
     landscape().hash(&mut hasher);
     top_numbers_revision(&mut hasher);
     context.data(|data| {
-        let address = |id| data.get_temp::<Arc<PosterOverlays>>(id).map(|held| Arc::as_ptr(&held) as usize);
+        let address = |id| {
+            data.get_temp::<Arc<PosterOverlays>>(id)
+                .map(|held| Arc::as_ptr(&held) as usize)
+        };
         address(overlays_id()).hash(&mut hasher);
         data.get_temp::<Arc<Enrichment>>(enrichment_id())
             .map(|held| Arc::as_ptr(&held) as usize)
@@ -412,15 +452,26 @@ pub(crate) fn revision(
         if let Some(url) = title_logo(card, textless_art(context, card)) {
             let target = crate::artwork_target_size(rect.size(), scale);
             assets
-                .texture_for(Some(&url), target, crate::screens::home::ArtworkPriority::Visible)
+                .texture_for(
+                    Some(&url),
+                    target,
+                    crate::screens::home::ArtworkPriority::Visible,
+                )
                 .hash(&mut hasher);
         }
-        assets.artwork_tones(card.artwork_url.as_deref()).hash(&mut hasher);
+        assets
+            .artwork_tones(card.artwork_url.as_deref())
+            .hash(&mut hasher);
     }
     hasher.finish()
 }
 
-pub(crate) fn dress(canvas: &mut Canvas, assets: &mut impl HomeAssets, rect: Rect, card: &HomeCard) {
+pub(crate) fn dress(
+    canvas: &mut Canvas,
+    assets: &mut impl HomeAssets,
+    rect: Rect,
+    card: &HomeCard,
+) {
     if card.row_kind == HomeRowKind::Collection {
         return;
     }
@@ -448,15 +499,19 @@ pub(crate) fn dress(canvas: &mut Canvas, assets: &mut impl HomeAssets, rect: Rec
             0.0,
         );
         let ink = Color32::from_rgba_unmultiplied(0, 0, 0, crate::vars::byte("card-logo-scrim"));
-        canvas.gradient(scrim, 0.0, 180.0, &[(0.0, Color32::TRANSPARENT), (1.0, ink)]);
+        canvas.gradient(
+            scrim,
+            0.0,
+            180.0,
+            &[(0.0, Color32::TRANSPARENT), (1.0, ink)],
+        );
         let bounds = Vec2::new(
             rect.width() * crate::vars::px("surface-card-textless-logo-width-share"),
             rect.height() * crate::vars::px("surface-card-textless-logo-height-share"),
         );
         let center = Pos2::new(
             rect.center().x,
-            rect.bottom()
-                - rect.height() * crate::vars::px("surface-card-textless-logo-center"),
+            rect.bottom() - rect.height() * crate::vars::px("surface-card-textless-logo-center"),
         );
         canvas.artwork(assets, &url, bounds, center);
     }
@@ -544,8 +599,18 @@ pub(crate) fn paint(
         .and_then(|enrichment| enrichment.trending(facts));
     let mut drop = 0.0;
     if let Some(kind) = sashes::pick(&overlays, facts, graded, trending, personal.saved) {
-        let tab = sashes::draw(canvas, rect, &overlays, kind, tones.map(|[_, tint]| tint), frost);
+        let tab = sashes::draw(
+            canvas,
+            rect,
+            &overlays,
+            kind,
+            tones.map(|[_, tint]| tint),
+            frost,
+        );
         match (overlays.sash_style, tab) {
+            (SashStyle::Diagonal, _) if overlays.sash_side == SashSide::Left => {
+                drop = rect.width() * 0.34;
+            }
             (SashStyle::Diagonal, _) => stacks[Placement::TopRight as usize] = rect.width() * 0.34,
             (SashStyle::Notch | SashStyle::Chip, Some(tab))
                 if tab.left() - rect.left() < rect.width() * 0.42 =>
@@ -606,7 +671,11 @@ pub(crate) fn paint(
         saved_mark(canvas, assets, slot);
     }
     if let (Some((label, _)), Some(badge)) = (certification, placed.find(2)) {
-        chip(canvas, badge, crate::theme::stylesheet::color("text.subtle"));
+        chip(
+            canvas,
+            badge,
+            crate::theme::stylesheet::color("text.subtle"),
+        );
         canvas.centered(&label, badge.center(), text_primary());
     }
     if any_mark {
@@ -673,12 +742,7 @@ pub(crate) fn paint(
             Vec2::splat(size),
             0.0,
         );
-        release_disc(
-            canvas,
-            disc,
-            &overlays.label(&format!("month{month}")),
-            day,
-        );
+        release_disc(canvas, disc, &overlays.label(&format!("month{month}")), day);
         stacks[Placement::TopRight as usize] = disc.bottom() - rect.top() - inset + 3.0;
     }
     if overlays.quality && personal.quality.contains(&true) {
@@ -769,7 +833,11 @@ pub(crate) fn paint(
             Pos2::new(badge.left() + pad.x, badge.center().y),
             height,
         );
-        canvas.text(&label, badge.min + pad + Vec2::new(logo_width, 0.0), text_primary());
+        canvas.text(
+            &label,
+            badge.min + pad + Vec2::new(logo_width, 0.0),
+            text_primary(),
+        );
     }
 }
 
@@ -781,7 +849,11 @@ fn chip(canvas: &mut Canvas, rect: Rect, outline: Color32) {
 
 fn release_disc(canvas: &mut Canvas, disc: Rect, month: &str, day: u8) {
     let size = disc.width();
-    canvas.circle(disc.center(), size * 0.5, crate::vars::paint("date-disc-fill"));
+    canvas.circle(
+        disc.center(),
+        size * 0.5,
+        crate::vars::paint("date-disc-fill"),
+    );
     canvas.ring(
         disc.center(),
         size * 0.5,
@@ -869,8 +941,6 @@ mod tests {
     }
 
     use serde_json::json;
-
-
 
     #[test]
     fn day_number_matches_unix_epoch() {
@@ -1049,6 +1119,8 @@ mod tests {
             age: false,
             rating_source: RatingSource::Imdb,
             weights: Weights::Balanced,
+            logos: RATING_LOGOS.to_vec(),
+            sash_side: SashSide::Auto,
             badge_count: 0,
             template: None,
         }

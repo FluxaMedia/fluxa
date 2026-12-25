@@ -26,7 +26,7 @@ pub(in super::super) const STREAM_BADGES_SETTINGS: [SettingsRow; 9] = [
     row("Text formatter", "streamFormatterEnabled", &[]),
 ];
 
-pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 45] = [
+pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 55] = [
     row(
         "Card corners",
         "cardCornerPreset",
@@ -86,7 +86,52 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 45] = [
     row(
         "Score weighting",
         "posterWeights",
-        &["balanced", "critics", "audience"],
+        &["balanced", "critics", "audience", "custom"],
+    ),
+    row(
+        "Imdb weight",
+        "posterWeightImdb",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Tomatoes weight",
+        "posterWeightTomatoes",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Letterboxd weight",
+        "posterWeightLetterboxd",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Metacritic weight",
+        "posterWeightMetacritic",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Trakt weight",
+        "posterWeightTrakt",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Popcorn weight",
+        "posterWeightPopcorn",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Tmdb weight",
+        "posterWeightTmdb",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Rogerebert weight",
+        "posterWeightRogerebert",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Myanimelist weight",
+        "posterWeightMyanimelist",
+        &["0", "10", "20", "30", "40", "50"],
     ),
     row("Rating logos", "posterRatingBadges", &["0", "1", "2", "3"]),
     row(
@@ -150,6 +195,7 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 45] = [
         "posterSashStyle",
         &["diagonal", "notch", "chip", "edge"],
     ),
+    row("Sash side", "posterSashSide", &["auto", "left", "right"]),
     row(
         "Notch style",
         "posterNotchStyle",
@@ -192,9 +238,9 @@ pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 7] = [
     (8, "settings.group.cards"),
     (2, "settings.group.expanded_posters"),
     (8, "settings.group.poster_overlays"),
-    (7, "settings.group.poster_rating"),
+    (16, "settings.group.poster_rating"),
     (11, "settings.group.poster_badges"),
-    (2, "settings.group.poster_sashes"),
+    (3, "settings.group.poster_sashes"),
     (7, "settings.group.poster_top_numbers"),
 ];
 

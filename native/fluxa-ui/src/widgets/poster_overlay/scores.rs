@@ -63,7 +63,8 @@ pub(super) fn score_divider(
     let gap = size * 0.5;
     let line = (size * 0.18).max(2.0);
     let joints = (labels.len() - 1).max(1) as f32;
-    let width = labels.iter().map(|label| label.size().x).sum::<f32>() + joints * (gap * 2.0 + line);
+    let width =
+        labels.iter().map(|label| label.size().x).sum::<f32>() + joints * (gap * 2.0 + line);
     let center_y = rect.bottom() - rect.height() * 0.04 - height * 0.5;
     let mut x = rect.right() - rect.width() * 0.05 - width.min(rect.width() * 0.9);
     let bar = |canvas: &mut Canvas, x: f32| {
@@ -80,7 +81,11 @@ pub(super) fn score_divider(
             bar(canvas, x);
             x += line + gap;
         }
-        canvas.text(&label, Pos2::new(x, center_y - height * 0.5), text_primary());
+        canvas.text(
+            &label,
+            Pos2::new(x, center_y - height * 0.5),
+            text_primary(),
+        );
         x += label.size().x;
     }
     (rect.bottom() - center_y + height) / rect.height()
@@ -132,7 +137,10 @@ pub(super) fn score_bar(
     canvas.gradient(fill, pill, 90.0, &[(0.0, left), (1.0, right)]);
     canvas.fill(
         Rect::from_min_max(
-            Pos2::new(fill.left() + pill, fill.top() + 1.0 - stroke::hairline() * 0.5),
+            Pos2::new(
+                fill.left() + pill,
+                fill.top() + 1.0 - stroke::hairline() * 0.5,
+            ),
             Pos2::new(fill.right(), fill.top() + 1.0 + stroke::hairline() * 0.5),
         ),
         0.0,
@@ -154,7 +162,11 @@ pub(super) fn score_number(
         let size = crate::vars::scaled("poster-sizes-score-minimal", width * scale);
         let label = canvas.bold(caption, size);
         bottom -= label.size().y;
-        canvas.text(&label, Pos2::new(left, bottom), crate::vars::paint("score-ink-soft"));
+        canvas.text(
+            &label,
+            Pos2::new(left, bottom),
+            crate::vars::paint("score-ink-soft"),
+        );
     }
     if let Some(score) = rating {
         let size = crate::vars::scaled("poster-sizes-score-number", width * scale);
@@ -290,12 +302,22 @@ pub(super) fn award_colors(won: bool) -> (Color32, Color32) {
     }
 }
 
-pub(super) fn sash(canvas: &mut Canvas, rect: Rect, (inner, border): (Color32, Color32), label: &str) {
+pub(super) fn sash(
+    canvas: &mut Canvas,
+    rect: Rect,
+    (inner, border): (Color32, Color32),
+    label: &str,
+    left: bool,
+) {
     let width = rect.width();
     let length = width * 1.15;
     let height = width * 0.15;
-    let center = Pos2::new(rect.right() - width * 0.2, rect.top() + width * 0.2);
-    let angle = std::f32::consts::FRAC_PI_4;
+    let (x, angle) = if left {
+        (rect.left() + width * 0.2, -std::f32::consts::FRAC_PI_4)
+    } else {
+        (rect.right() - width * 0.2, std::f32::consts::FRAC_PI_4)
+    };
+    let center = Pos2::new(x, rect.top() + width * 0.2);
     let band = |inset: f32| Rect::from_center_size(center, Vec2::new(length, height - inset * 2.0));
     canvas.turned(center, angle, |canvas| {
         canvas.fill(

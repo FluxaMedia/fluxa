@@ -59,6 +59,7 @@ pub enum Weights {
     Balanced,
     Critics,
     Audience,
+    Custom([u8; 9]),
 }
 
 impl Weights {
@@ -66,11 +67,19 @@ impl Weights {
         match value {
             Some("critics") => Weights::Critics,
             Some("audience") => Weights::Audience,
+            Some("custom") => Weights::Custom([0; 9]),
             _ => Weights::Balanced,
         }
     }
 
     fn weight(self, source: &str) -> f32 {
+        if let Weights::Custom(weights) = self {
+            return WEIGHT_KEYS
+                .iter()
+                .zip(weights)
+                .find(|((name, _), _)| *name == source)
+                .map_or(0.0, |(_, weight)| f32::from(weight));
+        }
         match (self, source) {
             (Weights::Balanced, "imdb") => 30.0,
             (Weights::Balanced, "letterboxd") => 25.0,
@@ -128,7 +137,29 @@ pub(super) fn resolve_rating(
     }
 }
 
-const BADGE_ORDER: [&str; 5] = ["imdb", "tomatoes", "letterboxd", "metacritic", "trakt"];
+pub const RATING_LOGOS: [&str; 9] = [
+    "imdb",
+    "tomatoes",
+    "letterboxd",
+    "metacritic",
+    "trakt",
+    "popcorn",
+    "tmdb",
+    "rogerebert",
+    "myanimelist",
+];
+
+pub(crate) const WEIGHT_KEYS: [(&str, &str); 9] = [
+    ("imdb", "posterWeightImdb"),
+    ("tomatoes", "posterWeightTomatoes"),
+    ("letterboxd", "posterWeightLetterboxd"),
+    ("metacritic", "posterWeightMetacritic"),
+    ("trakt", "posterWeightTrakt"),
+    ("popcorn", "posterWeightPopcorn"),
+    ("tmdb", "posterWeightTmdb"),
+    ("rogerebert", "posterWeightRogerebert"),
+    ("myanimelist", "posterWeightMyanimelist"),
+];
 
 pub(super) struct RatingBadge {
     pub(super) logo: &'static str,
@@ -146,13 +177,15 @@ impl RatingBadge {
     }
 }
 
-fn rating_badges(graded: &Graded, count: usize) -> Vec<RatingBadge> {
-    BADGE_ORDER
+fn rating_badges(graded: &Graded, sources: &[&'static str], count: usize) -> Vec<RatingBadge> {
+    sources
         .iter()
         .filter_map(|source| {
             let score = graded.rating(source)?;
+            let out_of_ten = || format!("{:.1}", score / 10.0);
+            let percent = || format!("{score:.0}%");
             let (logo, short, text) = match *source {
-                "imdb" => ("imdb", "IMDb", format!("{:.1}", score / 10.0)),
+                "imdb" => ("imdb", "IMDb", out_of_ten()),
                 "tomatoes" => (
                     if score >= 60.0 {
                         "rt-tomato-fresh"
@@ -160,11 +193,15 @@ fn rating_badges(graded: &Graded, count: usize) -> Vec<RatingBadge> {
                         "rt-tomato-rotten"
                     },
                     "RT",
-                    format!("{score:.0}%"),
+                    percent(),
                 ),
+                "popcorn" => ("popcorn", "Aud", percent()),
                 "letterboxd" => ("letterboxd", "LB", format!("{:.1}", score / 20.0)),
                 "metacritic" => ("metacritic", "MC", format!("{score:.0}")),
-                _ => ("trakt", "Trakt", format!("{score:.0}%")),
+                "tmdb" => ("tmdb", "TMDB", out_of_ten()),
+                "rogerebert" => ("rogerebert", "Ebert", format!("{:.1}", score / 25.0)),
+                "myanimelist" => ("myanimelist", "MAL", out_of_ten()),
+                _ => ("trakt", "Trakt", percent()),
             };
             Some(RatingBadge { logo, short, text })
         })
@@ -172,7 +209,13 @@ fn rating_badges(graded: &Graded, count: usize) -> Vec<RatingBadge> {
         .collect()
 }
 
-pub(super) fn star(canvas: &mut Canvas, assets: &impl HomeAssets, center: Pos2, radius: f32, color: Color32) {
+pub(super) fn star(
+    canvas: &mut Canvas,
+    assets: &impl HomeAssets,
+    center: Pos2,
+    radius: f32,
+    color: Color32,
+) {
     let rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
     canvas.icon(assets, "Star", rect, color);
 }
@@ -206,7 +249,7 @@ pub(super) fn meta(
         score_color: rating.map_or(Color32::WHITE, |score| score_colors(score).0),
         badges: graded
             .filter(|_| overlays.badge_count > 0)
-            .map(|graded| rating_badges(graded, overlays.badge_count))
+            .map(|graded| rating_badges(graded, &overlays.logos, overlays.badge_count))
             .unwrap_or_default(),
     }
 }

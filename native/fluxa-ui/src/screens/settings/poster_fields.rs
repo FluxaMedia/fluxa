@@ -16,7 +16,8 @@ pub enum FieldKind {
     Setup,
 }
 
-pub const POSTER_FIELD_COUNT: usize = 42;
+pub const STYLE_CODE: &str = "posterStyleCode";
+pub const POSTER_FIELD_COUNT: usize = 43;
 
 pub const POSTER_FIELDS: [PosterField; POSTER_FIELD_COUNT] = [
     PosterField {
@@ -354,6 +355,14 @@ pub const POSTER_FIELDS: [PosterField; POSTER_FIELD_COUNT] = [
         hint: "settings.catalog_rules_hint",
         input: NODE_SETTINGS_CATALOG_RULES,
         kind: FieldKind::Text,
+    },
+    PosterField {
+        key: STYLE_CODE,
+        label: "settings.poster_style_code",
+        help: "settings.poster_style_code_help",
+        hint: "settings.poster_style_code_hint",
+        input: NODE_SETTINGS_POSTER_STYLE,
+        kind: FieldKind::Setup,
     },
 ];
 

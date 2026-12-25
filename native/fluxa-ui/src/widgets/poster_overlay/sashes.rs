@@ -40,6 +40,23 @@ impl SashStyle {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SashSide {
+    Auto,
+    Left,
+    Right,
+}
+
+impl SashSide {
+    pub(super) fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("left") => SashSide::Left,
+            Some("right") => SashSide::Right,
+            _ => SashSide::Auto,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotchLook {
     Frosted,
     Black,
@@ -353,6 +370,17 @@ fn look(kind: NotchLook, tint: Option<[u8; 3]>, accent: Color32) -> Look {
     }
 }
 
+impl SashSide {
+    fn slide(self, body: Rect, within: Rect, inset: f32) -> Rect {
+        let x = match self {
+            SashSide::Auto => return body,
+            SashSide::Left => within.left() + inset,
+            SashSide::Right => within.right() - inset - body.width(),
+        };
+        body.translate(Vec2::new(x - body.left(), 0.0))
+    }
+}
+
 pub(super) fn draw(
     canvas: &mut Canvas,
     rect: Rect,
@@ -367,20 +395,29 @@ pub(super) fn draw(
             let colors = match tint.filter(|_| overlays.notch_look == NotchLook::Tinted) {
                 Some([r, g, b]) => {
                     let dim = |c: u8| (c as f32 * 0.45) as u8;
-                    (Color32::from_rgb(dim(r), dim(g), dim(b)), Color32::from_rgb(r, g, b))
+                    (
+                        Color32::from_rgb(dim(r), dim(g), dim(b)),
+                        Color32::from_rgb(r, g, b),
+                    )
                 }
                 None => kind.colors(),
             };
-            sash(canvas, rect, colors, &label);
+            sash(
+                canvas,
+                rect,
+                colors,
+                &label,
+                overlays.sash_side == SashSide::Left,
+            );
             None
         }
-        style => {
+        _ => {
             let mut look = look(overlays.notch_look, tint, kind.colors().1);
             if overlays.notch_look == NotchLook::Frosted && frost.is_some() {
                 look.frost = frost;
                 look.fill = crate::vars::paint("sash-frost-tint");
             }
-            Some(tab(canvas, rect, &label, &look, style, overlays.scale))
+            Some(tab(canvas, rect, &label, &look, overlays))
         }
     }
 }
@@ -400,10 +437,10 @@ fn tab(
     rect: Rect,
     label: &str,
     look: &Look,
-    style: SashStyle,
-    scale: f32,
+    overlays: &PosterOverlays,
 ) -> Rect {
-    let size = crate::vars::scaled("poster-sizes-sash", rect.width()) * scale;
+    let (style, side) = (overlays.sash_style, overlays.sash_side);
+    let size = crate::vars::scaled("poster-sizes-sash", rect.width()) * overlays.scale;
     let mut text = canvas.bold(label, size);
     let max = rect.width() * if style == SashStyle::Edge { 0.8 } else { 0.78 };
     let text_width = text.size().x.min(max - size * 1.6);
@@ -428,6 +465,7 @@ fn tab(
                 Vec2::new(width, height),
                 0.0,
             );
+            let body = side.slide(body, rect, round);
             let radii = [0.0, 0.0, round, round];
             canvas.fill_corners(
                 body.translate(Vec2::new(0.0, height * 0.12)),
@@ -446,20 +484,36 @@ fn tab(
                 Vec2::new(width, height),
                 inset,
             );
+            let body = side.slide(body, rect, inset);
             shadow(canvas, body);
             plate(canvas, rect, body, [round; 4], look);
             canvas.centered(&text, body.center(), look.text);
             body
         }
         _ => {
+            let right = side == SashSide::Right;
             let body = crate::geometry::flex::anchored(
                 rect,
-                crate::gfx::Align2::LEFT_CENTER,
+                if right {
+                    crate::gfx::Align2::RIGHT_CENTER
+                } else {
+                    crate::gfx::Align2::LEFT_CENTER
+                },
                 Vec2::new(height, width),
                 0.0,
             );
-            plate(canvas, rect, body, [0.0, round, round, 0.0], look);
-            canvas.turned(body.center(), -std::f32::consts::FRAC_PI_2, |canvas| {
+            let radii = if right {
+                [round, 0.0, 0.0, round]
+            } else {
+                [0.0, round, round, 0.0]
+            };
+            plate(canvas, rect, body, radii, look);
+            let turn = if right {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                -std::f32::consts::FRAC_PI_2
+            };
+            canvas.turned(body.center(), turn, |canvas| {
                 canvas.centered(&text, body.center(), look.text);
             });
             body

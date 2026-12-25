@@ -84,7 +84,7 @@ pub use widgets::components::{
     set_pending_field, text_grip_hit,
 };
 pub use widgets::poster_overlay::{
-    Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, SashRow, SashType,
+    Enrichment, NumberColor, NumberStyle, Personal, PersonalIndex, PosterOverlays, RATING_LOGOS, SashRow, SashType,
     TopNumbers,
     poster_rank, set_poster_enrichment, set_poster_landscape, set_poster_overlays,
     set_poster_personal, set_rating_logos, set_top_numbers, top_numbers_key,
@@ -113,7 +113,7 @@ pub use screens::settings::{
     ACCOUNT_PROVIDERS, ADDON_NAME_LIMIT, APP_ICON_KEY, AccountPrompt, AmbientCatalogRow,
     BadgeCustomRow, BadgePackRow, CollectionEdit, CollectionListRow, DetailSectionRow, FieldKind,
     FolderEdit, FormatterPresetRow, FormatterRow, POSTER_FIELDS, PlayerBadgeChoice,
-    REPORT_BODY_LIMIT, REPORT_TITLE_LIMIT, SETTINGS_SECTIONS, SettingsModel, SettingsRow,
+    REPORT_BODY_LIMIT, REPORT_TITLE_LIMIT, SETTINGS_SECTIONS, STYLE_CODE, SettingsModel, SettingsRow,
     SettingsSearchEntry, SettingsSection, ShortcutRow, SpeedState, SpeedView, UpdateState,
     UpdateView, account_source, account_source_state, addon_action, addon_action_node,
     addon_configure_url, addon_enabled, addon_title, addon_tracking_consent, addon_transport_url,

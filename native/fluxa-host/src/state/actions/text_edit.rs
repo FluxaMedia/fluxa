@@ -136,7 +136,14 @@ pub(super) fn save_left_fields(state: &mut RendererState) {
         match field.kind {
             fluxa_ui::FieldKind::Action => continue,
             fluxa_ui::FieldKind::Setup => {
-                let current = fluxa_ui::setup_export(field.key, &state.settings.values);
+                let current = if field.key == fluxa_ui::STYLE_CODE {
+                    state.settings.style_code.clone()
+                } else {
+                    fluxa_ui::setup_export(field.key, &state.settings.values)
+                };
+                if current.is_empty() {
+                    continue;
+                }
                 if focused != Some(field.input) && !value.is_empty() && value != current {
                     import_setup(state, field.key, &value);
                 }

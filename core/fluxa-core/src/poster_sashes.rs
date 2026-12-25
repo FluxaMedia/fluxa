@@ -43,25 +43,25 @@ fn default_order(values: &Value) -> [&'static str; 9] {
 }
 
 pub fn order(values: &Value) -> Vec<&'static str> {
-    let fallback = default_order(values);
-    let mut sashes = Vec::with_capacity(SASHES.len());
-    let saved = values
-        .get(ORDER_KEY)
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    ordered(values, ORDER_KEY, &default_order(values))
+}
+
+pub(crate) fn ordered(values: &Value, key: &str, fallback: &[&'static str]) -> Vec<&'static str> {
+    let saved = values.get(key).and_then(Value::as_str).unwrap_or_default();
+    let mut picked = Vec::with_capacity(fallback.len());
     for name in saved.split(',').map(str::trim) {
         if let Some(known) = fallback.iter().find(|known| **known == name)
-            && !sashes.contains(known)
+            && !picked.contains(known)
         {
-            sashes.push(*known);
+            picked.push(*known);
         }
     }
     for known in fallback {
-        if !sashes.contains(&known) {
-            sashes.push(known);
+        if !picked.contains(known) {
+            picked.push(*known);
         }
     }
-    sashes
+    picked
 }
 
 pub fn enabled(values: &Value, sash: &str) -> bool {
@@ -79,13 +79,16 @@ pub fn rows(values: &Value) -> Vec<(&'static str, bool)> {
 }
 
 pub fn moved(values: &Value, sash: &str, delta: isize) -> Option<String> {
-    let mut sashes = order(values);
-    let from = sashes.iter().position(|known| *known == sash)?;
+    swapped(order(values), sash, delta)
+}
+
+pub(crate) fn swapped(mut names: Vec<&'static str>, name: &str, delta: isize) -> Option<String> {
+    let from = names.iter().position(|known| *known == name)?;
     let to = from
         .checked_add_signed(delta)
-        .filter(|to| *to < sashes.len())?;
-    sashes.swap(from, to);
-    Some(sashes.join(","))
+        .filter(|to| *to < names.len())?;
+    names.swap(from, to);
+    Some(names.join(","))
 }
 
 #[cfg(test)]

@@ -9,7 +9,6 @@ mod blocks;
 mod collections;
 mod compact;
 mod detail_sections;
-mod sash_order;
 mod extended;
 mod fields;
 mod hero;
@@ -18,6 +17,7 @@ mod page;
 mod poster_fields;
 mod report;
 mod row;
+mod sash_order;
 mod sections;
 mod summary;
 mod watch_party;
@@ -276,7 +276,8 @@ fn tmdb_ready(settings: &SettingsModel) -> bool {
         .is_some_and(|key| !key.trim().is_empty())
 }
 
-const BAKED_BY_POSTER_SERVICE: [&str; 3] = ["posterTextless", "posterFadeTint", "posterFadeStrength"];
+const BAKED_BY_POSTER_SERVICE: [&str; 3] =
+    ["posterTextless", "posterFadeTint", "posterFadeStrength"];
 
 const DRAWN_OVER_ANY_POSTER: [&str; 6] = [
     "posterOverlaysEnabled",
@@ -305,6 +306,9 @@ fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
     match key {
         "reuseLastStreamTtlHours" => settings.bool_value("reuseLastStream"),
         "posterHoverPreviewDelay" => settings.bool_value("posterHoverPreview"),
+        _ if key.starts_with("posterWeight") && key != "posterWeights" => {
+            settings.str_value("posterWeights") == Some("custom")
+        }
         "transparentSidebar" | "homeCategoryBar" => {
             settings
                 .value("navLayout")
@@ -851,7 +855,10 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
         "TMDB" => vec![1],
         "MDBList" => vec![2],
         "Skip Segments" => vec![3, 4, 5],
-        "Posters" => vec![0],
+        "Posters" => vec![
+            0,
+            poster_field(NODE_SETTINGS_POSTER_STYLE).unwrap_or_default(),
+        ],
         "Previews" => vec![6, 7],
         title => field_slots(settings, title)
             .iter()
@@ -861,14 +868,18 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
     let inputs: Vec<_> = field_indices
         .into_iter()
         .map(|index| &POSTER_FIELDS[index])
-        .filter(|field| field.kind == FieldKind::Text)
+        .filter(|field| field.kind == FieldKind::Text || field.key == STYLE_CODE)
         .map(|field| {
             serde_json::json!({
                 "key": field.key,
                 "label": localized(field.label, language),
                 "help": localized(field.help, language),
                 "placeholder": localized(field.hint, language),
-                "value": settings.str_value(field.key).unwrap_or(""),
+                "value": if field.kind == FieldKind::Setup {
+                    settings.style_code.clone()
+                } else {
+                    settings.str_value(field.key).unwrap_or("").to_owned()
+                },
                 "kind": if field.key.ends_with("ApiKey") { "password" } else { "text" },
                 "save": localized("auto.save", language),
             })
