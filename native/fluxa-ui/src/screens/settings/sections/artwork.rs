@@ -26,7 +26,7 @@ pub(in super::super) const STREAM_BADGES_SETTINGS: [SettingsRow; 9] = [
     row("Text formatter", "streamFormatterEnabled", &[]),
 ];
 
-pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
+pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 10] = [
     row(
         "Card corners",
         "cardCornerPreset",
@@ -47,6 +47,20 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
         &["0", "0.5", "1", "2", "3", "5"],
     ),
     row("Poster lift", "posterLift", &[]),
+    row("Expanded posters", "expandedPosters", &[]),
+    row(
+        "Expand delay",
+        "expandedPostersDelay",
+        &["0", "1", "2", "3"],
+    ),
+];
+
+pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 2] = [
+    (8, "settings.group.cards"),
+    (2, "settings.group.expanded_posters"),
+];
+
+pub(in super::super) const POSTER_BADGES_SETTINGS: [SettingsRow; 41] = [
     row("Poster overlays", "posterOverlaysEnabled", &[]),
     row(
         "Overlay preset",
@@ -189,25 +203,18 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
         "posterTopNumbersPosition",
         &["beside", "overlay"],
     ),
-    row("Expanded posters", "expandedPosters", &[]),
-    row(
-        "Expand delay",
-        "expandedPostersDelay",
-        &["0", "1", "2", "3"],
-    ),
 ];
 
-pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 7] = [
-    (8, "settings.group.cards"),
+pub(in super::super) const POSTER_BADGES_GROUPS: [(usize, &str); 5] = [
     (8, "settings.group.poster_overlays"),
     (7, "settings.group.poster_rating"),
     (13, "settings.group.poster_badges"),
     (6, "settings.group.poster_sashes"),
     (7, "settings.group.poster_top_numbers"),
-    (2, "settings.group.expanded_posters"),
 ];
 
-pub(in super::super) const PREVIEWS_SETTINGS: [SettingsRow; 4] = [
+pub(in super::super) const PREVIEWS_SETTINGS: [SettingsRow; 5] = [
+    row("Seek thumbnails", "seekThumbnailEnabled", &[]),
     row("Keyframes only", "trickplayKeyframesOnly", &[]),
     row(
         "Generation mode",
@@ -222,8 +229,8 @@ pub(in super::super) const PREVIEWS_SETTINGS: [SettingsRow; 4] = [
     row("Preview sheet", "trickplaySheet", &[]),
 ];
 
+pub(in super::super) const PREVIEWS_GROUPS: [(usize, &str); 1] =
+    [(5, "settings.group.seek_previews")];
+
 pub(in super::super) const BADGES_GROUPS: [(usize, &str); 1] =
     [(9, "settings.group.badges_general")];
-
-pub(in super::super) const PREVIEWS_GROUPS: [(usize, &str); 1] =
-    [(4, "settings.group.seek_previews")];

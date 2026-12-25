@@ -1,31 +1,53 @@
 use super::*;
 
-pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 35] = [
+pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 10] = [
     row(
         "Playback destination",
         "preferredPlayer",
         &["mpv", "external"],
     ),
     row(
-        "Stream selection",
-        "streamSourceSelectionMode",
-        &["manual", "first", "regex"],
+        "Playback speed",
+        "playbackSpeed",
+        &["0.75", "1.0", "1.25", "1.5", "2.0"],
     ),
+    row("Background playback", "backgroundPlayback", &[]),
+    row("Picture in picture", "pictureInPicture", &[]),
     row("Autoplay next episode", "autoPlayNextEpisode", &[]),
-    row(
-        "Mark watched at",
-        "scrobbleWatchedPercent",
-        &["50", "60", "70", "80", "90", "95", "100"],
-    ),
     row(
         "Countdown duration",
         "autoPlayCountdownSecs",
         &["5", "7", "10", "15"],
     ),
+    row(
+        "Mark watched at",
+        "scrobbleWatchedPercent",
+        &["50", "60", "70", "80", "90", "95", "100"],
+    ),
+    row("Seek interval", "seekSeconds", &["5", "10", "15", "30"]),
+    row("Hold to speed", "holdToSpeedEnabled", &[]),
+    row(
+        "Hold speed",
+        "holdSpeed",
+        &["1.25", "1.5", "1.75", "2.0", "2.5", "3.0"],
+    ),
+];
+
+pub(in super::super) const BASICS_GROUPS: [(usize, &str); 3] = [
+    (4, "settings.group.playback"),
+    (3, "settings.group.episodes"),
+    (3, "settings.group.player_controls"),
+];
+
+pub(in super::super) const SOURCES_SETTINGS: [SettingsRow; 9] = [
+    row(
+        "Stream selection",
+        "streamSourceSelectionMode",
+        &["manual", "first", "regex"],
+    ),
     row("Prefer binge group", "tryBingeGroup", &[]),
     row("Retry next source", "autoRetryNextSource", &[]),
-    row("Background playback", "backgroundPlayback", &[]),
-    row("Picture in picture", "pictureInPicture", &[]),
+    row("P2P playback", "p2pEnabled", &[]),
     row("Reuse last stream", "reuseLastStream", &[]),
     row(
         "Reuse last stream TTL",
@@ -34,6 +56,7 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 35] = [
             "1", "2", "3", "4", "5", "6", "24", "48", "72", "96", "120", "144",
         ],
     ),
+    row("Reuse binge group", "reuseBingeGroup", &[]),
     row(
         "Preload next episode sources",
         "preloadNextEpisodeSources",
@@ -44,8 +67,14 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 35] = [
         "prefetchDetailStreams",
         &[],
     ),
-    row("Reuse binge group", "reuseBingeGroup", &[]),
-    row("P2P playback", "p2pEnabled", &[]),
+];
+
+pub(in super::super) const SOURCES_GROUPS: [(usize, &str); 2] = [
+    (4, "settings.group.source_rules"),
+    (5, "settings.group.stream_reuse"),
+];
+
+pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 11] = [
     row(
         "Dolby Vision",
         "dolbyVisionMode",
@@ -61,23 +90,6 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 35] = [
         "displayPeakNits",
         &["0", "300", "400", "600", "1000", "1500", "4000"],
     ),
-    row("Auto skip intro", "autoSkipIntro", &[]),
-    row("Anime skip integration", "useAnimeSkip", &[]),
-    row("Chapter skip", "useChapterSkip", &[]),
-    row("Skip segments", "useSkipSegments", &[]),
-    row("Seek thumbnails", "seekThumbnailEnabled", &[]),
-    row("Hold to speed", "holdToSpeedEnabled", &[]),
-    row(
-        "Hold speed",
-        "holdSpeed",
-        &["1.25", "1.5", "1.75", "2.0", "2.5", "3.0"],
-    ),
-    row(
-        "Playback speed",
-        "playbackSpeed",
-        &["0.75", "1.0", "1.25", "1.5", "2.0"],
-    ),
-    row("Seek interval", "seekSeconds", &["5", "10", "15", "30"]),
     row("Anime upscaling", "animeUpscalingMode", &["off", "auto"]),
     row("Anime4K mode", "animeUpscalingModePreset", &["a", "b", "c"]),
     row(
@@ -112,14 +124,20 @@ pub(in super::super) const PLAYBACK_SETTINGS: [SettingsRow; 35] = [
     ),
 ];
 
-pub(in super::super) const PLAYBACK_GROUPS: [(usize, &str); 6] = [
-    (8, "settings.group.playback"),
-    (5, "settings.group.stream_reuse"),
-    (5, "settings.group.sources_video"),
-    (9, "settings.group.skip_controls"),
+pub(in super::super) const VIDEO_GROUPS: [(usize, &str); 3] = [
+    (3, "settings.group.dolby_vision"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),
 ];
+
+pub(in super::super) const SKIP_SETTINGS: [SettingsRow; 4] = [
+    row("Auto skip intro", "autoSkipIntro", &[]),
+    row("Anime skip integration", "useAnimeSkip", &[]),
+    row("Chapter skip", "useChapterSkip", &[]),
+    row("Skip segments", "useSkipSegments", &[]),
+];
+
+pub(in super::super) const SKIP_GROUPS: [(usize, &str); 1] = [(4, "settings.group.skipping")];
 
 pub(in super::super) const LANGUAGE_OPTIONS: &[&str] = &[
     "none", "af", "am", "hy", "az", "id", "ms", "be", "bn", "bs", "bg", "my", "ca", "zh", "cy",

@@ -178,21 +178,28 @@ fn player_panel_rows_activate_by_index() {
 #[test]
 fn account_page_routes_service_buttons_to_legacy_nodes() {
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
-    let settings = SettingsModel::default();
-    let data = json!({
-        "const": skin.constants(),
-        "nav": fluxa_ui::nav_data("settings"),
-        "settings": settings.values,
-        "fields": {},
-        "prefs": fluxa_ui::settings_data(&settings, fluxa_ui::UiFormFactor::Desktop),
-    });
-    let tree = skin
-        .resolve("settings", &data, &mut Default::default())
-        .unwrap()
-        .unwrap();
-    let mut nodes = Vec::new();
-    count_actions(&tree, "node", FormFactor::Desktop, &mut nodes);
-    let dump = format!("{nodes:?}");
+    let mut settings = SettingsModel::default();
+    let mut dump = String::new();
+    for title in ["Account", "Services"] {
+        settings.active_section = fluxa_ui::SETTINGS_SECTIONS
+            .iter()
+            .position(|section| section.title == title)
+            .unwrap();
+        let data = json!({
+            "const": skin.constants(),
+            "nav": fluxa_ui::nav_data("settings"),
+            "settings": settings.values,
+            "fields": {},
+            "prefs": fluxa_ui::settings_data(&settings, fluxa_ui::UiFormFactor::Desktop),
+        });
+        let tree = skin
+            .resolve("settings", &data, &mut Default::default())
+            .unwrap()
+            .unwrap();
+        let mut nodes = Vec::new();
+        count_actions(&tree, "node", FormFactor::Desktop, &mut nodes);
+        dump.push_str(&format!("{nodes:?}"));
+    }
     for id in [
         fluxa_ui::NODE_SETTINGS_SWITCH_PROFILE,
         fluxa_ui::NODE_SETTINGS_LOG_OUT,

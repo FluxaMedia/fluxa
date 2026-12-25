@@ -1,11 +1,12 @@
 mod general;
 pub(super) use general::{
-    ABOUT_GROUPS, ABOUT_SETTINGS, ACCOUNT_GROUPS, ACCOUNT_SETTINGS, APPEARANCE_GROUPS,
-    APPEARANCE_SETTINGS, DOWNLOADS_GROUPS, DOWNLOADS_SETTINGS, TMDB_GROUPS, TMDB_SETTINGS,
+    ABOUT_GROUPS, ABOUT_SETTINGS, APPEARANCE_GROUPS, APPEARANCE_SETTINGS, DOWNLOADS_GROUPS,
+    DOWNLOADS_SETTINGS, GENERAL_GROUPS, GENERAL_SETTINGS, TMDB_GROUPS, TMDB_SETTINGS,
 };
 mod home;
 pub(super) use home::{
-    AMBIENT_GROUPS, AMBIENT_SETTINGS, DETAILS_GROUPS, DETAILS_SETTINGS, HOME_GROUPS, HOME_SETTINGS,
+    AMBIENT_GROUPS, AMBIENT_SETTINGS, CONTINUE_GROUPS, CONTINUE_SETTINGS, DETAILS_GROUPS,
+    DETAILS_SETTINGS, HOME_GROUPS, HOME_SETTINGS,
 };
 mod metadata;
 pub(super) use metadata::{
@@ -14,13 +15,14 @@ pub(super) use metadata::{
 };
 mod artwork;
 pub(super) use artwork::{
-    BADGES_GROUPS, POSTERS_GROUPS, POSTERS_SETTINGS, PREVIEWS_GROUPS, PREVIEWS_SETTINGS,
-    STREAM_BADGES_SETTINGS,
+    BADGES_GROUPS, POSTER_BADGES_GROUPS, POSTER_BADGES_SETTINGS, POSTERS_GROUPS, POSTERS_SETTINGS,
+    PREVIEWS_GROUPS, PREVIEWS_SETTINGS, STREAM_BADGES_SETTINGS,
 };
 mod playback;
 pub(super) use playback::{
-    PLAYBACK_GROUPS, PLAYBACK_SETTINGS, PLAYER_GROUPS,
-    PLAYER_SETTINGS, SUBTITLES_GROUPS, SUBTITLES_SETTINGS,
+    BASICS_GROUPS, BASICS_SETTINGS, PLAYER_GROUPS, PLAYER_SETTINGS, SKIP_GROUPS, SKIP_SETTINGS,
+    SOURCES_GROUPS, SOURCES_SETTINGS, SUBTITLES_GROUPS, SUBTITLES_SETTINGS, VIDEO_GROUPS,
+    VIDEO_SETTINGS,
 };
 
 use super::APP_ICON_KEY;
@@ -116,13 +118,27 @@ pub struct SettingsSection {
 }
 
 pub(super) const EMPTY_SETTINGS: [SettingsRow; 0] = [];
-pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
+pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
+    SettingsSection {
+        title: "General",
+        category: "General",
+        description: "Language and startup",
+        rows: &GENERAL_SETTINGS,
+        groups: &GENERAL_GROUPS,
+    },
     SettingsSection {
         title: "Account",
         category: "Account",
-        description: "Profile, language and services",
-        rows: &ACCOUNT_SETTINGS,
-        groups: &ACCOUNT_GROUPS,
+        description: "Profile and services",
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
+    },
+    SettingsSection {
+        title: "Services",
+        category: "Account",
+        description: "Tracking accounts and sync sources",
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
     },
     SettingsSection {
         title: "TMDB",
@@ -139,16 +155,23 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
         groups: &[],
     },
     SettingsSection {
-        title: "Skip Segments",
+        title: "Watch Party",
         category: "Account",
-        description: "IntroDB, TheIntroDB and SkipDB keys",
+        description: "Create or join a room to watch together",
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
+    },
+    SettingsSection {
+        title: "Appearance",
+        category: "Appearance",
+        description: "Visual preferences",
         rows: &EMPTY_SETTINGS,
         groups: &[],
     },
     SettingsSection {
         title: "Theme",
         category: "Appearance",
-        description: "Visual preferences",
+        description: "Colors, motion, navigation and app icon",
         rows: &APPEARANCE_SETTINGS,
         groups: &APPEARANCE_GROUPS,
     },
@@ -158,6 +181,13 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
         description: "Hero and rows on the home screen",
         rows: &HOME_SETTINGS,
         groups: &HOME_GROUPS,
+    },
+    SettingsSection {
+        title: "Continue Watching",
+        category: "Appearance",
+        description: "Continue Watching and Upcoming rows",
+        rows: &CONTINUE_SETTINGS,
+        groups: &CONTINUE_GROUPS,
     },
     SettingsSection {
         title: "Ambient Mode",
@@ -176,16 +206,44 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
     SettingsSection {
         title: "Posters",
         category: "Appearance",
-        description: "Badges drawn on top of poster artwork",
+        description: "Card shape, size and previews",
         rows: &POSTERS_SETTINGS,
         groups: &POSTERS_GROUPS,
+    },
+    SettingsSection {
+        title: "Poster Badges",
+        category: "Appearance",
+        description: "Badges drawn on top of poster artwork",
+        rows: &POSTER_BADGES_SETTINGS,
+        groups: &POSTER_BADGES_GROUPS,
     },
     SettingsSection {
         title: "Playback",
         category: "Playback",
         description: "Defaults for watching content",
-        rows: &PLAYBACK_SETTINGS,
-        groups: &PLAYBACK_GROUPS,
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
+    },
+    SettingsSection {
+        title: "Basics",
+        category: "Playback",
+        description: "Player, speed and next episode",
+        rows: &BASICS_SETTINGS,
+        groups: &BASICS_GROUPS,
+    },
+    SettingsSection {
+        title: "Sources",
+        category: "Playback",
+        description: "How a source is picked and reused",
+        rows: &SOURCES_SETTINGS,
+        groups: &SOURCES_GROUPS,
+    },
+    SettingsSection {
+        title: "Video and Audio",
+        category: "Playback",
+        description: "Dolby Vision, upscaling, audio and buffering",
+        rows: &VIDEO_SETTINGS,
+        groups: &VIDEO_GROUPS,
     },
     SettingsSection {
         title: "Subtitles",
@@ -193,6 +251,13 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
         description: "Audio and subtitle languages and style",
         rows: &SUBTITLES_SETTINGS,
         groups: &SUBTITLES_GROUPS,
+    },
+    SettingsSection {
+        title: "Skip Segments",
+        category: "Playback",
+        description: "Skipping and segment database keys",
+        rows: &SKIP_SETTINGS,
+        groups: &SKIP_GROUPS,
     },
     SettingsSection {
         title: "Player",
@@ -209,37 +274,9 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
         groups: &PREVIEWS_GROUPS,
     },
     SettingsSection {
-        title: "Badges",
-        category: "Playback",
-        description: "Badges on the source list, with regex rules and packs",
-        rows: &STREAM_BADGES_SETTINGS,
-        groups: &BADGES_GROUPS,
-    },
-    SettingsSection {
-        title: "Summary",
-        category: "Playback",
-        description: "Details of your last playback",
-        rows: &EMPTY_SETTINGS,
-        groups: &[],
-    },
-    SettingsSection {
-        title: "Watch Party",
-        category: "Watch Party",
-        description: "Create or join a room to watch together",
-        rows: &EMPTY_SETTINGS,
-        groups: &[],
-    },
-    SettingsSection {
         title: "Content",
         category: "Content",
         description: "Add-ons, plugins and servers",
-        rows: &EMPTY_SETTINGS,
-        groups: &[],
-    },
-    SettingsSection {
-        title: "Collections",
-        category: "Content",
-        description: "Folders of catalogs on the home screen",
         rows: &EMPTY_SETTINGS,
         groups: &[],
     },
@@ -263,6 +300,20 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
         description: "Jellyfin, Emby and Plex libraries",
         rows: &EMPTY_SETTINGS,
         groups: &[],
+    },
+    SettingsSection {
+        title: "Collections",
+        category: "Content",
+        description: "Folders of catalogs on the home screen",
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
+    },
+    SettingsSection {
+        title: "Badges",
+        category: "Content",
+        description: "Badges on the source list, with regex rules and packs",
+        rows: &STREAM_BADGES_SETTINGS,
+        groups: &BADGES_GROUPS,
     },
     SettingsSection {
         title: "Downloads",
@@ -312,6 +363,13 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 30] = [
         description: "Version and updates",
         rows: &ABOUT_SETTINGS,
         groups: &ABOUT_GROUPS,
+    },
+    SettingsSection {
+        title: "Summary",
+        category: "About",
+        description: "Details of your last playback",
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
     },
     SettingsSection {
         title: "Network",

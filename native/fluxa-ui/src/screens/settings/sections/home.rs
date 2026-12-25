@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const HOME_SETTINGS: [SettingsRow; 20] = [
+pub(in super::super) const HOME_SETTINGS: [SettingsRow; 10] = [
     row("Show hero section", "showHeroSection", &[]),
     row("Hero follows focus", "followFocusHero", &[]),
     row("Hero artwork", "homeHeroArtwork", &["backdrop", "poster"]),
@@ -15,6 +15,11 @@ pub(in super::super) const HOME_SETTINGS: [SettingsRow; 20] = [
     ),
     row("Shorten synopsis", "shortenSynopsis", &[]),
     row("Catalog type suffix", "catalogTypeSuffixEnabled", &[]),
+];
+
+pub(in super::super) const HOME_GROUPS: [(usize, &str); 1] = [(10, "settings.group.home")];
+
+pub(in super::super) const CONTINUE_SETTINGS: [SettingsRow; 10] = [
     row("Continue Watching shelf", "continueWatchingEnabled", &[]),
     row(
         "Continue Watching layout",
@@ -55,6 +60,9 @@ pub(in super::super) const HOME_SETTINGS: [SettingsRow; 20] = [
     row("Upcoming row", "showUpcomingRow", &[]),
 ];
 
+pub(in super::super) const CONTINUE_GROUPS: [(usize, &str); 1] =
+    [(10, "settings.group.continue_watching")];
+
 pub(in super::super) const AMBIENT_SETTINGS: [SettingsRow; 2] = [
     row("Enabled", "ambientModeEnabled", &[]),
     row(
@@ -66,11 +74,6 @@ pub(in super::super) const AMBIENT_SETTINGS: [SettingsRow; 2] = [
 
 pub(in super::super) const AMBIENT_GROUPS: [(usize, &str); 1] =
     [(2, "settings.section.ambient_mode")];
-
-pub(in super::super) const HOME_GROUPS: [(usize, &str); 2] = [
-    (10, "settings.group.home"),
-    (10, "settings.group.continue_watching"),
-];
 
 pub(in super::super) const DETAILS_SETTINGS: [SettingsRow; 11] = [
     row("Detail hero collapses", "detailCollapsingHero", &[]),

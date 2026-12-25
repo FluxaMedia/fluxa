@@ -1045,7 +1045,7 @@ mod tests {
         assert_eq!(row()["primary"], true);
         let account = fluxa_ui::SETTINGS_SECTIONS
             .iter()
-            .position(|section| section.title == "Account")
+            .position(|section| section.title == "Services")
             .unwrap();
         let mut model = SettingsModel::default();
         model.active_section = account;

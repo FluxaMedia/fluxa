@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const ACCOUNT_SETTINGS: [SettingsRow; 5] = [
+pub(in super::super) const GENERAL_SETTINGS: [SettingsRow; 5] = [
     row("Language", "language", &["en", "tr", "ar", "he"]),
     row("Notifications", "notificationsEnabled", &[]),
     row("Discord Rich Presence", "discordRichPresenceEnabled", &[]),
@@ -8,7 +8,7 @@ pub(in super::super) const ACCOUNT_SETTINGS: [SettingsRow; 5] = [
     row("Remember last profile", "rememberLastProfile", &[]),
 ];
 
-pub(in super::super) const ACCOUNT_GROUPS: [(usize, &str); 1] = [(5, "settings.group.preferences")];
+pub(in super::super) const GENERAL_GROUPS: [(usize, &str); 1] = [(5, "settings.group.preferences")];
 
 pub(in super::super) const ABOUT_SETTINGS: [SettingsRow; 2] = [
     row("Update checks", "automaticUpdates", &[]),

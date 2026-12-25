@@ -45,6 +45,12 @@ fn section_icon(title: &'static str, category: &'static str) -> &'static str {
         "Ambient Mode" => "Sparkles",
         "Details" => "Info",
         "Subtitles" => "AudioSubtitles",
+        "Services" => "Users",
+        "Continue Watching" => "PlayFilled",
+        "Poster Badges" => "Flag",
+        "Basics" => "PlayFilled",
+        "Sources" => "List",
+        "Video and Audio" => "Film",
         "Player" => "PlayFilled",
         "Previews" => "Film",
         "Streamkit" => "Streamkit",
@@ -63,7 +69,7 @@ fn section_icon(title: &'static str, category: &'static str) -> &'static str {
 
 fn category_group(category: &str) -> &'static str {
     match category {
-        "Account" | "Appearance" | "Playback" | "Watch Party" => "general",
+        "General" | "Account" | "Appearance" | "Playback" => "general",
         "Content" | "Downloads" => "library",
         "Streamkit" | "Metadatakit" => "sources",
         _ => "app",
@@ -636,7 +642,7 @@ mod setup_tests {
             values: serde_json::json!({"autoPlayCountdownSecs": "7"}).into(),
             active_section: SETTINGS_SECTIONS
                 .iter()
-                .position(|section| section.title == "Playback")
+                .position(|section| section.title == "Basics")
                 .unwrap(),
             page_open: true,
             ..Default::default()
@@ -801,7 +807,7 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
         "TMDB" => vec![1],
         "MDBList" => vec![2],
         "Skip Segments" => vec![3, 4, 5],
-        "Posters" => vec![0],
+        "Poster Badges" => vec![0],
         "Previews" => vec![6, 7],
         title => field_slots(settings, title)
             .iter()

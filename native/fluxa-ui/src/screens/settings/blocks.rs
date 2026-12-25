@@ -124,7 +124,11 @@ fn account(settings: &SettingsModel, language: &str) -> Vec<Value> {
             }),
         ],
     );
-    let services = group(
+    vec![profile]
+}
+
+fn services(settings: &SettingsModel, language: &str) -> Vec<Value> {
+    let accounts = group(
         localized("settings.group.account_services", language),
         ACCOUNT_SERVICES
             .iter()
@@ -139,7 +143,7 @@ fn account(settings: &SettingsModel, language: &str) -> Vec<Value> {
             .map(|(label_key, key)| choice_row(settings, label_key, key, language))
             .collect(),
     );
-    vec![profile, services, sync]
+    vec![accounts, sync]
 }
 
 fn speed_text(state: &SpeedState, need: Option<f64>, language: &str) -> String {
@@ -251,6 +255,7 @@ fn about(settings: &SettingsModel, language: &str) -> Vec<Value> {
 pub(super) fn page_blocks(settings: &SettingsModel, title: &str, language: &str) -> Vec<Value> {
     match title {
         "Account" => account(settings, language),
+        "Services" => services(settings, language),
         "About" => about(settings, language),
         "Network" => network(settings, language),
         "Badges" => {
