@@ -87,7 +87,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         connections: 8,
         trusted_fingerprint: None,
     };
-    let stream = usenet_engine::open(post.nzb.as_bytes(), server, Settings::default()).await?;
+    let stream =
+        usenet_engine::open(post.nzb.as_bytes(), vec![server], Settings::default()).await?;
     eprintln!(
         "{layout}: {} ({} bytes), NZB at {}",
         stream.name,

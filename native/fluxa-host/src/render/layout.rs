@@ -55,6 +55,14 @@ pub(crate) fn label_for_node(state: &RendererState, node: u64) -> String {
         fluxa_ui::NODE_ADDON_EDIT_NAME => fluxa_ui::localized("settings.addon_edit_name", "en"),
         fluxa_ui::NODE_REPORT_TITLE => fluxa_ui::localized("settings.report.title_hint", "en"),
         fluxa_ui::NODE_REPORT_BODY => fluxa_ui::localized("settings.report.body_hint", "en"),
+        id if fluxa_ui::usenet_input(id).is_some() => fluxa_ui::usenet_input(id)
+            .map(|index| fluxa_ui::localized(fluxa_ui::usenet_field_label(index), "en"))
+            .unwrap_or_default(),
+        fluxa_ui::NODE_SETTINGS_USENET_TLS => fluxa_ui::localized("settings.usenet.tls", "en"),
+        fluxa_ui::NODE_SETTINGS_USENET_PLAIN => fluxa_ui::localized("settings.usenet.plain", "en"),
+        fluxa_ui::NODE_SETTINGS_USENET_ADD => {
+            fluxa_ui::localized("settings.usenet.add_provider", "en")
+        }
         fluxa_ui::NODE_SETTINGS_SERVER_ADDRESS => {
             fluxa_ui::localized("settings.server_address", "en")
         }

@@ -128,6 +128,7 @@ pub fn is_text_node(node: u64) -> bool {
             | crate::NODE_REPORT_BODY
     ) || crate::poster_field(node).is_some()
         || crate::server_input(node).is_some()
+        || crate::usenet_input(node).is_some()
         || crate::badge_input(node).is_some()
         || crate::plugin_config_input(node).is_some()
 }

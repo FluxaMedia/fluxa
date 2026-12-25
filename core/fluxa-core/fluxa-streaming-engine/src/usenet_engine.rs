@@ -14,6 +14,8 @@ use tokio_util::sync::CancellationToken;
 use content::Content;
 use fetch::Fetcher;
 
+pub use fetch::probe;
+
 #[derive(Clone)]
 pub struct NntpServer {
     pub host: String,
@@ -102,11 +104,11 @@ impl Drop for Stream {
 
 pub async fn open(
     nzb: &[u8],
-    server: NntpServer,
+    providers: Vec<NntpServer>,
     settings: Settings,
 ) -> Result<Stream, UsenetError> {
     let files = nzb::parse(nzb)?;
-    let fetcher = Fetcher::start(server, settings)?;
+    let fetcher = Fetcher::start(providers, settings)?;
     let shutdown = CancellationToken::new();
     let opened = async {
         let content = Arc::new(Content::open(&fetcher, files).await?);

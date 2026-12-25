@@ -28,6 +28,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     let mut log_out = false;
     let mut toggles = Vec::new();
     let mut servers = Vec::new();
+    let mut usenet = Vec::new();
     let mut callbacks = Vec::new();
     let mut files = Vec::new();
     let mut media = Vec::new();
@@ -99,6 +100,10 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
         }
         if let NativeAction::MediaServer { node } = action {
             servers.push(node);
+            continue;
+        }
+        if let NativeAction::Usenet { node } = action {
+            usenet.push(node);
             continue;
         }
         if let NativeAction::OauthCallback { url } = action {
@@ -255,6 +260,9 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     }
     for node in servers {
         crate::screens::accounts::media_server(state, node);
+    }
+    for node in usenet {
+        crate::screens::usenet::activate(state, node);
     }
     for url in callbacks {
         crate::screens::accounts::finish_redirect(state, &url);

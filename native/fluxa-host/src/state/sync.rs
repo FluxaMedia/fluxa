@@ -268,6 +268,7 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     let poster_fields = std::mem::take(&mut state.settings.poster_fields);
     let server_fields = std::mem::take(&mut state.settings.server_fields);
     let server_kind = state.settings.server_kind;
+    let usenet = std::mem::take(&mut state.settings.usenet);
     let badge_fields = std::mem::take(&mut state.settings.badge_fields);
     let collection_fields = std::mem::take(&mut state.settings.collection_fields);
     let collections = std::mem::take(&mut state.settings.collections);
@@ -314,6 +315,7 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     state.settings.search = search;
     state.settings.server_fields = server_fields;
     state.settings.server_kind = server_kind;
+    state.settings.usenet = usenet;
     state.settings.badge_fields = badge_fields;
     state.settings.collection_fields = collection_fields;
     state.settings.collections = collections;
@@ -325,6 +327,7 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     crate::controls::shortcuts::refresh(state);
     crate::screens::recent_searches::refresh(state);
     crate::screens::accounts::refresh_servers_if_stale(state);
+    crate::screens::usenet::refresh_if_stale(state);
     for ((field, typed), meta) in state
         .settings
         .poster_fields

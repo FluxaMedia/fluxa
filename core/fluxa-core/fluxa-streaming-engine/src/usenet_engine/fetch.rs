@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use nzb_decode::decode_yenc;
@@ -14,6 +14,8 @@ use super::{NntpServer, Settings, UsenetError};
 
 const MAX_ATTEMPTS: u32 = 4;
 const MAX_REFUSALS: u32 = 30;
+const MAX_FAILURES: u32 = 8;
+const DOWN_FOR: Duration = Duration::from_secs(30);
 
 pub struct Article {
     pub file_size: u64,
@@ -37,17 +39,18 @@ impl Pending {
     }
 }
 
-struct Idle<'a>(&'a Fetcher);
+struct Idle<'a>(&'a Fetcher, usize);
 
 impl Drop for Idle<'_> {
     fn drop(&mut self) {
-        self.0.state().idle -= 1;
+        self.0.state().queues[self.1].idle -= 1;
     }
 }
 
 struct Job {
     id: Arc<str>,
     slot: watch::Sender<Slot>,
+    provider: AtomicUsize,
     taken: AtomicBool,
     urgent: AtomicBool,
     attempts: AtomicU32,
@@ -94,27 +97,58 @@ impl Cache {
 }
 
 #[derive(Default)]
-struct State {
+struct Queue {
     urgent: VecDeque<Arc<Job>>,
     ahead: VecDeque<Arc<Job>>,
+    idle: usize,
+    failures: u32,
+    down_until: Option<Instant>,
+    rejected: bool,
+}
+
+#[derive(Default)]
+struct State {
+    queues: Vec<Queue>,
     pending: HashMap<Arc<str>, Arc<Job>>,
     cache: Cache,
-    idle: usize,
     fatal: Option<UsenetError>,
 }
 
 impl State {
-    fn take(&mut self) -> Option<Arc<Job>> {
-        while let Some(job) = self.urgent.pop_front().or_else(|| self.ahead.pop_front()) {
+    fn take(&mut self, provider: usize) -> Option<Arc<Job>> {
+        let queue = self.queues.get_mut(provider)?;
+        while let Some(job) = queue.urgent.pop_front().or_else(|| queue.ahead.pop_front()) {
             if job.slot.receiver_count() == 0 {
                 self.pending.remove(&job.id);
                 continue;
             }
-            if !job.taken.swap(true, Ordering::Relaxed) {
+            if job.provider.load(Ordering::Relaxed) == provider
+                && !job.taken.swap(true, Ordering::Relaxed)
+            {
                 return Some(job);
             }
         }
         None
+    }
+
+    fn next_provider(&self, after: Option<usize>) -> Option<usize> {
+        let now = Instant::now();
+        let usable = |at: &usize| !self.queues[*at].rejected;
+        let from = after.map_or(0, |at| at + 1);
+        (from..self.queues.len())
+            .filter(usable)
+            .find(|&at| self.queues[at].down_until.is_none_or(|until| until <= now))
+            .or_else(|| (from..self.queues.len()).find(usable))
+    }
+
+    fn queue(&mut self, provider: usize, job: Arc<Job>) {
+        job.provider.store(provider, Ordering::Relaxed);
+        job.taken.store(false, Ordering::Relaxed);
+        if job.urgent.load(Ordering::Relaxed) {
+            self.queues[provider].urgent.push_back(job);
+        } else {
+            self.queues[provider].ahead.push_back(job);
+        }
     }
 }
 
@@ -189,7 +223,7 @@ fn server_config(server: &NntpServer, settings: Settings) -> ServerConfig {
 }
 
 pub struct Fetcher {
-    pool: ConnectionPool,
+    pools: Vec<ConnectionPool>,
     pub settings: Settings,
     state: Mutex<State>,
     wake: Notify,
@@ -197,28 +231,55 @@ pub struct Fetcher {
     downloads: AtomicUsize,
 }
 
+pub async fn probe(server: &NntpServer) -> Result<(), UsenetError> {
+    reject_line_breaks(server)?;
+    let pool = ConnectionPool::new(Arc::new(server_config(server, Settings::default())));
+    let connection = pool.acquire().await.map_err(failure)?;
+    pool.discard(connection);
+    Ok(())
+}
+
+fn reject_line_breaks(server: &NntpServer) -> Result<(), UsenetError> {
+    let injected = |s: &str| s.contains(['\r', '\n', '\0']);
+    if injected(&server.username) || injected(&server.password) {
+        return Err(UsenetError::Authentication);
+    }
+    Ok(())
+}
+
 impl Fetcher {
-    pub fn start(server: NntpServer, settings: Settings) -> Result<Arc<Self>, UsenetError> {
-        let injected = |s: &str| s.contains(['\r', '\n', '\0']);
-        if injected(&server.username) || injected(&server.password) {
-            return Err(UsenetError::Authentication);
+    pub fn start(servers: Vec<NntpServer>, settings: Settings) -> Result<Arc<Self>, UsenetError> {
+        if servers.is_empty() {
+            return Err(UsenetError::Connection("no provider is configured".into()));
         }
-        let config = server_config(&server, settings);
-        let connections = config.connections;
+        servers.iter().try_for_each(reject_line_breaks)?;
+        let configs: Vec<ServerConfig> = servers
+            .iter()
+            .map(|server| server_config(server, settings))
+            .collect();
+        let connections: Vec<u16> = configs.iter().map(|c| c.connections).collect();
         let fetcher = Arc::new(Self {
-            pool: ConnectionPool::new(Arc::new(config)),
+            pools: configs
+                .into_iter()
+                .map(|config| ConnectionPool::new(Arc::new(config)))
+                .collect(),
             settings,
-            state: Mutex::default(),
+            state: Mutex::new(State {
+                queues: servers.iter().map(|_| Queue::default()).collect(),
+                ..State::default()
+            }),
             wake: Notify::new(),
             closed: CancellationToken::new(),
             downloads: AtomicUsize::new(0),
         });
-        for _ in 0..connections {
-            let worker = fetcher.clone();
-            tokio::spawn(async move {
-                let closed = worker.closed.clone();
-                closed.run_until_cancelled(worker.run()).await;
-            });
+        for (provider, count) in connections.into_iter().enumerate() {
+            for _ in 0..count {
+                let worker = fetcher.clone();
+                tokio::spawn(async move {
+                    let closed = worker.closed.clone();
+                    closed.run_until_cancelled(worker.run(provider)).await;
+                });
+            }
         }
         Ok(fetcher)
     }
@@ -230,8 +291,10 @@ impl Fetcher {
     pub fn close(&self) {
         self.closed.cancel();
         let mut state = self.state();
-        state.urgent.clear();
-        state.ahead.clear();
+        for queue in &mut state.queues {
+            queue.urgent.clear();
+            queue.ahead.clear();
+        }
         state.pending.clear();
         state.cache = Cache::default();
         state.fatal = Some(UsenetError::Connection("the stream was closed".into()));
@@ -259,7 +322,8 @@ impl Fetcher {
                 && !job.urgent.swap(true, Ordering::Relaxed)
                 && !job.taken.load(Ordering::Relaxed)
             {
-                state.urgent.push_back(job);
+                let provider = job.provider.load(Ordering::Relaxed);
+                state.queues[provider].urgent.push_back(job);
                 self.wake.notify_waiters();
             }
             return pending;
@@ -268,17 +332,17 @@ impl Fetcher {
         let job = Arc::new(Job {
             id: id.clone(),
             slot,
+            provider: AtomicUsize::new(0),
             taken: AtomicBool::new(false),
             urgent: AtomicBool::new(urgent),
             attempts: AtomicU32::new(0),
             refusals: AtomicU32::new(0),
         });
+        let Some(provider) = state.next_provider(None) else {
+            return Pending(watch::channel(Some(Err(UsenetError::Authentication))).1);
+        };
         state.pending.insert(id.clone(), job.clone());
-        if urgent {
-            state.urgent.push_back(job);
-        } else {
-            state.ahead.push_back(job);
-        }
+        state.queue(provider, job);
         self.wake.notify_waiters();
         Pending(receiver)
     }
@@ -301,79 +365,118 @@ impl Fetcher {
             job.attempts.fetch_add(1, Ordering::Relaxed) >= MAX_ATTEMPTS - 1
         };
         if exhausted {
-            return self.finish(&job, Err(error.clone()));
+            return self.fail_over(job, error.clone());
         }
-        job.taken.store(false, Ordering::Relaxed);
-        self.state().urgent.push_back(job);
+        let provider = job.provider.load(Ordering::Relaxed);
+        self.state().queue(provider, job);
         self.wake.notify_waiters();
     }
 
-    fn fail_all(&self, error: UsenetError) {
-        let mut state = self.state();
-        state.urgent.clear();
-        state.ahead.clear();
-        for (_, job) in state.pending.drain() {
-            job.slot.send_replace(Some(Err(error.clone())));
+    fn fail_over(&self, job: Arc<Job>, error: UsenetError) {
+        {
+            let mut state = self.state();
+            let provider = job.provider.load(Ordering::Relaxed);
+            if let Some(next) = state.next_provider(Some(provider)) {
+                job.attempts.store(0, Ordering::Relaxed);
+                job.refusals.store(0, Ordering::Relaxed);
+                state.queue(next, job);
+                drop(state);
+                return self.wake.notify_waiters();
+            }
         }
-        state.fatal = Some(error);
+        self.finish(&job, Err(error));
     }
 
-    async fn next_job(&self) -> Arc<Job> {
+    fn reject(&self, provider: usize) {
+        let mut state = self.state();
+        state.queues[provider].rejected = true;
+        let stranded: Vec<Arc<Job>> = state
+            .pending
+            .values()
+            .filter(|job| job.provider.load(Ordering::Relaxed) == provider)
+            .filter(|job| !job.taken.load(Ordering::Relaxed))
+            .cloned()
+            .collect();
+        match state.next_provider(None) {
+            Some(next) => {
+                for job in stranded {
+                    state.queue(next, job);
+                }
+            }
+            None => {
+                for (_, job) in state.pending.drain() {
+                    job.slot
+                        .send_replace(Some(Err(UsenetError::Authentication)));
+                }
+                state.fatal = Some(UsenetError::Authentication);
+            }
+        }
+        drop(state);
+        self.wake.notify_waiters();
+    }
+
+    async fn next_job(&self, provider: usize) -> Arc<Job> {
         loop {
             let woken = self.wake.notified();
             tokio::pin!(woken);
             woken.as_mut().enable();
             let _idle = {
                 let mut state = self.state();
-                if let Some(job) = state.take() {
+                if let Some(job) = state.take(provider) {
                     return job;
                 }
-                state.idle += 1;
-                Idle(self)
+                state.queues[provider].idle += 1;
+                Idle(self, provider)
             };
             woken.await;
         }
     }
 
-    fn extra_job(&self) -> Option<Arc<Job>> {
+    fn extra_job(&self, provider: usize) -> Option<Arc<Job>> {
         let mut state = self.state();
-        if state.urgent.len() + state.ahead.len() <= state.idle {
+        let queue = &state.queues[provider];
+        if queue.urgent.len() + queue.ahead.len() <= queue.idle {
             return None;
         }
-        state.take()
+        state.take(provider)
     }
 
-    async fn run(&self) {
+    async fn run(&self, provider: usize) {
         let mut connection: Option<PooledConnection> = None;
         loop {
-            let ready = self.state().take();
+            let ready = self.state().take(provider);
             let job = match ready {
                 Some(job) => job,
                 None => {
                     if let Some(idle) = connection.take() {
-                        self.pool.release(idle);
+                        self.pools[provider].release(idle);
                     }
-                    self.next_job().await
+                    self.next_job(provider).await
                 }
             };
             let mut inflight = VecDeque::from([job]);
-            if let Err(error) = self.transfer(&mut connection, &mut inflight).await {
+            if let Err(error) = self
+                .transfer(provider, &mut connection, &mut inflight)
+                .await
+            {
                 if let Some(broken) = connection.take() {
-                    self.pool.discard(broken);
+                    self.pools[provider].discard(broken);
                 }
-                self.recover(inflight, error).await;
+                self.recover(provider, inflight, error).await;
             }
         }
     }
 
     async fn transfer(
         &self,
+        provider: usize,
         connection: &mut Option<PooledConnection>,
         inflight: &mut VecDeque<Arc<Job>>,
     ) -> Result<(), UsenetError> {
+        let pool = &self.pools[provider];
         let mut pooled = match connection.take() {
             Some(pooled) => pooled,
-            None => self.pool.acquire().await.map_err(failure)?,
+            None => pool.acquire().await.map_err(failure)?,
         };
         let depth = self.settings.pipeline.clamp(1, 32);
         let mut pipeline = Pipeline::new(depth as u8);
@@ -382,7 +485,9 @@ impl Fetcher {
         }
         while !inflight.is_empty() {
             while inflight.len() < depth {
-                let Some(job) = self.extra_job() else { break };
+                let Some(job) = self.extra_job(provider) else {
+                    break;
+                };
                 pipeline.submit(job.id.to_string(), 0);
                 inflight.push_back(job);
             }
@@ -397,7 +502,7 @@ impl Fetcher {
                 ) => received
                     .map_err(|_| UsenetError::Connection("the provider stopped answering".into()))?,
                 () = unwanted(inflight) => {
-                    self.pool.discard(pooled);
+                    pool.discard(pooled);
                     self.put_back(inflight.drain(..));
                     return Ok(());
                 }
@@ -413,6 +518,7 @@ impl Fetcher {
                     match decode(&response.data.unwrap_or_default()) {
                         Ok(article) => {
                             self.downloads.fetch_add(1, Ordering::Relaxed);
+                            self.state().queues[provider].failures = 0;
                             self.finish(&job, Ok(Arc::new(article)));
                         }
                         Err(error) => self.requeue(job, &error),
@@ -421,7 +527,7 @@ impl Fetcher {
                 Err(NntpError::ArticleNotFound(_) | NntpError::NoArticleSelected(_)) => {
                     if let Some(job) = inflight.pop_front() {
                         let id = job.id.to_string();
-                        self.finish(&job, Err(UsenetError::MissingArticle(id)));
+                        self.fail_over(job, UsenetError::MissingArticle(id));
                     }
                 }
                 Err(error) => return Err(failure(error)),
@@ -434,15 +540,26 @@ impl Fetcher {
     fn put_back(&self, jobs: impl Iterator<Item = Arc<Job>>) {
         let mut state = self.state();
         for job in jobs {
-            job.taken.store(false, Ordering::Relaxed);
-            state.urgent.push_back(job);
+            let provider = job.provider.load(Ordering::Relaxed);
+            state.queue(provider, job);
         }
         self.wake.notify_waiters();
     }
 
-    async fn recover(&self, inflight: VecDeque<Arc<Job>>, error: UsenetError) {
+    async fn recover(&self, provider: usize, inflight: VecDeque<Arc<Job>>, error: UsenetError) {
         if error == UsenetError::Authentication {
-            return self.fail_all(error);
+            for job in &inflight {
+                job.taken.store(false, Ordering::Relaxed);
+            }
+            return self.reject(provider);
+        }
+        if error != UsenetError::TooManyConnections {
+            let mut state = self.state();
+            let queue = &mut state.queues[provider];
+            queue.failures += 1;
+            if queue.failures >= MAX_FAILURES {
+                queue.down_until = Some(Instant::now() + DOWN_FOR);
+            }
         }
         for job in inflight {
             self.requeue(job, &error);

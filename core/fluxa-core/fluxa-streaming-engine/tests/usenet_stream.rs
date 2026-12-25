@@ -23,7 +23,7 @@ fn server(port: u16) -> NntpServer {
 
 async fn open(post: Post, behaviour: Behaviour, settings: Settings) -> (Stream, Mock) {
     let mock = support::serve(post.articles, behaviour, 0).await;
-    let stream = usenet_engine::open(post.nzb.as_bytes(), server(mock.port), settings)
+    let stream = usenet_engine::open(post.nzb.as_bytes(), vec![server(mock.port)], settings)
         .await
         .unwrap();
     (stream, mock)
@@ -257,8 +257,12 @@ async fn article_refused_with_423_counts_as_missing() {
         ..Behaviour::default()
     };
     let mock = support::serve(post.articles, behaviour, 0).await;
-    let gone =
-        usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+    let gone = usenet_engine::open(
+        post.nzb.as_bytes(),
+        vec![server(mock.port)],
+        Settings::default(),
+    )
+    .await;
     assert!(matches!(gone.err(), Some(UsenetError::MissingArticle(_))));
 }
 
@@ -268,14 +272,18 @@ async fn wrong_password_and_missing_article_are_reported() {
     let mock = support::serve(post.articles.clone(), Behaviour::default(), 0).await;
     let mut wrong = server(mock.port);
     wrong.password = "nope".into();
-    let refused = usenet_engine::open(post.nzb.as_bytes(), wrong, Settings::default()).await;
+    let refused = usenet_engine::open(post.nzb.as_bytes(), vec![wrong], Settings::default()).await;
     assert_eq!(refused.err(), Some(UsenetError::Authentication));
 
     let mut articles = post.articles;
     articles.remove("file0.part0@mock.invalid");
     let mock = support::serve(articles, Behaviour::default(), 0).await;
-    let gone =
-        usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+    let gone = usenet_engine::open(
+        post.nzb.as_bytes(),
+        vec![server(mock.port)],
+        Settings::default(),
+    )
+    .await;
     assert!(matches!(gone.err(), Some(UsenetError::MissingArticle(_))));
 }
 
@@ -305,13 +313,17 @@ async fn tls_provider_is_accepted_by_its_pinned_certificate() {
 
     let mut untrusted = server(mock.port);
     untrusted.tls = true;
-    let refused =
-        usenet_engine::open(post.nzb.as_bytes(), untrusted.clone(), Settings::default()).await;
+    let refused = usenet_engine::open(
+        post.nzb.as_bytes(),
+        vec![untrusted.clone()],
+        Settings::default(),
+    )
+    .await;
     assert!(matches!(refused.err(), Some(UsenetError::Connection(_))));
 
     let fingerprint = sha2::Sha256::digest(&certificate);
     untrusted.trusted_fingerprint = Some(fingerprint.iter().map(|b| format!("{b:02x}")).collect());
-    let stream = usenet_engine::open(post.nzb.as_bytes(), untrusted, Settings::default())
+    let stream = usenet_engine::open(post.nzb.as_bytes(), vec![untrusted], Settings::default())
         .await
         .unwrap();
     let (_, body) = fetch(&stream.url, None).await;
@@ -321,8 +333,12 @@ async fn tls_provider_is_accepted_by_its_pinned_certificate() {
 async fn refusal(name: &str, volume: Vec<u8>) -> String {
     let post = support::post(&[(name.into(), volume)], ARTICLE);
     let mock = support::serve(post.articles, Behaviour::default(), 0).await;
-    let opened =
-        usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+    let opened = usenet_engine::open(
+        post.nzb.as_bytes(),
+        vec![server(mock.port)],
+        Settings::default(),
+    )
+    .await;
     match opened.err() {
         Some(UsenetError::BadArchive(why)) => why,
         other => panic!("expected a bad archive, got {other:?}"),
@@ -380,8 +396,12 @@ async fn volume_number_at_the_integer_limit_is_not_a_volume() {
     let name = format!("a.r{}", usize::MAX);
     let post = support::post(&[(name, support::payload(100, 1))], ARTICLE);
     let mock = support::serve(post.articles, Behaviour::default(), 0).await;
-    let opened =
-        usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+    let opened = usenet_engine::open(
+        post.nzb.as_bytes(),
+        vec![server(mock.port)],
+        Settings::default(),
+    )
+    .await;
     assert_eq!(opened.err(), Some(UsenetError::NoVideo));
 }
 
@@ -394,11 +414,56 @@ async fn endless_replies_are_cut_off() {
             ..Behaviour::default()
         };
         let mock = support::serve(post.articles, behaviour, 0).await;
-        let opened =
-            usenet_engine::open(post.nzb.as_bytes(), server(mock.port), Settings::default()).await;
+        let opened = usenet_engine::open(
+            post.nzb.as_bytes(),
+            vec![server(mock.port)],
+            Settings::default(),
+        )
+        .await;
         let Some(UsenetError::Connection(why)) = opened.err() else {
             panic!("the reply was accepted");
         };
         assert!(why.contains("byte bound"), "{why}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_articles_are_fetched_from_the_next_provider() {
+    let data = support::payload(200_000, 21);
+    let post = support::post(&[("a.mkv".into(), data.clone())], ARTICLE);
+    let mut holed = post.articles.clone();
+    holed
+        .retain(|id, _| !id.ends_with("part3@mock.invalid") && !id.ends_with("part7@mock.invalid"));
+    let first = support::serve(holed, Behaviour::default(), 0).await;
+    let second = support::serve(post.articles, Behaviour::default(), 0).await;
+    let providers = vec![server(first.port), server(second.port)];
+    let stream = usenet_engine::open(post.nzb.as_bytes(), providers, Settings::default())
+        .await
+        .unwrap();
+    let (_, body) = fetch(&stream.url, None).await;
+    assert!(body == data);
+    assert_eq!(second.counters.bodies.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_that_rejects_the_login_or_is_unreachable_is_skipped() {
+    let data = support::payload(100_000, 22);
+    let post = support::post(&[("a.mkv".into(), data.clone())], ARTICLE);
+    let mock = support::serve(post.articles, Behaviour::default(), 0).await;
+    let mut rejected = server(mock.port);
+    rejected.password = "wrong".into();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let unreachable = server(closed.local_addr().unwrap().port());
+    drop(closed);
+    let providers = vec![rejected.clone(), unreachable, server(mock.port)];
+    let stream = usenet_engine::open(post.nzb.as_bytes(), providers, Settings::default())
+        .await
+        .unwrap();
+    let (_, body) = fetch(&stream.url, None).await;
+    assert!(body == data);
+    assert_eq!(
+        usenet_engine::probe(&rejected).await,
+        Err(UsenetError::Authentication)
+    );
+    assert_eq!(usenet_engine::probe(&server(mock.port)).await, Ok(()));
 }

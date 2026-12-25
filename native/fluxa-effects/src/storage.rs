@@ -21,6 +21,10 @@ impl Storage {
         format!("media_servers_{}", sanitize_key(profile_id))
     }
 
+    pub fn usenet_key(profile_id: &str) -> String {
+        format!("usenet_{}", sanitize_key(profile_id))
+    }
+
     pub fn prefs_key(profile_id: &str) -> String {
         format!("prefs_{}", sanitize_key(profile_id))
     }

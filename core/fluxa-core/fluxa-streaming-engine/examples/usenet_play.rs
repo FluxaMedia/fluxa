@@ -19,7 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         trusted_fingerprint: None,
     };
     let nzb = std::fs::read(path)?;
-    let stream = usenet_engine::open(&nzb, server, Settings::default()).await?;
+    let stream = usenet_engine::open(&nzb, vec![server], Settings::default()).await?;
     eprintln!("{} ({} bytes), Ctrl-C to stop", stream.name, stream.size);
     println!("{}", stream.url);
     std::future::pending().await

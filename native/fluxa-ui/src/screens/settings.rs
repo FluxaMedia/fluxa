@@ -3,6 +3,11 @@ use crate::*;
 mod about;
 mod account;
 mod addons;
+mod usenet;
+pub use usenet::{
+    UsenetModel, UsenetProviderAction, UsenetProviderRow, usenet_field_label, usenet_input,
+    usenet_provider_action,
+};
 mod ambient;
 mod badges;
 mod blocks;

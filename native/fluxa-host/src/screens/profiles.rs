@@ -557,6 +557,7 @@ pub(crate) fn clear_typed_settings(state: &mut RendererState) {
     let settings = &mut state.settings;
     settings.poster_fields = Default::default();
     settings.server_fields = Default::default();
+    settings.usenet = Default::default();
     settings.badge_fields = Default::default();
     settings.collection_fields = Default::default();
     settings.addon_url.clear();

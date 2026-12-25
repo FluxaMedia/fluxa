@@ -296,6 +296,7 @@ pub(super) fn page_blocks(settings: &SettingsModel, title: &str, language: &str)
         "Add-ons" => super::addons::addons_blocks(settings, language),
         "Plugins" => super::addons::plugins_blocks(settings, language),
         "Servers" => super::addons::servers_blocks(settings, language),
+        "Usenet" => super::usenet::usenet_blocks(settings, language),
         "Streamkit Addons" => super::addons::streamkit_blocks(settings, language),
         _ => Vec::new(),
     }
