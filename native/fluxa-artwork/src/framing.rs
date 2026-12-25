@@ -140,6 +140,32 @@ pub fn framing_center(profile: &[f32], visible: f32) -> f32 {
     left + visible * 0.5
 }
 
+pub const FROST_SIZE: [u32; 2] = [24, 36];
+
+pub(super) fn frost(image: &RgbaImage) -> std::sync::Arc<[u8]> {
+    let [width, height] = FROST_SIZE;
+    let small = image::imageops::thumbnail(image, width, height);
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0u32; 3];
+            let mut count = 0;
+            for ny in y.saturating_sub(1)..(y + 2).min(height) {
+                for nx in x.saturating_sub(1)..(x + 2).min(width) {
+                    let pixel = small.get_pixel(nx, ny).0;
+                    for channel in 0..3 {
+                        sum[channel] += u32::from(pixel[channel]);
+                    }
+                    count += 1;
+                }
+            }
+            out.extend(sum.map(|value| (value / count) as u8));
+            out.push(255);
+        }
+    }
+    out.into()
+}
+
 pub(super) fn edge_tones(image: &RgbaImage) -> [[u8; 3]; 2] {
     let (width, height) = image.dimensions();
     let average = |rows: std::ops::Range<u32>| {

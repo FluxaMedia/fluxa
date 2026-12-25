@@ -24,11 +24,15 @@
   --sash-black: #0A0A0CE8;
   --sash-frosted-fill: #222228CD;
   --sash-frosted-border: #FFFFFF50;
+  --sash-frost-tint: #16161C80;
   --sash-silver-border: #C0C0C8;
   --sash-silver-text: #ECECF0;
   --sash-gold-border: #D4AF37;
   --sash-gold-text: #F4DC8C;
   --sash-shadow: #0000006E;
+  --medal-gold: #E8C15A;
+  --medal-silver: #C9CDD6;
+  --medal-bronze: #C98A55;
   --code-cell-fill: #FFFFFF0D;
   --code-cell-edge-active: #FFFFFFAA;
   --code-cell-edge: #FFFFFF1A;

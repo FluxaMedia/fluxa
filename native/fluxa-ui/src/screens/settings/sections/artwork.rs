@@ -57,7 +57,7 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
     row(
         "Overlay preset",
         "posterPreset",
-        &["custom", "clean", "classic", "cinema"],
+        &["custom", "clean", "classic", "cinema", "tinted", "medal"],
     ),
     row(
         "Badge size",
@@ -96,6 +96,7 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
             "bar",
             "band",
             "clean",
+            "divider",
             "number",
             "minimal",
             "frosted",

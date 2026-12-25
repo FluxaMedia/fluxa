@@ -61,6 +61,9 @@ pub trait HomeAssets {
     fn emoji(&mut self, _cluster: &str) -> Option<TextureId> {
         None
     }
+    fn frosted_texture(&mut self, _url: Option<&str>) -> Option<TextureId> {
+        None
+    }
     fn artwork_tones(&self, _url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         None
     }

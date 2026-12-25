@@ -14,19 +14,19 @@ pub struct ArtworkFetcher {
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>, std::sync::Arc<[u8]>), String>,
     )>,
     pub(super) receiver: Receiver<(
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>, std::sync::Arc<[u8]>), String>,
     )>,
     pub(super) landed: std::collections::VecDeque<(
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>, std::sync::Arc<[u8]>), String>,
     )>,
     /// Covers both queued and active work, so repeated immediate-mode draws
     /// coalesce into one fetch instead of filling the queue with duplicates.
@@ -271,7 +271,8 @@ impl ArtworkFetcher {
             let result = result.map(|mut prepared| {
                 if let Some(cooked) = &prepared.cooked {
                     let (tones, focus) = (cooked.tones, cooked.focus.clone());
-                    return (prepared, 0.0, tones, focus);
+                    let frost = cooked.frost.clone();
+                    return (prepared, 0.0, tones, focus, frost);
                 }
                 if prepared.animation.is_none() && !prepared.warm_only {
                     trim_transparent_margins(&mut prepared.image);
@@ -279,7 +280,8 @@ impl ArtworkFetcher {
                 let ratio = transparent_ratio(&prepared.image);
                 let tones = edge_tones(&prepared.image);
                 let focus: std::sync::Arc<[f32]> = column_profile(&prepared.image).into();
-                (prepared, ratio, tones, focus)
+                let frost = frost(&prepared.image);
+                (prepared, ratio, tones, focus, frost)
             });
             let _ = sender.send((source_url, target_size, animated, result));
         });
@@ -311,7 +313,7 @@ impl ArtworkFetcher {
             self.in_flight.remove(&key);
             self.in_flight_prefetch.remove(&key);
             match result {
-                Ok((image, transparent_ratio, tones, focus)) => {
+                Ok((image, transparent_ratio, tones, focus, frost)) => {
                     self.failed.remove(&key);
                     if image.warm_only {
                         continue;
@@ -325,6 +327,7 @@ impl ArtworkFetcher {
                         transparent_ratio,
                         tones,
                         focus,
+                        frost,
                         animation_requested: animated,
                         prefetch,
                     });

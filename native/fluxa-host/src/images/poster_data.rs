@@ -49,6 +49,20 @@ fn preset(name: &str) -> &'static [(&'static str, &'static str)] {
             ("posterTopGradient", "high"),
             ("posterScoreScale", "hundred"),
         ],
+        "tinted" => &[
+            ("posterRatingPosition", "band"),
+            ("posterSashStyle", "notch"),
+            ("posterNotchStyle", "tinted"),
+            ("posterBandStyle", "light"),
+            ("posterTopGradient", "off"),
+            ("posterScoreScale", "hundred"),
+        ],
+        "medal" => &[
+            ("posterRatingPosition", "divider"),
+            ("posterSashStyle", "diagonal"),
+            ("posterNotchStyle", "tinted"),
+            ("posterTopGradient", "off"),
+        ],
         _ => &[],
     }
 }

@@ -94,6 +94,7 @@ struct ConvertedArtwork {
     transparent_ratio: f32,
     tones: [[u8; 3]; 2],
     focus: std::sync::Arc<[f32]>,
+    frost: std::sync::Arc<[u8]>,
 }
 
 pub(crate) struct ArtworkLoader {
@@ -119,6 +120,8 @@ pub(crate) struct ArtworkLoader {
     transparent_pixel_ratio: HashMap<String, f32>,
     pub(crate) tones: HashMap<String, [[u8; 3]; 2]>,
     focus: HashMap<String, std::sync::Arc<[f32]>>,
+    frost: HashMap<String, std::sync::Arc<[u8]>>,
+    frosted: HashMap<String, fluxa_ui::gfx::TextureHandle>,
     access_counter: u64,
     disabled: bool,
 }
@@ -252,6 +255,8 @@ impl ArtworkLoader {
             transparent_pixel_ratio: HashMap::new(),
             tones: HashMap::new(),
             focus: HashMap::new(),
+            frost: HashMap::new(),
+            frosted: HashMap::new(),
             access_counter: 0,
             disabled: std::env::var_os("FLUXA_NATIVE_DISABLE_ARTWORK").is_some(),
         }
@@ -331,6 +336,7 @@ impl ArtworkLoader {
             .insert(key.clone(), prepared.transparent_ratio);
         self.tones.insert(key.clone(), prepared.tones);
         self.focus.insert(key.clone(), prepared.focus);
+        self.frost.insert(key.clone(), prepared.frost);
         let _ = self.decoded.put_with_weight(key, image);
     }
 
@@ -367,6 +373,7 @@ impl ArtworkLoader {
                 transparent_ratio: prepared.transparent_ratio,
                 tones: prepared.tones,
                 focus: prepared.focus,
+                frost: prepared.frost,
             });
         }
         let mut ready = Vec::new();
@@ -422,12 +429,14 @@ impl ArtworkLoader {
             let transparent_ratio = converted.transparent_ratio;
             let tones = converted.tones;
             let focus = converted.focus;
+            let frost = converted.frost;
             let image = converted.image;
             if !animated {
                 self.transparent_pixel_ratio
                     .insert(key.clone(), transparent_ratio);
                 self.tones.insert(key.clone(), tones);
                 self.focus.insert(key.clone(), focus);
+                self.frost.insert(key.clone(), frost);
                 if !fluxa_artwork::low_memory() {
                     let _ = self.decoded.put_with_weight(key.clone(), image.clone());
                 }
@@ -890,6 +899,21 @@ impl ArtworkLoader {
             .get(&url)
             .and_then(|key| self.tones.get(key))
             .copied()
+    }
+
+    pub(crate) fn frosted(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
+        let url = fluxa_artwork::normalize_url(url?)?;
+        let key = self.latest_keys.get(&url)?;
+        if let Some(texture) = self.frosted.get(key) {
+            return Some(texture.id());
+        }
+        let pixels = self.frost.get(key)?;
+        let [width, height] = fluxa_artwork::FROST_SIZE.map(|side| side as usize);
+        let image = fluxa_ui::gfx::ColorImage::from_rgba_premultiplied([width, height], pixels);
+        let texture = self.context.as_ref()?.load_texture(image, fluxa_ui::gfx::TextureOptions::LINEAR);
+        let id = texture.id();
+        self.frosted.insert(key.clone(), texture);
+        Some(id)
     }
 
     pub(crate) fn focus(&self, url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {

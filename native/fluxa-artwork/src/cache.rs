@@ -123,11 +123,14 @@ pub(super) fn read_packed_cache(path: &Path, format: BlockFormat) -> Option<Cook
     let word = |at: usize| Some(u32::from_le_bytes(header[at..at + 4].try_into().ok()?));
     let (width, height, columns) = (word(5)?, word(9)?, word(19)? as usize);
     let size = crate::blocks::packed_len(width, height);
-    if columns > 4096 || len != header.len() + columns * 4 + size {
+    let frost_len = (crate::FROST_SIZE[0] * crate::FROST_SIZE[1] * 4) as usize;
+    if columns > 4096 || len != header.len() + columns * 4 + frost_len + size {
         return None;
     }
     let mut focus = vec![0; columns * 4];
     file.read_exact(&mut focus).ok()?;
+    let mut frost = vec![0; frost_len];
+    file.read_exact(&mut frost).ok()?;
     let mut blocks = vec![0; size];
     file.read_exact(&mut blocks).ok()?;
     touch(&file);
@@ -146,6 +149,7 @@ pub(super) fn read_packed_cache(path: &Path, format: BlockFormat) -> Option<Cook
             .chunks_exact(4)
             .map(|value| f32::from_le_bytes([value[0], value[1], value[2], value[3]]))
             .collect(),
+        frost: frost.into(),
     })
 }
 
@@ -154,6 +158,7 @@ pub(super) fn write_packed_cache(path: &Path, cooked: &Cooked) {
         packed,
         tones,
         focus,
+        frost,
     } = cooked;
     let mut header = Vec::with_capacity(RASTER_HEADER_LEN + 10 + focus.len() * 4);
     header.extend_from_slice(packed.format.cache_magic());
@@ -162,6 +167,7 @@ pub(super) fn write_packed_cache(path: &Path, cooked: &Cooked) {
     header.extend_from_slice(tones.as_flattened());
     header.extend_from_slice(&(focus.len() as u32).to_le_bytes());
     header.extend(focus.iter().flat_map(|value| value.to_le_bytes()));
+    header.extend_from_slice(frost);
     write_cache(path, header.len() + packed.blocks.len(), |file| {
         file.write_all(&header)?;
         file.write_all(&packed.blocks)

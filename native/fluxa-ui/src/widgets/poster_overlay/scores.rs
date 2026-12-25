@@ -31,6 +31,61 @@ pub(super) fn score_colors(score: f32) -> (Color32, Color32) {
     (soft(left), soft(right))
 }
 
+fn medal(score: f32) -> Color32 {
+    crate::vars::paint(match score {
+        s if s >= 8.0 => "medal-gold",
+        s if s >= 7.0 => "medal-silver",
+        _ => "medal-bronze",
+    })
+}
+
+pub(super) fn score_divider(
+    canvas: &mut Canvas,
+    rect: Rect,
+    rating: Option<f32>,
+    facts: &PosterFacts,
+    overlays: &PosterOverlays,
+) -> f32 {
+    let size = crate::vars::scaled("poster-sizes-score-caption", rect.width() * overlays.scale);
+    let (first, second) = match overlays.meta_order {
+        MetaOrder::YearGenreScore => (&facts.year, &facts.genre),
+        MetaOrder::GenreYearScore => (&facts.genre, &facts.year),
+    };
+    let max = rect.width() * 0.56;
+    let labels: Vec<_> = [first, second]
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .map(|text| canvas.bold_within(text, size, max))
+        .collect();
+    let Some(height) = labels.first().map(|label| label.size().y) else {
+        return 0.0;
+    };
+    let gap = size * 0.5;
+    let line = (size * 0.18).max(2.0);
+    let joints = (labels.len() - 1).max(1) as f32;
+    let width = labels.iter().map(|label| label.size().x).sum::<f32>() + joints * (gap * 2.0 + line);
+    let center_y = rect.bottom() - rect.height() * 0.04 - height * 0.5;
+    let mut x = rect.right() - rect.width() * 0.05 - width.min(rect.width() * 0.9);
+    let bar = |canvas: &mut Canvas, x: f32| {
+        let body = Rect::from_min_size(
+            Pos2::new(x, center_y - height * 0.38),
+            Vec2::new(line, height * 0.76),
+        );
+        canvas.fill(body, line * 0.5, rating.map_or(Color32::WHITE, medal));
+    };
+    let single = labels.len() == 1;
+    for (index, label) in labels.into_iter().enumerate() {
+        if index > 0 || single {
+            x += gap;
+            bar(canvas, x);
+            x += line + gap;
+        }
+        canvas.text(&label, Pos2::new(x, center_y - height * 0.5), text_primary());
+        x += label.size().x;
+    }
+    (rect.bottom() - center_y + height) / rect.height()
+}
+
 pub(super) fn score_bar(
     canvas: &mut Canvas,
     rect: Rect,
@@ -146,6 +201,7 @@ pub(super) fn score_frosted(
     rating: Option<f32>,
     caption: &str,
     scale: f32,
+    frost: Option<TextureId>,
 ) -> f32 {
     let height = (rect.height() * 0.09 * scale).max(18.0);
     let bar = crate::geometry::flex::anchored(
@@ -154,7 +210,12 @@ pub(super) fn score_frosted(
         Vec2::new(rect.width(), height),
         0.0,
     );
-    canvas.fill(bar, 0.0, shade(Shade::Scrim));
+    if let Some(texture) = frost {
+        canvas.frosted(texture, rect, bar, [0.0; 4]);
+        canvas.fill(bar, 0.0, crate::vars::paint("sash-frost-tint"));
+    } else {
+        canvas.fill(bar, 0.0, shade(Shade::Scrim));
+    }
     canvas.fill(
         crate::geometry::flex::anchored(
             bar,

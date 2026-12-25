@@ -82,6 +82,19 @@ impl<'a> Canvas<'a> {
         self.quad(rect, [0.0; 4], Fill::Solid(rgba(tint)), None, Some(picture));
     }
 
+    pub(crate) fn frosted(&mut self, texture: TextureId, art: Rect, body: Rect, radii: [f32; 4]) {
+        let picture = Picture {
+            texture: texture_key(texture),
+            uv: fluxa_scene::Rect::new(
+                (body.left() - art.left()) / art.width(),
+                (body.top() - art.top()) / art.height(),
+                body.width() / art.width(),
+                body.height() / art.height(),
+            ),
+        };
+        self.quad(body, radii, Fill::Solid(rgba(Color32::WHITE)), None, Some(picture));
+    }
+
     pub(crate) fn icon(&mut self, assets: &impl HomeAssets, name: &str, rect: Rect, tint: Color32) {
         if let Some(texture) = assets.icon(name) {
             self.image(texture, rect, tint);

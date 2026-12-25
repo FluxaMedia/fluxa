@@ -19,7 +19,7 @@ mod blocks;
 pub use blocks::{BlockFormat, Packed, resident_estimate, set_block_format};
 mod framing;
 use framing::*;
-pub use framing::{column_profile, framing_center};
+pub use framing::{FROST_SIZE, column_profile, framing_center};
 mod cache;
 mod gate;
 use gate::*;
@@ -141,6 +141,7 @@ pub struct PreparedArtwork {
     pub transparent_ratio: f32,
     pub tones: [[u8; 3]; 2],
     pub focus: std::sync::Arc<[f32]>,
+    pub frost: std::sync::Arc<[u8]>,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +149,7 @@ struct Cooked {
     packed: Packed,
     tones: [[u8; 3]; 2],
     focus: std::sync::Arc<[f32]>,
+    frost: std::sync::Arc<[u8]>,
 }
 
 #[derive(Clone, Debug, Default)]

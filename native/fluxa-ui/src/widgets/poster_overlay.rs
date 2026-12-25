@@ -94,6 +94,7 @@ pub enum Placement {
     Sash,
     Band,
     Clean,
+    Divider,
 }
 
 impl Placement {
@@ -110,6 +111,7 @@ impl Placement {
             Some("sash") => Placement::Sash,
             Some("band") => Placement::Band,
             Some("clean") => Placement::Clean,
+            Some("divider") => Placement::Divider,
             _ => Placement::TopLeft,
         }
     }
@@ -453,7 +455,8 @@ pub(crate) fn dress(canvas: &mut Canvas, assets: &mut impl HomeAssets, rect: Rec
         canvas.artwork(assets, &url, bounds, center);
     }
     let tones = assets.artwork_tones(card.artwork_url.as_deref());
-    paint(canvas, assets, rect, card, tones);
+    let frost = assets.frosted_texture(card.artwork_url.as_deref());
+    paint(canvas, assets, rect, card, tones, frost);
 }
 
 pub(crate) fn paint(
@@ -462,6 +465,7 @@ pub(crate) fn paint(
     rect: Rect,
     card: &HomeCard,
     tones: Option<[[u8; 3]; 2]>,
+    frost: Option<TextureId>,
 ) {
     if card.row_kind == HomeRowKind::Collection {
         return;
@@ -534,7 +538,7 @@ pub(crate) fn paint(
         .and_then(|enrichment| enrichment.trending(facts));
     let mut drop = 0.0;
     if let Some(kind) = sashes::pick(&overlays, facts, graded, trending) {
-        let tab = sashes::draw(canvas, rect, &overlays, kind, tones.map(|[_, tint]| tint));
+        let tab = sashes::draw(canvas, rect, &overlays, kind, tones.map(|[_, tint]| tint), frost);
         match (overlays.sash_style, tab) {
             (SashStyle::Diagonal, _) => stacks[Placement::TopRight as usize] = rect.width() * 0.34,
             (SashStyle::Notch | SashStyle::Chip, Some(tab))
@@ -627,6 +631,7 @@ pub(crate) fn paint(
                 rating,
                 &facts.caption,
                 overlays.scale,
+                frost,
             ),
             Some(Placement::Band) => {
                 let meta = meta::meta(facts, rating, &overlays, graded);
@@ -636,6 +641,10 @@ pub(crate) fn paint(
                 vignette(canvas);
                 let meta = meta::meta(facts, rating, &overlays, graded);
                 meta::score_clean(canvas, assets, rect, meta, &overlays)
+            }
+            Some(Placement::Divider) => {
+                vignette(canvas);
+                score_divider(canvas, rect, rating, facts, &overlays)
             }
             _ => 0.0,
         };
@@ -694,6 +703,7 @@ pub(crate) fn paint(
                 | Placement::Frosted
                 | Placement::Band
                 | Placement::Clean
+                | Placement::Divider
                 | Placement::Sash
         )
     });

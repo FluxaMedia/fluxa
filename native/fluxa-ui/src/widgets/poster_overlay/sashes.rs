@@ -282,6 +282,7 @@ impl Graded {
 }
 
 struct Look {
+    frost: Option<TextureId>,
     fill: Color32,
     border: Option<Color32>,
     text: Color32,
@@ -291,21 +292,25 @@ fn look(kind: NotchLook, tint: Option<[u8; 3]>, accent: Color32) -> Look {
     let black = crate::vars::paint("sash-black");
     match kind {
         NotchLook::Frosted => Look {
+            frost: None,
             fill: crate::vars::paint("sash-frosted-fill"),
             border: Some(crate::vars::paint("sash-frosted-border")),
             text: Color32::WHITE,
         },
         NotchLook::Black => Look {
+            frost: None,
             fill: black,
             border: None,
             text: Color32::WHITE,
         },
         NotchLook::Silver => Look {
+            frost: None,
             fill: black,
             border: Some(crate::vars::paint("sash-silver-border")),
             text: crate::vars::paint("sash-silver-text"),
         },
         NotchLook::Gold => Look {
+            frost: None,
             fill: black,
             border: Some(crate::vars::paint("sash-gold-border")),
             text: crate::vars::paint("sash-gold-text"),
@@ -314,6 +319,7 @@ fn look(kind: NotchLook, tint: Option<[u8; 3]>, accent: Color32) -> Look {
             let [r, g, b] = tint.unwrap_or([accent.r(), accent.g(), accent.b()]);
             let dim = |c: u8| (c as f32 * 0.45) as u8;
             Look {
+                frost: None,
                 fill: Color32::from_rgba_unmultiplied(dim(r), dim(g), dim(b), 238),
                 border: Some(Color32::from_rgba_unmultiplied(r, g, b, 150)),
                 text: Color32::WHITE,
@@ -328,21 +334,36 @@ pub(super) fn draw(
     overlays: &PosterOverlays,
     kind: SashKind,
     tint: Option<[u8; 3]>,
+    frost: Option<TextureId>,
 ) -> Option<Rect> {
     let label = kind.label(overlays);
     match overlays.sash_style {
         SashStyle::Diagonal => {
-            sash(canvas, rect, kind.colors(), &label);
+            let colors = match tint.filter(|_| overlays.notch_look == NotchLook::Tinted) {
+                Some([r, g, b]) => {
+                    let dim = |c: u8| (c as f32 * 0.45) as u8;
+                    (Color32::from_rgb(dim(r), dim(g), dim(b)), Color32::from_rgb(r, g, b))
+                }
+                None => kind.colors(),
+            };
+            sash(canvas, rect, colors, &label);
             None
         }
         style => {
-            let look = look(overlays.notch_look, tint, kind.colors().1);
+            let mut look = look(overlays.notch_look, tint, kind.colors().1);
+            if overlays.notch_look == NotchLook::Frosted && frost.is_some() {
+                look.frost = frost;
+                look.fill = crate::vars::paint("sash-frost-tint");
+            }
             Some(tab(canvas, rect, &label, &look, style, overlays.scale))
         }
     }
 }
 
-fn plate(canvas: &mut Canvas, body: Rect, radii: [f32; 4], look: &Look) {
+fn plate(canvas: &mut Canvas, art: Rect, body: Rect, radii: [f32; 4], look: &Look) {
+    if let Some(texture) = look.frost {
+        canvas.frosted(texture, art, body, radii);
+    }
     canvas.fill_corners(body, radii, look.fill);
     if let Some(border) = look.border {
         canvas.stroke(body, radii, stroke::hairline().max(1.0), border);
@@ -388,7 +409,7 @@ fn tab(
                 radii,
                 crate::vars::paint("sash-shadow"),
             );
-            plate(canvas, body, radii, look);
+            plate(canvas, rect, body, radii, look);
             canvas.centered(&text, body.center(), look.text);
             body
         }
@@ -401,7 +422,7 @@ fn tab(
                 inset,
             );
             shadow(canvas, body);
-            plate(canvas, body, [round; 4], look);
+            plate(canvas, rect, body, [round; 4], look);
             canvas.centered(&text, body.center(), look.text);
             body
         }
@@ -412,7 +433,7 @@ fn tab(
                 Vec2::new(height, width),
                 0.0,
             );
-            plate(canvas, body, [0.0, round, round, 0.0], look);
+            plate(canvas, rect, body, [0.0, round, round, 0.0], look);
             canvas.turned(body.center(), -std::f32::consts::FRAC_PI_2, |canvas| {
                 canvas.centered(&text, body.center(), look.text);
             });

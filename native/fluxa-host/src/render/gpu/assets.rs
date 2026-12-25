@@ -119,6 +119,9 @@ impl HomeAssets for HostAssets<'_> {
         self.artwork
             .prefetch_animated_for_priority(url, target_size);
     }
+    fn frosted_texture(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
+        self.artwork.frosted(url)
+    }
     fn artwork_tones(&self, url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         self.artwork.tones(url)
     }
