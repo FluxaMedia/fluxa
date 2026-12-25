@@ -2704,7 +2704,7 @@
   },
   "continue_meta": {
     "type": "column",
-    "class": "continue-meta no-tv",
+    "class": "continue-meta",
     "children": [
       {
         "type": "text",
