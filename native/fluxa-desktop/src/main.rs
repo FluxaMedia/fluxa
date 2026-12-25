@@ -34,6 +34,8 @@ mod mpv;
 use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
+#[cfg(target_os = "linux")]
+mod wayland_hdr;
 
 #[cfg(target_os = "macos")]
 const BACKENDS: &[GraphicsBackend] = &[GraphicsBackend::Vulkan, GraphicsBackend::Metal];
@@ -679,6 +681,18 @@ impl ApplicationHandler<LoopEvent> for App {
                 })
             }
         };
+        #[cfg(target_os = "linux")]
+        {
+            use winit::raw_window_handle::{
+                HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
+            };
+            if let (Ok(display), Ok(handle)) = (window.display_handle(), window.window_handle())
+                && let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) =
+                    (display.as_raw(), handle.as_raw())
+            {
+                wayland_hdr::watch(display.display, handle.surface);
+            }
+        }
         host.surface_created(surface, size.width, size.height);
         match data_dir {
             Some(directory) => {

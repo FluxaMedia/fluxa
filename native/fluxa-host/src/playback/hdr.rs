@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use fluxa_renderer::hdr_compose::{HdrCompose, HdrEncoding, HdrFrame};
 
@@ -6,6 +7,18 @@ static REQUESTED: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static PEAK_NITS: AtomicU32 = AtomicU32::new(0);
 static REPORTED: AtomicBool = AtomicBool::new(false);
+static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
+
+type Probe = Box<dyn Fn() -> Option<bool> + Send>;
+
+pub fn set_display_probe(probe: impl Fn() -> Option<bool> + Send + 'static) {
+    *PROBE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(probe));
+}
+
+fn probe_display() -> Option<bool> {
+    let probe = PROBE.lock().unwrap_or_else(PoisonError::into_inner);
+    probe.as_ref().and_then(|probe| probe())
+}
 
 pub fn request(enabled: bool) {
     REQUESTED.store(enabled, Ordering::Release);
@@ -56,7 +69,9 @@ pub(crate) fn pick_hdr_output(capabilities: &wgpu::SurfaceCapabilities) -> Optio
 
 pub(crate) fn display_in_hdr_mode(display: &wgpu::DisplayHdrInfo) -> bool {
     let reported = display.coarse.and_then(|coarse| coarse.high_dynamic_range);
-    reported != Some(false)
+    reported
+        .or_else(probe_display)
+        .unwrap_or(!cfg!(target_os = "linux"))
 }
 
 pub(crate) fn describe_display(display: &wgpu::DisplayHdrInfo) -> String {
@@ -264,9 +279,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_display_keeps_hdr_output() {
-        assert!(display_in_hdr_mode(&wgpu::DisplayHdrInfo::default()));
-        assert!(display_in_hdr_mode(&display(None)));
+    fn unknown_display_needs_an_answer_on_linux() {
+        let trusted = !cfg!(target_os = "linux");
+        assert_eq!(display_in_hdr_mode(&wgpu::DisplayHdrInfo::default()), trusted);
+        assert_eq!(display_in_hdr_mode(&display(None)), trusted);
         assert!(display_in_hdr_mode(&display(Some(true))));
     }
 
