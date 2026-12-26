@@ -88,6 +88,10 @@ pub(crate) fn open_file(state: &mut RendererState, uri: &str, title: &str) -> Va
     let mut player = PlayerSession::new(json!({"name": title, "type": "movie"}));
     player.local = true;
     player.started = true;
+    player.stale = state
+        .session
+        .as_ref()
+        .and_then(|session| session.snapshot().get("player").cloned());
     state.player = Some(player);
     state.scroll_reset_rows(Route::Player);
     state.shuffle = None;
