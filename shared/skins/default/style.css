@@ -1005,7 +1005,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .sources-card:focus { outline: none; background: var(--ink-strong); }
   .sources-split { display: flex; }
   .sources-split .sources-pane footer { height: 100%; align-items: center; justify-content: center; padding: 0 88px var(--space-9); gap: var(--gap-base); }
-  .sources-split .sources-pane footer section { direction: row; justify-content: center; align-items: center; padding: 0; width: 100%; }
+  .sources-split .sources-pane footer section { direction: column; justify-content: center; align-items: center; padding: 0; width: 100%; }
   .sources-split .source-logo { height: 5rem; width: 16rem; }
   .sources-split .sources-pane .overview { display: none; }
   .pointer-only { display: none; }
