@@ -109,6 +109,7 @@ pub struct AppleBackend {
     url: Option<String>,
     shaders: String,
     plan: ThumbnailPlan,
+    options: Vec<(String, String)>,
 }
 
 struct Player {
@@ -125,6 +126,7 @@ impl AppleBackend {
             url: None,
             shaders: String::new(),
             plan: ThumbnailPlan::default(),
+            options: Vec::new(),
         }
     }
 
@@ -133,6 +135,7 @@ impl AppleBackend {
         let plan = self.plan.clone();
         let result = fluxa_mpv::MpvClientHandle::new_with_apple_layer(self.layer, &self.shaders)
             .and_then(|(client, render)| {
+                client.apply_options(&self.options)?;
                 let session = MpvSession::open(client, url, start_at, false, &plan)?;
                 Ok(Player {
                     session,
@@ -176,6 +179,12 @@ impl AppleBackend {
 }
 
 impl VideoBackend for AppleBackend {
+    fn configure(&mut self, settings: &serde_json::Value) {
+        if let Some(plan) = fluxa_host::video_plan(settings, &serde_json::json!({})) {
+            self.options = fluxa_host::mpv_options(&plan);
+        }
+    }
+
     fn load(&mut self, _instance: &wgpu::Instance, _device: &wgpu::Device, url: &str) {
         self.start(url, None);
     }

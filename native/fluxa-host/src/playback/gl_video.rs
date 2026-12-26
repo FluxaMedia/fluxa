@@ -11,7 +11,7 @@ use serde_json::Value;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
-use crate::playback::audio::{audio_options, audio_plan};
+use crate::playback::audio::{mpv_options, video_plan};
 use crate::playback::mpv::{self, MpvSession};
 use crate::{
     PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend,
@@ -481,8 +481,8 @@ impl GlVideo {
 
 impl VideoBackend for GlVideo {
     fn configure(&mut self, settings: &Value) {
-        if let Some(plan) = audio_plan(settings, &(self.device_audio)()) {
-            self.audio = audio_options(&plan);
+        if let Some(plan) = video_plan(settings, &(self.device_audio)()) {
+            self.audio = mpv_options(&plan);
         }
     }
 

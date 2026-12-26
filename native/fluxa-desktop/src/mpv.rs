@@ -103,8 +103,8 @@ fn device_audio() -> serde_json::Value {
 
 impl VideoBackend for MpvBackend {
     fn configure(&mut self, settings: &serde_json::Value) {
-        if let Some(plan) = fluxa_host::audio_plan(settings, &device_audio()) {
-            self.audio = fluxa_host::audio_options(&plan);
+        if let Some(plan) = fluxa_host::video_plan(settings, &device_audio()) {
+            self.audio = fluxa_host::mpv_options(&plan);
         }
     }
 

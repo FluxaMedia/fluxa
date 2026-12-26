@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use crate::playback::audio::audio_plan;
+use crate::playback::audio::video_plan;
 use crate::{
     PlaybackStats, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend, VideoCommand,
     VideoStatus, VideoTrack,
@@ -34,7 +34,7 @@ impl VideoBridge {
     }
 
     fn push_config(&mut self) {
-        let Some(Value::Object(mut plan)) = audio_plan(&self.settings, &self.audio_output) else {
+        let Some(Value::Object(mut plan)) = video_plan(&self.settings, &self.audio_output) else {
             return;
         };
         plan.insert("type".to_owned(), json!("configure"));
