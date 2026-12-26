@@ -1,0 +1,234 @@
+use super::css;
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
+const RENAMED: [(&str, &str); 10] = [
+    ("color-background", "background"),
+    ("color-surface", "surface"),
+    ("color-surface-raised", "surface-raised"),
+    ("color-text-primary", "text"),
+    ("color-text-secondary", "text-soft"),
+    ("color-text-muted", "text-muted"),
+    ("color-border", "border"),
+    ("color-accent", "accent"),
+    ("color-accent-foreground", "accent-text"),
+    ("color-error", "danger"),
+];
+
+pub(crate) fn current(name: &str) -> &str {
+    RENAMED
+        .iter()
+        .find(|(old, _)| *old == name)
+        .map_or(name, |(_, new)| new)
+}
+
+pub(super) fn modernize(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("--") {
+        let after = &rest[start + 2..];
+        let end = after
+            .find(|ch: char| !(ch.is_alphanumeric() || ch == '-' || ch == '_'))
+            .unwrap_or(after.len());
+        out.push_str(&rest[..start + 2]);
+        out.push_str(current(&after[..end]));
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TokenKind {
+    Color,
+    Length,
+    Number,
+    Ratio,
+    Choice(Vec<String>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThemeToken {
+    pub name: String,
+    pub kind: TokenKind,
+    pub group: String,
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+}
+
+impl ThemeToken {
+    pub fn check(&self, value: &str) -> Result<(), String> {
+        let value = value.trim();
+        if value.contains("var(--") {
+            return Ok(());
+        }
+        let math = || super::math::Expr::parse(value).is_some();
+        let (fits, wanted) = match &self.kind {
+            TokenKind::Color => (
+                super::parse_paint(value)
+                    .is_some_and(|paint| !matches!(paint, super::Paint::Named(..))),
+                "a color like #FFB45C".to_owned(),
+            ),
+            TokenKind::Length => (math(), "a size like 12px".to_owned()),
+            TokenKind::Number => (math(), "a number like 1.2".to_owned()),
+            TokenKind::Ratio => (math(), "a shape like 2 / 3".to_owned()),
+            TokenKind::Choice(choices) => (
+                choices.iter().any(|choice| choice == value),
+                choices.join(", "),
+            ),
+        };
+        fits.then_some(())
+            .ok_or_else(|| format!("--{}: expected {wanted}, got `{value}`", self.name))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThemePart {
+    pub name: String,
+    pub matches: Vec<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Registry {
+    pub(super) tokens: Vec<ThemeToken>,
+    pub(super) parts: Vec<ThemePart>,
+    tags: BTreeSet<String>,
+}
+
+pub(super) fn registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(|| read(super::DEFAULT_SHEET))
+}
+
+fn read(sheet: &str) -> Registry {
+    let mut registry = Registry::default();
+    for (prelude, fields) in css::definitions(sheet) {
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(known, _)| known == name)
+                .map(|(_, value)| value.trim_matches('"'))
+        };
+        let number = |name: &str, fallback: f32| {
+            field(name)
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(fallback)
+        };
+        if let Some(name) = prelude.strip_prefix("@property --") {
+            registry.tokens.push(ThemeToken {
+                name: name.trim().to_owned(),
+                kind: match field("syntax").unwrap_or_default() {
+                    "<color>" => TokenKind::Color,
+                    "<length>" => TokenKind::Length,
+                    "<number>" => TokenKind::Number,
+                    "<ratio>" => TokenKind::Ratio,
+                    choices => TokenKind::Choice(
+                        choices
+                            .split('|')
+                            .map(|choice| choice.trim().to_owned())
+                            .collect(),
+                    ),
+                },
+                group: field("group").unwrap_or_default().to_owned(),
+                min: number("min", 0.0),
+                max: number("max", 1.0),
+                step: number("step", 1.0),
+            });
+        } else if let Some(name) = prelude.strip_prefix("@part ") {
+            registry.parts.push(ThemePart {
+                name: name.trim().to_owned(),
+                matches: super::paint::split_commas(field("match").unwrap_or_default())
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            });
+        }
+    }
+    registry.tags = css::tags(sheet)
+        .into_iter()
+        .chain(css::KINDS.map(str::to_owned))
+        .collect();
+    registry
+}
+
+impl Registry {
+    pub(super) fn defines(&self, prelude: &str) -> bool {
+        match prelude.strip_prefix("@property --") {
+            Some(name) => self.token(name.trim()).is_some(),
+            None => prelude
+                .strip_prefix("@part ")
+                .is_some_and(|name| self.parts.iter().any(|part| part.name == name.trim())),
+        }
+    }
+
+    pub(super) fn token(&self, name: &str) -> Option<&ThemeToken> {
+        self.tokens.iter().find(|token| token.name == name)
+    }
+
+    pub(super) fn part(&self, base: &str) -> Option<(&ThemePart, String)> {
+        let exact = |name: &str| self.parts.iter().find(|part| part.name == name);
+        if let Some(part) = exact(base) {
+            return Some((part, String::new()));
+        }
+        let (tag, classes) = base.split_once('.')?;
+        exact(tag).map(|part| (part, format!(".{classes}")))
+    }
+
+    pub(super) fn missing_tag(&self, tag: &str) -> Option<&str> {
+        if self.tags.contains(tag) || self.part(tag).is_some() {
+            return None;
+        }
+        nearest(
+            tag,
+            self.parts
+                .iter()
+                .map(|part| part.name.as_str())
+                .chain(self.tags.iter().map(String::as_str)),
+            2,
+        )
+    }
+
+    pub(super) fn mistyped_token(&self, name: &str) -> Option<&str> {
+        if self.token(name).is_some() || crate::vars::is_builtin(name) {
+            return None;
+        }
+        nearest(name, self.tokens.iter().map(|token| token.name.as_str()), 1)
+    }
+}
+
+pub(super) fn nearest<'a>(
+    word: &str,
+    known: impl Iterator<Item = &'a str>,
+    reach: usize,
+) -> Option<&'a str> {
+    if word.chars().count() < 4 {
+        return None;
+    }
+    known
+        .map(|candidate| (distance(word, candidate), candidate))
+        .filter(|(far, candidate)| *far <= reach && candidate.len() > 3)
+        .min_by_key(|(far, _)| *far)
+        .map(|(_, candidate)| candidate)
+}
+
+pub(super) fn hint<'a>(word: &str, known: impl Iterator<Item = &'a str>) -> String {
+    nearest(word, known, 2)
+        .map(|found| format!("; did you mean `{found}`?"))
+        .unwrap_or_default()
+}
+
+fn distance(from: &str, to: &str) -> usize {
+    let to: Vec<char> = to.chars().collect();
+    let mut row: Vec<usize> = (0..=to.len()).collect();
+    for (line, a) in from.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = line + 1;
+        for (at, b) in to.iter().enumerate() {
+            let replaced = diagonal + usize::from(a != *b);
+            diagonal = row[at + 1];
+            row[at + 1] = replaced.min(row[at] + 1).min(diagonal + 1);
+        }
+    }
+    row[to.len()]
+}

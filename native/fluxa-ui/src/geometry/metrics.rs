@@ -82,8 +82,36 @@ pub(crate) struct Theme {
 
 const CONTINUE_CARD_SCALE: f32 = 1.05;
 
+#[cfg(not(test))]
 static VIEW: RwLock<Option<(MetricsKey, View)>> = RwLock::new(None);
+#[cfg(not(test))]
 static THEME: RwLock<Option<(MetricsKey, Theme)>> = RwLock::new(None);
+
+#[cfg(test)]
+thread_local! {
+    static VIEW: RwLock<Option<(MetricsKey, View)>> = const { RwLock::new(None) };
+    static THEME: RwLock<Option<(MetricsKey, Theme)>> = const { RwLock::new(None) };
+}
+
+#[cfg(not(test))]
+fn on<T, R>(slot: &'static T, body: impl FnOnce(&T) -> R) -> R {
+    body(slot)
+}
+
+#[cfg(test)]
+fn on<T, R>(slot: &'static std::thread::LocalKey<T>, body: impl FnOnce(&T) -> R) -> R {
+    slot.with(body)
+}
+
+fn read<T: Copy>(slot: &RwLock<Option<(MetricsKey, T)>>) -> Option<(MetricsKey, T)> {
+    slot.read().ok().and_then(|slot| *slot)
+}
+
+fn write<T>(slot: &RwLock<Option<(MetricsKey, T)>>, value: Option<(MetricsKey, T)>) {
+    if let Ok(mut slot) = slot.write() {
+        *slot = value;
+    }
+}
 
 static BUTTON_HEIGHT: AtomicU32 = AtomicU32::new(0x4230_0000);
 static ICON_BUTTON: AtomicU32 = AtomicU32::new(0x4220_0000);
@@ -123,34 +151,29 @@ pub(crate) fn input() -> &'static str {
 }
 
 pub(crate) fn view() -> View {
-    VIEW.read()
-        .ok()
-        .and_then(|slot| slot.map(|(_, view)| view))
+    on(&VIEW, read)
+        .map(|(_, view)| view)
         .unwrap_or_else(|| View::of(Viewport::new(1280, 800, UiFormFactor::Desktop)))
 }
 
 pub(crate) fn active_key() -> Option<MetricsKey> {
-    VIEW.read().ok().and_then(|slot| slot.map(|(key, _)| key))
+    on(&VIEW, read).map(|(key, _)| key)
 }
 
 pub(crate) fn theme() -> Theme {
-    if let Some((_, theme)) = THEME.read().ok().and_then(|slot| *slot) {
+    if let Some((_, theme)) = on(&THEME, read) {
         return theme;
     }
     enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
-    THEME
-        .read()
-        .ok()
-        .and_then(|slot| slot.map(|(_, theme)| theme))
+    on(&THEME, read)
+        .map(|(_, theme)| theme)
         .expect("theme is built on first use")
 }
 
 #[cfg(test)]
 pub(crate) fn reset() {
-    if let (Ok(mut view), Ok(mut theme)) = (VIEW.write(), THEME.write()) {
-        *view = None;
-        *theme = None;
-    }
+    on(&VIEW, |slot| write(slot, None));
+    on(&THEME, |slot| write(slot, None));
     enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
 }
 
@@ -166,22 +189,14 @@ pub(crate) fn enter(viewport: Viewport) {
         landscape: crate::widgets::poster_overlay::landscape(),
     };
     if active_key() != Some(key) {
-        if let Ok(mut slot) = VIEW.write() {
-            *slot = Some((key, View::of(viewport)));
-        }
+        on(&VIEW, |slot| write(slot, Some((key, View::of(viewport)))));
     }
-    let built = THEME
-        .read()
-        .ok()
-        .is_some_and(|slot| slot.is_some_and(|(built, _)| built == key));
-    if built {
+    if on(&THEME, read).is_some_and(|(built, _)| built == key) {
         return;
     }
     let theme = build(viewport);
     publish(&theme);
-    if let Ok(mut slot) = THEME.write() {
-        *slot = Some((key, theme));
-    }
+    on(&THEME, |slot| write(slot, Some((key, theme))));
 }
 
 fn color(name: &str, fallback: Color32) -> Color32 {
@@ -189,22 +204,22 @@ fn color(name: &str, fallback: Color32) -> Color32 {
 }
 
 fn build(viewport: Viewport) -> Theme {
-    let background = color("color-background", Color32::from_rgb(7, 7, 9));
-    let surface = color("color-surface", Color32::from_rgb(20, 20, 22));
-    let surface_raised = color("color-surface-raised", Color32::from_rgb(29, 29, 29));
-    let border = color("color-border", Color32::from_white_alpha(20));
-    let text_primary = color("color-text-primary", Color32::WHITE);
+    let background = color("background", Color32::from_rgb(7, 7, 9));
+    let surface = color("surface", Color32::from_rgb(20, 20, 22));
+    let surface_raised = color("surface-raised", Color32::from_rgb(29, 29, 29));
+    let border = color("border", Color32::from_white_alpha(20));
+    let text_primary = color("text", Color32::WHITE);
     let mut theme = Theme {
         background,
         surface,
         surface_raised,
         border,
-        danger: color("color-error", Color32::from_rgb(255, 107, 107)),
+        danger: color("danger", Color32::from_rgb(255, 107, 107)),
         text_primary,
-        text_secondary: color("color-text-secondary", Color32::from_rgb(186, 186, 186)),
-        text_muted: color("color-text-muted", Color32::from_rgb(140, 140, 140)),
-        accent: color("color-accent", Color32::WHITE),
-        accent_foreground: color("color-accent-foreground", Color32::WHITE),
+        text_secondary: color("text-soft", Color32::from_rgb(186, 186, 186)),
+        text_muted: color("text-muted", Color32::from_rgb(140, 140, 140)),
+        accent: color("accent", Color32::WHITE),
+        accent_foreground: color("accent-text", Color32::WHITE),
         button_primary: color("color-button-primary", text_primary),
         button_primary_text: color("color-button-primary-text", background),
         input_background: color("color-input-background", surface_raised),

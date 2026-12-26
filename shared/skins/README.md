@@ -237,7 +237,7 @@ The stylesheet named by `theme` in the manifest is appended to the default one, 
 }
 
 .btn-primary:hover {
-  background: color-mix(in srgb, var(--color-text-primary) 88.235%, transparent);
+  background: color-mix(in srgb, var(--text) 88.235%, transparent);
 }
 
 .card.selected .card-title {
@@ -251,22 +251,22 @@ Properties in use: `background`, `color`, `font-size`, `font-weight`, `border`, 
 
 `aspect-ratio` works with a width, a height or neither: give one side and the other follows (`.thumb { width: 160px; aspect-ratio: 16 / 9; }`), clamped by `max-width` first; an explicit width and height together win over the ratio. Without an `align-items`, a row centres its children across and a column stretches them, so the same rule lays out differently on the two; write `align-items` when it matters.
 
-Colors: `#rrggbb`, `rgba(r, g, b, a)`, `var(--color-accent)` (any color token, including the `--ink-*` text alphas) and `color-mix(in srgb, var(--color-background) 50%, transparent)` for a token at partial alpha. The default skin writes only these forms. The older spellings still parse for existing skins: theme names (`background`, `theme.surface`, `accent`, `text.primary`), `ink/225` and `ink/soft`, `background*0.5`, and a bare `pill` radius.
+Colors: `#rrggbb`, `rgba(r, g, b, a)`, `var(--accent)` (any color token, including the `--ink-*` text alphas) and `color-mix(in srgb, var(--background) 50%, transparent)` for a token at partial alpha. The default skin writes only these forms. The older spellings still parse for existing skins: theme names (`background`, `theme.surface`, `accent`, `text.primary`), `ink/225` and `ink/soft`, `background*0.5`, and a bare `pill` radius.
 
-Gradients: `linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent) 0%, var(--color-background) 100%)`, with 2 to 16 color stops.
+Gradients: `linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent) 0%, var(--background) 100%)`, with 2 to 16 color stops.
 
 Media rules switch values by size: `@media (size: compact)`, `(min-width: 900px)`, `(max-height: 479px)`, the platform `(platform: tv | mobile | desktop)` and the last input used `(input: touch | pointer | focus)`. Separate queries with commas for "or": `@media (size: compact), (max-height: 479px) { ... }`. The shorthands `@mobile`, `@tv`, `@medium`, `@expanded`, `(tv)` and `(window: ...)` keep working but the default skin does not use them (`npm run check:structure` enforces that).
 
 Component classes: buttons are `.btn-primary`, `.btn-secondary`, `.btn-selected` and `.btn-danger` for layout nodes and for the buttons the engine draws itself; `.chip` (with `.chip.selected`) likewise. A button sets `color` and `font-size` once and its `.btn-label` inherits them (keep an empty `.btn-label {}` rule: a class needs some rule to take part in inheritance). `action-primary`, `action-secondary`, `button.primary`, `button.secondary`, `button.selected`, `button.danger` and `chip.selected` are accepted as aliases of the names above, so older skins keep working.
 
-Colors, spacing, radii, icon sizes and motion durations are `:root` custom properties (`--color-surface`, `--color-accent`, `--space-4`, `--radius-md`, and so on; the full list is in `shared/skins/default/style.css`). Your skin overrides them in its own `:root` block, and `@media (theme: id)` switches rules for one built-in theme. Layout and component metrics (row heights, hero ratios, poster size clamps, player sizes and similar) are not in the stylesheet: the engine carries typed defaults for them in `native/fluxa-ui/src/stylesheet/defaults.rs`. A skin that wants a different value declares the same `--name` in `:root` (or inside `@media (size: compact|medium|tv)`), and that wins over the engine default. A user theme file can override numeric values under `vars`, colors under `colors` and durations under `motion`.
+Colors, spacing, radii, icon sizes and motion durations are `:root` custom properties (`--surface`, `--accent`, `--space-4`, `--radius-md`, and so on; the full list is in `shared/skins/default/style.css`). Your skin overrides them in its own `:root` block, and `@media (theme: id)` switches rules for one built-in theme. Layout and component metrics (row heights, hero ratios, poster size clamps, player sizes and similar) are not in the stylesheet: the engine carries typed defaults for them in `native/fluxa-ui/src/stylesheet/defaults.rs`. A skin that wants a different value declares the same `--name` in `:root` (or inside `@media (size: compact|medium|tv)`), and that wins over the engine default. A user theme file can override numeric values under `vars`, colors under `colors` and durations under `motion`.
 
 Scoped custom properties: a `--name` declared in any rule (not only `:root`) applies to the elements that rule matches and to their descendants; the nearest declaration wins and `:root` answers when none does. Use them to build variants that only swap colors:
 
 ```css
 .btn-primary, .btn-danger { background: var(--btn-bg); color: var(--btn-fg); states: auto; }
-.btn-primary { --btn-bg: var(--ink-full); --btn-fg: var(--color-background); }
-.btn-danger { --btn-bg: var(--color-error); --btn-fg: var(--color-text-primary); }
+.btn-primary { --btn-bg: var(--ink-full); --btn-fg: var(--background); }
+.btn-danger { --btn-bg: var(--danger); --btn-fg: var(--text); }
 ```
 
 Scoped properties are read by the color properties (`background`, `color`, `border-color`, gradients and `color-mix()` stops); layout lengths still take `:root` values only. Declarations inside `:hover` and the other state blocks are ignored.

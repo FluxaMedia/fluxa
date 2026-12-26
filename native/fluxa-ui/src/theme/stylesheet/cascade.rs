@@ -357,8 +357,10 @@ pub(super) fn animate(
             _ => now,
         };
         context.data_mut(|data| data.insert_temp(key, (start, frame)));
-        let elapsed = (((now - start) as f32 - animation.delay) / animation.duration.max(0.001))
-            .clamp(0.0, laps);
+        let pace = motion_scale();
+        let elapsed = (((now - start) as f32 - animation.delay * pace)
+            / (animation.duration * pace).max(0.001))
+        .clamp(0.0, laps);
         if crate::theme::motion::reduced() {
             laps
         } else {

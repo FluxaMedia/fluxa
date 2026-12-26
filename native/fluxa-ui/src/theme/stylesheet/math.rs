@@ -78,6 +78,43 @@ impl Expr {
         })
     }
 
+    pub(crate) fn single_unit(&self) -> Option<String> {
+        let (value, unit) = self.linear()?;
+        matches!(unit, "rem" | "%" | "vw" | "vh").then(|| format!("{}{unit}", value as f32))
+    }
+
+    fn linear(&self) -> Option<(f64, &'static str)> {
+        Some(match self {
+            Expr::Num(value) => (*value, ""),
+            Expr::Px(value) => (*value, "px"),
+            Expr::Rem(value) => (*value, "rem"),
+            Expr::Percent(value) => (*value, "%"),
+            Expr::Vw(value) => (*value, "vw"),
+            Expr::Vh(value) => (*value, "vh"),
+            Expr::Neg(inner) => {
+                let (value, unit) = inner.linear()?;
+                (-value, unit)
+            }
+            Expr::Add(a, b) | Expr::Sub(a, b) => {
+                let ((a, unit), (b, other)) = (a.linear()?, b.linear()?);
+                if unit != other {
+                    return None;
+                }
+                let sum = matches!(self, Expr::Add(..));
+                (if sum { a + b } else { a - b }, unit)
+            }
+            Expr::Mul(a, b) => match (a.linear()?, b.linear()?) {
+                ((a, unit), (b, "")) | ((b, ""), (a, unit)) => (a * b, unit),
+                _ => return None,
+            },
+            Expr::Div(a, b) => match (a.linear()?, b.linear()?) {
+                ((a, unit), (b, "")) => (a / b, unit),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
     fn any(&self, found: &dyn Fn(&Expr) -> bool) -> bool {
         if found(self) {
             return true;

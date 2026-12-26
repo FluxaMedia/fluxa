@@ -18,9 +18,11 @@ use std::sync::{Arc, RwLock};
 mod css;
 mod defaults;
 pub(crate) mod math;
+mod names;
 mod parse;
 mod scoped;
 pub(crate) mod vars;
+pub use names::{ThemePart, ThemeToken, TokenKind};
 
 const DEFAULT_SHEET: &str = include_str!("../../../../shared/skins/default/style.css");
 
@@ -533,17 +535,21 @@ impl Sheet {
     }
 
     fn read(sources: &[(StyleOrigin, &str)]) -> (Self, Motion, Vec<StyleProblem>) {
+        let sources: Vec<(StyleOrigin, String)> = sources
+            .iter()
+            .map(|(origin, text)| (*origin, names::modernize(text)))
+            .collect();
         let mut sheet = Sheet::default();
         let mut motion = Motion::new();
         let mut found = Vec::new();
         let sheets: Vec<&str> = sources
             .iter()
-            .map(|(_, text)| *text)
+            .map(|(_, text)| text.as_str())
             .filter(|text| !is_json(text))
             .collect();
         let variables = css::Variables::collect(&sheets);
         let mut order = 0;
-        for (origin, text) in sources {
+        for (origin, text) in &sources {
             let breaks: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
             let line_of = |at: usize| breaks.partition_point(|line| *line < at) + 1;
             let mut report = |at: usize, message: String| {
@@ -569,7 +575,7 @@ impl Sheet {
                 problems.into_iter().for_each(|problem| report(0, problem));
                 continue;
             }
-            let parsed = css::parse(text, &variables);
+            let parsed = css::parse(text, &variables, *origin != StyleOrigin::App);
             motion.extend(parsed.motion);
             for (at, problem) in parsed.problems {
                 report(at, problem);
@@ -776,8 +782,12 @@ fn ancestors_active(block: &Block) -> bool {
     within_reach(&block.ancestors, true)
 }
 
+fn motion_scale() -> f32 {
+    vars::px("motion").clamp(0.0, 4.0)
+}
+
 fn seconds(name: Option<&str>) -> f32 {
-    match name {
+    let written = match name {
         Some("fast") => crate::theme::motion::fast(),
         Some("normal") => crate::theme::motion::normal(),
         Some("slow") => crate::theme::motion::slow(),
@@ -786,7 +796,8 @@ fn seconds(name: Option<&str>) -> f32 {
             None => other.trim_end_matches('s').parse().unwrap_or(0.0),
         },
         None => crate::theme::motion::fast(),
-    }
+    };
+    written * motion_scale()
 }
 
 pub(crate) fn look(context: &crate::gfx::Context, rule: &str) -> Style {
@@ -874,6 +885,18 @@ pub fn reload_styles_with(skin: &str, user: &str) -> Vec<StyleProblem> {
         (StyleOrigin::Skin, skin),
         (StyleOrigin::User, user),
     ])
+}
+
+pub fn theme_tokens() -> &'static [ThemeToken] {
+    &names::registry().tokens
+}
+
+pub fn theme_parts() -> &'static [ThemePart] {
+    &names::registry().parts
+}
+
+pub fn theme_value(token: &str) -> String {
+    vars::raw(token).unwrap_or_default()
 }
 
 pub fn own_rules(css: &str) -> String {

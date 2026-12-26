@@ -2,7 +2,7 @@
 fn color_mix_blends_toward_transparent_and_follows_var() {
     let half = parse_paint("color-mix(in srgb, #FFFFFF 50%, transparent)").unwrap();
     assert_eq!(resolve_paint(&half).a(), 128);
-    let linked = parse_paint("var(--color-text-primary)").unwrap();
+    let linked = parse_paint("var(--text)").unwrap();
     assert_eq!(
         resolve_paint(&linked),
         crate::geometry::metrics::text_primary()
@@ -431,7 +431,7 @@ fn scoped_custom_properties_resolve_per_element() {
         ".a { --tone: #ff0000; background: var(--tone); }\n\
              .b { --tone: #00ff00; background: var(--tone); }\n\
              .c { background: var(--tone); }\n\
-             .d { --tone: var(--color-accent); background: var(--tone); }",
+             .d { --tone: var(--accent); background: var(--tone); }",
     )
     .expect("parses");
     let fill = |rule| on(rule, &sheet, LIVE, &[]).fill;
@@ -477,7 +477,7 @@ fn same_rule_scoped_properties_merge_across_selectors() {
 
 #[test]
 fn root_properties_keep_resolving_everywhere() {
-    let sheet = Sheet::parse(".a { background: var(--color-accent); }").expect("parses");
+    let sheet = Sheet::parse(".a { background: var(--accent); }").expect("parses");
     assert_eq!(on("a", &sheet, LIVE, &[]).fill, accent());
 }
 
@@ -491,18 +491,18 @@ fn hovered() -> State {
 #[test]
 fn derived_hover_matches_the_declared_hover_of_the_default_skin() {
     let declared = Sheet::parse(
-            ".o { background: var(--color-accent); }\n\
-             .o:hover { background: color-mix(in srgb, var(--color-accent) 85%, transparent); }\n\
-             .e { background: var(--color-error); }\n\
-             .e:hover { background: color-mix(in srgb, var(--color-error) 85%, transparent); }\n\
+        ".o { background: var(--accent); }\n\
+             .o:hover { background: color-mix(in srgb, var(--accent) 85%, transparent); }\n\
+             .e { background: var(--danger); }\n\
+             .e:hover { background: color-mix(in srgb, var(--danger) 85%, transparent); }\n\
              .t { background: color-mix(in srgb, #FFFFFF 10.98%, transparent); }\n\
              .t:hover { background: color-mix(in srgb, #FFFFFF 18.039%, transparent); }",
-        )
-        .expect("parses");
+    )
+    .expect("parses");
     let derived = Sheet::parse(
         ".o, .e, .t { states: auto; }\n\
-             .o { background: var(--color-accent); }\n\
-             .e { background: var(--color-error); }\n\
+             .o { background: var(--accent); }\n\
+             .e { background: var(--danger); }\n\
              .t { background: color-mix(in srgb, #FFFFFF 10.98%, transparent); }",
     )
     .expect("parses");
@@ -550,8 +550,8 @@ fn states_stay_off_unless_requested_and_declared_variants_win() {
 fn gradients_keep_color_tokens_live() {
     let sheet = Sheet::parse(
         ".fade { background: linear-gradient(to bottom, \
-             color-mix(in srgb, var(--color-background) 40%, transparent) 0%, \
-             var(--color-surface) 100%); }",
+             color-mix(in srgb, var(--background) 40%, transparent) 0%, \
+             var(--surface) 100%); }",
     )
     .expect("parses");
     let gradient = plain(&sheet, "fade")
@@ -582,8 +582,8 @@ fn place_names_corners_without_an_axis() {
 fn gradient_held_in_a_token_applies_as_a_gradient() {
     let sheet = Sheet::parse(
         ":root { --fade: linear-gradient(to bottom, \
-             color-mix(in srgb, var(--color-background) 0%, transparent) 0%, \
-             var(--color-surface) 100%); } .fade { background: var(--fade); }",
+             color-mix(in srgb, var(--background) 0%, transparent) 0%, \
+             var(--surface) 100%); } .fade { background: var(--fade); }",
     )
     .expect("parses");
     let gradient = plain(&sheet, "fade")
@@ -621,7 +621,10 @@ fn folded_one_off_classes_still_restyle_the_shared_class() {
 
 #[test]
 fn default_sheet_never_styles_a_folded_class_name() {
-    for (legacy, canonical) in ALIASES.iter().filter(|(legacy, canonical)| legacy != canonical) {
+    for (legacy, canonical) in ALIASES
+        .iter()
+        .filter(|(legacy, canonical)| legacy != canonical)
+    {
         let selector = format!(".{legacy}");
         let used = DEFAULT_SHEET.match_indices(&selector).any(|(at, _)| {
             !DEFAULT_SHEET[at + selector.len()..]
@@ -1016,7 +1019,10 @@ fn second_class_keeps_its_animation() {
     )
     .expect("parses");
     let plan = plan_in(&sheet, "a", &["b"]).expect("plan");
-    assert_eq!(plan.animation.map(|animation| animation.name), Some("fade".to_owned()));
+    assert_eq!(
+        plan.animation.map(|animation| animation.name),
+        Some("fade".to_owned())
+    );
 }
 
 #[test]
@@ -1056,4 +1062,82 @@ fn a_saved_copy_of_the_whole_sheet_shrinks_to_the_edits() {
     assert_eq!(own_rules(&edited), ".card { gap: 77px; }\n");
     let own = "/* mine */ .card { gap: 77px; }";
     assert_eq!(own_rules(own), own);
+}
+
+#[test]
+fn a_part_name_restyles_every_piece_behind_it() {
+    let (sheet, problems) = read(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (
+            StyleOrigin::Skin,
+            "card { opacity: 0.5; } card:hover { scale: 1.3; } sidebar sidebar-item { gap: 33px; }",
+        ),
+    ]);
+    assert_eq!(problems, []);
+    for piece in ["poster", "continue"] {
+        assert_eq!(cascade::base_in(&sheet, piece, &[]).opacity, 0.5);
+        assert!(
+            cascade::layers(&sheet, piece, &[])
+                .iter()
+                .any(|block| block.layer.hover.scale == Some(1.3))
+        );
+    }
+    let sidebar = [Frame::plain("sidebar".into(), 0)];
+    let item = within(&sidebar, || cascade::base_in(&sheet, "rail-item", &[]));
+    assert_eq!(item.gap, 33.0);
+}
+
+#[test]
+fn one_public_variable_reaches_the_scales_built_on_it() {
+    let (sheet, problems) = read(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (
+            StyleOrigin::Skin,
+            ":root { --radius: 20px; --card-text: hide; }",
+        ),
+    ]);
+    assert_eq!(problems, []);
+    let radius = |name: &str| cascade::base_in(&sheet, name, &[]).radius;
+    assert_eq!(radius("poster-art"), Corner::Px(20.0));
+    assert_eq!(radius("menu-sheet"), Corner::Px(32.0));
+    assert!(cascade::base_in(&sheet, "card-title", &[]).hidden);
+}
+
+#[test]
+fn old_variable_names_still_set_the_new_ones() {
+    assert_eq!(
+        names::modernize("--color-accent: #fff; --color-accent-soft: var(--color-text-primary);"),
+        "--accent: #fff; --color-accent-soft: var(--text);"
+    );
+    let layers = css::root_layers(&names::modernize(
+        ":root { --accent: #112233; --color-accent: var(--accent); }",
+    ));
+    assert_eq!(layers[0].1, [("accent".to_owned(), "#112233".to_owned())]);
+}
+
+#[test]
+fn mistakes_name_the_line_and_the_likely_word() {
+    let messages = |css: &str| -> Vec<String> {
+        read(&[(StyleOrigin::App, DEFAULT_SHEET), (StyleOrigin::Skin, css)])
+            .1
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(
+        messages(":root {\n  --accent: orangeish;\n}"),
+        ["skin style, line 2: --accent: expected a color like #FFB45C, got `orangeish`"]
+    );
+    assert_eq!(
+        messages("\ncardd { gap: 1px; }"),
+        ["skin style, line 2: no part named `cardd`; did you mean `card`?"]
+    );
+    assert_eq!(
+        messages(".a { backgroun: #fff; }"),
+        ["skin style, line 1: unknown property backgroun; did you mean `background`?"]
+    );
+    assert_eq!(
+        messages(":root { --radiuss: 4px; }"),
+        ["skin style, line 1: nothing uses --radiuss; did you mean --radius?"]
+    );
 }

@@ -1,3 +1,4 @@
+use super::names::{self, registry};
 use super::paint::split_commas;
 use super::{Query, math};
 use serde_json::{Map, Value};
@@ -100,10 +101,108 @@ fn custom_properties(text: &str, body: &str) -> Vec<(String, String)> {
     declarations(text, body, &mut Vec::new())
         .into_iter()
         .filter_map(|(name, value, _)| match name.strip_prefix("--") {
-            Some(custom) => Some((custom.to_owned(), value)),
+            Some(custom) => usable_token(custom, &value)
+                .is_ok()
+                .then(|| (custom.to_owned(), value)),
             None => (name == "font-size").then(|| ("root-font-size".to_owned(), value)),
         })
         .collect()
+}
+
+fn usable_token(name: &str, value: &str) -> Result<(), String> {
+    if refers_to_itself(name, value) {
+        return Err(format!("--{name} refers to itself"));
+    }
+    match registry().token(name) {
+        Some(token) => token.check(value),
+        None => Ok(()),
+    }
+}
+
+fn refers_to_itself(name: &str, value: &str) -> bool {
+    value
+        .trim()
+        .strip_prefix("var(--")
+        .and_then(|rest| rest.strip_suffix(')'))
+        == Some(name)
+}
+
+pub(super) fn definitions(text: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let text = strip_comments(text);
+    let mut ignored = Vec::new();
+    blocks(&text, &text, &mut ignored)
+        .into_iter()
+        .filter(|(prelude, _)| is_definition(prelude))
+        .map(|(prelude, body)| {
+            let fields = declarations(&text, body, &mut Vec::new())
+                .into_iter()
+                .map(|(name, value, _)| (name, value))
+                .collect();
+            (prelude.to_owned(), fields)
+        })
+        .collect()
+}
+
+fn is_definition(prelude: &str) -> bool {
+    prelude.starts_with("@property ") || prelude.starts_with("@part ")
+}
+
+fn bare_tags(selector: &str) -> impl Iterator<Item = &str> {
+    selector
+        .split(|ch: char| ch.is_whitespace() || ch == '>')
+        .filter(|part| part.starts_with(|ch: char| ch.is_ascii_alphabetic()))
+        .map(|part| part.split(['.', ':', '[']).next().unwrap_or_default())
+}
+
+pub(super) fn tags(text: &str) -> HashSet<String> {
+    let text = strip_comments(text);
+    let mut ignored = Vec::new();
+    let mut found = HashSet::new();
+    let mut note = |selectors: &str| {
+        for selector in split_commas(selectors) {
+            found.extend(bare_tags(selector).map(str::to_owned));
+        }
+    };
+    for (prelude, body) in blocks(&text, &text, &mut ignored) {
+        if prelude.starts_with("@media") {
+            for (inner, _) in blocks(&text, body, &mut Vec::new()) {
+                note(inner);
+            }
+        } else if !prelude.starts_with('@') {
+            note(prelude);
+        }
+    }
+    found
+}
+
+fn expand(selector: &str) -> Vec<String> {
+    let spaced = selector.replace('>', " > ");
+    let mut whole = vec![String::new()];
+    for part in split_top(&spaced) {
+        let (base, pseudos) = split_pseudos(part);
+        let mut choices = vec![part.to_owned()];
+        if let Some((found, classes)) = registry().part(base) {
+            let states: String = pseudos.iter().map(|pseudo| format!(":{pseudo}")).collect();
+            let plain = classes.is_empty() && states.is_empty();
+            choices.extend(
+                found
+                    .matches
+                    .iter()
+                    .filter(|target| plain || !target.contains(':'))
+                    .map(|target| format!("{target}{classes}{states}"))
+                    .filter(|choice| choice != part),
+            );
+        }
+        whole = whole
+            .iter()
+            .flat_map(|before| {
+                choices
+                    .iter()
+                    .map(move |choice| format!("{before} {choice}").trim_start().to_owned())
+            })
+            .collect();
+    }
+    whole
 }
 
 #[derive(Default)]
@@ -117,7 +216,7 @@ impl Variables {
         let mut fixed = HashMap::new();
         let mut dynamic: HashSet<String> = fluxa_theme::user::active_vars()
             .into_iter()
-            .map(|(name, _)| name)
+            .map(|(name, _)| names::current(&name).to_owned())
             .collect();
         for text in texts {
             let text = strip_comments(text);
@@ -125,7 +224,7 @@ impl Variables {
             for (prelude, body) in blocks(&text, &text, &mut ignored) {
                 if is_root(prelude) {
                     fixed.extend(custom_properties(&text, body));
-                } else if prelude.starts_with("@keyframes") {
+                } else if prelude.starts_with("@keyframes") || is_definition(prelude) {
                     continue;
                 } else if prelude.starts_with('@') {
                     for (_, inner) in blocks(&text, body, &mut ignored) {
@@ -175,7 +274,7 @@ fn references(value: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-pub(super) fn parse(text: &str, vars: &Variables) -> Parsed {
+pub(super) fn parse(text: &str, vars: &Variables, guest: bool) -> Parsed {
     let text = strip_comments(text);
     let text = text.as_str();
     let mut parsed = Parsed::default();
@@ -183,10 +282,15 @@ pub(super) fn parse(text: &str, vars: &Variables) -> Parsed {
     for (prelude, body) in blocks(text, text, &mut problems) {
         let at = offset(text, prelude);
         if is_root(prelude) {
+            root_problems(text, body, guest, &mut problems);
             for (name, value, _) in declarations(text, body, &mut problems) {
                 if let Some(pace) = name.strip_prefix("motion-") {
                     parsed.motion.insert(pace.to_owned(), Value::String(value));
                 }
+            }
+        } else if is_definition(prelude) {
+            if guest && !registry().defines(prelude) {
+                problems.push((at, format!("{prelude}: only the app can define these")));
             }
         } else if let Some(name) = prelude.strip_prefix("@keyframes") {
             let mut frames = Map::new();
@@ -208,14 +312,16 @@ pub(super) fn parse(text: &str, vars: &Variables) -> Parsed {
                 }
             };
             for (selectors, rule) in blocks(text, body, &mut problems) {
-                if !is_root(selectors) {
+                if is_root(selectors) {
+                    root_problems(text, rule, guest, &mut problems);
+                } else {
                     add_rule(
                         &mut parsed.entries,
                         text,
                         &keys,
-                        selectors,
-                        rule,
+                        (selectors, rule),
                         vars,
+                        guest,
                         &mut problems,
                     );
                 }
@@ -225,15 +331,33 @@ pub(super) fn parse(text: &str, vars: &Variables) -> Parsed {
                 &mut parsed.entries,
                 text,
                 &[],
-                prelude,
-                body,
+                (prelude, body),
                 vars,
+                guest,
                 &mut problems,
             );
         }
     }
     parsed.problems = problems;
     parsed
+}
+
+fn root_problems(text: &str, body: &str, guest: bool, problems: &mut Vec<(usize, String)>) {
+    for (name, value, at) in declarations(text, body, &mut Vec::new()) {
+        let Some(custom) = name.strip_prefix("--") else {
+            continue;
+        };
+        if let Err(error) = usable_token(custom, &value) {
+            if !refers_to_itself(custom, &value) {
+                problems.push((at, error));
+            }
+        } else if guest && let Some(meant) = registry().mistyped_token(custom) {
+            problems.push((
+                at,
+                format!("nothing uses --{custom}; did you mean --{meant}?"),
+            ));
+        }
+    }
 }
 
 fn media_keys(query: &str) -> Result<Vec<String>, String> {
@@ -275,41 +399,82 @@ fn add_rule(
     into: &mut Vec<Entry>,
     text: &str,
     queries: &[String],
-    selectors: &str,
-    body: &str,
+    (selectors, body): (&str, &str),
     vars: &Variables,
+    guest: bool,
     problems: &mut Vec<(usize, String)>,
 ) {
     let [normal, important] = checked(text, body, vars, problems);
     for selector in split_commas(selectors) {
         let at = offset(text, selector);
-        let (parsed, state) = match translate_selector(selector) {
+        let written = match translate_selector(selector) {
             Ok(found) => found,
             Err(error) => {
                 problems.push((at, error));
                 continue;
             }
         };
-        for ((props, declared), important) in [(&normal, false), (&important, true)] {
-            if important && props.is_empty() {
-                continue;
+        let weight = written.0.weight;
+        let mut targets = vec![written];
+        if guest {
+            for tag in bare_tags(selector) {
+                if let Some(meant) = registry().missing_tag(tag) {
+                    problems.push((
+                        at,
+                        format!("no part named `{tag}`; did you mean `{meant}`?"),
+                    ));
+                }
             }
-            let value = match state {
-                Some(state) => serde_json::json!({ state: props }),
-                None => Value::Object(props.clone()),
-            };
-            let alternatives = queries.iter().map(|query| Some(query.clone()));
-            for query in alternatives.chain(queries.is_empty().then_some(None)) {
-                into.push(Entry {
-                    at,
-                    query,
-                    selector: parsed.clone(),
-                    important,
-                    value: value.clone(),
-                    text: selector.to_owned(),
-                    declared: declared.clone(),
-                });
-            }
+            targets.extend(expand(selector).iter().skip(1).filter_map(|target| {
+                let (mut parsed, state) = translate_selector(target).ok()?;
+                parsed.weight = weight;
+                Some((parsed, state))
+            }));
+        }
+        for (parsed, state) in &targets {
+            add_entries(
+                into,
+                at,
+                queries,
+                selector,
+                parsed,
+                *state,
+                [&normal, &important],
+            );
+        }
+    }
+}
+
+type Checked = (Map<String, Value>, std::sync::Arc<[(String, String)]>);
+
+fn add_entries(
+    into: &mut Vec<Entry>,
+    at: usize,
+    queries: &[String],
+    text: &str,
+    selector: &Selector,
+    state: Option<&'static str>,
+    declared: [&Checked; 2],
+) {
+    for ((props, declared), important) in declared.into_iter().zip([false, true]) {
+        if important && props.is_empty() {
+            continue;
+        }
+        let value = match state {
+            Some(state) => serde_json::json!({ state: props }),
+            None => Value::Object(props.clone()),
+        };
+        let alternatives = queries.iter().map(|query| Some(query.clone()));
+        for query in alternatives.chain(queries.is_empty().then_some(None)) {
+            into.push(Entry {
+                at,
+                query,
+                selector: selector.clone(),
+                important,
+                value: value.clone(),
+                text: text.to_owned(),
+                declared: declared.clone(),
+            });
         }
     }
 }
@@ -319,7 +484,7 @@ fn checked(
     body: &str,
     vars: &Variables,
     problems: &mut Vec<(usize, String)>,
-) -> [(Map<String, Value>, std::sync::Arc<[(String, String)]>); 2] {
+) -> [Checked; 2] {
     let (mut normal, mut important) = (Vec::new(), Vec::new());
     for (name, value, at) in declarations(text, body, problems) {
         match value
@@ -536,7 +701,9 @@ fn properties(
     let mut deferred = Vec::new();
     for (name, raw) in declarations {
         if let Some(custom) = name.strip_prefix("--") {
-            scoped.insert(custom.to_owned(), Value::String(raw.trim().to_owned()));
+            if !refers_to_itself(custom, raw) {
+                scoped.insert(custom.to_owned(), Value::String(raw.trim().to_owned()));
+            }
             continue;
         }
         let colour = matches!(
@@ -730,7 +897,10 @@ fn properties(
             continue;
         }
         if !super::parse::is_property(property_name(name)) {
-            return Err(format!("unknown property {name}"));
+            return Err(format!(
+                "unknown property {name}{}",
+                names::hint(name, super::parse::property_names())
+            ));
         }
         let name = &property_name(name).to_owned();
         let value = property_value(name, value);
@@ -797,7 +967,7 @@ fn split_words(value: &str) -> Vec<String> {
 
 const MATH: [&str; 4] = ["calc(", "min(", "max(", "clamp("];
 
-fn calc(value: &str, keep_dynamic: bool) -> Result<String, String> {
+pub(super) fn calc(value: &str, keep_dynamic: bool) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = value;
     while let Some((start, open)) = next_call(rest) {
@@ -807,7 +977,9 @@ fn calc(value: &str, keep_dynamic: bool) -> Result<String, String> {
         let call = &rest[start..start + open + end + 1];
         let expr = math::Expr::parse(call)
             .ok_or_else(|| format!("{value}: cannot parse the math function"))?;
-        if expr.needs_env() {
+        if let Some(single) = expr.single_unit() {
+            out.push_str(&single);
+        } else if expr.needs_env() {
             if !keep_dynamic {
                 return Err(format!(
                     "{value}: math functions here support + - * / on numbers and px values"

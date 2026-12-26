@@ -197,6 +197,26 @@ const PROPERTIES: &[&str] = &[
     "width",
 ];
 
+pub(super) fn property_names() -> impl Iterator<Item = &'static str> {
+    PROPERTIES.iter().copied().chain([
+        "background",
+        "color",
+        "border-radius",
+        "border-color",
+        "border-width",
+        "flex-direction",
+        "flex-grow",
+        "align-items",
+        "justify-content",
+        "box-shadow",
+        "aspect-ratio",
+        "font-weight",
+        "backdrop-filter",
+        "transform",
+        "clip-path",
+    ])
+}
+
 pub(super) fn is_property(name: &str) -> bool {
     PROPERTIES.contains(&name)
 }
@@ -552,7 +572,7 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             .and_then(Value::as_str)
             .map(|outline| outline == "none"),
         hidden: match value.get("display").and_then(Value::as_str) {
-            Some("none") => Some(true),
+            Some("none" | "hide") => Some(true),
             Some(_) => Some(false),
             None => None,
         },

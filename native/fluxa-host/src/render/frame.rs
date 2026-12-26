@@ -824,7 +824,11 @@ fn apply_nav_layout(state: &RendererState) {
         !immersive && !state.player_full() && state.profiles.is_none() && state.welcome.is_none();
     let mobile = state.home.form_factor == UiFormFactorJson::Mobile;
     let layout = if hosts_nav && !mobile && !state.mirrored() {
-        setting("navLayout", "sidebar")
+        match fluxa_ui::theme_value("navbar-position").as_str() {
+            "top" => "topbar".to_owned(),
+            "left" => "sidebar".to_owned(),
+            _ => setting("navLayout", "sidebar"),
+        }
     } else {
         "topbar".to_owned()
     };

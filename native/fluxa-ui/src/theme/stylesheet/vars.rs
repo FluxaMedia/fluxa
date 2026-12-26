@@ -1,4 +1,4 @@
-use super::{Query, css, math};
+use super::{Query, css, math, names};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -21,7 +21,7 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 struct Resolved {
     generation: u64,
     key: Option<crate::geometry::metrics::MetricsKey>,
-    values: Arc<HashMap<String, String, crate::util::fast::Build>>,
+    values: Arc<Values>,
 }
 
 static RESOLVED: Mutex<Option<Resolved>> = Mutex::new(None);
@@ -36,7 +36,7 @@ fn build(texts: &[&str]) -> Result<Table, String> {
         table.layers.push(Layer { queries, vars });
     }
     for text in texts {
-        for (keys, vars) in css::root_layers(text) {
+        for (keys, vars) in css::root_layers(&names::modernize(text)) {
             let queries = keys
                 .iter()
                 .map(|key| Query::parse(&format!("@{key}")))
@@ -77,7 +77,7 @@ fn table() -> Arc<Table> {
     table
 }
 
-fn resolved() -> Arc<HashMap<String, String, crate::util::fast::Build>> {
+fn resolved() -> Arc<Values> {
     let generation = GENERATION.load(std::sync::atomic::Ordering::Relaxed);
     let key = crate::geometry::metrics::active_key();
     let mut slot = RESOLVED
@@ -90,7 +90,7 @@ fn resolved() -> Arc<HashMap<String, String, crate::util::fast::Build>> {
         return hit.values.clone();
     }
     let table = table();
-    let mut values: HashMap<String, String, crate::util::fast::Build> = Default::default();
+    let mut values: Values = Default::default();
     for layer in &table.layers {
         if layer.queries.is_empty() || layer.queries.iter().any(Query::matches) {
             for (name, value) in &layer.vars {
@@ -99,7 +99,7 @@ fn resolved() -> Arc<HashMap<String, String, crate::util::fast::Build>> {
         }
     }
     for (name, value) in fluxa_theme::user::active_vars() {
-        values.insert(name, value);
+        values.insert(names::current(&name).to_owned(), value);
     }
     let values = Arc::new(expand_references(values));
     *slot = Some(Resolved {
@@ -110,30 +110,40 @@ fn resolved() -> Arc<HashMap<String, String, crate::util::fast::Build>> {
     values
 }
 
-fn expand_references(
-    mut values: HashMap<String, String, crate::util::fast::Build>,
-) -> HashMap<String, String, crate::util::fast::Build> {
-    for _ in 0..4 {
-        let snapshot = values.clone();
-        let mut changed = false;
-        for value in values.values_mut() {
-            let Some(start) = value.find("var(--") else {
-                continue;
-            };
-            let Some(end) = value[start..].find(')') else {
-                continue;
-            };
-            let name = &value[start + 6..start + end];
-            if let Some(found) = snapshot.get(name) {
-                value.replace_range(start..start + end + 1, found);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+type Values = HashMap<String, String, crate::util::fast::Build>;
+
+fn expand_references(values: Values) -> Values {
     values
+        .iter()
+        .map(|(name, value)| {
+            if !value.contains("var(--") && !value.contains("calc(") {
+                return (name.clone(), value.clone());
+            }
+            let plain = css::substitute(value, &|used| values.get(used).cloned())
+                .and_then(|text| css::calc(&text, true))
+                .unwrap_or_else(|_| value.clone());
+            (name.clone(), plain)
+        })
+        .collect()
+}
+
+pub(crate) fn is_builtin(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            build(&[SHEET])
+                .map(|table| {
+                    table
+                        .layers
+                        .into_iter()
+                        .flat_map(|layer| layer.vars)
+                        .map(|(name, _)| name)
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .contains(name)
 }
 
 pub(crate) fn generation() -> u64 {
@@ -142,17 +152,10 @@ pub(crate) fn generation() -> u64 {
 
 pub(crate) fn color(name: &str) -> Option<crate::gfx::Color32> {
     let values = resolved();
-    let value = values.get(name)?;
-    if value.trim().starts_with("color-mix(") {
-        return super::parse_paint(value.trim()).map(|paint| super::resolve_paint(&paint));
+    match super::parse_paint(values.get(name)?.trim())? {
+        super::Paint::Named(..) => None,
+        paint => Some(super::resolve_paint(&paint)),
     }
-    let color = fluxa_theme::theme::parse_hex_color(name, value.trim()).ok()?;
-    Some(crate::gfx::Color32::from_rgba_unmultiplied(
-        (color.r * 255.0).round() as u8,
-        (color.g * 255.0).round() as u8,
-        (color.b * 255.0).round() as u8,
-        (color.a * 255.0).round() as u8,
-    ))
 }
 
 pub(crate) fn paint(name: &str) -> crate::gfx::Color32 {
