@@ -522,6 +522,24 @@ pub(crate) fn rebuild_ui_from_layout(
         };
         ui.set_neighbor(from, direction, to);
     }
+    if route == Route::Player && state.home.form_factor == UiFormFactorJson::Tv {
+        let node = |wanted: u64| {
+            layout
+                .focusable
+                .iter()
+                .map(|(id, _)| *id)
+                .find(|id| crate::skins::canonical(*id) == wanted)
+        };
+        if let Some((seek, toggle)) =
+            node(fluxa_ui::NODE_PLAYER_SEEK).zip(node(fluxa_ui::NODE_PLAYER_TOGGLE))
+        {
+            ui.set_neighbor(
+                seek,
+                fluxa_renderer::ui::NavigationDirection::Down,
+                toggle,
+            );
+        }
+    }
     let docked = layout
         .rail
         .iter()
