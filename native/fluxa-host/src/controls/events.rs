@@ -64,7 +64,7 @@ impl FluxaHost {
                 return;
             }
             let position = state.mirror_position(Pos2::new(x, y) * (state.density / state.scale()));
-            state.mouse_position = Some(position);
+            let moved = state.mouse_position.replace(position) != Some(position);
             if mouse_pan(state, PointerPhase::Move, position) {
                 return;
             }
@@ -84,7 +84,7 @@ impl FluxaHost {
                         && position.y >= bounds.y
                         && position.y <= bounds.y + bounds.height
                 });
-            if !over_skip && let Some(player) = state.player.as_mut() {
+            if moved && !over_skip && let Some(player) = state.player.as_mut() {
                 player.touch();
             }
             state

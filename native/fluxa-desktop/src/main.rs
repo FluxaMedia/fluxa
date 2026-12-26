@@ -522,7 +522,7 @@ impl App {
                 HostCursor::Text => CursorIcon::Text,
                 _ => CursorIcon::Default,
             });
-            window.set_cursor_visible(cursor != HostCursor::None);
+            window.set_cursor_visible(cursor != HostCursor::None && !self.cursor_hidden);
         }
     }
 }
@@ -875,7 +875,7 @@ impl ApplicationHandler<LoopEvent> for App {
                 host.mouse_moved(self.pointer[0], self.pointer[1]);
                 if self.cursor_hidden {
                     if let Some(window) = self.window.as_ref() {
-                        window.set_cursor_visible(true);
+                        window.set_cursor_visible(self.cursor != HostCursor::None);
                     }
                     self.cursor_hidden = false;
                 }

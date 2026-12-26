@@ -721,7 +721,26 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     if let Some(render_result) = render_result {
         match render_result {
             Ok(frame) => {
-                state.cursor = frame.cursor;
+                let watching = route == Route::Player
+                    && search.is_none()
+                    && !state.watch_panel
+                    && player_model.as_ref().is_some_and(|player| {
+                        player.error.is_none()
+                            && !player.pip
+                            && player.recommendations.is_empty()
+                            && !player.controls_visible
+                    });
+                let over_video = frame.layout.hovered.is_none_or(|(node, _)| {
+                    matches!(
+                        crate::skins::canonical(node),
+                        fluxa_ui::NODE_PLAYER_CONTROLS | fluxa_ui::NODE_PLAYER_HIDE_CONTROLS
+                    )
+                });
+                state.cursor = if watching && over_video {
+                    fluxa_ui::gfx::CursorIcon::None
+                } else {
+                    frame.cursor
+                };
                 if frame.copied.is_some() {
                     state.copied = frame.copied;
                 }
