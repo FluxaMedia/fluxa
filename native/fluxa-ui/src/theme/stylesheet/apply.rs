@@ -190,6 +190,9 @@ fn apply_known(style: &mut Style, patch: &Patch) {
     if let Some(opacity) = patch.opacity {
         style.opacity = opacity;
     }
+    if let Some(width) = patch.min_width {
+        style.min_width = Some(width.at(em));
+    }
     if let Some(width) = patch.max_width {
         style.max_width = Some(width.at(em));
     }

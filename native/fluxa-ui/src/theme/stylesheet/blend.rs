@@ -12,6 +12,10 @@ pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
         padding: from.padding + (to.padding - from.padding) * t,
         gap: from.gap + (to.gap - from.gap) * t,
         opacity: from.opacity + (to.opacity - from.opacity) * t,
+        min_width: match (from.min_width, to.min_width) {
+            (Some(a), Some(b)) => Some(a + (b - a) * t),
+            _ => to.min_width,
+        },
         max_width: match (from.max_width, to.max_width) {
             (Some(a), Some(b)) => Some(a + (b - a) * t),
             _ => to.max_width,

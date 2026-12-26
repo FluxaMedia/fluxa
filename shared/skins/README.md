@@ -347,7 +347,7 @@ The stylesheet named by `theme` in the manifest is a layer above the default one
 
 States: `:hover`, `:pressed`, `:focused` (or `:focus`), `:selected`, `:disabled`. A descendant selector (`.card.selected .card-title`) styles a node by its ancestor's state.
 
-Properties in use: `background`, `color`, `font-size`, `font-weight`, `border`, `border-width`, `border-radius`, `padding`, `width`, `height`, `max-width`, `aspect-ratio`, `opacity`, `scale`, `box-shadow`, `backdrop-filter`, `transition`, `animation`, with `@keyframes` for animations.
+Properties in use: `background`, `color`, `font-size`, `font-weight`, `border`, `border-width`, `border-radius`, `padding`, `width`, `height`, `min-width`, `max-width`, `aspect-ratio`, `opacity`, `scale`, `box-shadow`, `backdrop-filter`, `transition`, `animation`, with `@keyframes` for animations.
 
 `aspect-ratio` works with a width, a height or neither: give one side and the other follows (`.thumb { width: 160px; aspect-ratio: 16 / 9; }`), clamped by `max-width` first; an explicit width and height together win over the ratio. Without an `align-items`, a row centres its children across and a column stretches them, so the same rule lays out differently on the two; write `align-items` when it matters.
 

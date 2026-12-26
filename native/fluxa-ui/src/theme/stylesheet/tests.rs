@@ -868,7 +868,7 @@ fn structural_pseudos_become_modifiers() {
 fn rem_follows_the_root_size_and_em_the_inherited_one() {
     let sheet = Sheet::parse(
         ".a { padding: 1.5rem; gap: .5rem; font-size: 1.25rem; width: 10em; }\n\
-             .b { padding: .5rem 1em; margin: 2rem; max-width: 20.5px; }",
+             .b { padding: .5rem 1em; margin: 2rem; min-width: 2em; max-width: 20.5px; }",
     )
     .unwrap();
     let root = root_font_size();
@@ -887,6 +887,7 @@ fn rem_follows_the_root_size_and_em_the_inherited_one() {
     within(&[parent], || apply(&mut b, &plain(&sheet, "b").base));
     assert_eq!(b.padding_box, Some([0.5 * root, 20.0, 0.5 * root, 20.0]));
     assert_eq!(b.margin, 2.0 * root);
+    assert_eq!(b.min_width, Some(40.0));
     assert_eq!(b.max_width, Some(20.5));
 }
 

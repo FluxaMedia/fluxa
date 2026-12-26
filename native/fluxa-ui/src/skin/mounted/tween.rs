@@ -6,6 +6,7 @@ pub(super) struct Anim {
     pub(super) width: Option<f32>,
     pub(super) height: Option<f32>,
     pub(super) height_vh: Option<f32>,
+    pub(super) min_width: Option<f32>,
     pub(super) max_width: Option<f32>,
 }
 
@@ -16,6 +17,7 @@ impl Anim {
             width: style.width,
             height: style.height,
             height_vh: style.height_vh,
+            min_width: style.min_width,
             max_width: style.max_width,
         }
     }
@@ -31,6 +33,11 @@ impl Anim {
                 .zip(to.height_vh)
                 .map(|(a, b)| blend(a, b))
                 .or(to.height_vh),
+            min_width: self
+                .min_width
+                .zip(to.min_width)
+                .map(|(a, b)| blend(a, b))
+                .or(to.min_width),
             max_width: self
                 .max_width
                 .zip(to.max_width)
@@ -59,11 +66,13 @@ pub(super) fn step(widgets: &mut [Widget]) -> (bool, bool) {
                 || shown.width != widget.style.width
                 || shown.height != widget.style.height
                 || shown.height_vh != widget.style.height_vh
+                || shown.min_width != widget.style.min_width
                 || shown.max_width != widget.style.max_width;
             widget.style.opacity = shown.opacity;
             widget.style.width = shown.width;
             widget.style.height = shown.height;
             widget.style.height_vh = shown.height_vh;
+            widget.style.min_width = shown.min_width;
             widget.style.max_width = shown.max_width;
             if t >= 1.0 {
                 widget.tween = None;

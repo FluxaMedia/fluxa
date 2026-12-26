@@ -536,6 +536,7 @@ impl Widget {
                 style.width = shown.width;
                 style.height = shown.height;
                 style.height_vh = shown.height_vh;
+                style.min_width = shown.min_width;
                 style.max_width = shown.max_width;
             }
             pass.tweening |= tween.is_some();

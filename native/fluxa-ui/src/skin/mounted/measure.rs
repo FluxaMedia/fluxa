@@ -307,6 +307,9 @@ impl Widget {
         } else if let Some(share) = style.height_vh {
             layout = layout.height(share * view.y + rise);
         }
+        if let Some(width) = style.min_width {
+            layout = layout.min_width(width);
+        }
         if let Some(width) = style.max_width {
             layout = layout.max_width(width);
         }

@@ -549,6 +549,18 @@ mod tests {
     }
 
     #[test]
+    fn crowded_row_leaves_a_box_its_min_width() {
+        let rects = Spec::row([
+            Spec::column([]).width(104.0).height(10.0).min_width(104.0).id(1),
+            Spec::column([]).width(400.0).height(10.0).id(2),
+        ])
+        .width(300.0)
+        .solve(bounds(300.0, 10.0));
+        assert_eq!(rects[&1].width(), 104.0);
+        assert!(rects[&2].width() < 400.0);
+    }
+
+    #[test]
     fn negative_margin_pulls_the_next_sibling_up() {
         let rects = Spec::column([
             Spec::leaf(Vec2::new(10.0, 100.0)).id(1),

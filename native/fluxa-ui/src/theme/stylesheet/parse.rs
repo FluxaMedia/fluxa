@@ -175,6 +175,7 @@ const PROPERTIES: &[&str] = &[
     "justify",
     "margin",
     "max-width",
+    "min-width",
     "opacity",
     "order",
     "outline",
@@ -520,6 +521,7 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             .map(|v| v as f32),
         padding: length("padding")?,
         gap: length("gap")?,
+        min_width: length("min-width")?,
         max_width: length("max-width")?,
         font_size: length("font-size")?,
         direction: match value.get("direction").and_then(Value::as_str) {
