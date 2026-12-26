@@ -478,7 +478,7 @@ pub(crate) fn sync(mut next: Value) {
             .cloned()
             .unwrap_or_default()
     };
-    if previous["library"].is_object() {
+    if previous["library"].is_object() && previous["library"] != next["library"] {
         let known = watched(&previous);
         let fresh: Vec<Value> = watched(&next)
             .into_iter()
