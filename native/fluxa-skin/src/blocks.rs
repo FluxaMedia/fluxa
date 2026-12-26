@@ -23,6 +23,7 @@ pub struct Blocks {
     pub elements: Vec<Element>,
     pub pages: Vec<PageDef>,
     pub meta: Vec<(String, String)>,
+    pub layouts: Vec<(String, Node)>,
 }
 
 pub fn extract(css: &str) -> Result<Blocks, Vec<String>> {
@@ -39,12 +40,19 @@ pub fn extract(css: &str) -> Result<Blocks, Vec<String>> {
             break;
         };
         let head = tail[..open].trim();
-        let Some(close) = matching(tail, open) else {
+        let close = if head.starts_with("@layout") {
+            crate::markup::end_of_block(tail, open)
+        } else {
+            matching(tail, open)
+        };
+        let Some(close) = close else {
             problems.push(format!("{head}: missing closing brace"));
             rest = "";
             break;
         };
         let body = &tail[open + 1..close];
+        let before = css.len() - rest.len() + at + open;
+        let line = css[..before].matches('\n').count() + 1;
         let mut words = head.split_whitespace();
         let kind = words.next().unwrap_or_default();
         let name = words.next().unwrap_or_default();
@@ -57,10 +65,14 @@ pub fn extract(css: &str) -> Result<Blocks, Vec<String>> {
                 Ok(page) => out.pages.push(page),
                 Err(error) => problems.push(format!("@page {name}: {error}")),
             },
+            "@layout" => match crate::markup::parse_from(body, line) {
+                Ok(node) => out.layouts.push((name.to_owned(), node)),
+                Err(error) => problems.push(format!("@layout {name}, {error}")),
+            },
             "@skin" => out.meta.extend(declarations(body)),
             _ => out.css.push_str(&tail[..=close]),
         }
-        if matches!(kind, "@element" | "@page" | "@skin") {
+        if matches!(kind, "@element" | "@page" | "@skin" | "@layout") {
             let lines = tail[..=close].matches('\n').count();
             out.css.extend(std::iter::repeat_n('\n', lines));
         }
@@ -108,7 +120,7 @@ fn next_at(text: &str) -> Option<usize> {
     while let Some(found) = text[search..].find('@') {
         let at = search + found;
         let tail = &text[at..];
-        if ["@element", "@page", "@skin"]
+        if ["@element", "@page", "@skin", "@layout"]
             .iter()
             .any(|kind| tail.starts_with(kind))
         {
@@ -191,7 +203,7 @@ fn bound(value: &str) -> Value {
     json!(value)
 }
 
-fn action(value: &str) -> Result<Value, String> {
+pub(crate) fn action(value: &str) -> Result<Value, String> {
     let value = value.trim();
     let Some(open) = value.find('(') else {
         return Ok(json!({"name": value}));

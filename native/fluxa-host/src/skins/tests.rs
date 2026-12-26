@@ -798,3 +798,47 @@ fn style_mistakes_show_in_settings_with_file_and_line() {
     write_skin(&dir, &[("active-skin", ""), ("custom.css", "")]);
     load(&dir);
 }
+
+#[test]
+fn every_public_piece_exists_in_the_default_skin_and_can_be_wrapped() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let default: Value = serde_json::from_str(include_str!(
+        "../../../../shared/skins/default/includes.json"
+    ))
+    .unwrap();
+    let mut css = String::new();
+    for (piece, includes) in &fluxa_skin::contract().pieces {
+        for include in includes.keys() {
+            assert!(default.get(include).is_some(), "{piece}: {include}");
+        }
+        css += &format!("@layout {piece} {{ <column class=\"wrapped\"><original/></column> }}\n");
+    }
+    let dir = data_dir("pieces");
+    plain_skin(&dir, "wrap", &css);
+    write_skin(&dir, &[("active-skin", "wrap")]);
+    load(&dir);
+    let skin = skin_for("home").unwrap();
+    let data = json!({"tip": {}, "home": {"rows": []}, "const": skin.constants()});
+    let tree = skin
+        .resolve("home", &data, &mut Default::default())
+        .unwrap()
+        .unwrap();
+    fn wrapped(nodes: &[Resolved]) -> bool {
+        nodes
+            .iter()
+            .any(|node| format!("{node:?}").contains("wrapped") || wrapped(&node.children))
+    }
+    assert!(wrapped(&tree));
+    write_skin(&dir, &[("active-skin", "")]);
+    load(&dir);
+}
+
+#[test]
+fn the_pieces_example_loads_against_the_default_skin() {
+    let default = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
+    let path = Path::new("../../shared/skins/examples/pieces/pieces.css");
+    let skin = fluxa_skin::load_css(path, Some(&default)).unwrap();
+    assert!(skin.changes_layout());
+}

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 const FILE_LIMIT: u64 = 1024 * 1024;
 const SKIN_LIMIT: usize = 32;
+const ORIGINAL: &str = "original";
 const GRAFT_LIMIT: usize = 4096;
 
 fn framed(content: Node) -> Node {
@@ -55,6 +56,8 @@ pub struct Manifest {
     pub theme: Vec<String>,
     #[serde(default)]
     pub screens: BTreeMap<String, String>,
+    #[serde(default)]
+    pub layouts: BTreeMap<String, String>,
     #[serde(default)]
     pub includes: Vec<String>,
     #[serde(default)]
@@ -114,6 +117,7 @@ pub struct Skin {
     strings: BTreeMap<String, BTreeMap<String, String>>,
     scripts: Vec<Script>,
     elements: Vec<crate::blocks::Element>,
+    pieces: BTreeMap<String, Node>,
     read_roots: ReadRoots,
 }
 
@@ -215,6 +219,9 @@ impl Skin {
     pub fn grafted(&self, base: &Skin) -> Skin {
         let mut skin = base.clone();
         skin.read_roots = ReadRoots::default();
+        for (piece, node) in &self.pieces {
+            skin.swap(piece, node);
+        }
         let mut room = GRAFT_LIMIT;
         for element in &self.elements {
             for node in skin.screens.values_mut().chain(skin.includes.values_mut()) {
@@ -233,8 +240,32 @@ impl Skin {
         }
     }
 
-    pub fn has_elements(&self) -> bool {
-        !self.elements.is_empty()
+    fn swap(&mut self, piece: &str, layout: &Node) {
+        for (include, bindings) in contract().pieces.get(piece).into_iter().flatten() {
+            let Some(original) = self.includes.remove(include) else {
+                continue;
+            };
+            let kept = format!("original.{include}");
+            let mut node = layout.clone();
+            node.rename_include(ORIGINAL, &kept);
+            self.includes.insert(kept, original);
+            let shown = if bindings.is_empty() {
+                node
+            } else {
+                let own = format!("layout.{include}");
+                self.includes.insert(own.clone(), node);
+                Node {
+                    include: Some(own),
+                    with: bindings.clone(),
+                    ..Node::default()
+                }
+            };
+            self.includes.insert(include.clone(), shown);
+        }
+    }
+
+    pub fn changes_layout(&self) -> bool {
+        !self.elements.is_empty() || !self.pieces.is_empty()
     }
 
     pub fn replaces(&self, screen: &str) -> bool {
@@ -411,6 +442,14 @@ impl Files for Embedded<'_> {
             .find(|(name, _)| *name == relative)
             .map(|(_, source)| (*source).to_owned())
             .ok_or_else(|| format!("{relative}: missing"))
+    }
+}
+
+fn read_layout(files: &dyn Files, relative: &str) -> Result<Node, String> {
+    if crate::markup::is_markup(relative) {
+        crate::markup::parse(&files.read(relative)?).map_err(|error| format!("{relative}, {error}"))
+    } else {
+        read_json(files, relative)
     }
 }
 
@@ -651,7 +690,7 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
             problems.push(format!("invalid page name {name:?}"));
             continue;
         }
-        match read_json::<Node>(files, file) {
+        match read_layout(files, file) {
             Ok(node) => {
                 validate_node(&node, &known, &format!("page {name}"), &mut problems);
                 screens.insert(format!("page.{name}"), node);
@@ -664,7 +703,7 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
             problems.push(format!("unknown screen {name:?}"));
             continue;
         }
-        match read_json::<Node>(files, file) {
+        match read_layout(files, file) {
             Ok(node) => {
                 validate_node(&node, &known, &format!("screen {name}"), &mut problems);
                 screens.insert(name.clone(), node);
@@ -688,12 +727,20 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
         }
     }
 
+    let mut layouts = Vec::new();
+    for (name, file) in &manifest.layouts {
+        match read_layout(files, file) {
+            Ok(node) => layouts.push((name.clone(), node)),
+            Err(error) => problems.push(error),
+        }
+    }
     let mut elements = Vec::new();
     if let Some(css) = theme_css.take() {
         match crate::blocks::extract(&css) {
             Ok(blocks) => {
                 theme_css = Some(blocks.css);
                 elements = blocks.elements;
+                layouts.extend(blocks.layouts);
                 for page in blocks.pages {
                     validate_node(
                         &page.node,
@@ -718,9 +765,34 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
         }
     }
 
+    let mut pieces = BTreeMap::new();
+    let mut inside = known.clone();
+    inside.insert(ORIGINAL);
+    for (name, node) in layouts {
+        let screen = contract().screens.contains(&name);
+        let place = format!("layout {name}");
+        if screen {
+            validate_node(&node, &known, &place, &mut problems);
+        } else if contract().pieces.contains_key(&name) {
+            validate_node(&node, &inside, &place, &mut problems);
+        } else {
+            let names: Vec<&str> = contract().pieces.keys().map(String::as_str).collect();
+            problems.push(format!(
+                "{place}: not a screen or a piece; the pieces are {}",
+                names.join(", ")
+            ));
+            continue;
+        }
+        let into = if screen { &mut screens } else { &mut pieces };
+        if into.insert(name, node).is_some() {
+            problems.push(format!("{place} is defined twice"));
+        }
+    }
+
     if problems.is_empty() {
         Ok(Skin {
             elements,
+            pieces,
             manifest,
             dir: dir.to_owned(),
             theme_css,
@@ -973,5 +1045,55 @@ mod tests {
         .expect("loads");
         assert_eq!(skin.theme_place(2), Some(("a.css", 2)));
         assert_eq!(skin.theme_place(3), Some(("b.css", 1)));
+    }
+
+    #[test]
+    fn a_layout_swaps_one_piece_and_can_keep_the_original() {
+        let base = load_embedded(&[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"id":"base","name":"B","version":"1.0.0","screens":{"home":"home.json"},"includes":["i.json"]}"#,
+            ),
+            (
+                "home.json",
+                r#"{"type":"column","children":[{"include":"hero_slide","with":{"slide":"top"}},{"include":"card","with":{"card":"top"}}]}"#,
+            ),
+            (
+                "i.json",
+                r#"{"hero_slide":{"type":"text","text":"old hero"},"card":{"type":"text","text":"old card"}}"#,
+            ),
+        ])
+        .expect("loads");
+        let skin = |css: &str| {
+            load_embedded(&[
+                (
+                    "manifest.json",
+                    r#"{"schemaVersion":1,"id":"new","name":"N","version":"1.0.0","theme":"a.css"}"#,
+                ),
+                ("a.css", css),
+            ])
+        };
+        let swapped = skin(
+            "@layout hero { <text>{hero.name}</text> }\n@layout card { <row><original/><text>new</text></row> }",
+        )
+        .expect("loads")
+        .grafted(&base);
+        let tree = swapped
+            .resolve(
+                "home",
+                &serde_json::json!({"top": {"name": "Voyage"}}),
+                &mut ResolveCache::new(),
+            )
+            .unwrap()
+            .unwrap();
+        let shown = &tree[0].children;
+        assert_eq!(shown[0].text.as_deref(), Some("Voyage"));
+        assert_eq!(shown[1].children[0].text.as_deref(), Some("old card"));
+        assert_eq!(shown[1].children[1].text.as_deref(), Some("new"));
+
+        let error = skin("@layout crad { <text>a</text> }").unwrap_err();
+        assert!(error[0].contains("not a screen or a piece"), "{error:?}");
+        let error = skin(".a { gap: 1px; }\n@layout card {\n<row>\n}").unwrap_err();
+        assert_eq!(error, ["@layout card, line 3: <row> is never closed"]);
     }
 }

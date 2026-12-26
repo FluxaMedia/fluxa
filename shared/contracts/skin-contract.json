@@ -275,5 +275,66 @@
     "actions.navigate",
     "provider.tracker",
     "player.subtitles"
-  ]
+  ],
+  "pieces": {
+    "card": {
+      "card": {}
+    },
+    "continue-card": {
+      "continue_card": {}
+    },
+    "shelf": {
+      "shelf": {}
+    },
+    "hero": {
+      "hero_slide": {
+        "hero": "slide"
+      },
+      "pinned_hero": {
+        "hero": "home.focusHero"
+      }
+    },
+    "detail-hero": {
+      "detail_hero": {}
+    },
+    "episode": {
+      "episode_card": {
+        "episode": "ep"
+      }
+    },
+    "person": {
+      "cast_card": {}
+    },
+    "trailer-card": {
+      "trailer_card": {}
+    },
+    "profile": {
+      "profile_tile": {
+        "profile": "item"
+      }
+    },
+    "day": {
+      "day_cell": {
+        "day": "cell"
+      }
+    },
+    "navbar": {
+      "navbar": {}
+    },
+    "sidebar": {
+      "sidebar": {}
+    },
+    "tab-bar": {
+      "tab_dock": {}
+    },
+    "logo": {
+      "title_logo": {}
+    },
+    "empty": {
+      "empty_state": {}
+    },
+    "error": {
+      "error_state": {}
+    }
+  }
 }

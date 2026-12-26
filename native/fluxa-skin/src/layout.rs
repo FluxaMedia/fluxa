@@ -80,6 +80,20 @@ pub struct Node {
     pub children: Vec<Node>,
 }
 
+impl Node {
+    pub(crate) fn rename_include(&mut self, from: &str, to: &str) {
+        if self.include.as_deref() == Some(from) {
+            self.include = Some(to.to_owned());
+        }
+        for child in &mut self.children {
+            child.rename_include(from, to);
+        }
+        if let Some(template) = self.template.as_mut().map(std::sync::Arc::make_mut) {
+            template.rename_include(from, to);
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum Size {

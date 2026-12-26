@@ -108,7 +108,9 @@ pub(crate) fn load(data_dir: &Path) {
         Arc::new(merged.grafted(&merged))
     });
     let base = match (active.as_deref(), default.as_deref()) {
-        (Some(skin), Some(default)) if skin.has_elements() => Some(Arc::new(skin.grafted(default))),
+        (Some(skin), Some(default)) if skin.changes_layout() => {
+            Some(Arc::new(skin.grafted(default)))
+        }
         _ => None,
     };
     if let Ok(mut slot) = PATCHED.write() {

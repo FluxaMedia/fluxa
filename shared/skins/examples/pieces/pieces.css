@@ -1,0 +1,26 @@
+@skin {
+  id: pieces-example;
+  name: "Pieces example";
+}
+
+:root {
+  --accent: #4FD1C5;
+  --card-radius: 4px;
+}
+
+@layout card {
+  <column class="poster framed" action="open_detail(id: card.id, type: card.itemType)">
+    <image class="poster-art" src="{card.artworkUrl}" fit="cover"/>
+    <text class="card-title" lines="1">{card.title}</text>
+  </column>
+}
+
+@layout empty {
+  <column class="quiet">
+    <original/>
+    <small>Drawn by the pieces example skin</small>
+  </column>
+}
+
+.framed { gap: 12px; }
+.quiet { gap: 16px; align-items: center; }

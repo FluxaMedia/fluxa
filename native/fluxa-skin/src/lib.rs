@@ -3,6 +3,7 @@ mod contract;
 mod expr;
 mod extension;
 mod layout;
+mod markup;
 mod package;
 mod resolve;
 
