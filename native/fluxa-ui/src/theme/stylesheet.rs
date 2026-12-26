@@ -24,7 +24,24 @@ mod scoped;
 pub(crate) mod vars;
 pub use names::{ThemePart, ThemeToken, TokenKind};
 
-const DEFAULT_SHEET: &str = include_str!("../../../../shared/skins/default/style.css");
+pub const DEFAULT_SHEET: &str = concat!(
+    include_str!("../../../../shared/skins/default/styles/tokens.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/base.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/components.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/screens.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/player.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/desktop.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/phone.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/tv.css"),
+    "\n",
+);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Style {

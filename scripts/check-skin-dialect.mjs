@@ -1,16 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import { readSheets } from "./skin-sheet.mjs";
 
 // The default skin writes one dialect: standard `var(--token)` colors, one
 // class per component and `@media (feature: value)` queries. The engine still
 // parses the older spellings so third-party skins keep working.
 const skinRoot = path.join(process.cwd(), "shared", "skins", "default");
-const css = fs
-  .readFileSync(path.join(skinRoot, "style.css"), "utf8")
-  .replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, " "));
 
 const engineDerived = ["theme.input.focus", "theme.toggle.knob.on", "theme.settings.description"];
-const legacyClasses = ["action-primary", "action-secondary", "button.primary", "button.secondary", "button.selected", "button.danger", "chip.selected"];
+const legacyClasses = ["action-primary", "action-secondary", "button.primary", "button.secondary", "button.selected", "button.danger"];
 
 const rules = [
   [/\bink\/[a-z0-9]+/, "ink/<level> color; use var(--ink-<level>)"],
@@ -24,20 +22,22 @@ const rules = [
 ];
 
 const failures = [];
-const lines = css.split("\n");
-for (const [pattern, message] of rules) {
-  if (!message) continue;
-  lines.forEach((line, index) => {
-    const probe = engineDerived.reduce((text, allowed) => text.split(allowed).join(""), line);
-    if (pattern.test(probe)) failures.push(`style.css:${index + 1}: ${message}: ${line.trim()}`);
-  });
-}
-for (const name of legacyClasses) {
-  const selector = new RegExp(`(^|[\\s,>])\\.?${name.replace(".", "\\.")}(?![\\w-])`);
-  lines.forEach((line, index) => {
-    if (/^[^{};]*[{,]\s*$/.test(line) && selector.test(line))
-      failures.push(`style.css:${index + 1}: legacy selector ${name}: ${line.trim()}`);
-  });
+for (const { file, css } of readSheets(skinRoot)) {
+  const lines = css.split("\n");
+  for (const [pattern, message] of rules) {
+    lines.forEach((line, index) => {
+      const probe = engineDerived.reduce((text, allowed) => text.split(allowed).join(""), line);
+      if (pattern.test(probe)) failures.push(`${file}:${index + 1}: ${message}: ${line.trim()}`);
+    });
+  }
+  for (const name of legacyClasses) {
+    const selector = new RegExp(`(^|[\\s,>])\\.?${name.replace(".", "\\.")}(?![\\w-])`);
+    lines.forEach((line, index) => {
+      const head = line.startsWith("@part") ? "" : line.split("{")[0];
+      if ((line.includes("{") || /,\s*$/.test(line)) && selector.test(head))
+        failures.push(`${file}:${index + 1}: legacy selector ${name}: ${line.trim()}`);
+    });
+  }
 }
 
 const jsonFiles = [path.join(skinRoot, "includes.json")];

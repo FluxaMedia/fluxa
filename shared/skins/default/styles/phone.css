@@ -1,0 +1,184 @@
+@media (size: compact) {
+  .title-logo { width: 300px; height: 104px; }
+
+  .navbar a { padding: var(--space-4) var(--space-5); }
+
+  .poster-grid { columns: 3; gap: var(--gap-base); }
+
+  .list { gap: var(--gap-snug); }
+}
+
+@media (platform: mobile) {
+  .hero .scrim-bottom { background: var(--fade-page); }
+
+  panel { padding: var(--step-12); }
+
+  .desktop-only { display: none; }
+
+  .info-line { display: none; }
+}
+
+@media (size: compact), (max-height: 479px) {
+  .compact-only, .menu-only { display: flex; }
+
+  .wide-only, .pointer-only, .desktop-only { display: none; }
+
+  .nav-dock { display: flex; width: 100vw; padding: 0 var(--space-4) var(--space-3); }
+
+  .settings-compact { display: flex; }
+  .settings-wide { display: none; }
+
+  .hero-content { align-items: center; }
+  .hero-content .logo-start { display: none; }
+  .hero-content .logo-center { display: flex; }
+  .hero-content .ratings, .hero-content .actions { justify-content: center; }
+
+  .menu-focus-art { width: 92vw; }
+  .menu-focus .continue { width: 92vw; }
+  .menu-focus .continue-art { width: 92vw; height: 13.5rem; }
+}
+
+@media (size: compact), (max-height: 479px), (platform: mobile) {
+  .sources-modal { display: none; }
+  .sources-screen { display: flex; }
+}
+
+@media (size: compact), (max-height: 479px) {
+  .form-row { direction: column; align-items: stretch; }
+
+  .rows .hub { height: 4.75rem; }
+
+  .nav-dock .navbar {
+    width: 100%;
+    gap: var(--gap-tight);
+    padding: var(--space-2);
+    background: #0E0E0EF7;
+    border: 1px solid #272727;
+    border-radius: var(--radius-pill);
+  }
+  .nav-dock .navbar a {
+    flex-grow: 1;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: var(--step-4);
+    padding: var(--step-4) 0;
+    height: 3.6rem;
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+  }
+  .nav-dock .navbar .navbar-item { color: var(--ink-subtle); }
+  .nav-dock .navbar .navbar-item-active { color: var(--ink-full); }
+  .nav-dock .navbar .me { padding: var(--space-1) var(--space-4); }
+  .nav-dock .navbar a:selected, .nav-dock .navbar-item-active {
+    background: var(--ink-raised);
+    color: var(--ink-full);
+  }
+  .nav-dock .tab-label { font-size: calc(11px * var(--text-scale)); font-weight: 700; }
+  .nav-pill { background: transparent; }
+
+  .detail-hero .actions { direction: column; width: 100%; align-items: stretch; gap: var(--step-14); }
+  .detail-hero .actions .primary { height: 48px; width: 100%; }
+  .detail-hero .action-row { gap: 0; }
+  .detail-hero .action-row .act { direction: column; flex-grow: 1; height: 52px; gap: var(--step-6); }
+  .detail-hero .action-label {
+    font-size: calc(11px * var(--text-scale));
+    font-weight: 700;
+    color: var(--text-soft);
+  }
+}
+
+@media (form: mobile) {
+  .mobile-only { display: flex; }
+
+  .hero, .hero-skeleton { height: calc(71vh * var(--hero-size)); }
+  .hero .actions { width: 100%; }
+  .hero .actions button { flex-grow: 1; height: 44px; }
+  .hero .actions .icon-btn { height: icon-button; }
+  .hero .scrim-side, .detail-hero .scrim-side { opacity: 0; }
+
+  .menu-blur { backdrop-filter: none; background: rgba(0, 0, 0, 0.62); }
+  .menu-sheet { border-radius: calc(var(--radius) * 2.2); }
+
+  .panel-layer { padding-bottom: var(--space-4); }
+
+  .layer.sheet-on-mobile { place: bottom center; padding: 0; }
+
+  .panel-layer.sheet-on-mobile { padding: 0 0 var(--space-4); }
+
+  .sheet-on-mobile .player-panel, .sync-panel { width: min(100vw, 480px); }
+}
+
+@media (platform: mobile) {
+  .pick header h1, .pick header text, .pick .headline { font-size: calc(27px * var(--text-scale)); }
+  .pick-gear { padding: var(--step-48) calc(18px * var(--spacing)); }
+
+  .sheetform { flex-direction: column; gap: var(--space-4); align-items: stretch; }
+  .sheetform .identity { width: 100%; flex-direction: column; }
+
+  .login header text, .login .welcome-title { font-size: calc(30px * var(--text-scale)); }
+}
+
+@media (form: mobile) {
+  .choice-chips, .chip-filters { gap: var(--step-8); align-items: center; }
+
+  .chip-sep { width: 1px; height: 22px; background: #3D3D3D; margin: 0 4px; }
+
+  .choice-chips .chip, .choice-chips .chip-active { height: 36px; }
+  .choice-chips .chip { background: var(--surface-raised); }
+
+  .discover h1 { display: none; }
+  .discover .poster-grid, .library .poster-grid { gap: var(--step-8); }
+  .discover .poster-grid .poster,
+  .discover .poster-grid .poster-art,
+  .library .poster-grid .poster,
+  .library .poster-grid .poster-art {
+    width: 100%;
+  }
+  .discover .poster-grid .card-title,
+  .discover .poster-grid .card-subtitle,
+  .library .poster-grid .card-title,
+  .library .poster-grid .card-subtitle {
+    display: none;
+  }
+
+  .page-count { font-size: calc(15px * var(--text-scale)); font-weight: 700; color: var(--ink-subtle); }
+
+  .downloads-true .download-row {
+    background: transparent;
+    border: none;
+    padding: 0;
+    gap: var(--step-10);
+    align-items: center;
+  }
+  .downloads-true .download-row div { flex-grow: 1; }
+
+  .download-thumb { width: 112px; height: 63px; border-radius: var(--radius-md); }
+
+  .storage-bar { height: 8px; width: 100%; }
+}
+
+@media (platform: mobile) {
+  .profile-tile:hover, .profile-tile:focus { scale: 1; }
+  .profile-tile:active { scale: 0.94; }
+
+  .sheet-fields { width: 100%; }
+
+  .hero, .hero-skeleton { height: calc(60vh * var(--hero-size)); }
+
+  .feed { overlap: 0vh; }
+
+  .hero-clear { height: 0; }
+}
+
+@media (size: compact) {
+  .guide-label, .guide-channel { width: 5.5rem; }
+}
+
+@media (form: mobile) {
+  .whats-new-hero { padding: calc(24px * var(--spacing)) calc(22px * var(--spacing)) calc(18px * var(--spacing)); }
+  .whats-new-number { font-size: calc(64px * var(--text-scale)); }
+  .whats-new-row { padding: calc(16px * var(--spacing)) calc(22px * var(--spacing)); gap: calc(14px * var(--spacing)); }
+  .whats-new-tag { width: 64px; min-width: 64px; }
+  .whats-new-actions { flex-direction: column; align-items: stretch; padding: calc(16px * var(--spacing)) calc(22px * var(--spacing)) calc(22px * var(--spacing)); }
+}

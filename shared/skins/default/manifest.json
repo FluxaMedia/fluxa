@@ -46,5 +46,14 @@
   "includes": [
     "includes.json"
   ],
-  "theme": "style.css"
+  "theme": [
+    "styles/tokens.css",
+    "styles/base.css",
+    "styles/components.css",
+    "styles/screens.css",
+    "styles/player.css",
+    "styles/desktop.css",
+    "styles/phone.css",
+    "styles/tv.css"
+  ]
 }

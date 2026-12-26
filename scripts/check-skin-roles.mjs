@@ -1,8 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
+import { readSheet } from "./skin-sheet.mjs";
 
-const file = path.join(process.cwd(), "shared", "skins", "default", "style.css");
-const css = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = readSheet(path.join(process.cwd(), "shared", "skins", "default"));
 
 const rules = [];
 for (const m of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
@@ -15,17 +14,22 @@ for (const m of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
   }
 }
 
-const space = /^(0|var\(--space-[1-9]\))$/;
+const parts = (value) => value.match(/calc\((?:[^()]|\([^()]*\))*\)|\S+/g) ?? [];
+const every = (...allowed) => (value) => parts(value).every((part) => allowed.some((pattern) => pattern.test(part)));
+const scaled = (token) => new RegExp(`^calc\\([\\d.]+px \\* var\\(--${token}\\)\\)$`);
+const spacing = [/^0$/, /^var\(--page-padding\)$/, /^var\(--(space|step)-\d+\)$/, /^var\(--gap-(tight|snug|base|loose)\)$/, scaled("spacing")];
 const checks = {
-  gap: (v) => /^(0|var\(--gap-(tight|snug|base|loose)\)|s\d+)$/.test(v),
-  padding: (v) => v.split(/\s+/).every((p) => space.test(p) || /^(gutter|s\d+)$/.test(p)),
-  "border-radius": (v) => v.split(/\s+/).every((p) => /^(0|var\(--(radius-(sm|md|lg|pill|sheet)|card-radius|dialog-radius)\))$/.test(p)),
-  "font-size": (v) => /^(var\(--text-(xs|sm|md|lg|xl)\)|calc\(var\(--text-(xs|sm|md|lg|xl)\) \* 1\.25\)|\d+)$/.test(v) || /^(synopsis-size|card-title|card-subtitle)$/.test(v),
+  gap: every(...spacing),
+  padding: every(...spacing, /^gutter$/),
+  "padding-top": every(...spacing),
+  "padding-bottom": every(...spacing),
+  "border-radius": every(/^0$/, /^var\(--(radius-(sm|md|lg|pill|sheet)|(card|button|dialog)-radius)\)$/, /^calc\(var\(--((card|button|dialog)-)?radius\) \* [\d.]+\)$/),
+  "font-size": every(/^var\(--text-(xs|sm|md|lg|xl)\)$/, /^calc\(var\(--text-(xs|sm|md|lg|xl)\) \* [\d.]+\)$/, scaled("text-scale"), /^(synopsis-size|card-title|card-subtitle)$/),
 };
 
 const bad = rules.filter((r) => checks[r.prop] && !checks[r.prop](r.value));
 if (bad.length) {
-  console.error(`${bad.length} values outside the skin scale (use --gap-*, --space-N, --radius-*, --text-*):`);
+  console.error(`${bad.length} values outside the skin scale (use --gap-*, --space-N, --step-N, --radius-*, --text-*, or calc(Npx * var(--spacing | --text-scale))):`);
   for (const r of bad.slice(0, 40)) console.error(`  ${r.head} { ${r.prop}: ${r.value} }`);
   process.exit(1);
 }

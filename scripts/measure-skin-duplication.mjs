@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { readSheet } from "./skin-sheet.mjs";
 
 const skin = path.resolve(process.argv[2] ?? "shared/skins/default");
 const top = Number(process.argv[3] ?? 25);
-const css = fs.readFileSync(path.join(skin, "style.css"), "utf8");
+const css = readSheet(skin);
 
 const layoutProps = new Set([
   "gap", "padding", "align-items", "justify-content", "flex-grow", "flex-fill", "flex-direction",
@@ -108,7 +109,7 @@ function screensFor(selector) {
 
 const uniqueSelectors = new Set(rules.flatMap((r) => r.sels));
 const lines = css.split("\n").length;
-console.log(`# style.css: ${lines} lines, ${bytes(css)} bytes, ${rules.length} rules, ${uniqueSelectors.size} unique selectors\n`);
+console.log(`# sheets: ${lines} lines, ${bytes(css)} bytes, ${rules.length} rules, ${uniqueSelectors.size} unique selectors\n`);
 
 const declKey = (decls) => decls.map(([k, v]) => `${k}:${v}`).sort().join("; ");
 

@@ -51,8 +51,8 @@ pub struct Manifest {
     pub author: Option<String>,
     #[serde(default)]
     pub base: Option<String>,
-    #[serde(default)]
-    pub theme: Option<String>,
+    #[serde(default, deserialize_with = "one_or_many")]
+    pub theme: Vec<String>,
     #[serde(default)]
     pub screens: BTreeMap<String, String>,
     #[serde(default)]
@@ -89,11 +89,25 @@ pub struct Script {
     pub source: String,
 }
 
+fn one_or_many<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Theme {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Theme::deserialize(source)? {
+        Theme::One(file) => vec![file],
+        Theme::Many(files) => files,
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct Skin {
     pub manifest: Manifest,
     pub dir: PathBuf,
     theme_css: Option<String>,
+    theme_starts: Vec<usize>,
     screens: BTreeMap<String, Node>,
     includes: BTreeMap<String, Node>,
     constants: BTreeMap<String, f32>,
@@ -187,6 +201,15 @@ impl Skin {
 
     pub fn theme(&self) -> Option<&str> {
         self.theme_css.as_deref()
+    }
+
+    pub fn theme_place(&self, line: usize) -> Option<(&str, usize)> {
+        let at = self
+            .theme_starts
+            .partition_point(|start| *start < line)
+            .checked_sub(1)?;
+        let file = self.manifest.theme.get(at)?;
+        Some((file, line - self.theme_starts[at]))
     }
 
     pub fn grafted(&self, base: &Skin) -> Skin {
@@ -650,10 +673,16 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
         }
     }
     let mut theme_css = None;
-    if let Some(theme) = &manifest.theme {
-        match files.read(theme) {
-            Ok(css) => theme_css = Some(css),
-            Err(_) => problems.push(format!("theme {theme:?} is missing")),
+    let mut theme_starts = Vec::new();
+    for file in &manifest.theme {
+        match files.read(file) {
+            Ok(css) => {
+                let whole = theme_css.get_or_insert_with(String::new);
+                theme_starts.push(whole.matches('\n').count());
+                whole.push_str(&css);
+                whole.push('\n');
+            }
+            Err(_) => problems.push(format!("theme {file:?} is missing")),
         }
     }
 
@@ -693,6 +722,7 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
             manifest,
             dir: dir.to_owned(),
             theme_css,
+            theme_starts,
             screens,
             includes,
             constants,
@@ -926,5 +956,20 @@ mod tests {
         }
         assert!(contains(&page, "hello"));
         assert_eq!(page[0].children.len(), 3);
+    }
+
+    #[test]
+    fn a_theme_split_into_files_reports_the_file_and_its_own_line() {
+        let skin = load_embedded(&[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"id":"split","name":"S","version":"1.0.0","theme":["a.css","b.css"]}"#,
+            ),
+            ("a.css", ".card { gap: 4px; }\n.chip { gap: 4px; }\n"),
+            ("b.css", ".tab { gap: 4px; }\n"),
+        ])
+        .expect("loads");
+        assert_eq!(skin.theme_place(2), Some(("a.css", 2)));
+        assert_eq!(skin.theme_place(4), Some(("b.css", 1)));
     }
 }

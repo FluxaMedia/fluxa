@@ -2,7 +2,7 @@ use super::{Query, css, math, names};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
-const SHEET: &str = include_str!("../../../../../shared/skins/default/style.css");
+const SHEET: &str = super::DEFAULT_SHEET;
 
 struct Layer {
     queries: Vec<Query>,

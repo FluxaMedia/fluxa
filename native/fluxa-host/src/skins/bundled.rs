@@ -130,8 +130,36 @@ pub(super) const DEFAULT_FILES: &[(&str, &str)] = &[
         include_str!("../../../../shared/skins/default/screens/calendar.json"),
     ),
     (
-        "style.css",
-        include_str!("../../../../shared/skins/default/style.css"),
+        "styles/tokens.css",
+        include_str!("../../../../shared/skins/default/styles/tokens.css"),
+    ),
+    (
+        "styles/base.css",
+        include_str!("../../../../shared/skins/default/styles/base.css"),
+    ),
+    (
+        "styles/components.css",
+        include_str!("../../../../shared/skins/default/styles/components.css"),
+    ),
+    (
+        "styles/screens.css",
+        include_str!("../../../../shared/skins/default/styles/screens.css"),
+    ),
+    (
+        "styles/player.css",
+        include_str!("../../../../shared/skins/default/styles/player.css"),
+    ),
+    (
+        "styles/desktop.css",
+        include_str!("../../../../shared/skins/default/styles/desktop.css"),
+    ),
+    (
+        "styles/phone.css",
+        include_str!("../../../../shared/skins/default/styles/phone.css"),
+    ),
+    (
+        "styles/tv.css",
+        include_str!("../../../../shared/skins/default/styles/tv.css"),
     ),
 ];
 

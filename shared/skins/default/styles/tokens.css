@@ -1,0 +1,299 @@
+@property --background { syntax: "<color>"; group: colors; }
+@property --surface { syntax: "<color>"; group: colors; }
+@property --surface-raised { syntax: "<color>"; group: colors; }
+@property --text { syntax: "<color>"; group: colors; }
+@property --text-soft { syntax: "<color>"; group: colors; }
+@property --text-muted { syntax: "<color>"; group: colors; }
+@property --border { syntax: "<color>"; group: colors; }
+@property --accent { syntax: "<color>"; group: colors; }
+@property --accent-text { syntax: "<color>"; group: colors; }
+@property --danger { syntax: "<color>"; group: colors; }
+@property --radius { syntax: "<length>"; group: shape; min: 0; max: 28; step: 1; }
+@property --card-radius { syntax: "<length>"; group: shape; min: 0; max: 40; step: 1; }
+@property --button-radius { syntax: "<length>"; group: shape; min: 0; max: 999; step: 1; }
+@property --dialog-radius { syntax: "<length>"; group: shape; min: 0; max: 32; step: 1; }
+@property --card-ratio { syntax: "<ratio>"; group: shape; }
+@property --card-size { syntax: "<number>"; group: size; min: 0.7; max: 1.6; step: 0.05; }
+@property --hero-size { syntax: "<number>"; group: size; min: 0.6; max: 1.2; step: 0.05; }
+@property --spacing { syntax: "<number>"; group: size; min: 0.6; max: 1.6; step: 0.05; }
+@property --text-scale { syntax: "<number>"; group: size; min: 0.8; max: 1.4; step: 0.05; }
+@property --page-padding { syntax: "<length>"; group: size; min: 0; max: 96; step: 4; }
+@property --blur { syntax: "<number>"; group: effects; min: 0; max: 2; step: 0.1; }
+@property --motion { syntax: "<number>"; group: effects; min: 0; max: 2; step: 0.1; }
+@property --card-text { syntax: "show | hide"; group: layout; }
+@property --navbar-position { syntax: "auto | top | left"; group: layout; }
+
+@part card { match: .poster, .continue; }
+@part card-image { match: .poster-art, .continue-img; }
+@part card-title { match: .card-title; }
+@part card-subtitle { match: .card-subtitle; }
+@part card-badge { match: .card-badge; }
+@part shelf { match: .shelf; }
+@part shelf-title { match: .shelf-title; }
+@part hero { match: .hero, .pinned-hero, .detail-hero; }
+@part hero-logo { match: .title-logo; }
+@part hero-text { match: .synopsis; }
+@part navbar { match: .navbar; }
+@part navbar-item { match: .navbar-item; }
+@part sidebar { match: .sidebar; }
+@part sidebar-item { match: .rail-item; }
+@part button { match: .btn-primary, .btn-secondary, .btn-selected, .btn-danger; }
+@part button.primary { match: .primary, .btn-primary; }
+@part icon-button { match: .icon-btn, .act; }
+@part chip { match: .chip, .chip-active; }
+@part chip.selected { match: .chip.selected, .chip:selected, .chip-active; }
+@part tab { match: .tabs li; }
+@part input { match: .select-field; }
+@part switch { match: toggle, .switch; }
+@part slider { match: .slider-track; }
+@part progress { match: .progress-bar, .play-progress; }
+@part dialog { match: .dialog; }
+@part menu { match: .menu-panel, .menu-sheet, .popover; }
+@part menu-item { match: .select-row; }
+@part toast { match: .toast; }
+@part episode { match: .episode; }
+@part source { match: .source-row, .sources-card; }
+@part profile { match: .profile-tile; }
+@part setting { match: .rows li; }
+@part player-panel { match: .player-panel; }
+@part player-button { match: .player .icon-btn; }
+@part subtitle { match: .cue; }
+
+:root {
+  --background: #0C0C0C;
+  --surface: #181818;
+  --surface-raised: #222222;
+  --text: #F6F6F6;
+  --text-soft: #C8C8C8;
+  --text-muted: #9D9D9D;
+  --border: #FFFFFF14;
+  --accent: #FFB45C;
+  --accent-text: #0C0C0C;
+  --danger: #FF6B6B;
+  --radius: 10px;
+  --card-radius: var(--radius);
+  --button-radius: 999px;
+  --dialog-radius: calc(var(--radius) * 1.6);
+  --card-ratio: 2 / 3;
+  --card-size: 1;
+  --hero-size: 1;
+  --spacing: 1;
+  --text-scale: 1;
+  --page-padding: 24px;
+  --blur: 1;
+  --motion: 1;
+  --card-text: show;
+  --navbar-position: auto;
+  --text-xl: calc(26px * var(--text-scale));
+  --text-lg: calc(18px * var(--text-scale));
+  --text-md: calc(16px * var(--text-scale));
+  --text-sm: calc(14px * var(--text-scale));
+  --text-xs: calc(13px * var(--text-scale));
+  --control-text-xl: var(--text-xl);
+  --control-text-lg: var(--text-lg);
+  --control-text-md: var(--text-md);
+  --control-text-sm: var(--text-sm);
+  --control-text-xs: var(--text-xs);
+  --sash-foreign-fill: #465A96;
+  --sash-foreign-text: #AABEF5;
+  --sash-must-see-fill: #1E7850;
+  --sash-must-see-text: #6EE1AA;
+  --sash-watchlist-fill: #2F5A8C;
+  --sash-watchlist-text: #A8CFF5;
+  --sash-true-story-fill: #7A4A28;
+  --sash-true-story-text: #EBC19C;
+  --sash-cult-fill: #6A2A62;
+  --sash-cult-text: #E7ABDD;
+  --sash-black: #0A0A0CE8;
+  --sash-frosted-fill: #242424CD;
+  --sash-frosted-border: #FFFFFF50;
+  --sash-frost-tint: #18181880;
+  --sash-silver-border: #C3C3C3;
+  --sash-silver-text: #EDEDED;
+  --sash-gold-border: #D4AF37;
+  --sash-gold-text: #F4DC8C;
+  --sash-shadow: #0000006E;
+  --medal-gold: #E8C15A;
+  --medal-silver: #CFCFCF;
+  --medal-bronze: #C98A55;
+  --code-cell-fill: #FFFFFF0D;
+  --code-cell-edge-active: #FFFFFFAA;
+  --code-cell-edge: #FFFFFF1A;
+  --code-cell-halo: #FFFFFF16;
+  --date-disc-fill: #0D0D0DD6;
+  --date-disc-edge: #FFFFFF46;
+  --date-disc-month: #FFFFFFBE;
+  --placeholder-fill: #727272B2;
+  --rating-star: #FFC43D;
+  --rating-text-shadow: #00000096;
+  --player-letterbox: #000000;
+  --trending-fill: #961E28;
+  --trending-text: #EB5A5A;
+  --award-won-fill: #96731E;
+  --award-won-text: #EBC85A;
+  --award-nominee-fill: #484848;
+  --award-nominee-text: #C0C0C0;
+  --sash-band: #080808F5;
+  --meta-light-fill: #D7D7D7;
+  --meta-dark-fill: #0C0C0EF0;
+  --meta-light-ink: #1D1D1D;
+  --meta-dark-ink: #EBEBEB;
+  --meta-track: #FFFFFF24;
+  --debug-outline: #FF40A0;
+  --paint-shade: #000000DC;
+  --meta-text-shadow: #00000082;
+  --meta-ink-bright: #EEEEEE;
+  --ambient-subtitle: #FFFFFFDC;
+  --top-number-gray: #969696;
+  --subtitle-highlight: #FFE45C80;
+  --media-icon-ink: #FFFFFFD2;
+  --score-ink-soft: #C8C8C8;
+  --score-ink: #EBEBEB;
+  --score-ink-dim: #BEBEBE;
+  --score-shadow-ink: #E1E1E1;
+  --motion-enabled: 1;
+  --motion-fast-ms: 120;
+  --motion-normal-ms: 180;
+  --motion-slow-ms: 300;
+  --motion-curve-x1: 0.2;
+  --motion-curve-y1: 0;
+  --motion-curve-x2: 0;
+  --motion-curve-y2: 1;
+  --space-1: calc(.25rem * var(--spacing));
+  --space-2: calc(.5rem * var(--spacing));
+  --space-3: calc(.75rem * var(--spacing));
+  --space-4: calc(1rem * var(--spacing));
+  --space-5: calc(1.5rem * var(--spacing));
+  --space-7: calc(3rem * var(--spacing));
+  --space-8: calc(4rem * var(--spacing));
+  --space-9: calc(6rem * var(--spacing));
+  --gap-tight: var(--space-1);
+  --gap-snug: var(--space-2);
+  --gap-base: var(--space-3);
+  --gap-loose: var(--space-5);
+  --step-2: calc(2px * var(--spacing));
+  --step-4: calc(4px * var(--spacing));
+  --step-6: calc(6px * var(--spacing));
+  --step-8: calc(8px * var(--spacing));
+  --step-10: calc(10px * var(--spacing));
+  --step-12: calc(12px * var(--spacing));
+  --step-14: calc(14px * var(--spacing));
+  --step-16: calc(16px * var(--spacing));
+  --step-20: calc(20px * var(--spacing));
+  --step-24: calc(24px * var(--spacing));
+  --step-32: calc(32px * var(--spacing));
+  --step-48: calc(48px * var(--spacing));
+  --radius-sm: calc(var(--radius) * 0.8);
+  --radius-md: var(--radius);
+  --control-corner: var(--radius-md);
+  --radius-lg: calc(var(--radius) * 1.6);
+  --radius-pill: 999px;
+  --radius-sheet: calc(var(--radius) * 2.4);
+  --icon-sm: 16px;
+  --icon-md: 22px;
+  --icon-xl: 36px;
+  --color-button-primary: var(--text);
+  --color-button-primary-text: var(--background);
+  --color-input-background: var(--surface-raised);
+  --color-input-border: var(--border);
+  --color-input-border-focus: var(--accent);
+  --ink-faint: color-mix(in srgb, var(--text) 3.922%, transparent);
+  --ink-soft: color-mix(in srgb, var(--text) 7.843%, transparent);
+  --ink-raised: color-mix(in srgb, var(--text) 11.765%, transparent);
+  --ink-strong: color-mix(in srgb, var(--text) 19.608%, transparent);
+  --ink-dim: color-mix(in srgb, var(--text) 35.294%, transparent);
+  --ink-muted: color-mix(in srgb, var(--text) 50.98%, transparent);
+  --ink-subtle: color-mix(in srgb, var(--text) 66.667%, transparent);
+  --ink-body: color-mix(in srgb, var(--text) 82.353%, transparent);
+  --ink-text: color-mix(in srgb, var(--text) 92.157%, transparent);
+  --ink-full: #FFFFFF;
+  --poster-card: calc(184px * var(--card-size));
+  --continue-card: calc(286px * var(--card-size));
+  --horizontal-card-height-ratio: 0.5625;
+  --poster-height-ratio: calc(1 / (var(--card-ratio)));
+  --horizontal-spacing: 14px;
+  --fade-bg: linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent) 0%, color-mix(in srgb, var(--background) 0%, transparent) 40%, color-mix(in srgb, var(--background) 90%, transparent) 100%);
+  --fade-page: linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent) 0%, color-mix(in srgb, var(--background) 0%, transparent) 20%, color-mix(in srgb, var(--background) 22%, transparent) 42%, color-mix(in srgb, var(--background) 50%, transparent) 60%, color-mix(in srgb, var(--background) 75%, transparent) 75%, color-mix(in srgb, var(--background) 92%, transparent) 88%, var(--background) 100%);
+  --fade-hero: linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent) 0%, color-mix(in srgb, var(--background) 0%, transparent) 38%, color-mix(in srgb, var(--background) 22%, transparent) 52%, color-mix(in srgb, var(--background) 50%, transparent) 64%, color-mix(in srgb, var(--background) 75%, transparent) 76%, color-mix(in srgb, var(--background) 92%, transparent) 88%, var(--background) 100%);
+  --fade-surface: linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent) 0%, color-mix(in srgb, var(--background) 0%, transparent) 38%, color-mix(in srgb, var(--background) 55%, transparent) 72%, var(--surface) 100%);
+  --shade-faint: 90;
+  --shade-veil: 150;
+  --shade-scrim: 180;
+  --shade-strong: 215;
+  --shade-opaque: 240;
+  --stroke-hairline: 1px;
+  --stroke-icon: 1.6px;
+  --stroke-emphasis: 2px;
+  motion-fast: 120ms;
+  motion-normal: 180ms;
+  motion-slow: 300ms;
+  motion-curve: 0.2 0 0 1;
+}
+
+@media (theme: amoled) {
+  :root {
+    --background: #000000;
+    --surface-raised: #232323;
+  }
+}
+
+@media (theme: midnight-blue) {
+  :root {
+    --background: #0B0B0B;
+    --surface: #1D1D1D;
+    --surface-raised: #2A2A2A;
+    --text-soft: #B7B7B7;
+    --text-muted: #848484;
+  }
+}
+
+@media (size: compact) {
+  :root {
+    --page-padding: 16px;
+    --poster-card: calc(112px * var(--card-size));
+    --continue-card: calc(225px * var(--card-size));
+    --horizontal-spacing: 10px;
+    --control-text-xl: calc(20px * var(--text-scale));
+    --control-text-lg: calc(16px * var(--text-scale));
+    --control-text-md: calc(14.5px * var(--text-scale));
+    --control-text-sm: calc(13px * var(--text-scale));
+    --control-text-xs: calc(12px * var(--text-scale));
+  }
+}
+
+@media (size: medium) {
+  :root {
+    --page-padding: 28px;
+  }
+}
+
+@media (platform: tv) {
+  :root {
+    --page-padding: 48px;
+    --continue-visible-cards: 3;
+    --poster-card: calc(130px * var(--card-size));
+    --continue-card: calc(229px * var(--card-size));
+    --horizontal-spacing: 11px;
+    --control-corner: 8px;
+    --radius-card: 8px;
+    --screen-hero-pinned-height-ratio: 0.49;
+    --navigation-rail-width-tv: 52px;
+    --navigation-rail-expanded-width-tv: 248px;
+    --navigation-rail-content-gap: 4px;
+    --control-text-xl: calc(32px * var(--text-scale));
+    --control-text-lg: calc(22px * var(--text-scale));
+    --control-text-md: calc(19px * var(--text-scale));
+    --control-text-sm: calc(17px * var(--text-scale));
+    --control-text-xs: calc(15px * var(--text-scale));
+  }
+}
+
+:root {
+  font-size: var(--control-text-md);
+}
+
+@media (size: compact) {
+  :root {
+    font-size: calc(15px * var(--text-scale));
+  }
+}

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { readSheet } from "./skin-sheet.mjs";
 
 const root = process.cwd();
 const skinRoot = path.join(root, "shared", "skins", "default");
@@ -62,9 +63,7 @@ export function collectClasses() {
       }
     });
   }
-  for (const name of cssSelectorClasses(
-    fs.readFileSync(path.join(skinRoot, "style.css"), "utf8"),
-  ))
+  for (const name of cssSelectorClasses(readSheet(skinRoot)))
     add(name, null);
   return classes;
 }
