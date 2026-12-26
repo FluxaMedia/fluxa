@@ -5121,19 +5121,13 @@
                         {
                           "type": "text",
                           "text": "{s.name}",
-                          "class": "setting-label",
-                          "props": {
-                            "lines": 2
-                          }
+                          "class": "setting-label"
                         },
                         {
                           "type": "text",
                           "text": "{s.detail}",
                           "class": "setting-hint",
-                          "when": "s.detail",
-                          "props": {
-                            "lines": 8
-                          }
+                          "when": "s.detail"
                         },
                         {
                           "type": "row",
