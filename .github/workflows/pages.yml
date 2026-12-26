@@ -57,7 +57,7 @@ jobs:
           FLUXA_NUVIO_SUPABASE_KEY: ${{ secrets.FLUXA_NUVIO_SUPABASE_KEY }}
           FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
         run: |
-          export FLUXA_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export FLUXA_VERSION="${GITHUB_REF_NAME#v}"; fi
           ./scripts/build-web.sh dist-web/site
 
       - uses: actions/configure-pages@v5
