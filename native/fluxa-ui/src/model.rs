@@ -858,6 +858,17 @@ pub fn discover_data(discover: &DiscoverModel) -> serde_json::Value {
         "contentTypes": discover.content_types,
         "types": types,
         "results": discover.results,
+        "searching": !discover.query.trim().is_empty(),
+        "sections": discover
+            .sections
+            .iter()
+            .map(|section| {
+                serde_json::json!({
+                    "title": section.title,
+                    "cards": discover.results[section.start..section.start + section.len],
+                })
+            })
+            .collect::<Vec<_>>(),
         "nextPage": discover.next_page,
         "typeOptions": options(&filters.types),
         "catalogOptions": options(&filters.catalogs),

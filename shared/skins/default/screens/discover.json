@@ -32,17 +32,6 @@
                     "kind": "search"
                   },
                   "class": "wide-only search"
-                },
-                {
-                  "include": "dropdown_filter",
-                  "with": {
-                    "key": "\"discover:catalog\"",
-                    "value": "discover.catalog",
-                    "options": "discover.catalogOptions",
-                    "width": "240"
-                  },
-                  "when": "len(discover.catalogOptions) > 0",
-                  "class": "desktop-only"
                 }
               ]
             },
@@ -57,10 +46,23 @@
               "class": "compact-only"
             },
             {
-              "type": "row",
+              "type": "scroll",
               "tag": "section",
-              "class": "filters no-desktop",
+              "class": "chip-filters",
+              "when": "!discover.searching",
+              "props": {
+                "axis": "x"
+              },
               "children": [
+                {
+                  "include": "dropdown_filter",
+                  "with": {
+                    "key": "\"discover:contentType\"",
+                    "value": "discover.contentType",
+                    "options": "discover.typeOptions",
+                    "width": "140"
+                  }
+                },
                 {
                   "include": "dropdown_filter",
                   "with": {
@@ -70,36 +72,14 @@
                     "width": "240"
                   },
                   "when": "len(discover.catalogOptions) > 0"
-                }
-              ]
-            },
-            {
-              "type": "scroll",
-              "tag": "section",
-              "class": "chip-filters no-tv",
-              "props": {
-                "axis": "x"
-              },
-              "children": [
-                {
-                  "include": "choice_chips",
-                  "with": {
-                    "key": "\"discover:contentType\"",
-                    "value": "discover.contentType",
-                    "options": "discover.typeOptions"
-                  }
                 },
                 {
-                  "type": "row",
-                  "class": "chip-sep",
-                  "when": "discover.hasExtra"
-                },
-                {
-                  "include": "choice_chips",
+                  "include": "dropdown_filter",
                   "with": {
                     "key": "\"discover:extra\"",
                     "value": "discover.extra",
-                    "options": "discover.extraOptions"
+                    "options": "discover.extraOptions",
+                    "width": "200"
                   },
                   "when": "discover.hasExtra"
                 }
@@ -134,6 +114,21 @@
               "as": "card",
               "template": {
                 "include": "card"
+              }
+            }
+          ],
+          "when": "!discover.searching"
+        },
+        {
+          "type": "column",
+          "class": "search-rows",
+          "when": "discover.searching",
+          "children": [
+            {
+              "each": "discover.sections",
+              "as": "row",
+              "template": {
+                "include": "shelf"
               }
             }
           ]
@@ -222,7 +217,8 @@
                   },
                   "when": "discover.hasExtra"
                 }
-              ]
+              ],
+              "when": "!discover.searching"
             },
             {
               "type": "scroll",
@@ -261,6 +257,21 @@
                           "as": "card",
                           "template": {
                             "include": "card"
+                          }
+                        }
+                      ],
+                      "when": "!discover.searching"
+                    },
+                    {
+                      "type": "column",
+                      "class": "search-rows",
+                      "when": "discover.searching",
+                      "children": [
+                        {
+                          "each": "discover.sections",
+                          "as": "row",
+                          "template": {
+                            "include": "shelf"
                           }
                         }
                       ]

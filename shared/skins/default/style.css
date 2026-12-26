@@ -1591,6 +1591,12 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   width: 220px;
   height: 4px;
 }
+.search-rows { gap: var(--space-5); padding: var(--space-4) var(--page-padding) var(--space-5); }
+.search-rows .shelf { gap: var(--gap-snug); }
+.search-rows .shelf-row { gap: var(--gap-base); }
+@media (form: desktop) {
+  .search-rows { padding: var(--space-4) 46px var(--space-5); }
+}
 
 .dialog.whats-new { width: min(37.5rem, calc(100vw - 2rem)); max-width: 37.5rem; padding: 0; gap: 0; align-items: stretch; }
 .whats-new-hero { padding: 34px 32px 26px; align-items: flex-end; }

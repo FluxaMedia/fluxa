@@ -439,7 +439,14 @@ pub(crate) fn tree(
                     library,
                 ),
                 Some("discover") => {
-                    decorate_list(&mut data["discover"]["results"], &discover.results, library)
+                    decorate_list(&mut data["discover"]["results"], &discover.results, library);
+                    let sections = data["discover"]["sections"].as_array_mut();
+                    for (section, source) in
+                        sections.into_iter().flatten().zip(&discover.sections)
+                    {
+                        let cards = &discover.results[source.start..source.start + source.len];
+                        decorate_list(&mut section["cards"], cards, library);
+                    }
                 }
                 _ => {}
             }
