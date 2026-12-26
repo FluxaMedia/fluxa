@@ -1030,6 +1030,7 @@
   "player.error_usenet_provider": "לא ניתן היה להגיע לאף ספק Usenet או להתחבר אליו.",
   "player.error_usenet_missing": "חלקים מהגרסה הזו חסרים אצל ספקי ה-Usenet שלך.",
   "player.error_usenet_unconfigured": "כדי לנגן, הוסיפו ספק Usenet בהגדרות.",
+  "player.error_p2p_disabled": "ניגון P2P כבוי בהגדרות, ולכן אי אפשר לנגן את המקור הזה.",
   "home.no_catalog_providers": "לא נמצאו ספקי קטלוג.",
   "playback.unavailable": "ההפעלה אינה זמינה",
   "playback.no_sources": "לא נמצאו תוסף הזרמה או פלאגינים",

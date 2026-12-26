@@ -466,7 +466,7 @@ fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: boo
     else {
         return false;
     };
-    let mut entries = crate::menus::stream_menu::entries(&stream);
+    let mut entries = crate::menus::stream_menu::entries(&stream, state.settings.bool_value("p2pEnabled"));
     if !fluxa_ui::external_player_applies(crate::controls::input::logical_viewport(state)) {
         entries.retain(|entry| *entry != crate::menus::stream_menu::Entry::External);
     }

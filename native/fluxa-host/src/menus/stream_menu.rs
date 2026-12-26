@@ -46,7 +46,7 @@ fn magnet(stream: &Value) -> Option<String> {
     Some(link)
 }
 
-pub(crate) fn entries(stream: &Value) -> Vec<Entry> {
+pub(crate) fn entries(stream: &Value, p2p: bool) -> Vec<Entry> {
     let mut entries = Vec::new();
     if http_url(stream).is_some() {
         entries.push(Entry::PlayOnTv);
@@ -54,8 +54,10 @@ pub(crate) fn entries(stream: &Value) -> Vec<Entry> {
         entries.push(Entry::CopyUrl);
         entries.push(Entry::External);
     } else if magnet(stream).is_some() {
-        entries.push(Entry::PlayOnTv);
-        entries.push(Entry::Download);
+        if p2p {
+            entries.push(Entry::PlayOnTv);
+            entries.push(Entry::Download);
+        }
         entries.push(Entry::CopyMagnet);
         entries.push(Entry::External);
     }
@@ -182,7 +184,7 @@ mod tests {
     fn torrent_streams_offer_tv_download_magnet_and_external_player() {
         let stream = json!({"infoHash": "abc123", "title": "Show S01E01\nextra", "sources": ["tracker:udp://t.example:80", "dht:abc"]});
         assert_eq!(
-            entries(&stream),
+            entries(&stream, true),
             vec![
                 Entry::PlayOnTv,
                 Entry::Download,
@@ -194,13 +196,17 @@ mod tests {
             magnet(&stream).unwrap(),
             "magnet:?xt=urn:btih:abc123&dn=Show%20S01E01&tr=udp%3A%2F%2Ft.example%3A80"
         );
+        assert_eq!(
+            entries(&stream, false),
+            vec![Entry::CopyMagnet, Entry::External]
+        );
     }
 
     #[test]
     fn http_streams_offer_tv_download_copy_and_external_player() {
         let stream = json!({"url": "https://cdn.test/a.mkv"});
         assert_eq!(
-            entries(&stream),
+            entries(&stream, true),
             vec![
                 Entry::PlayOnTv,
                 Entry::Download,
@@ -208,6 +214,6 @@ mod tests {
                 Entry::External
             ]
         );
-        assert!(entries(&json!({"externalUrl": "x"})).is_empty());
+        assert!(entries(&json!({"externalUrl": "x"}), true).is_empty());
     }
 }

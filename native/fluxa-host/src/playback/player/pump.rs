@@ -142,7 +142,7 @@ pub(crate) fn pump(state: &mut RendererState) {
     {
         player.error = None;
         player.loaded_url = None;
-    } else if let Some(code) = usenet_error(player, &snapshot) {
+    } else if let Some(code) = source_error(player, &snapshot) {
         player.error = Some(fluxa_ui::localized(
             &format!("player.error_{code}"),
             &player.language,

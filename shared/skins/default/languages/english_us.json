@@ -1108,6 +1108,7 @@
   "player.error_usenet_provider": "No Usenet provider could be reached or signed in to.",
   "player.error_usenet_missing": "Parts of this release are missing from your Usenet providers.",
   "player.error_usenet_unconfigured": "Add a Usenet provider in Settings to play this.",
+  "player.error_p2p_disabled": "P2P streaming is turned off in Settings, so this source can't be played.",
   "home.no_catalog_providers": "No catalog providers found.",
   "playback.unavailable": "Playback unavailable",
   "playback.no_sources": "No stream addon or plugins found",

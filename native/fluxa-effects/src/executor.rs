@@ -1,4 +1,5 @@
 use crate::storage::{Storage, sanitize_key};
+use fluxa_core::player::stream_policy::P2P_DISABLED;
 use reqwest::{Client, ClientBuilder};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -487,6 +488,9 @@ impl EffectExecutor {
             self.push_nuvio_collections(&active_id, &settings["libraryCollections"])
                 .await;
         }
+        if key == "p2pEnabled" {
+            self.apply_p2p_setting();
+        }
         Ok(settings)
     }
 }
@@ -664,7 +668,8 @@ pub fn core_value(method: &str, args: Value) -> Option<Value> {
 }
 
 fn effect_error(message: String) -> Value {
-    let code = if message.starts_with("usenet_") && message != "usenet_superseded" {
+    let usenet = message.starts_with("usenet_") && message != "usenet_superseded";
+    let code = if usenet || message == P2P_DISABLED {
         message.as_str()
     } else {
         "native_effect_error"
@@ -708,6 +713,37 @@ mod tests {
         )
         .unwrap_or_else(|| panic!("Core should produce catalog options; normalized={addons:#}"));
         assert_eq!(catalogs.as_array().map_or(0, Vec::len), 1);
+    }
+
+    #[test]
+    fn p2p_sources_are_refused_once_p2p_is_turned_off() {
+        let directory = temporary_directory();
+        let storage = Storage::open(directory.clone()).expect("open storage");
+        storage
+            .write_json(&Storage::prefs_key("guest"), &json!({"p2pEnabled": false}))
+            .expect("write preferences");
+        let executor = EffectExecutor::new(storage);
+        let stream = json!({"infoHash": "0123456789abcdef0123456789abcdef01234567"});
+        let effect = json!({
+            "type": "startTorrentStream",
+            "payload": {
+                "stream": stream,
+                "url": "stremio://torrent/0123456789abcdef0123456789abcdef01234567",
+            }
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("create runtime");
+        assert_eq!(
+            runtime.block_on(executor.execute(&effect)),
+            Err(P2P_DISABLED.to_owned())
+        );
+        assert_eq!(
+            executor.torrent_http_url(&stream, "Example"),
+            Err(P2P_DISABLED.to_owned())
+        );
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
@@ -1137,7 +1173,8 @@ mod tests {
     }
 
     #[test]
-    fn usenet_release_failures_keep_their_code() {
+    fn source_failures_the_player_explains_keep_their_code() {
+        assert_eq!(effect_error(P2P_DISABLED.to_owned())["code"], P2P_DISABLED);
         assert_eq!(
             effect_error("usenet_missing".to_owned())["code"],
             "usenet_missing"

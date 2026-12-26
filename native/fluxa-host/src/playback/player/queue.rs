@@ -87,7 +87,7 @@ pub(super) fn start_next(state: &mut RendererState, any: bool) {
 }
 
 pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<Value> {
-    let unopened = usenet_error(player, snapshot);
+    let unopened = source_error(player, snapshot);
     let failing = match (&player.loaded_url, unopened) {
         (Some(url), _) => url.clone(),
         (None, Some(_)) => snapshot
@@ -127,11 +127,14 @@ pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) 
     }))
 }
 
-pub(super) fn usenet_error<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -> Option<&'a str> {
+pub(super) fn source_error<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -> Option<&'a str> {
     snapshot
         .pointer("/player/playerError")
         .and_then(Value::as_str)
-        .filter(|code| player.loaded_url.is_none() && code.starts_with("usenet_"))
+        .filter(|code| {
+            player.loaded_url.is_none()
+                && (code.starts_with("usenet_") || *code == stream_policy::P2P_DISABLED)
+        })
 }
 
 pub(super) fn load_resolved(

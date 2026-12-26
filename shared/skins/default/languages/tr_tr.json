@@ -1108,6 +1108,7 @@
   "player.error_usenet_provider": "Hiçbir Usenet sağlayıcısına ulaşılamadı veya oturum açılamadı.",
   "player.error_usenet_missing": "Bu sürümün bazı parçaları Usenet sağlayıcılarınızda yok.",
   "player.error_usenet_unconfigured": "Bunu oynatmak için Ayarlar'dan bir Usenet sağlayıcısı ekleyin.",
+  "player.error_p2p_disabled": "P2P yayını Ayarlar'da kapalı, bu yüzden bu kaynak oynatılamıyor.",
   "home.no_catalog_providers": "Katalog sağlayıcısı bulunamadı.",
   "playback.unavailable": "Oynatma kullanılamıyor",
   "playback.no_sources": "Kaynak sağlayan eklenti kurulu değil",

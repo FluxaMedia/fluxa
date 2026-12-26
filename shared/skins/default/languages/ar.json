@@ -1030,6 +1030,7 @@
   "player.error_usenet_provider": "تعذّر الوصول إلى أي مزوّد Usenet أو تسجيل الدخول إليه.",
   "player.error_usenet_missing": "بعض أجزاء هذا الإصدار مفقودة لدى مزوّدي Usenet لديك.",
   "player.error_usenet_unconfigured": "أضف مزوّد Usenet من الإعدادات لتشغيل هذا.",
+  "player.error_p2p_disabled": "تشغيل P2P متوقف في الإعدادات، لذلك لا يمكن تشغيل هذا المصدر.",
   "home.no_catalog_providers": "لم يتم العثور على مزوّدي كتالوج.",
   "playback.unavailable": "التشغيل غير متاح",
   "playback.no_sources": "لم يتم العثور على إضافة بث أو مكونات إضافية",

@@ -1,11 +1,36 @@
 use super::*;
+use fluxa_core::player::stream_policy::{P2P_DISABLED, p2p_allowed};
 
 impl EffectExecutor {
+    fn p2p_enabled(&self) -> Result<bool, String> {
+        let profile_id = self
+            .current_profile_id()?
+            .unwrap_or_else(|| "guest".to_owned());
+        Ok(p2p_allowed(self.profile_prefs(&profile_id)?.as_ref()))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn apply_p2p_setting(&self) {}
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn apply_p2p_setting(&self) {
+        match self.p2p_enabled() {
+            Ok(true) => self.warm_torrent_engine(),
+            Ok(false) => {
+                std::thread::spawn(stop_torrent_engine);
+            }
+            Err(error) => crate::log!("[fluxa-native] p2p setting could not be read: {error}"),
+        }
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub fn warm_torrent_engine(&self) {}
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn warm_torrent_engine(&self) {
+        if !self.p2p_enabled().unwrap_or(false) {
+            return;
+        }
         std::thread::spawn(|| match ensure_torrent_server() {
             Ok(_) => crate::log!("[fluxa-native] torrent engine warmed up"),
             Err(error) => crate::log!("[fluxa-native] torrent engine warm-up failed: {error}"),
@@ -28,6 +53,9 @@ impl EffectExecutor {
         file_id: Option<usize>,
     ) -> std::sync::mpsc::Receiver<Value> {
         let (sender, receiver) = std::sync::mpsc::channel();
+        if !self.p2p_enabled().unwrap_or(false) {
+            return receiver;
+        }
         std::thread::spawn(move || {
             let Ok(server) = ensure_torrent_server() else {
                 return;
@@ -72,7 +100,7 @@ impl EffectExecutor {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn deactivate_torrent(&self, link: String) {
         std::thread::spawn(move || {
-            let Ok(server) = ensure_torrent_server() else {
+            let Some(server) = running_torrent_server() else {
                 return;
             };
             let Some(base_url) = server.get("url").and_then(Value::as_str) else {
@@ -111,6 +139,9 @@ impl EffectExecutor {
     }
 
     pub(super) fn start_torrent_stream(&self, payload: &Value) -> Result<Value, String> {
+        if !self.p2p_enabled()? {
+            return Err(P2P_DISABLED.to_owned());
+        }
         let stream = payload
             .get("stream")
             .filter(|value| value.is_object())
@@ -178,6 +209,21 @@ impl EffectExecutor {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) static TORRENT_SERVER: OnceLock<std::sync::Mutex<Option<Value>>> = OnceLock::new();
+
+#[cfg(not(target_arch = "wasm32"))]
+fn running_torrent_server() -> Option<Value> {
+    TORRENT_SERVER.get()?.lock().ok()?.clone()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn stop_torrent_engine() {
+    let Some(mut server) = TORRENT_SERVER.get().and_then(|slot| slot.lock().ok()) else {
+        return;
+    };
+    if server.take().is_some() {
+        fluxa_streaming_engine::stop_torrent_server(None);
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 pub(super) fn ensure_torrent_server() -> Result<Value, String> {
