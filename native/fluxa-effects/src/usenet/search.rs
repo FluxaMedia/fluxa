@@ -32,10 +32,12 @@ impl Query {
             let imdb = first
                 .strip_prefix("tt")
                 .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
-            let numbers: Vec<u32> = id.split(':').filter_map(|part| part.parse().ok()).collect();
-            if query.series && query.episode.is_none() && numbers.len() >= 2 {
-                query.season = Some(numbers[numbers.len() - 2]);
-                query.episode = Some(numbers[numbers.len() - 1]);
+            if query.series
+                && query.episode.is_none()
+                && let Some((_, season, episode)) = fluxa_core::parse_episode_locator(id)
+            {
+                query.season = u32::try_from(season).ok();
+                query.episode = u32::try_from(episode).ok();
             }
             if let Some(digits) = imdb {
                 query.imdb = Some(digits.to_owned());

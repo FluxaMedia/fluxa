@@ -155,3 +155,21 @@ fn percent_decode_component_decodes_escapes_and_survives_multibyte_input() {
     // multi-byte UTF-8 character used to panic on a mid-character slice.
     assert_eq!(percent_decode_component("%xé"), "%xé");
 }
+
+#[test]
+fn anime_part_ids_are_one_episode_of_the_prefixed_show() {
+    assert_eq!(
+        crate::parse_episode_locator("kitsu:45951:4"),
+        Some(("kitsu:45951".to_string(), 1, 4))
+    );
+    assert_eq!(super::base_content_id("mal:5114:12"), "mal:5114");
+    assert_eq!(
+        super::stream_request_ids("series", "kitsu:45951:4", Some("kitsu:45951"), None, None),
+        vec!["kitsu:45951:4"]
+    );
+}
+
+#[test]
+fn opaque_addon_ids_with_dashes_are_not_read_as_episodes() {
+    assert_eq!(crate::parse_episode_locator("example-title-2024-1"), None);
+}

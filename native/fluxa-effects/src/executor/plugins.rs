@@ -14,11 +14,10 @@ const SCRAPER_TIMEOUT: Duration = Duration::from_secs(25);
 const MAX_REDIRECTS: usize = 5;
 
 fn split_episode_id(id: &str) -> (&str, Option<i32>, Option<i32>) {
-    let mut parts = id.rsplitn(3, ':');
-    let episode = parts.next().and_then(|part| part.parse().ok());
-    let season = parts.next().and_then(|part| part.parse().ok());
-    match (season, episode, parts.next()) {
-        (Some(season), Some(episode), Some(base)) => (base, Some(season), Some(episode)),
+    match fluxa_core::parse_episode_locator(id) {
+        Some((base, season, episode)) if !base.is_empty() && id.starts_with(&base) => {
+            (&id[..base.len()], Some(season), Some(episode))
+        }
         _ => (id, None, None),
     }
 }
