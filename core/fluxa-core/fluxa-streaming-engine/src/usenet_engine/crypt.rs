@@ -27,9 +27,9 @@ impl Cipher {
 
     pub fn cbc(&self, iv: [u8; 16], data: &mut [u8]) {
         let mut previous = iv;
-        for chunk in data.chunks_exact_mut(16) {
+        for chunk in data.as_chunks_mut::<16>().0 {
             let mut block = Block::default();
-            block.copy_from_slice(chunk);
+            block.copy_from_slice(chunk.as_slice());
             let sealed: [u8; 16] = block.into();
             self.decrypt(&mut block);
             for ((out, byte), mask) in chunk.iter_mut().zip(block).zip(previous) {
@@ -84,8 +84,13 @@ fn rar4(password: &str, salt: &[u8]) -> Derived {
     }
     let digest = hash.finalize();
     let mut key = [0; 16];
-    for (word, source) in key.chunks_exact_mut(4).zip(digest.chunks_exact(4)) {
-        word.copy_from_slice(source);
+    for (word, source) in key
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(digest.as_chunks::<4>().0)
+    {
+        *word = *source;
         word.reverse();
     }
     Derived {
