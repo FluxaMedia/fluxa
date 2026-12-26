@@ -389,6 +389,20 @@ pub unsafe extern "C" fn fluxa_renderer_key_down(renderer: *const FluxaRenderer,
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_confirm_key(renderer: *const FluxaRenderer, pressed: bool) {
+    if let Some(renderer) = unsafe { renderer.as_ref() } {
+        renderer.confirm_key(pressed);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_cancel_confirm(renderer: *const FluxaRenderer) {
+    if let Some(renderer) = unsafe { renderer.as_ref() } {
+        renderer.cancel_confirm();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_renderer_text_input(
     renderer: *const FluxaRenderer,
     value: *const c_char,

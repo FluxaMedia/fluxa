@@ -356,6 +356,10 @@ impl FluxaHost {
         });
     }
 
+    pub fn cancel_confirm(&self) {
+        self.with_state(|state| state.confirm_hold = None);
+    }
+
     pub fn confirm_key(&self, pressed: bool) {
         let click = self
             .with_state(|state| {

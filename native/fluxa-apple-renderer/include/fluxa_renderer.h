@@ -64,6 +64,8 @@ void fluxa_renderer_external_failed(const FluxaRenderer *renderer);
 void fluxa_renderer_scroll(const FluxaRenderer *renderer, float delta_y);
 void fluxa_renderer_pointer(const FluxaRenderer *renderer, uint32_t phase, float x, float y);
 void fluxa_renderer_key_down(const FluxaRenderer *renderer, uint32_t key);
+void fluxa_renderer_confirm_key(const FluxaRenderer *renderer, bool pressed);
+void fluxa_renderer_cancel_confirm(const FluxaRenderer *renderer);
 void fluxa_renderer_text_input(const FluxaRenderer *renderer, const char *text);
 int64_t fluxa_renderer_focused_node(const FluxaRenderer *renderer);
 void fluxa_renderer_focus_node(const FluxaRenderer *renderer, uint64_t node);

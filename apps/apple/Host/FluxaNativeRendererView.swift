@@ -20,6 +20,9 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
     private var accessNodes: [FluxaAccessNode] = []
     private var accessFocused: UInt64?
+    #if os(tvOS)
+    private var exitPresses = Set<UIPress>()
+    #endif
     private var accessSignature = ""
     private var accessTicks = 0
     private var launchSound: AVAudioPlayer?
@@ -232,6 +235,13 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         scroll.allowedTouchTypes = []
         addGestureRecognizer(scroll)
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
+        #else
+        for direction: UISwipeGestureRecognizer.Direction in [.up, .down, .left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+            swipe.direction = direction
+            swipe.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+            addGestureRecognizer(swipe)
+        }
         #endif
     }
 
@@ -381,16 +391,63 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        var handled = false
+        var unhandled = Set<UIPress>()
         for press in presses {
-            guard let code = keyCode(for: press) else { continue }
-            key(code)
-            handled = true
+            #if os(tvOS)
+            if press.type == .select {
+                fluxa_renderer_confirm_key(renderer, true)
+                continue
+            }
+            if press.type == .menu {
+                if !back() {
+                    exitPresses.insert(press)
+                    unhandled.insert(press)
+                }
+                continue
+            }
+            #endif
+            if let code = keyCode(for: press) {
+                key(code)
+            } else {
+                unhandled.insert(press)
+            }
         }
-        if !handled {
-            super.pressesBegan(presses, with: event)
+        if !unhandled.isEmpty {
+            super.pressesBegan(unhandled, with: event)
         }
     }
+
+    #if os(tvOS)
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var unhandled = Set<UIPress>()
+        for press in presses {
+            if press.type == .select {
+                fluxa_renderer_confirm_key(renderer, false)
+            } else if press.type != .menu || exitPresses.remove(press) != nil {
+                unhandled.insert(press)
+            }
+        }
+        if !unhandled.isEmpty {
+            super.pressesEnded(unhandled, with: event)
+        }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        fluxa_renderer_cancel_confirm(renderer)
+        exitPresses.subtract(presses)
+        super.pressesCancelled(presses, with: event)
+    }
+
+    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        switch gesture.direction {
+        case .up: key(FLUXA_GAMEPAD_DPAD_UP)
+        case .down: key(FLUXA_GAMEPAD_DPAD_DOWN)
+        case .left: key(FLUXA_GAMEPAD_DPAD_LEFT)
+        case .right: key(FLUXA_GAMEPAD_DPAD_RIGHT)
+        default: break
+        }
+    }
+    #endif
 
     private func keyCode(for press: UIPress) -> UInt32? {
         switch press.type {
