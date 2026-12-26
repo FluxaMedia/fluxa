@@ -32,6 +32,7 @@ pub(crate) fn route_tmdb(method: &str, args_json: &str) -> Outcome {
         "tmdbDetailRequestUrlsFromFind" => opt_json(
             services::tmdb::tmdb_detail_request_urls_from_find_json(args_json),
         ),
+        "tmdbEnrichment" => opt_json(services::tmdb::tmdb_enrichment_json(args_json)),
         _ => Err(unknown_method()),
     }
 }

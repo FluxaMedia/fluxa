@@ -46,16 +46,14 @@ pub(super) fn tick_recommendations(
     if series && !series_finished(&player.meta, snapshot) {
         return;
     }
-    let endpoints = [
-        (
-            "recommendations",
-            settings.bool_value("tmdbRecommendationsEnabled"),
-        ),
-        ("similar", settings.bool_value("tmdbSimilarResultsEnabled")),
-    ]
-    .into_iter()
-    .filter_map(|(endpoint, on)| on.then_some(endpoint))
-    .collect();
+    let groups = core_value(
+        "tmdbEnrichment",
+        json!({"step": "groups", "prefs": &*settings.values, "language": player.language}),
+    )
+    .unwrap_or(Value::Null);
+    if groups["moreLikeThis"] != true {
+        return;
+    }
     let api_key = settings
         .str_value("tmdbApiKey")
         .unwrap_or_default()
@@ -63,8 +61,7 @@ pub(super) fn tick_recommendations(
     player.recommendations_rx = Some(session.executor().fetch_similar(
         player.meta.clone(),
         api_key,
-        player.language.clone(),
-        endpoints,
+        groups["language"].as_str().unwrap_or("en-US").to_owned(),
     ));
 }
 

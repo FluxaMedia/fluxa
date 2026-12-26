@@ -2,6 +2,7 @@ use super::*;
 use futures::stream::StreamExt;
 
 const LOGO_LOOKUPS: usize = 4;
+pub(super) const MORE_LIKE_THIS: [&str; 2] = ["recommendations", "similar"];
 
 impl EffectExecutor {
     pub fn fetch_json(&self, url: String) -> std::sync::mpsc::Receiver<Option<Value>> {
@@ -173,7 +174,6 @@ impl EffectExecutor {
         item: Value,
         api_key: String,
         language: String,
-        endpoints: Vec<&'static str>,
     ) -> std::sync::mpsc::Receiver<Vec<Value>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let task = async move {
@@ -182,7 +182,7 @@ impl EffectExecutor {
                 .native_timeout(Duration::from_secs(10))
                 .build()
             {
-                Ok(client) => tmdb_similar(&client, &item, &api_key, &language, &endpoints)
+                Ok(client) => tmdb_similar(&client, &item, &api_key, &language, &MORE_LIKE_THIS)
                     .await
                     .unwrap_or_default(),
                 Err(_) => Vec::new(),
@@ -677,6 +677,9 @@ pub(super) async fn tmdb_trailers(
     api_key: &str,
     language: &str,
 ) -> Option<Value> {
+    if api_key.trim().is_empty() {
+        return None;
+    }
     let request = |extra: Value| {
         let mut args = json!({
             "contentType": item.get("type"),

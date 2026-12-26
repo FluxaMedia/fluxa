@@ -10,6 +10,7 @@ mod addons;
 mod catalog;
 #[cfg(not(target_arch = "wasm32"))]
 mod downloads;
+mod enrich;
 mod fluxa_account;
 mod home;
 mod http;
@@ -104,6 +105,7 @@ pub struct EffectExecutor {
     feed: std::sync::Arc<std::sync::Mutex<streams::StreamFeed>>,
     prefetched: std::sync::Arc<std::sync::Mutex<streams::PrefetchCache>>,
     metas: std::sync::Arc<std::sync::Mutex<addons::MetaCache>>,
+    tmdb_responses: std::sync::Arc<std::sync::Mutex<addons::MetaCache>>,
     watch: std::sync::Arc<watch_together::WatchTogether>,
     recent_library: std::sync::Arc<library::RecentLibrary>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -131,6 +133,7 @@ impl EffectExecutor {
             feed: Default::default(),
             prefetched: Default::default(),
             metas: Default::default(),
+            tmdb_responses: Default::default(),
             watch: Default::default(),
             recent_library: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -294,7 +297,7 @@ impl EffectExecutor {
                     .ok_or_else(|| "Something went wrong. Please try again.".to_owned())
             }
             fluxa_core::runtime::EffectKind::FetchMetaDetail => {
-                Ok(json!({"meta": self.fetch_meta_detail(&payload).await?}))
+                Ok(json!({"meta": self.enriched_meta_detail(&payload).await?}))
             }
             fluxa_core::runtime::EffectKind::FetchDetailRatings => {
                 let profile = payload.get("profile").cloned().unwrap_or(Value::Null);

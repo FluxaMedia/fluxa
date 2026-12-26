@@ -393,6 +393,7 @@ pub(crate) fn detail_crew(meta: &serde_json::Value, language: &str) -> Vec<Detai
         return Vec::new();
     };
     let groups = [
+        (["creators", "creator"], "detail.creator"),
         (["directors", "director"], "detail.director"),
         (["writers", "writer"], "detail.writer"),
         (["producers", "producer"], "detail.producer"),
@@ -583,11 +584,25 @@ pub(crate) fn detail_show_info(meta: &serde_json::Value, language: &str) -> Vec<
             "detail.director",
             info_names(meta, &["director", "directors"]),
         ),
+        ("detail.creator", info_names(meta, &["creator"])),
         ("detail.writer", info_names(meta, &["writer", "writers"])),
+        (
+            "detail.status",
+            value_string(meta, "status").map(|status| {
+                let key = status.to_lowercase().replace([' ', '-'], "_");
+                localized_or(&format!("detail.status.{key}"), &status, language)
+            }),
+        ),
         ("detail.year", year),
         ("detail.released", released),
         ("detail.runtime", first_value_string(meta, &["runtime"])),
         ("detail.country", info_names(meta, &["country"])),
+        ("detail.original_language", value_string(meta, "language")),
+        ("detail.network", info_names(meta, &["networks"])),
+        (
+            "detail.production",
+            info_names(meta, &["productionCompanies"]),
+        ),
     ]
     .into_iter()
     .filter_map(|(label, value)| {

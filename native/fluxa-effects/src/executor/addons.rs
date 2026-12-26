@@ -141,12 +141,12 @@ pub struct MetaCache {
 }
 
 impl MetaCache {
-    fn get(&self, key: &str) -> Option<Value> {
+    pub(super) fn get(&self, key: &str) -> Option<Value> {
         let (at, meta) = self.entries.get(key)?;
         (super::streams::now_ms().saturating_sub(*at) < META_TTL_MS).then(|| meta.clone())
     }
 
-    fn insert(&mut self, key: String, meta: Value) {
+    pub(super) fn insert(&mut self, key: String, meta: Value) {
         let now = super::streams::now_ms();
         self.entries
             .retain(|_, (at, _)| now.saturating_sub(*at) < META_TTL_MS);

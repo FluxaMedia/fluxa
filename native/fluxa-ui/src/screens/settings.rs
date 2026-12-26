@@ -320,6 +320,8 @@ fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
                 .and_then(serde_json::Value::as_str)
                 != Some("topbar")
         }
+        "tmdbEnrichmentEnabled" => true,
+        _ if key.starts_with("tmdb") => settings.bool_value("tmdbEnrichmentEnabled"),
         "trickplayMode" | "trickplayInterval" => !settings.bool_value("trickplayKeyframesOnly"),
         "homeSeasonPostersOnHero" => {
             settings
@@ -474,6 +476,10 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         (_, "off") => Some("settings.off"),
         ("preferredPlayer", "mpv") => return "Fluxa".to_owned(),
         ("preferredPlayer", "external") => Some("common.external_player"),
+        ("tmdbLanguage" | "metadatakitLanguage", tag) if tag != "auto" => {
+            let code = tag.split('-').next().unwrap_or(tag);
+            return localized_or(&format!("settings.option.{code}"), tag, language);
+        }
         ("externalPlayer", "auto") => Some("settings.auto"),
         ("externalPlayer", "mpv") => return "mpv".to_owned(),
         ("externalPlayer", "vlc") => return "VLC".to_owned(),
@@ -583,19 +589,15 @@ pub fn settings_row_label(setting: &SettingsRow, language: &str) -> String {
         "tmdbCollectionInfoEnabled" => "settings.tmdb_enrich_collection",
         "tmdbEnrichCastCrewEnabled" => "settings.tmdb_enrich_cast_crew",
         "tmdbEnrichNetworkEnabled" => "settings.tmdb_enrich_network",
-        "tmdbEnrichOriginTitlesEnabled" => "settings.tmdb_enrich_origin_titles",
-        "tmdbEnrichStatusScheduleEnabled" => "settings.tmdb_enrich_status_schedule",
-        "tmdbEpisodeImagesEnabled" => "settings.tmdb_enrich_episode_stills",
         "tmdbEnrichArtworkEnabled" => "settings.tmdb_enrich_artwork",
-        "tmdbLogosBackdropsEnabled" => "settings.tmdb_logos_backdrops",
-        "tmdbCastImagesEnabled" => "settings.tmdb_cast_images",
-        "tmdbEnrichDescriptionEnabled" => "settings.tmdb_enrich_description",
-        "tmdbEnrichGenresKeywordsEnabled" => "settings.tmdb_enrich_genres_keywords",
-        "tmdbEnrichWatchProvidersEnabled" => "settings.tmdb_enrich_watch_providers",
-        "tmdbRatingsEnabled" => "settings.tmdb_ratings",
+        "tmdbEnrichmentEnabled" => "settings.tmdb_enrichment_enabled",
+        "tmdbEpisodesEnabled" => "settings.tmdb_episodes",
+        "tmdbSeasonPostersEnabled" => "settings.tmdb_season_posters",
+        "tmdbBasicInfoEnabled" => "settings.tmdb_basic_info",
+        "tmdbDetailsEnabled" => "settings.tmdb_details",
+        "tmdbProductionsEnabled" => "settings.tmdb_productions",
         "tmdbTrailersEnabled" => "settings.tmdb_trailers",
         "tmdbRecommendationsEnabled" => "settings.tmdb_recommendations",
-        "tmdbSimilarResultsEnabled" => "settings.tmdb_similar_results",
         "traktCommentsEnabled" => "settings.trakt_comments",
         _ => "",
     };

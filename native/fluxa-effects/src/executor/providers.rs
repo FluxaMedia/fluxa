@@ -123,7 +123,7 @@ async fn send_paged(client: &Client, plan: &Value) -> Result<(u16, Value, PageHe
 }
 
 impl EffectExecutor {
-    fn provider_pref(&self, profile: &Value, key: &str) -> String {
+    pub(super) fn provider_pref(&self, profile: &Value, key: &str) -> String {
         let profile_id = str_field(profile, "id");
         [
             Some(profile.clone()),

@@ -1438,14 +1438,35 @@
       "category": "account"
     },
     {
-      "key": "tmdbBasicInfoEnabled",
+      "key": "tmdbEnrichmentEnabled",
       "type": "boolean",
-      "default": null,
+      "default": true,
       "scope": "profile",
       "category": "account"
     },
     {
-      "key": "tmdbCastImagesEnabled",
+      "key": "tmdbLanguage",
+      "type": "string",
+      "default": "auto",
+      "scope": "profile",
+      "category": "account"
+    },
+    {
+      "key": "tmdbEpisodesEnabled",
+      "type": "boolean",
+      "default": true,
+      "scope": "profile",
+      "category": "account"
+    },
+    {
+      "key": "tmdbSeasonPostersEnabled",
+      "type": "boolean",
+      "default": true,
+      "scope": "profile",
+      "category": "account"
+    },
+    {
+      "key": "tmdbBasicInfoEnabled",
       "type": "boolean",
       "default": true,
       "scope": "profile",
@@ -1461,7 +1482,7 @@
     {
       "key": "tmdbDetailsEnabled",
       "type": "boolean",
-      "default": null,
+      "default": true,
       "scope": "profile",
       "category": "account"
     },
@@ -1480,20 +1501,6 @@
       "category": "account"
     },
     {
-      "key": "tmdbEnrichDescriptionEnabled",
-      "type": "boolean",
-      "default": true,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbEnrichGenresKeywordsEnabled",
-      "type": "boolean",
-      "default": true,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
       "key": "tmdbEnrichNetworkEnabled",
       "type": "boolean",
       "default": true,
@@ -1501,56 +1508,7 @@
       "category": "account"
     },
     {
-      "key": "tmdbEnrichOriginTitlesEnabled",
-      "type": "boolean",
-      "default": true,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbEnrichStatusScheduleEnabled",
-      "type": "boolean",
-      "default": true,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbEnrichWatchProvidersEnabled",
-      "type": "boolean",
-      "default": true,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbEpisodeImagesEnabled",
-      "type": "boolean",
-      "default": true,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbLogosBackdropsEnabled",
-      "type": "boolean",
-      "default": null,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbNetworksEnabled",
-      "type": "boolean",
-      "default": null,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
       "key": "tmdbProductionsEnabled",
-      "type": "boolean",
-      "default": null,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbRatingsEnabled",
       "type": "boolean",
       "default": true,
       "scope": "profile",
@@ -1558,13 +1516,6 @@
     },
     {
       "key": "tmdbRecommendationsEnabled",
-      "type": "boolean",
-      "default": true,
-      "scope": "profile",
-      "category": "account"
-    },
-    {
-      "key": "tmdbSimilarResultsEnabled",
       "type": "boolean",
       "default": true,
       "scope": "profile",

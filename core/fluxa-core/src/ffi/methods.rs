@@ -209,6 +209,7 @@ static METHODS: &[(&str, Router)] = &[
     ("tmdbBulkVideosToTrailers", route_tmdb),
     ("tmdbDetailRequestPlan", route_tmdb),
     ("tmdbDetailRequestUrlsFromFind", route_tmdb),
+    ("tmdbEnrichment", route_tmdb),
     ("tokenMergePlan", route_profile_contract),
     ("torrentRuntimeInfo", route_stream_policy),
     ("trailerSubtitleSelectionPlan", route_trailer_subtitles),
