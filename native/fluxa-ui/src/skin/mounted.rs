@@ -145,6 +145,7 @@ pub struct MountedSkin {
     hover: RefCell<Hovers>,
     float_solver: SolverSlot,
     rail_open: Cell<bool>,
+    unseen: bool,
     rail_surface: Cell<Option<Rect>>,
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
     flights: RefCell<IdMap<(f64, u64)>>,
@@ -268,6 +269,13 @@ impl MountedSkin {
             next_id: index * ID_STRIDE,
             layer_base: index as i32 * LAYER_STRIDE,
             ..Self::default()
+        }
+    }
+
+    pub fn uninspected(self) -> Self {
+        Self {
+            unseen: true,
+            ..self
         }
     }
 

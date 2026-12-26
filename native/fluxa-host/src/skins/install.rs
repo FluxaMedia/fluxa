@@ -414,6 +414,14 @@ pub(super) fn manager_data(language: &str, fields: &HashMap<String, String>) -> 
     let Ok(manager) = manager else {
         return Value::Null;
     };
+    let failed = FAILED.lock().ok().and_then(|last| last.clone());
+    let broken: Vec<String> = manager
+        .broken
+        .iter()
+        .cloned()
+        .chain(failed)
+        .chain(super::inspect::problem_lines(false, language))
+        .collect();
     let mut items = vec![json!({"id": "", "name": "Fluxa", "active": active.is_empty()})];
     items.extend(manager.installed.iter().map(|skin| {
         let id = &skin.id;
@@ -492,6 +500,9 @@ pub(super) fn manager_data(language: &str, fields: &HashMap<String, String>) -> 
         "before": manager.before.as_deref().filter(|_| manager.trying.is_none()).map(named),
         "paused": super::safe::paused(),
         "theme": super::editor::data(language, fields),
+        "broken": broken,
+        "mistakes": super::inspect::problem_lines(true, language),
+        "inspecting": fluxa_ui::inspecting(),
         "busy": manager.busy,
         "placeholder": fluxa_ui::localized("skins.source_placeholder", language),
         "cssPlaceholder": fluxa_ui::localized("skins.css_placeholder", language),

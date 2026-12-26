@@ -37,10 +37,11 @@ use render::paint::*;
 pub use screens::home::*;
 pub use screens::home_category::{HomeCategory, home_category, set_home_category};
 pub use skin::{
-    EditView, MountedSkin, PaintInput, PlayingVideo, SeekPreview, SharedShaper, SkinFrame,
-    SkinTarget, VideoRequest, backdrop_size, episode_still_size, expanded_trailer, grid_windows,
-    over_video, pager_swipe, player_video, playing_video, prime, reveal_shelf_card, set_edit_view,
-    set_expanded_trailer, set_player_video, set_playing_video, set_realizer, set_seek_preview,
+    EditView, Inspected, InspectedStyle, MountedSkin, PaintInput, PlayingVideo, SeekPreview,
+    SharedShaper, SkinFrame, SkinTarget, VideoRequest, backdrop_size, episode_still_size,
+    expanded_trailer, grid_windows, inspected, inspecting, over_video, pager_swipe, player_video,
+    playing_video, prime, reveal_shelf_card, set_edit_view, set_expanded_trailer, set_inspecting,
+    set_player_video, set_playing_video, set_realizer, set_seek_preview, settle_inspected,
     skin_group_rect, take_video_request, transient_opacity, video_playing,
 };
 use theme::style::*;

@@ -1141,3 +1141,46 @@ fn mistakes_name_the_line_and_the_likely_word() {
         ["skin style, line 1: nothing uses --radiuss; did you mean --radius?"]
     );
 }
+
+#[test]
+fn the_inspector_lists_only_live_rules_with_the_winner_last() {
+    let (sheet, _) = read(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (
+            StyleOrigin::Skin,
+            ".poster { gap: 7px; }\n.poster:hover { gap: 9px; }",
+        ),
+        (StyleOrigin::User, "\n.poster { gap: 8px; }"),
+    ]);
+    let winner = |hovered: bool| {
+        let state = State {
+            hovered,
+            enabled: true,
+            ..State::default()
+        };
+        let rule = cascade::applied_in(&sheet, "poster", &[], state)
+            .pop()
+            .unwrap();
+        (rule.origin, rule.line, rule.selector)
+    };
+    assert_eq!(winner(false), (StyleOrigin::User, 2, ".poster".to_owned()));
+    assert_eq!(
+        winner(true),
+        (StyleOrigin::Skin, 2, ".poster:hover".to_owned())
+    );
+}
+
+#[test]
+fn a_part_is_found_by_its_class_and_by_what_holds_it() {
+    let at = |name: &str, held: &[&str]| {
+        let frames: Vec<Frame> = held
+            .iter()
+            .map(|class| Frame::plain((*class).into(), 0))
+            .collect();
+        within(&frames, || part_at(name, &[], State::default()))
+    };
+    assert_eq!(at("poster", &[]), Some("card"));
+    assert_eq!(at("icon-btn", &[]), Some("icon-button"));
+    assert_eq!(at("icon-btn", &["player"]), Some("player-button"));
+    assert_eq!(at("synopsis-nothing", &[]), None);
+}

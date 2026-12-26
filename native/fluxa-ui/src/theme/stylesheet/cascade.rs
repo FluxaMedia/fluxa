@@ -108,11 +108,35 @@ pub(super) fn stateful<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> 
     matching(sheet, name, modifiers, true)
 }
 
-pub(crate) fn applied(name: &str, modifiers: &[&str]) -> Vec<AppliedRule> {
-    let sheet = sheet();
-    layers(&sheet, name, modifiers)
+pub(crate) fn applied(name: &str, modifiers: &[&str], state: State) -> Vec<AppliedRule> {
+    applied_in(&sheet(), name, modifiers, state)
+}
+
+pub(super) fn applied_in(
+    sheet: &Sheet,
+    name: &str,
+    modifiers: &[&str],
+    state: State,
+) -> Vec<AppliedRule> {
+    let mut blocks: Vec<&Block> = layers(sheet, name, modifiers)
         .into_iter()
-        .chain(stateful(&sheet, name, modifiers))
+        .chain(
+            stateful(sheet, name, modifiers)
+                .into_iter()
+                .filter(|block| ancestors_active(block)),
+        )
+        .filter(|block| block.source.state.is_none_or(|wanted| state.is(wanted)))
+        .collect();
+    blocks.sort_by_key(|block| {
+        let stage = block.source.state.map(|state| {
+            ["selected", "hover", "focused", "pressed", "disabled"]
+                .iter()
+                .position(|known| *known == state)
+        });
+        (stage, block.stateful())
+    });
+    blocks
+        .into_iter()
         .map(|block| AppliedRule {
             origin: block.rank.origin,
             line: block.source.line,
@@ -122,7 +146,7 @@ pub(crate) fn applied(name: &str, modifiers: &[&str]) -> Vec<AppliedRule> {
         .collect()
 }
 
-fn modifier_met(wanted: &str, name: &str, modifiers: &[&str]) -> bool {
+pub(super) fn modifier_met(wanted: &str, name: &str, modifiers: &[&str]) -> bool {
     let present = |class: &str| {
         std::iter::once(&name)
             .chain(modifiers)

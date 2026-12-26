@@ -680,7 +680,9 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
                 let whole = theme_css.get_or_insert_with(String::new);
                 theme_starts.push(whole.matches('\n').count());
                 whole.push_str(&css);
-                whole.push('\n');
+                if !css.ends_with('\n') {
+                    whole.push('\n');
+                }
             }
             Err(_) => problems.push(format!("theme {file:?} is missing")),
         }
@@ -970,6 +972,6 @@ mod tests {
         ])
         .expect("loads");
         assert_eq!(skin.theme_place(2), Some(("a.css", 2)));
-        assert_eq!(skin.theme_place(4), Some(("b.css", 1)));
+        assert_eq!(skin.theme_place(3), Some(("b.css", 1)));
     }
 }

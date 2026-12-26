@@ -40,6 +40,7 @@
     "trailer": "screens/trailer.json",
     "toast": "screens/toast.json",
     "tip": "screens/tip.json",
+    "inspector": "screens/inspector.json",
     "watch": "screens/watch.json",
     "search": "screens/search.json"
   },

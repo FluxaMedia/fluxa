@@ -388,6 +388,7 @@ impl MountedSkin {
             targets: Vec::new(),
         };
         let mut fields = Vec::new();
+        let inspecting = !self.unseen && crate::skin::inspect::inspecting();
         let edit = EDIT_VIEW.lock().ok().and_then(|slot| *slot);
         let drawn = self.frame.get() + 1;
         self.frame.set(drawn);
@@ -662,6 +663,13 @@ impl MountedSkin {
                 passive: !interactive,
             };
             let resolved = self.look(widget, state, (flags, metrics), pointer, &mut scopes, &input_state);
+            if inspecting
+                && (hovered || focused && input_state.pointer.is_none())
+                && let Some(parts) = widget.parts
+            {
+                let frames = self.frames(widget, pointer);
+                crate::skin::inspect::record(parts, state, &frames, rect, viewport.width);
+            }
             if focused {
                 self.focused_styles.borrow_mut().insert(widget.id, resolved);
             } else {

@@ -272,7 +272,7 @@ dialog[wider] { max-width: 35rem; }
 
 .nav-dock { width: 100vw; height: 100vh; align-items: center; justify-content: flex-end; }
 
-.toast, .stats-panel, .popover { background: var(--surface); border: 1px solid var(--ink-faint); }
+.toast, .stats-panel, .popover, .inspector { background: var(--surface); border: 1px solid var(--ink-faint); }
 
 .nav-dock .browse { display: none; }
 
@@ -321,6 +321,12 @@ button:focus { scale: 1.04; }
 }
 
 .toast-top { padding: var(--space-7) 0 0; align-items: center; }
+
+.inspector-left, .inspector-right { padding: var(--space-5); justify-content: flex-end; }
+.inspector-left { align-items: flex-start; }
+.inspector-right { align-items: flex-end; }
+.inspector { width: 340px; padding: var(--space-4); gap: var(--gap-tight); border-radius: var(--radius-lg); }
+.inspector-frame { border: 2px solid var(--accent); border-radius: var(--radius-sm); }
 
 .tabs li {
   height: 36px;

@@ -764,3 +764,37 @@ fn styles_pause_after_two_starts_that_never_drew() {
     super::safe::restart();
     load(&data_dir("safe-mode-after"));
 }
+
+#[test]
+fn style_mistakes_show_in_settings_with_file_and_line() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("mistakes");
+    plain_skin(
+        &dir,
+        "typo",
+        ".poster { gap: 4px; }\n.poster { backgroun: #fff; }",
+    );
+    write_skin(
+        &dir,
+        &[
+            ("active-skin", "typo"),
+            ("custom.css", "\n\ncardd { gap: 1px; }"),
+        ],
+    );
+    load(&dir);
+    let data = manager_data("en_us", &HashMap::new());
+    let broken = data["broken"].to_string();
+    assert!(
+        broken.contains(".css:2") && broken.contains("did you mean `background`"),
+        "{broken}"
+    );
+    let mistakes = data["mistakes"].to_string();
+    assert!(
+        mistakes.contains("Your CSS:3") && mistakes.contains("did you mean `card`"),
+        "{mistakes}"
+    );
+    write_skin(&dir, &[("active-skin", ""), ("custom.css", "")]);
+    load(&dir);
+}

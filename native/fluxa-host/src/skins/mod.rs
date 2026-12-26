@@ -12,6 +12,7 @@ mod consent;
 mod editor;
 mod ext;
 mod fingerprint;
+mod inspect;
 mod install;
 mod keys;
 mod nodes;
@@ -33,6 +34,7 @@ pub(crate) use self::ext::{
 pub(crate) use self::ext::{SERIAL as SCRIPT_SERIAL, app as script_app, enqueue as script_enqueue};
 pub(crate) use self::fingerprint::Extra;
 use self::fingerprint::*;
+pub(crate) use self::inspect::{close_inspector, inspector_data, toggle_inspector};
 use self::install::*;
 pub use self::install::{activate, install};
 pub(crate) use self::install::{
@@ -87,6 +89,7 @@ static MANAGER: Mutex<Manager> = Mutex::new(Manager {
     before: None,
     removing: None,
     grown: Vec::new(),
+    broken: Vec::new(),
     generation: 0,
 });
 
@@ -134,6 +137,7 @@ struct Manager {
     before: Option<String>,
     removing: Option<String>,
     grown: Vec<String>,
+    broken: Vec<String>,
     generation: u64,
 }
 

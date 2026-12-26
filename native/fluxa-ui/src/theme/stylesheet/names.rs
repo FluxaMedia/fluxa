@@ -253,6 +253,34 @@ impl Registry {
         exact(tag).map(|part| (part, format!(".{classes}")))
     }
 
+    pub(super) fn is_tag(&self, name: &str) -> bool {
+        self.tags.contains(name)
+    }
+
+    pub(super) fn part_at(
+        &self,
+        name: &str,
+        modifiers: &[&str],
+        state: super::State,
+    ) -> Option<&str> {
+        self.parts
+            .iter()
+            .flat_map(|part| part.matches.iter().map(move |target| (part, target)))
+            .filter_map(|(part, target)| {
+                let (wanted, needs) = css::translate_selector(target).ok()?;
+                let fits = super::cascade::modifier_met(&wanted.name, name, modifiers)
+                    && wanted
+                        .modifiers
+                        .iter()
+                        .all(|class| super::cascade::modifier_met(class, name, modifiers))
+                    && needs.is_none_or(|needed| state.is(needed))
+                    && super::within_reach(&wanted.ancestors, false);
+                fits.then_some((wanted.weight, part.name.as_str()))
+            })
+            .max_by_key(|(weight, _)| *weight)
+            .map(|(_, name)| name)
+    }
+
     pub(super) fn missing_tag(&self, tag: &str) -> Option<&str> {
         if self.tags.contains(tag) || self.part(tag).is_some() {
             return None;

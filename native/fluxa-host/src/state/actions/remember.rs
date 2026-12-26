@@ -217,6 +217,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                         "resume" => crate::skins::leave_safe_mode(),
                         "ask_remove" => crate::skins::ask_removal(&id),
                         "remove" => crate::skins::uninstall(&id),
+                        "inspect" => crate::skins::toggle_inspector(),
                         "clear_css" => crate::skins::clear_custom_css(),
                         "allow_scripts" => crate::skins::set_scripts(&id, true),
                         "revoke_scripts" => crate::skins::set_scripts(&id, false),

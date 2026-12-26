@@ -57,6 +57,7 @@ pub(super) struct Entry {
     pub(super) selector: Selector,
     pub(super) important: bool,
     pub(super) value: Value,
+    pub(super) state: Option<&'static str>,
     pub(super) text: String,
     pub(super) declared: std::sync::Arc<[(String, String)]>,
 }
@@ -472,6 +473,7 @@ fn add_entries(
                 selector: selector.clone(),
                 important,
                 value: value.clone(),
+                state,
                 text: text.to_owned(),
                 declared: declared.clone(),
             });
@@ -556,7 +558,9 @@ pub(super) fn known_state(pseudo: &str) -> Option<&'static str> {
         .map(|known| state_name(known))
 }
 
-fn translate_selector(selector: &str) -> Result<(Selector, Option<&'static str>), String> {
+pub(super) fn translate_selector(
+    selector: &str,
+) -> Result<(Selector, Option<&'static str>), String> {
     let spaced = selector.replace('>', " > ");
     let parts = split_top(&spaced);
     let Some((last, before)) = parts.split_last() else {

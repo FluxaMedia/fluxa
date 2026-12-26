@@ -17,7 +17,8 @@ pub(super) const TIP: usize = 8;
 pub(super) const TOAST: usize = 9;
 pub(super) const PLAYER_TOAST: usize = 10;
 pub(super) const UNDER: usize = 11;
-pub(super) const COUNT: usize = 12;
+pub(super) const INSPECTOR: usize = 12;
+pub(super) const COUNT: usize = 13;
 
 #[derive(Clone, Copy)]
 pub(super) enum Fade {
@@ -73,6 +74,8 @@ impl Overlay {
 pub(super) fn fresh(slot: usize) -> MountedSkin {
     if slot == UNDER {
         MountedSkin::beneath()
+    } else if slot == INSPECTOR {
+        MountedSkin::stacked(slot + 1).uninspected()
     } else {
         MountedSkin::stacked(slot + 1)
     }
@@ -224,6 +227,15 @@ pub(super) fn specs(
         slot: PLAYER_TOAST,
         tree: player_toast,
         fade: Fade::Opacity(player_opacity),
+    });
+    let inspector = fluxa_ui::inspected().and_then(|found| {
+        let data = crate::skins::inspector_data(&found, settings.language());
+        crate::skins::tree(screens, route, crate::skins::Extra::Inspector(&data))
+    });
+    specs.push(Spec {
+        slot: INSPECTOR,
+        tree: inspector,
+        fade: Fade::Plain,
     });
     specs
 }

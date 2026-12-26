@@ -3147,6 +3147,30 @@
             "text": "{prefs.skins.message}"
           },
           {
+            "type": "column",
+            "class": "section",
+            "when": "len(prefs.skins.broken) > 0",
+            "children": [
+              {
+                "type": "text",
+                "tag": "h2",
+                "i18n": "skins.broken"
+              },
+              {
+                "each": "prefs.skins.broken",
+                "as": "problem",
+                "template": {
+                  "type": "text",
+                  "tag": "small",
+                  "text": "{problem}",
+                  "props": {
+                    "lines": 4
+                  }
+                }
+              }
+            ]
+          },
+          {
             "each": "prefs.skins.trackers",
             "as": "tracker",
             "template": {
@@ -3318,6 +3342,30 @@
                 "class": "editor fill-space"
               },
               {
+                "type": "column",
+                "class": "section",
+                "when": "len(prefs.skins.mistakes) > 0",
+                "children": [
+                  {
+                    "type": "text",
+                    "tag": "h2",
+                    "i18n": "skins.mistakes"
+                  },
+                  {
+                    "each": "prefs.skins.mistakes",
+                    "as": "problem",
+                    "template": {
+                      "type": "text",
+                      "tag": "small",
+                      "text": "{problem}",
+                      "props": {
+                        "lines": 4
+                      }
+                    }
+                  }
+                ]
+              },
+              {
                 "type": "row",
                 "tag": "button",
                 "action": {
@@ -3331,6 +3379,48 @@
                     "type": "text",
                     "tag": "span",
                     "i18n": "skins.custom_reset"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "section",
+            "children": [
+              {
+                "type": "text",
+                "tag": "h1",
+                "i18n": "inspector.title"
+              },
+              {
+                "type": "text",
+                "tag": "p",
+                "i18n": "inspector.hint"
+              },
+              {
+                "type": "row",
+                "class": "actions",
+                "children": [
+                  {
+                    "include": "skin_button",
+                    "with": {
+                      "op": "\"inspect\"",
+                      "label": "\"inspector.start\"",
+                      "id": "\"\"",
+                      "value": "\"\""
+                    },
+                    "when": "!prefs.skins.inspecting"
+                  },
+                  {
+                    "include": "skin_button",
+                    "with": {
+                      "op": "\"inspect\"",
+                      "label": "\"inspector.stop\"",
+                      "id": "\"\"",
+                      "value": "\"\""
+                    },
+                    "when": "prefs.skins.inspecting"
                   }
                 ]
               }
@@ -3349,6 +3439,97 @@
       {
         "include": "hub",
         "when": "len(prefs.pages) > 0"
+      }
+    ]
+  },
+  "inspector_panel": {
+    "type": "column",
+    "class": "inspector",
+    "children": [
+      {
+        "type": "text",
+        "tag": "small",
+        "i18n": "inspector.inside",
+        "when": "inspector.inside"
+      },
+      {
+        "type": "text",
+        "tag": "h2",
+        "text": "{inspector.part}",
+        "props": {
+          "lines": 1
+        }
+      },
+      {
+        "type": "text",
+        "tag": "small",
+        "text": "{inspector.selector}  {inspector.size}",
+        "props": {
+          "lines": 1
+        }
+      },
+      {
+        "type": "text",
+        "tag": "h4",
+        "i18n": "inspector.tokens",
+        "when": "len(inspector.tokens) > 0"
+      },
+      {
+        "each": "inspector.tokens",
+        "as": "token",
+        "template": {
+          "type": "text",
+          "style": "meta",
+          "text": "{token.text}",
+          "props": {
+            "lines": 1
+          }
+        }
+      },
+      {
+        "type": "text",
+        "tag": "h4",
+        "i18n": "inspector.styles",
+        "when": "len(inspector.styles) > 0"
+      },
+      {
+        "each": "inspector.styles",
+        "as": "line",
+        "template": {
+          "type": "column",
+          "children": [
+            {
+              "type": "text",
+              "style": "meta",
+              "text": "{line.text}",
+              "props": {
+                "lines": 1
+              }
+            },
+            {
+              "type": "text",
+              "tag": "small",
+              "text": "{line.from}",
+              "props": {
+                "lines": 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "text",
+        "tag": "small",
+        "text": "+{inspector.more}",
+        "when": "inspector.more > 0"
+      },
+      {
+        "type": "text",
+        "tag": "small",
+        "i18n": "inspector.done",
+        "props": {
+          "lines": 2
+        }
       }
     ]
   },
@@ -3576,6 +3757,7 @@
       {
         "type": "row",
         "tag": "li",
+        "when": "row.stepped",
         "children": [
           {
             "type": "text",
@@ -3586,69 +3768,8 @@
             }
           },
           {
-            "each": "row.choices",
-            "as": "choice",
-            "when": "row.color",
-            "template": {
-              "type": "column",
-              "class": "swatch",
-              "props": {
-                "selected": "{choice.selected}",
-                "tint": "{choice.value}"
-              },
-              "action": {
-                "name": "skins",
-                "args": {
-                  "op": "theme_set",
-                  "id": "{row.id}",
-                  "value": "{choice.value}"
-                }
-              }
-            }
-          },
-          {
-            "type": "input",
-            "class": "field-input theme-code",
-            "when": "row.color",
-            "props": {
-              "key": "{row.field}",
-              "placeholder": "#FFB45C",
-              "value": "{row.typed}",
-              "kind": "text"
-            }
-          },
-          {
-            "each": "row.choices",
-            "as": "choice",
-            "when": "row.picks",
-            "template": {
-              "type": "row",
-              "class": "chip",
-              "props": {
-                "selected": "{choice.selected}"
-              },
-              "action": {
-                "name": "skins",
-                "args": {
-                  "op": "theme_set",
-                  "id": "{row.id}",
-                  "value": "{choice.value}"
-                }
-              },
-              "children": [
-                {
-                  "type": "text",
-                  "class": "chip-label",
-                "text": "{choice.label}",
-                  "style": "meta"
-                }
-              ]
-            }
-          },
-          {
             "type": "row",
             "class": "icon-btn small",
-            "when": "row.stepped",
             "action": {
               "name": "skins",
               "args": {
@@ -3669,7 +3790,6 @@
           {
             "type": "row",
             "class": "readout",
-            "when": "row.stepped",
             "children": [
               {
                 "type": "text",
@@ -3680,7 +3800,6 @@
           {
             "type": "row",
             "class": "icon-btn small",
-            "when": "row.stepped",
             "action": {
               "name": "skins",
               "args": {
@@ -3716,6 +3835,114 @@
                   "name": "Refresh",
                   "size": 16
                 }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "tag": "article",
+        "when": "!row.stepped",
+        "children": [
+          {
+            "type": "row",
+            "class": "theme-head",
+            "children": [
+              {
+                "type": "text",
+                "tag": "label",
+                "text": "{row.label}",
+                "props": {
+                  "lines": 1
+                }
+              },
+              {
+                "type": "input",
+                "class": "field-input theme-code",
+                "when": "row.color",
+                "props": {
+                  "key": "{row.field}",
+                  "placeholder": "#FFB45C",
+                  "value": "{row.typed}",
+                  "kind": "text"
+                }
+              },
+              {
+                "type": "row",
+                "class": "icon-btn small",
+                "when": "row.changed",
+                "action": {
+                  "name": "skins",
+                  "args": {
+                    "op": "theme_reset",
+                    "id": "{row.id}"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": {
+                      "name": "Refresh",
+                      "size": 16
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "theme-choices",
+            "children": [
+              {
+                "each": "row.choices",
+                "as": "choice",
+                "template": {
+                  "type": "column",
+                  "class": "swatch",
+                  "props": {
+                    "selected": "{choice.selected}",
+                    "tint": "{choice.value}"
+                  },
+                  "action": {
+                    "name": "skins",
+                    "args": {
+                      "op": "theme_set",
+                      "id": "{row.id}",
+                      "value": "{choice.value}"
+                    }
+                  }
+                },
+                "when": "row.color"
+              },
+              {
+                "each": "row.choices",
+                "as": "choice",
+                "template": {
+                  "type": "row",
+                  "class": "chip",
+                  "props": {
+                    "selected": "{choice.selected}"
+                  },
+                  "action": {
+                    "name": "skins",
+                    "args": {
+                      "op": "theme_set",
+                      "id": "{row.id}",
+                      "value": "{choice.value}"
+                    }
+                  },
+                  "children": [
+                    {
+                      "type": "text",
+                      "class": "chip-label",
+                      "text": "{choice.label}",
+                      "style": "meta"
+                    }
+                  ]
+                },
+                "when": "row.picks"
               }
             ]
           }

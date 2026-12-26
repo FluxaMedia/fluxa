@@ -368,6 +368,9 @@ impl Gpu {
                     stacked.push((blocks, frame));
                 }
             }
+            if fluxa_ui::settle_inspected() {
+                context.request_repaint();
+            }
         });
         timer.mark("overlays");
         if !output.textures.set.is_empty() || !output.textures.free.is_empty() {

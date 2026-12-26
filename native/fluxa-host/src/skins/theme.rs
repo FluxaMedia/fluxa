@@ -84,6 +84,7 @@ pub(crate) fn load(data_dir: &Path) {
             })
             .collect();
         manager.allowed = consent::granted(data_dir, &skins);
+        manager.broken = problems.clone();
         manager.grown = consent::outgrown(data_dir, &skins);
         manager.generation += 1;
         super::tree::bump();
@@ -171,7 +172,9 @@ pub(super) fn apply_theme(active: Option<&Skin>) {
     } else {
         super::editor::sheet() + &custom
     };
-    for problem in fluxa_ui::reload_styles_with(theme, &own) {
+    let problems = fluxa_ui::reload_styles_with(theme, &own);
+    for problem in &problems {
         crate::host_log(format!("{problem}"));
     }
+    super::inspect::keep_problems(problems);
 }

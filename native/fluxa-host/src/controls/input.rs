@@ -588,6 +588,13 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     {
         return;
     }
+    if matches!(
+        input,
+        KeyInput::Key(Key::Back | Key::Escape) | KeyInput::Gamepad(GamepadButton::East)
+    ) && crate::skins::close_inspector()
+    {
+        return;
+    }
     if matches!(input, KeyInput::Key(Key::Back | Key::Escape))
         && !state.settings.update.whats_new.is_null()
     {

@@ -247,6 +247,19 @@ pub(crate) struct State {
     pub passive: bool,
 }
 
+impl State {
+    fn is(self, name: &str) -> bool {
+        match name {
+            "hover" => self.hovered,
+            "pressed" => self.pressed,
+            "focused" => self.focused,
+            "selected" => self.selected,
+            "disabled" => !self.enabled,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Paint {
     Rgba(Color32),
@@ -406,6 +419,7 @@ struct Rank {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Source {
     line: usize,
+    state: Option<&'static str>,
     selector: String,
     declared: Arc<[(String, String)]>,
 }
@@ -623,6 +637,7 @@ impl Sheet {
                 let source = Source {
                     line: line_of(entry.at),
                     selector: entry.text,
+                    state: entry.state,
                     declared: entry.declared,
                 };
                 let added = query
@@ -916,6 +931,14 @@ pub fn theme_tokens() -> &'static [ThemeToken] {
 
 pub fn theme_parts() -> &'static [ThemePart] {
     &names::registry().parts
+}
+
+pub(crate) fn part_at(name: &str, modifiers: &[&str], state: State) -> Option<&'static str> {
+    names::registry().part_at(name, modifiers, state)
+}
+
+pub(crate) fn is_tag(name: &str) -> bool {
+    names::registry().is_tag(name)
 }
 
 pub fn theme_value(token: &str) -> String {

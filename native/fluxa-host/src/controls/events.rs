@@ -411,6 +411,7 @@ impl FluxaHost {
                 || state.welcome.is_some()
                 || state.route != Route::Home
                 || crate::skins::page_open()
+                || fluxa_ui::inspecting()
         })
         .unwrap_or(false)
     }
@@ -418,6 +419,9 @@ impl FluxaHost {
     pub fn back(&self) -> bool {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
+                return true;
+            }
+            if crate::skins::close_inspector() {
                 return true;
             }
             if crate::screens::unified_search::is_open(state) {

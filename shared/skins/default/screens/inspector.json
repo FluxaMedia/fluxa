@@ -1,0 +1,42 @@
+{
+  "type": "stack",
+  "children": [
+    {
+      "type": "fixed",
+      "props": {
+        "x": "{inspector.x}",
+        "y": "{inspector.y}"
+      },
+      "children": [
+        {
+          "type": "column",
+          "class": "inspector-frame",
+          "width": "{inspector.width}",
+          "height": "{inspector.height}"
+        }
+      ]
+    },
+    {
+      "type": "column",
+      "tag": "section",
+      "class": "fullscreen inspector-left",
+      "when": "inspector.left",
+      "children": [
+        {
+          "include": "inspector_panel"
+        }
+      ]
+    },
+    {
+      "type": "column",
+      "tag": "section",
+      "class": "fullscreen inspector-right",
+      "when": "!inspector.left",
+      "children": [
+        {
+          "include": "inspector_panel"
+        }
+      ]
+    }
+  ]
+}
