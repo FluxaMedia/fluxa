@@ -54,8 +54,6 @@ The companion crate at `fluxa-streaming-engine/` builds independently:
 ```bash
 cd fluxa-streaming-engine
 cargo build                          # native features (tokio, axum, librqbit)
-cargo build --bin torrent_serve      # local torrent HTTP proxy
-cargo build --bin companion_server   # fluxa-web's local companion process
 ```
 
-It calls `fluxa_core::player::stream_policy` for stream playback and torrent runtime planning.
+

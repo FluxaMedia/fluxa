@@ -33,7 +33,7 @@ fn bundled_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Resolves the ffmpeg/ffprobe binary to run: the bundled static build next to
-/// the companion server executable if present, otherwise whatever's on PATH.
+/// the app executable if present, otherwise whatever's on PATH.
 pub fn resolve(name: &str) -> PathBuf {
     bundled_path(name).unwrap_or_else(|| PathBuf::from(name))
 }

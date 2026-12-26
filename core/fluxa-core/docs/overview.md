@@ -52,4 +52,4 @@ The core never initiates anything. Every state transition begins with the platfo
 
 ## Companion crate
 
-`fluxa-streaming-engine/` lives in the same repo. It handles the runtime streaming side: torrent via librqbit, HTTP proxying via axum, chapter extraction. It has three CLI tools (`torrent_bench`, `torrent_serve`, `companion_server`).
+`fluxa-streaming-engine/` lives in the same repo. It handles the runtime streaming side: torrent via librqbit, HTTP proxying via axum, chapter extraction.

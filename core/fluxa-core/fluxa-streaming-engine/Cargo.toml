@@ -11,14 +11,10 @@ default = ["native"]
 native = [
     "dep:axum",
     "dep:bytes",
-    "dep:fluxa_core",
-    "dep:fluxa_media",
     "dep:futures-util",
     "dep:librqbit",
-    "dep:reqwest",
     "dep:tokio",
     "dep:tokio-util",
-    "dep:tower-http",
     "dep:url",
     "dep:nzb-decode",
     "dep:nzb-nntp",
@@ -35,9 +31,6 @@ native = [
 axum = { version = "0.8", optional = true }
 bytes = { version = "1", optional = true }
 futures-util = { version = "0.3", optional = true }
-tower-http = { version = "0.7", features = ["cors"], optional = true }
-fluxa_core = { workspace = true, optional = true }
-fluxa_media = { workspace = true, optional = true }
 memchr = "2"
 nzb-decode = { version = "=0.1.5", optional = true }
 nzb-nntp = { path = "../vendor/nzb-nntp", optional = true }
@@ -49,7 +42,6 @@ sha2 = { version = "0.11", optional = true }
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std"], optional = true }
 quick-xml = { version = "0.41", optional = true }
 librqbit = { git = "https://github.com/KhooLy/rqbit.git", rev = "b9811216", package = "librqbit", default-features = false, features = ["rust-tls", "disable-upload"], optional = true }
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "form", "rustls", "stream"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "sync", "process", "fs", "macros"], optional = true }
@@ -58,6 +50,7 @@ url = { version = "2", optional = true }
 
 [dev-dependencies]
 flate2 = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 tar = "0.4"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "aws-lc-rs"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
