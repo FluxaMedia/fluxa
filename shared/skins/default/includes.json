@@ -1594,7 +1594,7 @@
             "tag": "small",
             "text": "{page.description}",
             "props": {
-              "lines": 1
+              "lines": 2
             }
           }
         ]
@@ -3127,7 +3127,7 @@
           },
           {
             "type": "row",
-            "class": "actions",
+            "class": "actions form-row",
             "children": [
               {
                 "type": "input",
@@ -3393,7 +3393,7 @@
       },
       {
         "type": "row",
-        "class": "actions",
+        "class": "actions form-row",
         "children": [
           {
             "type": "input",
@@ -4290,7 +4290,7 @@
           },
           {
             "type": "row",
-            "class": "actions",
+            "class": "actions form-row",
             "children": [
               {
                 "type": "input",
