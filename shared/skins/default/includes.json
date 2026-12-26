@@ -243,6 +243,33 @@
       {
         "type": "row",
         "tag": "a",
+        "class": "rail-item rail-update",
+        "when": "nav.update.active",
+        "action": {
+          "name": "update",
+          "args": {
+            "op": "now"
+          }
+        },
+        "children": [
+          {
+            "type": "icon",
+            "class": "rail-icon",
+            "props": {
+              "name": "{nav.update.icon}",
+              "size": 28
+            }
+          },
+          {
+            "type": "text",
+            "class": "rail-label {nav.width}",
+            "text": "{nav.update.title}"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "tag": "a",
         "class": "rail-item rail-account",
         "action": {
           "name": "open_settings",
@@ -256,9 +283,7 @@
             "class": "rail-avatar",
             "with": {
               "image": "home.profileAvatarUrl",
-              "name": "home.profileName",
-              "badge": "nav.update.icon",
-              "ring": "nav.update.ring"
+              "name": "home.profileName"
             }
           },
           {

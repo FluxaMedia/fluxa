@@ -35,6 +35,7 @@
     "mini": "screens/mini.json",
     "detail_modal": "screens/detail_modal.json",
     "update": "screens/update.json",
+    "whatsnew": "screens/whatsnew.json",
     "window": "screens/window.json",
     "trailer": "screens/trailer.json",
     "toast": "screens/toast.json",

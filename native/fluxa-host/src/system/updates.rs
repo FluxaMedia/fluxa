@@ -1,7 +1,14 @@
 use crate::*;
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+use serde_json::json;
 use fluxa_ui::{
     NODE_SETTINGS_UPDATE_ACTION, NODE_UPDATE_DOWNLOAD, NODE_UPDATE_INSTALL, NODE_UPDATE_LATER,
-    NODE_UPDATE_OPEN, UpdateState,
+    NODE_UPDATE_OPEN, NODE_WHATS_NEW_CLOSE, NODE_WHATS_NEW_LOG, UpdateState,
 };
 
 #[cfg(any(
@@ -56,6 +63,7 @@ pub(crate) struct State {
         target_os = "android"
     ))]
     pub(crate) swap: Option<&'static str>,
+    pub(crate) data_dir: std::path::PathBuf,
     pub(crate) exit_requested: bool,
     pub(crate) install_apk: Option<String>,
 }
@@ -67,6 +75,21 @@ pub(crate) struct State {
     target_os = "android"
 ))]
 pub(crate) fn start(state: &mut RendererState, data_dir: &std::path::Path) {
+    state.updates.data_dir = data_dir.to_owned();
+    let summary = crate::render::preview::whats_new()
+        .or_else(|| fluxa_updater::whats_new(data_dir));
+    if let Some(summary) = summary {
+        state.settings.update.whats_new = json!({
+            "version": summary.version,
+            "short": summary.version.strip_suffix(".0").unwrap_or(&summary.version),
+            "url": summary.url,
+            "sections": summary
+                .sections
+                .iter()
+                .map(|(kind, lines)| json!({"kind": kind, "lines": lines}))
+                .collect::<Vec<_>>(),
+        });
+    }
     state.updates.updater = Some(match state.updates.swap {
         Some(platform) => fluxa_updater::Updater::library_swap(data_dir, platform),
         None => fluxa_updater::Updater::new(data_dir),
@@ -226,8 +249,20 @@ pub(crate) fn activate_node(state: &mut RendererState, node: u64) -> bool {
             | NODE_UPDATE_DOWNLOAD
             | NODE_UPDATE_LATER
             | NODE_UPDATE_OPEN
+            | NODE_WHATS_NEW_CLOSE
+            | NODE_WHATS_NEW_LOG
     ) {
         return false;
+    }
+    if matches!(node, NODE_WHATS_NEW_CLOSE | NODE_WHATS_NEW_LOG) {
+        if node == NODE_WHATS_NEW_LOG {
+            state.open_url = state.settings.update.whats_new["url"]
+                .as_str()
+                .map(str::to_owned);
+        }
+        state.settings.update.whats_new = Value::Null;
+        fluxa_updater::dismiss_whats_new(&state.updates.data_dir);
+        return true;
     }
     if node == NODE_UPDATE_LATER {
         state.updates.popup = false;
@@ -238,7 +273,6 @@ pub(crate) fn activate_node(state: &mut RendererState, node: u64) -> bool {
     };
     match state.settings.update.state {
         UpdateState::Ready(_) => install(state, &updater),
-        UpdateState::Available(_) if node == NODE_UPDATE_OPEN => state.updates.popup = true,
         UpdateState::Available(_) => {
             state.updates.install_when_ready = node != NODE_UPDATE_DOWNLOAD;
             state.updates.popup = false;
@@ -246,7 +280,8 @@ pub(crate) fn activate_node(state: &mut RendererState, node: u64) -> bool {
         }
         UpdateState::Downloading(_) => {}
         _ => {
-            state.updates.install_when_ready = node == NODE_UPDATE_INSTALL;
+            state.updates.install_when_ready =
+                matches!(node, NODE_UPDATE_INSTALL | NODE_UPDATE_OPEN);
             state.updates.last_check = Some(Instant::now());
             updater.check(variant(state));
         }

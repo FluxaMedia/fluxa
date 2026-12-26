@@ -434,6 +434,8 @@ impl FluxaHost {
             if !state.player_full()
                 && state.profiles.is_none()
                 && state.welcome.is_none()
+                && state.card_menu.is_none()
+                && state.settings.update.whats_new.is_null()
                 && state.route == Route::Home
             {
                 return false;

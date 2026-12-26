@@ -141,6 +141,16 @@ pub(super) fn specs(
         {
             crate::skins::tree(screens, route, crate::skins::Extra::Update(version))
         }
+        _ if !overlays.over_player
+            && !overlays.over_welcome
+            && !settings.update.whats_new.is_null() =>
+        {
+            crate::skins::tree(
+                screens,
+                route,
+                crate::skins::Extra::WhatsNew(&settings.update.whats_new),
+            )
+        }
         _ => None,
     };
     specs.push(Spec {

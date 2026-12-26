@@ -509,6 +509,8 @@ pub(crate) fn rebuild_ui_from_layout(
             fluxa_ui::NODE_UPDATE_INSTALL
                 | fluxa_ui::NODE_UPDATE_LATER
                 | fluxa_ui::NODE_UPDATE_DOWNLOAD
+                | fluxa_ui::NODE_WHATS_NEW_CLOSE
+                | fluxa_ui::NODE_WHATS_NEW_LOG
         ) && let Some(node) = ui.node_mut(node_id)
         {
             node.order = 10_001;

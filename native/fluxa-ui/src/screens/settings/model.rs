@@ -177,6 +177,7 @@ pub struct UpdateView {
     pub current: String,
     pub state: UpdateState,
     pub popup: bool,
+    pub whats_new: serde_json::Value,
 }
 
 #[derive(Clone, Debug, Default)]

@@ -146,6 +146,15 @@ pub(crate) fn update() -> Option<(fluxa_ui::UpdateState, bool)> {
     })
 }
 
+pub(crate) fn whats_new() -> Option<fluxa_updater::WhatsNew> {
+    (setting("FLUXA_PREVIEW_UPDATE")? == "whatsnew").then(|| {
+        fluxa_updater::summarize(
+            "1.8.0",
+            "- feat: show what changed after an update\n- fix(tv): keep focus on the sources screen\n- fix(sync): remove entries from Continue Watching\n- perf: open the home screen sooner",
+        )
+    })
+}
+
 pub(crate) fn guide_fixture() -> Option<(i64, serde_json::Value)> {
     if setting("FLUXA_PREVIEW").as_deref() != Some("live") {
         return None;

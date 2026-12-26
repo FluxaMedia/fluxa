@@ -1,0 +1,298 @@
+{
+  "type": "stack",
+  "children": [
+    {
+      "type": "column",
+      "class": "menu-scrim fill-space",
+      "props": {
+        "modal": true
+      },
+      "action": {
+        "name": "update",
+        "args": {
+          "op": "close"
+        }
+      }
+    },
+    {
+      "type": "column",
+      "children": [
+        {
+          "type": "column",
+          "class": "popover menu-panel panel-box dialog whats-new",
+          "children": [
+            {
+              "type": "row",
+              "class": "whats-new-hero",
+              "children": [
+                {
+                  "type": "text",
+                  "tag": "h1",
+                  "text": "{whatsnew.short}",
+                  "class": "whats-new-number"
+                },
+                {
+                  "type": "column",
+                  "class": "fill-space",
+                  "children": []
+                },
+                {
+                  "type": "column",
+                  "class": "whats-new-titles",
+                  "children": [
+                    {
+                      "type": "text",
+                      "tag": "h3",
+                      "i18n": "update.whats_new",
+                      "class": "whats-new-title"
+                    },
+                    {
+                      "type": "text",
+                      "tag": "small",
+                      "text": "Fluxa {whatsnew.version}",
+                      "class": "whats-new-version"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "each": "whatsnew.sections",
+              "as": "section",
+              "template": {
+                "type": "column",
+                "class": "whats-new-section",
+                "children": [
+                  {
+                    "type": "row",
+                    "class": "divider whats-new-rule",
+                    "children": []
+                  },
+                  {
+                    "type": "row",
+                    "class": "whats-new-row",
+                    "children": [
+                      {
+                        "type": "column",
+                        "class": "whats-new-tag",
+                        "children": [
+                          {
+                            "type": "text",
+                            "tag": "h3",
+                            "i18n": "update.new_features",
+                            "class": "whats-new-label feat"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "column",
+                        "class": "whats-new-lines",
+                        "children": [
+                          {
+                            "each": "section.lines",
+                            "as": "line",
+                            "template": {
+                              "type": "text",
+                              "tag": "p",
+                              "text": "{line}",
+                              "props": {
+                                "lines": 2
+                              },
+                              "class": "whats-new-line"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "when": "section.kind == 'feat'"
+              }
+            },
+            {
+              "each": "whatsnew.sections",
+              "as": "section",
+              "template": {
+                "type": "column",
+                "class": "whats-new-section",
+                "children": [
+                  {
+                    "type": "row",
+                    "class": "divider whats-new-rule",
+                    "children": []
+                  },
+                  {
+                    "type": "row",
+                    "class": "whats-new-row",
+                    "children": [
+                      {
+                        "type": "column",
+                        "class": "whats-new-tag",
+                        "children": [
+                          {
+                            "type": "text",
+                            "tag": "h3",
+                            "i18n": "update.fixes",
+                            "class": "whats-new-label fix"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "column",
+                        "class": "whats-new-lines",
+                        "children": [
+                          {
+                            "each": "section.lines",
+                            "as": "line",
+                            "template": {
+                              "type": "text",
+                              "tag": "p",
+                              "text": "{line}",
+                              "props": {
+                                "lines": 2
+                              },
+                              "class": "whats-new-line"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "when": "section.kind == 'fix'"
+              }
+            },
+            {
+              "each": "whatsnew.sections",
+              "as": "section",
+              "template": {
+                "type": "column",
+                "class": "whats-new-section",
+                "children": [
+                  {
+                    "type": "row",
+                    "class": "divider whats-new-rule",
+                    "children": []
+                  },
+                  {
+                    "type": "row",
+                    "class": "whats-new-row",
+                    "children": [
+                      {
+                        "type": "column",
+                        "class": "whats-new-tag",
+                        "children": [
+                          {
+                            "type": "text",
+                            "tag": "h3",
+                            "i18n": "update.faster",
+                            "class": "whats-new-label perf"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "column",
+                        "class": "whats-new-lines",
+                        "children": [
+                          {
+                            "each": "section.lines",
+                            "as": "line",
+                            "template": {
+                              "type": "text",
+                              "tag": "p",
+                              "text": "{line}",
+                              "props": {
+                                "lines": 2
+                              },
+                              "class": "whats-new-line"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "when": "section.kind == 'perf'"
+              }
+            },
+            {
+              "type": "row",
+              "class": "divider whats-new-rule",
+              "children": []
+            },
+            {
+              "type": "row",
+              "class": "whats-new-actions",
+              "children": [
+                {
+                  "type": "row",
+                  "tag": "button",
+                  "class": "whats-new-button",
+                  "action": {
+                    "name": "update",
+                    "args": {
+                      "op": "changelog"
+                    }
+                  },
+                  "children": [
+                    {
+                      "type": "icon",
+                      "props": {
+                        "logo": "github",
+                        "size": 18
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "tag": "span",
+                      "i18n": "update.read_changelog"
+                    },
+                    {
+                      "type": "icon",
+                      "props": {
+                        "name": "ArrowUpRight",
+                        "size": 15
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "row",
+                  "class": "grow",
+                  "children": []
+                },
+                {
+                  "type": "row",
+                  "tag": "button",
+                  "class": "whats-new-button primary",
+                  "action": {
+                    "name": "update",
+                    "args": {
+                      "op": "close"
+                    }
+                  },
+                  "children": [
+                    {
+                      "type": "icon",
+                      "props": {
+                        "name": "Check",
+                        "size": 18
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "tag": "span",
+                      "i18n": "update.got_it"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "class": "fullscreen centered fullscreen-center"
+    }
+  ],
+  "class": "fullscreen"
+}

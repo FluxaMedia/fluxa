@@ -588,6 +588,12 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     {
         return;
     }
+    if matches!(input, KeyInput::Key(Key::Back | Key::Escape))
+        && !state.settings.update.whats_new.is_null()
+    {
+        crate::system::updates::activate_node(state, fluxa_ui::NODE_WHATS_NEW_CLOSE);
+        return;
+    }
     if state.player_full()
         && matches!(
             crate::playback::player::key(state, input),

@@ -88,6 +88,7 @@ pub(crate) fn tree(
         Extra::Toast(_) | Extra::PlayerToast(_) => "toast",
         Extra::Tip(_) => "tip",
         Extra::Update(_) => "update",
+        Extra::WhatsNew(_) => "whatsnew",
         Extra::Window(..) => "window",
         Extra::Trailer(_) => "trailer",
         Extra::Mini(_) => "mini",
@@ -258,6 +259,7 @@ pub(crate) fn tree(
         }),
         Extra::Watch(model) => fluxa_ui::watch_data(model),
         Extra::Update(version) => json!({"version": version}),
+        Extra::WhatsNew(data) => data.clone(),
         Extra::Trailer(state) => state.clone(),
         Extra::Window(full) => json!({"icon": if full { "CornersIn" } else { "CornersOut" }}),
         Extra::Tip(tip) => json!({
@@ -398,6 +400,7 @@ pub(crate) fn tree(
                 "toast": if matches!(extra, Extra::Toast(_) | Extra::PlayerToast(_)) { extra_data.clone() } else { Value::Null },
                 "tip": if matches!(extra, Extra::Tip(_)) { extra_data.clone() } else { Value::Null },
                 "update": if matches!(extra, Extra::Update(_)) { extra_data.clone() } else { Value::Null },
+                "whatsnew": if matches!(extra, Extra::WhatsNew(_)) { extra_data.clone() } else { Value::Null },
                 "window": if matches!(extra, Extra::Window(..)) { extra_data.clone() } else { Value::Null },
                 "trailer": if matches!(extra, Extra::Trailer(_)) { extra_data.clone() } else { Value::Null },
                 "mini": if matches!(extra, Extra::Mini(_)) { extra_data.clone() } else { Value::Null },

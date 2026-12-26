@@ -237,6 +237,9 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
             "later" => Some(NODE_UPDATE_LATER),
             "download" => Some(NODE_UPDATE_DOWNLOAD),
             "install" => Some(NODE_UPDATE_INSTALL),
+            "now" => Some(fluxa_ui::NODE_UPDATE_OPEN),
+            "close" => Some(fluxa_ui::NODE_WHATS_NEW_CLOSE),
+            "changelog" => Some(fluxa_ui::NODE_WHATS_NEW_LOG),
             _ => None,
         };
     }
