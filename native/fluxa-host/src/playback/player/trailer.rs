@@ -132,7 +132,7 @@ pub(super) fn tick(
                     .map(|url| range_proxy(url).unwrap_or_else(|| url.to_owned()));
                 trailer.subtitle = crate::playback::trailer::subtitle_url(
                     resolution,
-                    snapshot.pointer("/profile/active"),
+                    Some(&crate::state::actions::preferences(snapshot)),
                 );
                 trailer.client = resolution
                     .get("clientIndex")

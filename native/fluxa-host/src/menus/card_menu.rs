@@ -290,7 +290,8 @@ fn tick_confirm(state: &mut RendererState) {
     if since.elapsed() < LONG_PRESS {
         return;
     }
-    let opened = state.card_menu.is_none() && open_from_focus(state);
+    let opened = crate::playback::player::hold_from_remote(state)
+        || state.card_menu.is_none() && open_from_focus(state);
     state.confirm_hold = Some(if opened {
         Confirm::Menu
     } else {
@@ -1168,6 +1169,7 @@ pub(crate) fn open_at(state: &mut RendererState, position: Pos2) -> bool {
 pub(crate) fn tick(state: &mut RendererState) {
     tick_hold(state);
     tick_confirm(state);
+    crate::playback::player::tick_speed_hold(state);
     state.cast_scan.poll();
     if let Some(menu) = state.card_menu.as_mut()
         && let Target::CastDevices { count, .. } = &mut menu.target

@@ -1,5 +1,6 @@
 use super::*;
 use crate::Snapshot;
+use crate::state::actions::preferences;
 
 pub(crate) fn media_command(state: &mut RendererState, name: &str, value: f64) {
     if name == "fitStep" {
@@ -107,15 +108,11 @@ pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) 
         .map(str::to_owned)
         .or_else(|| player.error.clone())
         .or_else(|| status.error.clone());
-    let enabled = snapshot
-        .pointer("/profile/active/autoRetryNextSource")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
     let streams = snapshot
         .pointer("/player/currentStreams")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
-    if !failed || !enabled || streams < 2 {
+    if !failed || streams < 2 || preferences(snapshot)["autoRetryNextSource"] == false {
         return None;
     }
     if status.has_frame && status.position > 1.0 {

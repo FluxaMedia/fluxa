@@ -880,7 +880,7 @@ fn resolve(state: &mut RendererState) {
                     &gpu.device,
                     proxied.as_deref().unwrap_or(url),
                 );
-                active.subtitle = subtitle_url(resolution, snapshot.pointer("/profile/active"))
+                active.subtitle = subtitle_url(resolution, Some(&crate::state::actions::preferences(&snapshot)))
                     .map(|url| fetch_text(&url));
                 active.loaded = true;
             }

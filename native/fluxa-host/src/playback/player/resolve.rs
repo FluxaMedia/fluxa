@@ -72,10 +72,11 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
         .pointer("/profile/active")
         .cloned()
         .unwrap_or(Value::Null);
+    let saved = crate::state::actions::preferences(snapshot);
     let mode = if player.manual {
         "manual"
     } else {
-        profile
+        saved
             .get("streamSourceSelectionMode")
             .and_then(Value::as_str)
             .unwrap_or("manual")
@@ -84,7 +85,7 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
         .get("preferredBingeGroup")
         .and_then(Value::as_str)
         .filter(|group| !group.is_empty());
-    let group_match = profile
+    let group_match = saved
         .get("tryBingeGroup")
         .and_then(Value::as_bool)
         .unwrap_or(false)
@@ -117,12 +118,12 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
         "savedUrl": saved_url,
         "savedTitle": meta.get("lastStreamTitle").cloned().unwrap_or(Value::Null),
         "sourceSelectionMode": if player.chosen.is_some() { "picked" } else { mode },
-        "regexPattern": profile.get("streamSourceRegexPattern"),
+        "regexPattern": saved.get("streamSourceRegexPattern"),
         "preferredBingeGroup": preferred_group,
         "title": meta.get("name").or_else(|| meta.get("title")),
         "originalName": meta.get("originalName"),
         "year": meta_year(meta),
-        "language": profile_language(&profile),
+        "language": profile_language(&saved),
         "profile": profile,
     }))
 }

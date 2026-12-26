@@ -3,19 +3,19 @@ use crate::ScrollKey;
 
 pub(super) const STALE_GRACE: Duration = Duration::from_secs(3);
 
-pub(crate) fn direct_playback_command(item: &Value, profile: &Value) -> Value {
-    if stream_policy::resumes_saved_stream(item, Some(profile)) {
+pub(crate) fn direct_playback_command(item: &Value, profile: &Value, saved: &Value) -> Value {
+    if stream_policy::resumes_saved_stream(item, Some(saved)) {
         return json!({
             "type": "continueWatchingPlaybackRequested",
             "item": item,
-            "language": profile_language(profile),
+            "language": profile_language(saved),
             "profile": profile,
         });
     }
     json!({
         "type": "directPlaybackRequested",
         "meta": item,
-        "language": profile_language(profile),
+        "language": profile_language(saved),
         "profile": profile,
     })
 }

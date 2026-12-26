@@ -200,18 +200,6 @@ pub(crate) fn gesture(state: &mut RendererState, gesture: fluxa_ui::PlayerGestur
     }
 }
 
-pub(crate) fn speed_hold(state: &mut RendererState, held: bool) {
-    let Some(player) = state.player.as_mut() else {
-        return;
-    };
-    if player.speed_held == held {
-        return;
-    }
-    player.speed_held = held;
-    let rate = if held { FAST_SPEED } else { player.speed };
-    command(state, VideoCommand::SetSpeed(rate));
-}
-
 pub(crate) fn step_speed(state: &mut RendererState, delta: f64) {
     let Some(player) = state.player.as_mut() else {
         return;

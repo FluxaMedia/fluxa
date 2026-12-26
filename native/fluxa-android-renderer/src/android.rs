@@ -771,6 +771,16 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_keyDownN
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_holdSpeedNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    held: jboolean,
+) -> jboolean {
+    host(handle).is_some_and(|host| host.hold_speed(held))
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_focusedNodeNative(
     _env: EnvUnowned<'_>,
     _class: JClass<'_>,

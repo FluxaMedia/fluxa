@@ -65,6 +65,7 @@ impl FluxaHost {
             }
             let position = state.mirror_position(Pos2::new(x, y) * (state.density / state.scale()));
             let moved = state.mouse_position.replace(position) != Some(position);
+            crate::playback::player::drag(state, position);
             if mouse_pan(state, PointerPhase::Move, position) {
                 return;
             }
@@ -117,6 +118,10 @@ impl FluxaHost {
             }
             if matches!(button, MouseButton::Primary) {
                 crate::menus::card_menu::hold(state, pressed, position);
+                let sped_up = crate::playback::player::release(state);
+                if pressed {
+                    crate::playback::player::press(state, position);
+                }
                 if crate::playback::trailer::double_click(state, pressed, position) {
                     return;
                 }
@@ -126,6 +131,10 @@ impl FluxaHost {
                     PointerPhase::Up
                 };
                 if mouse_pan(state, phase, position) {
+                    return;
+                }
+                if sped_up {
+                    crate::controls::input::drop_press(state);
                     return;
                 }
             }
@@ -356,14 +365,29 @@ impl FluxaHost {
         });
     }
 
+    pub fn hold_speed(&self, held: bool) -> bool {
+        self.with_state(|state| {
+            if held {
+                crate::playback::player::hold_from_remote(state)
+            } else {
+                crate::playback::player::release(state)
+            }
+        })
+        .unwrap_or(false)
+    }
+
     pub fn cancel_confirm(&self) {
-        self.with_state(|state| state.confirm_hold = None);
+        self.with_state(|state| {
+            state.confirm_hold = None;
+            crate::playback::player::release(state);
+        });
     }
 
     pub fn confirm_key(&self, pressed: bool) {
         let click = self
             .with_state(|state| {
                 if !pressed {
+                    crate::playback::player::release(state);
                     return matches!(
                         state.confirm_hold.take(),
                         Some(Confirm::Held(_) | Confirm::Click)

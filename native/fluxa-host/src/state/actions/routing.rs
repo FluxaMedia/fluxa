@@ -22,6 +22,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
         return;
     }
     let profile = session.active_profile();
+    let saved = preferences(&session.snapshot());
     let mut unhandled = Vec::new();
     let mut detail_loads = Vec::new();
     let mut open_profiles = false;
@@ -156,7 +157,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             };
             state.detail_modal = true;
             detail_loads.push((id.clone(), item_type.clone(), preview.clone()));
-            for command in session_commands(&load, &profile)
+            for command in session_commands(&load, &profile, &saved)
                 .unwrap_or_default()
                 .into_iter()
                 .skip(1)
@@ -232,7 +233,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             }
             continue;
         }
-        match session_commands(&action, &profile) {
+        match session_commands(&action, &profile, &saved) {
             Some(commands) => {
                 for command in commands {
                     host_log(format!(
@@ -299,12 +300,16 @@ pub(crate) fn start_playback_without_session(state: &mut RendererState) {
         .as_ref()
         .and_then(|snapshot| snapshot.pointer("/profile/active").cloned())
         .unwrap_or(Value::Null);
+    let saved = state
+        .core_snapshot
+        .as_ref()
+        .map_or(Value::Null, preferences);
     for index in 0..state.pending_native_actions.len() {
         let NativeAction::StartPlayback { item } = &state.pending_native_actions[index] else {
             continue;
         };
         crate::playback::player::keep_shuffle_for(&mut state.shuffle, item);
-        let command = crate::playback::player::direct_playback_command(item, &profile);
+        let command = crate::playback::player::direct_playback_command(item, &profile, &saved);
         let mut player = crate::playback::player::PlayerSession::new(item.clone())
             .with_logo_hint(known_logo(state, item));
         player.pick_manually(state.core_snapshot.as_ref());

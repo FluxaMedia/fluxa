@@ -1,6 +1,7 @@
 use crate::Snapshot;
 use fluxa_effects::now_ms;
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use serde_json::{Map, Value, json};
 use web_time::Instant;
 
 use super::{PlayerSession, TrackSelection, VideoBackend, VideoCommand, VideoTrack};
+use crate::state::actions::preferences;
 use crate::{SessionHandle, core_value, host_log, profile_language};
 
 const PLAN_INTERVAL: Duration = Duration::from_millis(250);
@@ -18,6 +20,7 @@ pub(super) struct Overlay {
     plan: Value,
     planned_at: Option<Instant>,
     prefs: Option<Value>,
+    saved: Arc<Value>,
     segments: Vec<Value>,
     lookup: Option<Lookup>,
     next_episode: Option<Value>,
@@ -80,6 +83,17 @@ impl Overlay {
 
     pub(super) fn seek_seconds(&self) -> Option<f64> {
         self.prefs.as_ref()?["seekSeconds"].as_f64()
+    }
+
+    fn start_speed(&self) -> Option<f64> {
+        self.prefs.as_ref()?["playbackSpeed"].as_f64()
+    }
+
+    pub(super) fn hold_speed(&self) -> Option<f64> {
+        let prefs = self.prefs.as_ref()?;
+        (prefs["holdToSpeedEnabled"] == true)
+            .then(|| prefs["holdSpeed"].as_f64())
+            .flatten()
     }
 
     pub(super) fn next_video(&self) -> Option<&Value> {
@@ -289,8 +303,10 @@ fn advance_lookup(player: &mut PlayerSession, session: &SessionHandle, snapshot:
             });
             return;
         };
-        let mut providers = snapshot
-            .pointer("/profile/active/segmentProviders")
+        let mut providers = player
+            .overlay
+            .saved
+            .get("segmentProviders")
             .cloned()
             .unwrap_or_else(|| json!({}));
         let prefs = player.overlay.prefs.as_ref();
@@ -301,6 +317,9 @@ fn advance_lookup(player: &mut PlayerSession, session: &SessionHandle, snapshot:
             && let Some(client_id) = client_id
         {
             providers["animeSkipClientId"] = json!(client_id);
+        }
+        if prefs.is_some_and(|prefs| prefs["useChapterSkip"] == false) {
+            providers["chapters"] = json!(false);
         }
         player.overlay.lookup = Some(Lookup {
             ctx,
@@ -497,8 +516,8 @@ fn tick_scrobble(player: &mut PlayerSession, session: &SessionHandle, snapshot: 
             "nowMs": now,
             "lastSavedAtMs": player.overlay.last_saved_at_ms,
             "lastScrobble": player.overlay.last_scrobble,
-            "watchedAtPercent": snapshot.pointer("/profile/active/scrobbleWatchedPercent"),
-            "speed": player.speed,
+            "watchedAtPercent": player.overlay.saved.get("scrobbleWatchedPercent"),
+            "speed": player.rate(),
             "lastPaused": player.overlay.last_paused,
             "lastPositionMs": player.overlay.last_position.map(|(position, _)| (position * 1000.0) as i64),
             "elapsedMs": player.overlay.last_position.map_or(0, |(_, at)| at.elapsed().as_millis() as i64),
@@ -525,10 +544,17 @@ pub(super) fn tick(
     video: &mut dyn VideoBackend,
     snapshot: &Snapshot,
 ) -> bool {
-    let profile = snapshot.pointer("/profile/active").unwrap_or(&Value::Null);
     if player.overlay.prefs.is_none() {
+        let saved = preferences(snapshot);
         player.overlay.prefs =
-            core_value("playbackPreferencesPlan", profile.clone()).map(without_nulls);
+            core_value("playbackPreferencesPlan", saved.clone()).map(without_nulls);
+        player.overlay.saved = Arc::new(saved);
+        let shared = snapshot
+            .pointer("/watchTogether/roomCode")
+            .is_some_and(|room| !room.is_null());
+        if !shared && let Some(speed) = player.overlay.start_speed() {
+            player.speed = speed;
+        }
     }
     if !player.status.has_frame {
         return false;
@@ -553,9 +579,11 @@ pub(super) fn tick(
         advance_lookup(player, session, snapshot);
     }
     if !player.overlay.tracks_applied {
-        apply_tracks(player, video, profile);
+        let saved = player.overlay.saved.clone();
+        apply_tracks(player, video, &saved);
     }
-    load_addon_subtitles(player, session, video, snapshot, profile);
+    let saved = player.overlay.saved.clone();
+    load_addon_subtitles(player, session, video, snapshot, &saved);
     tick_scrobble(player, session, snapshot);
     refresh_plan(player);
     prefetch_next_streams(player, session, snapshot);
@@ -766,7 +794,7 @@ pub(super) fn finish(
             "timePos": player.status.position,
             "duration": player.status.duration,
             "playbackStarted": true,
-            "prefs": snapshot.pointer("/profile/active"),
+            "prefs": preferences(snapshot),
             "scrobbleTraktPause": true,
         }),
     );

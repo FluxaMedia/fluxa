@@ -448,6 +448,16 @@ fn forward_pointer(state: &mut RendererState, phase: PointerPhase, pos: Pos2) {
     }
 }
 
+pub(crate) fn drop_press(state: &mut RendererState) {
+    state.input_events.push(fluxa_input::Event::PointerButton {
+        pos: Pos2::new(-1.0, -1.0),
+        button: fluxa_input::PointerButton::Primary,
+        pressed: false,
+        modifiers: state.modifiers,
+    });
+    state.input_events.push(fluxa_input::Event::PointerGone);
+}
+
 fn input_node_at(state: &RendererState, position: [f32; 2]) -> bool {
     state
         .ui
@@ -485,6 +495,17 @@ pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, posi
         return;
     }
     if input_layer(state) != InputLayer::Screen {
+        let at = Pos2::new(position[0], position[1]);
+        match phase {
+            PointerPhase::Down => crate::playback::player::press(state, at),
+            PointerPhase::Move => crate::playback::player::drag(state, at),
+            PointerPhase::Up if crate::playback::player::release(state) => {
+                pan(state, phase, position);
+                drop_press(state);
+                return;
+            }
+            PointerPhase::Up => {}
+        }
         pan(state, phase, position);
         forward_pointer(state, phase, Pos2::new(position[0], position[1]));
         return;

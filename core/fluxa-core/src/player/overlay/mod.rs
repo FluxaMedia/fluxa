@@ -50,6 +50,7 @@ struct OverlayPrefs {
     next_episode_threshold_percent: f64,
     auto_play_countdown_secs: i64,
     use_skip_segments: bool,
+    use_chapter_skip: bool,
 }
 
 impl Default for OverlayPrefs {
@@ -60,6 +61,7 @@ impl Default for OverlayPrefs {
             next_episode_threshold_percent: 90.0,
             auto_play_countdown_secs: 7,
             use_skip_segments: true,
+            use_chapter_skip: true,
         }
     }
 }
@@ -187,6 +189,7 @@ fn merged_segments(input: &OverlayInput, duration: i64) -> Vec<Segment> {
         input
             .chapters
             .iter()
+            .filter(|_| input.prefs.use_chapter_skip)
             .map(|chapter| json!({"title": chapter.title, "startMs": chapter.start_ms}))
             .collect::<Vec<_>>()
     );
@@ -324,6 +327,24 @@ mod tests {
         assert_eq!(result["skip"]["provider"], "IntroDB");
         assert_eq!(result["segments"][0]["startFraction"], 0.1);
         assert_eq!(result["segments"][0]["endFraction"], 0.2);
+    }
+
+    #[test]
+    fn chapters_offer_no_skip_once_chapter_skip_is_off() {
+        let input = |enabled: bool| {
+            json!({
+                "positionMs": 10000, "durationMs": 1500000,
+                "chapters": [
+                    {"title": "Intro", "startMs": 0},
+                    {"title": "Episode", "startMs": 90000}
+                ],
+                "prefs": {"useChapterSkip": enabled}
+            })
+        };
+        assert_eq!(plan(input(true))["skip"]["kind"], "intro");
+        let off = plan(input(false));
+        assert!(off["skip"].is_null());
+        assert_eq!(off["chapters"].as_array().unwrap().len(), 2);
     }
 
     #[test]

@@ -1077,8 +1077,8 @@ mod tests {
     }
 
     #[test]
-    fn opening_detail_navigates_then_loads_in_profile_language() {
-        let profile = json!({"id": "p1", "language": "tr"});
+    fn opening_detail_navigates_then_loads_in_the_chosen_language() {
+        let profile = json!({"id": "p1"});
         let commands = session_commands(
             &NativeAction::Detail {
                 id: "tt1".to_owned(),
@@ -1086,6 +1086,7 @@ mod tests {
                 preview: Value::Null,
             },
             &profile,
+            &json!({"language": "tr"}),
         )
         .unwrap();
         assert_eq!(commands[0]["route"], "detail");
@@ -1101,6 +1102,7 @@ mod tests {
                 destination: Route::Settings,
             },
             &Value::Null,
+            &Value::Null,
         )
         .unwrap();
         assert_eq!(commands[0]["route"], "settings");
@@ -1109,7 +1111,12 @@ mod tests {
     #[test]
     fn settings_section_stays_with_the_platform() {
         assert!(
-            session_commands(&NativeAction::SettingsSection { index: 2 }, &Value::Null).is_none()
+            session_commands(
+                &NativeAction::SettingsSection { index: 2 },
+                &Value::Null,
+                &Value::Null
+            )
+            .is_none()
         );
     }
 
@@ -1118,6 +1125,7 @@ mod tests {
         let item = json!({"id": "tt1", "type": "movie", "lastVideoId": "tt1:1:2"});
         let commands = session_commands(
             &NativeAction::StartPlayback { item: item.clone() },
+            &Value::Null,
             &json!({"language": "tr"}),
         )
         .unwrap();

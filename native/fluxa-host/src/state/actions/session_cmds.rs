@@ -1,6 +1,10 @@
 use super::*;
 
-pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option<Vec<Value>> {
+pub(crate) fn session_commands(
+    action: &NativeAction,
+    profile: &Value,
+    saved: &Value,
+) -> Option<Vec<Value>> {
     let commands = match action {
         NativeAction::CoreCommand { command } => vec![command.clone()],
         NativeAction::LoadMore { .. } => Vec::new(),
@@ -23,7 +27,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
                 json!({
                     "type": "refreshContinueWatchingRequested",
                     "profile": profile,
-                    "language": profile_language(profile),
+                    "language": profile_language(saved),
                     "source": "navigation",
                 }),
             ],
@@ -79,7 +83,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
                 "type": "detailLoadRequested",
                 "id": id,
                 "contentType": item_type,
-                "language": profile_language(profile),
+                "language": profile_language(saved),
                 "profile": profile,
                 "preview": match action {
                     NativeAction::Detail { preview, .. } => preview.clone(),
@@ -90,7 +94,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
                 "type": "detailSecondaryRequested",
                 "id": id,
                 "contentType": item_type,
-                "language": profile_language(profile),
+                "language": profile_language(saved),
                 "profile": profile,
             }),
         ],
@@ -117,7 +121,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
         }
         NativeAction::StartPlayback { item } => {
             vec![crate::playback::player::direct_playback_command(
-                item, profile,
+                item, profile, saved,
             )]
         }
         NativeAction::PlayTrailer { .. }

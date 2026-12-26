@@ -108,7 +108,11 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
     let search = state.search_due;
     let trailer = crate::playback::trailer::next_redraw(state, now);
     let ambient = crate::screens::ambient::next_redraw(state);
-    let ambient = [ambient, crate::menus::card_menu::next_redraw(state)]
+    let ambient = [
+        ambient,
+        crate::menus::card_menu::next_redraw(state),
+        crate::playback::player::speed_hold_redraw(state),
+    ]
         .into_iter()
         .flatten()
         .min();
@@ -773,9 +777,6 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 }
                 if let Some(gesture) = layout.player_gesture {
                     crate::playback::player::gesture(state, gesture);
-                }
-                if route == Route::Player {
-                    crate::playback::player::speed_hold(state, layout.player_speed_hold);
                 }
                 crate::playback::player::want_filmstrip(state, layout.filmstrip.take());
                 crate::playback::player::hover_seek(state, layout.seek_hover);

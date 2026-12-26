@@ -844,7 +844,9 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (nativeHandle != 0L && isSelectKey(keyCode)) {
             selectLongPressed = true
-            NativeRenderer.keyDownNative(nativeHandle, KeyEvent.KEYCODE_MENU, 0)
+            if (!NativeRenderer.holdSpeedNative(nativeHandle, true)) {
+                NativeRenderer.keyDownNative(nativeHandle, KeyEvent.KEYCODE_MENU, 0)
+            }
             return true
         }
         return super.onKeyLongPress(keyCode, event)
@@ -856,6 +858,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
                 NativeRenderer.keyDownNative(nativeHandle, keyCode, 0)
                 syncSoftKeyboard()
             }
+            if (selectLongPressed) NativeRenderer.holdSpeedNative(nativeHandle, false)
             selectLongPressed = false
             return true
         }
@@ -960,6 +963,7 @@ private object NativeRenderer {
     @JvmStatic external fun pointerEventNative(handle: Long, action: Int, x: Float, y: Float, eventMs: Long)
     @JvmStatic external fun scrollNative(handle: Long, deltaY: Float)
     @JvmStatic external fun keyDownNative(handle: Long, keyCode: Int, shift: Int)
+    @JvmStatic external fun holdSpeedNative(handle: Long, held: Boolean): Boolean
     @JvmStatic external fun focusedNodeNative(handle: Long): Long
     @JvmStatic external fun textInputFocusedNative(handle: Long): Boolean
     @JvmStatic external fun blurTextInputNative(handle: Long)

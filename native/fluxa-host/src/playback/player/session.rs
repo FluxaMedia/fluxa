@@ -85,7 +85,8 @@ pub(crate) struct PlayerSession {
     pub(super) seek_run: Option<(f64, Instant)>,
     pub(super) media_sent: Option<(Instant, String, f64)>,
     pub(super) brightness: f32,
-    pub(super) speed_held: bool,
+    pub(super) speed_press: Option<(Instant, fluxa_ui::gfx::Pos2)>,
+    pub(super) held_speed: Option<f64>,
     pub(crate) speed: f64,
     pub(super) tracks: Vec<VideoTrack>,
     pub(super) track_lang: Option<(bool, String)>,
@@ -257,7 +258,8 @@ impl PlayerSession {
             seek_run: None,
             media_sent: None,
             brightness: 1.0,
-            speed_held: false,
+            speed_press: None,
+            held_speed: None,
             speed: 1.0,
             tracks: Vec::new(),
             track_lang: None,
@@ -360,6 +362,10 @@ impl PlayerSession {
 
     pub(crate) fn panel_open(&self) -> bool {
         self.panel.is_some()
+    }
+
+    pub(super) fn rate(&self) -> f64 {
+        self.held_speed.unwrap_or(self.speed)
     }
 
     pub(super) fn hide(&mut self) {
@@ -490,7 +496,8 @@ impl PlayerSession {
     }
 
     pub(crate) fn pick_manually(&mut self, snapshot: Option<&Snapshot>) {
-        let profile = snapshot.and_then(|snapshot| snapshot.pointer("/profile/active"));
+        let saved = snapshot.map(crate::state::actions::preferences);
+        let profile = saved.as_ref();
         let unless_saved = self
             .meta
             .as_object_mut()

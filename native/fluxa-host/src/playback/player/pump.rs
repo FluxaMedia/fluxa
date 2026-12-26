@@ -132,7 +132,7 @@ pub(crate) fn pump(state: &mut RendererState) {
             player.status = status;
         }
         player.language =
-            profile_language(snapshot.pointer("/profile/active").unwrap_or(&Value::Null));
+            profile_language(&crate::state::actions::preferences(&snapshot));
         return;
     }
     poll_torrent(player, session, &snapshot);
@@ -174,6 +174,9 @@ pub(crate) fn pump(state: &mut RendererState) {
         if player.status.has_frame && player.loaded_url.is_some() && !player.tracks_restored {
             player.tracks_restored = true;
             menu::restore_tracks(player, video.as_mut(), settings);
+            if player.speed != 1.0 {
+                video.command(VideoCommand::SetSpeed(player.speed));
+            }
             if let Some(at) = player.resume_at.take() {
                 video.command(VideoCommand::SeekTo(at));
             }
@@ -287,7 +290,7 @@ pub(super) fn refresh_display(
     if !player.warnings_requested {
         player.warnings_requested = true;
         player.language =
-            profile_language(snapshot.pointer("/profile/active").unwrap_or(&Value::Null));
+            profile_language(&crate::state::actions::preferences(&snapshot));
         player.description = player
             .meta
             .get("description")
@@ -311,7 +314,7 @@ pub(super) fn publish_media(player: &mut PlayerSession, video: &mut Option<Box<d
     let Some(video) = video.as_mut().filter(|_| player.status.has_frame) else {
         return;
     };
-    let speed = if player.speed_held { FAST_SPEED } else { 1.0 };
+    let speed = player.rate();
     let has_next = player.overlay.upcoming().is_some();
     let key = format!(
         "{}|{:?}|{}|{}|{}|{}",

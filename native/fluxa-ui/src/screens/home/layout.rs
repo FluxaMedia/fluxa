@@ -36,7 +36,6 @@ pub struct HomeLayout {
     pub seek_hover: Option<f64>,
     pub filmstrip: Option<Vec<f64>>,
     pub player_gesture: Option<PlayerGesture>,
-    pub player_speed_hold: bool,
     pub profiles: Option<ProfilesRequest>,
     pub welcome: Option<WelcomeRequest>,
     pub scroll_max: Option<f32>,
