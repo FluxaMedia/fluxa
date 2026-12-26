@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 #[derive(Default)]
 pub(crate) struct State {
     profile: Option<String>,
+    searchable: bool,
     status: std::collections::HashMap<String, (&'static str, bool)>,
     #[cfg(not(target_arch = "wasm32"))]
     tests: Vec<(String, Receiver<Result<(), usenet::Fault>>)>,
@@ -42,6 +43,7 @@ fn config(state: &RendererState) -> Option<(String, Config)> {
 }
 
 fn show(state: &mut RendererState, config: &Config) {
+    state.usenet.searchable = !config.providers.is_empty() && !config.indexers.is_empty();
     state.settings.usenet.providers = config
         .providers
         .iter()
@@ -71,6 +73,10 @@ fn show(state: &mut RendererState, config: &Config) {
             }
         })
         .collect();
+}
+
+pub(crate) fn can_search(state: &RendererState) -> bool {
+    state.usenet.searchable
 }
 
 fn indexer_name(url: &str) -> String {

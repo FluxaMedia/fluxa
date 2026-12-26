@@ -64,7 +64,9 @@ pub(crate) fn request_projection(state: &mut RendererState) {
 }
 
 pub(crate) fn playback_blocked(state: &RendererState) -> bool {
-    !state.stream_providers && state.settings.media_servers.is_empty()
+    !state.stream_providers
+        && state.settings.media_servers.is_empty()
+        && !crate::screens::usenet::can_search(state)
 }
 
 pub(crate) fn show_notice(state: &mut RendererState, key: &str) {
