@@ -11,11 +11,23 @@ pub(super) fn apply_custom_css(css: String) {
     if let Ok(mut slot) = CUSTOM_CSS.lock() {
         *slot = css;
     }
+    restyle();
+}
+
+pub(super) fn restyle() {
     let active = ACTIVE.read().ok().and_then(|slot| slot.clone());
     apply_theme(active.as_deref());
     if let Ok(mut cache) = CACHE.lock() {
         cache.clear();
     }
+    refresh_manager();
+}
+
+pub(super) fn refresh_manager() {
+    if let Ok(mut manager) = MANAGER.lock() {
+        manager.generation += 1;
+    }
+    super::tree::bump();
     touch();
 }
 
@@ -28,20 +40,24 @@ pub(crate) fn clear_custom_css() {
 }
 
 pub(crate) fn load(data_dir: &Path) {
+    super::safe::starting(data_dir);
     let custom = std::fs::read_to_string(data_dir.join("custom.css"))
         .map(|css| fluxa_ui::own_rules(&css))
         .unwrap_or_default();
     if let Ok(mut slot) = CUSTOM_CSS.lock() {
         *slot = custom.clone();
     }
+    super::editor::open(data_dir);
     load_default();
     super::install::watch_remote(data_dir.to_owned());
     let default = DEFAULT.read().ok().and_then(|slot| slot.clone());
     let (mut skins, mut problems) =
         fluxa_skin::load_skins(&data_dir.join("skins"), default.as_deref());
-    let mut wanted = std::fs::read_to_string(data_dir.join("active-skin"))
-        .map(|id| id.trim().to_owned())
-        .unwrap_or_default();
+    let trying = MANAGER
+        .lock()
+        .ok()
+        .and_then(|manager| manager.trying.clone());
+    let mut wanted = trying.unwrap_or_else(|| saved_skin(data_dir));
     if let Some(path) = dev_folder() {
         match load_dev(Path::new(&path), default.as_deref()) {
             Some(Ok(skin)) => {
@@ -68,6 +84,7 @@ pub(crate) fn load(data_dir: &Path) {
             })
             .collect();
         manager.allowed = consent::granted(data_dir, &skins);
+        manager.grown = consent::outgrown(data_dir, &skins);
         manager.generation += 1;
         super::tree::bump();
     }
@@ -77,10 +94,11 @@ pub(crate) fn load(data_dir: &Path) {
     }
     let active = skins
         .into_iter()
-        .find(|skin| skin.manifest.id == wanted)
+        .find(|skin| skin.manifest.id == wanted && !super::safe::paused())
         .map(Arc::new);
     apply_theme(active.as_deref());
     set_field("customCss", custom);
+    super::editor::show_fields(None);
     let own = active.as_deref().map(|skin| {
         let mut merged = skin.clone();
         if let Some(default) = default.as_deref() {
@@ -100,6 +118,12 @@ pub(crate) fn load(data_dir: &Path) {
     }
     ext::stop();
     forget_trees();
+}
+
+pub(super) fn saved_skin(data_dir: &Path) -> String {
+    std::fs::read_to_string(data_dir.join("active-skin"))
+        .map(|id| id.trim().to_owned())
+        .unwrap_or_default()
 }
 
 fn load_dev(path: &Path, base: Option<&Skin>) -> Option<Result<Skin, Vec<String>>> {
@@ -142,7 +166,12 @@ pub(super) fn apply_theme(active: Option<&Skin>) {
     );
     let custom = CUSTOM_CSS.lock().map(|css| css.clone()).unwrap_or_default();
     let theme = active.and_then(Skin::theme).unwrap_or_default();
-    for problem in fluxa_ui::reload_styles_with(theme, &custom) {
+    let own = if super::safe::paused() {
+        String::new()
+    } else {
+        super::editor::sheet() + &custom
+    };
+    for problem in fluxa_ui::reload_styles_with(theme, &own) {
         crate::host_log(format!("{problem}"));
     }
 }

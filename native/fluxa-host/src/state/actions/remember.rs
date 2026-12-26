@@ -209,13 +209,25 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                     }
                     Local::Page(name) => crate::skins::open_page(&name),
                     Local::Script(id, method, args) => crate::skins::script_act(&id, &method, args),
-                    Local::Skins(op, id) => match op.as_str() {
+                    Local::Skins(op, id, value) => match op.as_str() {
                         "use" => crate::skins::use_skin(&id),
+                        "try" => crate::skins::try_skin(&id),
+                        "keep" => crate::skins::keep_skin(),
+                        "back" => crate::skins::go_back(),
+                        "resume" => crate::skins::leave_safe_mode(),
+                        "ask_remove" => crate::skins::ask_removal(&id),
                         "remove" => crate::skins::uninstall(&id),
                         "clear_css" => crate::skins::clear_custom_css(),
                         "allow_scripts" => crate::skins::set_scripts(&id, true),
                         "revoke_scripts" => crate::skins::set_scripts(&id, false),
-                        _ => crate::skins::install_from(&crate::skins::take_field("skinSource")),
+                        "install" => {
+                            crate::skins::install_from(&crate::skins::take_field("skinSource"));
+                        }
+                        op => {
+                            if let Some(code) = crate::skins::theme_op(op, &id, &value) {
+                                state.copied = Some(code);
+                            }
+                        }
                     },
                     Local::Watch(op, index) => {
                         crate::screens::watch_together::act(state, &op, index)

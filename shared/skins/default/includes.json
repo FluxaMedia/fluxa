@@ -2989,6 +2989,39 @@
         "class": "section",
         "children": [
           {
+            "type": "column",
+            "class": "section",
+            "when": "prefs.skins.paused",
+            "children": [
+              {
+                "type": "text",
+                "tag": "h1",
+                "i18n": "skins.paused"
+              },
+              {
+                "type": "text",
+                "tag": "p",
+                "i18n": "skins.paused_hint"
+              },
+              {
+                "type": "row",
+                "class": "actions",
+                "children": [
+                  {
+                    "include": "skin_button",
+                    "with": {
+                      "op": "\"resume\"",
+                      "label": "\"skins.resume\"",
+                      "id": "\"\"",
+                      "value": "\"\""
+                    },
+                    "class": "primary"
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "type": "text",
             "tag": "h1",
             "i18n": "skins.title"
@@ -2999,136 +3032,72 @@
             "i18n": "skins.hint"
           },
           {
+            "type": "row",
+            "class": "actions",
+            "when": "prefs.skins.trying",
+            "children": [
+              {
+                "type": "text",
+                "tag": "p",
+                "i18n": "skins.trying"
+              },
+              {
+                "type": "text",
+                "tag": "p",
+                "text": "{prefs.skins.trying}"
+              },
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"keep\"",
+                  "label": "\"skins.keep\"",
+                  "id": "\"\"",
+                  "value": "\"\""
+                },
+                "class": "primary"
+              },
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"back\"",
+                  "label": "\"skins.back\"",
+                  "id": "\"\"",
+                  "value": "\"\""
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "actions",
+            "when": "prefs.skins.before",
+            "children": [
+              {
+                "type": "text",
+                "tag": "p",
+                "i18n": "skins.before"
+              },
+              {
+                "type": "text",
+                "tag": "p",
+                "text": "{prefs.skins.before}"
+              },
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"back\"",
+                  "label": "\"skins.back\"",
+                  "id": "\"\"",
+                  "value": "\"\""
+                }
+              }
+            ]
+          },
+          {
             "each": "prefs.skins.items",
             "as": "skin",
             "template": {
-              "type": "column",
-              "class": "rows",
-              "children": [
-                {
-                  "type": "row",
-                  "tag": "li",
-                  "children": [
-                    {
-                      "type": "text",
-                      "tag": "label",
-                      "text": "{skin.name}"
-                    },
-                    {
-                      "type": "row",
-                      "class": "switch",
-                      "props": {
-                        "selected": "{skin.active}"
-                      },
-                      "action": {
-                        "name": "skins",
-                        "args": {
-                          "op": "use",
-                          "id": "{skin.id}"
-                        }
-                      },
-                      "when": "!skin.active",
-                      "children": [
-                        {
-                          "type": "spacer",
-                          "class": "grow",
-                          "when": "skin.active"
-                        },
-                        {
-                          "type": "column",
-                          "class": "knob"
-                        },
-                        {
-                          "type": "spacer",
-                          "class": "grow",
-                          "when": "!skin.active"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "row",
-                      "class": "switch",
-                      "props": {
-                        "selected": "{skin.active}"
-                      },
-                      "action": {
-                        "name": "skins",
-                        "args": {
-                          "op": "use"
-                        }
-                      },
-                      "when": "skin.active",
-                      "children": [
-                        {
-                          "type": "spacer",
-                          "class": "grow",
-                          "when": "skin.active"
-                        },
-                        {
-                          "type": "column",
-                          "class": "knob"
-                        },
-                        {
-                          "type": "spacer",
-                          "class": "grow",
-                          "when": "!skin.active"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "row",
-                  "class": "actions inset",
-                  "when": "skin.scripts",
-                  "children": [
-                    {
-                      "type": "text",
-                      "tag": "small",
-                      "text": "{skin.scripts}"
-                    },
-                    {
-                      "type": "row",
-                      "tag": "button",
-                      "class": "primary",
-                      "action": {
-                        "name": "skins",
-                        "args": {
-                          "op": "allow_scripts",
-                          "id": "{skin.id}"
-                        }
-                      },
-                      "when": "!skin.allowed",
-                      "children": [
-                        {
-                          "type": "text",
-                          "tag": "span",
-                          "i18n": "skins.allow_scripts"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "row",
-                      "tag": "button",
-                      "action": {
-                        "name": "skins",
-                        "args": {
-                          "op": "revoke_scripts",
-                          "id": "{skin.id}"
-                        }
-                      },
-                      "when": "skin.allowed",
-                      "children": [
-                        {
-                          "type": "text",
-                          "tag": "span",
-                          "i18n": "skins.revoke_scripts"
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ]
+              "include": "skin_entry"
             }
           },
           {
@@ -3322,6 +3291,9 @@
             }
           },
           {
+            "include": "theme_editor"
+          },
+          {
             "type": "column",
             "class": "section",
             "children": [
@@ -3377,6 +3349,513 @@
       {
         "include": "hub",
         "when": "len(prefs.pages) > 0"
+      }
+    ]
+  },
+  "skin_button": {
+    "type": "row",
+    "tag": "button",
+    "action": {
+      "name": "skins",
+      "args": {
+        "op": "{op}",
+        "id": "{id}",
+        "value": "{value}"
+      }
+    },
+    "children": [
+      {
+        "type": "text",
+        "tag": "span",
+        "i18n": "{label}"
+      }
+    ]
+  },
+  "skin_entry": {
+    "type": "column",
+    "class": "rows",
+    "children": [
+      {
+        "type": "row",
+        "tag": "li",
+        "children": [
+          {
+            "type": "text",
+            "tag": "label",
+            "text": "{skin.name}"
+          },
+          {
+            "include": "skin_button",
+            "with": {
+              "op": "\"try\"",
+              "label": "\"skins.try\"",
+              "id": "skin.id",
+              "value": "\"\""
+            },
+            "when": "!skin.active"
+          },
+          {
+            "include": "skin_button",
+            "with": {
+              "op": "\"ask_remove\"",
+              "label": "\"skins.remove\"",
+              "id": "skin.id",
+              "value": "\"\""
+            },
+            "when": "skin.id && !skin.removing"
+          },
+          {
+            "type": "row",
+            "class": "switch",
+            "props": {
+              "selected": "{skin.active}"
+            },
+            "action": {
+              "name": "skins",
+              "args": {
+                "op": "use",
+                "id": "{skin.id}"
+              }
+            },
+            "when": "!skin.active",
+            "children": [
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "skin.active"
+              },
+              {
+                "type": "column",
+                "class": "knob"
+              },
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "!skin.active"
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "switch",
+            "props": {
+              "selected": "{skin.active}"
+            },
+            "action": {
+              "name": "skins",
+              "args": {
+                "op": "use"
+              }
+            },
+            "when": "skin.active",
+            "children": [
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "skin.active"
+              },
+              {
+                "type": "column",
+                "class": "knob"
+              },
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "!skin.active"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "section inset",
+        "when": "skin.removing",
+        "children": [
+          {
+            "type": "text",
+            "tag": "p",
+            "i18n": "skins.remove_hint"
+          },
+          {
+            "type": "row",
+            "class": "actions",
+            "children": [
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"remove\"",
+                  "label": "\"skins.remove_now\"",
+                  "id": "skin.id",
+                  "value": "\"\""
+                },
+                "class": "primary"
+              },
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"ask_remove\"",
+                  "label": "\"skins.remove_keep\"",
+                  "id": "\"\"",
+                  "value": "\"\""
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "section inset",
+        "when": "skin.scripted",
+        "children": [
+          {
+            "type": "text",
+            "tag": "p",
+            "i18n": "skins.scripts_wants"
+          },
+          {
+            "type": "text",
+            "tag": "small",
+            "i18n": "skins.scripts_local",
+            "when": "!skin.can"
+          },
+          {
+            "each": "skin.can",
+            "as": "line",
+            "template": {
+              "type": "text",
+              "tag": "small",
+              "text": "{line}",
+              "props": {
+                "lines": 2
+              }
+            }
+          },
+          {
+            "type": "text",
+            "tag": "p",
+            "i18n": "skins.scripts_grown",
+            "when": "skin.grown"
+          },
+          {
+            "type": "row",
+            "class": "actions",
+            "children": [
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"allow_scripts\"",
+                  "label": "\"skins.allow_scripts\"",
+                  "id": "skin.id",
+                  "value": "\"\""
+                },
+                "when": "!skin.allowed",
+                "class": "primary"
+              },
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"revoke_scripts\"",
+                  "label": "\"skins.revoke_scripts\"",
+                  "id": "skin.id",
+                  "value": "\"\""
+                },
+                "when": "skin.allowed"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "theme_row": {
+    "type": "column",
+    "class": "rows",
+    "children": [
+      {
+        "type": "row",
+        "tag": "li",
+        "children": [
+          {
+            "type": "text",
+            "tag": "label",
+            "text": "{row.label}",
+            "props": {
+              "lines": 1
+            }
+          },
+          {
+            "each": "row.choices",
+            "as": "choice",
+            "when": "row.color",
+            "template": {
+              "type": "column",
+              "class": "swatch",
+              "props": {
+                "selected": "{choice.selected}",
+                "tint": "{choice.value}"
+              },
+              "action": {
+                "name": "skins",
+                "args": {
+                  "op": "theme_set",
+                  "id": "{row.id}",
+                  "value": "{choice.value}"
+                }
+              }
+            }
+          },
+          {
+            "type": "input",
+            "class": "field-input theme-code",
+            "when": "row.color",
+            "props": {
+              "key": "{row.field}",
+              "placeholder": "#FFB45C",
+              "value": "{row.typed}",
+              "kind": "text"
+            }
+          },
+          {
+            "each": "row.choices",
+            "as": "choice",
+            "when": "row.picks",
+            "template": {
+              "type": "row",
+              "class": "chip",
+              "props": {
+                "selected": "{choice.selected}"
+              },
+              "action": {
+                "name": "skins",
+                "args": {
+                  "op": "theme_set",
+                  "id": "{row.id}",
+                  "value": "{choice.value}"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "class": "chip-label",
+                "text": "{choice.label}",
+                  "style": "meta"
+                }
+              ]
+            }
+          },
+          {
+            "type": "row",
+            "class": "icon-btn small",
+            "when": "row.stepped",
+            "action": {
+              "name": "skins",
+              "args": {
+                "op": "theme_down",
+                "id": "{row.id}"
+              }
+            },
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "Minus",
+                  "size": 16
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "readout",
+            "when": "row.stepped",
+            "children": [
+              {
+                "type": "text",
+                "text": "{row.shown}"
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "icon-btn small",
+            "when": "row.stepped",
+            "action": {
+              "name": "skins",
+              "args": {
+                "op": "theme_up",
+                "id": "{row.id}"
+              }
+            },
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "Plus",
+                  "size": 16
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "class": "icon-btn small",
+            "when": "row.changed",
+            "action": {
+              "name": "skins",
+              "args": {
+                "op": "theme_reset",
+                "id": "{row.id}"
+              }
+            },
+            "children": [
+              {
+                "type": "icon",
+                "props": {
+                  "name": "Refresh",
+                  "size": 16
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "theme_editor": {
+    "type": "column",
+    "class": "section",
+    "children": [
+      {
+        "type": "text",
+        "tag": "h1",
+        "i18n": "theme.title"
+      },
+      {
+        "type": "text",
+        "tag": "p",
+        "i18n": "theme.hint"
+      },
+      {
+        "type": "row",
+        "class": "actions",
+        "children": [
+          {
+            "include": "skin_button",
+            "with": {
+              "op": "\"theme_undo\"",
+              "label": "\"theme.undo\"",
+              "id": "\"\"",
+              "value": "\"\""
+            },
+            "when": "prefs.skins.theme.undo"
+          },
+          {
+            "include": "skin_button",
+            "with": {
+              "op": "\"theme_clear\"",
+              "label": "\"theme.clear\"",
+              "id": "\"\"",
+              "value": "\"\""
+            },
+            "when": "prefs.skins.theme.changed"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "tag": "small",
+        "when": "prefs.skins.theme.problem",
+        "text": "{prefs.skins.theme.problem}"
+      },
+      {
+        "each": "prefs.skins.theme.groups",
+        "as": "group",
+        "template": {
+          "type": "column",
+          "class": "section",
+          "children": [
+            {
+              "type": "text",
+              "tag": "h2",
+              "text": "{group.title}"
+            },
+            {
+              "each": "group.rows",
+              "as": "row",
+              "template": {
+                "include": "theme_row"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "text",
+        "tag": "h2",
+        "i18n": "theme.share"
+      },
+      {
+        "type": "text",
+        "tag": "p",
+        "i18n": "theme.share_hint"
+      },
+      {
+        "type": "column",
+        "when": "prefs.skins.theme.changed",
+        "class": "section",
+        "children": [
+          {
+            "type": "text",
+            "tag": "small",
+            "text": "{prefs.skins.theme.code}",
+            "props": {
+              "lines": 6
+            }
+          },
+          {
+            "type": "row",
+            "class": "actions",
+            "children": [
+              {
+                "include": "skin_button",
+                "with": {
+                  "op": "\"theme_copy\"",
+                  "label": "\"theme.copy\"",
+                  "id": "\"\"",
+                  "value": "\"\""
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "class": "actions form-row",
+        "children": [
+          {
+            "type": "input",
+            "class": "field-input",
+            "props": {
+              "key": "themeCode",
+              "placeholder": "--accent: #6AA8FF; --radius: 16px;",
+              "value": "{fields.themeCode}",
+              "kind": "text"
+            }
+          },
+          {
+            "include": "skin_button",
+            "with": {
+              "op": "\"theme_paste\"",
+              "label": "\"theme.paste\"",
+              "id": "\"\"",
+              "value": "\"\""
+            },
+            "class": "primary"
+          }
+        ]
       }
     ]
   },

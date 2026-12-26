@@ -663,3 +663,104 @@ fn only_secure_or_local_links_are_fetched() {
     assert!(!ok("http://example.com/a.css"));
     assert!(!ok("file:///etc/passwd"));
 }
+
+fn plain_skin(dir: &Path, id: &str, css: &str) {
+    let manifest = format!(
+        r#"{{"schemaVersion":1,"id":"{id}","name":"{id}","version":"1.0.0","theme":"style.css"}}"#
+    );
+    write_skin(
+        &dir.join("skins").join(id),
+        &[("manifest.json", &manifest), ("style.css", css)],
+    );
+}
+
+fn active() -> Option<String> {
+    ACTIVE
+        .read()
+        .unwrap()
+        .as_ref()
+        .map(|skin| skin.manifest.id.clone())
+}
+
+#[test]
+fn theme_edits_beat_the_skin_and_can_be_undone_and_shared() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("theme-editor");
+    plain_skin(&dir, "blue", ":root { --accent: #0000FF; --radius: 4px; }");
+    write_skin(&dir, &[("active-skin", "blue")]);
+    load(&dir);
+    assert_eq!(fluxa_ui::theme_value("accent"), "#0000FF");
+    theme_op("theme_set", "accent", "#00FF00");
+    theme_op("theme_up", "radius", "");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#00FF00");
+    assert_eq!(fluxa_ui::theme_value("radius"), "5px");
+    let code = theme_op("theme_copy", "", "").unwrap();
+    assert_eq!(code, "--accent: #00FF00; --radius: 5px;");
+
+    super::editor::typed("theme:accent", "#0F0F0");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#00FF00");
+    theme_op("theme_undo", "", "");
+    assert_eq!(fluxa_ui::theme_value("radius"), "4px");
+    theme_op("theme_clear", "", "");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#0000FF");
+    assert!(!dir.join("theme.css").exists());
+
+    set_field("themeCode", format!("{code} --acent: red;"));
+    theme_op("theme_paste", "", "");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#00FF00");
+    let data = manager_data("en_us", &HashMap::new());
+    let problem = data["theme"]["problem"].as_str().unwrap();
+    assert!(problem.contains("did you mean `accent`"), "{problem}");
+    load(&dir);
+    assert_eq!(fluxa_ui::theme_value("radius"), "5px");
+    load(&data_dir("theme-editor-after"));
+}
+
+#[test]
+fn a_tried_skin_is_only_saved_when_kept() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("trying");
+    plain_skin(&dir, "one", "");
+    plain_skin(&dir, "two", "");
+    load(&dir);
+    use_skin("one");
+    try_skin("two");
+    assert_eq!(active().as_deref(), Some("two"));
+    assert_eq!(saved_skin(&dir), "one");
+    go_back();
+    assert_eq!(active().as_deref(), Some("one"));
+    try_skin("two");
+    keep_skin();
+    assert_eq!(saved_skin(&dir), "two");
+    go_back();
+    assert_eq!(saved_skin(&dir), "one");
+    load(&data_dir("trying-after"));
+}
+
+#[test]
+fn styles_pause_after_two_starts_that_never_drew() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("safe-mode");
+    plain_skin(&dir, "broken", ":root { --accent: #0000FF; }");
+    write_skin(&dir, &[("active-skin", "broken")]);
+    for expected in [Some("broken"), Some("broken"), None, None] {
+        super::safe::restart();
+        load(&dir);
+        assert_eq!(active().as_deref(), expected);
+    }
+    assert_eq!(saved_skin(&dir), "broken");
+    leave_safe_mode();
+    assert_eq!(active().as_deref(), Some("broken"));
+    for _ in 0..12 {
+        super::safe::frame_drawn();
+    }
+    assert_eq!(super::safe::strikes(&dir), 0);
+    super::safe::restart();
+    load(&data_dir("safe-mode-after"));
+}

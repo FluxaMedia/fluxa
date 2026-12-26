@@ -26,14 +26,62 @@ pub fn install(source: &Path, data_dir: &Path) -> Result<String, Vec<String>> {
     fluxa_skin::install(source, &data_dir.join("skins"), default.as_deref())
 }
 
-pub(crate) fn uninstall(id: &str) {
-    let Some(data_dir) = MANAGER
-        .lock()
-        .ok()
-        .and_then(|manager| manager.data_dir.clone())
-    else {
+pub(crate) fn ask_removal(id: &str) {
+    if let Ok(mut manager) = MANAGER.lock() {
+        manager.removing = Some(id.to_owned()).filter(|id| !id.is_empty());
+    }
+    refresh_manager();
+}
+
+pub(crate) fn try_skin(id: &str) {
+    let Some(data_dir) = data_dir() else {
         return;
     };
+    if let Ok(mut manager) = MANAGER.lock() {
+        manager.before = None;
+        manager.trying = Some(id.to_owned());
+    }
+    load(&data_dir);
+}
+
+pub(crate) fn keep_skin() {
+    let trying = MANAGER
+        .lock()
+        .ok()
+        .and_then(|mut manager| manager.trying.take());
+    if let Some(id) = trying {
+        use_skin(&id);
+    }
+}
+
+pub(crate) fn go_back() {
+    let Some(data_dir) = data_dir() else {
+        return;
+    };
+    let before = MANAGER.lock().ok().and_then(|mut manager| {
+        let tried = manager.trying.take().is_some();
+        manager.before.take().filter(|_| !tried)
+    });
+    match before {
+        Some(id) => {
+            use_skin(&id);
+            if let Ok(mut manager) = MANAGER.lock() {
+                manager.before = None;
+            }
+        }
+        None => load(&data_dir),
+    }
+}
+
+pub(crate) fn uninstall(id: &str) {
+    let Some(data_dir) = data_dir() else {
+        return;
+    };
+    if let Ok(mut manager) = MANAGER.lock() {
+        manager.removing = None;
+        manager.trying.take_if(|trying| trying == id);
+        manager.before.take_if(|before| before == id);
+    }
     if let Err(error) = fluxa_skin::uninstall(&data_dir.join("skins"), id) {
         set_message(Some(error.to_string()), false);
         return;
@@ -309,28 +357,43 @@ pub(super) fn download_and_install(_data_dir: PathBuf, _source: String) {}
 pub(super) fn finish_install(data_dir: &Path, source: &Path) {
     match install(source, data_dir) {
         Ok(id) => {
-            let _ = activate(data_dir, Some(&id));
             set_message(None, false);
+            use_skin(&id);
         }
         Err(problems) => set_message(Some(problems.join("; ")), false),
     }
 }
 
 pub(crate) fn use_skin(id: &str) {
-    let Some(data_dir) = MANAGER
-        .lock()
-        .ok()
-        .and_then(|manager| manager.data_dir.clone())
-    else {
+    let Some(data_dir) = data_dir() else {
         return;
     };
+    let before = saved_skin(&data_dir);
+    if let Ok(mut manager) = MANAGER.lock() {
+        manager.trying = None;
+        manager.before = Some(before).filter(|before| before != id);
+    }
     let id = Some(id).filter(|id| !id.is_empty());
     if let Err(error) = activate(&data_dir, id) {
         set_message(Some(error.to_string()), false);
     }
 }
 
-pub(super) fn manager_data(language: &str) -> Value {
+fn plain_permissions(skin: &Installed, language: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for permission in &skin.permissions {
+        let mut line = fluxa_ui::localized(&format!("skins.can.{permission}"), language).to_owned();
+        if permission == "network" {
+            line = format!("{line} {}", skin.hosts.join(", "));
+        }
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+pub(super) fn manager_data(language: &str, fields: &HashMap<String, String>) -> Value {
     let active = ACTIVE
         .read()
         .ok()
@@ -354,25 +417,25 @@ pub(super) fn manager_data(language: &str) -> Value {
     let mut items = vec![json!({"id": "", "name": "Fluxa", "active": active.is_empty()})];
     items.extend(manager.installed.iter().map(|skin| {
         let id = &skin.id;
-        let scripts = if !skin.hosts.is_empty() {
-            format!(
-                "{} {}",
-                fluxa_ui::localized("skins.scripts_note", language),
-                skin.hosts.join(", ")
-            )
-        } else if skin.scripted {
-            fluxa_ui::localized("skins.scripts_local", language)
-        } else {
-            String::new()
-        };
         json!({
             "id": id,
             "name": skin.name,
             "active": *id == active,
-            "scripts": scripts,
+            "removing": manager.removing.as_ref() == Some(id),
+            "scripted": skin.scripted,
+            "can": plain_permissions(skin, language),
+            "grown": manager.grown.contains(id),
             "allowed": manager.allowed.contains(id),
         })
     }));
+    let named = |id: &str| {
+        manager
+            .installed
+            .iter()
+            .find(|skin| skin.id == id)
+            .map_or("Fluxa", |skin| skin.name.as_str())
+            .to_owned()
+    };
     let trackers: Vec<Value> = app["trackers"]
         .as_array()
         .into_iter()
@@ -425,6 +488,10 @@ pub(super) fn manager_data(language: &str) -> Value {
         "trackers": trackers,
         "items": items,
         "message": manager.message,
+        "trying": manager.trying.as_deref().map(named),
+        "before": manager.before.as_deref().filter(|_| manager.trying.is_none()).map(named),
+        "paused": super::safe::paused(),
+        "theme": super::editor::data(language, fields),
         "busy": manager.busy,
         "placeholder": fluxa_ui::localized("skins.source_placeholder", language),
         "cssPlaceholder": fluxa_ui::localized("skins.css_placeholder", language),

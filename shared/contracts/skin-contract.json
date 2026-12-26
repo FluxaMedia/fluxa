@@ -189,7 +189,8 @@
     ],
     "skins": [
       "op",
-      "id"
+      "id",
+      "value"
     ],
     "ext_tracker": [
       "id",

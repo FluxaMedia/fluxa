@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, RwLock};
 const SHEET: &str = super::DEFAULT_SHEET;
 
 struct Layer {
+    personal: bool,
     queries: Vec<Query>,
     vars: Vec<(String, String)>,
 }
@@ -26,28 +27,37 @@ struct Resolved {
 
 static RESOLVED: Mutex<Option<Resolved>> = Mutex::new(None);
 
-fn build(texts: &[&str]) -> Result<Table, String> {
+fn build(texts: &[&str], personal: &str) -> Result<Table, String> {
     let mut table = Table::default();
     for (key, vars) in super::defaults::layers() {
         let queries = match key {
             Some(key) => vec![Query::parse(&format!("@{key}"))?],
             None => Vec::new(),
         };
-        table.layers.push(Layer { queries, vars });
+        table.layers.push(Layer {
+            personal: false,
+            queries,
+            vars,
+        });
     }
-    for text in texts {
+    let texts = texts.iter().map(|text| (false, *text));
+    for (personal, text) in texts.chain([(true, personal)]) {
         for (keys, vars) in css::root_layers(&names::modernize(text)) {
             let queries = keys
                 .iter()
                 .map(|key| Query::parse(&format!("@{key}")))
                 .collect::<Result<Vec<_>, _>>()?;
-            table.layers.push(Layer { queries, vars });
+            table.layers.push(Layer {
+                personal,
+                queries,
+                vars,
+            });
         }
     }
     Ok(table)
 }
 
-pub(crate) fn load(texts: &[&str]) {
+pub(crate) fn load(texts: &[&str], personal: &str) {
     let texts: Vec<&str> = std::iter::once(SHEET)
         .chain(
             texts
@@ -56,7 +66,7 @@ pub(crate) fn load(texts: &[&str]) {
                 .filter(|text| text.trim() != SHEET.trim()),
         )
         .collect();
-    let table = match build(&texts) {
+    let table = match build(&texts, personal) {
         Ok(table) => table,
         Err(_) => return,
     };
@@ -70,7 +80,7 @@ fn table() -> Arc<Table> {
     if let Some(table) = TABLE.read().ok().and_then(|slot| slot.clone()) {
         return table;
     }
-    let table = Arc::new(build(&[SHEET]).expect("bundled fluxa.css"));
+    let table = Arc::new(build(&[SHEET], "").expect("bundled sheet"));
     if let Ok(mut slot) = TABLE.write() {
         *slot = Some(table.clone());
     }
@@ -91,15 +101,21 @@ fn resolved() -> Arc<Values> {
     }
     let table = table();
     let mut values: Values = Default::default();
-    for layer in &table.layers {
-        if layer.queries.is_empty() || layer.queries.iter().any(Query::matches) {
-            for (name, value) in &layer.vars {
-                values.insert(name.clone(), value.clone());
+    for personal in [false, true] {
+        if personal {
+            for (name, value) in fluxa_theme::user::active_vars() {
+                values.insert(names::current(&name).to_owned(), value);
             }
         }
-    }
-    for (name, value) in fluxa_theme::user::active_vars() {
-        values.insert(names::current(&name).to_owned(), value);
+        for layer in table
+            .layers
+            .iter()
+            .filter(|layer| layer.personal == personal)
+        {
+            if layer.queries.is_empty() || layer.queries.iter().any(Query::matches) {
+                values.extend(layer.vars.iter().cloned());
+            }
+        }
     }
     let values = Arc::new(expand_references(values));
     *slot = Some(Resolved {
@@ -132,7 +148,7 @@ pub(crate) fn is_builtin(name: &str) -> bool {
         std::sync::OnceLock::new();
     NAMES
         .get_or_init(|| {
-            build(&[SHEET])
+            build(&[SHEET], "")
                 .map(|table| {
                     table
                         .layers
@@ -224,9 +240,10 @@ mod tests {
 
     #[test]
     fn root_font_size_is_a_root_layer_and_html_is_an_alias() {
-        let table = build(&[
-            ":root { font-size: 18px; }\n@media (size: compact) { html { font-size: 12px; } }",
-        ])
+        let table = build(
+            &[":root { font-size: 18px; }\n@media (size: compact) { html { font-size: 12px; } }"],
+            "",
+        )
         .expect("table");
         let sizes: Vec<_> = table
             .layers
@@ -249,7 +266,7 @@ mod tests {
 
     #[test]
     fn skin_declarations_override_engine_defaults() {
-        let table = build(&[":root { --button-border: 30px; }"]).expect("table");
+        let table = build(&[":root { --button-border: 30px; }"], "").expect("table");
         let last = |name: &str| {
             table
                 .layers

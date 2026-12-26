@@ -57,7 +57,7 @@ pub(crate) enum Local {
     Guide(u64),
     Welcome(String),
     Watch(String, usize),
-    Skins(String, String),
+    Skins(String, String, String),
     Script(String, String, Value),
     Page(String),
     Node(u64, String),
@@ -160,6 +160,7 @@ fn local(action: &fluxa_skin::ResolvedAction) -> Option<Local> {
         "skins" => Some(Local::Skins(
             text(action, "op")?,
             text(action, "id").unwrap_or_default(),
+            text(action, "value").unwrap_or_default(),
         )),
         "search_pick" => Some(Local::SearchPick(text(action, "index")?.parse().ok()?)),
         "search_dismiss" => Some(Local::SearchDismiss),
@@ -404,6 +405,10 @@ pub(crate) fn edit_field(node: u64, edit: impl FnOnce(&mut String)) -> bool {
             let _ = std::fs::write(path, &css);
         }
         apply_custom_css(css);
+    } else if name.starts_with(super::editor::FIELD) {
+        let typed = value.clone();
+        drop(fields);
+        super::editor::typed(&name, &typed);
     }
     true
 }

@@ -1,18 +1,18 @@
-@property --background { syntax: "<color>"; group: colors; }
-@property --surface { syntax: "<color>"; group: colors; }
-@property --surface-raised { syntax: "<color>"; group: colors; }
-@property --text { syntax: "<color>"; group: colors; }
-@property --text-soft { syntax: "<color>"; group: colors; }
-@property --text-muted { syntax: "<color>"; group: colors; }
-@property --border { syntax: "<color>"; group: colors; }
-@property --accent { syntax: "<color>"; group: colors; }
-@property --accent-text { syntax: "<color>"; group: colors; }
-@property --danger { syntax: "<color>"; group: colors; }
+@property --background { syntax: "<color>"; group: colors; presets: #0A0B0F, #000000, #0B1220, #14100E, #0E1512, #17101A; }
+@property --surface { syntax: "<color>"; group: colors; presets: #14161D, #0C0C0E, #121B2E, #1E1815, #16201B, #221826; }
+@property --surface-raised { syntax: "<color>"; group: colors; presets: #1D2029, #161618, #1B2740, #2A221E, #1F2C26, #2F2236; }
+@property --text { syntax: "<color>"; group: colors; presets: #F4F5F8, #FFFFFF, #E6E8EE, #F7EFE3; }
+@property --text-soft { syntax: "<color>"; group: colors; presets: #C3C6D0, #D8DAE0, #AEB4C2; }
+@property --text-muted { syntax: "<color>"; group: colors; presets: #949AA8, #A8ADB9, #7C8290; }
+@property --border { syntax: "<color>"; group: colors; presets: #FFFFFF14, #FFFFFF29, #FFFFFF00; }
+@property --accent { syntax: "<color>"; group: colors; presets: #FFB45C, #FF6B6B, #FF7AB6, #B18CFF, #6AA8FF, #4FD1C5, #6FD98A, #F4F5F8; }
+@property --accent-text { syntax: "<color>"; group: colors; presets: #0A0B0F, #FFFFFF; }
+@property --danger { syntax: "<color>"; group: colors; presets: #FF6B6B, #FF8A3D, #FF4D8D; }
 @property --radius { syntax: "<length>"; group: shape; min: 0; max: 28; step: 1; }
 @property --card-radius { syntax: "<length>"; group: shape; min: 0; max: 40; step: 1; }
-@property --button-radius { syntax: "<length>"; group: shape; min: 0; max: 999; step: 1; }
+@property --button-radius { syntax: "<length>"; group: shape; min: 0; max: 32; step: 1; }
 @property --dialog-radius { syntax: "<length>"; group: shape; min: 0; max: 32; step: 1; }
-@property --card-ratio { syntax: "<ratio>"; group: shape; }
+@property --card-ratio { syntax: "<ratio>"; group: shape; presets: 2 / 3, 3 / 4, 1 / 1, 16 / 9; }
 @property --card-size { syntax: "<number>"; group: size; min: 0.7; max: 1.6; step: 0.05; }
 @property --hero-size { syntax: "<number>"; group: size; min: 0.6; max: 1.2; step: 0.05; }
 @property --spacing { syntax: "<number>"; group: size; min: 0.6; max: 1.6; step: 0.05; }

@@ -21,6 +21,7 @@ pub(crate) fn changed() -> Option<web_time::Instant> {
 pub(crate) fn begin_frame(idle: bool) {
     use std::sync::atomic::Ordering::Relaxed;
     WAKE.store(false, Relaxed);
+    super::safe::frame_drawn();
     let idle = idle && !DIRTY.swap(false, Relaxed);
     if idle {
         let frames = IDLE_FRAMES.fetch_add(1, Relaxed) + 1;
@@ -857,7 +858,7 @@ pub(super) fn prefs_data(
         .get(settings.active_section)
         .is_some_and(|section| section.title == "Theme")
     {
-        data["skins"] = manager_data(settings.language());
+        data["skins"] = manager_data(settings.language(), fields);
     }
     if fluxa_ui::SETTINGS_SECTIONS
         .get(settings.active_section)

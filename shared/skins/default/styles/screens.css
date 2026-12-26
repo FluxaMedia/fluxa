@@ -107,8 +107,10 @@ hero-synopsis-size { font-size: var(--text-md); }
 
 .profile-form { max-width: 32rem; gap: var(--gap-base); padding: 0 var(--space-5); width: 100%; }
 
-.swatch { border-radius: var(--radius-pill); border: 1px solid var(--ink-soft); }
+.swatch { transition: .15s; border-radius: var(--radius-pill); border: 1px solid var(--ink-soft); }
 .swatch:selected { border: 2px solid var(--ink-full); }
+.swatch:hover, .swatch:focus { scale: 1.25; }
+.theme-code { flex-grow: 0; width: 8rem; }
 
 .num-label { font-size: var(--text-xs); }
 .num-label-past { font-size: var(--text-xs); color: var(--ink-dim); }

@@ -9,11 +9,13 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 mod bundled;
 mod consent;
+mod editor;
 mod ext;
 mod fingerprint;
 mod install;
 mod keys;
 mod nodes;
+mod safe;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -22,6 +24,7 @@ mod tree;
 mod watch;
 
 use self::bundled::*;
+pub(crate) use self::editor::theme_op;
 pub(crate) use self::ext::{
     Request as ScriptRequest, act as script_act, sync as script_sync,
     take_requests as script_requests, tracker_call, trackers,
@@ -32,7 +35,9 @@ pub(crate) use self::fingerprint::Extra;
 use self::fingerprint::*;
 use self::install::*;
 pub use self::install::{activate, install};
-pub(crate) use self::install::{install_from, set_scripts, uninstall, use_skin};
+pub(crate) use self::install::{
+    ask_removal, go_back, install_from, keep_skin, set_scripts, try_skin, uninstall, use_skin,
+};
 pub(crate) use self::keys::prepare_light;
 use self::keys::*;
 use self::nodes::*;
@@ -41,6 +46,7 @@ pub(crate) use self::nodes::{
     field_value, fill_for_node, home_card_node, home_card_position, is_field, item_for_node,
     local_for_node, remember, remember_more, set_field, skin_action, submit_for_node, take_field,
 };
+pub(crate) use self::safe::resume as leave_safe_mode;
 use self::theme::*;
 pub(crate) use self::theme::{clear_custom_css, load};
 use self::tree::RowsKey;
@@ -77,6 +83,10 @@ static MANAGER: Mutex<Manager> = Mutex::new(Manager {
     allowed: Vec::new(),
     message: None,
     busy: false,
+    trying: None,
+    before: None,
+    removing: None,
+    grown: Vec::new(),
     generation: 0,
 });
 
@@ -120,7 +130,15 @@ struct Manager {
     allowed: Vec<String>,
     message: Option<String>,
     busy: bool,
+    trying: Option<String>,
+    before: Option<String>,
+    removing: Option<String>,
+    grown: Vec<String>,
     generation: u64,
+}
+
+fn data_dir() -> Option<PathBuf> {
+    MANAGER.lock().ok()?.data_dir.clone()
 }
 
 fn skin_for(screen: &str) -> Option<Arc<Skin>> {

@@ -107,6 +107,7 @@ pub(super) fn manager_fingerprint(hasher: &mut impl Hasher) {
             &manager.allowed,
             &manager.message,
             manager.busy,
+            manager.generation,
         )
             .hash(hasher);
     }

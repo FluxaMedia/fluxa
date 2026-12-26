@@ -952,7 +952,7 @@ mod tests {
             r#"class Provider { async data() { return { mode: settings.mode }; } }"#,
         );
         wait(&|| snapshot()["page-prefs"]["mode"] == "a");
-        let listed = manager_data("en_us")["extensions"].clone();
+        let listed = manager_data("en_us", &HashMap::new())["extensions"].clone();
         assert_eq!(listed[0]["id"], "page-prefs");
         assert_eq!(listed[0]["settings"][0]["choices"][1]["value"], "b");
         let args = [
@@ -1022,7 +1022,7 @@ mod tests {
             };
             act(&id, &method, args);
         };
-        let listed = || manager_data("en_us")["trackers"][0].clone();
+        let listed = || manager_data("en_us", &HashMap::new())["trackers"][0].clone();
         press("auth");
         wait(&|| listed()["status"] != "");
         assert_eq!(listed()["status"], "Connected");

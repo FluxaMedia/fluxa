@@ -22,7 +22,7 @@ mod names;
 mod parse;
 mod scoped;
 pub(crate) mod vars;
-pub use names::{ThemePart, ThemeToken, TokenKind};
+pub use names::{ThemePart, ThemeToken, TokenKind, read_theme, theme_code};
 
 pub const DEFAULT_SHEET: &str = concat!(
     include_str!("../../../../shared/skins/default/styles/tokens.css"),
@@ -490,8 +490,14 @@ pub(crate) fn sheet() -> Arc<Sheet> {
 }
 
 fn install(sources: &[(StyleOrigin, &str)]) -> Vec<StyleProblem> {
-    let texts: Vec<&str> = sources.iter().map(|(_, text)| *text).collect();
-    vars::load(&texts);
+    let texts = |own: bool| {
+        sources
+            .iter()
+            .filter(|(origin, _)| (*origin == StyleOrigin::User) == own)
+            .map(|(_, text)| *text)
+            .collect::<Vec<_>>()
+    };
+    vars::load(&texts(false), &texts(true).join("\n"));
     let (parsed, motion, problems) = Sheet::read(sources);
     let (paces, curve) = pacing(&motion);
     crate::theme::motion::set_styled(paces);

@@ -23,6 +23,19 @@ pub(super) fn granted(data_dir: &Path, skins: &[Skin]) -> Vec<String> {
         .collect()
 }
 
+pub(super) fn outgrown(data_dir: &Path, skins: &[Skin]) -> Vec<String> {
+    let approved = read(data_dir);
+    skins
+        .iter()
+        .filter(|skin| {
+            approved
+                .get(&skin.manifest.id)
+                .is_some_and(|digest| skin.script_digest().as_ref() != Some(digest))
+        })
+        .map(|skin| skin.manifest.id.clone())
+        .collect()
+}
+
 pub(super) fn record(data_dir: &Path, skin: &Skin, allow: bool) {
     let mut approved = read(data_dir);
     match skin.script_digest().filter(|_| allow) {

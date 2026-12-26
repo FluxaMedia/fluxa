@@ -55,9 +55,43 @@ pub struct ThemeToken {
     pub min: f32,
     pub max: f32,
     pub step: f32,
+    pub presets: Vec<String>,
 }
 
 impl ThemeToken {
+    pub fn choices(&self) -> &[String] {
+        match &self.kind {
+            TokenKind::Choice(choices) => choices,
+            _ => &self.presets,
+        }
+    }
+
+    pub fn is_stepped(&self) -> bool {
+        matches!(self.kind, TokenKind::Length | TokenKind::Number)
+    }
+
+    pub fn nudged(&self, steps: f32) -> Option<String> {
+        if !self.is_stepped() {
+            return None;
+        }
+        let now = (crate::vars::px(&self.name).clamp(self.min, self.max) / self.step).round();
+        let next = ((now + steps) * self.step).clamp(self.min, self.max);
+        let next = (next * 100.0).round() / 100.0;
+        Some(match self.kind {
+            TokenKind::Length => format!("{next}px"),
+            _ => next.to_string(),
+        })
+    }
+
+    pub fn shown(&self) -> String {
+        let value = crate::vars::raw(&self.name).unwrap_or_default();
+        match self.kind {
+            TokenKind::Number => format!("{:.0}%", crate::vars::px(&self.name) * 100.0),
+            TokenKind::Length => format!("{:.0}", crate::vars::px(&self.name).min(self.max)),
+            _ => value,
+        }
+    }
+
     pub fn check(&self, value: &str) -> Result<(), String> {
         let value = value.trim();
         if value.contains("var(--") {
@@ -81,6 +115,45 @@ impl ThemeToken {
         fits.then_some(())
             .ok_or_else(|| format!("--{}: expected {wanted}, got `{value}`", self.name))
     }
+}
+
+pub fn read_theme(code: &str) -> (Vec<(String, String)>, Vec<String>) {
+    let code = modernize(code);
+    let wrapped = match code.contains('{') {
+        true => code,
+        false => format!(":root {{ {code} }}"),
+    };
+    let mut values: Vec<(String, String)> = Vec::new();
+    let mut problems = Vec::new();
+    for (name, value) in css::root_layers(&wrapped)
+        .into_iter()
+        .filter(|(queries, _)| queries.is_empty())
+        .flat_map(|(_, vars)| vars)
+    {
+        let Some(token) = registry().token(&name) else {
+            let known = registry().tokens.iter().map(|token| token.name.as_str());
+            problems.push(format!(
+                "--{name} is not a theme variable{}",
+                hint(&name, known)
+            ));
+            continue;
+        };
+        if let Err(problem) = token.check(&value) {
+            problems.push(problem);
+            continue;
+        }
+        values.retain(|(known, _)| *known != name);
+        values.push((name, value.trim().to_owned()));
+    }
+    (values, problems)
+}
+
+pub fn theme_code<'a>(values: impl IntoIterator<Item = (&'a String, &'a String)>) -> String {
+    values
+        .into_iter()
+        .map(|(name, value)| format!("--{name}: {value};"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +207,11 @@ fn read(sheet: &str) -> Registry {
                 min: number("min", 0.0),
                 max: number("max", 1.0),
                 step: number("step", 1.0),
+                presets: super::paint::split_commas(field("presets").unwrap_or_default())
+                    .into_iter()
+                    .filter(|preset| !preset.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
             });
         } else if let Some(name) = prelude.strip_prefix("@part ") {
             registry.parts.push(ThemePart {
