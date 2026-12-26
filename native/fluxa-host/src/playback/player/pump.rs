@@ -137,13 +137,11 @@ pub(crate) fn pump(state: &mut RendererState) {
     }
     poll_torrent(player, session, &snapshot);
     load_resolved(player, video, gpu, settings, Some(session), &snapshot);
-    let unopened = usenet_error(player, &snapshot).is_some();
     if let Some(command) = failover_command(player, &snapshot)
         && session.dispatch(command).is_ok()
     {
         player.error = None;
         player.loaded_url = None;
-        player.started = unopened;
     } else if let Some(code) = usenet_error(player, &snapshot) {
         player.error = Some(fluxa_ui::localized(
             &format!("player.error_{code}"),
