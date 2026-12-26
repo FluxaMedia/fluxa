@@ -2,7 +2,8 @@
   .sidebar .rail-item.active,
   .sidebar .rail-item.active:hover,
   .sidebar .rail-item:selected,
-  .settings-wide nav a:selected {
+  .settings-wide nav a:selected,
+  .settings-wide nav a:selected:hover {
     background: var(--ink-full);
     color: var(--background);
   }
