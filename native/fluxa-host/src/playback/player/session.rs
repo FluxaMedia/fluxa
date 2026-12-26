@@ -675,7 +675,11 @@ impl PlayerSession {
             muted: self.status.muted,
             volume: self.status.volume,
             boost: false,
-            stats: self.stats.clone(),
+            stats: if self.panel.is_some() {
+                Vec::new()
+            } else {
+                self.stats.clone()
+            },
             controls_visible: self.controls_visible(),
             overlay_mounted: false,
             loading_mounted: false,
@@ -707,7 +711,10 @@ impl PlayerSession {
                 }
                 _ => None,
             },
-            skip: self.overlay.skip_card(self.status.position),
+            skip: self
+                .overlay
+                .skip_card(self.status.position)
+                .filter(|_| self.had_frame),
             next_episode: self.overlay.next_card(),
             thumbnail: self
                 .thumbnail
