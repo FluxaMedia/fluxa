@@ -2593,25 +2593,6 @@
           {
             "type": "spacer",
             "class": "grow"
-          },
-          {
-            "type": "row",
-            "class": "continue-more centred mobile-only",
-            "action": {
-              "name": "card_menu",
-              "args": {
-                "id": "{card.id}"
-              }
-            },
-            "children": [
-              {
-                "type": "icon",
-                "props": {
-                  "name": "DotsThree",
-                  "size": 20
-                }
-              }
-            ]
           }
         ]
       },

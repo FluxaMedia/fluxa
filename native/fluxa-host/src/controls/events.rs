@@ -1,3 +1,4 @@
+use crate::menus::card_menu::Confirm;
 use crate::*;
 
 const WHEEL_GAIN: f32 = 1.65;
@@ -353,6 +354,26 @@ impl FluxaHost {
             }
             key_down(state, input)
         });
+    }
+
+    pub fn confirm_key(&self, pressed: bool) {
+        let click = self
+            .with_state(|state| {
+                if !pressed {
+                    return matches!(
+                        state.confirm_hold.take(),
+                        Some(Confirm::Held(_) | Confirm::Click)
+                    );
+                }
+                state
+                    .confirm_hold
+                    .get_or_insert(Confirm::Held(Instant::now()));
+                false
+            })
+            .unwrap_or(false);
+        if click {
+            self.key_down(KeyInput::Key(Key::Enter));
+        }
     }
 
     pub fn shortcut(&self, chord: &str, repeat: bool) -> bool {

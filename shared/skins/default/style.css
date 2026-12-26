@@ -506,8 +506,6 @@ hero-synopsis-size { font-size: 16; }
 .modal-scrim { background: rgba(0, 0, 0, 0.72); }
 
 .menu-sheet { width: 100vw; }
-.sheet-head { gap: 12px; align-items: center; padding: 0 var(--space-2) var(--space-3); }
-.sheet-art { width: 48px; height: 72px; border-radius: 6px; }
 .sheet-handle { height: 16px; }
 .sheet-grab { width: 40px; height: 4px; border-radius: var(--radius-pill); background: #454A58; }
 .sheet-rule { height: 1px; width: 100%; background: #2A2E39; }
@@ -949,7 +947,6 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .menu-focus-art { width: 40rem; aspect-ratio: 16 / 9; border-radius: var(--radius-lg); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); }
 .menu-focus .continue { width: 40rem; }
 .menu-focus .continue-art { width: 40rem; height: 22.5rem; }
-.menu-focus .continue-more { display: none; }
 .menu-focus .continue-mark { display: flex; width: 14rem; height: 5rem; margin-left: var(--space-3); }
 .menu-focus-kicker { font-weight: 700; color: var(--ink-text); }
 .menu-focus-logo { width: 16rem; height: 5rem; flex-grow: 0; }
@@ -968,7 +965,13 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 @media (size: compact), (max-height: 479px) {
   .menu-focus-art { width: 92vw; }
   .menu-focus .continue { width: 92vw; }
-  .menu-focus .continue-art { width: 92vw; height: 51.75vw; }
+  .menu-focus .continue-art { width: 92vw; height: 13.5rem; }
+}
+
+@media (platform: tv) {
+  .menu-focus { direction: row; }
+  .menu-focus-art, .menu-focus .continue { width: 26rem; }
+  .menu-focus .continue-art { width: 26rem; height: 14.625rem; }
 }
 
 .toast-top { padding: var(--space-7) 0 0; align-items: center; }
@@ -1410,7 +1413,6 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 @media (form: mobile) {
   .menu-blur { backdrop-filter: none; background: rgba(0, 0, 0, 0.62); }
   .menu-sheet { border-radius: 22px; }
-  .continue-more { justify-content: center; align-items: center; width: 30px; height: 30px; margin: 6px; border-radius: var(--radius-pill); background: #0A0B0FB8; }
   .panel-layer { padding-bottom: var(--space-4); }
   .layer.sheet-on-mobile { place: bottom center; padding: 0; }
   .sheet-on-mobile .player-panel, .sync-panel { width: min(100vw, 480px); }

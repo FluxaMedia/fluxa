@@ -263,8 +263,39 @@ pub(crate) fn hold(state: &mut RendererState, pressed: bool, position: Pos2) {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Confirm {
+    Held(Instant),
+    Click,
+    Menu,
+}
+
 pub(crate) fn next_redraw(state: &RendererState) -> Option<Instant> {
-    state.hold.map(|(since, _)| since + LONG_PRESS)
+    let pointer = state.hold.map(|(since, _)| since);
+    let confirm = match state.confirm_hold {
+        Some(Confirm::Held(since)) => Some(since),
+        _ => None,
+    };
+    pointer
+        .into_iter()
+        .chain(confirm)
+        .min()
+        .map(|since| since + LONG_PRESS)
+}
+
+fn tick_confirm(state: &mut RendererState) {
+    let Some(Confirm::Held(since)) = state.confirm_hold else {
+        return;
+    };
+    if since.elapsed() < LONG_PRESS {
+        return;
+    }
+    let opened = state.card_menu.is_none() && open_from_focus(state);
+    state.confirm_hold = Some(if opened {
+        Confirm::Menu
+    } else {
+        Confirm::Click
+    });
 }
 
 fn tick_hold(state: &mut RendererState) {
@@ -1136,6 +1167,7 @@ pub(crate) fn open_at(state: &mut RendererState, position: Pos2) -> bool {
 
 pub(crate) fn tick(state: &mut RendererState) {
     tick_hold(state);
+    tick_confirm(state);
     state.cast_scan.poll();
     if let Some(menu) = state.card_menu.as_mut()
         && let Target::CastDevices { count, .. } = &mut menu.target

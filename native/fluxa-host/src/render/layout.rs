@@ -379,6 +379,7 @@ pub(crate) fn rebuild_ui_from_layout(
     });
     if restored.is_some() {
         state.menu_return = None;
+        state.redraw_at = Some(Instant::now());
     }
     let searched = state
         .restore_search

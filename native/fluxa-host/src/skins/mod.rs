@@ -224,12 +224,6 @@ fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, personal: &fluxa_ui::
         .get("logo")
         .cloned()
         .unwrap_or_default();
-    card["sheetArt"] = json!(
-        source
-            .artwork_url
-            .as_deref()
-            .or(source.backdrop_url.as_deref())
-    );
     card["percent"] = json!(source.progress.max(personal.progress));
     card["hasProgress"] = json!(source.progress > 0.0 || personal.progress > 0.0);
 }

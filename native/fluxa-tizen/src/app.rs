@@ -171,6 +171,13 @@ unsafe extern "C" fn on_key_up(_: *mut c_void, _: c_int, event: *mut c_void) -> 
     if crate::ime::active() && unsafe { crate::ime::filter(event, false) } {
         return 0;
     }
+    let name = unsafe { CStr::from_ptr((*event.cast::<KeyEvent>()).keyname) };
+    if name.to_bytes() == b"Return" {
+        with(|tv| {
+            tv.host.confirm_key(false);
+            wake(tv);
+        });
+    }
     1
 }
 
@@ -201,7 +208,13 @@ unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 
         b"Down" => Key::Down,
         b"Left" => Key::Left,
         b"Right" => Key::Right,
-        b"Return" => Key::Enter,
+        b"Return" => {
+            with(|tv| {
+                tv.host.confirm_key(true);
+                wake(tv);
+            });
+            return 1;
+        }
         b"XF86Back" => Key::Back,
         _ => return 1,
     };
