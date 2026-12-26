@@ -334,6 +334,10 @@ impl PlayerSession {
             || self.last_activity.elapsed() < CONTROLS_TIMEOUT
     }
 
+    pub(crate) fn failed(&self) -> bool {
+        self.error.is_some() || self.status.error.is_some()
+    }
+
     pub(crate) fn panel_open(&self) -> bool {
         self.panel.is_some()
     }

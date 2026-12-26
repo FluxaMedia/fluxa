@@ -392,8 +392,10 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
     if ok && !visible {
         if let Some(node) = player.overlay.card_node() {
             activate(state, node);
-            return KeyOutcome::Handled;
+        } else {
+            command(state, VideoCommand::TogglePause);
         }
+        return KeyOutcome::Handled;
     }
     if visible && !on_seek && !on_layer {
         player.touch();
