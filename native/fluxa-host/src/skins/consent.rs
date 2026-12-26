@@ -34,14 +34,16 @@ pub(super) fn record(data_dir: &Path, skin: &Skin, allow: bool) {
     }
 }
 
-pub(super) fn allowed(skin: &Skin) -> bool {
-    let bundled = DEFAULT
-        .read()
-        .ok()
-        .and_then(|slot| slot.as_ref().map(|default| default.manifest.id.clone()));
-    if bundled.as_deref() == Some(skin.manifest.id.as_str()) {
-        return true;
+pub(super) fn forget(data_dir: &Path, id: &str) {
+    let mut approved = read(data_dir);
+    if approved.remove(id).is_some()
+        && let Ok(raw) = serde_json::to_string(&approved)
+    {
+        let _ = std::fs::write(file(data_dir), raw);
     }
+}
+
+pub(super) fn allowed(skin: &Skin) -> bool {
     MANAGER
         .lock()
         .is_ok_and(|manager| manager.allowed.contains(&skin.manifest.id))

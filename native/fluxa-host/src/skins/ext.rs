@@ -17,7 +17,8 @@ const TRACKER_METHODS: [&str; 8] = [
     "library",
 ];
 
-static CURRENT: LazyLock<Mutex<String>> = LazyLock::new(Default::default);
+static CURRENT: Mutex<Option<(String, u64)>> = Mutex::new(None);
+static RUN: AtomicU64 = AtomicU64::new(0);
 static DATA: LazyLock<Mutex<serde_json::Map<String, Value>>> = LazyLock::new(Default::default);
 static SCRIPTS: LazyLock<Mutex<Vec<fluxa_skin::Script>>> = LazyLock::new(Default::default);
 static APP: LazyLock<Mutex<Value>> = LazyLock::new(|| Mutex::new(json!({})));
@@ -25,6 +26,12 @@ static REQUESTS: LazyLock<Mutex<Vec<Request>>> = LazyLock::new(Default::default)
 static REPORTED: LazyLock<Mutex<f64>> = LazyLock::new(Default::default);
 static TRACKER_RESULTS: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Default::default);
 static VERSION: AtomicU64 = AtomicU64::new(0);
+
+macro_rules! report {
+    ($($part:tt)*) => {
+        crate::host_log(format!($($part)*))
+    };
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Request {
@@ -69,7 +76,7 @@ pub(crate) fn app() -> Value {
     let mut trackers = Vec::new();
     for script in &scripts {
         let extension = &script.extension;
-        let values = store::settings(extension);
+        let values = store::settings(script);
         let settings: Vec<Value> = extension
             .settings
             .iter()
@@ -126,7 +133,7 @@ pub(crate) fn app() -> Value {
 
 pub(super) fn stop() {
     if let Ok(mut running) = CURRENT.lock() {
-        running.clear();
+        *running = None;
     }
     if let Ok(mut data) = DATA.lock() {
         data.clear();
@@ -169,11 +176,15 @@ fn permitted(extension: &Extension, name: &str) -> bool {
     }
 }
 
-fn commit(extension: &Extension, outcome: &SkinOutcome) {
+fn commit(script: &fluxa_skin::Script, outcome: &SkinOutcome) {
+    let extension = &script.extension;
     if extension.allows("storage")
-        && !store::apply(&extension.id, outcome.stored.clone(), &outcome.removed)
+        && !store::apply(script, outcome.stored.clone(), &outcome.removed)
     {
-        eprintln!("skin script {}: storage limit reached", extension.id);
+        report!("skin script {}: storage limit reached", extension.id);
+    }
+    if self::script(&extension.id).is_none_or(|running| running.skin != script.skin) {
+        return;
     }
     let Ok(mut queue) = REQUESTS.lock() else {
         return;
@@ -185,9 +196,10 @@ fn commit(extension: &Extension, outcome: &SkinOutcome) {
                 args: request.args.clone(),
             });
         } else {
-            eprintln!(
+            report!(
                 "skin script {}: request {} is not permitted",
-                extension.id, request.name
+                extension.id,
+                request.name
             );
         }
     }
@@ -211,9 +223,9 @@ pub(crate) fn take_requests() -> Vec<Request> {
 fn run(script: &fluxa_skin::Script, method: &str, args: Vec<Value>) -> Result<SkinOutcome, String> {
     let extension = &script.extension;
     let host = SkinHost {
-        settings: store::settings(extension),
+        settings: store::settings(script),
         storage: if extension.allows("storage") {
-            store::storage(&extension.id)
+            store::storage(script)
         } else {
             Default::default()
         },
@@ -229,7 +241,7 @@ fn run(script: &fluxa_skin::Script, method: &str, args: Vec<Value>) -> Result<Sk
         args,
         &host,
     )?;
-    commit(extension, &outcome);
+    commit(script, &outcome);
     Ok(outcome)
 }
 
@@ -279,8 +291,8 @@ fn change_setting(script: &fluxa_skin::Script, args: &Value) {
         key,
         args.get("value").cloned().unwrap_or_default(),
     );
-    if !store::set_setting(extension, key, value.clone()) {
-        eprintln!("skin script {}: rejected setting {key}", extension.id);
+    if !store::set_setting(script, key, value.clone()) {
+        report!("skin script {}: rejected setting {key}", extension.id);
         return;
     }
     bump();
@@ -309,7 +321,7 @@ pub(crate) fn act(id: &str, method: &str, args: Value) {
             }
             match run(&script, &method, vec![args]) {
                 Ok(_) => refresh(&script),
-                Err(error) => eprintln!("skin script {}: {method}: {error}", script.extension.id),
+                Err(error) => report!("skin script {}: {method}: {error}", script.extension.id),
             }
         });
 }
@@ -400,7 +412,7 @@ pub(crate) fn emit(event: &str, payload: Value) {
                     && let Some(method) = scrobble_method(&event)
                     && let Err(error) = run(&script, method, vec![payload])
                 {
-                    eprintln!("skin script {}: {method}: {error}", script.extension.id);
+                    report!("skin script {}: {method}: {error}", script.extension.id);
                 }
             });
     }
@@ -493,22 +505,25 @@ pub(crate) fn sync(mut next: Value) {
     }
 }
 
-fn current(tag: &str) -> bool {
-    CURRENT.lock().is_ok_and(|current| *current == tag)
+fn current(run: u64) -> bool {
+    CURRENT
+        .lock()
+        .is_ok_and(|current| current.as_ref().is_some_and(|(_, now)| *now == run))
 }
 
 pub(super) fn start(skin: &Skin) {
     if cfg!(target_arch = "wasm32") || skin.scripts().is_empty() || !consent::allowed(skin) {
         return;
     }
-    let tag = format!("{}@{}", skin.manifest.id, skin.manifest.version);
     let Ok(mut running) = CURRENT.lock() else {
         return;
     };
-    if *running == tag {
+    let id = &skin.manifest.id;
+    if running.as_ref().is_some_and(|(now, _)| now == id) {
         return;
     }
-    running.clone_from(&tag);
+    let this = RUN.fetch_add(1, Ordering::Relaxed);
+    *running = Some((id.clone(), this));
     drop(running);
     if let Ok(mut data) = DATA.lock() {
         data.clear();
@@ -522,26 +537,25 @@ pub(super) fn start(skin: &Skin) {
         }
         let extension = script.extension.clone();
         let script = script.clone();
-        let tag = tag.clone();
         let spawned = std::thread::Builder::new()
             .name(format!("fluxa-skin-script-{}", extension.id))
             .spawn(move || {
-                while current(&tag) {
+                while current(this) {
                     let begun = web_time::Instant::now();
                     match run(&script, "data", Vec::new()) {
-                        Ok(outcome) if current(&tag) => {
+                        Ok(outcome) if current(this) => {
                             if let Ok(mut data) = DATA.lock() {
                                 data.insert(extension.id.clone(), outcome.value);
                             }
                             bump();
-                            eprintln!(
+                            report!(
                                 "skin script {}: ready in {:?}",
                                 extension.id,
                                 begun.elapsed()
                             );
                         }
                         Ok(_) => {}
-                        Err(error) => eprintln!("skin script {}: {error}", extension.id),
+                        Err(error) => report!("skin script {}: {error}", extension.id),
                     }
                     let Some(seconds) = extension.refresh_seconds else {
                         break;
@@ -550,7 +564,7 @@ pub(super) fn start(skin: &Skin) {
                 }
             });
         if spawned.is_err() {
-            eprintln!("skin script: could not start worker");
+            report!("skin script: could not start worker");
         }
     }
 }
@@ -572,6 +586,12 @@ mod tests {
         let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
             .join(".cache/claude-tmp/skin-host-tests");
         MANAGER.lock().unwrap().data_dir = Some(dir);
+    }
+
+    fn stored(id: &str) -> serde_json::Map<String, Value> {
+        script(id)
+            .map(|script| store::storage(&script))
+            .unwrap_or_default()
     }
 
     fn launch(id: &str, extension: Value, script: &str) -> Skin {
@@ -619,8 +639,9 @@ mod tests {
     #[test]
     fn storage_survives_between_runs_and_lands_on_disk() {
         let _serial = SERIAL.lock().unwrap_or_else(|held| held.into_inner());
-        let file = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/claude-tmp/skin-host-tests/skin-data/storage/counter-store.json");
+        let file = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(
+            ".cache/claude-tmp/skin-host-tests/skin-data/storage/counter-store/counter-store.json",
+        );
         let _ = std::fs::remove_file(&file);
         launch(
             "counter-store",
@@ -722,7 +743,7 @@ mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|held| held.into_inner());
         sync(json!({}));
         data_dir();
-        store::forget("listener");
+        store::forget_skin("listener");
         launch(
             "listener",
             json!({
@@ -737,7 +758,7 @@ mod tests {
         let step = |value: Value, count: usize| {
             sync(value);
             wait(&|| {
-                store::storage("listener")
+                stored("listener")
                     .get("seen")
                     .and_then(Value::as_array)
                     .map_or(0, Vec::len)
@@ -765,7 +786,7 @@ mod tests {
         ended["library"] = json!({"watched": ["tt1"]});
         step(ended, 6);
         assert_eq!(
-            store::storage("listener")["seen"],
+            stored("listener")["seen"],
             json!([
                 "playback.started",
                 "playback.paused",
@@ -781,7 +802,7 @@ mod tests {
     fn declared_settings_are_stored_validated_and_passed_on() {
         let _serial = SERIAL.lock().unwrap_or_else(|held| held.into_inner());
         let file = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/claude-tmp/skin-host-tests/skin-data/settings/prefs.json");
+            .join(".cache/claude-tmp/skin-host-tests/skin-data/settings/prefs/prefs.json");
         let _ = std::fs::remove_file(&file);
         launch(
             "prefs",
@@ -851,11 +872,11 @@ mod tests {
         assert!(tracker_call("tracker-probe", "secret", Vec::new()).is_err());
         assert!(tracker_call("missing", "auth", Vec::new()).is_err());
         sync(player("Dune", false));
-        wait(&|| store::storage("tracker-probe").get("last") == Some(&json!("start:Dune")));
-        assert_eq!(store::storage("tracker-probe")["last"], "start:Dune");
+        wait(&|| stored("tracker-probe").get("last") == Some(&json!("start:Dune")));
+        assert_eq!(stored("tracker-probe")["last"], "start:Dune");
         sync(json!({}));
-        wait(&|| store::storage("tracker-probe").get("last") == Some(&json!("stop:Dune")));
-        assert_eq!(store::storage("tracker-probe")["last"], "stop:Dune");
+        wait(&|| stored("tracker-probe").get("last") == Some(&json!("stop:Dune")));
+        assert_eq!(stored("tracker-probe")["last"], "stop:Dune");
     }
 
     #[test]
@@ -877,11 +898,13 @@ mod tests {
         let root = std::path::PathBuf::from(std::env::var("HOME").unwrap())
             .join(".cache/claude-tmp/skin-host-tests/skin-data");
         for kind in ["storage", "settings"] {
-            let _ = std::fs::remove_file(root.join(kind).join("agenda.json"));
+            let _ = std::fs::remove_file(root.join(kind).join("example-agenda/agenda.json"));
         }
-        let skin =
-            fluxa_skin::load_skin(std::path::Path::new("../../shared/skins/examples/agenda"))
-                .unwrap();
+        let skin = fluxa_skin::load_skin(
+            std::path::Path::new("../../shared/skins/examples/agenda"),
+            None,
+        )
+        .unwrap();
         MANAGER
             .lock()
             .unwrap()
@@ -1020,7 +1043,7 @@ mod tests {
     fn tracker_rows_follow_the_scripts_own_status() {
         let _serial = SERIAL.lock().unwrap_or_else(|held| held.into_inner());
         data_dir();
-        store::forget("tracker-rows");
+        store::forget_skin("tracker-rows");
         launch(
             "tracker-rows",
             json!({

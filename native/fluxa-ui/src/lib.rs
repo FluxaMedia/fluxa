@@ -96,9 +96,9 @@ pub use screens::guide::{
     GuideChannel, GuideModel, GuideProgramme, NODE_GUIDE_CELL_SPAN, NODE_GUIDE_ROW_STRIDE,
 };
 pub use screens::player::{
-    ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerModel, PlayerOptions, PlayerPanel,
-    PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind, SourceBadge, StatsSection,
-    SyncRole, ToastGauge, CONTENT_WARNING_SECONDS, format_time, has_recommendations_view,
+    CONTENT_WARNING_SECONDS, ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerModel,
+    PlayerOptions, PlayerPanel, PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind,
+    SourceBadge, StatsSection, SyncRole, ToastGauge, format_time, has_recommendations_view,
     has_sources_view, is_sources_modal, player_base, player_cue, player_data, player_data_for,
     player_skinnable, player_toast_data, recommendations_data, set_skin_cue, sources_data,
     subtitle_lift, torrent_status_lines,
@@ -265,6 +265,16 @@ fn manifest_settings() -> &'static [serde_json::Value] {
             _ => Vec::new(),
         }
     })
+}
+
+pub fn shareable_setting(key: &str) -> bool {
+    manifest_settings()
+        .iter()
+        .filter(|entry| entry["key"] == key && entry["category"] != "account")
+        .any(|entry| match &entry["default"] {
+            serde_json::Value::String(choice) => !choice.is_empty(),
+            _ => entry["type"] == "boolean",
+        })
 }
 
 fn setting_default(key: &str) -> Option<&'static serde_json::Value> {

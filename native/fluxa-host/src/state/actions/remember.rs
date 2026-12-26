@@ -149,10 +149,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                             _ => Outcome::Close,
                         };
                         if let Some(gpu) = state.gpu.as_ref() {
-                            fluxa_ui::push_detail_modal_outcome(
-                                &gpu.ui,
-                                outcome,
-                            );
+                            fluxa_ui::push_detail_modal_outcome(&gpu.ui, outcome);
                         }
                     }
                     Local::SearchPick(index) => {
@@ -214,6 +211,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                     Local::Script(id, method, args) => crate::skins::script_act(&id, &method, args),
                     Local::Skins(op, id) => match op.as_str() {
                         "use" => crate::skins::use_skin(&id),
+                        "remove" => crate::skins::uninstall(&id),
                         "clear_css" => crate::skins::clear_custom_css(),
                         "allow_scripts" => crate::skins::set_scripts(&id, true),
                         "revoke_scripts" => crate::skins::set_scripts(&id, false),
@@ -522,12 +520,10 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 }
                 continue;
             }
-            let hero = state.gpu.as_ref().and_then(|gpu| {
-                fluxa_ui::active_home_hero(
-                    &gpu.ui,
-                    &state.home,
-                )
-            });
+            let hero = state
+                .gpu
+                .as_ref()
+                .and_then(|gpu| fluxa_ui::active_home_hero(&gpu.ui, &state.home));
             if let Some(native_action) = native_action_for_node(
                 node,
                 &state.home,
@@ -565,8 +561,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 state.calendar.selected_day = None;
                 reset_ui(state);
             } else if state.route == Route::Settings
-                && (state.settings.page_open
-                    || state.settings.section_open && !state.ui.has_pane())
+                && (state.settings.page_open || state.settings.section_open && !state.ui.has_pane())
             {
                 close_settings_section(state);
             } else if state.route == Route::Discover
@@ -580,9 +575,11 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 state.restore_search = Some(back);
             } else if state.route == Route::Detail && state.detail_origin != Route::Home {
                 crate::skins::close_page();
-                state.pending_native_actions.push(NativeAction::CoreCommand {
-                    command: navigation(state.detail_origin),
-                });
+                state
+                    .pending_native_actions
+                    .push(NativeAction::CoreCommand {
+                        command: navigation(state.detail_origin),
+                    });
             } else {
                 state.pending_native_actions.push(NativeAction::Back);
             }
@@ -628,8 +625,11 @@ pub(crate) fn submit_field(state: &mut RendererState, node: u64) -> bool {
         Some(crate::skins::Local::Profiles(op, index)) => {
             crate::screens::profiles::skin_op(state, &op, index)
         }
-        _ if crate::skins::field_name(node)
-            .is_some_and(|name| fluxa_ui::POSTER_FIELDS.iter().any(|field| field.key == name)) =>
+        _ if crate::skins::field_name(node).is_some_and(|name| {
+            fluxa_ui::POSTER_FIELDS
+                .iter()
+                .any(|field| field.key == name)
+        }) =>
         {
             state.access.field = None;
             state.focus_hint = None;

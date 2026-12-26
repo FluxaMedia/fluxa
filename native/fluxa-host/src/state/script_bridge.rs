@@ -32,12 +32,7 @@ fn library(state: &RendererState) -> Value {
 fn public_settings(state: &RendererState) -> Value {
     let mut values = (*state.settings.values).clone();
     if let Some(map) = values.as_object_mut() {
-        map.retain(|key, _| {
-            let key = key.to_ascii_lowercase();
-            !["token", "secret", "password", "apikey", "key"]
-                .iter()
-                .any(|word| key.contains(word))
-        });
+        map.retain(|key, _| fluxa_ui::shareable_setting(key));
     }
     values
 }
@@ -139,15 +134,16 @@ mod tests {
         let host = FluxaHost::new(1.0, None);
         host.peek(|state| {
             state.settings.values =
-                json!({"theme": "dark", "traktApiKey": "x", "authToken": "y"}).into();
+                json!({"themeId": "dark", "tmdbApiKey": "x", "usenetUsername": "y", "downloadDir": "/home/me"}).into();
             state.route = Route::Library;
             sync(state);
         });
         let app = skins::script_app();
         assert_eq!(app["navigation"]["route"], "library");
-        assert_eq!(app["settings"]["theme"], "dark");
-        assert!(app["settings"].get("traktApiKey").is_none());
-        assert!(app["settings"].get("authToken").is_none());
+        assert_eq!(app["settings"]["themeId"], "dark");
+        assert!(app["settings"].get("tmdbApiKey").is_none());
+        assert!(app["settings"].get("usenetUsername").is_none());
+        assert!(app["settings"].get("downloadDir").is_none());
         assert_eq!(app["player"], Value::Null);
     }
 

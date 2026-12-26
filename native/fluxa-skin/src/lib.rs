@@ -12,7 +12,8 @@ pub use expr::{Expr, Scope, Template, display, truthy};
 pub use extension::{Extension, ExtensionKind, Setting, SettingKind, parse_extension};
 pub use layout::{Action, Align, FormFactor, Justify, Node, Pad, Size, validate_node};
 pub use package::{
-    Manifest, NavEntry, Script, Skin, install, load_embedded, load_skin, load_skins, load_zip,
+    Manifest, NavEntry, Script, Skin, install, load_css, load_embedded, load_skin, load_skins,
+    load_zip, uninstall,
 };
 pub use resolve::{
     LazyList, ResolveCache, ResolveError, Resolved, ResolvedAction, Windows, resolve,

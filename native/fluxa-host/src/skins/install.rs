@@ -1,5 +1,13 @@
 use super::*;
 
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+const DOWNLOAD_LIMIT: u64 = 32 * 1024 * 1024;
+
 pub fn activate(data_dir: &Path, id: Option<&str>) -> std::io::Result<()> {
     let file = data_dir.join("active-skin");
     match id {
@@ -9,18 +17,34 @@ pub fn activate(data_dir: &Path, id: Option<&str>) -> std::io::Result<()> {
         }
     }
     load(data_dir);
-    ext::stop();
-    if let Ok(mut cache) = CACHE.lock() {
-        cache.clear();
-    }
-    if let Ok(mut data) = DATA.lock() {
-        data.clear();
-    }
     Ok(())
 }
 
 pub fn install(source: &Path, data_dir: &Path) -> Result<String, Vec<String>> {
-    fluxa_skin::install(source, &data_dir.join("skins"))
+    load_default();
+    let default = DEFAULT.read().ok().and_then(|slot| slot.clone());
+    fluxa_skin::install(source, &data_dir.join("skins"), default.as_deref())
+}
+
+pub(crate) fn uninstall(id: &str) {
+    let Some(data_dir) = MANAGER
+        .lock()
+        .ok()
+        .and_then(|manager| manager.data_dir.clone())
+    else {
+        return;
+    };
+    if let Err(error) = fluxa_skin::uninstall(&data_dir.join("skins"), id) {
+        set_message(Some(error.to_string()), false);
+        return;
+    }
+    store::forget_skin(id);
+    consent::forget(&data_dir, id);
+    let active = std::fs::read_to_string(data_dir.join("active-skin")).unwrap_or_default();
+    let kept = Some(active.trim()).filter(|active| !active.is_empty() && *active != id);
+    if let Err(error) = activate(&data_dir, kept) {
+        set_message(Some(error.to_string()), false);
+    }
 }
 
 pub(super) fn github_archive(url: &str) -> String {
@@ -155,6 +179,19 @@ fn refresh_remote(data_dir: &Path) -> bool {
         let Ok(staged) = fetch_skin(data_dir, &url) else {
             continue;
         };
+        let manifest = |dir: &Path| {
+            std::fs::read_to_string(dir.join("manifest.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .unwrap_or_default()
+        };
+        if manifest(&staged)["id"] != manifest(&folder.path())["id"] {
+            crate::host_log(format!(
+                "skin update from {url} has a different id, skipped"
+            ));
+            let _ = std::fs::remove_dir_all(&staged).or_else(|_| std::fs::remove_file(&staged));
+            continue;
+        }
         let current = std::fs::read_to_string(folder.path().join("style.css")).ok();
         let fresh = std::fs::read_to_string(staged.join("style.css")).ok();
         let script = |dir: &Path| std::fs::read_to_string(dir.join("ext/script.js")).ok();
@@ -174,15 +211,58 @@ fn refresh_remote(data_dir: &Path) -> bool {
     target_os = "windows",
     target_os = "android"
 ))]
+pub(super) fn trusted(url: &reqwest::Url) -> bool {
+    use std::net::IpAddr;
+    let host = url.host_str().unwrap_or_default();
+    match url.scheme() {
+        "https" => true,
+        "http" => match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+            Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
+            Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local(),
+            Err(_) => host == "localhost",
+        },
+        _ => false,
+    }
+}
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
 fn get(url: &str) -> Result<Vec<u8>, String> {
-    reqwest::blocking::Client::new()
-        .get(url)
+    use std::io::Read;
+    let url = reqwest::Url::parse(url).map_err(|error| error.to_string())?;
+    if !trusted(&url) {
+        return Err(format!("{url}: only https links can be installed"));
+    }
+    let follow = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() > 10 || !trusted(attempt.url()) {
+            attempt.stop()
+        } else {
+            attempt.follow()
+        }
+    });
+    let response = reqwest::blocking::Client::builder()
+        .redirect(follow)
         .timeout(std::time::Duration::from_secs(60))
-        .send()
+        .build()
+        .and_then(|client| client.get(url).send())
         .and_then(|response| response.error_for_status())
-        .and_then(|response| response.bytes())
-        .map(|bytes| bytes.to_vec())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if response.status().is_redirection() {
+        return Err("the link redirects to an address that is not https".to_owned());
+    }
+    let mut bytes = Vec::new();
+    response
+        .take(DOWNLOAD_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > DOWNLOAD_LIMIT {
+        return Err(format!("larger than {} MB", DOWNLOAD_LIMIT / 1024 / 1024));
+    }
+    Ok(bytes)
 }
 
 #[cfg(any(
@@ -272,20 +352,22 @@ pub(super) fn manager_data(language: &str) -> Value {
         return Value::Null;
     };
     let mut items = vec![json!({"id": "", "name": "Fluxa", "active": active.is_empty()})];
-    items.extend(manager.installed.iter().map(|(id, name, hosts, digest)| {
-        let scripts = if !hosts.is_empty() {
+    items.extend(manager.installed.iter().map(|skin| {
+        let id = &skin.id;
+        let scripts = if !skin.hosts.is_empty() {
             format!(
-                "{} {hosts}",
-                fluxa_ui::localized("skins.scripts_note", language)
+                "{} {}",
+                fluxa_ui::localized("skins.scripts_note", language),
+                skin.hosts.join(", ")
             )
-        } else if !digest.is_empty() {
+        } else if skin.scripted {
             fluxa_ui::localized("skins.scripts_local", language)
         } else {
             String::new()
         };
         json!({
             "id": id,
-            "name": name,
+            "name": skin.name,
             "active": *id == active,
             "scripts": scripts,
             "allowed": manager.allowed.contains(id),
@@ -357,7 +439,14 @@ pub(crate) fn set_scripts(id: &str, allow: bool) {
     else {
         return;
     };
-    let (skins, _) = fluxa_skin::load_skins(&data_dir.join("skins"));
+    let default = DEFAULT.read().ok().and_then(|slot| slot.clone());
+    let (mut skins, _) = fluxa_skin::load_skins(&data_dir.join("skins"), default.as_deref());
+    if let Some(active) = ACTIVE.read().ok().and_then(|slot| slot.clone())
+        && dev_folder().is_some()
+    {
+        skins.retain(|skin| skin.manifest.id != active.manifest.id);
+        skins.push(active.as_ref().clone());
+    }
     let Some(skin) = skins.iter().find(|skin| skin.manifest.id == id) else {
         return;
     };

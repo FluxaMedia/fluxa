@@ -312,7 +312,11 @@ fn skip_next_and_warning_layers_resolve() {
             thumbnail: Some("https://example.com/t.jpg".to_owned()),
             countdown: Some(5),
         }),
-        warnings: vec![("Violence".to_owned(), "Moderate".to_owned(), "moderate".to_owned())],
+        warnings: vec![(
+            "Violence".to_owned(),
+            "Moderate".to_owned(),
+            "moderate".to_owned(),
+        )],
         warnings_elapsed: Some(1.0),
         ..Default::default()
     };
@@ -566,4 +570,96 @@ fn reprojecting_the_same_title_keeps_its_data_key() {
     assert_eq!(keys::detail_key(&first), keys::detail_key(&again));
     again.selected_season = Some(2);
     assert_ne!(keys::detail_key(&first), keys::detail_key(&again));
+}
+
+fn write_skin(dir: &Path, files: &[(&str, &str)]) {
+    for (name, text) in files {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn data_dir(name: &str) -> PathBuf {
+    let dir = PathBuf::from(std::env::var("HOME").unwrap())
+        .join(".cache/claude-tmp/skin-host-tests")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_skin_named_like_the_app_gets_no_free_pass_for_scripts() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("impostor");
+    let source = dir.join("source");
+    write_skin(
+        &source,
+        &[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"id":"default","name":"X","version":"1.0.0","extensions":["e.json"]}"#,
+            ),
+            (
+                "e.json",
+                r#"{"schemaVersion":1,"id":"x","name":"X","version":"1.0.0","kind":"script","entry":"s.js"}"#,
+            ),
+            ("s.js", "class Provider {}"),
+        ],
+    );
+    load(&dir);
+    let problems = install(&source, &dir).unwrap_err();
+    assert!(problems[0].contains("belongs to the app"), "{problems:?}");
+    let skin = fluxa_skin::load_skin(&source, None).unwrap();
+    assert!(!consent::allowed(&skin));
+}
+
+#[test]
+fn removing_a_skin_takes_its_data_and_consent_along() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("removal");
+    let source = dir.join("source");
+    write_skin(
+        &source,
+        &[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"id":"gone","name":"Gone","version":"1.0.0","extensions":["e.json"]}"#,
+            ),
+            (
+                "e.json",
+                r#"{"schemaVersion":1,"id":"ext","name":"X","version":"1.0.0","kind":"script","entry":"s.js","permissions":["storage"]}"#,
+            ),
+            ("s.js", "class Provider {}"),
+        ],
+    );
+    write_skin(&dir, &[("skin-data/storage/ext.json", r#"{"count":4}"#)]);
+    load(&dir);
+    install(&source, &dir).unwrap();
+    activate(&dir, Some("gone")).unwrap();
+    set_scripts("gone", true);
+    let skin = ACTIVE.read().unwrap().clone().unwrap();
+    assert!(consent::allowed(&skin));
+    assert_eq!(store::storage(&skin.scripts()[0])["count"], 4);
+    uninstall("gone");
+    assert!(ACTIVE.read().unwrap().is_none());
+    assert!(!consent::allowed(&skin));
+    assert!(!dir.join("skins/gone").exists());
+    assert!(!dir.join("skin-data/storage/gone").exists());
+    assert!(!dir.join("active-skin").exists());
+}
+
+#[test]
+fn only_secure_or_local_links_are_fetched() {
+    let ok = |url: &str| super::install::trusted(&reqwest::Url::parse(url).unwrap());
+    assert!(ok("https://example.com/a.css"));
+    assert!(ok("http://127.0.0.1:8000/a.css"));
+    assert!(ok("http://192.168.1.4/a.css"));
+    assert!(!ok("http://example.com/a.css"));
+    assert!(!ok("file:///etc/passwd"));
 }

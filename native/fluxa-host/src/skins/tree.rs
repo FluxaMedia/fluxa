@@ -277,7 +277,9 @@ pub(crate) fn tree(
             (json_key(&data), Some(data))
         }
     };
-    ext::start(&skin);
+    if let Some(active) = ACTIVE.read().ok().and_then(|slot| slot.clone()) {
+        ext::start(&active);
+    }
     let content = fingerprint(
         screen,
         &skin,
@@ -466,13 +468,10 @@ pub(crate) fn tree(
                 Some("library") => {
                     fluxa_ui::publish_screen_cards(screen, &[library.cards(library_tab)])
                 }
-                Some("discover") => {
-                    fluxa_ui::publish_screen_cards(screen, &[&discover.results])
+                Some("discover") => fluxa_ui::publish_screen_cards(screen, &[&discover.results]),
+                Some("detail") => {
+                    fluxa_ui::publish_screen_cards(screen, &[&detail.similar, &detail.franchise])
                 }
-                Some("detail") => fluxa_ui::publish_screen_cards(
-                    screen,
-                    &[&detail.similar, &detail.franchise],
-                ),
                 _ => {}
             }
             if let Extra::Folder(model, tab) = extra {
@@ -716,14 +715,22 @@ fn trailer_item(home: &HomeModel) -> &str {
 }
 
 fn sound_icon(home: &HomeModel) -> &'static str {
-    if home.trailer_sound { "Volume" } else { "VolumeMuted" }
+    if home.trailer_sound {
+        "Volume"
+    } else {
+        "VolumeMuted"
+    }
 }
 
 fn live_home(home: &HomeModel) -> Vec<(&'static str, &'static str, Value)> {
     let mut live = vec![
         ("trailerItem", "home.trailerItem", json!(trailer_item(home))),
         ("soundIcon", "home.soundIcon", json!(sound_icon(home))),
-        ("trailer_sound", "home.trailer_sound", json!(home.trailer_sound)),
+        (
+            "trailer_sound",
+            "home.trailer_sound",
+            json!(home.trailer_sound),
+        ),
         ("heroOpen", "home.heroOpen", json!(hero_open_class(home))),
     ];
     if home.hero_pinned() {

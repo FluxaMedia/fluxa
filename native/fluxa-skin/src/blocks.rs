@@ -28,7 +28,8 @@ pub struct Blocks {
 pub fn extract(css: &str) -> Result<Blocks, Vec<String>> {
     let mut out = Blocks::default();
     let mut problems = Vec::new();
-    let mut rest = css;
+    let css = blank_comments(css);
+    let mut rest = css.as_str();
     while let Some(at) = next_at(rest) {
         out.css.push_str(&rest[..at]);
         let tail = &rest[at..];
@@ -59,6 +60,10 @@ pub fn extract(css: &str) -> Result<Blocks, Vec<String>> {
             "@skin" => out.meta.extend(declarations(body)),
             _ => out.css.push_str(&tail[..=close]),
         }
+        if matches!(kind, "@element" | "@page" | "@skin") {
+            let lines = tail[..=close].matches('\n').count();
+            out.css.extend(std::iter::repeat_n('\n', lines));
+        }
         rest = &tail[close + 1..];
     }
     out.css.push_str(rest);
@@ -67,6 +72,35 @@ pub fn extract(css: &str) -> Result<Blocks, Vec<String>> {
     } else {
         Err(problems)
     }
+}
+
+fn blank_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut quote = None;
+    let mut comment = false;
+    let mut chars = css.chars().peekable();
+    while let Some(c) = chars.next() {
+        if comment {
+            out.push(if c == '\n' { '\n' } else { ' ' });
+            if c == '*' && chars.next_if_eq(&'/').is_some() {
+                out.push(' ');
+                comment = false;
+            }
+            continue;
+        }
+        if quote.is_none() && c == '/' && chars.next_if_eq(&'*').is_some() {
+            out.push_str("  ");
+            comment = true;
+            continue;
+        }
+        match quote {
+            Some(open) if c == open || c == '\n' => quote = None,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn next_at(text: &str) -> Option<usize> {
@@ -319,27 +353,26 @@ fn page(name: &str, body: &str) -> Result<PageDef, String> {
     })
 }
 
-pub(crate) fn graft(root: &mut Node, element: &Element) -> bool {
-    let mut found = false;
-    if root
-        .class
-        .as_deref()
-        .is_some_and(|class| class.split_whitespace().any(|c| c == element.parent))
+pub(crate) fn graft(root: &mut Node, element: &Element, room: &mut usize) {
+    for child in &mut root.children {
+        graft(child, element, room);
+    }
+    if let Some(template) = root.template.as_mut().map(std::sync::Arc::make_mut) {
+        graft(template, element, room);
+    }
+    if *room > 0
+        && root
+            .class
+            .as_deref()
+            .is_some_and(|class| class.split_whitespace().any(|c| c == element.parent))
     {
         if element.start {
             root.children.insert(0, element.node.clone());
         } else {
             root.children.push(element.node.clone());
         }
-        found = true;
+        *room -= 1;
     }
-    for child in &mut root.children {
-        found |= graft(child, element);
-    }
-    if let Some(template) = root.template.as_mut().map(std::sync::Arc::make_mut) {
-        found |= graft(template, element);
-    }
-    found
 }
 
 pub fn files_from_css(
@@ -456,6 +489,27 @@ mod tests {
         assert_eq!(template.children[0].text.as_deref(), Some("{item.label}"));
         assert_eq!(template.action.as_ref().unwrap().name, "ext.x.go");
         assert!(template.class.as_deref().unwrap().contains("row"));
+    }
+
+    #[test]
+    fn comments_neither_hide_blocks_nor_shift_lines() {
+        let blocks = extract(
+            "@media (tv) { /* don't */ .a { gap: 8px; } }\n@element x {\n parent: .a; text: \"hi\";\n}\n.b { gap: 1px; }",
+        )
+        .unwrap();
+        assert_eq!(blocks.elements.len(), 1);
+        let line = blocks.css.lines().position(|line| line.contains(".b"));
+        assert_eq!(line, Some(4));
+    }
+
+    #[test]
+    fn an_element_placed_in_its_own_class_is_added_once() {
+        let blocks = extract("@element navbar { parent: .navbar; type: row; }").unwrap();
+        let mut root: Node =
+            serde_json::from_value(json!({"type": "row", "class": "navbar"})).unwrap();
+        graft(&mut root, &blocks.elements[0], &mut 10);
+        assert_eq!(root.children.len(), 1);
+        assert!(root.children[0].children.is_empty());
     }
 
     #[test]

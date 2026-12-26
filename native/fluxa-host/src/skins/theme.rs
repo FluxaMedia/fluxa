@@ -36,52 +36,51 @@ pub(crate) fn load(data_dir: &Path) {
     }
     load_default();
     super::install::watch_remote(data_dir.to_owned());
-    let (skins, problems) = fluxa_skin::load_skins(&data_dir.join("skins"));
+    let default = DEFAULT.read().ok().and_then(|slot| slot.clone());
+    let (mut skins, mut problems) =
+        fluxa_skin::load_skins(&data_dir.join("skins"), default.as_deref());
+    let mut wanted = std::fs::read_to_string(data_dir.join("active-skin"))
+        .map(|id| id.trim().to_owned())
+        .unwrap_or_default();
+    if let Some(path) = dev_folder() {
+        match load_dev(Path::new(&path), default.as_deref()) {
+            Some(Ok(skin)) => {
+                wanted.clone_from(&skin.manifest.id);
+                skins.retain(|other| other.manifest.id != wanted);
+                skins.push(skin);
+            }
+            Some(Err(found)) => {
+                problems.extend(found.into_iter().map(|error| format!("{path}: {error}")));
+            }
+            None => wanted = path,
+        }
+    }
     if let Ok(mut manager) = MANAGER.lock() {
         manager.data_dir = Some(data_dir.to_owned());
         manager.installed = skins
             .iter()
-            .map(|skin| {
-                (
-                    skin.manifest.id.clone(),
-                    skin.manifest.name.clone(),
-                    skin.script_hosts().join(", "),
-                    skin.script_digest().unwrap_or_default(),
-                )
+            .map(|skin| Installed {
+                id: skin.manifest.id.clone(),
+                name: skin.manifest.name.clone(),
+                hosts: skin.script_hosts(),
+                permissions: skin.script_permissions(),
+                scripted: !skin.scripts().is_empty(),
             })
             .collect();
         manager.allowed = consent::granted(data_dir, &skins);
         manager.generation += 1;
         super::tree::bump();
     }
+    store::adopt(&skins);
     for problem in problems {
         crate::host_log(format!("skins/{problem}"));
     }
-    let wanted = dev_folder()
-        .or_else(|| std::fs::read_to_string(data_dir.join("active-skin")).ok())
-        .map(|id| id.trim().to_owned())
-        .filter(|id| !id.is_empty());
-    let active = wanted.and_then(|id| {
-        let folder = Path::new(&id);
-        if folder.join("manifest.json").is_file() {
-            return match fluxa_skin::load_skin(folder) {
-                Ok(skin) => Some(Arc::new(skin)),
-                Err(problems) => {
-                    problems
-                        .iter()
-                        .for_each(|problem| crate::host_log(format!("skin {id}: {problem}")));
-                    None
-                }
-            };
-        }
-        skins
-            .into_iter()
-            .find(|skin| skin.manifest.id == id)
-            .map(Arc::new)
-    });
+    let active = skins
+        .into_iter()
+        .find(|skin| skin.manifest.id == wanted)
+        .map(Arc::new);
     apply_theme(active.as_deref());
     set_field("customCss", custom);
-    let default = DEFAULT.read().ok().and_then(|slot| slot.clone());
     let own = active.as_deref().map(|skin| {
         let mut merged = skin.clone();
         if let Some(default) = default.as_deref() {
@@ -99,6 +98,31 @@ pub(crate) fn load(data_dir: &Path) {
     if let Ok(mut slot) = ACTIVE.write() {
         *slot = own;
     }
+    ext::stop();
+    forget_trees();
+}
+
+fn load_dev(path: &Path, base: Option<&Skin>) -> Option<Result<Skin, Vec<String>>> {
+    if !is_package(path) {
+        None
+    } else if path.is_file() {
+        Some(fluxa_skin::load_css(path, base))
+    } else {
+        Some(fluxa_skin::load_skin(path, base))
+    }
+}
+
+fn forget_trees() {
+    if let Ok(mut cache) = CACHE.lock() {
+        cache.clear();
+    }
+    if let Ok(mut data) = DATA.lock() {
+        data.clear();
+    }
+    if let Ok(mut resolved) = RESOLVE.lock() {
+        resolved.clear();
+    }
+    touch();
 }
 
 pub(super) fn apply_theme(active: Option<&Skin>) {
