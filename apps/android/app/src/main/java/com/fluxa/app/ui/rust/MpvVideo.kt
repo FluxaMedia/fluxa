@@ -23,6 +23,7 @@ class MpvVideo(
     private var loaded = false
     private var shaders = ""
     private var motion = ""
+    private var software = false
     private var held = thumbnails?.optBoolean("hold") == true
     var error: String? = null
         private set
@@ -65,6 +66,7 @@ class MpvVideo(
     val duration get() = double("duration")
     val paused get() = Mpv.getProperty(mpv, "pause") == "yes"
     val buffering get() = Mpv.getProperty(mpv, "paused-for-cache") == "yes" || (loaded && Mpv.getProperty(mpv, "core-idle") == "yes" && !paused)
+    val buffered get() = (double("cache-buffering-state") / 100).toFloat().coerceIn(0f, 1f)
     val hasFrame get() = double("video-params/w") > 0
     val aspect: Double
         get() {
@@ -161,9 +163,24 @@ class MpvVideo(
     fun poll(): Boolean {
         val flags = Mpv.drain(mpv)
         if (flags and 1 != 0) {
-            error = (Mpv.getProperty(mpv, "last-error/message") ?: Mpv.getProperty(mpv, "last-error/error"))?.trim()?.take(180)
+            val last = Mpv.getProperty(mpv, "last-error")?.let { runCatching { JSONObject(it) }.getOrNull() }
+            error = listOf("message", "error").firstNotNullOfOrNull { key -> last?.optString(key)?.trim()?.ifEmpty { null } }
+                ?.take(180) ?: "loading failed"
         }
+        if (flags and 4 != 0) restoreDroppedVideo()
         return flags and 2 != 0
+    }
+
+    private fun restoreDroppedVideo() {
+        if (software || surface == 0L || Mpv.getProperty(mpv, "current-tracks/video/id") != null) return
+        val count = Mpv.getProperty(mpv, "track-list/count")?.toIntOrNull() ?: return
+        val video = (0 until count).map { "track-list/$it" }.firstOrNull {
+            Mpv.getProperty(mpv, "$it/type") == "video" && Mpv.getProperty(mpv, "$it/image") != "yes"
+        } ?: return
+        val id = Mpv.getProperty(mpv, "$video/id") ?: return
+        software = true
+        applyOutput()
+        Mpv.setProperty(mpv, "vid", id)
     }
 
     fun load(url: String, audioLanguage: String?, subtitleLanguage: String?, headers: List<Pair<String, String>> = emptyList()) {
@@ -202,12 +219,12 @@ class MpvVideo(
     }
 
     private fun applyOutput() {
-        if (shaders.isEmpty() && motion.isEmpty()) {
+        if (!software && shaders.isEmpty() && motion.isEmpty()) {
             Mpv.setProperty(mpv, "glsl-shaders", "")
             Mpv.setProperty(mpv, "hwdec", "mediacodec")
             Mpv.setProperty(mpv, "vo", "mediacodec_embed")
         } else {
-            Mpv.setProperty(mpv, "hwdec", "mediacodec")
+            Mpv.setProperty(mpv, "hwdec", if (software) "mediacodec-copy" else "mediacodec")
             Mpv.setProperty(mpv, "gpu-context", "android")
             Mpv.setProperty(mpv, "vo", "gpu-next")
             Mpv.setProperty(mpv, "glsl-shaders", "")

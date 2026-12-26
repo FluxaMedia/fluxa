@@ -76,7 +76,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
                 player.paused,
                 false,
                 player.hasFrame,
-                if (player.buffering) 0f else -1f,
+                if (player.buffering) player.buffered else -1f,
                 player.error,
             )
             handler.postDelayed(this, 250L)

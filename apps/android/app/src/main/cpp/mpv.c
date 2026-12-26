@@ -109,6 +109,8 @@ JNIEXPORT jint JNICALL FN(drain)(JNIEnv *env, jclass cls, jlong handle)
             flags |= 1;
         if (ev->event_id == MPV_EVENT_FILE_LOADED)
             flags |= 2;
+        if (ev->event_id == MPV_EVENT_PLAYBACK_RESTART)
+            flags |= 4;
     }
     return flags;
 }
