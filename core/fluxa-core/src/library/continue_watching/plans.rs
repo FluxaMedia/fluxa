@@ -101,18 +101,16 @@ pub(crate) fn format_episode_line_json(
 
     if (season.is_none() || episode.is_none())
         && let Some(id) = last_video_id.filter(|id| !id.is_empty())
+        && let Some((_, s, e)) = crate::parse_episode_locator(id)
+        && s > 0
+        && e > 0
     {
-        if let Some((_, s, e)) = crate::parse_episode_locator(id)
-            && s > 0
-            && e > 0
-        {
-            let (s, e) = (i64::from(s), i64::from(e));
-            if season.is_none() {
-                season = Some(s);
-            }
-            if episode.is_none() {
-                episode = Some(e);
-            }
+        let (s, e) = (i64::from(s), i64::from(e));
+        if season.is_none() {
+            season = Some(s);
+        }
+        if episode.is_none() {
+            episode = Some(e);
         }
     }
 

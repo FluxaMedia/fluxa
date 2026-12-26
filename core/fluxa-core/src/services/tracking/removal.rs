@@ -29,7 +29,13 @@ pub(crate) fn playback_removal_json(args_json: &str) -> Option<String> {
         return Some("[]".to_owned());
     };
     let plan = |method: &str, path: String| {
-        request(provider, &args, method, format!("{base}{path}"), Value::Null)
+        request(
+            provider,
+            &args,
+            method,
+            format!("{base}{path}"),
+            Value::Null,
+        )
     };
     let requests: Vec<Value> = match args.get("sessions") {
         None => vec![plan("GET", "/sync/playback".to_owned())],
