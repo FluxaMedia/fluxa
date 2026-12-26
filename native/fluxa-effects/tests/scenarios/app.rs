@@ -320,3 +320,43 @@ fn clearing_progress_removes_the_continue_watching_entry() {
 
     assert_eq!(app.at("/library/savedPlaybackProgress"), Value::Null);
 }
+
+#[test]
+fn clearing_progress_works_when_the_saved_source_is_no_longer_connected() {
+    let scenario = Scenario::start();
+    let app = scenario.app_with_profile(json!({"id": "p1", "name": "Me"}));
+    app.store("prefs_p1", json!({"continueWatchingSource": "simkl"}));
+    app.dispatch(json!({
+        "type": "savePlaybackProgressRequested", "profile": null, "meta": movie(),
+        "timeOffset": 50, "duration": 100
+    }));
+
+    app.dispatch(
+        json!({"type": "clearPlaybackProgressRequested", "profile": null, "meta": movie()}),
+    );
+
+    assert_eq!(app.at("/library/lastWriteError"), Value::Null);
+    assert_eq!(app.at("/library/savedPlaybackProgress"), Value::Null);
+}
+
+#[test]
+fn a_disconnected_source_is_corrected_on_disk_at_startup() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("sources-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let storage = fluxa_effects::Storage::open(dir).expect("storage");
+    storage
+        .write_json("profiles", &json!([{"id": "p1", "nuvioAccessToken": "test"}]))
+        .expect("profiles");
+    storage
+        .write_json("active_profile_id", &json!("p1"))
+        .expect("active profile");
+    storage
+        .write_json("prefs_p1", &json!({"continueWatchingSource": "simkl"}))
+        .expect("prefs");
+
+    fluxa_effects::persisted_runtime_state(&storage, json!({}));
+
+    let prefs = storage.read_json("prefs_p1").expect("read").expect("prefs");
+    assert_eq!(prefs["continueWatchingSource"], "nuvio");
+}

@@ -995,16 +995,21 @@ pub fn persisted_runtime_state(storage: &Storage, default_prefs: Value) -> Value
         .to_owned();
     adopt_legacy_documents(storage, &active_id);
     let active_profile = plan.get("activeProfile").cloned().unwrap_or(Value::Null);
-    let mut prefs = storage
+    let stored = storage
         .read_json(&Storage::prefs_key(&active_id))
         .ok()
-        .flatten()
-        .unwrap_or(default_prefs);
+        .flatten();
+    let mut prefs = stored.clone().unwrap_or(default_prefs);
     if let Some(connected) = core_value(
         "connectedSourcePrefs",
         json!({"prefs": prefs, "profile": active_profile}),
     ) {
         prefs = connected;
+    }
+    if stored.is_some_and(|stored| stored != prefs)
+        && let Err(error) = storage.write_json(&Storage::prefs_key(&active_id), &prefs)
+    {
+        crate::log!("[fluxa-session] saving the connected sources failed: {error}");
     }
     let owner = core_value(
         "effectiveAddonsOwnerId",

@@ -157,18 +157,7 @@ impl EffectExecutor {
         prefs: &Value,
         source: Option<&str>,
     ) -> Result<Value, String> {
-        let nuvio_connected = profile
-            .get("nuvioAccessToken")
-            .and_then(Value::as_str)
-            .is_some_and(|token| !token.is_empty());
-        let requested = source
-            .or_else(|| prefs.get("continueWatchingSource")?.as_str())
-            .unwrap_or("local");
-        let provider = core_value(
-            "continueWatchingSourcePlan",
-            json!({"source": requested, "nuvioConnected": nuvio_connected, "profile": profile}),
-        )
-        .and_then(|plan| plan.get("provider")?.as_str().map(ToOwned::to_owned));
+        let provider = continue_watching_provider(profile, prefs, source);
         match provider.as_deref() {
             Some("nuvio") => {
                 let snapshot = self
@@ -195,6 +184,7 @@ impl EffectExecutor {
                 let items = snapshot
                     .and_then(|snapshot| snapshot.get("continueWatching").cloned())
                     .unwrap_or_else(|| json!([]));
+                let items = self.without_dismissed(other, profile_id, items);
                 let items = if other == "simkl" {
                     self.enrich_simkl_items(profile.clone(), items).await
                 } else {
@@ -515,19 +505,20 @@ impl EffectExecutor {
                 .filter(|profile| profile.is_object()),
         )?;
         let profile = self.stored_profile(&profile_id);
-        let source = self
+        let prefs = self
             .storage
             .read_json(&Storage::prefs_key(&profile_id))?
-            .and_then(|prefs| {
-                prefs
-                    .get("continueWatchingSource")?
-                    .as_str()
-                    .map(ToOwned::to_owned)
-            });
-        if let Some(provider) = source.filter(|source| providers::is_provider(source)) {
-            return Err(format!(
-                "removing continue watching entries from {provider} is not supported"
-            ));
+            .unwrap_or_else(|| json!({}));
+        if let Some(provider) = continue_watching_provider(&profile, &prefs, None)
+            .filter(|provider| providers::is_provider(provider))
+        {
+            self.remove_provider_continue_watching(&provider, &profile_id, &profile, content_id)
+                .await
+                .inspect_err(|error| {
+                    crate::report!(
+                        "[fluxa-native] {provider} continue watching removal failed: {error}"
+                    )
+                })?;
         }
         if self.nuvio_session(&profile).await.ok().flatten().is_some() {
             let key = account::account_source(&profile, "progress")
@@ -1140,4 +1131,23 @@ mod card_basics_tests {
         assert_eq!(items[0]["logo"], "https://example.com/own.png");
         assert_eq!(missing, [("tt2".to_owned(), "series".to_owned())]);
     }
+}
+
+fn continue_watching_provider(
+    profile: &Value,
+    prefs: &Value,
+    source: Option<&str>,
+) -> Option<String> {
+    let nuvio_connected = profile
+        .get("nuvioAccessToken")
+        .and_then(Value::as_str)
+        .is_some_and(|token| !token.is_empty());
+    let requested = source
+        .or_else(|| prefs.get("continueWatchingSource")?.as_str())
+        .unwrap_or("local");
+    core_value(
+        "continueWatchingSourcePlan",
+        json!({"source": requested, "nuvioConnected": nuvio_connected, "profile": profile}),
+    )
+    .and_then(|plan| plan.get("provider")?.as_str().map(ToOwned::to_owned))
 }

@@ -5,6 +5,7 @@ mod anime;
 use anime::*;
 mod simkl;
 use simkl::*;
+mod removal;
 mod rewatch;
 use rewatch::*;
 pub use rewatch::{set_simkl_rewatch_intent, simkl_plan_lacks_rewatch};
