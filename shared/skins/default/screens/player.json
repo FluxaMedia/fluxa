@@ -1029,7 +1029,8 @@
                     "children": [
                       {
                         "type": "text",
-                        "text": "{chip.label}"
+                        "text": "{chip.label}",
+                        "class": "chip-label"
                       }
                     ]
                   }
