@@ -116,12 +116,17 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             continue;
         }
         if let NativeAction::PlayTrailer { item, urls } = &action {
+            let playable = state.trailers.playable(urls.clone());
+            if playable.first() != urls.first() {
+                state.open_url = urls.first().cloned();
+                continue;
+            }
             if let Some(video) = state.video.as_mut() {
                 video.stop();
             }
             state.player = Some(crate::playback::player::PlayerSession::trailer(
                 item.clone(),
-                urls,
+                &playable,
             ));
             state.scroll.reset(ScrollKey::Screen(Route::Player));
             state.ui = UiTree::default();

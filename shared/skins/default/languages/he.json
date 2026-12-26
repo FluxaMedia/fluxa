@@ -4120,6 +4120,8 @@
   "settings.tmdb_language": "שפת TMDB",
   "settings.tmdb_episodes": "פרקים",
   "settings.tmdb_season_posters": "פוסטרים של עונות",
+  "settings.youtube_trailers_in_app": "ניגון טריילרים מ-YouTube באפליקציה",
+  "settings.row.youtubeTrailersInApp.description": "כשכבוי, רק טריילרים ישירים מהתוסף מנוגנים כאן וטריילרים של YouTube נפתחים בדפדפן",
   "settings.row.tmdbEnrichmentEnabled.description": "נתוני TMDB מחליפים את נתוני התוסף בדפי הכותרים",
   "settings.row.tmdbLanguage.description": "אוטומטי משתמש בשפת האפליקציה",
   "settings.row.tmdbBasicInfoEnabled.description": "שם, תקציר וז׳אנרים",

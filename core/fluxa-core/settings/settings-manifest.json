@@ -1557,6 +1557,13 @@
       "category": "appearance"
     },
     {
+      "key": "youtubeTrailersInApp",
+      "type": "boolean",
+      "default": true,
+      "scope": "profile",
+      "category": "appearance"
+    },
+    {
       "key": "traktCommentsEnabled",
       "type": "boolean",
       "default": false,

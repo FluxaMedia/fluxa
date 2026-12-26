@@ -4120,6 +4120,8 @@
   "settings.tmdb_language": "لغة TMDB",
   "settings.tmdb_episodes": "الحلقات",
   "settings.tmdb_season_posters": "ملصقات المواسم",
+  "settings.youtube_trailers_in_app": "تشغيل إعلانات YouTube داخل التطبيق",
+  "settings.row.youtubeTrailersInApp.description": "عند الإيقاف تُشغَّل هنا إعلانات الإضافة المباشرة فقط وتُفتح إعلانات YouTube في المتصفح",
   "settings.row.tmdbEnrichmentEnabled.description": "تحل بيانات TMDB محل بيانات الإضافة في صفحات العناوين",
   "settings.row.tmdbLanguage.description": "التلقائي يتبع لغة التطبيق",
   "settings.row.tmdbBasicInfoEnabled.description": "العنوان والملخص والتصنيفات",

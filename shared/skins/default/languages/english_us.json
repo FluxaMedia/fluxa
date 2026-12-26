@@ -4120,6 +4120,8 @@
   "settings.tmdb_language": "TMDB language",
   "settings.tmdb_episodes": "Episodes",
   "settings.tmdb_season_posters": "Season posters",
+  "settings.youtube_trailers_in_app": "Play YouTube trailers in the app",
+  "settings.row.youtubeTrailersInApp.description": "When off, only your addon's direct trailers play here and YouTube ones open in the browser",
   "settings.row.tmdbEnrichmentEnabled.description": "TMDB replaces your addon's details on title pages",
   "settings.row.tmdbLanguage.description": "Automatic follows the app language",
   "settings.row.tmdbBasicInfoEnabled.description": "Title, synopsis and genres",

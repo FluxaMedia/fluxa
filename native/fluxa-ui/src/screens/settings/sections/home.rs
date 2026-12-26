@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const HOME_SETTINGS: [SettingsRow; 10] = [
+pub(in super::super) const HOME_SETTINGS: [SettingsRow; 11] = [
     row("Show hero section", "showHeroSection", &[]),
     row("Hero follows focus", "followFocusHero", &[]),
     row("Hero artwork", "homeHeroArtwork", &["backdrop", "poster"]),
@@ -13,11 +13,16 @@ pub(in super::super) const HOME_SETTINGS: [SettingsRow; 10] = [
         "autoplayTrailerDelaySecs",
         &["0", "2", "4", "6", "10"],
     ),
+    row(
+        "Play YouTube trailers in the app",
+        "youtubeTrailersInApp",
+        &[],
+    ),
     row("Shorten synopsis", "shortenSynopsis", &[]),
     row("Catalog type suffix", "catalogTypeSuffixEnabled", &[]),
 ];
 
-pub(in super::super) const HOME_GROUPS: [(usize, &str); 1] = [(10, "settings.group.home")];
+pub(in super::super) const HOME_GROUPS: [(usize, &str); 1] = [(11, "settings.group.home")];
 
 pub(in super::super) const CONTINUE_SETTINGS: [SettingsRow; 10] = [
     row("Continue Watching shelf", "continueWatchingEnabled", &[]),

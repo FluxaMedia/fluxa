@@ -4120,6 +4120,8 @@
   "settings.tmdb_language": "TMDB dili",
   "settings.tmdb_episodes": "Bölümler",
   "settings.tmdb_season_posters": "Sezon posterleri",
+  "settings.youtube_trailers_in_app": "YouTube fragmanlarını uygulamada oynat",
+  "settings.row.youtubeTrailersInApp.description": "Kapalıyken yalnızca eklentinin doğrudan fragmanları burada oynar, YouTube olanlar tarayıcıda açılır",
   "settings.row.tmdbEnrichmentEnabled.description": "Başlık sayfalarında eklentinin bilgileri yerine TMDB kullanılır",
   "settings.row.tmdbLanguage.description": "Otomatik, uygulama dilini kullanır",
   "settings.row.tmdbBasicInfoEnabled.description": "Ad, özet ve türler",

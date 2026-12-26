@@ -44,6 +44,7 @@ pub(crate) struct Trailers {
     click: Option<(Instant, fluxa_ui::gfx::Pos2)>,
     swallow_release: bool,
     opening: Option<(Instant, u64)>,
+    direct_only: bool,
 }
 
 pub(crate) struct AmbientVideo {
@@ -111,41 +112,41 @@ impl Trailers {
         Arc::new(json!({"fetched": self.fetched, "ids": self.fetched_ids}))
     }
 
-    fn fetched_urls(&self, id: &str) -> Vec<String> {
-        self.fetched
-            .get(id)
-            .and_then(Value::as_array)
+    pub(crate) fn playable(&self, urls: Vec<String>) -> Vec<String> {
+        if !self.direct_only {
+            return urls;
+        }
+        trailer_sources(&urls)
             .into_iter()
-            .flatten()
-            .filter_map(|trailer| {
-                ["url", "link"]
-                    .into_iter()
-                    .find_map(|key| trailer.get(key).and_then(Value::as_str))
+            .filter_map(|source| match source {
+                TrailerSource::Direct(url) => Some(url),
+                TrailerSource::YouTube(_) => None,
             })
-            .take(6)
-            .map(ToOwned::to_owned)
             .collect()
     }
 
-    fn urls_for(&self, id: &str, raw: &Value) -> Vec<String> {
-        let urls: Vec<String> = raw
-            .get("trailers")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|trailer| {
-                ["url", "link"]
-                    .into_iter()
-                    .find_map(|key| trailer.get(key).and_then(Value::as_str))
-            })
-            .take(6)
-            .map(ToOwned::to_owned)
-            .collect();
+    fn set_direct_only(&mut self, direct_only: bool) {
+        if self.direct_only != direct_only {
+            self.direct_only = direct_only;
+            self.fetched_ids.clear();
+        }
+    }
+
+    fn playable_or_fetched(&self, id: &str, urls: Vec<String>) -> Vec<String> {
+        let urls = self.playable(urls);
         if urls.is_empty() {
             self.fetched_urls(id)
         } else {
             urls
         }
+    }
+
+    fn fetched_urls(&self, id: &str) -> Vec<String> {
+        self.playable(trailer_urls(self.fetched.get(id)))
+    }
+
+    fn urls_for(&self, id: &str, raw: &Value) -> Vec<String> {
+        self.playable_or_fetched(id, trailer_urls(raw.get("trailers")))
     }
 
     pub(crate) fn set_targets(&mut self, targets: Vec<Value>) {
@@ -158,6 +159,21 @@ impl Trailers {
             })
             .collect();
     }
+}
+
+fn trailer_urls(trailers: Option<&Value>) -> Vec<String> {
+    trailers
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|trailer| {
+            ["url", "link"]
+                .into_iter()
+                .find_map(|key| trailer.get(key).and_then(Value::as_str))
+        })
+        .take(6)
+        .map(ToOwned::to_owned)
+        .collect()
 }
 
 struct Wanted {
@@ -179,11 +195,9 @@ fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
         .and_then(|gpu| fluxa_ui::take_video_request(&gpu.ui))
     {
         *kind = request.kind;
-        let urls = if request.urls.is_empty() {
-            state.trailers.fetched_urls(&request.item)
-        } else {
-            request.urls
-        };
+        let urls = state
+            .trailers
+            .playable_or_fetched(&request.item, request.urls);
         return Some(Wanted {
             key: request.item,
             urls,
@@ -197,11 +211,9 @@ fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
     if settings.bool_value("autoplayTrailer")
         && let Some(slide) = crate::screens::ambient::current_slide(state)
     {
-        let urls = if slide.trailers.is_empty() {
-            state.trailers.fetched_urls(&slide.id)
-        } else {
-            slide.trailers.clone()
-        };
+        let urls = state
+            .trailers
+            .playable_or_fetched(&slide.id, slide.trailers.clone());
         return Some(Wanted {
             key: slide.id.clone(),
             urls,
@@ -231,7 +243,7 @@ fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
         }
         return Some(Wanted {
             key: state.detail.id.clone(),
-            urls: state.detail.trailers.clone(),
+            urls: state.trailers.playable(state.detail.trailers.clone()),
             delay: delay("autoplayTrailerDelaySecs"),
             hero: false,
             poster: false,
@@ -260,11 +272,7 @@ fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
             }
             let hero = focus_hero(state)?;
             let key = hero.item_id.clone()?;
-            let urls = if hero.trailers.is_empty() {
-                state.trailers.fetched_urls(&key)
-            } else {
-                hero.trailers
-            };
+            let urls = state.trailers.playable_or_fetched(&key, hero.trailers);
             Some(Wanted {
                 key,
                 urls,
@@ -277,7 +285,7 @@ fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
         Route::Detail if settings.bool_value("autoplayTrailer") && !state.detail.id.is_empty() => {
             Some(Wanted {
                 key: state.detail.id.clone(),
-                urls: state.detail.trailers.clone(),
+                urls: state.trailers.playable(state.detail.trailers.clone()),
                 delay: delay("autoplayTrailerDelaySecs"),
                 hero: false,
                 poster: false,
@@ -502,10 +510,9 @@ fn queue_focus_hero(state: &mut RendererState) {
         .targets
         .iter()
         .any(|target| target.get("id") == Some(&id));
-    if hero.trailers.is_empty()
-        && trailers
-            .fetched_urls(id.as_str().unwrap_or_default())
-            .is_empty()
+    if trailers
+        .playable_or_fetched(id.as_str().unwrap_or_default(), hero.trailers.clone())
+        .is_empty()
         && !queued
         && !trailers.fetched_ids.contains(&id)
     {
@@ -535,19 +542,26 @@ fn fetch(state: &mut RendererState) {
     let Some(session) = state.session.as_ref() else {
         return;
     };
-    let api_key = state
-        .settings
-        .values
-        .get("tmdbApiKey")
-        .and_then(Value::as_str)
+    let groups = core_value(
+        "tmdbEnrichment",
+        json!({
+            "step": "groups",
+            "prefs": &*state.settings.values,
+            "language": profile_language(
+                session
+                    .snapshot()
+                    .pointer("/profile/active")
+                    .unwrap_or(&Value::Null),
+            ),
+        }),
+    )
+    .unwrap_or(Value::Null);
+    let api_key = Some(&state.settings)
+        .filter(|_| !trailers.direct_only && groups["trailers"] == true)
+        .and_then(|settings| settings.str_value("tmdbApiKey"))
         .unwrap_or_default()
         .to_owned();
-    let language = profile_language(
-        session
-            .snapshot()
-            .pointer("/profile/active")
-            .unwrap_or(&Value::Null),
-    );
+    let language = groups["language"].as_str().unwrap_or("en-US").to_owned();
     let targets = std::mem::take(&mut trailers.targets);
     trailers.fetching = Some(
         session
@@ -635,7 +649,10 @@ fn queue_ambient(state: &mut RendererState) {
     };
     let id = Value::String(slide.id.clone());
     let raw = slide.raw.clone();
-    let missing = slide.trailers.is_empty() && state.trailers.fetched_urls(&slide.id).is_empty();
+    let missing = state
+        .trailers
+        .playable_or_fetched(&slide.id, slide.trailers.clone())
+        .is_empty();
     let trailers = &mut state.trailers;
     let queued = trailers
         .targets
@@ -677,6 +694,9 @@ fn queue_expanded(state: &mut RendererState) {
 
 pub(crate) fn tick(state: &mut RendererState) {
     open_held_hero(state);
+    state
+        .trailers
+        .set_direct_only(!state.settings.bool_value("youtubeTrailersInApp"));
     if let Some(rect) = crate::images::dom_images::take_hole()
         && let Some(video) = state.video.as_mut()
     {
