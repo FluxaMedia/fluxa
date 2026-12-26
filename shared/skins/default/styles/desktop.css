@@ -202,7 +202,7 @@
   .player .bar { height: 6px; }
   .player .readout { width: 5rem; }
   .player .panel-width, .player .sync-panel { width: 425px; }
-  .player .switch { width: 4.4rem; height: 2.5rem; }
+  .player .switch { width: 3.5rem; height: 2rem; }
   .player .code { width: 350px; }
   .player .chat-input { width: 18.75rem; }
 }

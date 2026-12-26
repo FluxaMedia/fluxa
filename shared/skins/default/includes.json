@@ -6411,6 +6411,30 @@
             "when": "row.badge"
           },
           {
+            "type": "row",
+            "class": "switch",
+            "props": {
+              "selected": "{row.on}"
+            },
+            "when": "row.switch",
+            "children": [
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "row.on"
+              },
+              {
+                "type": "column",
+                "class": "knob"
+              },
+              {
+                "type": "spacer",
+                "class": "grow",
+                "when": "!row.on"
+              }
+            ]
+          },
+          {
             "type": "icon",
             "when": "row.selected",
             "props": {
