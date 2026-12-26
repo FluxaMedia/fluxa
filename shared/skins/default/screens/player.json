@@ -1164,24 +1164,39 @@
     {
       "type": "column",
       "when": "player.warnings",
+      "class": "fullscreen layer warning-layer",
       "children": [
         {
           "type": "column",
-          "class": "warning-box",
+          "class": "warning-list",
           "children": [
             {
               "each": "player.warnings",
               "as": "line",
               "template": {
-                "type": "text",
-                "text": "{line.text}",
-                "style": "meta"
+                "type": "row",
+                "class": "warning-row warning-{line.index}",
+                "children": [
+                  {
+                    "type": "column",
+                    "class": "warning-bar {line.level}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "{line.label}",
+                    "class": "warning-label"
+                  },
+                  {
+                    "type": "text",
+                    "text": "{line.severity}",
+                    "class": "warning-level"
+                  }
+                ]
               }
             }
           ]
         }
-      ],
-      "class": "fullscreen layer left"
+      ]
     },
     {
       "type": "stack",

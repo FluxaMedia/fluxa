@@ -96,7 +96,7 @@ pub use screens::guide::{
 pub use screens::player::{
     ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerModel, PlayerOptions, PlayerPanel,
     PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind, SourceBadge, StatsSection,
-    SyncRole, ToastGauge, content_warning_duration, format_time, has_recommendations_view,
+    SyncRole, ToastGauge, CONTENT_WARNING_SECONDS, format_time, has_recommendations_view,
     has_sources_view, is_sources_modal, player_base, player_cue, player_data, player_data_for,
     player_skinnable, player_toast_data, recommendations_data, set_skin_cue, sources_data,
     subtitle_lift, torrent_status_lines,

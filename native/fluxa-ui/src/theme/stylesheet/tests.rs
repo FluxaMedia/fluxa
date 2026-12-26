@@ -842,3 +842,30 @@ fn second_class_keeps_its_animation() {
     let plan = plan_in(&sheet, "a", &["b"]).expect("plan");
     assert_eq!(plan.animation.map(|animation| animation.name), Some("fade".to_owned()));
 }
+
+#[test]
+fn delayed_animation_holds_its_first_frame_until_the_delay_passes() {
+    let sheet = Sheet::parse(
+        r#"{"@keyframes fade":{"0%":{"opacity":0.0},"100%":{"opacity":1.0}},
+                "a":{"animation":"fade 1s 2s linear"}}"#,
+    )
+    .expect("parses");
+    let animation = sheet.rules["a"].animation.as_ref().expect("animation");
+    let context = crate::gfx::Context::default();
+    let id = Id::new("row");
+    let at = |time: f64| {
+        let mut opacity = 0.0;
+        let input = crate::gfx::FrameInput {
+            time,
+            ..Default::default()
+        };
+        context.run(input, |context| {
+            opacity = animate(context, &sheet, id, animation, Style::blank()).opacity;
+        });
+        opacity
+    };
+    assert_eq!(at(10.0), 0.0);
+    assert_eq!(at(11.5), 0.0);
+    assert!((at(12.5) - 0.5).abs() < 0.01);
+    assert_eq!(at(14.0), 1.0);
+}

@@ -373,6 +373,7 @@ enum Easing {
 struct Animation {
     name: String,
     duration: f32,
+    delay: f32,
     easing: Easing,
     infinite: bool,
     alternate: bool,

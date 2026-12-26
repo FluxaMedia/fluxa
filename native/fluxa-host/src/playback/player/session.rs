@@ -43,7 +43,7 @@ pub(crate) struct PlayerSession {
     pub(super) pending_addons: Vec<String>,
     pub(super) warnings_rx: Option<Receiver<Option<Value>>>,
     pub(super) warnings_requested: bool,
-    pub(super) warnings: Vec<(String, String)>,
+    pub(super) warnings: Vec<(String, String, String)>,
     pub(super) warnings_clock: Option<f32>,
     pub(super) last_pump: Instant,
     pub(super) thumbnail: Option<(f64, fluxa_ui::gfx::TextureHandle)>,

@@ -312,7 +312,7 @@ fn skip_next_and_warning_layers_resolve() {
             thumbnail: Some("https://example.com/t.jpg".to_owned()),
             countdown: Some(5),
         }),
-        warnings: vec![("Violence".to_owned(), "Moderate".to_owned())],
+        warnings: vec![("Violence".to_owned(), "Moderate".to_owned(), "moderate".to_owned())],
         warnings_elapsed: Some(1.0),
         ..Default::default()
     };

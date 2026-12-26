@@ -70,7 +70,7 @@ pub struct PlayerModel {
     pub thumbnail: Option<(f64, TextureId)>,
     pub filmstrip: Vec<(f64, TextureId, Vec2)>,
     pub filmstrip_step: f64,
-    pub warnings: Vec<(String, String)>,
+    pub warnings: Vec<(String, String, String)>,
     pub warnings_elapsed: Option<f32>,
     pub language: String,
     pub upscaling: String,
@@ -165,15 +165,7 @@ pub struct SourceBadge {
     pub essential: bool,
 }
 
-const WARNING_BAR: f32 = 0.3;
-const WARNING_STAGGER: f32 = 0.08;
-const WARNING_FADE: f32 = 0.25;
-const WARNING_HOLD: f32 = 5.0;
-
-pub fn content_warning_duration(rows: usize) -> f32 {
-    let rows = rows as f32 * WARNING_STAGGER + WARNING_FADE;
-    WARNING_BAR * 2.0 + rows * 2.0 + WARNING_HOLD
-}
+pub const CONTENT_WARNING_SECONDS: f32 = 6.0;
 
 impl PlayerModel {
     fn has_video(&self) -> bool {
@@ -612,7 +604,12 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             "cancel": t("common.cancel"),
         })),
         "warnings": if player.warnings_elapsed.is_some() {
-            player.warnings.iter().map(|(label, severity)| serde_json::json!({"text": format!("{label} · {severity}")})).collect()
+            player.warnings.iter().enumerate().map(|(index, (label, severity, level))| serde_json::json!({
+                "label": label,
+                "severity": format!(" · {severity}"),
+                "level": level,
+                "index": index,
+            })).collect()
         } else {
             Vec::new()
         },

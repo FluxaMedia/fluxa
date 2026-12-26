@@ -258,13 +258,13 @@ pub(super) fn tick_warnings(player: &mut PlayerSession) {
     if !player.status.paused {
         *clock += delta.min(0.25);
     }
-    if *clock > fluxa_ui::content_warning_duration(player.warnings.len()) {
+    if *clock > fluxa_ui::CONTENT_WARNING_SECONDS {
         player.warnings.clear();
         player.warnings_clock = None;
     }
 }
 
-pub(super) fn build_warnings(response: &Value, language: &str) -> Option<Vec<(String, String)>> {
+pub(super) fn build_warnings(response: &Value, language: &str) -> Option<Vec<(String, String, String)>> {
     let label = |key: &str| fluxa_ui::localized(&format!("content_warning.{key}"), language);
     let labels = [
         "nudity",
@@ -292,6 +292,7 @@ pub(super) fn build_warnings(response: &Value, language: &str) -> Option<Vec<(St
                 Some((
                     warning.get("label")?.as_str()?.to_owned(),
                     warning.get("severity")?.as_str()?.to_owned(),
+                    warning.get("level")?.as_str()?.to_owned(),
                 ))
             })
             .collect(),

@@ -344,7 +344,7 @@ pub(super) fn animate(
     let mut rest = rest;
     rest.looping = animation.infinite;
     let cycle = if animation.infinite {
-        (now as f32 / animation.duration.max(0.001)).rem_euclid(laps)
+        ((now as f32 - animation.delay) / animation.duration.max(0.001)).rem_euclid(laps)
     } else {
         let frame = context.cumulative_frame_nr();
         let key = id.with("keyframes");
@@ -353,7 +353,8 @@ pub(super) fn animate(
             _ => now,
         };
         context.data_mut(|data| data.insert_temp(key, (start, frame)));
-        let elapsed = ((now - start) as f32 / animation.duration.max(0.001)).min(laps);
+        let elapsed = (((now - start) as f32 - animation.delay) / animation.duration.max(0.001))
+            .clamp(0.0, laps);
         if crate::theme::motion::reduced() {
             laps
         } else {

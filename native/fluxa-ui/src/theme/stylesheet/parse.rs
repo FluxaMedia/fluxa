@@ -191,10 +191,12 @@ impl Animation {
         let mut animation = Animation {
             name: String::new(),
             duration: 1.0,
+            delay: 0.0,
             easing: Easing::Linear,
             infinite: false,
             alternate: false,
         };
+        let mut times = 0;
         for word in spec.split_whitespace() {
             match word {
                 "infinite" => animation.infinite = true,
@@ -202,10 +204,19 @@ impl Animation {
                 "linear" => animation.easing = Easing::Linear,
                 "ease-out" | "out" => animation.easing = Easing::Out,
                 other => {
-                    if let Some(ms) = other.strip_suffix("ms") {
-                        animation.duration = number(rule, ms)? / 1000.0;
+                    let time = if let Some(ms) = other.strip_suffix("ms") {
+                        Some(number(rule, ms)? / 1000.0)
                     } else if let Some(seconds) = other.strip_suffix('s') {
-                        animation.duration = number(rule, seconds)?;
+                        Some(number(rule, seconds)?)
+                    } else {
+                        None
+                    };
+                    if let Some(time) = time {
+                        match times {
+                            0 => animation.duration = time,
+                            _ => animation.delay = time,
+                        }
+                        times += 1;
                     } else if animation.name.is_empty() {
                         animation.name = other.to_owned();
                     } else {
