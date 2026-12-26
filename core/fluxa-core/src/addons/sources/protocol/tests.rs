@@ -248,3 +248,44 @@ fn plugin_repository_manifest_is_not_an_addon() {
     let body = r#"{"id":"repo","name":"Repo","resources":["stream"],"scrapers":[{"id":"s"}]}"#;
     assert!(parse_manifest(body, "https://addon.example/manifest.json", "x").is_none());
 }
+
+#[test]
+fn query_of_a_configured_manifest_url_follows_every_request() {
+    assert_eq!(
+        super::build_resource_url(
+            "https://addon.example.com/manifest.json?token=abc",
+            "catalog",
+            "movie",
+            "top",
+            Some(r#"{"skip":0}"#),
+        ),
+        "https://addon.example.com/catalog/movie/top.json?token=abc"
+    );
+}
+
+#[test]
+fn object_resource_without_prefixes_accepts_every_id() {
+    let manifest = r#"{"types":["movie"],"idPrefixes":["tt"],
+        "resources":[{"name":"meta","types":["movie"]}]}"#;
+    assert!(supports_resource(
+        manifest,
+        "meta",
+        Some("movie"),
+        Some("example:1")
+    ));
+}
+
+#[test]
+fn short_form_extra_marks_search_only_catalogs() {
+    let manifest = serde_json::json!({"catalogs": [{
+        "type": "movie", "id": "find",
+        "extraSupported": ["search", "genre"], "extraRequired": ["search"], "genres": ["Drama"]
+    }]});
+    let catalog = super::catalogs::parse_catalogs(&manifest).remove(0);
+    assert_eq!(catalog["supportsInitialLoad"], false);
+    assert!(super::catalog_requires_extra(
+        &catalog.to_string(),
+        "search"
+    ));
+    assert_eq!(catalog["extra"][1]["options"][0], "Drama");
+}

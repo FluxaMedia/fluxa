@@ -2,6 +2,35 @@ use super::assets::string_array;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
+/// Older manifests list `extraSupported`, `extraRequired` and `genres` instead of `extra`.
+pub(crate) fn declared_extras(catalog: &Value) -> Vec<Value> {
+    if let Some(extra) = catalog.get("extra").and_then(Value::as_array) {
+        return extra.clone();
+    }
+    let names = |key: &str| {
+        catalog
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    };
+    names("extraSupported")
+        .map(|name| {
+            let mut extra = json!({
+                "name": name,
+                "isRequired": names("extraRequired").any(|required| required == name),
+            });
+            if name == "genre"
+                && let Some(genres) = catalog.get("genres")
+            {
+                extra["options"] = genres.clone();
+            }
+            extra
+        })
+        .collect()
+}
+
 pub(crate) fn parse_catalogs(json: &Value) -> Vec<Value> {
     json.get("catalogs")
         .and_then(Value::as_array)
@@ -11,9 +40,7 @@ pub(crate) fn parse_catalogs(json: &Value) -> Vec<Value> {
                 .filter_map(|item| {
                     let object = item.as_object()?;
                     let mut map = object.clone();
-                    let extra = object
-                        .get("extra")
-                        .and_then(Value::as_array)
+                    let extra = Some(declared_extras(item))
                         .map(|extras| {
                             extras
                                 .iter()
@@ -177,11 +204,7 @@ pub(crate) fn supports_resource(
                             } else {
                                 types
                             },
-                            if prefixes.is_empty() {
-                                manifest_prefixes.clone()
-                            } else {
-                                prefixes
-                            },
+                            prefixes,
                         )
                     }
                     _ => return false,
@@ -214,42 +237,23 @@ pub(crate) fn catalog_supports_extra(catalog_json: &str, extra_name: &str) -> bo
     let Ok(catalog) = serde_json::from_str::<Value>(catalog_json) else {
         return false;
     };
-    catalog
-        .get("extraSupported")
-        .and_then(Value::as_array)
-        .is_some_and(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|item| item.eq_ignore_ascii_case(extra_name))
-        })
-        || catalog
-            .get("extra")
-            .and_then(Value::as_array)
-            .is_some_and(|items| {
-                items.iter().any(|item| {
-                    item.get("name")
-                        .and_then(Value::as_str)
-                        .is_some_and(|name| name.eq_ignore_ascii_case(extra_name))
-                })
-            })
+    declared_extras(&catalog).iter().any(|item| {
+        item.get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case(extra_name))
+    })
 }
 
 pub(crate) fn catalog_requires_extra(catalog_json: &str, extra_name: &str) -> bool {
     let Ok(catalog) = serde_json::from_str::<Value>(catalog_json) else {
         return false;
     };
-    catalog
-        .get("extra")
-        .and_then(Value::as_array)
-        .is_some_and(|items| {
-            items.iter().any(|item| {
-                item.get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|name| name.eq_ignore_ascii_case(extra_name))
-                    && item.get("isRequired").and_then(Value::as_bool) == Some(true)
-            })
-        })
+    declared_extras(&catalog).iter().any(|item| {
+        item.get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case(extra_name))
+            && item.get("isRequired").and_then(Value::as_bool) == Some(true)
+    })
 }
 
 pub(crate) fn catalog_has_required_extra_except(
@@ -263,17 +267,12 @@ pub(crate) fn catalog_has_required_extra_except(
         .unwrap_or_default()
         .into_iter()
         .collect::<HashSet<_>>();
-    catalog
-        .get("extra")
-        .and_then(Value::as_array)
-        .is_some_and(|items| {
-            items.iter().any(|item| {
-                item.get("isRequired").and_then(Value::as_bool) == Some(true)
-                    && item
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .map(|name| !allowed_names.contains(&name.to_ascii_lowercase()))
-                        .unwrap_or(true)
-            })
-        })
+    declared_extras(&catalog).iter().any(|item| {
+        item.get("isRequired").and_then(Value::as_bool) == Some(true)
+            && item
+                .get("name")
+                .and_then(Value::as_str)
+                .map(|name| !allowed_names.contains(&name.to_ascii_lowercase()))
+                .unwrap_or(true)
+    })
 }
