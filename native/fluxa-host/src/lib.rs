@@ -36,6 +36,8 @@ pub type EmojiRasterizer = fn(&str, u32) -> Option<(u32, u32, Vec<u8>)>;
 
 pub fn set_emoji_rasterizer(rasterizer: EmojiRasterizer) {
     let _ = EMOJI_RASTERIZER.set(rasterizer);
+    #[cfg(target_os = "android")]
+    fluxa_text::set_system_emoji(rasterizer);
 }
 
 pub fn set_artwork_decoder(decoder: fluxa_artwork::PlatformDecoder) {

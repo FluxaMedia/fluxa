@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use parley::fontique::FontInfoOverride;
 use parley::{
-    FontContext, FontData, FontFamily, FontWeight, Layout, LayoutContext, PositionedLayoutItem,
-    StyleProperty,
+    FontContext, FontData, FontFamily, FontWeight, InlineBox, Layout, LayoutContext, OverflowWrap,
+    PositionedLayoutItem, StyleProperty, VerticalAlign,
 };
+
+use crate::emoji;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u8)]
@@ -26,9 +28,14 @@ pub struct Style {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum Ink {
+    Font { font: FontData, id: u32 },
+    Emoji(Arc<str>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Glyph {
-    pub font: FontData,
-    pub id: u32,
+    pub ink: Ink,
     pub x: f32,
     pub y: f32,
     pub size: f32,
@@ -51,6 +58,8 @@ pub struct Shaper {
     laid: Laid,
 }
 
+type Emoji = Vec<(usize, Arc<str>)>;
+
 struct Laid {
     now: HashMap<u64, (Box<str>, Layout<()>)>,
     old: HashMap<u64, (Box<str>, Layout<()>)>,
@@ -70,8 +79,8 @@ impl Laid {
     }
 }
 
-
 const MEMO_CAP: usize = 8192;
+const EMOJI_ADVANCE: f32 = 1.15;
 
 struct Memo<V> {
     now: HashMap<u64, (Box<str>, V)>,
@@ -182,7 +191,11 @@ impl Shaper {
             align: Align::Start,
             lines: 0,
         };
-        self.shape("Aa العربية עברית 日本語 한국어 हिन्दी ไทย", style, Some(200.0));
+        self.shape(
+            "Aa العربية עברית 日本語 한국어 हिन्दी ไทย",
+            style,
+            Some(200.0),
+        );
         self.shapes.clear();
         self.sizes.clear();
         self.laid.now.clear();
@@ -217,16 +230,25 @@ impl Shaper {
     fn fit_size(&mut self, text: &str, style: Style, max_width: Option<f32>) -> (f32, f32) {
         let base = unwrapped_key(text, style);
         let mut layout = self.unwrapped(base, text, style);
-        layout.break_all_lines(max_width);
+        break_lines(&mut layout, max_width);
         let size = (layout.width(), layout.height());
         let end = (style.lines > 0 && layout.len() > style.lines)
-            .then(|| layout.get(style.lines - 1).map(|line| line.text_range().end))
+            .then(|| {
+                layout
+                    .get(style.lines - 1)
+                    .map(|line| line.text_range().end)
+            })
             .flatten();
         self.laid.put(base, text, layout);
         let Some(end) = end else {
             return size;
         };
-        let chars: Vec<char> = text[..end.min(text.len())].chars().collect();
+        let end = if split_system(text).1.is_empty() {
+            end.min(text.len())
+        } else {
+            text.len()
+        };
+        let chars: Vec<char> = text[..end].chars().collect();
         let mut length = chars.len();
         let mut probe = self.layout_once(&clipped(&chars, length), style, max_width, false);
         if probe.lines > style.lines {
@@ -258,6 +280,8 @@ impl Shaper {
     }
 
     fn build(&mut self, text: &str, style: Style) -> Layout<()> {
+        let (plain, emoji) = split_system(text);
+        let text = plain.as_str();
         let mut builder = self
             .layouts
             .ranged_builder(&mut self.fonts, text, 1.0, true);
@@ -266,13 +290,24 @@ impl Shaper {
         )));
         builder.push_default(StyleProperty::FontSize(style.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
+        builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
+        for (id, (index, _)) in emoji.iter().enumerate() {
+            builder.push_inline_box(InlineBox {
+                id: id as u64,
+                index: *index,
+                width: style.size * EMOJI_ADVANCE,
+                height: style.size,
+                baseline: None,
+                vertical_align: VerticalAlign::BASELINE,
+            });
+        }
         builder.build(text)
     }
 
     fn fit(&mut self, text: &str, style: Style, max_width: Option<f32>, glyphs: bool) -> Shaped {
         let base = unwrapped_key(text, style);
         let mut layout = self.unwrapped(base, text, style);
-        let shaped = place(&mut layout, style, max_width, glyphs);
+        let shaped = place(&mut layout, &split_system(text).1, style, max_width, glyphs);
         self.laid.put(base, text, layout);
         if style.lines == 0 || shaped.lines <= style.lines {
             return shaped;
@@ -289,12 +324,41 @@ impl Shaper {
         max_width: Option<f32>,
         glyphs: bool,
     ) -> Shaped {
-        place(&mut self.build(text, style), style, max_width, glyphs)
+        let emoji = split_system(text).1;
+        place(
+            &mut self.build(text, style),
+            &emoji,
+            style,
+            max_width,
+            glyphs,
+        )
     }
 }
 
-fn place(layout: &mut Layout<()>, style: Style, max_width: Option<f32>, glyphs: bool) -> Shaped {
+fn split_system(text: &str) -> (String, Emoji) {
+    if emoji::system().is_some() {
+        emoji::split(text)
+    } else {
+        (text.to_owned(), Vec::new())
+    }
+}
+
+fn break_lines(layout: &mut Layout<()>, max_width: Option<f32>) {
+    let max_width = max_width.map(|width| match width > 0.0 {
+        true => width,
+        false => layout.calculate_content_widths().min,
+    });
     layout.break_all_lines(max_width);
+}
+
+fn place(
+    layout: &mut Layout<()>,
+    emoji: &[(usize, Arc<str>)],
+    style: Style,
+    max_width: Option<f32>,
+    glyphs: bool,
+) -> Shaped {
+    break_lines(layout, max_width);
     layout.set_alignment(
         match style.align {
             Align::Start => parley::Alignment::Start,
@@ -310,16 +374,29 @@ fn place(layout: &mut Layout<()>, style: Style, max_width: Option<f32>, glyphs: 
             break;
         }
         for item in line.items() {
-            let PositionedLayoutItem::GlyphRun(run) = item else {
-                continue;
+            let run = match item {
+                PositionedLayoutItem::GlyphRun(run) => run,
+                PositionedLayoutItem::InlineBox(inline) => {
+                    if let Some((_, cluster)) = emoji.get(inline.id as usize) {
+                        placed.push(Glyph {
+                            ink: Ink::Emoji(cluster.clone()),
+                            x: inline.x,
+                            y: inline.y + inline.height,
+                            size: style.size,
+                        });
+                    }
+                    continue;
+                }
             };
             let font = run.run().font();
             let mut x = run.offset();
             let y = run.baseline();
             for glyph in run.glyphs() {
                 placed.push(Glyph {
-                    font: font.clone(),
-                    id: glyph.id,
+                    ink: Ink::Font {
+                        font: font.clone(),
+                        id: glyph.id,
+                    },
                     x: x + glyph.x,
                     y: y - glyph.y,
                     size: run.run().font_size(),

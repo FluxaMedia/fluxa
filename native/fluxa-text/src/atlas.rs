@@ -1,13 +1,21 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use parley::FontData;
 use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Content};
 use swash::zeno::{Format, Vector};
 
-use crate::Glyph;
+use crate::{Glyph, Ink, emoji};
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Font(FontKey),
+    Emoji(Arc<str>, u32),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct Key {
+struct FontKey {
     blob: u64,
     index: u32,
     glyph: u32,
@@ -16,6 +24,7 @@ struct Key {
 }
 
 pub const SUBPIXELS: u32 = 4;
+const EMOJI_ASCENT: f32 = 0.85;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Slot {
@@ -118,12 +127,15 @@ impl GlyphAtlas {
 
     pub fn slot(&mut self, glyph: &Glyph, scale: f32, step: u32) -> Option<Slot> {
         let px = (glyph.size * scale).round().max(1.0) as u32;
-        let key = Key {
-            blob: glyph.font.data.id(),
-            index: glyph.font.index,
-            glyph: glyph.id,
-            px,
-            step,
+        let key = match &glyph.ink {
+            Ink::Font { font, id } => Key::Font(FontKey {
+                blob: font.data.id(),
+                index: font.index,
+                glyph: *id,
+                px,
+                step,
+            }),
+            Ink::Emoji(cluster) => Key::Emoji(cluster.clone(), px),
         };
         if let Some(&slot) = self.slots.get(&key) {
             if let Some(slot) = slot {
@@ -131,20 +143,38 @@ impl GlyphAtlas {
             }
             return slot;
         }
-        let slot = self.rasterize(glyph, key)?;
+        let slot = match &glyph.ink {
+            Ink::Font { font, id } => self.rasterize(font, *id, px, step),
+            Ink::Emoji(cluster) => self.picture(cluster, px),
+        }?;
         self.slots.insert(key, slot);
         slot
     }
 
-    fn rasterize(&mut self, glyph: &Glyph, key: Key) -> Option<Option<Slot>> {
-        let Some(font) = FontRef::from_index(glyph.font.data.data(), glyph.font.index as usize)
+    fn picture(&mut self, cluster: &str, px: u32) -> Option<Option<Slot>> {
+        let Some((width, height, mut data)) =
+            emoji::system().and_then(|rasterize| rasterize(cluster, px))
         else {
+            return Some(None);
+        };
+        for pixel in data.chunks_exact_mut(4) {
+            let alpha = u16::from(pixel[3]);
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
+        }
+        let top = (height as f32 * EMOJI_ASCENT).round() as i32;
+        self.store(true, width, height, 0, top, data)
+    }
+
+    fn rasterize(&mut self, font: &FontData, id: u32, px: u32, step: u32) -> Option<Option<Slot>> {
+        let Some(font) = FontRef::from_index(font.data.data(), font.index as usize) else {
             return Some(None);
         };
         let mut scaler = self
             .scaler
             .builder(font)
-            .size(key.px as f32)
+            .size(px as f32)
             .hint(false)
             .build();
         let image = Render::new(&[
@@ -153,8 +183,8 @@ impl GlyphAtlas {
             Source::Outline,
         ])
         .format(Format::Alpha)
-        .offset(Vector::new(key.step as f32 / SUBPIXELS as f32, 0.0))
-        .render(&mut scaler, glyph.id as u16);
+        .offset(Vector::new(step as f32 / SUBPIXELS as f32, 0.0))
+        .render(&mut scaler, id as u16);
         let Some(image) = image.filter(|image| image.placement.width > 0 && image.placement.height > 0)
         else {
             return Some(None);
@@ -173,7 +203,26 @@ impl GlyphAtlas {
                 .collect(),
             Content::SubpixelMask => image.data.chunks_exact(4).map(|px| px[3]).collect(),
         };
-        let (width, height) = (image.placement.width, image.placement.height);
+        let placement = image.placement;
+        self.store(
+            color,
+            placement.width,
+            placement.height,
+            placement.left,
+            placement.top,
+            pixels,
+        )
+    }
+
+    fn store(
+        &mut self,
+        color: bool,
+        width: u32,
+        height: u32,
+        left: i32,
+        top: i32,
+        data: Vec<u8>,
+    ) -> Option<Option<Slot>> {
         if width + PAD > PAGE || height + PAD > PAGE {
             return Some(None);
         }
@@ -184,15 +233,15 @@ impl GlyphAtlas {
             y,
             width,
             height,
-            data: pixels,
+            data,
         });
         Some(Some(Slot {
             x,
             y,
             width,
             height,
-            left: image.placement.left,
-            top: image.placement.top,
+            left,
+            top,
             color,
             page,
         }))

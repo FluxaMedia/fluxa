@@ -1,9 +1,12 @@
 mod atlas;
+mod emoji;
 mod shaper;
 
 pub use atlas::{COLOR_SIDE, GlyphAtlas, MASK_SIDE, SUBPIXELS, Slot, Upload};
 
-pub use shaper::{Align, Glyph, Shaped, Shaper, Style};
+pub use emoji::{Rasterizer, set_system_emoji};
+
+pub use shaper::{Align, Glyph, Ink, Shaped, Shaper, Style};
 
 #[cfg(test)]
 mod tests {
