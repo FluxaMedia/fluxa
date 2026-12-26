@@ -168,7 +168,9 @@ impl MountedSkin {
                 };
                 let region = regions.iter().find(|region| region.id == id)?;
                 Some(crate::Reveal {
-                    lead: (viewport.is_tv() && matches!(id, crate::ScrollId::Row(_)))
+                    lead: (viewport.is_tv()
+                        && matches!(id, crate::ScrollId::Row(_))
+                        && prop(&widget.skin, "reveal") != "nearest")
                         .then_some(region.lead),
                     id,
                     axis: region.axis,

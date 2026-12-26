@@ -349,7 +349,8 @@ impl Gpu {
                 if let Some(node) = focused {
                     overlay.skin.reveal(node);
                 }
-                stacked.push((blocks, overlay.skin.paint(
+                let behind = spec.slot == layers::UNDER;
+                let frame = overlay.skin.paint(
                     &mounted.shaper,
                     scale,
                     focused,
@@ -357,12 +358,15 @@ impl Gpu {
                     &mut assets,
                     fluxa_ui::PaintInput {
                         context: &context,
-                        pointer: pointer_for(Some(index)),
+                        pointer: pointer_for(Some(index)).filter(|_| !behind),
                         down,
                         opacity,
                     },
                     |id, nodes| updates.push((id, nodes)),
-                )));
+                );
+                if !behind {
+                    stacked.push((blocks, frame));
+                }
             }
         });
         timer.mark("overlays");

@@ -118,7 +118,7 @@ impl RendererState {
 
     pub(crate) fn scroll_sync_models(&mut self) {
         self.home.scroll_offset = self.scroll.get(ScrollKey::Screen(Route::Home));
-        self.home.row_scroll_offsets = self.scroll.rows(self.route);
+        self.home.row_scroll_offsets = self.scroll.rows(active_route(self));
         self.folder.row_scroll_offsets = self.scroll.rows(Route::Folder);
         self.home.pane_scroll_offsets = self.scroll.panes(active_route(self));
         for row in 0..self.detail.row_scroll_offsets.len() {
@@ -148,7 +148,7 @@ impl RendererState {
 
     fn scroll_mirror(&mut self, key: ScrollKey, value: f32) {
         if let ScrollKey::Row(route, row) = key
-            && route == self.route
+            && route == active_route(self)
         {
             mirror_row(&mut self.home.row_scroll_offsets, row, value);
         }

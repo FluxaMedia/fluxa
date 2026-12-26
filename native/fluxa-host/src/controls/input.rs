@@ -33,7 +33,7 @@ fn scroll_extent(key: ScrollKey, viewport: Viewport) -> f32 {
 pub(crate) fn scroll_key(state: &RendererState, id: fluxa_ui::ScrollId) -> ScrollKey {
     match id {
         fluxa_ui::ScrollId::Screen => ScrollKey::Screen(active_route(state)),
-        fluxa_ui::ScrollId::Row(row) => ScrollKey::Row(state.route, row),
+        fluxa_ui::ScrollId::Row(row) => ScrollKey::Row(active_route(state), row),
         fluxa_ui::ScrollId::Pane(pane) => ScrollKey::Pane(active_route(state), pane),
         fluxa_ui::ScrollId::Chips => ScrollKey::Chips,
         fluxa_ui::ScrollId::Strip(name) => ScrollKey::Strip(name),

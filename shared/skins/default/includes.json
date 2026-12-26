@@ -5054,7 +5054,8 @@
               }
             ],
             "props": {
-              "within": true
+              "within": true,
+              "reveal": "nearest"
             },
             "class": "sources-chips"
           }

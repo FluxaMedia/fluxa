@@ -89,6 +89,7 @@ pub(crate) fn open_file(state: &mut RendererState, uri: &str, title: &str) -> Va
     player.local = true;
     player.started = true;
     state.player = Some(player);
+    state.scroll_reset_rows(Route::Player);
     state.shuffle = None;
     state.scroll_reset(ScrollKey::Screen(Route::Player));
     crate::reset_ui(state);

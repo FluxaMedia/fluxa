@@ -134,10 +134,11 @@ impl Size {
     }
 }
 
-const SHARED_PROPS: [&str; 44] = [
+const SHARED_PROPS: [&str; 45] = [
     "surface",
     "axis",
     "within",
+    "reveal",
     "group",
     "follow",
     "selected",
