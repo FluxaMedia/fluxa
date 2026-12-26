@@ -514,6 +514,15 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             ..player.model()
         };
         model.can_watch |= state.watch.is_shared();
+        model.party = state
+            .watch_view
+            .as_ref()
+            .filter(|view| view.room_code.is_some())
+            .map_or(0, |view| view.members.len());
+        if state.watch_panel {
+            model.open = Some("watch");
+        }
+        model.volume_max = crate::playback::player::volume_max(state);
         model.video_hole = state.gpu.as_ref().is_some_and(|gpu| gpu.hdr_active());
         model.pip = state.pip;
         crate::playback::player::apply_options(&mut model, &state.settings);

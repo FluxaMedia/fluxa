@@ -12,6 +12,7 @@ pub struct ChoiceRequest {
 pub enum PlayerGesture {
     Volume(f32),
     VolumeSet(f32),
+    VolumeSlide(f32),
     Brightness(f32),
 }
 

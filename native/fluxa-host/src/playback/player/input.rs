@@ -191,6 +191,7 @@ pub(crate) fn gesture(state: &mut RendererState, gesture: fluxa_ui::PlayerGestur
             set_volume(state, volume);
         }
         fluxa_ui::PlayerGesture::VolumeSet(percent) => set_volume(state, f64::from(percent)),
+        fluxa_ui::PlayerGesture::VolumeSlide(percent) => slide_volume(state, f64::from(percent)),
         fluxa_ui::PlayerGesture::Brightness(delta) => {
             player.brightness = (player.brightness + delta).clamp(MIN_BRIGHTNESS, 1.0);
             let level = f64::from(player.brightness);
@@ -428,7 +429,7 @@ fn open_menu(state: &mut RendererState, kind: menu::Menu) {
     menu::open(state, kind);
 }
 
-fn volume_max(state: &RendererState) -> f64 {
+pub(crate) fn volume_max(state: &RendererState) -> f64 {
     if state.settings.bool_value("playerAudioBoost") {
         200.0
     } else {
@@ -442,9 +443,32 @@ pub(crate) fn set_volume(state: &mut RendererState, volume: f64) {
     let Some(player) = state.player.as_mut() else {
         return;
     };
+    player.toast("volume", volume);
+    send_volume(state, volume);
+}
+
+fn slide_volume(state: &mut RendererState, volume: f64) {
+    let volume = volume.round();
+    let Some(player) = state.player.as_mut() else {
+        return;
+    };
+    player.touch();
+    let muted = std::mem::take(&mut player.status.muted);
+    if muted && let Some(video) = state.video.as_mut() {
+        video.command(VideoCommand::ToggleMute);
+    }
+    if muted || volume != player.status.volume {
+        send_volume(state, volume);
+    }
+}
+
+fn send_volume(state: &mut RendererState, volume: f64) {
+    let max = volume_max(state);
+    let Some(player) = state.player.as_mut() else {
+        return;
+    };
     player.status.volume = volume;
     player.set_volume_pin(volume);
-    player.toast("volume", volume);
     if let Some(video) = state.video.as_mut() {
         video.command(VideoCommand::Mpv(vec![
             "set".to_owned(),

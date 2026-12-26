@@ -118,6 +118,20 @@ pub(super) enum Panel {
     Menu(menu::Menu),
 }
 
+impl Panel {
+    fn button(&self) -> Option<&'static str> {
+        use menu::Menu;
+        Some(match self {
+            Self::Cast => "cast",
+            Self::Menu(Menu::Tracks | Menu::Style | Menu::Sync | Menu::SyncCues) => "tracks",
+            Self::Menu(Menu::Speed) => "speed",
+            Self::Menu(Menu::Episodes) => "episodes",
+            Self::Menu(Menu::Settings | Menu::UpscalingModes) => "settings",
+            Self::Menu(Menu::Chapters) | Self::Submit(_) | Self::External => return None,
+        })
+    }
+}
+
 impl PlayerSession {
     pub(crate) fn trailer(meta: Value, urls: &[String]) -> Self {
         let mut player = Self::new(meta);
@@ -674,6 +688,15 @@ impl PlayerSession {
             paused: self.status.paused,
             muted: self.status.muted,
             volume: self.status.volume,
+            volume_max: 100.0,
+            lit: fluxa_ui::PlayerLit {
+                subtitles: self.tracks.iter().any(|track| track.subtitle && track.selected),
+                casting: self.cast.casting(),
+                stats: self.stats_visible,
+            },
+            open: self.panel.as_ref().and_then(Panel::button),
+            speed: self.speed,
+            party: 0,
             boost: false,
             stats: if self.panel.is_some() {
                 Vec::new()

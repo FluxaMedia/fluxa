@@ -124,7 +124,8 @@
                                     {
                                       "type": "icon",
                                       "props": {
-                                        "name": "{detail.watchlistIcon}"
+                                        "name": "Bookmark",
+                                        "fill": "{detail.inWatchlist}"
                                       }
                                     }
                                   ]

@@ -217,7 +217,7 @@ pub(super) fn star(
     color: Color32,
 ) {
     let rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
-    canvas.icon(assets, "Star", rect, color);
+    canvas.icon(assets, "StarFill", rect, color);
 }
 
 pub(super) struct Meta {

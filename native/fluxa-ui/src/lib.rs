@@ -98,7 +98,7 @@ pub use screens::guide::{
     GuideChannel, GuideModel, GuideProgramme, NODE_GUIDE_CELL_SPAN, NODE_GUIDE_ROW_STRIDE,
 };
 pub use screens::player::{
-    CONTENT_WARNING_SECONDS, ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerModel,
+    CONTENT_WARNING_SECONDS, ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerLit, PlayerModel,
     PlayerOptions, PlayerPanel, PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind,
     SourceBadge, StatsSection, SyncRole, ToastGauge, format_time, has_recommendations_view,
     has_sources_view, is_sources_modal, player_base, player_cue, player_data, player_data_for,

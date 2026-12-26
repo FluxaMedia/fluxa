@@ -660,6 +660,18 @@ fn home_value(
 ) -> Option<Value> {
     let mut home_data = serde_json::to_value(home).ok()?;
     home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
+    for (hero, slide) in home
+        .hero_slides
+        .iter()
+        .zip(home_data["heroSlides"].as_array_mut()?)
+    {
+        let saved = hero
+            .item_id
+            .as_deref()
+            .and_then(|id| library.personal.get(id))
+            .is_some_and(|personal| personal.saved);
+        slide["saved"] = json!(saved);
+    }
     home_data["pinned"] = json!(home.hero_pinned());
     if home.hero_pinned() {
         home_data["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();

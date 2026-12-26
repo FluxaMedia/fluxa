@@ -40,6 +40,17 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
   font-size: var(--text-xs);
 }
 
+.volume { align-items: center; gap: var(--space-3); }
+.volume-slider { width: 7.5rem; height: 24px; opacity: 0; transition: 0.16s; }
+.volume:hover .volume-slider, .volume-slider:focus { opacity: 1; outline: none; }
+.volume-fill { background: var(--ink-full); border-radius: var(--radius-sm); }
+
+.button-note { font-size: var(--text-sm); font-weight: 700; color: var(--ink-full); }
+
+.aside .icon-btn, .aside .button-note { opacity: 0.38; }
+.aside .icon-btn.lit { opacity: 0.72; }
+.aside .icon-btn.open { opacity: 1; }
+
 .slider-buffered { background: var(--ink-soft); border-radius: var(--radius-sm); }
 .slider-segment, .mini-tile { border-radius: var(--radius-sm); }
 .slider-chapter { background: #000000; }

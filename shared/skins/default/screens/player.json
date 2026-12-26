@@ -267,12 +267,13 @@
             },
             {
               "type": "row",
-              "class": "icon-btn no-tv",
+              "class": "icon-btn no-tv {player.buttons.cast.tone}",
               "children": [
                 {
                   "type": "icon",
                   "props": {
-                    "name": "Cast"
+                    "name": "Cast",
+                    "fill": "{player.buttons.cast.on}"
                   }
                 }
               ],
@@ -286,12 +287,13 @@
             },
             {
               "type": "row",
-              "class": "icon-btn",
+              "class": "icon-btn {player.buttons.watch.tone}",
               "children": [
                 {
                   "type": "icon",
                   "props": {
-                    "name": "Users"
+                    "name": "WatchParty",
+                    "fill": "{player.buttons.watch.on}"
                   }
                 }
               ],
@@ -302,6 +304,12 @@
                   "op": "watch"
                 }
               }
+            },
+            {
+              "type": "text",
+              "class": "button-note",
+              "text": "{player.partyLabel}",
+              "when": "player.partyLabel"
             }
           ]
         }
@@ -310,7 +318,7 @@
       "props": {
         "selected": "{player.visible}"
       },
-      "class": "overlay-fade fullscreen layer"
+      "class": "overlay-fade fullscreen layer {player.aside}"
     },
     {
       "type": "column",
@@ -434,12 +442,60 @@
               "when": "player.hasNext"
             },
             {
-              "include": "player_button",
-              "with": {
-                "icon": "player.muteIcon",
-                "op": "\"mute\""
-              },
-              "when": "player.volume"
+              "type": "row",
+              "class": "volume desktop-only",
+              "when": "player.volume",
+              "children": [
+                {
+                  "include": "player_button",
+                  "with": {
+                    "icon": "player.muteIcon",
+                    "op": "\"mute\"",
+                    "state": "player.buttons.mute"
+                  }
+                },
+                {
+                  "type": "stack",
+                  "class": "volume-slider",
+                  "action": {
+                    "name": "player",
+                    "args": {
+                      "op": "volume"
+                    }
+                  },
+                  "props": {
+                    "drag": "volume",
+                    "position": "{player.volumeLevel}",
+                    "max": "{player.volumeMax}"
+                  },
+                  "children": [
+                    {
+                      "type": "column",
+                      "class": "fill-space rail",
+                      "children": [
+                        {
+                          "type": "stack",
+                          "tag": "span",
+                          "class": "bar",
+                          "children": [
+                            {
+                              "type": "column",
+                              "class": "slider-track fill-space"
+                            },
+                            {
+                              "type": "column",
+                              "class": "volume-fill fill-space",
+                              "props": {
+                                "span": "{player.volumeRatio}"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             },
             {
               "type": "spacer",
@@ -449,7 +505,8 @@
               "include": "player_button",
               "with": {
                 "icon": "\"AudioSubtitles\"",
-                "op": "\"tracks\""
+                "op": "\"tracks\"",
+                "state": "player.buttons.tracks"
               },
               "when": "player.audioSubtitles"
             },
@@ -457,15 +514,23 @@
               "include": "player_button",
               "with": {
                 "icon": "\"Gauge\"",
-                "op": "\"speed\""
+                "op": "\"speed\"",
+                "state": "player.buttons.speed"
               },
               "when": "player.speed"
+            },
+            {
+              "type": "text",
+              "class": "button-note",
+              "text": "{player.speedLabel}",
+              "when": "player.speed && player.speedLabel"
             },
             {
               "include": "player_button",
               "with": {
                 "icon": "\"Queue\"",
-                "op": "\"episodes\""
+                "op": "\"episodes\"",
+                "state": "player.buttons.episodes"
               },
               "when": "player.hasEpisodes"
             },
@@ -473,14 +538,16 @@
               "include": "player_button",
               "with": {
                 "icon": "\"Info\"",
-                "op": "\"info\""
+                "op": "\"info\"",
+                "state": "player.buttons.info"
               }
             },
             {
               "include": "player_button",
               "with": {
                 "icon": "\"Settings\"",
-                "op": "\"settings\""
+                "op": "\"settings\"",
+                "state": "player.buttons.settings"
               },
               "when": "player.settings"
             },
@@ -500,7 +567,7 @@
       "props": {
         "selected": "{player.visible}"
       },
-      "class": "overlay-fade fullscreen layer bottom"
+      "class": "overlay-fade fullscreen layer bottom {player.aside}"
     },
     {
       "type": "column",
@@ -528,8 +595,10 @@
               "include": "player_button",
               "with": {
                 "icon": "player.muteIcon",
-                "op": "\"mute\""
-              }
+                "op": "\"mute\"",
+                "state": "player.buttons.mute"
+              },
+              "class": "desktop-only"
             },
             {
               "include": "player_button",
@@ -542,7 +611,8 @@
               "include": "player_button",
               "with": {
                 "icon": "\"AudioSubtitles\"",
-                "op": "\"tracks\""
+                "op": "\"tracks\"",
+                "state": "player.buttons.tracks"
               },
               "when": "player.audioSubtitles"
             }
@@ -910,8 +980,7 @@
                         "when": "item.selected",
                         "props": {
                           "name": "Check",
-                          "size": 18,
-                          "fill": "true"
+                          "size": 18
                         }
                       }
                     ]
@@ -960,8 +1029,7 @@
                         "when": "item.selected",
                         "props": {
                           "name": "Check",
-                          "size": 18,
-                          "fill": "true"
+                          "size": 18
                         }
                       }
                     ]
@@ -1312,8 +1380,7 @@
                                 "when": "row.arrow",
                                 "props": {
                                   "name": "ArrowRight",
-                                  "size": 14,
-                                  "fill": "true"
+                                  "size": 14
                                 }
                               },
                               {

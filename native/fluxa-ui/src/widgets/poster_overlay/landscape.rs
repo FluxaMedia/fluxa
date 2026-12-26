@@ -8,7 +8,7 @@ pub(super) fn watched_mark(canvas: &mut Canvas, assets: &impl HomeAssets, rect: 
 
 pub(super) fn saved_mark(canvas: &mut Canvas, assets: &impl HomeAssets, rect: Rect) {
     canvas.circle(rect.center(), rect.width() * 0.5, badge_fill());
-    canvas.icon(assets, "Bookmark", rect.shrink(rect.width() * 0.2), text_primary());
+    canvas.icon(assets, "BookmarkFill", rect.shrink(rect.width() * 0.2), text_primary());
 }
 
 pub(crate) fn landscape_band(canvas: &mut Canvas, assets: &impl HomeAssets, rect: Rect, card: &HomeCard) {

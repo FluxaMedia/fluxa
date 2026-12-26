@@ -31,6 +31,13 @@ pub enum ToastGauge {
     Volume,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerLit {
+    pub subtitles: bool,
+    pub casting: bool,
+    pub stats: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PlayerModel {
     pub title: String,
@@ -48,6 +55,11 @@ pub struct PlayerModel {
     pub paused: bool,
     pub muted: bool,
     pub volume: f64,
+    pub volume_max: f64,
+    pub lit: PlayerLit,
+    pub open: Option<&'static str>,
+    pub speed: f64,
+    pub party: usize,
     pub boost: bool,
     pub stats: Vec<StatsSection>,
     pub controls_visible: bool,
@@ -525,6 +537,18 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         .collect::<Vec<_>>()
         .join("  ·  ");
     let position = player.scrub.unwrap_or(player.position);
+    let quiet = player.muted || player.volume <= 0.0;
+    let paced = player.speed > 0.0 && (player.speed - 1.0).abs() > 0.001;
+    let button = |op: &str, on: bool| {
+        let open = player.open == Some(op);
+        let tone = match (open, on) {
+            (true, _) => "open",
+            (false, true) => "lit",
+            _ => "",
+        };
+        serde_json::json!({"on": on || open, "tone": tone})
+    };
+    let heard = if player.muted { 0.0 } else { player.volume };
     serde_json::json!({
         "cue": player.subtitle.clone().unwrap_or_default(),
         "cueSkin": SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed),
@@ -560,11 +584,27 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             Vec::new()
         },
         "panelOpen": player.panel.is_some(),
+        "aside": if player.open.is_some() && player.panel.is_some() { "aside" } else { "" },
+        "buttons": {
+            "tracks": button("tracks", player.lit.subtitles),
+            "speed": button("speed", paced),
+            "episodes": button("episodes", false),
+            "settings": button("settings", false),
+            "cast": button("cast", player.lit.casting),
+            "watch": button("watch", player.party > 0),
+            "info": button("info", player.lit.stats),
+            "mute": button("mute", quiet),
+        },
+        "speedLabel": if paced { format!("{}x", player.speed) } else { String::new() },
+        "partyLabel": if player.party > 0 { player.party.to_string() } else { String::new() },
+        "volumeLevel": heard,
+        "volumeMax": player.volume_max,
+        "volumeRatio": if player.volume_max > 0.0 { (heard / player.volume_max).clamp(0.0, 1.0) } else { 0.0 },
         "paused": player.paused,
         "minimizable": player.minimizable,
         "playIcon": if player.paused { "PlayFilled" } else { "PauseFilled" },
         "muted": player.muted,
-        "muteIcon": if player.muted || player.volume <= 0.0 { "VolumeMuted" } else { "Volume" },
+        "muteIcon": if quiet { "VolumeMuted" } else { "Volume" },
         "position": position,
         "scrub": player.scrub,
         "duration": player.duration,

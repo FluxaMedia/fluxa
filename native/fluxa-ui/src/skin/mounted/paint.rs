@@ -2,6 +2,12 @@ use super::draw::{Brush, Field, Subject, contains, seek_marks};
 use super::*;
 
 const RING_GAP: f32 = 3.0;
+const FILL_SECONDS: f32 = 0.24;
+
+fn topmost(widget: &Widget) -> i32 {
+    widget.children.iter().map(topmost).fold(widget.order.get(), i32::max)
+}
+
 const FLIGHT_SECONDS: f64 = 0.32;
 
 #[derive(Clone, Copy)]
@@ -585,7 +591,18 @@ impl MountedSkin {
                 }
                 continue;
             }
-            if widget.role & SEEKS != 0
+            if widget.role & SEEKS != 0 && prop(node, "drag") == "volume" {
+                if let Some(at) = input_state.pointer.filter(|_| input_state.down) {
+                    if !self.was_down.get() && rect.contains(at) {
+                        self.held.set(Some(widget.id));
+                    }
+                    if self.held.get() == Some(widget.id) {
+                        let share = ((at.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+                        let max = prop(node, "max").parse::<f32>().unwrap_or(100.0);
+                        frame.layout.player_gesture = Some(crate::PlayerGesture::VolumeSlide(share * max));
+                    }
+                }
+            } else if widget.role & SEEKS != 0
                 && let Some(at) = input_state.pointer.filter(|at| rect.contains(*at))
             {
                 let duration = prop(node, "max").parse::<f64>().unwrap_or(0.0);
@@ -618,6 +635,7 @@ impl MountedSkin {
             let seek = (widget.role & SEEKS != 0)
                 .then(|| seek_marks(node, rect, input_state.pointer, focused))
                 .flatten();
+            let rise = if seek.is_some() { topmost(widget) + 1 - widget.order.get() } else { 0 };
             let video = (node.kind == "video").then(|| video_texture(node, input_state.context));
             if let Some(target) = target {
                 if beneath_rail {
@@ -834,6 +852,15 @@ impl MountedSkin {
             } else {
                 0
             };
+            let filled = (node.kind == "icon" && node.props.contains_key("fill")).then(|| {
+                crate::theme::motion::ease(
+                    input_state.context,
+                    Id::new(("icon-fill", widget.id)),
+                    f32::from(prop(node, "fill") == "true"),
+                    FILL_SECONDS,
+                    crate::theme::motion::Ease::Out,
+                )
+            });
             let plane = art
                 .1
                 .clone()
@@ -850,6 +877,7 @@ impl MountedSkin {
                     TextureId::User(id) => (1u8, id),
                 }))
                 .or(motion_key)
+                .or(filled.map(|filled| (5u8, u64::from(filled.to_bits()))))
                 .or(seek.map(|marks| {
                     (
                         2u8,
@@ -861,7 +889,9 @@ impl MountedSkin {
                                     seek_preview(input_state.context)
                                         .thumbnail_near(time, marks.duration)
                                 })
-                                .map_or(0, |(at, _)| at.to_bits().rotate_left(17)),
+                                .map_or(0, |(at, _)| at.to_bits().rotate_left(17))
+                            ^ (rise as u64).rotate_left(40)
+                            ^ u64::from(marks.grown).rotate_left(63),
                     )
                 }));
             let share = |key: &str, fallback: f32| {
@@ -1056,11 +1086,8 @@ impl MountedSkin {
             if node.kind == "icon" {
                 let logo = prop(node, "logo");
                 if logo.is_empty() {
-                    let lit = parent
-                        .and_then(|owner| self.states.borrow().get(&owner).map(|(_, flags)| *flags))
-                        .is_some_and(|flags| flags & (stylesheet::FOCUSED | stylesheet::SELECTED) != 0);
                     let grown = parent.is_some_and(|owner| plain.contains_key(&owner));
-                    subject.icon(&mut brush, assets, lit, grown);
+                    subject.icon(&mut brush, assets, filled.unwrap_or(0.0), grown);
                 } else if logo != "wordmark"
                     && let Some((texture, _)) = assets.logo(&logo)
                 {
@@ -1082,7 +1109,9 @@ impl MountedSkin {
                 subject.video(&mut brush, texture, viewport);
             }
             if let Some(marks) = seek {
+                brush.layer = layer + rise;
                 subject.seek(&mut brush, marks);
+                brush.layer = layer;
             }
             if let Some((card, rank)) = &dressing {
                 subject.dressing(&mut brush, assets, card.as_deref(), *rank);
@@ -1165,6 +1194,10 @@ impl MountedSkin {
         if let Ok(mut slot) = FIELD_KINDS.lock() {
             *slot = fields;
         }
+        if !input_state.down {
+            self.held.set(None);
+        }
+        self.was_down.set(input_state.down);
         self.gliding.set(gliding);
         if gliding || self.animating || self.behind || !self.invalid.borrow().is_empty() {
             input_state.context.request_repaint();

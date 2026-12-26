@@ -92,6 +92,7 @@ fn language(state: &RendererState) -> String {
 }
 
 fn player_label(state: &RendererState, id: u64) -> Option<String> {
+    let id = crate::skins::canonical(id);
     let session = state.player.as_ref()?;
     let model = session.model();
     let lang = language(state);
@@ -115,6 +116,7 @@ fn player_label(state: &RendererState, id: u64) -> Option<String> {
         } else {
             "player.mute"
         }),
+        fluxa_ui::NODE_PLAYER_VOLUME => text("player.volume"),
         fluxa_ui::NODE_PLAYER_FULLSCREEN => text("player.fullscreen"),
         fluxa_ui::NODE_PLAYER_WATCH => text("watch.title"),
         fluxa_ui::NODE_PLAYER_SKIP => text("player.skip"),
@@ -171,7 +173,7 @@ fn describe(
     if state.player.is_some() {
         if let Some(name) = player_label(state, id) {
             let model = state.player.as_ref().map(|player| player.model());
-            return match (id, model) {
+            return match (crate::skins::canonical(id), model) {
                 (fluxa_ui::NODE_PLAYER_SEEK, Some(model)) => {
                     let duration = model.duration.max(0.0);
                     let now = model
@@ -191,6 +193,14 @@ fn describe(
                         Some([0.0, duration, now]),
                     )
                 }
+                (fluxa_ui::NODE_PLAYER_VOLUME, Some(model)) => (
+                    Role::Slider,
+                    name,
+                    Some(format!("{:.0}%", model.volume)),
+                    None,
+                    false,
+                    Some([0.0, 100.0, model.volume]),
+                ),
                 (fluxa_ui::NODE_PLAYER_MUTE, Some(model)) => {
                     (Role::Switch, name, None, Some(model.muted), false, None)
                 }

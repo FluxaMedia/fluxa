@@ -347,7 +347,7 @@ fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool)
             ids(&|other| other.season > 0 && (other.season, other.number) <= (season, number));
         let mut entries = vec![MarkEntry {
             icon: if episode.watched {
-                "EyeOff"
+                "CircleCheckFill"
             } else {
                 "CircleCheck"
             },
@@ -396,7 +396,7 @@ fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool)
         let in_season = ids(&|episode| episode.season == season);
         let through = ids(&|episode| episode.season > 0 && episode.season <= season);
         let mut entries = vec![MarkEntry {
-            icon: if all_watched { "EyeOff" } else { "CircleCheck" },
+            icon: if all_watched { "CircleCheckFill" } else { "CircleCheck" },
             label: if all_watched {
                 "detail.mark_season_unwatched"
             } else {
@@ -841,9 +841,9 @@ avatar: None,
                 Entry::PlayManual => ("List", "home.play_manually"),
                 Entry::PlayOnTv => ("Cast", "sources.play_on_tv"),
                 Entry::Details => ("Info", "menu.details"),
-                Entry::Watchlist { saved: true } => ("Check", "menu.remove_watchlist"),
-                Entry::Watchlist { saved: false } => ("Plus", "menu.add_watchlist"),
-                Entry::Watched { watched: true } => ("EyeOff", "menu.mark_unwatched"),
+                Entry::Watchlist { saved: true } => ("BookmarkFill", "menu.remove_watchlist"),
+                Entry::Watchlist { saved: false } => ("Bookmark", "menu.add_watchlist"),
+                Entry::Watched { watched: true } => ("CircleCheckFill", "menu.mark_unwatched"),
                 Entry::Watched { watched: false } => ("CircleCheck", "menu.mark_watched"),
                 Entry::EpisodeWatched => ("CircleCheck", "menu.mark_watched"),
                 Entry::Rewatch => ("Refresh", "menu.rewatch"),

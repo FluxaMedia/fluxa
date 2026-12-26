@@ -256,6 +256,7 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
             "toggle" => NODE_PLAYER_TOGGLE,
             "seek" => NODE_PLAYER_SEEK,
             "mute" => NODE_PLAYER_MUTE,
+            "volume" => NODE_PLAYER_VOLUME,
             "fullscreen" => NODE_PLAYER_FULLSCREEN,
             "previous" => NODE_PLAYER_PREVIOUS,
             "next" => NODE_PLAYER_NEXT,

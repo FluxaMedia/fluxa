@@ -2,6 +2,7 @@ use super::*;
 
 const DRESSING_SLOT: u32 = 1 << 16;
 const SHADOW_SLOT: u32 = 63;
+const RESTING_DOT: f32 = 0.7;
 const PLAIN_FOCUS_SCALE: f32 = 1.25;
 const FULL_UV: fluxa_scene::Rect = fluxa_scene::Rect {
     x: 0.0,
@@ -280,16 +281,11 @@ impl Subject<'_> {
         brush.picture(3, scene_rect(self.rect), 0.0, Rgba::WHITE, texture, FULL_UV);
     }
 
-    pub(super) fn icon(&self, brush: &mut Brush, assets: &impl HomeAssets, lit: bool, grown: bool) {
+    pub(super) fn icon(&self, brush: &mut Brush, assets: &impl HomeAssets, filled: f32, grown: bool) {
         let name = prop(self.node, "name");
-        let filled = lit || prop(self.node, "fill") == "true";
-        let Some(texture) = filled
+        let solid = (filled > 0.0)
             .then(|| assets.icon(&format!("{name}Fill")))
-            .flatten()
-            .or_else(|| assets.icon(&name))
-        else {
-            return;
-        };
+            .flatten();
         let rect = if grown {
             Rect::from_center_size(self.rect.center(), self.rect.size() * PLAIN_FOCUS_SCALE)
         } else {
@@ -300,7 +296,28 @@ impl Subject<'_> {
         } else {
             crate::geometry::metrics::theme().text_primary
         };
-        brush.picture(3, scene_rect(rect), 0.0, rgba(tint), texture_key(texture), FULL_UV);
+        let outline = if solid.is_some() { 1.0 - filled } else { 1.0 };
+        if outline > 0.0
+            && let Some(texture) = assets.icon(&name)
+        {
+            let faint = tint.gamma_multiply(outline);
+            brush.picture(3, scene_rect(rect), 0.0, rgba(faint), texture_key(texture), FULL_UV);
+        }
+        let Some(solid) = solid else {
+            return;
+        };
+        let outer = brush.rounded.clone();
+        if filled < 1.0 {
+            let radius = rect.width() * 0.72 * filled;
+            let mut shapes = outer.as_deref().map_or_else(Vec::new, <[_]>::to_vec);
+            shapes.push(Rounded {
+                rect: scene_rect(rect.expand(radius - rect.width() / 2.0)),
+                radii: [radius; 4],
+            });
+            brush.rounded = Some(Shared::from(shapes));
+        }
+        brush.picture(4, scene_rect(rect), 0.0, rgba(tint), texture_key(solid), FULL_UV);
+        brush.rounded = outer;
     }
 
     pub(super) fn image(
@@ -448,7 +465,8 @@ impl Subject<'_> {
         let rect = self.rect;
         let ink = rgba(crate::geometry::metrics::theme().text_primary);
         if let Some(x) = marks.dot {
-            let radius = rect.height() * crate::vars::px("seek-dot-ratio");
+            let rest = if marks.grown { 1.0 } else { RESTING_DOT };
+            let radius = rect.height() * crate::vars::px("seek-dot-ratio") * rest;
             let mut dot = |slot: u32, radius: f32, color: Rgba| {
                 let y = rect.center().y;
                 let bounds = fluxa_scene::Rect::new(x - radius, y - radius, radius * 2.0, radius * 2.0);
@@ -518,17 +536,20 @@ impl Subject<'_> {
 pub(super) struct SeekMarks {
     pub(super) hover: Option<(f32, f64)>,
     pub(super) dot: Option<f32>,
+    pub(super) grown: bool,
     pub(super) duration: f64,
 }
 
 pub(super) fn seek_marks(node: &Resolved, rect: Rect, pointer: Option<Pos2>, focused: bool) -> Option<SeekMarks> {
-    if prop(node, "drag") != "seek" {
-        return None;
-    }
+    let drag = prop(node, "drag");
     let duration = prop(node, "max").parse::<f64>().ok().filter(|max| *max > 0.0)?;
     let scrub = prop(node, "scrub").parse::<f64>().ok();
     let position = prop(node, "position").parse::<f64>().ok();
     let x_of = |time: f64| rect.left() + rect.width() * (time / duration).clamp(0.0, 1.0) as f32;
+    let grown = focused || pointer.is_some_and(|at| rect.contains(at));
+    if drag == "volume" {
+        return Some(SeekMarks { hover: None, dot: position.map(x_of), grown, duration });
+    }
     let hover = pointer
         .filter(|at| rect.contains(*at))
         .map(|at| {
@@ -539,9 +560,6 @@ pub(super) fn seek_marks(node: &Resolved, rect: Rect, pointer: Option<Pos2>, foc
             let time = scrub.filter(|_| focused)?.clamp(0.0, duration);
             Some((x_of(time), time))
         });
-    let dot = focused
-        .then(|| scrub.or(position))
-        .flatten()
-        .map(x_of);
-    Some(SeekMarks { hover, dot, duration })
+    let dot = scrub.filter(|_| focused).or(position).map(x_of);
+    Some(SeekMarks { hover, dot, grown, duration })
 }

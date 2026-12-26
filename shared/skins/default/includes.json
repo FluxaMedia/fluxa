@@ -818,7 +818,8 @@
                   {
                     "type": "icon",
                     "props": {
-                      "name": "Plus"
+                      "name": "Bookmark",
+                      "fill": "{slide.saved}"
                     }
                   }
                 ],
@@ -846,8 +847,9 @@
                     "type": "icon",
                     "tag": "i",
                     "props": {
-                      "name": "Plus",
-                      "size": 16
+                      "name": "Bookmark",
+                      "size": 16,
+                      "fill": "{slide.saved}"
                     }
                   },
                   {
@@ -873,7 +875,8 @@
                     "type": "icon",
                     "props": {
                       "name": "{home.soundIcon}",
-                      "size": 20
+                      "size": 20,
+                      "fill": "{!home.trailer_sound}"
                     }
                   }
                 ]
@@ -1549,7 +1552,8 @@
         "class": "focus-glyph",
         "props": {
           "name": "{cat.icon}",
-          "size": 20
+          "size": 20,
+          "fill": "{cat.selected}"
         }
       },
       {
@@ -2113,7 +2117,8 @@
                 "type": "icon",
                 "props": {
                   "name": "CircleCheck",
-                  "size": 18
+                  "size": 18,
+                  "fill": "true"
                 }
               },
               {
@@ -2181,7 +2186,8 @@
                       {
                         "type": "icon",
                         "props": {
-                          "name": "{home.soundIcon}"
+                          "name": "{home.soundIcon}",
+                          "fill": "{!home.trailer_sound}"
                         }
                       },
                       {
@@ -2198,7 +2204,8 @@
                       {
                         "type": "icon",
                         "props": {
-                          "name": "{detail.watchlistIcon}"
+                          "name": "Bookmark",
+                          "fill": "{detail.inWatchlist}"
                         }
                       },
                       {
@@ -2245,7 +2252,8 @@
                       {
                         "type": "icon",
                         "props": {
-                          "name": "CircleCheck"
+                          "name": "CircleCheck",
+                          "fill": "{detail.completed}"
                         }
                       },
                       {
@@ -2268,7 +2276,8 @@
                       {
                         "type": "icon",
                         "props": {
-                          "name": "Ban"
+                          "name": "Ban",
+                          "fill": "{detail.dropped}"
                         }
                       },
                       {
@@ -2291,7 +2300,8 @@
                       {
                         "type": "icon",
                         "props": {
-                          "name": "{detail.favoriteIcon}"
+                          "name": "Heart",
+                          "fill": "{detail.favorite}"
                         }
                       }
                     ],
@@ -6076,7 +6086,8 @@
               {
                 "type": "icon",
                 "props": {
-                  "name": "Plus"
+                  "name": "Bookmark",
+                  "fill": "{card.saved}"
                 }
               }
             ],
@@ -6248,7 +6259,7 @@
   },
   "player_button": {
     "type": "row",
-    "class": "icon-btn",
+    "class": "icon-btn {state.tone}",
     "action": {
       "name": "player",
       "args": {
@@ -6259,7 +6270,8 @@
       {
         "type": "icon",
         "props": {
-          "name": "{icon}"
+          "name": "{icon}",
+          "fill": "{state.on}"
         }
       }
     ]
@@ -6277,8 +6289,7 @@
       {
         "type": "icon",
         "props": {
-          "name": "{icon}",
-          "fill": "true"
+          "name": "{icon}"
         }
       }
     ]
@@ -6297,8 +6308,7 @@
         "type": "icon",
         "props": {
           "name": "{icon}",
-          "size": 14,
-          "fill": "true"
+          "size": 14
         }
       }
     ]
@@ -6334,8 +6344,7 @@
             "when": "row.icon",
             "props": {
               "name": "{row.icon}",
-              "size": 18,
-              "fill": "true"
+              "size": 18
             }
           },
           {
@@ -6406,8 +6415,7 @@
             "when": "row.selected",
             "props": {
               "name": "Check",
-              "size": 18,
-              "fill": "true"
+              "size": 18
             }
           },
           {
@@ -6415,8 +6423,7 @@
             "when": "row.chevron",
             "props": {
               "name": "ChevronRight",
-              "size": 16,
-              "fill": "true"
+              "size": 16
             }
           }
         ]

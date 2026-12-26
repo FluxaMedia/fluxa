@@ -285,6 +285,8 @@ Notes that save time:
 - `scroll` is a horizontal strip; vertical scrolling uses `"type": "scroll", "props": { "axis": "y" }`.
 - `row` is a flex row. Content that does not fit is clipped to the row and can be panned horizontally; it does not overflow its container. Add `"props": { "wrap": true }` to wrap onto new lines instead.
 - A full-screen overlay (menu, modal) is a `fixed` root containing a `stack`; the first child is a clickable scrim, which is how tapping outside closes it.
+- An `icon` with `"fill": "{condition}"` grows into its solid version (`<name>Fill`) while the condition is true and shrinks back when it ends. The default skin fills an icon only for something that is on right now: saved, watched, muted, an open panel, the current page. Focus and hover change its size and brightness, never the fill. An icon without a solid version stays outlined.
+- `"props": { "drag": "seek" }` turns a node into the seek bar and `"drag": "volume"` into a volume bar (`position` is the current level, `max` the highest one). A `fixed` node placed with `x` and `y` can add `above`: it is then centered on `x`, and moves over that line when there is no room below.
 - Text that must stay on one line takes `"props": { "lines": 1 }` and is cut with an ellipsis.
 - Components and their props, the action list and the screen list are all in `shared/contracts/skin-contract.json`. Anything not in that file is a load error.
 
