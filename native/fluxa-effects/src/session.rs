@@ -402,6 +402,12 @@ impl AppSession {
         if let Some(list) = installed.as_array_mut() {
             list.retain(|addon| !fluxa_core::kits::is_virtual(addon));
         }
+        if self.addon_push_due
+            && let Some(list) = installed.as_array()
+            && let Err(error) = self.executor.cache_nuvio_addons(list)
+        {
+            crate::log!("[fluxa-session] caching account add-ons failed: {error}");
+        }
         match self
             .storage
             .write_json(&Storage::addons_key(&owner), &installed)

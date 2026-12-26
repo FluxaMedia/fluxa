@@ -1,4 +1,4 @@
-use super::support::{App, Reply, Scenario, World};
+use super::support::{App, Reply, Scenario, World, addon_manifest};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
@@ -590,4 +590,65 @@ fn changed_setting_is_pushed_to_the_account() {
         pushes[0].json()["p_settings_json"]["prefs"]["accentColorArgb"],
         "#123456"
     );
+}
+
+#[test]
+fn addon_added_while_signed_in_shows_on_home_and_stays() {
+    let scenario = Scenario::start();
+    serve(&scenario.world);
+    let rows = Arc::new(Mutex::new(vec![json!({
+        "url": "https://addon.test/manifest.json", "name": "Old", "enabled": true, "sort_order": 0
+    })]));
+    let pulled = rows.clone();
+    scenario
+        .world
+        .on(HOST, "GET", "/rest/v1/addons", move |_| {
+            Reply::json(200, json!(pulled.lock().unwrap().clone()))
+        });
+    let pushed = rows.clone();
+    scenario
+        .world
+        .on(HOST, "POST", &rpc("sync_push_addons"), move |request| {
+            *pushed.lock().unwrap() = request.json()["p_addons"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            Reply::json(200, json!(null))
+        });
+    for host in ["addon.test", "addon2.test"] {
+        let manifest = addon_manifest(
+            host,
+            json!(["catalog", "meta", "stream"]),
+            json!(["movie"]),
+            json!([{"type": "movie", "id": "top", "name": host}]),
+        );
+        scenario
+            .world
+            .respond(host, "GET", "/manifest.json", 200, manifest);
+        scenario.world.respond(
+            host,
+            "GET",
+            "/catalog/movie/top.json",
+            200,
+            json!({"metas": [{"id": "tt1", "type": "movie", "name": "Movie One"}]}),
+        );
+    }
+    let app = scenario.app_with_profile(fresh_profile());
+    app.dispatch(json!({"type": "addonsRefreshRequested", "profile": fresh_profile(), "forceRefresh": true}));
+    app.dispatch(json!({"type": "homeLoadRequested", "profile": fresh_profile(), "language": "en", "force": true}));
+    let shown = |app: &App| {
+        app.at("/home/categories")
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|category| category["transportUrl"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&app), [json!("https://addon.test/manifest.json")]);
+
+    app.dispatch(json!({"type": "addonInstallRequested", "transportUrl": "https://addon2.test/manifest.json"}));
+
+    assert_eq!(rows.lock().unwrap().len(), 2);
+    assert_eq!(shown(&app).len(), 2, "{:?}", shown(&app));
 }

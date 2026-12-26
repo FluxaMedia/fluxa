@@ -443,6 +443,23 @@ impl EffectExecutor {
         }
     }
 
+    pub fn cache_nuvio_addons(&self, installed: &[Value]) -> Result<(), String> {
+        let (_, profile, _) = self.active_profile()?;
+        let source = account_source(&profile, "addons");
+        if source.get("backend").and_then(Value::as_str) != Some("nuvio")
+            || follows_primary(&profile, "usesPrimaryAddons")
+        {
+            return Ok(());
+        }
+        if let Some(key) = source.get("snapshotKey").and_then(Value::as_str) {
+            self.storage.write_json(
+                key,
+                &json!({"checkedAt": unix_seconds(), "addons": installed}),
+            )?;
+        }
+        Ok(())
+    }
+
     pub async fn push_nuvio_addons(&self, installed: Vec<Value>) -> Result<(), String> {
         let (_, profile, _) = self.active_profile()?;
         let source = account_source(&profile, "addons");
@@ -452,12 +469,7 @@ impl EffectExecutor {
             return Ok(());
         }
         let key = source.get("snapshotKey").and_then(Value::as_str);
-        if let Some(key) = key {
-            self.storage.write_json(
-                key,
-                &json!({"checkedAt": unix_seconds(), "addons": installed}),
-            )?;
-        }
+        self.cache_nuvio_addons(&installed)?;
         let rows = installed
             .iter()
             .enumerate()
