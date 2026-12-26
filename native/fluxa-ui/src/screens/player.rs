@@ -358,7 +358,7 @@ pub fn player_cue(
         "player-cue-lift-hidden"
     });
     let screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    let size = crate::vars::px("text-xl");
+    let size = crate::vars::px("control-text-xl");
     vec![(0, cue_node(shaper, text, screen, size, lift, -500))]
 }
 

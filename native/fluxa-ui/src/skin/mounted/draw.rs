@@ -472,7 +472,7 @@ impl Subject<'_> {
         let shaped = self.shaper.lock().unwrap().shape(
             &label,
             TextStyle {
-                size: crate::vars::px("text-sm"),
+                size: crate::vars::px("control-text-sm"),
                 weight: 500.0,
                 line_height: 1.2,
                 align: Align::Start,

@@ -17,12 +17,12 @@ pub(crate) enum Type {
 impl Type {
     pub(crate) fn size(self) -> f32 {
         match self {
-            Type::Headline => crate::vars::px("text-xl") * 1.6,
-            Type::Title => crate::vars::px("text-xl"),
-            Type::Subtitle => crate::vars::px("text-lg"),
-            Type::Body => crate::vars::px("text-md"),
-            Type::Meta => crate::vars::px("text-sm"),
-            Type::Label => crate::vars::px("text-xs"),
+            Type::Headline => crate::vars::px("control-text-xl") * 1.6,
+            Type::Title => crate::vars::px("control-text-xl"),
+            Type::Subtitle => crate::vars::px("control-text-lg"),
+            Type::Body => crate::vars::px("control-text-md"),
+            Type::Meta => crate::vars::px("control-text-sm"),
+            Type::Label => crate::vars::px("control-text-xs"),
         }
     }
 

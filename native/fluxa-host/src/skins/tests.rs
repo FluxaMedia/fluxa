@@ -395,7 +395,8 @@ fn report_and_addon_dialogs_route_to_legacy_nodes() {
 fn bundled_theme_parses() {
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
     let css = skin.theme().unwrap();
-    fluxa_ui::reload_styles_with(css).unwrap();
+    let problems = fluxa_ui::reload_styles_with(css, "");
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 #[test]

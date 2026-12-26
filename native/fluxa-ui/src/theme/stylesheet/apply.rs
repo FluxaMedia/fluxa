@@ -1,6 +1,52 @@
 use super::*;
 
+fn settled(name: &str, raw: &str) -> Option<std::rc::Rc<Patch>> {
+    type Known = std::collections::HashMap<
+        (String, String),
+        Option<std::rc::Rc<Patch>>,
+        crate::util::fast::Build,
+    >;
+    thread_local! {
+        static KNOWN: std::cell::RefCell<Known> = Default::default();
+    }
+    let lookup = |name: &str| scoped::lookup(name).or_else(|| crate::vars::raw(name));
+    let key = (name.to_owned(), css::substitute(raw, &lookup).ok()?);
+    KNOWN.with(|known| {
+        if let Some(found) = known.borrow().get(&key) {
+            return found.clone();
+        }
+        let patch = css::late(name, &key.1)
+            .and_then(|props| parse::parse_patch(name, &Value::Object(props)))
+            .ok()
+            .map(std::rc::Rc::new);
+        let mut known = known.borrow_mut();
+        if known.len() > 4096 {
+            known.clear();
+        }
+        known.insert(key, patch.clone());
+        patch
+    })
+}
+
 pub(super) fn apply(style: &mut Style, patch: &Patch) {
+    for (name, raw) in &patch.deferred {
+        if name == "font-size"
+            && let Some(patch) = settled(name, raw)
+        {
+            apply(style, &patch);
+        }
+    }
+    apply_known(style, patch);
+    for (name, raw) in &patch.deferred {
+        if name != "font-size"
+            && let Some(patch) = settled(name, raw)
+        {
+            apply(style, &patch);
+        }
+    }
+}
+
+fn apply_known(style: &mut Style, patch: &Patch) {
     if let Some(size) = patch.font_size {
         style.font_size = Some(size.at(inherited_font_size()));
     }

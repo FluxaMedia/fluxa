@@ -36,7 +36,7 @@ fn build(texts: &[&str]) -> Result<Table, String> {
         table.layers.push(Layer { queries, vars });
     }
     for text in texts {
-        for (keys, vars) in css::root_layers(text)? {
+        for (keys, vars) in css::root_layers(text) {
             let queries = keys
                 .iter()
                 .map(|key| Query::parse(&format!("@{key}")))
@@ -47,17 +47,23 @@ fn build(texts: &[&str]) -> Result<Table, String> {
     Ok(table)
 }
 
-pub(crate) fn load(extra: &str) -> Result<(), String> {
-    let table = if extra.trim() == SHEET.trim() {
-        build(&[SHEET])?
-    } else {
-        build(&[SHEET, extra])?
+pub(crate) fn load(texts: &[&str]) {
+    let texts: Vec<&str> = std::iter::once(SHEET)
+        .chain(
+            texts
+                .iter()
+                .copied()
+                .filter(|text| text.trim() != SHEET.trim()),
+        )
+        .collect();
+    let table = match build(&texts) {
+        Ok(table) => table,
+        Err(_) => return,
     };
     if let Ok(mut slot) = TABLE.write() {
         *slot = Some(Arc::new(table));
     }
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    Ok(())
 }
 
 fn table() -> Arc<Table> {

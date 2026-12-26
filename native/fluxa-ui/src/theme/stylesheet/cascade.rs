@@ -19,17 +19,17 @@ pub(crate) fn base_read<R>(rule: &str, modifiers: &[&str], read: impl FnOnce(&St
 
 pub(super) fn base_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Style {
     let layers = layers(sheet, rule, modifiers);
-    let own = scoped::merge(layers.iter().map(|layer| layer.base.vars));
+    let own = scoped::merge(layers.iter().map(|block| block.layer.base.vars));
     let _own = scoped::Own::enter(own);
     let mut style = Style::blank();
-    for layer in layers {
-        apply(&mut style, &layer.base);
+    for block in &layers {
+        apply(&mut style, &block.layer.base);
     }
     style.vars = own;
-    style.transition = chain(sheet, rule)
+    style.transition = layers
         .iter()
         .rev()
-        .find_map(|rule| rule.transition.as_deref())
+        .find_map(|block| block.transition.as_deref())
         .map_or(0.0, |name| seconds(Some(name)));
     inherit(&mut style);
     style
@@ -56,80 +56,81 @@ pub(super) fn chain<'a>(sheet: &'a Sheet, name: &str) -> Vec<&'a Rule> {
     rules
 }
 
-pub(super) fn kinds<'a>(sheet: &'a Sheet, modifiers: &[&str]) -> Vec<&'a Rule> {
-    let universal = chain(sheet, "*");
-    universal
-        .into_iter()
-        .chain(typed(sheet, modifiers))
-        .collect()
-}
-
-pub(super) fn typed<'a>(sheet: &'a Sheet, modifiers: &[&str]) -> Vec<&'a Rule> {
-    modifiers
-        .iter()
-        .filter(|modifier| modifier.starts_with('<'))
-        .flat_map(|modifier| chain(sheet, modifier))
-        .collect()
-}
-
-fn cascaded<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Rule> {
-    let extra = modifiers.iter().filter(|modifier| {
-        !modifier.starts_with('<') && sheet.rules.contains_key(canonical(modifier))
-    });
-    kinds(sheet, modifiers)
-        .into_iter()
-        .chain(chain(sheet, name))
-        .chain(extra.flat_map(|modifier| chain(sheet, modifier)))
-        .collect()
-}
-
-pub(super) fn layers<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Layer> {
-    let mut found = Vec::new();
-    for rule in cascaded(sheet, name, modifiers) {
-        found.push(&rule.layer);
-        found.extend(
-            rule.media
-                .iter()
-                .filter(|(query, _)| query.matches())
-                .map(|(_, layer)| layer),
-        );
-        found.extend(
-            rule.variants
-                .iter()
-                .filter(|variant| {
-                    variant.query.as_ref().map_or(true, Query::matches)
-                        && ancestors_match(variant, false)
-                        && variant
-                            .modifiers
-                            .iter()
-                            .all(|wanted| modifier_met(wanted, modifiers))
-                })
-                .map(|variant| &variant.layer),
-        );
+fn related<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<(&'a Rule, bool)> {
+    let mut found: Vec<(&Rule, bool)> = Vec::new();
+    for class in ["*", name].into_iter().chain(modifiers.iter().copied()) {
+        let chain = chain(sheet, class);
+        let last = chain.len();
+        for (index, rule) in chain.into_iter().enumerate() {
+            let own = index + 1 == last;
+            match found
+                .iter_mut()
+                .find(|(known, _)| std::ptr::eq(*known, rule))
+            {
+                Some(known) => known.1 |= own,
+                None => found.push((rule, own)),
+            }
+        }
     }
     found
 }
 
-pub(super) fn stateful<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Variant> {
-    kinds(sheet, modifiers)
+fn matching<'a>(
+    sheet: &'a Sheet,
+    name: &str,
+    modifiers: &[&str],
+    stateful: bool,
+) -> Vec<&'a Block> {
+    let mut found: Vec<(&Block, bool)> = related(sheet, name, modifiers)
         .into_iter()
-        .chain(chain(sheet, name))
-        .flat_map(|rule| rule.variants.iter())
-        .filter(|variant| {
-            variant.query.as_ref().map_or(true, Query::matches)
-                && ancestors_match(variant, true)
-                && variant
+        .flat_map(|(rule, own)| rule.blocks.iter().map(move |block| (block, own)))
+        .filter(|(block, _)| {
+            block.query.as_ref().is_none_or(Query::matches)
+                && block
                     .modifiers
                     .iter()
-                    .all(|wanted| modifier_met(wanted, modifiers))
+                    .all(|wanted| modifier_met(wanted, name, modifiers))
+                && ancestors_match(block, stateful)
+        })
+        .collect();
+    found.sort_by_key(|(block, own)| {
+        let rank = block.rank;
+        (rank.important, rank.origin, rank.weight, *own, rank.order)
+    });
+    found.into_iter().map(|(block, _)| block).collect()
+}
+
+pub(super) fn layers<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Block> {
+    matching(sheet, name, modifiers, false)
+}
+
+pub(super) fn stateful<'a>(sheet: &'a Sheet, name: &str, modifiers: &[&str]) -> Vec<&'a Block> {
+    matching(sheet, name, modifiers, true)
+}
+
+pub(crate) fn applied(name: &str, modifiers: &[&str]) -> Vec<AppliedRule> {
+    let sheet = sheet();
+    layers(&sheet, name, modifiers)
+        .into_iter()
+        .chain(stateful(&sheet, name, modifiers))
+        .map(|block| AppliedRule {
+            origin: block.rank.origin,
+            line: block.source.line,
+            selector: block.source.selector.clone(),
+            declared: block.source.declared.clone(),
         })
         .collect()
 }
 
-pub(super) fn modifier_met(wanted: &str, present: &[&str]) -> bool {
+fn modifier_met(wanted: &str, name: &str, modifiers: &[&str]) -> bool {
+    let present = |class: &str| {
+        std::iter::once(&name)
+            .chain(modifiers)
+            .any(|known| *known == class || canonical(known) == class)
+    };
     match wanted.strip_prefix('!') {
-        Some(excluded) => !present.contains(&excluded),
-        None => present.contains(&wanted),
+        Some(excluded) => !present(excluded),
+        None => present(wanted),
     }
 }
 
@@ -161,7 +162,7 @@ pub(super) struct Plan {
     pub(super) duration: f32,
     pub(super) easing: crate::theme::motion::Ease,
     pub(super) stages: [Vec<Patch>; 4],
-    pub(super) variants: Vec<Variant>,
+    pub(super) variants: Vec<Block>,
     pub(super) animation: Option<Animation>,
 }
 
@@ -170,27 +171,27 @@ pub(super) fn plan_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Option<P
         return None;
     }
     let layers = layers(sheet, rule, modifiers);
-    let rules = cascaded(sheet, rule, modifiers);
-    let pick = |field: fn(&Rule) -> Option<&str>| rules.iter().rev().find_map(|r| field(r));
-    let own = scoped::merge(layers.iter().map(|layer| layer.base.vars));
+    let pick =
+        |field: fn(&Block) -> Option<&str>| layers.iter().rev().find_map(|block| field(block));
+    let own = scoped::merge(layers.iter().map(|block| block.layer.base.vars));
     let _own = scoped::Own::enter(own);
     let mut base = Style::blank();
-    for layer in &layers {
-        apply(&mut base, &layer.base);
+    for block in &layers {
+        apply(&mut base, &block.layer.base);
     }
     base.vars = own;
     inherit(&mut base);
     let derive = layers
         .iter()
         .rev()
-        .find_map(|layer| layer.base.auto_states)
+        .find_map(|block| block.layer.base.auto_states)
         .unwrap_or(false)
         && base.gradient.is_none()
-        && layers.iter().any(|layer| layer.base.fill.is_some());
+        && layers.iter().any(|block| block.layer.base.fill.is_some());
     let declared = |patch: fn(&Layer) -> &Patch| -> Vec<Patch> {
         layers
             .iter()
-            .map(|layer| patch(layer))
+            .map(|block| patch(&block.layer))
             .filter(|patch| **patch != Patch::default())
             .cloned()
             .collect()
@@ -216,7 +217,10 @@ pub(super) fn plan_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Option<P
             .into_iter()
             .cloned()
             .collect(),
-        animation: rules.iter().rev().find_map(|r| r.animation.clone()),
+        animation: layers
+            .iter()
+            .rev()
+            .find_map(|block| block.animation.clone()),
     })
 }
 

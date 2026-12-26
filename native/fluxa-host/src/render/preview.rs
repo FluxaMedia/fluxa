@@ -648,11 +648,13 @@ fn changed_file(
 pub(crate) fn reload_tokens() {
     static STYLES: std::sync::Mutex<Option<std::time::SystemTime>> = std::sync::Mutex::new(None);
     if let Some(path) = changed_file("FLUXA_PREVIEW_STYLES", &STYLES) {
-        let loaded = std::fs::read_to_string(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|json| fluxa_ui::reload_styles(&json));
-        if let Err(error) = loaded {
-            host_log(format!("styles not reloaded: {error}"));
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                for problem in fluxa_ui::reload_styles(&text) {
+                    host_log(format!("{problem}"));
+                }
+            }
+            Err(error) => host_log(format!("styles not reloaded: {error}")),
         }
     }
 }

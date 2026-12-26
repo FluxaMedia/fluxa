@@ -1,14 +1,6 @@
 use super::*;
 
 pub(super) static CUSTOM_CSS: Mutex<String> = Mutex::new(String::new());
-pub(super) static BUILTIN_CSS: Mutex<String> = Mutex::new(String::new());
-
-pub(super) fn builtin_css() -> String {
-    BUILTIN_CSS
-        .lock()
-        .map(|css| css.clone())
-        .unwrap_or_default()
-}
 
 pub(super) fn custom_css_path() -> Option<PathBuf> {
     let manager = MANAGER.lock().ok()?;
@@ -32,11 +24,13 @@ pub(crate) fn clear_custom_css() {
         let _ = std::fs::remove_file(path);
     }
     apply_custom_css(String::new());
-    set_field("customCss", builtin_css());
+    set_field("customCss", String::new());
 }
 
 pub(crate) fn load(data_dir: &Path) {
-    let custom = std::fs::read_to_string(data_dir.join("custom.css")).unwrap_or_default();
+    let custom = std::fs::read_to_string(data_dir.join("custom.css"))
+        .map(|css| fluxa_ui::own_rules(&css))
+        .unwrap_or_default();
     if let Ok(mut slot) = CUSTOM_CSS.lock() {
         *slot = custom.clone();
     }
@@ -86,14 +80,7 @@ pub(crate) fn load(data_dir: &Path) {
             .map(Arc::new)
     });
     apply_theme(active.as_deref());
-    set_field(
-        "customCss",
-        if custom.trim().is_empty() {
-            builtin_css()
-        } else {
-            custom
-        },
-    );
+    set_field("customCss", custom);
     let default = DEFAULT.read().ok().and_then(|slot| slot.clone());
     let own = active.as_deref().map(|skin| {
         let mut merged = skin.clone();
@@ -129,31 +116,9 @@ pub(super) fn apply_theme(active: Option<&Skin>) {
                 )
             }),
     );
-    let default = DEFAULT.read().ok().and_then(|slot| slot.clone());
     let custom = CUSTOM_CSS.lock().map(|css| css.clone()).unwrap_or_default();
-    let builtin = [default.as_deref(), active]
-        .into_iter()
-        .flatten()
-        .filter_map(Skin::theme)
-        .collect::<Vec<_>>()
-        .join("\n");
-    if let Ok(mut slot) = BUILTIN_CSS.lock() {
-        slot.clone_from(&builtin);
-    }
-    let css = if custom.trim().is_empty() {
-        builtin.clone()
-    } else {
-        custom
-    };
-    if css.is_empty() {
-        return;
-    }
-    if let Err(error) = fluxa_ui::reload_styles_with(&css) {
-        crate::host_log(format!("skin theme: {error}"));
-        if css != builtin
-            && let Err(error) = fluxa_ui::reload_styles_with(&builtin)
-        {
-            crate::host_log(format!("skin theme: {error}"));
-        }
+    let theme = active.and_then(Skin::theme).unwrap_or_default();
+    for problem in fluxa_ui::reload_styles_with(theme, &custom) {
+        crate::host_log(format!("{problem}"));
     }
 }

@@ -45,7 +45,9 @@ pub use skin::{
 };
 use theme::style::*;
 pub(crate) use theme::stylesheet::vars;
-pub use theme::stylesheet::{reload_styles, reload_styles_with};
+pub use theme::stylesheet::{
+    StyleOrigin, StyleProblem, own_rules, reload_styles, reload_styles_with,
+};
 pub use util::memo::Memo;
 pub use widgets::card_logos::{enable_card_logos, resolve_card_logos, take_wanted_logos};
 pub use widgets::components::{

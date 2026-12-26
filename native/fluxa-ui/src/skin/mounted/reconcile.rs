@@ -462,7 +462,7 @@ impl Widget {
                 let frame = if index == 0 {
                     frame.inheriting(&style)
                 } else {
-                    frame
+                    frame.beside()
                 };
                 inner = stylesheet::chain_signature(inner, &frame);
                 ancestors.push(frame);

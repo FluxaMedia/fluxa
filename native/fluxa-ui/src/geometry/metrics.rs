@@ -213,7 +213,7 @@ fn build(viewport: Viewport) -> Theme {
         space: [2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 48]
             .map(|step| crate::vars::px(&format!("step-{step}"))),
         radius: [
-            crate::vars::px("radius-md"),
+            crate::vars::px("control-corner"),
             crate::vars::px("radius-sheet"),
         ],
         icon: [

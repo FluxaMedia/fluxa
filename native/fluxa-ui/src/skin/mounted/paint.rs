@@ -136,7 +136,7 @@ impl MountedSkin {
                             .unwrap_or(&link.inherited),
                     )
                 } else {
-                    frame
+                    frame.beside()
                 });
             }
         }

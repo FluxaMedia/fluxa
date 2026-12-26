@@ -9,7 +9,7 @@ use blend::*;
 mod cascade;
 #[cfg(test)]
 use cascade::*;
-pub(crate) use cascade::{base_with, color, resolve, resolve_with};
+pub(crate) use cascade::{applied, base_with, color, resolve, resolve_with};
 
 use crate::*;
 use serde_json::Value;
@@ -139,7 +139,6 @@ pub(crate) enum Justify {
 }
 
 impl Style {
-
     pub(crate) fn blank() -> Self {
         Self {
             fill: Color32::TRANSPARENT,
@@ -287,6 +286,7 @@ struct Patch {
     padding_box: Option<[Length; 4]>,
     padding_sides: [Option<Length>; 4],
     vars: u32,
+    deferred: Vec<(String, String)>,
     auto_states: Option<bool>,
     rotate: Option<f32>,
     clip: Option<Clip>,
@@ -329,6 +329,7 @@ enum Query {
     MaxWidth(f32),
     MinHeight(f32),
     MaxHeight(f32),
+    All(Vec<Query>),
 }
 
 impl Query {
@@ -344,23 +345,83 @@ impl Query {
             Query::MaxWidth(width) => metrics.width <= *width,
             Query::MinHeight(height) => metrics.height >= *height,
             Query::MaxHeight(height) => metrics.height <= *height,
+            Query::All(queries) => queries.iter().all(Query::matches),
         }
     }
 }
 
-struct Selector {
-    ancestors: Vec<String>,
-    name: String,
-    modifiers: Vec<String>,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StyleOrigin {
+    #[default]
+    App,
+    Skin,
+    User,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Variant {
-    ancestors: Vec<String>,
+pub struct StyleProblem {
+    pub origin: StyleOrigin,
+    pub line: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for StyleProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sheet = match self.origin {
+            StyleOrigin::App => "app style",
+            StyleOrigin::Skin => "skin style",
+            StyleOrigin::User => "custom CSS",
+        };
+        write!(f, "{sheet}, line {}: {}", self.line, self.message)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Rank {
+    important: bool,
+    origin: StyleOrigin,
+    weight: u32,
+    order: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Source {
+    line: usize,
+    selector: String,
+    declared: Arc<[(String, String)]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppliedRule {
+    pub origin: StyleOrigin,
+    pub line: usize,
+    pub selector: String,
+    pub declared: Arc<[(String, String)]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Block {
+    ancestors: Vec<css::Ancestor>,
     modifiers: Vec<String>,
-    /// Set for a descendant rule written inside an `@media` block.
     query: Option<Query>,
+    rank: Rank,
+    source: Source,
     layer: Layer,
+    transition: Option<String>,
+    easing: Option<String>,
+    animation: Option<Animation>,
+}
+
+impl Block {
+    fn unconditional(&self) -> bool {
+        self.ancestors.is_empty() && self.modifiers.is_empty() && self.query.is_none()
+    }
+
+    fn stateful(&self) -> bool {
+        self.ancestors
+            .iter()
+            .any(|ancestor| ancestor.state.is_some())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -381,13 +442,8 @@ struct Animation {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Rule {
-    layer: Layer,
     extends: Option<String>,
-    transition: Option<String>,
-    easing: Option<String>,
-    animation: Option<Animation>,
-    media: Vec<(Query, Layer)>,
-    variants: Vec<Variant>,
+    blocks: Vec<Block>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -414,10 +470,12 @@ pub(crate) fn sheet() -> Arc<Sheet> {
     parsed
 }
 
-pub fn reload_styles(text: &str) -> Result<(), String> {
-    vars::load(text)?;
-    let (parsed, motion, curve) = Sheet::parse_with_motion(text)?;
-    crate::theme::motion::set_styled(motion);
+fn install(sources: &[(StyleOrigin, &str)]) -> Vec<StyleProblem> {
+    let texts: Vec<&str> = sources.iter().map(|(_, text)| *text).collect();
+    vars::load(&texts);
+    let (parsed, motion, problems) = Sheet::read(sources);
+    let (paces, curve) = pacing(&motion);
+    crate::theme::motion::set_styled(paces);
     if let Some(points) = curve {
         crate::theme::motion::set_curve(points);
     }
@@ -425,55 +483,133 @@ pub fn reload_styles(text: &str) -> Result<(), String> {
         *slot = Some(Arc::new(parsed));
         GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    Ok(())
+    problems
+}
+
+pub fn reload_styles(text: &str) -> Vec<StyleProblem> {
+    install(&[(StyleOrigin::App, text)])
+}
+
+type Motion = serde_json::Map<String, Value>;
+
+fn pacing(motion: &Motion) -> ([Option<f32>; 3], Option<[f32; 4]>) {
+    let seconds = |name: &str| {
+        let text = motion.get(name)?.as_str()?.trim();
+        match text.strip_suffix("ms") {
+            Some(ms) => ms.trim().parse::<f32>().ok().map(|ms| ms / 1000.0),
+            None => text.trim_end_matches('s').trim().parse::<f32>().ok(),
+        }
+    };
+    let curve = motion
+        .get("curve")
+        .and_then(Value::as_str)
+        .and_then(|text| {
+            let points: Vec<f32> = text
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|part| !part.is_empty())
+                .filter_map(|part| part.parse().ok())
+                .collect();
+            <[f32; 4]>::try_from(points).ok()
+        });
+    ([seconds("fast"), seconds("normal"), seconds("slow")], curve)
 }
 
 impl Sheet {
     pub(crate) fn parse(text: &str) -> Result<Self, String> {
-        Self::parse_inner(text, false).map(|(sheet, ..)| sheet)
+        let (sheet, _, problems) = Self::read(&[(StyleOrigin::App, text)]);
+        match problems.into_iter().next() {
+            Some(problem) => Err(problem.message),
+            None => Ok(sheet),
+        }
     }
 
+    #[cfg(test)]
     pub(crate) fn parse_with_motion(
         text: &str,
     ) -> Result<(Self, [Option<f32>; 3], Option<[f32; 4]>), String> {
-        Self::parse_inner(text, true)
+        let (sheet, motion, _) = Self::read(&[(StyleOrigin::App, text)]);
+        let (paces, curve) = pacing(&motion);
+        Ok((sheet, paces, curve))
     }
 
-    fn parse_inner(
-        text: &str,
-        lenient: bool,
-    ) -> Result<(Self, [Option<f32>; 3], Option<[f32; 4]>), String> {
-        let mut root: Value = if text.trim_start().starts_with('{') {
-            serde_json::from_str(text).map_err(|error| error.to_string())?
-        } else {
-            css::to_value(text)?
-        };
-        let motion = root.as_object_mut().and_then(|map| map.remove("@motion"));
-        let sheet = parse::sheet_from_value(&root, lenient)?;
-        let seconds = |name: &str| {
-            let text = motion.as_ref()?.get(name)?.as_str()?.trim();
-            match text.strip_suffix("ms") {
-                Some(ms) => ms.trim().parse::<f32>().ok().map(|ms| ms / 1000.0),
-                None => text.trim_end_matches('s').trim().parse::<f32>().ok(),
+    fn read(sources: &[(StyleOrigin, &str)]) -> (Self, Motion, Vec<StyleProblem>) {
+        let mut sheet = Sheet::default();
+        let mut motion = Motion::new();
+        let mut found = Vec::new();
+        let sheets: Vec<&str> = sources
+            .iter()
+            .map(|(_, text)| *text)
+            .filter(|text| !is_json(text))
+            .collect();
+        let variables = css::Variables::collect(&sheets);
+        let mut order = 0;
+        for (origin, text) in sources {
+            let breaks: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+            let line_of = |at: usize| breaks.partition_point(|line| *line < at) + 1;
+            let mut report = |at: usize, message: String| {
+                found.push(StyleProblem {
+                    origin: *origin,
+                    line: line_of(at),
+                    message,
+                });
+            };
+            if is_json(text) {
+                let mut problems = Vec::new();
+                match serde_json::from_str::<Value>(text) {
+                    Ok(mut root) => {
+                        if let Some(Value::Object(paces)) =
+                            root.as_object_mut().and_then(|root| root.remove("@motion"))
+                        {
+                            motion.extend(paces);
+                        }
+                        sheet.add_json(&root, &mut problems);
+                    }
+                    Err(error) => problems.push(error.to_string()),
+                }
+                problems.into_iter().for_each(|problem| report(0, problem));
+                continue;
             }
-        };
-        let curve = motion
-            .as_ref()
-            .and_then(|map| map.get("curve")?.as_str())
-            .and_then(|text| {
-                let points: Vec<f32> = text
-                    .split(|c: char| c.is_whitespace() || c == ',')
-                    .filter(|part| !part.is_empty())
-                    .filter_map(|part| part.parse().ok())
-                    .collect();
-                <[f32; 4]>::try_from(points).ok()
-            });
-        Ok((
-            sheet,
-            [seconds("fast"), seconds("normal"), seconds("slow")],
-            curve,
-        ))
+            let parsed = css::parse(text, &variables);
+            motion.extend(parsed.motion);
+            for (at, problem) in parsed.problems {
+                report(at, problem);
+            }
+            for (name, frames, at) in parsed.keyframes {
+                match parse::keyframes(&name, &frames) {
+                    Ok(frames) => {
+                        sheet.keyframes.insert(name, frames);
+                    }
+                    Err(error) => report(at, error),
+                }
+            }
+            for entry in parsed.entries {
+                order += 1;
+                let rank = Rank {
+                    important: entry.important,
+                    origin: *origin,
+                    weight: 0,
+                    order,
+                };
+                let query = entry.query.as_deref().map(Query::parse).transpose();
+                let source = Source {
+                    line: line_of(entry.at),
+                    selector: entry.text,
+                    declared: entry.declared,
+                };
+                let added = query
+                    .and_then(|query| sheet.add(entry.selector, query, rank, &entry.value, source));
+                if let Err(error) = added {
+                    report(entry.at, error);
+                }
+            }
+        }
+        found.sort_by_key(|problem| (problem.origin, problem.line));
+        (sheet, motion, found)
     }
+}
+
+fn is_json(text: &str) -> bool {
+    text.trim_start().starts_with('{')
 }
 
 #[derive(Clone, Debug)]
@@ -484,6 +620,7 @@ pub(crate) struct Frame {
     pub font_size: Option<f32>,
     pub weight: Option<f32>,
     pub vars: u32,
+    pub head: bool,
 }
 
 impl Frame {
@@ -491,10 +628,18 @@ impl Frame {
         Self {
             name,
             states,
+            head: true,
             text: None,
             font_size: None,
             weight: None,
             vars: 0,
+        }
+    }
+
+    pub(crate) fn beside(self) -> Self {
+        Self {
+            head: false,
+            ..self
         }
     }
 
@@ -522,6 +667,7 @@ impl Scope {
             frame.weight.map(f32::to_bits),
             frame.vars,
             frame.states,
+            frame.head,
         ));
         Self { frame, signature }
     }
@@ -562,24 +708,6 @@ fn inherit(style: &mut Style) {
     });
 }
 
-fn in_scope(name: &str) -> bool {
-    SCOPES.with(|stack| {
-        stack
-            .borrow()
-            .iter()
-            .any(|scope| *scope.frame.name == *name)
-    })
-}
-
-fn in_scope_with(name: &str, flag: u8) -> bool {
-    SCOPES.with(|stack| {
-        stack
-            .borrow()
-            .iter()
-            .any(|scope| *scope.frame.name == *name && scope.frame.states & flag != 0)
-    })
-}
-
 pub(crate) fn within<R>(frames: &[Frame], body: impl FnOnce() -> R) -> R {
     SCOPES.with(|stack| {
         let mut stack = stack.borrow_mut();
@@ -607,28 +735,45 @@ fn ancestor_flag(state: &str) -> u8 {
     }
 }
 
-fn ancestors_match(variant: &Variant, stateful: bool) -> bool {
-    let has_state = variant.ancestors.iter().any(|name| name.contains(':'));
-    if has_state != stateful {
-        return false;
+fn within_reach(ancestors: &[css::Ancestor], live: bool) -> bool {
+    fn climb(ancestors: &[css::Ancestor], stack: &[Scope], live: bool) -> bool {
+        let Some((wanted, rest)) = ancestors.split_last() else {
+            return true;
+        };
+        let mut above = stack;
+        while !above.is_empty() {
+            let start = above
+                .iter()
+                .rposition(|scope| scope.frame.head)
+                .unwrap_or(0);
+            let element = &above[start..];
+            above = &above[..start];
+            let fits = wanted
+                .classes
+                .iter()
+                .all(|class| element.iter().any(|scope| *scope.frame.name == **class))
+                && (!live
+                    || wanted
+                        .state
+                        .is_none_or(|state| element[0].frame.states & ancestor_flag(state) != 0));
+            if fits && climb(rest, above, live) {
+                return true;
+            }
+            if wanted.child {
+                return false;
+            }
+        }
+        false
     }
-    variant
-        .ancestors
-        .iter()
-        .all(|ancestor| match ancestor.split_once(':') {
-            Some((name, _)) => in_scope(name),
-            None => in_scope(ancestor),
-        })
+    ancestors.is_empty() || SCOPES.with(|stack| climb(ancestors, &stack.borrow(), live))
 }
 
-fn ancestors_active(variant: &Variant) -> bool {
-    variant
-        .ancestors
-        .iter()
-        .all(|ancestor| match ancestor.split_once(':') {
-            Some((name, state)) => in_scope_with(name, ancestor_flag(state)),
-            None => in_scope(ancestor),
-        })
+fn ancestors_match(block: &Block, stateful: bool) -> bool {
+    block.stateful() == stateful && within_reach(&block.ancestors, false)
+}
+
+fn ancestors_active(block: &Block) -> bool {
+    within_reach(&block.ancestors, true)
 }
 
 fn seconds(name: Option<&str>) -> f32 {
@@ -710,18 +855,29 @@ fn canonical(name: &str) -> &str {
 pub(crate) fn reveals(rule: &str, modifiers: &[&str]) -> bool {
     cascade::stateful(&sheet(), rule, modifiers)
         .iter()
-        .any(|variant| variant.layer.base.opacity.is_some_and(|opacity| opacity > 0.0))
+        .any(|block| {
+            block
+                .layer
+                .base
+                .opacity
+                .is_some_and(|opacity| opacity > 0.0)
+        })
 }
 
 pub(crate) fn has_rule(rule: &str) -> bool {
     sheet().rules.contains_key(canonical(rule))
 }
 
-pub fn reload_styles_with(extra: &str) -> Result<(), String> {
-    if extra.trim() == DEFAULT_SHEET.trim() {
-        return reload_styles(DEFAULT_SHEET);
-    }
-    reload_styles(&format!("{DEFAULT_SHEET}\n{extra}"))
+pub fn reload_styles_with(skin: &str, user: &str) -> Vec<StyleProblem> {
+    install(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (StyleOrigin::Skin, skin),
+        (StyleOrigin::User, user),
+    ])
+}
+
+pub fn own_rules(css: &str) -> String {
+    css::without(css, DEFAULT_SHEET)
 }
 
 pub(crate) fn base(rule: &str) -> Style {
