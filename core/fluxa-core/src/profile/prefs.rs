@@ -80,9 +80,9 @@ struct ProfileSafePrefs {
     background_playback: bool,
     picture_in_picture: bool,
     pause_metadata_overlay_enabled: bool,
-    playback_speed: f32,
+    playback_speed: f64,
     hold_to_speed_enabled: bool,
-    hold_speed: f32,
+    hold_speed: f64,
     tunneled_playback: bool,
     use_skip_segments: bool,
     default_quality: String,
@@ -216,9 +216,9 @@ fn profile_safe_prefs(profile: &Value) -> ProfileSafePrefs {
         picture_in_picture: bool_value(profile, "pictureInPicture").unwrap_or(true),
         pause_metadata_overlay_enabled: bool_value(profile, "pauseMetadataOverlayEnabled")
             .unwrap_or(true),
-        playback_speed: number(profile, "playbackSpeed").unwrap_or(1.0) as f32,
+        playback_speed: number(profile, "playbackSpeed").unwrap_or(1.0).clamp(0.25, 4.0),
         hold_to_speed_enabled: bool_value(profile, "holdToSpeedEnabled").unwrap_or(true),
-        hold_speed: number(profile, "holdSpeed").unwrap_or(2.0) as f32,
+        hold_speed: number(profile, "holdSpeed").unwrap_or(2.0).clamp(0.25, 4.0),
         tunneled_playback: bool_value(profile, "tunneledPlayback").unwrap_or(false),
         use_skip_segments: bool_value(profile, "useSkipSegments").unwrap_or(true),
         default_quality: text(profile, "defaultQuality")
@@ -252,12 +252,7 @@ fn profile_safe_prefs(profile: &Value) -> ProfileSafePrefs {
 }
 
 fn safe_seek_seconds(profile: &Value) -> i64 {
-    let value = profile.get("seekSeconds");
-    value
-        .and_then(Value::as_i64)
-        .or_else(|| value.and_then(Value::as_str)?.trim().parse().ok())
-        .unwrap_or(10)
-        .clamp(1, 120)
+    int(profile, "seekSeconds").unwrap_or(10).clamp(1, 120)
 }
 
 fn safe_subtitle_size_percent(value: f32) -> f32 {
@@ -313,12 +308,19 @@ fn bool_value(value: &Value, key: &str) -> Option<bool> {
     value.get(key).and_then(Value::as_bool)
 }
 
-fn int(value: &Value, key: &str) -> Option<i64> {
-    value.get(key).and_then(Value::as_i64)
+pub(crate) fn int(value: &Value, key: &str) -> Option<i64> {
+    let value = value.get(key)?;
+    value
+        .as_i64()
+        .or_else(|| value.as_str()?.trim().parse().ok())
 }
 
 fn number(value: &Value, key: &str) -> Option<f64> {
-    value.get(key).and_then(Value::as_f64)
+    let value = value.get(key)?;
+    value
+        .as_f64()
+        .or_else(|| value.as_str()?.trim().parse().ok())
+        .filter(|number| number.is_finite())
 }
 
 #[cfg(test)]
@@ -331,6 +333,18 @@ mod tests {
         assert_eq!(safe_seek_seconds(&json!({"seekSeconds": "15"})), 15);
         assert_eq!(safe_seek_seconds(&json!({"seekSeconds": 0})), 1);
         assert_eq!(safe_seek_seconds(&json!({})), 10);
+    }
+
+    #[test]
+    fn numbers_chosen_in_settings_are_read_from_text() {
+        let json = profile_safe_prefs_json(
+            r#"{"playbackSpeed":"1.25","holdSpeed":"9","playerForwardBufferSeconds":"300"}"#,
+        )
+        .unwrap();
+        let value: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["playbackSpeed"], 1.25);
+        assert_eq!(value["holdSpeed"], 4.0);
+        assert_eq!(value["playerForwardBufferSeconds"], 300);
     }
 
     #[test]
