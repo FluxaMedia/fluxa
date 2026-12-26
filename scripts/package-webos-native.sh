@@ -49,7 +49,7 @@ webOS-Package-Format-Version: 2
 webOS-Packager-Version: 1.0.0
 CONTROL
 
-ipk="$out/fluxa-$version-webos-native.ipk"
+ipk="$out/fluxa-$version-webos.ipk"
 rm -f "$ipk"
 echo 2.0 > "$work/debian-binary"
 tar --owner=0 --group=0 -C "$work/control" -czf "$work/control.tar.gz" control
