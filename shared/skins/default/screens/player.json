@@ -1051,7 +1051,8 @@
           "type": "column",
           "class": "popover player-panel panel-form panel-width watch-panel",
           "props": {
-            "surface": true
+            "surface": true,
+            "modal": true
           },
           "children": [
             {
@@ -1062,6 +1063,7 @@
               "children": [
                 {
                   "include": "watch_body",
+                  "class": "watch-inner",
                   "with": {
                     "w": "player.watch"
                   }

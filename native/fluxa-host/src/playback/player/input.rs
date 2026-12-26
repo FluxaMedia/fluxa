@@ -287,10 +287,16 @@ pub(crate) fn key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutco
         if handed_off(state) {
             close(state);
         } else if paneled {
-            if let Some(player) = state.player.as_mut()
-                && !menu::back(player)
-            {
-                player.panel = None;
+            if let Some(player) = state.player.as_mut() {
+                if !menu::back(player) {
+                    player.panel = None;
+                }
+                player.touch();
+            }
+        } else if state.watch_panel {
+            crate::screens::watch_together::handle(state, fluxa_ui::WatchTogetherRequest::Close);
+            if let Some(player) = state.player.as_mut() {
+                player.touch();
             }
         } else if recommending {
             dismiss_recommendations(state);
@@ -303,7 +309,7 @@ pub(crate) fn key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutco
         }
         return KeyOutcome::Handled;
     }
-    if recommending {
+    if recommending || state.watch_panel {
         return KeyOutcome::Focus;
     }
     if tv {
@@ -517,5 +523,6 @@ fn dismiss_panel(state: &mut RendererState) {
         close(state);
     } else if let Some(player) = state.player.as_mut() {
         player.panel = None;
+        player.touch();
     }
 }

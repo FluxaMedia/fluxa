@@ -367,7 +367,7 @@ pub(crate) fn rebuild_ui_from_layout(
     let panel_open = state
         .player
         .as_ref()
-        .is_some_and(|player| player.panel_open());
+        .is_some_and(|player| player.panel_open() || state.watch_panel);
     if (menu_pick.is_some() || panel_open) && state.menu_return.is_none() {
         state.menu_return = previous_focus;
     }

@@ -30,6 +30,7 @@
               "children": [
                 {
                   "include": "watch_body",
+                  "class": "watch-inner",
                   "with": {
                     "w": "watch"
                   }

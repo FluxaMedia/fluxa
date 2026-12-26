@@ -80,6 +80,9 @@ pub(crate) fn close(state: &mut RendererState) {
     if player.external.is_none() {
         fluxa_effects::usenet::stop();
     }
+    if state.watch_panel {
+        crate::screens::watch_together::handle(state, fluxa_ui::WatchTogetherRequest::Close);
+    }
     if let Some(video) = state.video.as_mut() {
         video.stop();
     }

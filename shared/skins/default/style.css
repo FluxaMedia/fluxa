@@ -1107,6 +1107,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
   .rows li:focus label, .rows li:focus small, .rows li:focus .focus-glyph { color: var(--color-background); }
   .rows li:focus .switch { background: color-mix(in srgb, var(--color-background) 35%, transparent); }
   button:focus { background: var(--ink-full); color: var(--color-background); outline: none; }
+  .watch-inner .primary:focus { scale: 1.08; }
   button:focus span, button:focus label, button:focus icon { color: var(--color-background); }
   .rows li:focus .switch:selected { background: var(--color-accent); }
   .lead { display: none; }
@@ -1286,6 +1287,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .sheet-scroll { height: 55vh; }
 .sync-panel, .panel-width { width: 340px; }
 .watch-panel { height: 100%; }
+.watch-inner { padding: var(--space-1) var(--space-2); }
 
 @media (form: desktop) {
   .sidebar .rail-item.active, .sidebar .rail-item.active:hover, .sidebar .rail-item:selected { background: var(--ink-full); color: var(--color-background); }
