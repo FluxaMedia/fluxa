@@ -18,7 +18,7 @@ pub(super) fn credit_rows(language: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-const CREDITS: [Credit; 8] = [
+const CREDITS: [Credit; 7] = [
     Credit {
         logo: None,
         name: "Fluxa",
@@ -35,11 +35,6 @@ const CREDITS: [Credit; 8] = [
         logo: None,
         name: "mpv / FFmpeg / libass",
         notice: Notice::Key("settings.about.credit.playback"),
-    },
-    Credit {
-        logo: None,
-        name: "Phosphor Icons",
-        notice: Notice::Key("settings.about.credit.phosphor"),
     },
     Credit {
         logo: None,
