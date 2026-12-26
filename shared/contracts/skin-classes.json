@@ -2198,25 +2198,25 @@
       "name": "only-desktop",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "only-desktop-tv",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "only-mobile",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "only-tv",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "side-item-active",

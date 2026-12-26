@@ -842,3 +842,22 @@ fn the_pieces_example_loads_against_the_default_skin() {
     let skin = fluxa_skin::load_css(path, Some(&default)).unwrap();
     assert!(skin.changes_layout());
 }
+
+#[test]
+fn the_first_example_in_the_guide_has_no_mistakes() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let guide = include_str!("../../../../shared/skins/README.md");
+    let css = guide.split("```css\n").nth(1).unwrap();
+    let css = css.split("```").next().unwrap();
+    let dir = data_dir("guide");
+    plain_skin(&dir, "soft", css);
+    write_skin(&dir, &[("active-skin", "soft")]);
+    load(&dir);
+    let data = manager_data("en_us", &HashMap::new());
+    assert_eq!(data["broken"], json!([]));
+    assert_eq!(active().as_deref(), Some("soft"));
+    write_skin(&dir, &[("active-skin", "")]);
+    load(&dir);
+}

@@ -9,7 +9,7 @@
 }
 
 @layout card {
-  <column class="poster framed" action="open_detail(id: card.id, type: card.itemType)">
+  <column class="poster framed" action="open_detail(id: card.id, type: card.itemType, folder: card.folder, homeRow: card.homeRow, homeColumn: card.homeColumn)">
     <image class="poster-art" src="{card.artworkUrl}" fit="cover"/>
     <text class="card-title" lines="1">{card.title}</text>
   </column>
