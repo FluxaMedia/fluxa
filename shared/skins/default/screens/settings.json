@@ -10,7 +10,7 @@
         {
           "type": "row",
           "tag": "a",
-          "class": "back pointer-only",
+          "class": "back",
           "action": {
             "name": "node",
             "args": {
