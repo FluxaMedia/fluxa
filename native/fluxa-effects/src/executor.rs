@@ -206,7 +206,7 @@ impl EffectExecutor {
                     effect_type,
                     status: "error",
                     value: Value::Null,
-                    error: json!({"code": "native_effect_error", "message": message}),
+                    error: effect_error(message),
                 },
             };
             let _ = sender.send(completion);
@@ -660,6 +660,15 @@ pub fn core_value(method: &str, args: Value) -> Option<Value> {
     fluxa_core::ffi::call(method, &args)
         .map_err(|error| crate::report!("[fluxa-native] core method `{method}` failed: {error}"))
         .ok()
+}
+
+fn effect_error(message: String) -> Value {
+    let code = if message.starts_with("usenet_") && message != "usenet_superseded" {
+        message.as_str()
+    } else {
+        "native_effect_error"
+    };
+    json!({"code": code, "message": message})
 }
 
 #[cfg(test)]
@@ -1124,5 +1133,14 @@ mod tests {
             .expect("detail without configured providers should complete empty");
         assert_eq!(detail["meta"], Value::Null);
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn usenet_release_failures_keep_their_code() {
+        assert_eq!(effect_error("usenet_missing".to_owned())["code"], "usenet_missing");
+        assert_eq!(
+            effect_error("usenet_superseded".to_owned())["code"],
+            "native_effect_error"
+        );
     }
 }
