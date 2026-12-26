@@ -5288,8 +5288,19 @@
         "when": "card.hasProgress"
       },
       {
+        "type": "image",
+        "when": "card.logoArt",
+        "src": "{card.logoArt}",
+        "class": "preview-logo",
+        "props": {
+          "fit": "contain",
+          "position": "start"
+        }
+      },
+      {
         "type": "text",
-        "class": "card-title",
+        "when": "!card.logoArt",
+        "class": "preview-title",
         "text": "{card.title}",
         "props": {
           "lines": 2
@@ -5307,7 +5318,7 @@
       {
         "type": "text",
         "when": "card.synopsis",
-        "class": "card-subtitle",
+        "class": "preview-synopsis",
         "text": "{card.synopsis}",
         "props": {
           "lines": 4

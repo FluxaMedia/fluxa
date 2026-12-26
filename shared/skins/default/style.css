@@ -450,6 +450,9 @@ hero-synopsis-size { font-size: 16; }
 .card-subtitle { font-size: card-subtitle; color: var(--ink-subtle); }
 .card-meta { font-size: card-subtitle; color: var(--ink-body); }
 .card-synopsis { font-size: card-subtitle; color: var(--color-text-primary); }
+.preview-title { font-size: var(--text-lg); font-weight: 800; }
+.preview-logo { width: 11rem; height: 3rem; }
+.preview-synopsis { font-size: card-subtitle; color: var(--ink-subtle); }
 
 .card-badge { background: rgba(0, 0, 0, 0.55); border-radius: var(--radius-sm); }
 
