@@ -191,7 +191,7 @@ fn color(name: &str, fallback: Color32) -> Color32 {
 fn build(viewport: Viewport) -> Theme {
     let background = color("color-background", Color32::from_rgb(7, 7, 9));
     let surface = color("color-surface", Color32::from_rgb(20, 20, 22));
-    let surface_raised = color("color-surface-raised", Color32::from_rgb(28, 28, 31));
+    let surface_raised = color("color-surface-raised", Color32::from_rgb(29, 29, 29));
     let border = color("color-border", Color32::from_white_alpha(20));
     let text_primary = color("color-text-primary", Color32::WHITE);
     let mut theme = Theme {
@@ -201,8 +201,8 @@ fn build(viewport: Viewport) -> Theme {
         border,
         danger: color("color-error", Color32::from_rgb(255, 107, 107)),
         text_primary,
-        text_secondary: color("color-text-secondary", Color32::from_rgb(184, 184, 190)),
-        text_muted: color("color-text-muted", Color32::from_rgb(138, 138, 145)),
+        text_secondary: color("color-text-secondary", Color32::from_rgb(186, 186, 186)),
+        text_muted: color("color-text-muted", Color32::from_rgb(140, 140, 140)),
         accent: color("color-accent", Color32::WHITE),
         accent_foreground: color("color-accent-foreground", Color32::WHITE),
         button_primary: color("color-button-primary", text_primary),
