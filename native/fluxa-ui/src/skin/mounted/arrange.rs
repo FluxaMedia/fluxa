@@ -474,10 +474,16 @@ impl MountedSkin {
                     if corner % 2 == 0 { left } else { limit.x - right },
                     if corner < 2 { top } else { limit.y - bottom },
                 ),
-                None => Pos2::new(
-                    point.x.min(limit.x).max(0.0),
-                    point.y.min(limit.y).max(0.0),
-                ),
+                None => {
+                    let above = number(&node.skin, "above").filter(|_| point.y > limit.y);
+                    let x = if number(&node.skin, "above").is_some() {
+                        point.x - bounds.width() / 2.0
+                    } else {
+                        point.x
+                    };
+                    let y = above.map_or(point.y, |edge| edge - bounds.height());
+                    Pos2::new(x.min(limit.x).max(0.0), y.min(limit.y).max(0.0))
+                }
             };
             for child in &node.children {
                 shift(child, target - bounds.min, &mut self.placed);

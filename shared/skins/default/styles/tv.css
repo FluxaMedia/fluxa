@@ -10,6 +10,7 @@
   .poster .card-title { font-size: var(--text-xs); }
 
   .desktop-only { display: none; }
+  .tip { background: transparent; border: 0px solid transparent; box-shadow: none; padding: 0; }
 
   .tv-only { display: flex; }
 

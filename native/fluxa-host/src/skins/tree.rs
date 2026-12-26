@@ -267,6 +267,7 @@ pub(crate) fn tree(
             "text": tip.text,
             "x": tip.rect.center().x,
             "y": tip.rect.bottom() + 8.0,
+            "above": tip.rect.top() - 8.0,
         }),
         Extra::None => Value::Null,
     };

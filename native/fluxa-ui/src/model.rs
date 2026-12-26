@@ -8,7 +8,7 @@ mod downloads;
 mod folder;
 mod home_snapshot;
 mod library;
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HoverTip {
     pub rect: Rect,
     pub text: String,
