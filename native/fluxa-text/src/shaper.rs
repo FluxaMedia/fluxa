@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use parley::fontique::FontInfoOverride;
 use parley::{
-    FontContext, FontData, FontFamily, FontWeight, InlineBox, Layout, LayoutContext, OverflowWrap,
-    PositionedLayoutItem, StyleProperty, VerticalAlign,
+    FontContext, FontData, FontFamily, FontFeatures, FontWeight, InlineBox, Layout, LayoutContext,
+    OverflowWrap, PositionedLayoutItem, StyleProperty, VerticalAlign,
 };
 
 use crate::emoji;
@@ -139,6 +139,13 @@ fn unwrapped_key(text: &str, style: Style) -> u64 {
     style.size.to_bits().hash(&mut hasher);
     style.weight.to_bits().hash(&mut hasher);
     hasher.finish()
+}
+
+fn variable_dashes(text: &str) -> impl Iterator<Item = usize> {
+    text.match_indices("--").map(|(at, _)| at).filter(|at| {
+        text[at + 2..].starts_with(char::is_alphabetic)
+            && !text[..*at].ends_with(|ch: char| ch.is_alphanumeric() || ch == '-')
+    })
 }
 
 impl Shaper {
@@ -291,6 +298,12 @@ impl Shaper {
         builder.push_default(StyleProperty::FontSize(style.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
         builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
+        for at in variable_dashes(text) {
+            builder.push(
+                StyleProperty::FontFeatures(FontFeatures::Source("\"liga\" 0".into())),
+                at..at + 2,
+            );
+        }
         for (id, (index, _)) in emoji.iter().enumerate() {
             builder.push_inline_box(InlineBox {
                 id: id as u64,
