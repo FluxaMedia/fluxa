@@ -528,6 +528,9 @@ fn bundled_default_skin_loads() {
 
 #[test]
 fn moving_focus_keeps_the_tree_of_a_screen_without_home_data() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
     bundled::load_default();
     let mut home = HomeModel::default();
     home.form_factor = fluxa_ui::UiFormFactorJson::Tv;
@@ -581,9 +584,7 @@ fn write_skin(dir: &Path, files: &[(&str, &str)]) {
 }
 
 fn data_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".cache/claude-tmp/skin-host-tests")
-        .join(name);
+    let dir = ext::test_dir().join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -848,7 +849,7 @@ fn the_first_example_in_the_guide_has_no_mistakes() {
     let _serial = SCRIPT_SERIAL
         .lock()
         .unwrap_or_else(|held| held.into_inner());
-    let guide = include_str!("../../../../shared/skins/README.md");
+    let guide = include_str!("../../../../shared/skins/README.md").replace("\r\n", "\n");
     let css = guide.split("```css\n").nth(1).unwrap();
     let css = css.split("```").next().unwrap();
     let dir = data_dir("guide");

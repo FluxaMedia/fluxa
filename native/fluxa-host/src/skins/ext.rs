@@ -209,6 +209,11 @@ fn commit(script: &fluxa_skin::Script, outcome: &SkinOutcome) {
 pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
+pub(crate) fn test_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/skin-host-tests")
+}
+
+#[cfg(test)]
 pub(crate) fn enqueue(request: Request) {
     REQUESTS.lock().unwrap().push(request);
 }
@@ -573,7 +578,7 @@ pub(super) fn start(skin: &Skin) {
 mod tests {
     use super::*;
 
-    use super::SERIAL;
+    use super::{SERIAL, test_dir};
 
     fn wait(until: &dyn Fn() -> bool) {
         let deadline = web_time::Instant::now() + Duration::from_secs(10);
@@ -583,8 +588,7 @@ mod tests {
     }
 
     fn data_dir() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/claude-tmp/skin-host-tests");
+        let dir = test_dir();
         MANAGER.lock().unwrap().data_dir = Some(dir);
     }
 
@@ -639,9 +643,7 @@ mod tests {
     #[test]
     fn storage_survives_between_runs_and_lands_on_disk() {
         let _serial = SERIAL.lock().unwrap_or_else(|held| held.into_inner());
-        let file = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(
-            ".cache/claude-tmp/skin-host-tests/skin-data/storage/counter-store/counter-store.json",
-        );
+        let file = test_dir().join("skin-data/storage/counter-store/counter-store.json");
         let _ = std::fs::remove_file(&file);
         launch(
             "counter-store",
@@ -801,8 +803,7 @@ mod tests {
     #[test]
     fn declared_settings_are_stored_validated_and_passed_on() {
         let _serial = SERIAL.lock().unwrap_or_else(|held| held.into_inner());
-        let file = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/claude-tmp/skin-host-tests/skin-data/settings/prefs/prefs.json");
+        let file = test_dir().join("skin-data/settings/prefs/prefs.json");
         let _ = std::fs::remove_file(&file);
         launch(
             "prefs",
@@ -895,8 +896,7 @@ mod tests {
     fn example_skin_shows_state_storage_and_settings() {
         let _serial = SERIAL.lock().unwrap_or_else(|held| held.into_inner());
         data_dir();
-        let root = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/claude-tmp/skin-host-tests/skin-data");
+        let root = test_dir().join("skin-data");
         for kind in ["storage", "settings"] {
             let _ = std::fs::remove_file(root.join(kind).join("example-agenda/agenda.json"));
         }
