@@ -107,6 +107,9 @@ pub(crate) struct PlayerSession {
     pub(super) stats: Vec<fluxa_ui::StatsSection>,
     pub(super) stats_at: Option<Instant>,
     pub(super) last_stats: Option<PlaybackStats>,
+    pub(super) stats_health: String,
+    pub(super) drops_mark: Option<(Instant, u64)>,
+    pub(super) summary_session: super::stats::Session,
     pub(super) playing_badges: Vec<fluxa_ui::SourceBadge>,
     pub(crate) minimized: bool,
 }
@@ -276,6 +279,9 @@ impl PlayerSession {
             stats: Vec::new(),
             stats_at: None,
             last_stats: None,
+            stats_health: String::new(),
+            drops_mark: None,
+            summary_session: Default::default(),
             audio_warned: None,
             playing_badges: Vec::new(),
             minimized: false,
@@ -710,6 +716,7 @@ impl PlayerSession {
             } else {
                 self.stats.clone()
             },
+            stats_health: self.stats_health.clone(),
             controls_visible: self.controls_visible(),
             overlay_mounted: false,
             loading_mounted: false,

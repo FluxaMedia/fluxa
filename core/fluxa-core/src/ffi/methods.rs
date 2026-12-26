@@ -115,6 +115,7 @@ static METHODS: &[(&str, Router)] = &[
     ("parseAndPlanAddonResource", route_resource_plan),
     ("parseManifest", route_addon_protocol),
     ("playbackClosePlan", route_player_policy),
+    ("playbackHealth", route_player_policy),
     ("playbackPreferencesPlan", route_player_policy),
     ("playbackPreparePlan", route_resource_plan),
     ("playbackProgressWritePlan", route_watchlist),

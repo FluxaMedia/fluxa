@@ -18,6 +18,8 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
     }
 }
 
+const HEALTH_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub(super) fn refresh_stats(
     player: &mut PlayerSession,
     video: &mut dyn VideoBackend,
@@ -41,14 +43,70 @@ pub(super) fn refresh_stats(
         .map(PlaybackStats::playing)
         .unwrap_or_default();
     let stream = overlay::current_stream(player, snapshot).unwrap_or(&Value::Null);
-    player.playing_badges = crate::menus::stream_badges::playing_badges(stream, &playing);
+    let badges = crate::menus::stream_badges::playing_badges(stream, &playing);
+    let session = summary_session(player, stream);
+    player.playing_badges = badges;
     let Some(stats) = stats else {
         return;
     };
     if player.stats_visible {
-        player.stats = stats.sections();
+        let drops = stats.drops();
+        let (since, earlier) = match player.drops_mark {
+            Some((at, count)) if at.elapsed() < HEALTH_WINDOW && count <= drops => (at, count),
+            _ => (Instant::now(), drops),
+        };
+        player.drops_mark = Some((since, earlier));
+        player.stats_health = core_value(
+            "playbackHealth",
+            json!({
+                "paused": player.status.paused,
+                "buffering": player.status.stalled || !player.status.has_frame,
+                "droppedFrames": drops - earlier,
+                "avsyncSeconds": stats.avsync,
+            }),
+        )
+        .and_then(|health| Some(health.as_str()?.to_owned()))
+        .unwrap_or_default();
+        player.stats = stats.sections(&session);
     }
+    player.summary_session = session;
     player.last_stats = Some(stats);
+}
+
+fn spaced(filename: &str) -> String {
+    if filename.contains(' ') {
+        return filename.to_owned();
+    }
+    let (name, _) = filename.rsplit_once('.').unwrap_or((filename, ""));
+    name.replace(['.', '_'], " ")
+}
+
+fn summary_session(player: &PlayerSession, stream: &Value) -> stats::Session {
+    let text = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .and_then(|text| text.lines().next())
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let t = |key: &str| fluxa_ui::localized(key, &player.language);
+    let subtitles = player
+        .tracks
+        .iter()
+        .find(|track| track.subtitle && track.selected)
+        .and_then(|track| track.title.clone().or_else(|| track.language.clone()));
+    stats::Session {
+        language: player.language.clone(),
+        source: text(stream.pointer("/behaviorHints/filename"))
+            .map(|name| spaced(&name))
+            .or_else(|| text(stream.get("name"))),
+        addon: text(stream.get("addonName")),
+        anime4k: player
+            .anime4k
+            .then(|| t(&format!("player.anime4k_mode_{}", player.upscaling))),
+        subtitles,
+    }
 }
 
 pub(super) fn remember_summary(state: &mut RendererState, player: &PlayerSession) {
@@ -72,5 +130,5 @@ pub(super) fn remember_summary(state: &mut RendererState, player: &PlayerSession
         ("settings.summary_title_label", Some(player.title())),
         ("settings.summary_watched", watched),
     ];
-    state.settings.playback_summary = stats.summary(details);
+    state.settings.playback_summary = stats.summary(&player.summary_session, details);
 }

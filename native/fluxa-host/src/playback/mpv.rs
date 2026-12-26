@@ -273,6 +273,7 @@ pub fn stats(client: &fluxa_mpv::MpvClientHandle) -> PlaybackStats {
     let number = |value: &Option<String>| value.as_deref().and_then(|v| v.parse::<f64>().ok());
     let count = |value: &Option<String>| number(value).map(|v| v as u64);
     let text = |value: &Option<String>| value.clone().filter(|v| !v.is_empty());
+    let size = |name: &str| client.query_property(name)?.parse::<u32>().ok();
     PlaybackStats {
         container: text(&status.file_format),
         video_codec: text(&status.video_codec),
@@ -304,6 +305,11 @@ pub fn stats(client: &fluxa_mpv::MpvClientHandle) -> PlaybackStats {
             .query_property("current-tracks/video/decoder")
             .filter(|name| !name.is_empty()),
         audio: node("audio-status").map(serde_json::Value::Object),
+        output_width: size("osd-width"),
+        output_height: size("osd-height"),
+        shaders: client
+            .query_property("glsl-shaders")
+            .map(|list| !list.trim_matches(['[', ']', '"', ' ']).is_empty()),
     }
 }
 

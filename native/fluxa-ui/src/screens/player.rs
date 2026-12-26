@@ -62,6 +62,7 @@ pub struct PlayerModel {
     pub party: usize,
     pub boost: bool,
     pub stats: Vec<StatsSection>,
+    pub stats_health: String,
     pub controls_visible: bool,
     pub overlay_mounted: bool,
     pub loading_mounted: bool,

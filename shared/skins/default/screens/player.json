@@ -1339,8 +1339,15 @@
                 "children": [
                   {
                     "type": "text",
+                    "tag": "h4",
                     "text": "{player.stats.summary}",
+                    "when": "column.first"
+                  },
+                  {
+                    "type": "text",
+                    "text": "{player.stats.health}",
                     "style": "meta",
+                    "class": "stats-label",
                     "when": "column.first"
                   },
                   {
@@ -1352,7 +1359,8 @@
                         {
                           "type": "text",
                           "text": "{section.title}",
-                          "style": "meta"
+                          "style": "meta",
+                          "class": "label-strong"
                         },
                         {
                           "each": "section.rows",
@@ -1363,7 +1371,8 @@
                             "children": [
                               {
                                 "type": "text",
-                                "tag": "small",
+                                "style": "meta",
+                                "class": "stats-label",
                                 "text": "{row.label}"
                               },
                               {
@@ -1386,7 +1395,10 @@
                               {
                                 "type": "text",
                                 "text": "{row.to}",
-                                "style": "meta"
+                                "style": "meta",
+                                "props": {
+                                  "lines": 3
+                                }
                               }
                             ]
                           }
@@ -1401,7 +1413,7 @@
           ]
         }
       ],
-      "class": "fullscreen layer top-right"
+      "class": "fullscreen layer top-right stats-layer"
     },
     {
       "type": "column",

@@ -203,6 +203,7 @@
   .player .readout { width: 5rem; }
   .player .panel-width, .player .sync-panel { width: 425px; }
   .player .switch { width: 3.5rem; height: 2rem; }
+  .stats-layer { padding: calc(72px * var(--spacing)) var(--space-5) 0; }
   .player .code { width: 350px; }
   .player .chat-input { width: 18.75rem; }
 }

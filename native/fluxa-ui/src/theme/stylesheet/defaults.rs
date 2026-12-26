@@ -237,7 +237,7 @@ const BASE: &[(&str, V)] = &[
     ("player-pill-desktop", V::Num(44.0)),
     ("player-icon-desktop", V::Num(44.0)),
     ("player-volume-width-desktop", V::Num(88.0)),
-    ("player-stats-rows-desktop", V::Num(26.0)),
+    ("player-stats-rows-desktop", V::Num(22.0)),
     ("player-stats-columns-desktop", V::Num(3.0)),
     ("player-margin-desktop", V::Clamp("clamp(22px, 3.5%, 64px)")),
     ("player-pill-tv", V::Num(60.0)),

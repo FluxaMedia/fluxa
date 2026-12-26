@@ -235,6 +235,7 @@ li, .actions, .player-loading-mark { gap: var(--gap-base); align-items: center; 
 
 .reading { gap: var(--gap-tight); align-items: flex-end; }
 
-.stats-panel section { width: 17.5rem; }
+.stats-panel section { width: 20rem; gap: var(--gap-base); }
+.stats-label { color: var(--ink-muted); }
 
 .sheet-fields { flex-grow: 1; gap: var(--gap-base); }

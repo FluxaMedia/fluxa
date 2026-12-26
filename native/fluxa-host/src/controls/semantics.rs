@@ -126,7 +126,7 @@ fn player_label(state: &RendererState, id: u64) -> Option<String> {
         } else {
             "player.lock_controls"
         }),
-        fluxa_ui::NODE_PLAYER_INFO => text("player.stats_for_nerds"),
+        fluxa_ui::NODE_PLAYER_INFO => text("player.playback_summary"),
         fluxa_ui::NODE_PLAYER_CHANGE_SOURCE => text("player.change_source"),
         fluxa_ui::NODE_PLAYER_EXTERNAL => text("common.external_player"),
         fluxa_ui::NODE_PLAYER_SETTINGS => text("player.settings"),

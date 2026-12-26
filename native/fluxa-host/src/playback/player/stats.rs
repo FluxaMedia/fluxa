@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use fluxa_core::player::stream_badges::Playing;
-use fluxa_ui::StatsSection;
+use fluxa_ui::{StatsSection, localized};
 use serde_json::Value;
 
 pub(super) const REFRESH: Duration = Duration::from_millis(500);
@@ -37,6 +37,18 @@ pub struct PlaybackStats {
     pub vo_delayed: Option<u64>,
     pub avsync: Option<f64>,
     pub dovi: Option<Value>,
+    pub output_width: Option<u32>,
+    pub output_height: Option<u32>,
+    pub shaders: Option<bool>,
+}
+
+#[derive(Default)]
+pub(super) struct Session {
+    pub language: String,
+    pub source: Option<String>,
+    pub addon: Option<String>,
+    pub anime4k: Option<String>,
+    pub subtitles: Option<String>,
 }
 
 fn bitrate(bits: f64) -> String {
@@ -59,7 +71,13 @@ fn fps(value: f64) -> String {
 }
 
 fn colors(primaries: &Option<String>, gamma: &Option<String>, peak: Option<f64>) -> Option<String> {
-    let mut parts: Vec<String> = [primaries, gamma].into_iter().flatten().cloned().collect();
+    let range = gamma.as_deref().map(|gamma| match gamma {
+        "pq" => "HDR (PQ)",
+        "hlg" => "HDR (HLG)",
+        _ => "SDR",
+    });
+    let mut parts: Vec<String> = range.map(str::to_owned).into_iter().collect();
+    parts.extend(primaries.as_ref().map(|name| name.to_uppercase()));
     if parts.is_empty() {
         return None;
     }
@@ -67,6 +85,33 @@ fn colors(primaries: &Option<String>, gamma: &Option<String>, peak: Option<f64>)
         parts.push(format!("{:.0} nits", peak * 203.0));
     }
     Some(parts.join(" · "))
+}
+
+fn codec_name(name: &str) -> String {
+    let short = name.split([' ', '/', '(']).next().unwrap_or(name);
+    match short.to_lowercase().as_str() {
+        "h264" | "h.264" => "H.264".to_owned(),
+        "hevc" | "h265" | "h.265" => "HEVC".to_owned(),
+        "mpeg2video" => "MPEG-2".to_owned(),
+        "ac3" => "Dolby Digital".to_owned(),
+        "eac3" => "Dolby Digital Plus".to_owned(),
+        "truehd" => "Dolby TrueHD".to_owned(),
+        "dca" => "DTS".to_owned(),
+        "vorbis" => "Vorbis".to_owned(),
+        "opus" => "Opus".to_owned(),
+        short if short.starts_with("pcm") => "PCM".to_owned(),
+        short => short.to_uppercase(),
+    }
+}
+
+fn container_name(formats: &str) -> String {
+    let first = formats.split(',').next().unwrap_or(formats);
+    match first {
+        "mov" => "MP4".to_owned(),
+        "matroska" => "MKV".to_owned(),
+        "mpegts" => "MPEG-TS".to_owned(),
+        other => other.to_uppercase(),
+    }
 }
 
 fn section(title: &str, rows: Vec<(&'static str, Option<String>)>) -> Option<StatsSection> {
@@ -99,32 +144,38 @@ impl PlaybackStats {
         }
     }
 
-    fn rows(&self) -> Rows {
+    pub(super) fn drops(&self) -> u64 {
+        self.decoder_drops.unwrap_or(0) + self.renderer_drops.unwrap_or(0)
+    }
+
+    fn rows(&self, session: &Session) -> Rows {
+        let t = |key: &str| localized(key, &session.language);
         let size = self
             .width
             .zip(self.height)
             .map(|(width, height)| format!("{width}×{height}"));
-        let frame_rate = self.fps.or(self.container_fps).map(|value| {
-            match self.display_fps.filter(|display| *display > 0.0) {
-                Some(display) => format!("{} / {}", fps(value), fps(display)),
-                None => fps(value),
+        let frame_rate = self
+            .container_fps
+            .or(self.fps)
+            .map(|rate| format!("{} fps", fps(rate)));
+        let codec = self
+            .video_decoder
+            .as_ref()
+            .or(self.video_codec.as_ref())
+            .map(|name| codec_name(name));
+        let decoder = self.video_codec.as_ref().map(|_| match &self.hwdec {
+            Some(hardware) if hardware != "no" => {
+                format!("{} · {hardware}", t("player.stats_hardware"))
             }
+            _ => t("player.stats_software"),
         });
-        let decoder = match (
-            self.video_decoder.as_ref().or(self.video_codec.as_ref()),
-            &self.hwdec,
-        ) {
-            (Some(name), Some(hw)) if hw != "no" => Some(format!("{name} → {hw}")),
-            (Some(name), _) => Some(name.clone()),
-            _ => None,
-        };
         let join = |parts: Vec<Option<String>>| {
             let parts: Vec<String> = parts.into_iter().flatten().collect();
             (!parts.is_empty()).then(|| parts.join(" · "))
         };
         let picture = join(vec![
             size,
-            frame_rate.map(|rate| format!("{rate} fps")),
+            frame_rate,
             self.video_bitrate.filter(|b| *b > 0.0).map(bitrate),
         ]);
         let color_in = colors(&self.primaries, &self.gamma, self.peak);
@@ -133,16 +184,42 @@ impl PlaybackStats {
             (Some(from), Some(to)) if from != to => Some(format!("{from} → {to}")),
             (from, to) => from.or(to),
         };
-        let container = self
-            .container
-            .as_deref()
-            .and_then(|name| name.split(',').next())
-            .map(str::to_owned);
+        let display = join(vec![
+            self.output_width
+                .zip(self.output_height)
+                .filter(|(width, height)| *width > 0 && *height > 0)
+                .map(|(width, height)| format!("{width}×{height}")),
+            self.display_fps
+                .filter(|rate| *rate > 0.0)
+                .map(|rate| format!("{} Hz", fps(rate))),
+        ]);
+        let anime4k = session
+            .anime4k
+            .clone()
+            .zip(self.shaders)
+            .map(|(mode, applied)| {
+                if applied {
+                    mode
+                } else {
+                    t("player.stats_not_applied")
+                }
+            });
+        let source = vec![
+            ("player.stats_file", session.source.clone()),
+            ("player.stats_addon", session.addon.clone()),
+            (
+                "player.stats_container",
+                self.container.as_deref().map(container_name),
+            ),
+            ("player.subtitles", session.subtitles.clone()),
+        ];
         let video = vec![
-            ("player.stats_container", container),
-            ("player.stats_decoder", decoder),
+            ("player.stats_video_codec", codec),
             ("player.stats_picture", picture),
+            ("player.stats_display", display),
+            ("player.stats_decoder", decoder),
             ("player.stats_color", color),
+            ("player.anime4k", anime4k),
         ];
         let audio_format = join(vec![
             self.sample_rate
@@ -161,28 +238,23 @@ impl PlaybackStats {
             self.audio.as_ref().map(audio_rows).unwrap_or_default(),
         ]
         .concat();
-        let count = |value: Option<u64>| value.unwrap_or(0).to_string();
         let network = vec![(
             "player.stats_buffer",
             join(vec![
-                self.cache_seconds.map(|seconds| format!("{seconds:.1}s")),
+                self.cache_seconds.map(|seconds| format!("{seconds:.0} s")),
                 self.cache_speed.filter(|s| *s > 0.0).map(speed),
             ]),
         )];
         let timing = vec![
             (
-                "player.stats_drops",
+                "player.stats_dropped",
                 self.decoder_drops
-                    .zip(self.renderer_drops)
-                    .map(|(decoder, renderer)| format!("{decoder} / {renderer}")),
+                    .or(self.renderer_drops)
+                    .map(|_| self.drops().to_string()),
             ),
             (
-                "player.stats_late",
-                self.mistimed
-                    .zip(self.vo_delayed)
-                    .map(|(mistimed, delayed)| {
-                        format!("{} / {}", count(Some(mistimed)), count(Some(delayed)))
-                    }),
+                "player.stats_delayed",
+                self.vo_delayed.map(|delayed| delayed.to_string()),
             ),
             (
                 "player.stats_avsync",
@@ -191,6 +263,7 @@ impl PlaybackStats {
             ),
         ];
         Rows {
+            source,
             dovi: self.dovi.as_ref().and_then(dolby_vision),
             video,
             audio,
@@ -199,12 +272,13 @@ impl PlaybackStats {
         }
     }
 
-    pub(super) fn sections(&self) -> Vec<StatsSection> {
-        let rows = self.rows();
+    pub(super) fn sections(&self, session: &Session) -> Vec<StatsSection> {
+        let rows = self.rows(session);
         let playback = [rows.network, rows.timing].concat();
         [
-            rows.dovi,
+            section("player.stats_source", rows.source),
             section("player.stats_video", rows.video),
+            rows.dovi,
             section("player.stats_audio", rows.audio),
             section("player.stats_playback", playback),
         ]
@@ -215,9 +289,11 @@ impl PlaybackStats {
 
     pub(super) fn summary(
         &self,
-        details: Vec<(&'static str, Option<String>)>,
+        session: &Session,
+        mut details: Vec<(&'static str, Option<String>)>,
     ) -> Vec<StatsSection> {
-        let rows = self.rows();
+        let rows = self.rows(session);
+        details.extend(rows.source);
         let video = [rows.video, rows.network].concat();
         let other = [details, rows.timing].concat();
         [
@@ -236,6 +312,7 @@ impl PlaybackStats {
 }
 
 struct Rows {
+    source: Vec<(&'static str, Option<String>)>,
     dovi: Option<StatsSection>,
     video: Vec<(&'static str, Option<String>)>,
     audio: Vec<(&'static str, Option<String>)>,
@@ -330,25 +407,18 @@ fn dolby_vision(map: &Value) -> Option<StatsSection> {
 }
 
 fn audio_codec(node: Option<&Value>, fallback: Option<&String>) -> Option<String> {
-    let text = |value: &Value| value.as_str().filter(|v| !v.is_empty()).map(str::to_owned);
-    let source = node.and_then(|map| {
-        let codec = text(&map["source"]["codec"])?;
-        Some(match text(&map["source"]["profile"]) {
-            Some(profile) => format!("{codec} · {profile}"),
-            None => codec,
-        })
-    });
-    let decoder = node
-        .and_then(|map| text(&map["decoder"]))
-        .filter(|decoder| {
-            source
-                .as_ref()
-                .is_none_or(|source| !source.starts_with(decoder.as_str()))
-        });
-    match (source.or_else(|| fallback.cloned()), decoder) {
-        (Some(source), Some(decoder)) => Some(format!("{source} → {decoder}")),
-        (source, _) => source,
-    }
+    let text = |key: &str| {
+        node.and_then(|map| map["source"][key].as_str())
+            .filter(|value| !value.is_empty())
+    };
+    let codec = text("codec").or(fallback.map(String::as_str))?;
+    Some(match text("profile") {
+        Some(profile) if profile.starts_with("DTS") || profile.starts_with("Dolby") => {
+            profile.to_owned()
+        }
+        Some(profile) => format!("{} · {profile}", codec_name(codec)),
+        None => codec_name(codec),
+    })
 }
 
 fn audio_rows(map: &Value) -> Vec<(&'static str, Option<String>)> {
@@ -379,4 +449,56 @@ fn audio_rows(map: &Value) -> Vec<(&'static str, Option<String>)> {
         ("player.stats_audio_reason", text(&map["reason"])),
         ("player.stats_audio_passthrough_failed", failed),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn value(sections: &[StatsSection], label: &str) -> Option<String> {
+        sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .find(|(name, _)| name == label)
+            .map(|(_, value)| value.clone())
+    }
+
+    #[test]
+    fn summary_reads_in_plain_words() {
+        let stats = PlaybackStats {
+            container: Some("matroska,webm".to_owned()),
+            video_codec: Some("hevc".to_owned()),
+            hwdec: Some("no".to_owned()),
+            gamma: Some("pq".to_owned()),
+            primaries: Some("bt.2020".to_owned()),
+            decoder_drops: Some(2),
+            renderer_drops: Some(3),
+            audio_codec: Some("eac3".to_owned()),
+            audio: Some(json!({"source": {
+                "codec": "eac3", "profile": "Dolby Digital Plus + Dolby Atmos"
+            }})),
+            shaders: Some(false),
+            ..PlaybackStats::default()
+        };
+        let session = Session {
+            language: "en".to_owned(),
+            addon: Some("ExampleAddon".to_owned()),
+            anime4k: Some("Mode A".to_owned()),
+            ..Session::default()
+        };
+        let sections = stats.sections(&session);
+        let shown = |label: &str| value(&sections, label).unwrap_or_default();
+        assert_eq!(shown("player.stats_container"), "MKV");
+        assert_eq!(shown("player.stats_video_codec"), "HEVC");
+        assert_eq!(shown("player.stats_decoder"), "Software");
+        assert_eq!(shown("player.stats_color"), "HDR (PQ) · BT.2020");
+        assert_eq!(shown("player.stats_dropped"), "5");
+        assert_eq!(
+            shown("player.stats_audio_codec"),
+            "Dolby Digital Plus + Dolby Atmos"
+        );
+        assert_eq!(shown("player.stats_addon"), "ExampleAddon");
+        assert_eq!(shown("player.anime4k"), "Not applied");
+    }
 }
