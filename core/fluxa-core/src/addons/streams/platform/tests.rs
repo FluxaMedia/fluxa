@@ -10,7 +10,9 @@ fn parse_and_plan_addon_resource_reports_empty_without_crashing() {
         Some(r#"{"metas":[]}"#),
         "discover",
         None,
-        None, false);
+        None,
+        false,
+    );
     let combined: Value = serde_json::from_str(&combined).expect("combined result");
     assert_eq!(combined["kind"], "empty");
 }
@@ -26,7 +28,9 @@ fn parse_and_plan_addon_resource_returns_canonical_stream_payload() {
         ),
         "streams",
         Some("ExampleAddon"),
-        None, false);
+        None,
+        false,
+    );
     let combined: Value = serde_json::from_str(&combined).expect("combined result");
     let streams: Value = serde_json::from_str(combined["valueJson"].as_str().unwrap())
         .expect("canonical stream payload");

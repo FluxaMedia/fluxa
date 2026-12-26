@@ -21,8 +21,11 @@ fn addon_resource_plan_builds_subtitle_and_catalog_urls() {
 
 #[test]
 fn stream_provider_normalization_merges_headers_and_hints_without_reordering() {
-    let streams = addon_streams_with_provider_json(r#"[{"title":"A","headers":{"Referer":"https://hdfilmizle.example/"},"behaviorHints":{"videoHash":"abc","videoSize":12,"proxyHeaders":{"request":{"X-Proxy":"1"}}}},{"title":"B"}]"#,
-        "Addon", false);
+    let streams = addon_streams_with_provider_json(
+        r#"[{"title":"A","headers":{"Referer":"https://hdfilmizle.example/"},"behaviorHints":{"videoHash":"abc","videoSize":12,"proxyHeaders":{"request":{"X-Proxy":"1"}}}},{"title":"B"}]"#,
+        "Addon",
+        false,
+    );
     let value: Value = serde_json::from_str(&streams).unwrap();
     assert_eq!(value[0]["title"].as_str(), Some("A"));
     assert_eq!(value[0]["addonName"].as_str(), Some("Addon"));
@@ -49,8 +52,11 @@ fn usenet_and_archive_only_streams_are_dropped() {
 
 #[test]
 fn stream_provider_normalization_uses_legacy_title_as_description() {
-    let streams = addon_streams_with_provider_json(r#"[{"name":"4k DV","title":"ExampleAddon details"},{"name":"1080p","title":"Legacy","description":"Original description"}]"#,
-        "ExampleAddon", false);
+    let streams = addon_streams_with_provider_json(
+        r#"[{"name":"4k DV","title":"ExampleAddon details"},{"name":"1080p","title":"Legacy","description":"Original description"}]"#,
+        "ExampleAddon",
+        false,
+    );
     let value: Value = serde_json::from_str(&streams).unwrap();
     assert_eq!(value[0]["title"].as_str(), Some("ExampleAddon details"));
     assert_eq!(

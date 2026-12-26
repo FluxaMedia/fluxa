@@ -1,13 +1,6 @@
 use serde_json::Value;
 
-const SOURCE_KEYS: [&str; 6] = [
-    "url",
-    "playableUrl",
-    "infoHash",
-    "nzbUrl",
-    "ytId",
-    "yt_ID",
-];
+const SOURCE_KEYS: [&str; 6] = ["url", "playableUrl", "infoHash", "nzbUrl", "ytId", "yt_ID"];
 
 fn non_empty(value: Option<&Value>) -> bool {
     value

@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(render(&layout.name, &fields), "4K");
         assert_eq!(
             render(&layout.detail, &fields),
-            "🎬 REMUX ➤ HEVC ➤ DV HDR10\n🎧 Atmos | TrueHD | 7.1\n📦 63.00 GB\n🌐 🇬🇧 🇮🇹"
+            "🎬 REMUX ➤ HEVC ➤ DV HDR10\n🎧 Atmos | TrueHD | 7.1\n📦 67.65 GB\n🌐 🇬🇧 🇮🇹"
         );
     }
 

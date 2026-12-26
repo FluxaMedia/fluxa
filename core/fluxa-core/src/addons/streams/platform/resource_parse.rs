@@ -133,7 +133,8 @@ fn parse_and_plan(
             let wrapped = crate::addons::streams::resource::wrap_addon_resource_response_value(
                 resource, payload,
             );
-            let value = resource_parse_plan_value(kind, wrapped, addon_name, season, Some(url), usenet);
+            let value =
+                resource_parse_plan_value(kind, wrapped, addon_name, season, Some(url), usenet);
             json!({
                 "kind": "success",
                 "url": url,
