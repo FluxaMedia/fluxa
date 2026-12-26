@@ -563,6 +563,20 @@ pub(super) fn tick(
     player.overlay.countdown_done()
 }
 
+fn subtitle_hints(snapshot: &Snapshot) -> String {
+    snapshot
+        .pointer("/player/currentStreamIndex")
+        .and_then(Value::as_u64)
+        .and_then(|index| {
+            snapshot
+                .pointer("/player/currentStreams")?
+                .get(index as usize)
+        })
+        .and_then(|stream| core_value("playbackPreparePlan", json!({"stream": stream})))
+        .and_then(|plan| Some(plan.get("subtitleExtraArgs")?.as_str()?.to_owned()))
+        .unwrap_or_default()
+}
+
 fn load_addon_subtitles(
     player: &mut PlayerSession,
     session: &SessionHandle,
@@ -579,8 +593,11 @@ fn load_addon_subtitles(
             .and_then(Value::as_str);
         let content_type = player.meta.get("type").and_then(Value::as_str);
         if let (Some(id), Some(content_type)) = (id, content_type) {
-            overlay.addon_subtitles_request =
-                Some(session.fetch_addon_subtitles(content_type.to_owned(), id.to_owned()));
+            overlay.addon_subtitles_request = Some(session.fetch_addon_subtitles(
+                content_type.to_owned(),
+                id.to_owned(),
+                subtitle_hints(snapshot),
+            ));
         }
         return;
     }

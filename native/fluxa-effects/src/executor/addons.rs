@@ -5,11 +5,12 @@ impl EffectExecutor {
         &self,
         content_type: String,
         id: String,
+        extra: String,
     ) -> std::sync::mpsc::Receiver<Option<Value>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let executor = self.clone();
         let task = async move {
-            let _ = sender.send(executor.addon_subtitles(&content_type, &id).await);
+            let _ = sender.send(executor.addon_subtitles(&content_type, &id, &extra).await);
         };
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(task);
@@ -71,7 +72,7 @@ impl EffectExecutor {
         Some(guide)
     }
 
-    async fn addon_subtitles(&self, content_type: &str, id: &str) -> Option<Value> {
+    async fn addon_subtitles(&self, content_type: &str, id: &str, extra: &str) -> Option<Value> {
         let addons = self.account_addons().await.ok()?;
         let plan = core_value(
             "resourceFetchPlan",
@@ -80,6 +81,7 @@ impl EffectExecutor {
                 "resource": "subtitles",
                 "contentType": content_type,
                 "id": id,
+                "extraRaw": extra,
                 "addons": addons
             }),
         )?;
