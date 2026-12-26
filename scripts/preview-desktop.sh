@@ -19,7 +19,7 @@ if [ -z "${FLUXA_PREVIEW_NO_BUILD:-}" ]; then
   cargo build --manifest-path "$root/native/Cargo.toml" -p fluxa-desktop --offline -q
 fi
 
-env -u WAYLAND_DISPLAY FLUXA_PREVIEW="$2" FLUXA_PREVIEW_SIZE="${width}x${height}" FLUXA_DATA_DIR="$data" \
+env -u WAYLAND_DISPLAY PIPEWIRE_REMOTE=none PULSE_SERVER=none ALSA_CONFIG_PATH=/dev/null FLUXA_PREVIEW="$2" FLUXA_PREVIEW_SIZE="${width}x${height}" FLUXA_DATA_DIR="$data" \
   xvfb-run -a -s "-screen 0 ${width}x${height}x24" bash -c "
     '${CARGO_TARGET_DIR:-$root/native/target}/debug/fluxa-desktop' >/dev/null 2>&1 &
     app=\$!
