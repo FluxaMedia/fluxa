@@ -39,12 +39,15 @@ struct ResourceFetchPlanRequest {
     skip: Option<i64>,
     #[serde(default)]
     skips: Map<String, Value>,
+    #[serde(default)]
+    detail: Value,
 }
 
 pub(crate) fn resource_fetch_plan_json(request_json: &str) -> Option<String> {
     let request = serde_json::from_str::<ResourceFetchPlanRequest>(request_json).ok()?;
     let mut requests = Vec::<Value>::new();
     let mut trailer_requests = Vec::<Value>::new();
+    let mut embedded_streams = Vec::<Value>::new();
 
     match request.kind.as_str() {
         "catalogPage" => {
@@ -250,9 +253,15 @@ pub(crate) fn resource_fetch_plan_json(request_json: &str) -> Option<String> {
         }
         "streams" => {
             let content_type = request.content_type.as_deref()?;
-            for addon in &request.addons {
-                let Some(id) = request
-                    .request_ids
+            let request_ids = video_ids(&request);
+            embedded_streams = meta_video_streams(&request.detail, &request_ids);
+            let addons = if embedded_streams.is_empty() {
+                request.addons.as_slice()
+            } else {
+                &[]
+            };
+            for addon in addons {
+                let Some(id) = request_ids
                     .iter()
                     .find(|id| addon_supports(addon, "stream", content_type, Some(id)))
                 else {
@@ -327,8 +336,11 @@ pub(crate) fn resource_fetch_plan_json(request_json: &str) -> Option<String> {
         }
     }
 
-    serde_json::to_string(&json!({ "requests": requests, "trailerRequests": trailer_requests }))
-        .ok()
+    let mut plan = json!({ "requests": requests, "trailerRequests": trailer_requests });
+    if !embedded_streams.is_empty() {
+        plan["embeddedStreams"] = Value::Array(embedded_streams);
+    }
+    serde_json::to_string(&plan).ok()
 }
 
 /// Wraps `resource_fetch_plan_json` with the execution policy for running its
@@ -348,6 +360,7 @@ pub(crate) fn resource_fetch_execution_policy_json(request_json: &str) -> Option
         "fanout"
     };
     serde_json::to_string(&json!({
+        "embeddedStreams": plan.get("embeddedStreams"),
         "requests": requests,
         "mode": mode,
         "concurrency": 12,
@@ -358,6 +371,34 @@ pub(crate) fn resource_fetch_execution_policy_json(request_json: &str) -> Option
         },
     }))
     .ok()
+}
+
+/// A movie may name the video its sources are listed under.
+fn video_ids(request: &ResourceFetchPlanRequest) -> Vec<String> {
+    let detail = &request.detail;
+    let default = detail
+        .pointer("/behaviorHints/defaultVideoId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty());
+    request
+        .request_ids
+        .iter()
+        .map(|id| match default {
+            Some(default) if detail["id"] == id.as_str() => default.to_owned(),
+            _ => id.clone(),
+        })
+        .collect()
+}
+
+/// Sources listed on the video itself replace any addon request.
+fn meta_video_streams(detail: &Value, ids: &[String]) -> Vec<Value> {
+    detail["videos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|video| ids.iter().any(|id| video["id"] == id.as_str()))
+        .and_then(|video| video["streams"].as_array().cloned())
+        .unwrap_or_default()
 }
 
 fn extra_json(request: &ResourceFetchPlanRequest) -> Option<String> {
@@ -446,4 +487,28 @@ fn search_category_name(addon: &Value, catalog: &Value, content_type: &str) -> S
             other => other,
         });
     format!("{addon_name} - {catalog_name}")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sources_listed_on_a_video_replace_addon_requests() {
+        let plan = super::resource_fetch_plan_json(
+            &serde_json::json!({
+                "kind": "streams", "contentType": "movie", "requestIds": ["example:1"],
+                "addons": [{"transportUrl": "https://addon.example.com/manifest.json",
+                    "manifest": {"types": ["movie"], "resources": ["stream"]}}],
+                "detail": {"id": "example:1", "behaviorHints": {"defaultVideoId": "example:1:main"},
+                    "videos": [{"id": "example:1:main", "streams": [{"url": "https://media.example.com/a.mp4"}]}]}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
+        assert_eq!(plan["requests"], serde_json::json!([]));
+        assert_eq!(
+            plan["embeddedStreams"][0]["url"],
+            "https://media.example.com/a.mp4"
+        );
+    }
 }

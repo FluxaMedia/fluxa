@@ -387,6 +387,12 @@ impl EffectExecutor {
     ) -> Result<Vec<Value>, String> {
         let policy = core_value("resourceFetchExecutionPolicy", request.clone())
             .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
+        if let Some(streams) = policy.get("embeddedStreams").and_then(Value::as_array) {
+            if let Some(progress) = progress {
+                progress(0, streams.clone());
+            }
+            return Ok(streams.clone());
+        }
         let requests = policy
             .get("requests")
             .and_then(Value::as_array)
