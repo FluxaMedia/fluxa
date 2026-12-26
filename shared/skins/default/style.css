@@ -1316,9 +1316,10 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 }
 
 @media (size: compact), (max-height: 479px) {
-  .nav-dock .navbar { width: 100vw; gap: 0; padding: var(--step-8) var(--step-6) var(--step-16); background: #0C0D12F7; border: 1px solid #22252F; border-radius: 0; }
-  .nav-dock .navbar a { flex-grow: 1; flex-direction: column; justify-content: center; align-items: center; gap: var(--step-4); padding: var(--step-4) 0; height: 3.2rem; border-radius: 0; color: var(--color-text-muted); }
-  .nav-dock .navbar a:selected, .nav-dock .navbar-item-active { background: transparent; color: var(--ink-full); }
+  .nav-dock { width: 100vw; padding: 0 var(--space-4) var(--space-3); }
+  .nav-dock .navbar { width: 100%; gap: var(--gap-tight); padding: var(--space-2); background: #0C0D12F7; border: 1px solid #22252F; border-radius: var(--radius-pill); }
+  .nav-dock .navbar a { flex-grow: 1; flex-direction: column; justify-content: center; align-items: center; gap: var(--step-4); padding: var(--step-4) 0; height: 3.2rem; border-radius: var(--radius-pill); color: var(--color-text-muted); }
+  .nav-dock .navbar a:selected, .nav-dock .navbar-item-active { background: var(--ink-raised); color: var(--ink-full); }
   .nav-dock .tab-label { font-size: 11px; font-weight: 700; }
   .nav-pill { background: transparent; }
   .detail-hero .actions { direction: column; width: 100%; align-items: stretch; gap: var(--step-14); }
