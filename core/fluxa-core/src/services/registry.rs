@@ -122,7 +122,7 @@ pub(crate) const PROVIDERS: &[Provider] = &[
         toggle_watchlist: None,
         mark_watched: None,
         auth_request: Some(super::anilist::anilist_auth_request),
-        token_state: Some(super::anilist::anilist_token_state),
+        token_state: None,
         authorize_url: Some(super::anilist::anilist_authorize_url),
         library_requests: Some(super::anilist::anilist_library_requests),
         headers: Some(super::anilist::anilist_headers),

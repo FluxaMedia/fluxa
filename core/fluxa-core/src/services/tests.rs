@@ -88,6 +88,24 @@ fn oauth_callback_yields_code_and_state() {
 }
 
 #[test]
+fn anilist_token_in_the_callback_fragment_signs_in_without_a_request() {
+    let callback = value(provider_auth_callback_json(
+        r#"{"url":"fluxa://oauth/anilist#access_token=h.eyJzdWIiOiI0MiJ9.s&token_type=Bearer&expires_in=31536000&state=st"}"#,
+    ));
+    assert_eq!(callback["provider"], "anilist");
+    assert_eq!(callback["state"], "st");
+    let exchange = |code: &Value| {
+        provider_auth_request_json(
+            &json!({"provider": "anilist", "operation": "exchange", "code": code}).to_string(),
+        )
+    };
+    let plan = value(exchange(&callback["code"]));
+    assert_eq!(plan["auth"]["accessToken"], "h.eyJzdWIiOiI0MiJ9.s");
+    assert!(plan.get("url").is_none());
+    assert!(exchange(&json!("not-a-token")).is_none());
+}
+
+#[test]
 fn anilist_user_id_comes_from_the_token_subject() {
     let token = "h.eyJzdWIiOiI4MDkwNDMxIn0.s";
     assert_eq!(anilist_user_id(token), Some(8090431));

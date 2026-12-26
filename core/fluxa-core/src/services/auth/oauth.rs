@@ -8,10 +8,6 @@ pub(crate) fn oauth_request_plan_json(request_json: &str) -> Option<String> {
         .get("clientId")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let client_secret = request
-        .get("clientSecret")
-        .and_then(Value::as_str)
-        .unwrap_or("");
     let code = request.get("code").and_then(Value::as_str).unwrap_or("");
     let code_verifier = request
         .get("codeVerifier")
@@ -38,10 +34,6 @@ pub(crate) fn oauth_request_plan_json(request_json: &str) -> Option<String> {
             "https://auth.trakt.tv/oauth/token",
             json!({"refresh_token": refresh_token, "client_id": client_id, "redirect_uri": "fluxa://oauth/trakt", "grant_type": "refresh_token"}),
         ),
-        ("anilist", "exchange") => (
-            "https://anilist.co/api/v2/oauth/token",
-            json!({"grant_type": "authorization_code", "client_id": client_id, "client_secret": client_secret, "redirect_uri": "fluxa://oauth/anilist", "code": code}),
-        ),
         ("simkl", "exchange") => (
             "https://api.simkl.com/oauth2/token",
             json!({"code": code, "client_id": client_id, "code_verifier": code_verifier, "redirect_uri": "fluxa://oauth/simkl", "grant_type": "authorization_code"}),
@@ -56,11 +48,11 @@ pub(crate) fn oauth_request_plan_json(request_json: &str) -> Option<String> {
         ),
         ("mdblist", "exchange") => (
             "https://api.mdblist.com/oauth/token/",
-            json!({"grant_type": "authorization_code", "code": code, "client_id": client_id, "client_secret": client_secret, "redirect_uri": "fluxa://oauth/mdblist", "code_verifier": code_verifier}),
+            json!({"grant_type": "authorization_code", "code": code, "client_id": client_id, "redirect_uri": "fluxa://oauth/mdblist", "code_verifier": code_verifier}),
         ),
         ("mdblist", "refresh") => (
             "https://api.mdblist.com/oauth/token/",
-            json!({"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id, "client_secret": client_secret}),
+            json!({"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id}),
         ),
         _ => return None,
     };
@@ -132,7 +124,7 @@ mod tests {
             "urn:ietf:params:oauth:grant-type:device_code"
         );
 
-        let refresh: Value = serde_json::from_str(&oauth_request_plan_json(r#"{"service":"mdblist","operation":"refresh","clientId":"id","clientSecret":"secret","refreshToken":"tok"}"#).unwrap()).unwrap();
+        let refresh: Value = serde_json::from_str(&oauth_request_plan_json(r#"{"service":"mdblist","operation":"refresh","clientId":"id","refreshToken":"tok"}"#).unwrap()).unwrap();
         assert_eq!(refresh["url"], "https://api.mdblist.com/oauth/token/");
         assert_eq!(refresh["body"]["refresh_token"], "tok");
     }

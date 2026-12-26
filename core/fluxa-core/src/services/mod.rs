@@ -204,12 +204,16 @@ pub(crate) fn provider_auth_callback_json(args_json: &str) -> Option<String> {
         return None;
     }
     let provider = url.path().trim_matches('/').to_owned();
+    let fragment = url.fragment().unwrap_or_default().as_bytes();
     let query = |name: &str| {
         url.query_pairs()
+            .chain(url::form_urlencoded::parse(fragment))
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.into_owned())
     };
-    let code = query("code").filter(|code| !code.is_empty());
+    let code = query("code")
+        .or_else(|| query("access_token"))
+        .filter(|code| !code.is_empty());
     serde_json::to_string(&json!({
         "provider": provider,
         "code": code,

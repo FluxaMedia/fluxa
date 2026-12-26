@@ -1,7 +1,6 @@
 use crate::services::*;
 
 pub(crate) const ANILIST_GRAPHQL: &str = "https://graphql.anilist.co";
-pub(crate) const ANILIST_REDIRECT_URI: &str = "fluxa://oauth/anilist";
 pub(crate) const ANILIST_SAVE_MUTATION: &str = "mutation($mediaId:Int,$status:MediaListStatus,$progress:Int){SaveMediaListEntry(mediaId:$mediaId,status:$status,progress:$progress){id}}";
 const ANILIST_DELETE_MUTATION: &str = "mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}";
 pub(crate) const ANILIST_LIST_QUERY: &str = "query($userId:Int,$chunk:Int){MediaListCollection(userId:$userId,type:ANIME,forceSingleCompletedList:true,chunk:$chunk,perChunk:500){hasNextChunk lists{isCustomList entries{status progress updatedAt media{id idMal format episodes nextAiringEpisode{episode airingAt} seasonYear genres title{english romaji native} coverImage{extraLarge large} bannerImage}}}}}";
@@ -301,27 +300,9 @@ pub(crate) fn anilist_auth_request(args: &Value, operation: &str) -> Option<Valu
     if operation != "exchange" {
         return None;
     }
-    Some(request(
-        "anilist",
-        args,
-        "POST",
-        "https://anilist.co/api/v2/oauth/token".to_owned(),
-        json!({
-            "grant_type": "authorization_code",
-            "client_id": str_field(args, "clientId"),
-            "client_secret": str_field(args, "clientSecret"),
-            "redirect_uri": ANILIST_REDIRECT_URI,
-            "code": str_field(args, "code"),
-        }),
-    ))
-}
-
-pub(crate) fn anilist_token_state(status: u16, body: &Value) -> &'static str {
-    if (200..300).contains(&status) && body.get("access_token").is_some() {
-        "success"
-    } else {
-        "error"
-    }
+    let token = str_field(args, "code");
+    anilist_user_id(token)?;
+    Some(json!({"auth": {"accessToken": token}}))
 }
 
 pub(crate) fn anilist_authorize_url(args: &Value) -> Option<String> {
@@ -329,8 +310,7 @@ pub(crate) fn anilist_authorize_url(args: &Value) -> Option<String> {
         "https://anilist.co/api/v2/oauth/authorize",
         [
             ("client_id", str_field(args, "clientId")),
-            ("response_type", "code"),
-            ("redirect_uri", ANILIST_REDIRECT_URI),
+            ("response_type", "token"),
             ("state", str_field(args, "state")),
         ],
     )

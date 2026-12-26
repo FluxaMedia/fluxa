@@ -29,14 +29,6 @@ pub(super) fn auth_client_ids(provider: &str, operation: &str) -> Vec<&'static s
     ids
 }
 
-pub(super) fn client_secret(provider: &str) -> &'static str {
-    match provider {
-        "simkl" => option_env!("FLUXA_SIMKL_CLIENT_SECRET").unwrap_or(""),
-        "anilist" => option_env!("FLUXA_ANILIST_CLIENT_SECRET").unwrap_or(""),
-        _ => "",
-    }
-}
-
 pub(in super::super) fn token_field(provider: &str) -> String {
     registry_entry(provider)
         .and_then(|entry| entry["tokenField"].as_str().map(str::to_owned))
@@ -147,13 +139,15 @@ impl EffectExecutor {
                 "provider": provider,
                 "operation": operation,
                 "clientId": id,
-                "clientSecret": client_secret(provider),
             });
             if let (Some(args), Some(extra)) = (args.as_object_mut(), extra.as_object()) {
                 args.extend(extra.clone());
             }
             let plan = core_value("providerAuthRequest", args)
                 .ok_or_else(|| format!("{provider} sign-in is not available"))?;
+            if let Some(auth) = plan.get("auth") {
+                return Ok(json!({"state": "success", "auth": auth}));
+            }
             let (status, body) = send(&http_client()?, &plan).await?;
             let outcome = core_value(
                 "providerAuthOutcome",

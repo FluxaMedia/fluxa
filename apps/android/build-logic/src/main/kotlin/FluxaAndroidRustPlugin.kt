@@ -26,10 +26,8 @@ class FluxaAndroidRustPlugin : Plugin<Project> {
             "FLUXA_SENTRY_DSN",
             "FLUXA_TRAKT_CLIENT_ID",
             "FLUXA_SIMKL_CLIENT_ID",
-            "FLUXA_SIMKL_CLIENT_SECRET",
             "FLUXA_MDBLIST_CLIENT_ID",
             "FLUXA_ANILIST_CLIENT_ID",
-            "FLUXA_ANILIST_CLIENT_SECRET",
         )
         val bakedDigest = providers.provider {
             val digest = java.security.MessageDigest.getInstance("SHA-256")

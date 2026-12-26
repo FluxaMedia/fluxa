@@ -177,7 +177,11 @@ fn browser_flow_hands_back_an_authorize_url_without_touching_the_network() {
         let url = url.as_str().unwrap();
         assert!(url.starts_with(&format!("https://{host}/")), "{url}");
         assert!(url.contains(&format!("client_id=test-{provider}")), "{url}");
-        assert!(url.contains("redirect_uri=fluxa%3A%2F%2Foauth%2F"), "{url}");
+        if provider == "anilist" {
+            assert!(url.contains("response_type=token"), "{url}");
+        } else {
+            assert!(url.contains("redirect_uri=fluxa%3A%2F%2Foauth%2F"), "{url}");
+        }
     }
     assert!(scenario.world.requests("api.simkl.com").is_empty());
 }
