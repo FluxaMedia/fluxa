@@ -912,6 +912,11 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         .collect();
     serde_json::json!({
         "tall": tall,
+        "sizeClass": if panel.rows.iter().any(|row| row.thumbnail.is_some()) {
+            "media"
+        } else {
+            ""
+        },
         "title": panel.title,
         "message": panel.message,
         "back": back,

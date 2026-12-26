@@ -1285,7 +1285,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .panel-cols { gap: var(--gap-loose); align-items: flex-start; }
 .panel-scroll { height: 40vh; }
 .sheet-scroll { height: 55vh; }
-.sync-panel, .panel-width { width: 340px; }
+.sync-panel, .panel-width, .panel-cols section { width: 340px; }
+.panel-list.media .panel-cols section { width: 440px; }
 .watch-panel { height: 100%; }
 .watch-inner { padding: var(--space-1) var(--space-2); }
 

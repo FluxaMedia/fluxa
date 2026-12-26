@@ -575,7 +575,7 @@
       "children": [
         {
           "type": "column",
-          "class": "popover player-panel panel-list",
+          "class": "popover player-panel panel-list {player.panel.sizeClass}",
           "props": {
             "surface": true
           },
@@ -647,7 +647,6 @@
                   "template": {
                     "type": "column",
                     "tag": "section",
-                    "width": "{const.panelWidth}",
                     "children": [
                       {
                         "type": "row",
