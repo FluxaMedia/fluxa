@@ -601,31 +601,22 @@ pub fn settings_row_label(setting: &SettingsRow, language: &str) -> String {
         "traktCommentsEnabled" => "settings.trakt_comments",
         _ => "",
     };
-    if !legacy_key.is_empty() {
-        let translated = localized(legacy_key, language);
-        if translated != legacy_key {
-            return translated;
-        }
-    }
-
     let mut snake_case = String::with_capacity(setting.key.len() + 8);
     for character in setting.key.chars() {
         if character.is_ascii_uppercase() {
             snake_case.push('_');
-            snake_case.push(character.to_ascii_lowercase());
-        } else {
-            snake_case.push(character);
         }
+        snake_case.push(character.to_ascii_lowercase());
     }
-    let legacy_key = format!("settings.{snake_case}");
-    let translated = localized(&legacy_key, language);
-    if translated != legacy_key {
-        translated
-    } else {
-        // Some newer Core preferences have no legacy web translation yet.
-        // Show the row's human-readable source label instead of leaking an i18n key.
-        setting.label.to_owned()
-    }
+    [
+        legacy_key.to_owned(),
+        format!("settings.{snake_case}"),
+        format!("settings.{}", setting.key),
+    ]
+    .into_iter()
+    .filter(|key| !key.is_empty())
+    .find_map(|key| Some(localized(&key, language)).filter(|text| *text != key))
+    .unwrap_or_else(|| setting.label.to_owned())
 }
 
 pub fn dialog_data(settings: &SettingsModel) -> serde_json::Value {

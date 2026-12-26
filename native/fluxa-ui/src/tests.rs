@@ -536,6 +536,20 @@ fn settings_row_labels_reuse_existing_web_translations() {
 }
 
 #[test]
+fn every_settings_row_has_a_translated_label() {
+    let unnamed: Vec<&str> = crate::screens::settings::SETTINGS_SECTIONS
+        .iter()
+        .flat_map(|section| section.rows)
+        .filter(|row| {
+            let row = SettingsRow { label: "", ..**row };
+            crate::screens::settings::settings_row_label(&row, "tr").is_empty()
+        })
+        .map(|row| row.key)
+        .collect();
+    assert_eq!(unnamed, Vec::<&str>::new());
+}
+
+#[test]
 fn app_extras_feed_the_detail_model() {
     let snapshot = serde_json::json!({
         "detail": {
