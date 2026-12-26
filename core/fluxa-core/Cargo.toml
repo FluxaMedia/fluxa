@@ -1,6 +1,6 @@
 [workspace]
 members = ["fluxa-media", "fluxa-plugin-runtime", "fluxa-streaming-engine", "fluxa-streamkit", "fluxa-aggmeta"]
-exclude = ["fuzz"]
+exclude = ["fuzz", "vendor"]
 resolver = "2"
 
 [profile.dev]

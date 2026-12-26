@@ -109,6 +109,9 @@ pub(crate) enum NativeAction {
     MediaServer {
         node: u64,
     },
+    Usenet {
+        node: u64,
+    },
     MediaCommand {
         command: String,
         #[serde(default)]

@@ -97,6 +97,8 @@ impl EffectExecutor {
     }
 
     pub(crate) fn stop_torrent(&self) -> Result<Value, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::usenet::stop();
         if let Some(link) = ACTIVE_TORRENT_LINK
             .get_or_init(Default::default)
             .lock()

@@ -66,7 +66,7 @@ pub(crate) fn dispatch_resolve_playback(
             engine.state.player.current_stream_index = 0;
         }
     }
-    if player::streams::stream_policy::is_torrent_playback_url(&url) {
+    if player::streams::stream_policy::needs_local_engine(&url) {
         let stream_value = stream.unwrap_or(Value::Null);
         let file_idx = stream_value.get("fileIdx").and_then(Value::as_i64);
         let preferred_filename = stream_value

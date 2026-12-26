@@ -125,6 +125,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
         | NativeAction::AccountToggle { .. }
         | NativeAction::LogOut
         | NativeAction::MediaServer { .. }
+        | NativeAction::Usenet { .. }
         | NativeAction::MediaCommand { .. }
         | NativeAction::OpenFile { .. }
         | NativeAction::OauthCallback { .. }

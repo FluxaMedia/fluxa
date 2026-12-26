@@ -6,7 +6,7 @@ a license that is compatible with GPL-3.0; where a component offers a choice of
 licenses, the one marked "used under" is the one Fluxa relies on.
 
 Contents
-  1. Code vendored into native/vendor
+  1. Vendored code
   2. Code derived from third-party sources
   3. Libraries used for text, layout and rendering
   4. All Rust dependencies by license
@@ -14,7 +14,7 @@ Contents
   6. Compatibility review
 
 ==============================================================================
-1. Code vendored into native/vendor
+1. Vendored code
 ==============================================================================
 wgpu-hal
   Project   https://github.com/gfx-rs/wgpu
@@ -29,6 +29,13 @@ librqbit-dualstack-sockets
   License   Apache-2.0
   Copyright Copyright 2025 Igor Katson
   Location  native/vendor/librqbit-dualstack-sockets (LICENSE)
+
+nzb-nntp
+  Project   https://github.com/TheDancingDeveloper-org/nzb-nntp
+  Version   0.2.26 (crates.io release, locally patched)
+  License   MIT
+  Copyright Copyright (c) 2026 TheDancingDeveloper
+  Location  core/fluxa-core/vendor/nzb-nntp (LICENSE)
 
 ==============================================================================
 2. Code derived from third-party sources
@@ -49,6 +56,18 @@ egui key names
   Used in   native/fluxa-input/src/key.rs: the Key enum variants and the
             name table behind Key::from_name follow egui's Key and
             Key::from_name.
+
+Usenet streaming engine, archive handling and archive test fixtures
+  Source    https://github.com/NuvioMedia/nuvio-usenet-engine (aaaf67e),
+            which adapts https://github.com/kipsilabs/altmount (MIT,
+            Copyright Javier Blanco)
+  License   GPL-3.0
+  Used in   core/fluxa-core/fluxa-streaming-engine/src/usenet_engine: a Rust
+            rewrite that follows the engine's offset search, stored-volume
+            prediction, RAR4/RAR5 header parsing and key schedules, stored 7z
+            and nested archive mapping, and missing-article filling. No Go
+            code is included. The archives in tests/fixtures are copied from
+            its testdata.
 
 No code from gpui, slint or iced was found in the repository or its history
 (searched source, WGSL, and commit subjects). The retained renderer, scene
@@ -216,7 +235,7 @@ MIT OR Apache-2.0 (359)
   windows_x86_64_msvc 0.42.2, windows_x86_64_msvc 0.52.6, 
   wl-clipboard-rs 0.9.4, x11rb 0.13.2, x11rb-protocol 0.13.2
 
-MIT (265)
+MIT (268)
   android-properties 0.2.2, async-stream 0.3.6, async-stream-impl 0.3.6, 
   atk 0.18.2, atk-sys 0.18.2, atoi 3.1.1, axum 0.8.9, axum-core 0.5.6, 
   axum-extra 0.12.6, base64-simd 0.8.0, bitvec 1.1.1, block2 0.5.1, 
@@ -242,12 +261,13 @@ MIT (265)
   libmimalloc-sys 0.1.49, libredox 0.1.25, libsqlite3-sys 0.38.2, 
   libudev-sys 0.1.4, lru 0.18.5, memoffset 0.9.1, metrics 0.24.6, 
   mimalloc 0.1.52, mime_guess 2.0.5, mio 1.2.4, new_debug_unreachable 1.0.6, 
-  nix 0.30.1, nix 0.31.3, nom 7.1.3, nom 8.0.0, objc-sys 0.3.5, objc2 0.5.2, 
-  objc2 0.6.5, objc2-app-kit 0.2.2, objc2-cloud-kit 0.2.2, 
-  objc2-contacts 0.2.2, objc2-core-data 0.2.2, objc2-core-image 0.2.2, 
-  objc2-core-location 0.2.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, 
-  objc2-foundation 0.3.2, objc2-link-presentation 0.2.2, objc2-metal 0.2.2, 
-  objc2-quartz-core 0.2.2, objc2-symbols 0.2.2, objc2-ui-kit 0.2.2, 
+  nix 0.30.1, nix 0.31.3, nom 7.1.3, nom 8.0.0, nzb-decode 0.1.5, 
+  nzb-nntp 0.2.26, objc-sys 0.3.5, objc2 0.5.2, objc2 0.6.5, 
+  objc2-app-kit 0.2.2, objc2-cloud-kit 0.2.2, objc2-contacts 0.2.2, 
+  objc2-core-data 0.2.2, objc2-core-image 0.2.2, objc2-core-location 0.2.2, 
+  objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, 
+  objc2-link-presentation 0.2.2, objc2-metal 0.2.2, objc2-quartz-core 0.2.2, 
+  objc2-symbols 0.2.2, objc2-ui-kit 0.2.2, 
   objc2-uniform-type-identifiers 0.2.2, objc2-user-notifications 0.2.2, 
   orbclient 0.3.55, ordered-float 5.5.0, os_info 3.15.0, os_pipe 1.2.3, 
   outref 0.5.2, oxc-browserslist 5.0.1, oxc_allocator 0.155.0, 
@@ -287,11 +307,12 @@ MIT (265)
   webkit2gtk-sys 2.0.2, webview2-com 0.39.1, webview2-com-macros 0.8.1, 
   webview2-com-sys 0.39.1, winnow 0.5.40, winnow 1.0.4, winresource 0.1.34, 
   wyz 0.5.1, x11 2.21.0, x11-dl 2.21.0, xcursor 0.3.11, xkbcommon-dl 0.4.2, 
-  xml-rs 0.8.29, xmlwriter 0.1.0, yeslogic-fontconfig-sys 6.0.2, zbus 5.19.0, 
-  zbus 6.0.0, zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, 
-  zbus_macros 5.19.0, zbus_macros 6.0.0, zbus_names 4.3.5, zbus_utils 6.0.0, 
-  zbus_xml 5.2.1, zcheapstr 1.1.0, zip 9.0.5, zmij 1.0.23, zruntime 0.2.0, 
-  zstd 0.13.3, zvariant 5.15.1, zvariant_derive 5.15.1, zvariant_utils 4.2.0
+  xml-rs 0.8.29, xmlwriter 0.1.0, yenc-simd 0.1.1, 
+  yeslogic-fontconfig-sys 6.0.2, zbus 5.19.0, zbus 6.0.0, 
+  zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, zbus_macros 5.19.0, 
+  zbus_macros 6.0.0, zbus_names 4.3.5, zbus_utils 6.0.0, zbus_xml 5.2.1, 
+  zcheapstr 1.1.0, zip 9.0.5, zmij 1.0.23, zruntime 0.2.0, zstd 0.13.3, 
+  zvariant 5.15.1, zvariant_derive 5.15.1, zvariant_utils 4.2.0
 
 Apache-2.0 OR MIT (90)
   addr2line 0.25.1, aes-gcm 0.11.1, async-channel 2.5.0, 

@@ -55,6 +55,17 @@ pub(crate) fn label_for_node(state: &RendererState, node: u64) -> String {
         fluxa_ui::NODE_ADDON_EDIT_NAME => fluxa_ui::localized("settings.addon_edit_name", "en"),
         fluxa_ui::NODE_REPORT_TITLE => fluxa_ui::localized("settings.report.title_hint", "en"),
         fluxa_ui::NODE_REPORT_BODY => fluxa_ui::localized("settings.report.body_hint", "en"),
+        id if fluxa_ui::usenet_input(id).is_some() => fluxa_ui::usenet_input(id)
+            .map(|index| fluxa_ui::localized(fluxa_ui::usenet_field_label(index), "en"))
+            .unwrap_or_default(),
+        fluxa_ui::NODE_SETTINGS_USENET_TLS => fluxa_ui::localized("settings.usenet.tls", "en"),
+        fluxa_ui::NODE_SETTINGS_USENET_PLAIN => fluxa_ui::localized("settings.usenet.plain", "en"),
+        fluxa_ui::NODE_SETTINGS_USENET_ADD => {
+            fluxa_ui::localized("settings.usenet.add_provider", "en")
+        }
+        fluxa_ui::NODE_SETTINGS_USENET_INDEXER_ADD => {
+            fluxa_ui::localized("settings.usenet.add_indexer", "en")
+        }
         fluxa_ui::NODE_SETTINGS_SERVER_ADDRESS => {
             fluxa_ui::localized("settings.server_address", "en")
         }
@@ -364,9 +375,7 @@ pub(crate) fn rebuild_ui_from_layout(
         state.menu_return = None;
     }
     let restored = state.menu_return.filter(|node| {
-        state.card_menu.is_none()
-            && !panel_open
-            && targets.iter().any(|(id, _)| id == node)
+        state.card_menu.is_none() && !panel_open && targets.iter().any(|(id, _)| id == node)
     });
     if restored.is_some() {
         state.menu_return = None;
@@ -391,16 +400,17 @@ pub(crate) fn rebuild_ui_from_layout(
     if searched.is_some() {
         state.restore_search = None;
     }
-    let claimed = targets
-        .iter()
-        .map(|(id, _)| *id)
-        .find(|id| match crate::skins::local_for_node(*id) {
-            Some(crate::skins::Local::MenuPick(pick)) => menu_pick == Some(pick),
-            Some(crate::skins::Local::Choose(key, value)) => {
-                state.pressed_tab.as_ref() == Some(&(key, value))
-            }
-            _ => false,
-        });
+    let claimed =
+        targets
+            .iter()
+            .map(|(id, _)| *id)
+            .find(|id| match crate::skins::local_for_node(*id) {
+                Some(crate::skins::Local::MenuPick(pick)) => menu_pick == Some(pick),
+                Some(crate::skins::Local::Choose(key, value)) => {
+                    state.pressed_tab.as_ref() == Some(&(key, value))
+                }
+                _ => false,
+            });
     let left = state
         .left_focus
         .iter()
@@ -529,9 +539,12 @@ pub(crate) fn rebuild_ui_from_layout(
         .iter()
         .filter_map(|&id| Some((choice(id)?, id)))
         .collect::<std::collections::HashMap<_, _>>();
-    ui.set_entries(layout.focusable.iter().filter_map(|&(id, _)| {
-        Some((id, *chosen.get(&choice(id)?)?))
-    }));
+    ui.set_entries(
+        layout
+            .focusable
+            .iter()
+            .filter_map(|&(id, _)| Some((id, *chosen.get(&choice(id)?)?))),
+    );
     if !returning {
         ui.carry_dock_return(&state.ui);
     }
@@ -539,12 +552,14 @@ pub(crate) fn rebuild_ui_from_layout(
         .iter()
         .copied()
         .find(|id| layout.chosen.contains(id))
-        .or_else(|| docked.iter().copied().find(|id| {
-            matches!(
-                crate::skins::action_for_node(*id),
-                Some(NativeAction::Navigate { destination }) if destination == state.route
-            )
-        }))
+        .or_else(|| {
+            docked.iter().copied().find(|id| {
+                matches!(
+                    crate::skins::action_for_node(*id),
+                    Some(NativeAction::Navigate { destination }) if destination == state.route
+                )
+            })
+        })
         .or_else(|| docked.first().copied());
     if let Some(entry) = entry {
         ui.set_dock_entry(entry);
@@ -633,7 +648,9 @@ pub(crate) fn rebuild_ui_from_layout(
         find(&|node| node == fallback)
     };
     let untouched = state.auto_focus.is_some() && state.auto_focus == previous_focus;
-    let kept = searched.or(claimed).or(retained_focus.filter(|_| !untouched || preferred.is_none()));
+    let kept = searched
+        .or(claimed)
+        .or(retained_focus.filter(|_| !untouched || preferred.is_none()));
     let focus = kept.or(preferred).or(first_target).unwrap_or(fallback);
     if kept.is_none() {
         state.auto_focus = Some(focus);
@@ -653,9 +670,7 @@ pub(crate) fn sync_expanded(state: &mut RendererState) {
     let node = state
         .gpu
         .as_ref()
-        .and_then(|gpu| {
-            fluxa_ui::expanded_poster(&gpu.ui)
-        })
+        .and_then(|gpu| fluxa_ui::expanded_poster(&gpu.ui))
         .map(|poster| poster.node);
     state.home.expanded_node = node;
     if node != state.expanded_seen {
@@ -721,7 +736,13 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     let mut pane_shift = 0.0;
     for step in chain {
         if step.id == fluxa_ui::ScrollId::Screen {
-            reveal_screen(state, step, pane_shift, grow(step.target.height()), viewport);
+            reveal_screen(
+                state,
+                step,
+                pane_shift,
+                grow(step.target.height()),
+                viewport,
+            );
             continue;
         }
         let key = scroll_key(state, step.id);

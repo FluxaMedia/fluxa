@@ -62,6 +62,7 @@ pub(crate) fn route_resource_plan(method: &str, args_json: &str) -> Outcome {
                     field_str(&args, "kind")?,
                     addon_name.as_deref(),
                     season,
+                    args.get("usenet").and_then(Value::as_bool).unwrap_or(false),
                 ),
             )
         }

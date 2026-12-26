@@ -77,6 +77,9 @@ pub(crate) fn close(state: &mut RendererState) {
             host_log(format!("interrupted playback clear failed: {error}"));
         }
     }
+    if player.external.is_none() {
+        fluxa_effects::usenet::stop();
+    }
     if let Some(video) = state.video.as_mut() {
         video.stop();
     }

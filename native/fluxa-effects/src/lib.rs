@@ -124,6 +124,7 @@ mod session;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod speedtest;
 pub mod storage;
+pub mod usenet;
 
 pub fn now_ms() -> i64 {
     web_time::SystemTime::now()

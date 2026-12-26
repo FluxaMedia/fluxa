@@ -246,7 +246,7 @@ fn addon_cards_expose_row_actions_and_install_fill() {
 #[test]
 fn plugin_and_server_pages_resolve() {
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
-    for title in ["Plugins", "Servers"] {
+    for title in ["Plugins", "Servers", "Usenet"] {
         let mut settings = SettingsModel::default();
         settings.active_section = fluxa_ui::SETTINGS_SECTIONS
             .iter()
@@ -270,10 +270,10 @@ fn plugin_and_server_pages_resolve() {
         let mut nodes = Vec::new();
         count_actions(&tree, "node", FormFactor::Desktop, &mut nodes);
         let dump = format!("{nodes:?}");
-        let expected = if title == "Plugins" {
-            fluxa_ui::NODE_SETTINGS_PLUGIN_INSTALL
-        } else {
-            fluxa_ui::NODE_SETTINGS_SERVER_CONNECT
+        let expected = match title {
+            "Plugins" => fluxa_ui::NODE_SETTINGS_PLUGIN_INSTALL,
+            "Servers" => fluxa_ui::NODE_SETTINGS_SERVER_CONNECT,
+            _ => fluxa_ui::NODE_SETTINGS_USENET_ADD,
         };
         assert!(dump.contains(&format!("\"{expected}\"")), "{title}: {dump}");
     }

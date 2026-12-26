@@ -86,8 +86,10 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         .gpu
         .as_ref()
         .and_then(|gpu| gpu.artwork.next_animation_frame());
-    let updating = (crate::system::updates::busy(state) || crate::system::speedtest::busy(state))
-        .then(|| since + Duration::from_millis(120));
+    let updating = (crate::system::updates::busy(state)
+        || crate::system::speedtest::busy(state)
+        || crate::screens::usenet::busy(state))
+    .then(|| since + Duration::from_millis(120));
     let notice = (state.notice.is_some())
         .then(|| since + Duration::from_millis(16))
         .or_else(crate::render::preview::next_check);
@@ -401,6 +403,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     timer.mark("snap-updates");
     crate::system::crash::poll(state);
     crate::system::speedtest::poll(state);
+    crate::screens::usenet::poll(state);
     timer.mark("snap-crash");
     crate::screens::profiles::poll(state);
     crate::screens::accounts::poll(state);

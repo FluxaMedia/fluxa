@@ -27,11 +27,15 @@ pub fn input_kind(node: u64) -> InputKind {
         crate::NODE_LIBRARY_SEARCH | crate::NODE_DISCOVER_SEARCH | crate::NODE_SETTINGS_SEARCH => {
             InputKind::Search
         }
-        crate::NODE_SETTINGS_SERVER_PASSWORD => InputKind::Password,
+        crate::NODE_SETTINGS_SERVER_PASSWORD
+        | crate::NODE_SETTINGS_USENET_PASSWORD
+        | crate::NODE_SETTINGS_USENET_INDEXER_KEY => InputKind::Password,
         crate::NODE_SETTINGS_ADDON_URL
         | crate::NODE_SETTINGS_PLUGIN_URL
         | crate::NODE_SETTINGS_STREAMKIT_ADDON_URL
         | crate::NODE_SETTINGS_SERVER_ADDRESS
+        | crate::NODE_SETTINGS_USENET_HOST
+        | crate::NODE_SETTINGS_USENET_INDEXER_URL
         | crate::NODE_SETTINGS_POSTER_URL => InputKind::Url,
         crate::NODE_REPORT_BODY => InputKind::Multiline,
         _ => InputKind::Text,

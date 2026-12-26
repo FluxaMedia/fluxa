@@ -2378,8 +2378,10 @@ dependencies = [
  "libc",
  "log",
  "reqwest",
+ "roxmltree 0.20.0",
  "rusqlite",
  "rustls",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-rustls",
@@ -2688,16 +2690,25 @@ dependencies = [
 name = "fluxa_streaming_engine"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "axum",
  "bytes",
+ "crc32fast",
  "fluxa_core",
  "fluxa_media",
  "futures-util",
+ "hmac",
  "librqbit",
+ "lzma-rust2",
  "memchr",
+ "nzb-decode",
+ "nzb-nntp",
+ "quick-xml",
  "reqwest",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2 0.11.1",
  "tokio",
  "tokio-util",
  "tower-http 0.7.1",
@@ -4760,6 +4771,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lzma-rust2"
+version = "0.16.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca93e534d1142d1d0dcca6d25fe302508a5dfb40b302802904577725ea0b695b"
+
+[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5191,6 +5208,47 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "nzb-decode"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "133b2360e3406913a710bb6082627ad840c5fbf3d98c79de7e3d2fe040ef59c2"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "crc32fast",
+ "md-5",
+ "parking_lot",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "yenc-simd",
+]
+
+[[package]]
+name = "nzb-nntp"
+version = "0.2.26"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "bytes",
+ "flate2",
+ "governor",
+ "parking_lot",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "sha2 0.11.1",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-socks",
+ "tracing",
+ "uuid 1.28.0",
+ "webpki-roots 1.0.10",
 ]
 
 [[package]]
@@ -10421,6 +10479,16 @@ name = "yazi"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac366ea532fa8ee6a992cec9dea525b1dc284e69702f36c2ab5fbebadc81ec86"
+
+[[package]]
+name = "yenc-simd"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a33092857e41bb8d4868df26b7706277a3b1ea9ef44e100b95a85401371a94d7"
+dependencies = [
+ "crc32fast",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "yeslogic-fontconfig-sys"

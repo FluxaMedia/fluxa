@@ -206,7 +206,7 @@ impl EffectExecutor {
                     effect_type,
                     status: "error",
                     value: Value::Null,
-                    error: json!({"code": "native_effect_error", "message": message}),
+                    error: effect_error(message),
                 },
             };
             let _ = sender.send(completion);
@@ -324,6 +324,15 @@ impl EffectExecutor {
                 self.prefetch_next_episode_streams(&payload).await
             }
             fluxa_core::runtime::EffectKind::StartTorrentStream => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(nzb) = payload
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .and_then(|url| url.strip_prefix("nzb:"))
+                {
+                    return self.start_usenet_stream(nzb, &payload).await;
+                }
+                crate::usenet::stop();
                 match self.debrid_playback(&payload).await {
                     Some(result) => result,
                     None => self.start_torrent_stream(&payload),
@@ -366,6 +375,23 @@ impl EffectExecutor {
                 "effect {effect_type} has no native implementation yet"
             )),
         }
+    }
+
+    fn usenet_config(&self) -> crate::usenet::Config {
+        let profile = self
+            .storage
+            .read_json("active_profile_id")
+            .ok()
+            .flatten()
+            .and_then(|value| value.as_str().map(ToOwned::to_owned))
+            .unwrap_or_else(|| "guest".to_owned());
+        crate::usenet::load(&self.storage, &profile)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn start_usenet_stream(&self, nzb: &str, payload: &Value) -> Result<Value, String> {
+        let url = crate::usenet::start(self.usenet_config(), nzb).await?;
+        Ok(json!({"url": url, "stream": payload.get("stream").cloned().unwrap_or(Value::Null)}))
     }
 
     async fn read_calendar_month(&self, payload: &Value) -> Result<Value, String> {
@@ -634,6 +660,15 @@ pub fn core_value(method: &str, args: Value) -> Option<Value> {
     fluxa_core::ffi::call(method, &args)
         .map_err(|error| crate::report!("[fluxa-native] core method `{method}` failed: {error}"))
         .ok()
+}
+
+fn effect_error(message: String) -> Value {
+    let code = if message.starts_with("usenet_") && message != "usenet_superseded" {
+        message.as_str()
+    } else {
+        "native_effect_error"
+    };
+    json!({"code": code, "message": message})
 }
 
 #[cfg(test)]
@@ -1098,5 +1133,14 @@ mod tests {
             .expect("detail without configured providers should complete empty");
         assert_eq!(detail["meta"], Value::Null);
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn usenet_release_failures_keep_their_code() {
+        assert_eq!(effect_error("usenet_missing".to_owned())["code"], "usenet_missing");
+        assert_eq!(
+            effect_error("usenet_superseded".to_owned())["code"],
+            "native_effect_error"
+        );
     }
 }

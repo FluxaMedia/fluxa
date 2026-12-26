@@ -118,7 +118,7 @@ pub struct SettingsSection {
 }
 
 pub(super) const EMPTY_SETTINGS: [SettingsRow; 0] = [];
-pub const SETTINGS_SECTIONS: [SettingsSection; 37] = [
+pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
     SettingsSection {
         title: "General",
         category: "General",
@@ -291,6 +291,13 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 37] = [
         title: "Servers",
         category: "Content",
         description: "Jellyfin, Emby and Plex libraries",
+        rows: &EMPTY_SETTINGS,
+        groups: &[],
+    },
+    SettingsSection {
+        title: "Usenet",
+        category: "Content",
+        description: "Your own news servers",
         rows: &EMPTY_SETTINGS,
         groups: &[],
     },

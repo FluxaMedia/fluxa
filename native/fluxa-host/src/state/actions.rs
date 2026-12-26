@@ -145,6 +145,9 @@ pub(crate) fn native_action_for_node(
         {
             return Some(NativeAction::MediaServer { node });
         }
+        if crate::screens::usenet::is_node(node) {
+            return Some(NativeAction::Usenet { node });
+        }
         if let Some(index) = fluxa_ui::settings_page_for_node(node) {
             return Some(NativeAction::SettingsSection { index });
         }
