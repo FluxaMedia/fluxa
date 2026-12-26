@@ -146,6 +146,12 @@ pub(crate) fn update() -> Option<(fluxa_ui::UpdateState, bool)> {
     })
 }
 
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
 pub(crate) fn whats_new() -> Option<fluxa_updater::WhatsNew> {
     (setting("FLUXA_PREVIEW_UPDATE")? == "whatsnew").then(|| {
         fluxa_updater::summarize(
