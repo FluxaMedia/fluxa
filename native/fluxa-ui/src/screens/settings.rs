@@ -157,7 +157,7 @@ pub fn external_player_applies(viewport: Viewport) -> bool {
 
 pub fn section_applies(title: &str, viewport: Viewport) -> bool {
     match title {
-        "Shortcuts" => !(viewport.is_compact() || viewport.is_tv()),
+        "Shortcuts" => viewport.form_factor == UiFormFactor::Desktop,
         _ => true,
     }
 }
