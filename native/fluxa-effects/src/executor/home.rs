@@ -598,6 +598,6 @@ async fn home_feed_row(
         "addonName": label.split(" - ").next().unwrap_or(label),
         "transportUrl": transport_url,
         "catalogId": catalog_id,
-        "canLoadMore": true
+        "canLoadMore": feed.get("supportsSkip").and_then(Value::as_bool).unwrap_or(true)
     })))
 }

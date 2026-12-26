@@ -86,11 +86,8 @@ fn discover_catalog_label(raw_name: Option<&str>, id: &str) -> String {
 }
 
 fn catalog_extras(catalog: &Value) -> Vec<Value> {
-    catalog
-        .get("extra")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+    addons::sources::protocol::declared_extras(catalog)
+        .iter()
         .filter_map(|extra| {
             let name = extra.get("name").and_then(Value::as_str)?.trim();
             if name.is_empty() {
@@ -115,6 +112,10 @@ fn catalog_extras(catalog: &Value) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+fn catalog_supports_skip(catalog: &Value) -> bool {
+    addons::sources::protocol::catalog_supports_extra(&catalog.to_string(), "skip")
 }
 
 fn manifest_supports_catalog(manifest: &Value) -> bool {
@@ -202,7 +203,8 @@ pub(crate) fn build_metadata_feed_options_json(addons_json: &str) -> Option<Stri
                 "transportUrl": transport_url,
                 "type": type_value,
                 "id": id,
-                "genre": Value::Null
+                "genre": Value::Null,
+                "supportsSkip": catalog_supports_skip(catalog)
             }));
         }
     }
@@ -299,7 +301,8 @@ pub(crate) fn discover_catalog_options_json(
                 "genres": genres,
                 "requiresGenre": requires_genre,
                 "defaultGenre": default_genre,
-                "extras": extras
+                "extras": extras,
+                "supportsSkip": catalog_supports_skip(catalog)
             }));
         }
     }

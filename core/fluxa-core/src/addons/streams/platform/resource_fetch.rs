@@ -1,5 +1,5 @@
 use crate::addons::sources::protocol::{
-    build_resource_url, catalog_supports_extra as manifest_catalog_supports_extra,
+    build_resource_url, catalog_supports_extra as manifest_catalog_supports_extra, declared_extras,
     supports_resource,
 };
 use crate::catalog::identity::{parse_extra_args_json, stable_feed_part};
@@ -109,6 +109,9 @@ pub(crate) fn resource_fetch_plan_json(request_json: &str) -> Option<String> {
                     let mut extra = json!({"search": query});
                     let mut skip = 0;
                     if !request.skips.is_empty() {
+                        if !catalog_supports_extra(&catalog, "skip") {
+                            continue;
+                        }
                         let Some(next) = request.skips.get(&category_id).and_then(Value::as_i64)
                         else {
                             continue;
@@ -189,22 +192,25 @@ pub(crate) fn resource_fetch_plan_json(request_json: &str) -> Option<String> {
                     .collect(),
                 None => Vec::new(),
             };
-            let candidate_addons: Vec<&Value> = if source_addons.is_empty() {
-                let browsable: Vec<&Value> = request
-                    .addons
+            let browsable: Vec<&Value> = request
+                .addons
+                .iter()
+                .filter(|addon| {
+                    has_catalogs(addon) && addon_supports(addon, "meta", content_type, Some(id))
+                })
+                .collect();
+            let mut candidate_addons = source_addons;
+            if browsable.is_empty() && candidate_addons.is_empty() {
+                candidate_addons = request.addons.iter().collect();
+            }
+            for addon in browsable {
+                if !candidate_addons
                     .iter()
-                    .filter(|addon| {
-                        has_catalogs(addon) && addon_supports(addon, "meta", content_type, Some(id))
-                    })
-                    .collect();
-                if browsable.is_empty() {
-                    request.addons.iter().collect()
-                } else {
-                    browsable
+                    .any(|known| addon_transport_url(known) == addon_transport_url(addon))
+                {
+                    candidate_addons.push(addon);
                 }
-            } else {
-                source_addons
-            };
+            }
             for addon in &candidate_addons {
                 if !addon_supports(addon, "meta", content_type, Some(id)) {
                     continue;
@@ -421,17 +427,12 @@ fn catalog_supports_search(catalog: &Value) -> bool {
     catalog_supports_extra(catalog, "search")
 }
 fn catalog_supports_initial_load(catalog: &Value) -> bool {
-    !catalog
-        .get("extra")
-        .and_then(Value::as_array)
-        .is_some_and(|extras| {
-            extras.iter().any(|extra| {
-                extra
-                    .get("isRequired")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-            })
-        })
+    !declared_extras(catalog).iter().any(|extra| {
+        extra
+            .get("isRequired")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    })
 }
 fn search_category_name(addon: &Value, catalog: &Value, content_type: &str) -> String {
     let addon_name = addon_display_name(addon);
