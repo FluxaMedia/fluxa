@@ -300,7 +300,7 @@ pub(crate) fn item_for_node(node: u64) -> Option<String> {
     let targets = TARGETS.lock().ok()?;
     let target = find(&targets, node)?;
     match target {
-        SkinTarget::Action(action) if matches!(action.name.as_str(), "open_detail" | "play" | "card_menu") => {
+        SkinTarget::Action(action) if matches!(action.name.as_str(), "open_detail" | "play" | "resume" | "card_menu") => {
             text(action, "id")
         }
         _ => None,

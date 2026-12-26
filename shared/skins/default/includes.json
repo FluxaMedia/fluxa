@@ -2765,7 +2765,7 @@
     "type": "column",
     "class": "continue",
     "action": {
-      "name": "play",
+      "name": "resume",
       "args": {
         "id": "{card.id}",
         "type": "{card.itemType}",

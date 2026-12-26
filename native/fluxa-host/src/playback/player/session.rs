@@ -467,13 +467,19 @@ impl PlayerSession {
 
     pub(crate) fn pick_manually(&mut self, snapshot: Option<&Snapshot>) {
         let profile = snapshot.and_then(|snapshot| snapshot.pointer("/profile/active"));
+        let unless_saved = self
+            .meta
+            .as_object_mut()
+            .and_then(|meta| meta.remove("pickUnlessSaved"))
+            .is_some();
         self.manual = self.meta.get("pickSource").is_some()
-            || (profile
-                .and_then(|profile| profile.get("streamSourceSelectionMode"))
-                .and_then(Value::as_str)
-                .unwrap_or("manual")
-                == "manual"
-                && !stream_policy::resumes_saved_stream(&self.meta, profile));
+            || (!stream_policy::resumes_saved_stream(&self.meta, profile)
+                && (unless_saved
+                    || profile
+                        .and_then(|profile| profile.get("streamSourceSelectionMode"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("manual")
+                        == "manual"));
         self.resume_at = self
             .meta
             .get("timeOffset")

@@ -222,6 +222,7 @@
     ],
     "menu_dismiss": [],
     "card_menu": ["id"],
+    "resume": ["id", "type", "homeRow", "homeColumn"],
     "search_dismiss": [],
     "search_pick": ["index"],
     "tv_key": [
