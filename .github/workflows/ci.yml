@@ -32,6 +32,8 @@ jobs:
         run: node scripts/check-web-time.mjs
       - name: Check shared i18n keys
         run: node scripts/check-i18n.mjs
+      - name: Check skin sheets and layout rules
+        run: npm run check:structure
       - name: Check generated headless contracts
         run: node scripts/generate-headless-contracts.mjs --check
 
@@ -91,4 +93,4 @@ jobs:
         run: cargo check --manifest-path native/Cargo.toml -p fluxa-desktop --tests
 
       - name: cargo test
-        run: cargo test --manifest-path native/Cargo.toml -p fluxa-desktop
+        run: cargo test --manifest-path native/Cargo.toml -p fluxa-desktop -p fluxa-skin -p fluxa-ui -p fluxa-host
