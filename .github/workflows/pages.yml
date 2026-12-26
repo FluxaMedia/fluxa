@@ -60,10 +60,6 @@ jobs:
           export FLUXA_VERSION="${GITHUB_REF_NAME#v}"
           ./scripts/build-web.sh dist-web/site
 
-      - name: Deploy to Cloudflare Pages
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npx --yes wrangler@4.177.0 pages deploy dist-web/site --project-name fluxamedia --branch web
-
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
@@ -72,3 +68,6 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Deploy to Cloudflare Pages
+        run: npx --yes wrangler@4.177.0 pages deploy dist-web/site --project-name fluxamedia --branch web
