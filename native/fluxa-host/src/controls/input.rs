@@ -644,6 +644,15 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     if matches!(input, KeyInput::Key(Key::Enter)) && open_search_input(state) {
         return;
     }
+    let confirm = matches!(
+        input,
+        KeyInput::Key(Key::Enter) | KeyInput::Gamepad(GamepadButton::South)
+    );
+    let input = if confirm && on_current_page(state) {
+        KeyInput::Key(Key::Right)
+    } else {
+        input
+    };
     rebuild_current_ui(state);
     state.auto_focus = None;
     state.pressed_tab = state
@@ -735,6 +744,16 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
         focus_current_season(state, previous);
     }
     ensure_focused_visible(state);
+}
+
+fn on_current_page(state: &RendererState) -> bool {
+    let Some(node) = state.ui.focused().filter(|node| state.ui.is_docked(*node)) else {
+        return false;
+    };
+    matches!(
+        crate::skins::action_for_node(node),
+        Some(NativeAction::Navigate { destination }) if destination == active_route(state)
+    )
 }
 
 fn legacy_home_card(id: u64) -> bool {
