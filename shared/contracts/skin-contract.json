@@ -48,7 +48,8 @@
       "key",
       "placeholder",
       "value",
-      "kind"
+      "kind",
+      "reveal"
     ],
     "qr": [
       "modules",

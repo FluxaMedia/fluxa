@@ -866,6 +866,10 @@ pub(crate) fn apply_pointer_results(state: &mut RendererState, route: Route, lay
 
 pub(crate) fn apply_choice(state: &mut RendererState, route: Route, key: &str, value: String) {
     match key {
+        "reveal" => {
+            let shown = crate::skins::field_value(&value).is_some_and(|flag| flag == "true");
+            crate::skins::set_field(&value, if shown { String::new() } else { "true".to_owned() });
+        }
         "downloadDir" => {
             state.storage_polled = None;
             state

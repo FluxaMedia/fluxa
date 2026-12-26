@@ -2702,6 +2702,42 @@
       }
     ]
   },
+  "reveal_toggle": {
+    "type": "row",
+    "class": "reveal-slot fill-space",
+    "children": [
+      {
+        "type": "row",
+        "tag": "button",
+        "class": "reveal centred",
+        "action": {
+          "name": "choose",
+          "args": {
+            "key": "reveal",
+            "value": "{field}"
+          }
+        },
+        "children": [
+          {
+            "type": "icon",
+            "when": "!shown",
+            "props": {
+              "name": "Eye",
+              "size": 20
+            }
+          },
+          {
+            "type": "icon",
+            "when": "shown",
+            "props": {
+              "name": "EyeOff",
+              "size": 20
+            }
+          }
+        ]
+      }
+    ]
+  },
   "continue_meta": {
     "type": "column",
     "class": "continue-meta",

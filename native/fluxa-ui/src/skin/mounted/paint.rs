@@ -598,7 +598,7 @@ impl MountedSkin {
                 }
             }
             let search = input && prop(node, "kind") == "search";
-            let kind = if prop(node, "kind") == "password" {
+            let kind = if prop(node, "kind") == "password" && prop(node, "reveal") != "true" {
                 InputKind::Password
             } else {
                 InputKind::Text

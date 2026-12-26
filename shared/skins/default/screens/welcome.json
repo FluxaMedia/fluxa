@@ -93,20 +93,34 @@
               "i18n": "auth.field.password"
             },
             {
-              "type": "input",
-              "action": {
-                "name": "welcome",
-                "args": {
-                  "op": "signin"
+              "type": "stack",
+              "class": "password-row",
+              "children": [
+                {
+                  "type": "input",
+                  "action": {
+                    "name": "welcome",
+                    "args": {
+                      "op": "signin"
+                    }
+                  },
+                  "props": {
+                    "key": "welcomePassword",
+                    "placeholder": "",
+                    "value": "{fields.welcomePassword}",
+                    "kind": "password",
+                    "reveal": "{fields.welcomePasswordShown}"
+                  },
+                  "class": "password-input fill-space"
+                },
+                {
+                  "include": "reveal_toggle",
+                  "with": {
+                    "field": "'welcomePasswordShown'",
+                    "shown": "fields.welcomePasswordShown"
+                  }
                 }
-              },
-              "props": {
-                "key": "welcomePassword",
-                "placeholder": "",
-                "value": "{fields.welcomePassword}",
-                "kind": "password"
-              },
-              "class": "fill-space"
+              ]
             }
           ]
         },
@@ -403,20 +417,34 @@
                   "i18n": "auth.field.password"
                 },
                 {
-                  "type": "input",
-                  "action": {
-                    "name": "welcome",
-                    "args": {
-                      "op": "signin"
+                  "type": "stack",
+                  "class": "password-row",
+                  "children": [
+                    {
+                      "type": "input",
+                      "action": {
+                        "name": "welcome",
+                        "args": {
+                          "op": "signin"
+                        }
+                      },
+                      "props": {
+                        "key": "welcomePassword",
+                        "placeholder": "",
+                        "value": "{fields.welcomePassword}",
+                        "kind": "password",
+                        "reveal": "{fields.welcomePasswordShown}"
+                      },
+                      "class": "password-input fill-space"
+                    },
+                    {
+                      "include": "reveal_toggle",
+                      "with": {
+                        "field": "'welcomePasswordShown'",
+                        "shown": "fields.welcomePasswordShown"
+                      }
                     }
-                  },
-                  "props": {
-                    "key": "welcomePassword",
-                    "placeholder": "",
-                    "value": "{fields.welcomePassword}",
-                    "kind": "password"
-                  },
-                  "class": "fill-space"
+                  ]
                 }
               ]
             },

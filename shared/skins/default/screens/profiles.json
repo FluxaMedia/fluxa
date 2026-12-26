@@ -188,20 +188,34 @@
                       "i18n": "profiles.pin_lock"
                     },
                     {
-                      "type": "input",
-                      "action": {
-                        "name": "profiles",
-                        "args": {
-                          "op": "save"
+                      "type": "stack",
+                      "class": "password-row",
+                      "children": [
+                        {
+                          "type": "input",
+                          "action": {
+                            "name": "profiles",
+                            "args": {
+                              "op": "save"
+                            }
+                          },
+                          "props": {
+                            "key": "profilePin",
+                            "placeholder": "{profiles.form.pinHint}",
+                            "value": "{fields.profilePin}",
+                            "kind": "password",
+                            "reveal": "{fields.profilePinShown}"
+                          },
+                          "class": "password-input fill-space"
+                        },
+                        {
+                          "include": "reveal_toggle",
+                          "with": {
+                            "field": "'profilePinShown'",
+                            "shown": "fields.profilePinShown"
+                          }
                         }
-                      },
-                      "props": {
-                        "key": "profilePin",
-                        "placeholder": "{profiles.form.pinHint}",
-                        "value": "{fields.profilePin}",
-                        "kind": "password"
-                      },
-                      "class": "fill-space"
+                      ]
                     },
                     {
                       "type": "text",
@@ -809,20 +823,35 @@
                   "i18n": "profiles.pin_prompt"
                 },
                 {
-                  "type": "input",
-                  "action": {
-                    "name": "profiles",
-                    "args": {
-                      "op": "pin_unlock"
-                    }
-                  },
+                  "type": "stack",
+                  "class": "password-row",
                   "fill": true,
-                  "props": {
-                    "key": "profileUnlock",
-                    "placeholder": "{profiles.pin.hint}",
-                    "value": "{fields.profileUnlock}",
-                    "kind": "password"
-                  }
+                  "children": [
+                    {
+                      "type": "input",
+                      "action": {
+                        "name": "profiles",
+                        "args": {
+                          "op": "pin_unlock"
+                        }
+                      },
+                      "props": {
+                        "key": "profileUnlock",
+                        "placeholder": "{profiles.pin.hint}",
+                        "value": "{fields.profileUnlock}",
+                        "kind": "password",
+                        "reveal": "{fields.profileUnlockShown}"
+                      },
+                      "class": "password-input fill-space"
+                    },
+                    {
+                      "include": "reveal_toggle",
+                      "with": {
+                        "field": "'profileUnlockShown'",
+                        "shown": "fields.profileUnlockShown"
+                      }
+                    }
+                  ]
                 },
                 {
                   "type": "text",
