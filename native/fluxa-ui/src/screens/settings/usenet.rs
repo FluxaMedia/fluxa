@@ -146,6 +146,10 @@ pub fn usenet_input(node: u64) -> Option<usize> {
     USENET_INPUTS.iter().position(|input| *input == node)
 }
 
+pub fn usenet_field_key(index: usize) -> &'static str {
+    FIELDS[index].0
+}
+
 pub fn usenet_field_label(index: usize) -> &'static str {
     FIELDS[index].1
 }

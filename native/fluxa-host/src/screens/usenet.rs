@@ -142,6 +142,13 @@ fn store(state: &mut RendererState, profile: &str, config: &Config) {
     show(state, config);
 }
 
+fn clear(state: &mut RendererState, fields: std::ops::Range<usize>) {
+    for index in fields {
+        state.settings.usenet.fields[index].clear();
+        crate::skins::take_field(fluxa_ui::usenet_field_key(index));
+    }
+}
+
 pub(crate) fn activate(state: &mut RendererState, node: u64) {
     if node == NODE_SETTINGS_USENET_TLS || node == NODE_SETTINGS_USENET_PLAIN {
         state.settings.usenet.plain = node == NODE_SETTINGS_USENET_PLAIN;
@@ -163,9 +170,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
             return;
         }
         config.providers.push(provider.clone());
-        state.settings.usenet.fields[..5]
-            .iter_mut()
-            .for_each(String::clear);
+        clear(state, 0..5);
         store(state, &profile, &config);
         test(state, provider);
         return;
@@ -181,9 +186,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
             return;
         }
         config.indexers.push(indexer.clone());
-        state.settings.usenet.fields[5..]
-            .iter_mut()
-            .for_each(String::clear);
+        clear(state, 5..7);
         store(state, &profile, &config);
         test_indexer(state, indexer);
         return;

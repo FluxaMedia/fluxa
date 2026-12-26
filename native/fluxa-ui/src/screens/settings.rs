@@ -5,8 +5,8 @@ mod account;
 mod addons;
 mod usenet;
 pub use usenet::{
-    UsenetIndexerRow, UsenetModel, UsenetProviderAction, UsenetProviderRow, usenet_field_label,
-    usenet_indexer_action, usenet_input, usenet_provider_action,
+    UsenetIndexerRow, UsenetModel, UsenetProviderAction, UsenetProviderRow, usenet_field_key,
+    usenet_field_label, usenet_indexer_action, usenet_input, usenet_provider_action,
 };
 mod ambient;
 mod badges;

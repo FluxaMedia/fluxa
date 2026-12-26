@@ -33,6 +33,9 @@ pub(crate) fn edit_text(
         }
         fluxa_ui::NODE_REPORT_TITLE if route == Route::Settings => &mut state.settings.report_title,
         fluxa_ui::NODE_REPORT_BODY if route == Route::Settings => &mut state.settings.report_body,
+        _ if route == Route::Settings && fluxa_ui::usenet_input(node).is_some() => {
+            &mut state.settings.usenet.fields[fluxa_ui::usenet_input(node).unwrap_or_default()]
+        }
         _ if route == Route::Settings && fluxa_ui::server_input(node).is_some() => {
             &mut state.settings.server_fields[fluxa_ui::server_input(node).unwrap_or_default()]
         }
@@ -109,6 +112,9 @@ pub(crate) fn node_text(state: &RendererState, node: u64) -> Option<String> {
         }
         fluxa_ui::NODE_REPORT_BODY if route == Route::Settings => {
             state.settings.report_body.clone()
+        }
+        _ if route == Route::Settings && fluxa_ui::usenet_input(node).is_some() => {
+            state.settings.usenet.fields[fluxa_ui::usenet_input(node)?].clone()
         }
         _ if route == Route::Settings && fluxa_ui::server_input(node).is_some() => {
             state.settings.server_fields[fluxa_ui::server_input(node)?].clone()
