@@ -862,3 +862,23 @@ fn the_first_example_in_the_guide_has_no_mistakes() {
     write_skin(&dir, &[("active-skin", "")]);
     load(&dir);
 }
+
+#[test]
+fn broken_studio_edit_keeps_the_last_good_skin() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let files = |css: &str, manifest: &str| {
+        BTreeMap::from([
+            ("manifest.json".to_owned(), manifest.to_owned()),
+            ("style.css".to_owned(), css.to_owned()),
+        ])
+    };
+    let manifest = r#"{"schemaVersion":1,"id":"trial","name":"Trial","version":"1.0.0","theme":"style.css"}"#;
+    studio::wear(&files(":root { --accent: #112233; }", manifest));
+    assert_eq!(fluxa_ui::theme_value("accent"), "#112233");
+    assert!(!studio::wear(&files(":root { --accent: #445566; }", "{")).is_empty());
+    assert_eq!(fluxa_ui::theme_value("accent"), "#112233");
+    studio::wear(&BTreeMap::new());
+    assert_ne!(fluxa_ui::theme_value("accent"), "#112233");
+}

@@ -5,6 +5,7 @@ mod glide;
 use glide::Glide;
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     ffi::c_void,
     path::PathBuf,
     ptr::NonNull,
@@ -13,8 +14,8 @@ use std::{
 };
 
 use fluxa_host::{
-    BridgeVideo, CursorIcon, FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase,
-    VideoBridge, VideoStatus,
+    BridgeVideo, CursorIcon, FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface,
+    PointerPhase, VideoBridge, VideoStatus, skins,
 };
 use fluxa_renderer::platform::GraphicsBackend;
 use raw_window_handle::{
@@ -73,37 +74,26 @@ pub struct FluxaWeb {
     _listeners: Vec<Closure<dyn FnMut(JsValue)>>,
 }
 
-#[wasm_bindgen]
+fn browser_host(form_factor: &str, platform: &str) -> FluxaHost {
+    std::panic::set_hook(Box::new(|info| {
+        web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
+    }));
+    fluxa_host::set_logger(log);
+    fluxa_host::dom_images::set_enabled(true);
+    let ratio = web_sys::window().map_or(1.0, |window| window.device_pixel_ratio());
+    let host = FluxaHost::new(ratio as f32, None);
+    host.set_form_factor(form_factor);
+    host.set_platform(platform);
+    host
+}
+
 impl FluxaWeb {
-    #[wasm_bindgen(constructor)]
-    pub fn new(
-        canvas_id: &str,
-        form_factor: &str,
-        platform: &str,
-        webgpu: bool,
-        image_proxy: Option<String>,
-    ) -> Result<FluxaWeb, JsValue> {
-        std::panic::set_hook(Box::new(|info| {
-            web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
-        }));
-        fluxa_host::set_logger(log);
-        fluxa_host::dom_images::set_enabled(true);
-        if let Some(proxy) = image_proxy.filter(|proxy| !proxy.is_empty()) {
-            fluxa_artwork::set_fetch_proxy(&proxy);
-            fluxa_host::set_youtube_proxy(&proxy);
-        }
-        let window = web_sys::window().ok_or("window is not available")?;
-        let canvas: HtmlCanvasElement = window
-            .document()
+    fn attach(host: FluxaHost, canvas_id: &str, webgpu: bool) -> Result<FluxaWeb, JsValue> {
+        let canvas: HtmlCanvasElement = web_sys::window()
+            .and_then(|window| window.document())
             .and_then(|document| document.get_element_by_id(canvas_id))
             .ok_or("canvas not found")?
             .dyn_into()?;
-        let host = FluxaHost::new(window.device_pixel_ratio() as f32, None);
-        host.set_form_factor(form_factor);
-        host.set_platform(platform);
-        host.set_video_backend(Box::new(BridgeVideo(video_bridge().clone())));
-        host.start_session(PathBuf::from("fluxa"))
-            .map_err(|error| JsValue::from_str(&error))?;
         let mut web = FluxaWeb {
             host,
             canvas,
@@ -134,6 +124,68 @@ impl FluxaWeb {
         web.host.surface_created(surface, width, height);
         web.install_listeners()?;
         Ok(web)
+    }
+}
+
+#[wasm_bindgen]
+impl FluxaWeb {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        canvas_id: &str,
+        form_factor: &str,
+        platform: &str,
+        webgpu: bool,
+        image_proxy: Option<String>,
+    ) -> Result<FluxaWeb, JsValue> {
+        if let Some(proxy) = image_proxy.filter(|proxy| !proxy.is_empty()) {
+            fluxa_artwork::set_fetch_proxy(&proxy);
+            fluxa_host::set_youtube_proxy(&proxy);
+        }
+        let host = browser_host(form_factor, platform);
+        host.set_video_backend(Box::new(BridgeVideo(video_bridge().clone())));
+        host.start_session(PathBuf::from("fluxa"))
+            .map_err(|error| JsValue::from_str(&error))?;
+        Self::attach(host, canvas_id, webgpu)
+    }
+
+    pub fn studio(canvas_id: &str, form_factor: &str, webgpu: bool) -> Result<FluxaWeb, JsValue> {
+        let host = browser_host(form_factor, "web");
+        skins::studio::wear(&BTreeMap::new());
+        host.skip_launch();
+        Self::attach(host, canvas_id, webgpu)
+    }
+
+    pub fn show_snapshot(&self, json: &str) {
+        self.host.set_core_snapshot_json(json);
+    }
+
+    pub fn wear_skin(&self, files: &str) -> Result<String, JsValue> {
+        let files =
+            serde_json::from_str(files).map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let problems = skins::studio::wear(&files);
+        self.host.restyled();
+        Ok(serde_json::json!(problems).to_string())
+    }
+
+    pub fn default_skin() -> String {
+        serde_json::json!(skins::studio::default_files()).to_string()
+    }
+
+    pub fn theme_tokens() -> String {
+        skins::studio::tokens().to_string()
+    }
+
+    pub fn read_theme(code: &str) -> String {
+        serde_json::json!(skins::studio::read_theme(code)).to_string()
+    }
+
+    pub fn unpack_skin(css: &str, beside: &str) -> String {
+        let beside = serde_json::from_str(beside).unwrap_or_default();
+        match skins::studio::unpack(css, &beside) {
+            Ok(files) => serde_json::json!({"files": files}),
+            Err(problems) => serde_json::json!({"problems": problems}),
+        }
+        .to_string()
     }
 
     pub fn resize(&self) {

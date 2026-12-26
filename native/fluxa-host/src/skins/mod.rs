@@ -2,7 +2,7 @@ use crate::state::route::{NativeAction, Route};
 use fluxa_skin::{FormFactor, Resolved, ResolvedAction, Skin};
 use fluxa_ui::{HomeLayout, HomeModel, SettingsModel, SkinFrame, SkinTarget, UiFormFactorJson};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
@@ -18,6 +18,7 @@ mod keys;
 mod nodes;
 mod safe;
 mod store;
+pub mod studio;
 #[cfg(test)]
 mod tests;
 mod theme;

@@ -574,7 +574,11 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 pub fn load_embedded(files: &[(&str, &str)]) -> Result<Skin, Vec<String>> {
-    load(&Embedded(files), Path::new(""), None)
+    load_files(files, None)
+}
+
+pub fn load_files(files: &[(&str, &str)], base: Option<&Skin>) -> Result<Skin, Vec<String>> {
+    load(&Embedded(files), Path::new(""), base)
 }
 
 fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<String>> {

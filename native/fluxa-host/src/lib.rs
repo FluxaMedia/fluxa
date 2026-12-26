@@ -774,6 +774,14 @@ impl FluxaHost {
         });
     }
 
+    pub fn skip_launch(&self) {
+        self.with_state(|_| fluxa_ui::skip_launch());
+    }
+
+    pub fn restyled(&self) {
+        self.with_state(reset_ui);
+    }
+
     pub fn set_home_state_json(&self, json: &str) {
         let Ok(home) = serde_json::from_str::<HomeModel>(json) else {
             host_log("ignored invalid home state JSON");

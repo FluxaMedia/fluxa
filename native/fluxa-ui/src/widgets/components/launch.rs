@@ -15,6 +15,12 @@ thread_local! {
     static RELEASED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 
+pub fn skip_launch() {
+    let long_ago = Some(-1.0e6);
+    STARTED.with(|started| started.set(long_ago));
+    RELEASED.with(|released| released.set(long_ago));
+}
+
 pub fn launch_elapsed(now: f32, picking: bool, ready: bool) -> f32 {
     if picking {
         STARTED.with(|started| started.set(None));

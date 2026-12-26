@@ -97,17 +97,21 @@ pub(crate) fn load(data_dir: &Path) {
         .into_iter()
         .find(|skin| skin.manifest.id == wanted && !super::safe::paused())
         .map(Arc::new);
-    apply_theme(active.as_deref());
     set_field("customCss", custom);
+    put_on(active, default.as_deref());
+}
+
+pub(super) fn put_on(active: Option<Arc<Skin>>, default: Option<&Skin>) {
+    apply_theme(active.as_deref());
     super::editor::show_fields(None);
     let own = active.as_deref().map(|skin| {
         let mut merged = skin.clone();
-        if let Some(default) = default.as_deref() {
+        if let Some(default) = default {
             merged.inherit_includes(default);
         }
         Arc::new(merged.grafted(&merged))
     });
-    let base = match (active.as_deref(), default.as_deref()) {
+    let base = match (active.as_deref(), default) {
         (Some(skin), Some(default)) if skin.changes_layout() => {
             Some(Arc::new(skin.grafted(default)))
         }
