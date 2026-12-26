@@ -1,7 +1,7 @@
 use std::ffi::{CStr, c_void};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, TryRecvError},
 };
 use std::time::{Duration, Instant};
@@ -16,6 +16,15 @@ use crate::mpv_common::MpvSession;
 
 const FRAME_SIZE: [u32; 2] = [1920, 1080];
 
+fn frame_size(aspect: f32) -> [u32; 2] {
+    if aspect <= 0.0 {
+        return FRAME_SIZE;
+    }
+    let area = (FRAME_SIZE[0] * FRAME_SIZE[1]) as f32;
+    [(area * aspect).sqrt(), (area / aspect).sqrt()]
+        .map(|side| (side.round() as u32 + 1) & !1)
+}
+
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub struct MpvBackend {
@@ -28,6 +37,7 @@ pub struct MpvBackend {
     audio: Vec<(String, String)>,
     shaders: String,
     motion: String,
+    size: [u32; 2],
     preview: bool,
 }
 
@@ -43,6 +53,7 @@ impl MpvBackend {
             audio: Vec::new(),
             shaders: String::new(),
             motion: String::new(),
+            size: FRAME_SIZE,
             preview: false,
         }
     }
@@ -127,6 +138,15 @@ impl VideoBackend for MpvBackend {
         self.url = None;
     }
 
+    fn display_aspect(&mut self, aspect: f32) {
+        self.size = frame_size(aspect);
+        if !self.preview
+            && let Some(player) = self.player.as_ref()
+        {
+            player.frames.resize(self.size);
+        }
+    }
+
     fn command(&mut self, command: VideoCommand) {
         if let VideoCommand::Shaders(shaders) = command {
             self.shaders = shaders;
@@ -175,6 +195,9 @@ impl VideoBackend for MpvBackend {
                     }
                     if !self.preview {
                         apply_motion(&player, &self.motion);
+                    }
+                    if !self.preview {
+                        player.frames.resize(self.size);
                     }
                     self.player = Some(player);
                 }
@@ -437,7 +460,21 @@ impl Letterbox {
 #[derive(Default)]
 struct FrameSlot {
     stop: AtomicBool,
+    size: AtomicU64,
     latest: Mutex<Delivery>,
+}
+
+impl FrameSlot {
+    fn resize(&self, [width, height]: [u32; 2]) {
+        let packed = u64::from(width) << 32 | u64::from(height);
+        self.size.store(packed, Ordering::Release);
+    }
+
+    fn resized(&self, current: [u32; 2]) -> Option<[u32; 2]> {
+        let packed = self.size.load(Ordering::Acquire);
+        let wanted = [(packed >> 32) as u32, packed as u32];
+        (packed != 0 && wanted != current).then_some(wanted)
+    }
 }
 
 #[derive(Default)]
@@ -505,7 +542,7 @@ impl MpvPlayer {
             return Err(error);
         }
         let targets = (0..FRAME_BUFFERS)
-            .map(|_| Target::new(device, hdr))
+            .map(|_| Target::new(device, FRAME_SIZE, hdr))
             .collect::<Result<Vec<_>, _>>()?;
         let sync = VulkanSync::new(device)?;
         let session = Self::begin(client, url, preview, plan, audio, hdr)?;
@@ -514,7 +551,10 @@ impl MpvPlayer {
             let frames = frames.clone();
             std::thread::Builder::new()
                 .name("fluxa-mpv-render".to_owned())
-                .spawn(move || render_loop(render, targets, sync, frames, wake, hdr))
+                .spawn({
+                    let device = device.clone();
+                    move || render_loop(render, device, targets, sync, frames, wake, hdr)
+                })
                 .map_err(|error| format!("spawn mpv render thread: {error}"))?
         };
         Ok(Self {
@@ -588,7 +628,10 @@ impl MpvPlayer {
             let frames = frames.clone();
             std::thread::Builder::new()
                 .name("fluxa-mpv-render".to_owned())
-                .spawn(move || render_loop_d3d11(render, bridge, views, frames, wake, hdr))
+                .spawn({
+                    let device = device.clone();
+                    move || render_loop_d3d11(render, bridge, device, views, frames, wake, hdr)
+                })
                 .map_err(|error| format!("spawn mpv render thread: {error}"))?
         };
         Ok(Self {
@@ -661,12 +704,12 @@ impl Drop for MpvPlayer {
 }
 
 impl Target {
-    fn new(device: &wgpu::Device, hdr: bool) -> Result<Self, String> {
+    fn new(device: &wgpu::Device, size: [u32; 2], hdr: bool) -> Result<Self, String> {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fluxa-mpv-frame"),
             size: wgpu::Extent3d {
-                width: FRAME_SIZE[0],
-                height: FRAME_SIZE[1],
+                width: size[0],
+                height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -696,6 +739,7 @@ impl Target {
 
 fn render_loop(
     mut render: fluxa_mpv::MpvRenderState,
+    device: wgpu::Device,
     mut targets: Vec<Target>,
     mut sync: VulkanSync,
     frames: Arc<FrameSlot>,
@@ -703,8 +747,28 @@ fn render_loop(
     hdr: bool,
 ) {
     let mut next = 0;
+    let mut size = FRAME_SIZE;
     while !frames.stop.load(Ordering::Acquire) {
-        if !render.vulkan_frame_ready() {
+        let resized = frames.resized(size);
+        if let Some(wanted) = resized {
+            let fresh = (0..targets.len())
+                .map(|_| Target::new(&device, wanted, hdr))
+                .collect::<Result<Vec<_>, _>>();
+            match fresh {
+                Ok(fresh) => {
+                    sync.wait_idle();
+                    targets = fresh;
+                    next = 0;
+                    size = wanted;
+                }
+                Err(error) => {
+                    frames.latest.lock().unwrap_or_else(|e| e.into_inner()).error = Some(error);
+                    wake();
+                    break;
+                }
+            }
+        }
+        if !render.vulkan_frame_ready() && resized.is_none() {
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
@@ -714,8 +778,8 @@ fn render_loop(
             image: target.image,
             // VK_FORMAT_A2B10G10R10_UNORM_PACK32 for HDR, VK_FORMAT_B8G8R8A8_UNORM otherwise
             format: if hdr { 64 } else { 44 },
-            w: FRAME_SIZE[0] as i32,
-            h: FRAME_SIZE[1] as i32,
+            w: size[0] as i32,
+            h: size[1] as i32,
             usage: (ash::vk::ImageUsageFlags::COLOR_ATTACHMENT | ash::vk::ImageUsageFlags::SAMPLED)
                 .as_raw(),
             layout: target.layout,
@@ -749,15 +813,31 @@ fn render_loop(
 #[cfg(target_os = "windows")]
 fn render_loop_d3d11(
     mut render: fluxa_mpv::MpvRenderState,
-    bridge: crate::mpv_d3d11::Bridge,
-    views: Vec<wgpu::TextureView>,
+    mut bridge: crate::mpv_d3d11::Bridge,
+    device: wgpu::Device,
+    mut views: Vec<wgpu::TextureView>,
     frames: Arc<FrameSlot>,
     wake: Wake,
     hdr: bool,
 ) {
     let mut serial = 0u64;
+    let mut size = FRAME_SIZE;
     while !frames.stop.load(Ordering::Acquire) {
-        if !render.vulkan_frame_ready() {
+        let resized = frames.resized(size);
+        if let Some(wanted) = resized {
+            match bridge.resize(&device, wanted, hdr) {
+                Ok(fresh) => {
+                    views = fresh;
+                    size = wanted;
+                }
+                Err(error) => {
+                    frames.latest.lock().unwrap_or_else(|e| e.into_inner()).error = Some(error);
+                    wake();
+                    break;
+                }
+            }
+        }
+        if !render.vulkan_frame_ready() && resized.is_none() {
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
@@ -768,8 +848,8 @@ fn render_loop_d3d11(
                 render.render_d3d11_frame(
                     bridge.texture_ptr(next),
                     crate::mpv_d3d11::dxgi_format(hdr),
-                    FRAME_SIZE[0] as i32,
-                    FRAME_SIZE[1] as i32,
+                    size[0] as i32,
+                    size[1] as i32,
                 )
             })
             .and_then(|()| bridge.after_draw(next));

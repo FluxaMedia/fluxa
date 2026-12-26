@@ -21,6 +21,7 @@ const STATS_INTERVAL: Duration = Duration::from_millis(500);
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 enum Request {
+    Aspect(f32),
     Load {
         generation: u64,
         instance: wgpu::Instance,
@@ -96,6 +97,7 @@ pub struct ThreadedVideo {
     loaded: bool,
     retiring: bool,
     start: Option<f64>,
+    aspect: f32,
     device_opener: Option<DeviceOpener>,
     previews: bool,
     passthrough: bool,
@@ -139,6 +141,7 @@ impl ThreadedVideo {
             loaded: false,
             retiring: false,
             start: None,
+            aspect: 0.0,
             device_opener,
             previews,
             passthrough,
@@ -212,6 +215,13 @@ impl VideoBackend for ThreadedVideo {
 
     fn place_preview(&mut self, rect: Option<[f32; 4]>) {
         self.send(Request::Place(rect));
+    }
+
+    fn display_aspect(&mut self, aspect: f32) {
+        if (self.aspect - aspect).abs() > 0.01 {
+            self.aspect = aspect;
+            self.send(Request::Aspect(aspect));
+        }
     }
 
     fn preview_needs_render(&self) -> bool {
@@ -477,6 +487,7 @@ impl Worker {
                 self.backend.command(command);
             }
             Request::Place(rect) => self.backend.place_preview(rect),
+            Request::Aspect(aspect) => self.backend.display_aspect(aspect),
             Request::MediaSession(plan) => self.backend.media_session(&plan),
             Request::Thumbnails(plan) => {
                 self.plan_enabled = plan.enabled;

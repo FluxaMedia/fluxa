@@ -493,6 +493,17 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     }
     let watch_side = state.watch_panel
         && (!state.window_fullscreen || state.home.form_factor == UiFormFactorJson::Tv);
+    if state.player.is_some() {
+        let [width, height] = logical_surface_size(state);
+        let aspect = if watch_side {
+            16.0 / 9.0
+        } else {
+            width as f32 / height as f32
+        };
+        if let Some(video) = state.video.as_mut() {
+            video.display_aspect(aspect);
+        }
+    }
     let player_model = state.player.as_ref().map(|player| {
         let mut model = fluxa_ui::PlayerModel {
             watch_button: true,
