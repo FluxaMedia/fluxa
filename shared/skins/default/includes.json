@@ -5072,6 +5072,9 @@
                           "type": "row",
                           "tag": "ul",
                           "when": "s.badgesTop",
+                          "props": {
+                            "wrap": true
+                          },
                           "children": [
                             {
                               "each": "s.badges",
@@ -5118,6 +5121,9 @@
                           "type": "row",
                           "tag": "ul",
                           "when": "s.badgesBottom",
+                          "props": {
+                            "wrap": true
+                          },
                           "children": [
                             {
                               "each": "s.badges",

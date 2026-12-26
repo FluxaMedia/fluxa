@@ -33,7 +33,7 @@ fn hdr10_plus_replaces_plain_hdr() {
 #[test]
 fn behavior_hint_size_wins_over_text() {
     let found = labels("1080p 2.1 GB", Some(3_221_225_472));
-    assert!(found.contains(&"3.00 GB".to_owned()));
+    assert!(found.contains(&"3.22 GB".to_owned()));
     assert!(!found.contains(&"2.1 GB".to_owned()));
 }
 

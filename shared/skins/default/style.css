@@ -966,7 +966,7 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .tabs li:selected h4 { color: var(--color-background); }
 
 .modal { height: 90vh; overflow: hidden; }
-.sources-body header { height: 16rem; }
+.sources-modal header { height: 16rem; }
 .sources-list, .sources-results { flex-grow: 1; height: 0; }
 .sources-screen, .sources-split { display: none; background: var(--color-background); bleed: safe; inset: safe; }
 .sources-pane { width: 50vw; height: 100%; }
@@ -1190,6 +1190,8 @@ button:active, .btn-secondary:active, .chip:active, .icon-btn:active, .act:activ
 .inset, .sources-body .filters, .sources-body .waiting { padding: 0 var(--space-4); }
 .overview { padding: 0 var(--space-5); }
 .results { gap: var(--gap-base); padding: 0 var(--space-4) var(--space-5); }
+.sources-screen .sources-body footer { padding: 96px 0 var(--space-3); }
+.sources-body .filters { align-items: center; }
 .sources-split .filters, .sources-split .results { padding: 0 var(--space-5); }
 .source-row div { gap: var(--gap-snug); flex-grow: 1; }
 .source-row .card-badge, .select-row .chip { padding: var(--space-1) var(--space-2); }

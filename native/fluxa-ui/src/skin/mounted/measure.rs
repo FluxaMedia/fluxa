@@ -157,7 +157,9 @@ impl Widget {
                 let row = style.direction.map_or(skin.kind == "row", |direction| {
                     direction == crate::theme::stylesheet::Direction::Row
                 });
-                if row {
+                if row && prop(skin, "wrap") == "true" {
+                    Spec::row(children).wrap()
+                } else if row {
                     Spec::row(children)
                 } else {
                     Spec::column(children)

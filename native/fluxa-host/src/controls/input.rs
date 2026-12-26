@@ -275,7 +275,7 @@ fn pan_target(state: &RendererState, start: [f32; 2], total_x: f32, total_y: f32
     {
         return target;
     }
-    ScrollKey::Screen(active_route(state))
+    pane_target_at(state, start).unwrap_or_else(|| ScrollKey::Screen(active_route(state)))
 }
 
 fn strip_at(state: &RendererState, at: [f32; 2]) -> bool {
@@ -287,7 +287,11 @@ fn pan_enabled(state: &RendererState, at: [f32; 2]) -> bool {
         InputLayer::Screen => {
             !state.nav_dragging && state.card_menu.is_none() && state.search.is_none()
         }
-        InputLayer::Player => screen_scroll_max(state) > 0.0 || strip_at(state, at),
+        InputLayer::Player => {
+            screen_scroll_max(state) > 0.0
+                || strip_at(state, at)
+                || pane_target_at(state, at).is_some()
+        }
         _ => false,
     }
 }
