@@ -671,6 +671,7 @@ pub(crate) fn rebuild_ui_from_layout(
     let untouched = state.auto_focus.is_some() && state.auto_focus == previous_focus;
     let kept = searched
         .or(claimed)
+        .or(restored)
         .or(retained_focus.filter(|_| !untouched || preferred.is_none()));
     let focus = kept.or(preferred).or(first_target).unwrap_or(fallback);
     if kept.is_none() {
