@@ -38,6 +38,10 @@ impl VideoBridge {
             return;
         };
         plan.insert("type".to_owned(), json!("configure"));
+        plan.insert(
+            "backgroundPlayback".to_owned(),
+            json!(self.settings["backgroundPlayback"].as_bool().unwrap_or(false)),
+        );
         self.requests.push(Value::Object(plan));
     }
 

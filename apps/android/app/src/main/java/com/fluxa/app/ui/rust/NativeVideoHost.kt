@@ -47,6 +47,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
         renderer.pushAction(JSONObject(mapOf("type" to "mediaCommand", "command" to command, "value" to value)).toString())
     }
     var onPlayingChanged: ((Boolean) -> Unit)? = null
+    private var backgroundPlayback = false
 
     private var lastTracks = ""
     private var tick = 0
@@ -147,6 +148,14 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
         if (changed) layoutVideo()
     }
 
+    fun pause() {
+        player?.setPaused(true)
+    }
+
+    fun pauseUnlessBackground() {
+        if (!backgroundPlayback) pause()
+    }
+
     fun onPictureInPictureChanged(on: Boolean) {
         renderer.setPictureInPicture(on)
         layoutVideo()
@@ -180,6 +189,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
             val player = player
             when (request.optString("type")) {
                 "configure" -> {
+                    backgroundPlayback = request.optBoolean("backgroundPlayback")
                     mpvOptions = request.optString("mpvOptions")
                     audioFilter = request.optString("audioFilter")
                     audioSpdif = request.optString("audioSpdif")

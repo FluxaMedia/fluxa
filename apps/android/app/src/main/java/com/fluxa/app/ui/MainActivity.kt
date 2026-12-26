@@ -27,16 +27,12 @@ class MainActivity : Activity() {
     private lateinit var host: NativeVideoHost
     private val gson = Gson()
     private var pipState = 0
+    private var stopped = false
+    private var leftPip = false
 
     private val pipToggle = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             host.renderer.pushAction(gson.toJson(mapOf("type" to "mediaCommand", "command" to "toggle", "value" to 0)))
-        }
-    }
-
-    private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            host.renderer.pushAction(gson.toJson(mapOf("type" to "mediaCommand", "command" to "pause", "value" to 0)))
         }
     }
 
@@ -85,7 +81,6 @@ class MainActivity : Activity() {
             val filter = IntentFilter(PIP_TOGGLE)
             ContextCompat.registerReceiver(this, pipToggle, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
-        ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContentView(host)
         host.renderer.requestFocus()
 
@@ -116,11 +111,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        leftPip = false
         ApkInstaller.resume(this)
     }
 
     override fun onDestroy() {
-        unregisterReceiver(screenOff)
         if (Build.VERSION.SDK_INT >= 26 && !com.fluxa.app.BuildConfig.IS_TV) unregisterReceiver(pipToggle)
         super.onDestroy()
     }
@@ -161,10 +156,20 @@ class MainActivity : Activity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         host.onPictureInPictureChanged(isInPictureInPictureMode)
+        if (isInPictureInPictureMode) return
+        leftPip = true
+        if (stopped) host.pause()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        stopped = false
     }
 
     override fun onStop() {
         super.onStop()
+        stopped = true
+        if (leftPip) host.pause() else if (!isChangingConfigurations) host.pauseUnlessBackground()
         if (!com.fluxa.app.BuildConfig.IS_TV) return
         val feed = host.renderer.launcherFeed() ?: return
         val context = applicationContext
