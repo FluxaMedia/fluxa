@@ -18,7 +18,7 @@ const USAGE: &str =
 const NNTP_PORT: u16 = 11119;
 const WEB_PORT: u16 = 11118;
 const API_KEY: &str = "demo";
-const MOVIE: &str = "tt0000001";
+const MOVIE: &str = "tt99999999";
 
 fn generate(video: &Path) -> Result<(), Box<dyn std::error::Error>> {
     if video.exists() {
