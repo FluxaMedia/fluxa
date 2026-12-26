@@ -14,9 +14,7 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
         if let Some(old) = player.texture.take() {
             gpu.textures.lock().free(old);
         }
-        player.texture = Some(gpu.textures.lock().register_native(
-            &gpu.device,
-            &view));
+        player.texture = Some(gpu.textures.lock().register_native(&gpu.device, &view));
     }
 }
 

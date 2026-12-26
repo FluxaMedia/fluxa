@@ -264,7 +264,10 @@ pub(super) fn tick_warnings(player: &mut PlayerSession) {
     }
 }
 
-pub(super) fn build_warnings(response: &Value, language: &str) -> Option<Vec<(String, String, String)>> {
+pub(super) fn build_warnings(
+    response: &Value,
+    language: &str,
+) -> Option<Vec<(String, String, String)>> {
     let label = |key: &str| fluxa_ui::localized(&format!("content_warning.{key}"), language);
     let labels = [
         "nudity",

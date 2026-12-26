@@ -34,10 +34,10 @@ mod trickplay;
 mod watch_together;
 mod welcome;
 
+pub use account::follows_primary;
 use account::*;
 use addons::*;
 use catalog::*;
-pub use account::follows_primary;
 pub use mediaserver::{media_servers, remove_media_server};
 pub use nuvio_settings::NuvioSettingsPull;
 #[cfg(not(target_arch = "wasm32"))]
@@ -300,9 +300,7 @@ impl EffectExecutor {
                 let profile = payload.get("profile").cloned().unwrap_or(Value::Null);
                 let content_type = payload["contentType"].as_str().unwrap_or_default();
                 let id = payload["id"].as_str().unwrap_or_default();
-                Ok(self
-                    .fetch_mdblist_ratings(&profile, content_type, id)
-                    .await)
+                Ok(self.fetch_mdblist_ratings(&profile, content_type, id).await)
             }
             fluxa_core::runtime::EffectKind::FetchMetaTrailers => {
                 self.fetch_meta_trailers(&payload).await
@@ -1137,7 +1135,10 @@ mod tests {
 
     #[test]
     fn usenet_release_failures_keep_their_code() {
-        assert_eq!(effect_error("usenet_missing".to_owned())["code"], "usenet_missing");
+        assert_eq!(
+            effect_error("usenet_missing".to_owned())["code"],
+            "usenet_missing"
+        );
         assert_eq!(
             effect_error("usenet_superseded".to_owned())["code"],
             "native_effect_error"

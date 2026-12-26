@@ -282,7 +282,9 @@ pub fn player_base(
                     picture: texture.map(|texture| Picture {
                         texture: crate::skin::texture_key(texture),
                         uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
-                    }), backdrop: 0.0, },
+                    }),
+                    backdrop: 0.0,
+                },
             },
         ));
     };
@@ -297,7 +299,10 @@ pub fn player_base(
             let (left, right) = screen.split_left_right_at_x(screen.right() - width);
             crate::geometry::metrics::enter(viewport);
             quad(left, 0.0, crate::geometry::metrics::theme().surface, None);
-            (left.shrink(crate::vars::px("player-watch-inset")), Some(right))
+            (
+                left.shrink(crate::vars::px("player-watch-inset")),
+                Some(right),
+            )
         }
         None => (screen, None),
     };
@@ -306,7 +311,12 @@ pub fn player_base(
     let mut hole = None;
     match player.video {
         Some(texture) if player.video_hole || texture == crate::DOM_TRAILER => {
-            quad(rect, if side.is_some() { radius } else { 0.0 }, letterbox, None);
+            quad(
+                rect,
+                if side.is_some() { radius } else { 0.0 },
+                letterbox,
+                None,
+            );
             hole = Some(if side.is_some() { fit_16_9(rect) } else { rect });
         }
         Some(texture) if side.is_some() => {

@@ -320,7 +320,9 @@ pub(crate) fn activate_click(state: &mut RendererState, node: u64) -> bool {
         return false;
     };
     let target = state.access.clicks[index].id;
-    state.input_events.push(fluxa_input::Event::Activate(target));
+    state
+        .input_events
+        .push(fluxa_input::Event::Activate(target));
     state.redraw_at = Some(Instant::now());
     true
 }

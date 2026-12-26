@@ -663,7 +663,11 @@ impl PlayerSession {
             .is_some_and(|p| p.holding().is_some());
         let waiting = self.status.stalled && self.recovery.stalled_for() >= BUFFERING_SHOWN_AFTER;
         let showing = self.had_frame && (self.texture.is_some() || self.passthrough);
-        let status = if self.external.as_ref().is_some_and(handoff::Handoff::takes_over) {
+        let status = if self
+            .external
+            .as_ref()
+            .is_some_and(handoff::Handoff::takes_over)
+        {
             Some((String::new(), String::new()))
         } else if showing && (holding || !waiting) {
             None
@@ -690,7 +694,10 @@ impl PlayerSession {
             volume: self.status.volume,
             volume_max: 100.0,
             lit: fluxa_ui::PlayerLit {
-                subtitles: self.tracks.iter().any(|track| track.subtitle && track.selected),
+                subtitles: self
+                    .tracks
+                    .iter()
+                    .any(|track| track.subtitle && track.selected),
                 casting: self.cast.casting(),
                 stats: self.stats_visible,
             },
