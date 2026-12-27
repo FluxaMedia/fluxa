@@ -1,5 +1,8 @@
 {
   "type": "stack",
+  "props": {
+    "scene": "player"
+  },
   "class": "player",
   "children": [
     {

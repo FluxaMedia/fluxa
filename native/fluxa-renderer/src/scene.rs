@@ -960,6 +960,7 @@ mod tests {
                 origin: [x, y],
                 shaped: shaped.clone(),
                 color: Rgba::WHITE,
+                scale: 1.0,
             },
         }
     }

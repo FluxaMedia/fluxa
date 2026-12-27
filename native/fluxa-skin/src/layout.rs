@@ -48,6 +48,7 @@ pub struct Node {
     #[serde(rename = "type")]
     pub kind: String,
     pub when: Option<String>,
+    pub key: Option<String>,
     pub include: Option<String>,
     pub with: BTreeMap<String, String>,
     pub each: Option<String>,
@@ -148,7 +149,8 @@ impl Size {
     }
 }
 
-const SHARED_PROPS: [&str; 46] = [
+const SHARED_PROPS: [&str; 48] = [
+    "scene",
     "wash",
     "surface",
     "axis",
@@ -173,6 +175,7 @@ const SHARED_PROPS: [&str; 46] = [
     "popover",
     "modal",
     "flyFrom",
+    "flight",
     "hover",
     "float",
     "expand",

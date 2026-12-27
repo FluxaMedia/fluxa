@@ -276,7 +276,7 @@ impl Gpu {
             }
             let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> = specs
                 .iter()
-                .map(|spec| mounted.overlays[spec.slot].resolve(&context, spec))
+                .map(layers::Spec::shown)
                 .collect();
             let covering = resolved.iter().rposition(|entry| {
                 entry
@@ -330,10 +330,36 @@ impl Gpu {
                 ));
             }
             timer.mark("paint");
+            let nothing = Arc::new(Vec::new());
             for (index, (spec, entry)) in specs.iter().zip(resolved).enumerate() {
                 let overlay = &mut mounted.overlays[spec.slot];
                 let Some((tree, opacity)) = entry else {
-                    overlay.skin = layers::fresh(spec.slot);
+                    if !overlay.skin.is_bare() {
+                        overlay.skin.arrange(
+                            &nothing,
+                            viewport,
+                            &mounted.shaper,
+                            scale,
+                            mounted.wordmark.unwrap_or(1.0),
+                        );
+                        overlay.skin.paint(
+                            &mounted.shaper,
+                            scale,
+                            None,
+                            None,
+                            &mut assets,
+                            fluxa_ui::PaintInput {
+                                context: &context,
+                                pointer: None,
+                                down: false,
+                                opacity: 1.0,
+                            },
+                            |id, nodes| updates.push((id, nodes)),
+                        );
+                    }
+                    if !overlay.skin.leaving() {
+                        overlay.skin = layers::fresh(spec.slot);
+                    }
                     continue;
                 };
                 let blocks = layers::modal(&tree);

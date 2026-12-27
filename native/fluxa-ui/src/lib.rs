@@ -42,7 +42,7 @@ pub use skin::{
     expanded_trailer, grid_windows, inspected, inspecting, over_video, pager_swipe, player_video,
     playing_video, prime, reveal_shelf_card, set_edit_view, set_expanded_trailer, set_inspecting,
     set_player_video, set_playing_video, set_realizer, set_seek_preview, settle_inspected,
-    skin_group_rect, take_video_request, transient_opacity, video_playing,
+    skin_group_rect, take_video_request, video_playing,
 };
 use theme::style::*;
 pub(crate) use theme::stylesheet::vars;

@@ -755,18 +755,8 @@ fn properties(
                     || word.ends_with('s') && word.trim_end_matches('s').parse::<f32>().is_ok();
                 if timed && !props.contains_key("transition") {
                     props.insert("transition".to_owned(), Value::String(word));
-                } else if matches!(
-                    word.as_str(),
-                    "out" | "ease-out" | "ease" | "ease-in-out" | "linear" | "token"
-                ) {
-                    let easing = if word == "linear" {
-                        "linear"
-                    } else if word == "token" {
-                        "token"
-                    } else {
-                        "out"
-                    };
-                    props.insert("easing".to_owned(), Value::String(easing.to_owned()));
+                } else if crate::theme::motion::Ease::parse(&word).is_some() {
+                    props.insert("easing".to_owned(), Value::String(word));
                 } else if matches!(word.as_str(), "fast" | "normal" | "slow") {
                     props.insert("transition".to_owned(), Value::String(word));
                 }
@@ -789,20 +779,14 @@ fn properties(
             continue;
         }
         if name == "transform" {
-            let degrees = value
-                .trim()
-                .strip_prefix("rotate(")
-                .and_then(|rest| rest.strip_suffix(')'))
-                .and_then(|inner| {
-                    inner
-                        .trim()
-                        .trim_end_matches("deg")
-                        .trim()
-                        .parse::<f64>()
-                        .ok()
-                })
-                .ok_or_else(|| format!("transform: expected rotate(<n>deg), got {value}"))?;
-            props.insert("rotate".to_owned(), serde_json::json!(degrees));
+            transform(&value, &mut props)?;
+            continue;
+        }
+        if name == "translate" {
+            let words = split_words(&value);
+            let offset = translation(&words)
+                .ok_or_else(|| format!("translate: expected px or %, got {value}"))?;
+            props.insert("translate".to_owned(), serde_json::json!(offset));
             continue;
         }
         if name == "clip-path" {
@@ -910,7 +894,7 @@ fn properties(
         let value = property_value(name, value);
         let number = value.trim_end_matches("px").parse::<f64>().ok();
         let parsed = match (name.as_str(), number) {
-            ("animation", _) | (_, None) => Value::String(value),
+            ("animation" | "exit" | "arrival" | "reflow", _) | (_, None) => Value::String(value),
             (_, Some(number)) => serde_json::json!(number),
         };
         props.insert(name.clone(), parsed);
@@ -922,6 +906,63 @@ fn properties(
         props.insert("vars".to_owned(), Value::Object(scoped));
     }
     Ok(props)
+}
+
+fn translation(words: &[String]) -> Option<[f64; 4]> {
+    let mut offset = [0.0; 4];
+    if words.is_empty() || words.len() > 2 {
+        return None;
+    }
+    for (axis, word) in words.iter().enumerate() {
+        match word.strip_suffix('%') {
+            Some(share) => offset[axis + 2] = share.trim().parse::<f64>().ok()? / 100.0,
+            None if word == "none" => {}
+            None => offset[axis] = word.trim_end_matches("px").trim().parse().ok()?,
+        }
+    }
+    Some(offset)
+}
+
+fn transform(value: &str, props: &mut Map<String, Value>) -> Result<(), String> {
+    let wrong = || {
+        format!("transform: expected translate(), translateX(), translateY(), scale() or rotate(<n>deg), got {value}")
+    };
+    if value.trim() == "none" {
+        props.insert("rotate".to_owned(), serde_json::json!(0.0));
+        props.insert("scale".to_owned(), serde_json::json!(1.0));
+        props.insert("translate".to_owned(), serde_json::json!([0.0, 0.0, 0.0, 0.0]));
+        return Ok(());
+    }
+    for call in split_words(value) {
+        let (kind, inner) = call
+            .strip_suffix(')')
+            .and_then(|call| call.split_once('('))
+            .ok_or_else(wrong)?;
+        let words = split_words(&inner.replace(',', " "));
+        let zero = || "0".to_owned();
+        match (kind, words.as_slice()) {
+            ("rotate", [angle]) => {
+                let degrees: f64 = angle.trim_end_matches("deg").parse().map_err(|_| wrong())?;
+                props.insert("rotate".to_owned(), serde_json::json!(degrees));
+            }
+            ("scale", [factor]) => {
+                let factor: f64 = factor.parse().map_err(|_| wrong())?;
+                props.insert("scale".to_owned(), serde_json::json!(factor));
+            }
+            ("translate" | "translateX" | "translateY", [first, rest @ ..]) => {
+                let words = match kind {
+                    "translateX" if rest.is_empty() => vec![first.clone()],
+                    "translateY" if rest.is_empty() => vec![zero(), first.clone()],
+                    "translate" => words.clone(),
+                    _ => return Err(wrong()),
+                };
+                let offset = translation(&words).ok_or_else(wrong)?;
+                props.insert("translate".to_owned(), serde_json::json!(offset));
+            }
+            _ => return Err(wrong()),
+        }
+    }
+    Ok(())
 }
 
 fn plain_number(name: &str, value: &str) -> Result<f64, String> {

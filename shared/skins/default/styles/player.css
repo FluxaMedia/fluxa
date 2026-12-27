@@ -18,7 +18,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 
 .episode-chip-label, .chat-text, .player-loading-status { color: var(--ink-text); }
 
-.overlay-fade { opacity: 0; transition: 0.25s; }
+.overlay-fade { opacity: 0; transition: normal; }
 .overlay-fade:selected { opacity: 1; }
 
 .expanded-scrim, .mini-controls { background: var(--fade-bg); }
@@ -41,7 +41,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 }
 
 .volume { align-items: center; gap: var(--space-3); }
-.volume-slider { width: 7.5rem; height: 24px; opacity: 0; transition: 0.16s; }
+.volume-slider { width: 7.5rem; height: 24px; opacity: 0; transition: normal; }
 .volume:hover .volume-slider, .volume-slider:focus { opacity: 1; outline: none; }
 .volume-fill { background: var(--ink-full); border-radius: var(--radius-sm); }
 
@@ -65,7 +65,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 .mini-tile { aspect-ratio: 16 / 9; max-width: 25rem; width: 22vw; }
 .mini-controls {
   opacity: 0;
-  transition: 0.2s;
+  transition: normal;
   gap: var(--gap-snug);
   padding: var(--space-4) var(--space-2) var(--space-2) var(--space-2);
 }
@@ -77,11 +77,11 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 
 .warning-layer { justify-content: flex-start; align-items: flex-start; }
 .warning-list { gap: 0; padding: var(--space-7) var(--space-7); align-items: flex-start; }
-.warning-row { height: 22px; gap: 0; align-items: center; animation: warning-line 6s; }
-.warning-row.warning-1 { animation: warning-line 5.84s 0.08s; }
-.warning-row.warning-2 { animation: warning-line 5.68s 0.16s; }
-.warning-row.warning-3 { animation: warning-line 5.52s 0.24s; }
-.warning-row.warning-4 { animation: warning-line 5.36s 0.32s; }
+.warning-row { height: 22px; gap: 0; align-items: center; animation: warning-line 6s linear; }
+.warning-row.warning-1 { animation: warning-line 5.84s 0.08s linear; }
+.warning-row.warning-2 { animation: warning-line 5.68s 0.16s linear; }
+.warning-row.warning-3 { animation: warning-line 5.52s 0.24s linear; }
+.warning-row.warning-4 { animation: warning-line 5.36s 0.32s linear; }
 
 @keyframes warning-line {
   0% { opacity: 0; }
@@ -100,7 +100,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 .player-loading-scrim {
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.7) 50%, color-mix(in srgb, var(--background) 92%, transparent) 100%);
 }
-.player-loading-mark { animation: loading-pulse 1.08s infinite alternate; }
+.player-loading-mark { animation: loading-pulse 1.08s infinite alternate ease-in-out; }
 
 @keyframes loading-pulse {
   from { opacity: 0.6; }

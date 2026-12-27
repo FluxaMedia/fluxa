@@ -158,9 +158,11 @@
       ]
     },
     {
+      "key": "tab-dock",
       "include": "tab_dock"
     },
     {
+      "key": "nav",
       "type": "fixed",
       "props": {
         "overlay": "{home.pinned}"
@@ -181,5 +183,8 @@
         }
       ]
     }
-  ]
+  ],
+  "props": {
+    "scene": "home"
+  }
 }

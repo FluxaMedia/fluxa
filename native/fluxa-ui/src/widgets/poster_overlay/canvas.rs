@@ -151,6 +151,7 @@ impl<'a> Canvas<'a> {
             origin: [pos.x, pos.y],
             shaped: label.0.clone(),
             color: rgba(color),
+            scale: 1.0,
         });
     }
 

@@ -159,7 +159,7 @@ fn a_mistake_costs_only_its_own_declaration() {
         ".y:focus-within { gap: 1px; }",
         "@media (orientation: portrait) { .y { gap: 1px; } }",
         ".y { gap }",
-        ".y { transform: scale(1.1); }",
+        ".y { transform: skew(1deg); }",
         ".y { background: url('a;b}'); }",
         ".y { colour: red; }",
         "}",
@@ -797,7 +797,7 @@ fn gradient_shadow_and_calc_parse() {
     assert_eq!(style.padding, 16.0);
     assert_eq!(style.margin, 4.0);
     assert_eq!(rule.transition.as_deref(), Some("200ms"));
-    assert_eq!(rule.easing.as_deref(), Some("out"));
+    assert_eq!(rule.easing, Some(crate::theme::motion::Ease::Out));
 }
 
 #[test]
@@ -998,7 +998,7 @@ fn rotate_and_polygon_clip_parse() {
     assert_eq!(clip.len, 5);
     assert_eq!(clip.points[3], (0.5, 1.0));
     assert!(Sheet::parse(".a { clip-path: polygon(0% 0%, 1% 1%); }").is_err());
-    assert!(Sheet::parse(".a { transform: scale(2); }").is_err());
+    assert!(Sheet::parse(".a { transform: skew(2deg); }").is_err());
 }
 
 #[test]

@@ -1,12 +1,15 @@
 use super::*;
 
-pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
+pub(crate) fn mix(from: Style, to: Style, t: f32) -> Style {
     Style {
         fill: from.fill.lerp_to_gamma(to.fill, t),
         text: from.text.lerp_to_gamma(to.text, t),
         border: from.border.lerp_to_gamma(to.border, t),
         scale: from.scale + (to.scale - from.scale) * t,
-        radius: to.radius,
+        radius: match (from.radius, to.radius) {
+            (Corner::Px(a), Corner::Px(b)) => Corner::Px(a + (b - a) * t),
+            _ => to.radius,
+        },
         stroke: from.stroke + (to.stroke - from.stroke) * t,
         selected: from.selected + (to.selected - from.selected) * t,
         padding: from.padding + (to.padding - from.padding) * t,
@@ -56,11 +59,21 @@ pub(super) fn mix(from: Style, to: Style, t: f32) -> Style {
         inset: to.inset,
         fill_space: to.fill_space,
         order: to.order,
-        padding_box: to.padding_box,
+        padding_box: match (from.padding_box, to.padding_box) {
+            (Some(a), Some(b)) => Some(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)),
+            _ => to.padding_box,
+        },
         gap_set: to.gap_set,
         vars: to.vars,
         rotate: from.rotate + (to.rotate - from.rotate) * t,
+        translate: std::array::from_fn(|i| {
+            from.translate[i] + (to.translate[i] - from.translate[i]) * t
+        }),
         transition: to.transition,
+        easing: to.easing,
+        arrival: to.arrival,
+        reflow: to.reflow,
+        exit: to.exit,
         clip: to.clip,
         clips_children: to.clips_children,
     }

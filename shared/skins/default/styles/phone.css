@@ -75,7 +75,6 @@
     color: var(--ink-full);
   }
   .nav-dock .tab-label { font-size: calc(11px * var(--text-scale)); font-weight: 700; }
-  .nav-pill { background: transparent; }
 
   .detail-hero .actions { direction: column; width: 100%; align-items: stretch; gap: var(--step-14); }
   .detail-hero .actions .primary { height: 48px; width: 100%; }
@@ -107,6 +106,7 @@
   .panel-layer.sheet-on-mobile { place: bottom center; padding: 0 0 var(--space-4); }
 
   .sheet-on-mobile .player-panel, .sync-panel { width: min(100vw, 480px); }
+  .sheet-on-mobile .player-panel { animation: sheet-in slow; exit: sheet-out normal ease-in; }
 }
 
 @media (max-height: 479px) {

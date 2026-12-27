@@ -13,22 +13,26 @@ mod arrange;
 mod art;
 mod dissolve;
 mod draw;
+mod ghost;
 mod measure;
 mod paint;
 mod painted;
 mod reconcile;
 mod scroll;
+mod travel;
 mod tween;
 
 use self::arrange::{AHEAD, SolverSlot};
 pub use self::arrange::prime;
 use self::art::{art_request, backdrop_id, card_art, episode_still_id, expanded_target, ready_logo, video_texture};
 pub use self::art::{backdrop_size, episode_still_size};
+use self::ghost::Ghost;
 use self::measure::{corner, margins};
 use self::paint::holds;
 pub use self::paint::{EditView, PaintInput, set_edit_view};
 use self::painted::{PaintKey, Painted, forget};
 use self::reconcile::{Pass, View, grid_cells, pinned, proportional};
+use self::travel::Travel;
 use self::tween::{Anim, Tween, step};
 
 pub type SharedShaper = Shared<Mutex<Shaper>>;
@@ -63,6 +67,23 @@ struct Widget {
     look: Cell<Option<(u64, Style)>>,
     room: f32,
     reveals: bool,
+    shift: Cell<Option<Shift>>,
+    drawn: Cell<u64>,
+    born: Cell<f64>,
+}
+
+#[derive(Clone, Copy)]
+struct Shift {
+    from: Style,
+    inherited: Style,
+    passed: Style,
+    start: Option<f64>,
+}
+
+impl Widget {
+    fn shown(&self) -> Style {
+        self.painted.borrow().as_ref().map_or(self.style, |painted| painted.style)
+    }
 }
 
 const FIXED: u16 = 1;
@@ -83,12 +104,17 @@ const TINTED: u16 = 16384;
 const DISABLED: u16 = 32768;
 const GRID: u32 = 1 << 16;
 const EASES: u32 = 1 << 17;
+const TRAVELS: u32 = 1 << 18;
+const INDICATES: u32 = 1 << 19;
+const MARKS: u32 = 1 << 20;
 
 fn within(role: u16, skin: &Resolved, style: &Style, children: &[Widget]) -> u32 {
     let own = u32::from(role)
         | u32::from(skin.kind == "grid") * GRID
-        | u32::from(style.transition > 0.0) * EASES;
-    children.iter().fold(own, |all, child| all | child.within)
+        | u32::from(style.transition > 0.0) * EASES
+        | u32::from(skin.props.contains_key("flight")) * (TRAVELS | MARKS)
+        | u32::from(skin.props.contains_key("indicator")) * INDICATES;
+    children.iter().fold(own, |all, child| all | child.within & !(INDICATES | MARKS))
 }
 
 fn role(skin: &Resolved) -> u16 {
@@ -151,7 +177,8 @@ pub struct MountedSkin {
     unseen: bool,
     rail_surface: Cell<Option<Rect>>,
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
-    flights: RefCell<IdMap<(f64, u64)>>,
+    travel: RefCell<Travel>,
+    ghosts: RefCell<Vec<Ghost>>,
 }
 
 #[derive(Default)]

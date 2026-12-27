@@ -229,7 +229,9 @@ pub fn ambient_nodes(
                 primitive: Primitive::Text {
                     origin: [margin, bottom - shaped.height],
                     shaped,
-                    color}},
+                    color,
+                    scale: 1.0,
+                }},
         );
     };
     if titled && !view.title.is_empty() {

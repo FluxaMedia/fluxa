@@ -184,6 +184,14 @@ impl MountedSkin {
         self.animating || self.gliding.get()
     }
 
+    pub fn leaving(&self) -> bool {
+        !self.ghosts.borrow().is_empty()
+    }
+
+    pub fn is_bare(&self) -> bool {
+        self.roots.is_empty() && !self.leaving()
+    }
+
     pub fn arrange(
         &mut self,
         source: &Arc<Vec<Resolved>>,
@@ -281,6 +289,9 @@ impl MountedSkin {
                     cards,
                     hidden: false,
                     short: false,
+                    drawn: self.frame.get(),
+                    ghosts: self.ghosts.get_mut(),
+                    travel: self.travel.get_mut(),
                 };
                 self.roots = Widget::reconcile(
                     std::mem::take(&mut self.roots),

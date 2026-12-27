@@ -32,8 +32,7 @@ fn curve() -> [f32; 4] {
     std::array::from_fn(|i| f32::from_bits(CURVE[i].load(std::sync::atomic::Ordering::Relaxed)))
 }
 
-fn bezier(t: f32) -> f32 {
-    let [x1, y1, x2, y2] = curve();
+fn bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     let at = |a: f32, b: f32, u: f32| {
         3.0 * a * u * (1.0 - u).powi(2) + 3.0 * b * u.powi(2) * (1.0 - u) + u.powi(3)
     };
@@ -85,11 +84,87 @@ pub(crate) fn slow() -> f32 {
     pace(2)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Ease {
     Linear,
     Out,
+    #[default]
     Token,
+    Curve([f32; 4]),
+}
+
+impl Ease {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        Some(match text.trim() {
+            "linear" => Self::Linear,
+            "out" | "ease-out" => Self::Out,
+            "token" => Self::Token,
+            "ease" => Self::Curve([0.25, 0.1, 0.25, 1.0]),
+            "ease-in" => Self::Curve([0.42, 0.0, 1.0, 1.0]),
+            "ease-in-out" => Self::Curve([0.42, 0.0, 0.58, 1.0]),
+            other => {
+                let inner = other.strip_prefix("cubic-bezier(")?.strip_suffix(')')?;
+                let points: Vec<f32> = inner
+                    .split(|c: char| c == ',' || c.is_whitespace())
+                    .filter(|part| !part.is_empty())
+                    .map(|part| part.parse().ok())
+                    .collect::<Option<_>>()?;
+                let points = <[f32; 4]>::try_from(points).ok()?;
+                let within = |x: f32| (0.0..=1.0).contains(&x);
+                (within(points[0]) && within(points[2])).then_some(Self::Curve(points))?
+            }
+        })
+    }
+
+    pub(crate) fn at(self, t: f32) -> f32 {
+        if t <= 0.0 {
+            return 0.0;
+        }
+        if t >= 1.0 {
+            return 1.0;
+        }
+        match self {
+            Self::Linear => t,
+            Self::Out => cubic_out(t),
+            Self::Token => bezier(curve(), t),
+            Self::Curve(points) => bezier(points, t),
+        }
+    }
+
+    pub(crate) fn inverse(self, value: f32) -> f32 {
+        let (mut low, mut high) = (0.0_f32, 1.0_f32);
+        for _ in 0..16 {
+            let mid = (low + high) * 0.5;
+            if self.at(mid) < value {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        (low + high) * 0.5
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Mount {
+    pub(crate) born: f64,
+    pub(crate) fresh: bool,
+    pub(crate) resume: f32,
+}
+
+thread_local! {
+    static MOUNT: std::cell::Cell<Option<Mount>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn mounting<R>(mount: Mount, body: impl FnOnce() -> R) -> R {
+    let before = MOUNT.replace(Some(mount));
+    let result = body();
+    MOUNT.set(before);
+    result
+}
+
+pub(crate) fn mount() -> Option<Mount> {
+    MOUNT.get()
 }
 
 #[derive(Clone, Copy)]
@@ -102,12 +177,7 @@ struct Tween {
 
 impl Tween {
     fn value(&self, ease: Ease) -> f32 {
-        let t = match ease {
-            Ease::Linear => self.t,
-            Ease::Out => cubic_out(self.t),
-            Ease::Token => bezier(self.t),
-        };
-        self.from + (self.to - self.from) * t
+        self.from + (self.to - self.from) * ease.at(self.t)
     }
 }
 
@@ -139,9 +209,12 @@ pub(crate) fn ease(
     ease: Ease,
 ) -> f32 {
     let frame = context.cumulative_frame_nr();
-    if reduced() {
+    if reduced() || seconds <= 0.0 {
         context.data_mut(|data| data.remove::<Tween>(id));
         return target;
+    }
+    if mount().is_some_and(|mount| mount.fresh) {
+        context.data_mut(|data| data.remove::<Tween>(id));
     }
     let stored = context.data(|data| data.get_temp::<Tween>(id));
     let mut tween = stored.unwrap_or(Tween {
@@ -227,8 +300,17 @@ mod mount_tests {
     #[test]
     fn token_curve_runs_from_zero_to_one_and_decelerates() {
         super::set_curve([0.2, 0.0, 0.0, 1.0]);
-        assert!(super::bezier(0.0).abs() < 0.01);
-        assert!((super::bezier(1.0) - 1.0).abs() < 0.01);
-        assert!(super::bezier(0.5) > 0.5);
+        assert!(super::Ease::Token.at(0.01) < 0.05);
+        assert!(super::Ease::Token.at(0.99) > 0.95);
+        assert!(super::Ease::Token.at(0.5) > 0.5);
+    }
+
+    #[test]
+    fn a_curve_can_be_entered_at_the_value_it_was_left_at() {
+        let curve = super::Ease::parse("cubic-bezier(0.05, 0.7, 0.1, 1)").expect("curve");
+        for value in [0.1, 0.4, 0.9] {
+            assert!((curve.at(curve.inverse(value)) - value).abs() < 0.01);
+        }
+        assert_eq!(super::Ease::parse("cubic-bezier(2, 0, 0, 1)"), None);
     }
 }

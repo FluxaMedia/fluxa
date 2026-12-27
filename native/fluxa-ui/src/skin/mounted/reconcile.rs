@@ -109,6 +109,9 @@ pub(super) struct Pass<'a> {
     pub(super) cards: usize,
     pub(super) hidden: bool,
     pub(super) short: bool,
+    pub(super) drawn: u64,
+    pub(super) ghosts: &'a mut Vec<Ghost>,
+    pub(super) travel: &'a mut Travel,
 }
 
 #[derive(Clone, Copy)]
@@ -333,6 +336,23 @@ fn take_keyed(previous: &mut [Option<Widget>], cursor: &mut usize, key: &str) ->
     previous[found].take()
 }
 
+fn turn(mut old: Widget, skin: &Resolved, pass: &mut Pass<'_>) -> Vec<Widget> {
+    let mut kept = Vec::new();
+    for child in std::mem::take(&mut old.children) {
+        let shared = child.skin.is_shared()
+            && skin.children.iter().any(|next| next.key == child.skin.key);
+        if shared {
+            kept.push(child);
+        } else {
+            old.children.push(child);
+        }
+    }
+    pass.travel.departed.clear();
+    travel::depart(&old, pass.drawn, pass.travel.touched, &mut pass.travel.departed);
+    Ghost::turn(&old, pass.drawn, pass.ghosts);
+    kept
+}
+
 fn same_box(a: &Resolved, b: &Resolved) -> bool {
     let unsized_by = |name: &str| name == "item" || name == "urls";
     a.kind == b.kind
@@ -374,6 +394,10 @@ impl Widget {
                 .get(position)
                 .map_or((position, nodes.len()), |mark| (mark.index, mark.len));
             let mut old = take_keyed(&mut previous, &mut cursor, &skin.key);
+            let turned = old
+                .as_ref()
+                .is_some_and(|old| prop(&old.skin, "scene") != prop(skin, "scene"));
+            let kept_children = old.take_if(|_| turned).map(|old| turn(old, skin, pass));
             let list: Option<Box<str>> = crate::skin::lazy::tag(skin).map(Box::from);
             if let Some(old) = old.as_mut()
                 && old.list != list
@@ -384,7 +408,7 @@ impl Widget {
             let natural = old.as_ref().map_or(0.0, |old| old.natural.get());
             let carried = old
                 .as_ref()
-                .map(|old| (old.target, old.tween.as_ref().map(|t| (t.from, t.start, t.secs)), Anim::of(&old.style)));
+                .map(|old| (old.target, old.tween, Anim::of(&old.style)));
             let unchanged = old.as_ref().is_some_and(|old| {
                 !pass.restyle
                     && old.context == context
@@ -411,6 +435,8 @@ impl Widget {
                 })
                 .map(|old| (old.parts, old.reveals, old.style));
             let id = pass.id(&skin.key);
+            let (drawn, born) = old.as_ref().map_or((0, 0.0), |old| (old.drawn.get(), old.born.get()));
+            let shown = old.as_ref().map(|old| (old.parts, old.shown(), old.shift.get(), old.style));
             let (children, painted, order, page) = old
                 .map(|old| {
                     let same_paint = old.skin.kind == skin.kind
@@ -420,7 +446,7 @@ impl Widget {
                     let painted = if same_paint { old.painted } else { Default::default() };
                     (old.children, painted, old.order, old.page)
                 })
-                .unwrap_or_default();
+                .unwrap_or_else(|| (kept_children.unwrap_or_default(), Default::default(), Default::default(), Default::default()));
             let chain = links.clone();
             let (parts, reveals, style) = styled.unwrap_or_else(|| {
                 let parts = class_parts(skin, Some((index, len)));
@@ -485,7 +511,11 @@ impl Widget {
             }
             let changed_before = std::mem::take(&mut pass.changed);
             let float = prop(skin, "float") == "true" && pass.float != Some(id);
+            let shut = (style.hidden || float) && !children.is_empty();
             let children = if style.hidden || float {
+                if shut {
+                    Ghost::close(id, &style, &painted, &children, pass.drawn, pass.ghosts);
+                }
                 Vec::new()
             } else if list.is_some() {
                 let (nodes, marks, mut listed) = pass.expand(skin, &style, id);
@@ -515,29 +545,34 @@ impl Widget {
             links.truncate(link_depth);
             let mut style = style;
             let target = Anim::of(&style);
-            let mut tween = None;
-            if let Some((was, running, shown)) = carried {
-                if was != target && style.transition > 0.0 {
-                    tween = Some(Tween {
-                        from: shown,
+            let eased = style.transition > 0.0 && !crate::theme::motion::reduced();
+            let tween = carried.and_then(|(was, running, from)| {
+                if was == target {
+                    running
+                } else {
+                    eased.then(|| Tween {
+                        from,
                         start: web_time::Instant::now(),
                         secs: style.transition,
-                    });
-                } else if was == target
-                    && let Some((from, start, secs)) = running
-                {
-                    tween = Some(Tween { from, start, secs });
+                        ease: style.easing,
+                    })
                 }
-            }
+            });
+            let shift = shown.and_then(|(was, from, running, rest)| {
+                if was == parts {
+                    running
+                } else {
+                    let passed = running.map_or(rest, |shift| shift.passed);
+                    eased.then_some(Shift {
+                        from,
+                        inherited: passed,
+                        passed,
+                        start: None,
+                    })
+                }
+            });
             if let Some(tween) = tween.as_ref() {
-                let t = (tween.start.elapsed().as_secs_f32() / tween.secs).clamp(0.0, 1.0);
-                let shown = tween.from.mix(target, t * t * (3.0 - 2.0 * t));
-                style.opacity = shown.opacity;
-                style.width = shown.width;
-                style.height = shown.height;
-                style.height_vh = shown.height_vh;
-                style.min_width = shown.min_width;
-                style.max_width = shown.max_width;
+                tween.show(target, &mut style);
             }
             pass.tweening |= tween.is_some();
             pass.changed |= pass.restyle || was_laid.is_none_or(|(same, was)| !same || was != style);
@@ -569,7 +604,13 @@ impl Widget {
                 within,
                 look: Cell::new(None),
                 reveals,
+                shift: Cell::new(shift),
+                drawn: Cell::new(if shut { 0 } else { drawn }),
+                born: Cell::new(born),
             });
+        }
+        for gone in previous.iter().flatten() {
+            Ghost::leave(gone, pass.drawn, pass.ghosts);
         }
         pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
         built
@@ -619,6 +660,9 @@ impl Widget {
             pass.hidden = hidden;
             built.extend(widgets);
             start = end;
+        }
+        for gone in previous.iter().flatten() {
+            Ghost::leave(gone, pass.drawn, pass.ghosts);
         }
         pass.changed |= !order.iter().copied().eq(built.iter().map(|widget| widget.id));
         built

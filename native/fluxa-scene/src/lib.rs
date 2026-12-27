@@ -40,6 +40,15 @@ impl Rect {
         Self { x, y, w, h }
     }
 
+    pub fn moved(self, scale: f32, [x, y]: [f32; 2]) -> Self {
+        Self {
+            x: self.x * scale + x,
+            y: self.y * scale + y,
+            w: self.w * scale,
+            h: self.h * scale,
+        }
+    }
+
     pub fn right(&self) -> f32 {
         self.x + self.w
     }
@@ -163,6 +172,7 @@ pub enum Primitive {
         origin: [f32; 2],
         shaped: Arc<Shaped>,
         color: Rgba,
+        scale: f32,
     },
     Turned {
         pivot: [f32; 2],
@@ -217,7 +227,7 @@ impl Primitive {
                     ..border
                 }),
                 picture,
-                backdrop,
+                backdrop: backdrop * opacity.max(0.0),
             },
             Self::Shadow {
                 rect,
@@ -234,10 +244,12 @@ impl Primitive {
                 origin,
                 shaped,
                 color,
+                scale,
             } => Self::Text {
                 origin,
                 shaped,
                 color: color.faded(opacity),
+                scale,
             },
             Self::Turned {
                 pivot,
@@ -249,6 +261,49 @@ impl Primitive {
                 inner: Box::new(inner.faded(opacity)),
             },
             hole @ Self::Hole { .. } => hole,
+        }
+    }
+
+    pub fn moved(&self, scale: f32, shift: [f32; 2]) -> Self {
+        let mut moved = self.clone();
+        moved.shift(scale, shift);
+        moved
+    }
+
+    fn shift(&mut self, by: f32, shift: [f32; 2]) {
+        let point = |at: &mut [f32; 2]| *at = [at[0] * by + shift[0], at[1] * by + shift[1]];
+        match self {
+            Self::Quad {
+                rect,
+                radii,
+                border,
+                ..
+            } => {
+                *rect = rect.moved(by, shift);
+                *radii = radii.map(|radius| radius * by);
+                if let Some(border) = border {
+                    border.width *= by;
+                }
+            }
+            Self::Shadow {
+                rect, radius, blur, ..
+            } => {
+                *rect = rect.moved(by, shift);
+                *radius *= by;
+                *blur *= by;
+            }
+            Self::Text { origin, scale, .. } => {
+                point(origin);
+                *scale *= by;
+            }
+            Self::Turned { pivot, inner, .. } => {
+                point(pivot);
+                inner.shift(by, shift);
+            }
+            Self::Hole { rect, radius, .. } => {
+                *rect = rect.moved(by, shift);
+                *radius *= by;
+            }
         }
     }
 
@@ -1178,21 +1233,33 @@ fn build_primitive(
             origin,
             shaped,
             color,
+            scale: grown,
         } => {
             let color = color.premultiplied();
+            let resting = *grown == 1.0;
             let mut pages = 0;
             let instances = shaped
                 .glyphs
                 .iter()
                 .filter_map(|glyph| {
-                    let steps = ((origin[0] + glyph.x) * scale * SUBPIXELS as f32).round() as i32;
-                    let slot = atlas.slot(glyph, scale, steps.rem_euclid(SUBPIXELS as i32) as u32)?;
-                    let x = (steps.div_euclid(SUBPIXELS as i32) + slot.left) as f32;
-                    let y = ((origin[1] + glyph.y) * scale).round() - slot.top as f32;
+                    let (slot, x, y, stretch) = if resting {
+                        let steps = ((origin[0] + glyph.x) * scale * SUBPIXELS as f32).round() as i32;
+                        let slot = atlas.slot(glyph, scale, steps.rem_euclid(SUBPIXELS as i32) as u32)?;
+                        let x = (steps.div_euclid(SUBPIXELS as i32) + slot.left) as f32;
+                        let y = ((origin[1] + glyph.y) * scale).round() - slot.top as f32;
+                        (slot, x, y, 1.0)
+                    } else {
+                        let wanted = (glyph.size * scale).round().max(1.0) * grown;
+                        let stretch = wanted / (glyph.size * scale * grown).round().max(1.0);
+                        let slot = atlas.slot(glyph, scale * grown, 0)?;
+                        let x = (origin[0] + glyph.x * grown) * scale + slot.left as f32 * stretch;
+                        let y = (origin[1] + glyph.y * grown) * scale - slot.top as f32 * stretch;
+                        (slot, x, y, stretch)
+                    };
                     pages |= 1 << slot.page;
                     let side = if slot.color { COLOR_SIDE } else { MASK_SIDE } as f32;
                     Some(Instance {
-                        rect: [x, y, slot.width as f32, slot.height as f32],
+                        rect: [x, y, slot.width as f32 * stretch, slot.height as f32 * stretch],
                         clip,
                         radii: [0.0; 4],
                         color,

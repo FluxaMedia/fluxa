@@ -418,6 +418,7 @@ pub(crate) fn cue_node(
             ],
             shaped,
             color: Rgba([255, 255, 255, 255]),
+            scale: 1.0,
         },
     }
 }

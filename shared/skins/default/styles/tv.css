@@ -1,4 +1,6 @@
 @media (platform: tv) {
+  .screen, .swap { animation: fade-in slow; }
+
   .hero .scrim-bottom { background: var(--fade-page); width: 100%; height: 72vh; }
 
   panel { padding: var(--step-24); gap: var(--step-12); }
@@ -6,7 +8,7 @@
   hero-sizes { height: 112; max-width: 380; scale: 2; }
   hero-synopsis-size { font-size: var(--text-lg); }
 
-  .poster:focus { scale: 1.04; transition: 0.12s; }
+  .poster:focus { scale: 1.04; transition: fast; }
   .poster .card-title { font-size: var(--text-xs); }
 
   .desktop-only { display: none; }
@@ -125,7 +127,7 @@
     color: var(--background);
     outline: none;
     scale: 1.08;
-    transition: 0.14s;
+    transition: fast;
   }
   .detail-hero .actions .primary:focus span,
   .detail-hero .actions .primary:focus i,
@@ -270,7 +272,8 @@
 
   button:focus span, button:focus label, button:focus icon { color: var(--background); }
 
-  .rows li:focus .switch:selected { background: var(--accent); }
+  .rows li:focus .switch:selected { background: var(--background); }
+  .rows li:focus .switch:selected .knob { background: var(--ink-full); }
 
   .lead { display: none; }
 
@@ -327,7 +330,7 @@
     background: var(--ink-full);
     color: var(--background);
     scale: 1.06;
-    transition: 0.1s;
+    transition: fast;
   }
   .tv-kb-key:focus span,
   .tv-kb-action:focus span,

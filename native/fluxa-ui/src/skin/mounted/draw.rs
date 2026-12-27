@@ -241,6 +241,7 @@ impl Subject<'_> {
                 origin,
                 shaped,
                 color: rgba(ink),
+                scale: 1.0,
             },
         );
     }
@@ -419,7 +420,7 @@ impl Subject<'_> {
         brush.rounded = rounded;
     }
 
-    pub(super) fn video(&self, brush: &mut Brush, texture: TextureId, viewport: Viewport) {
+    pub(super) fn video(&self, brush: &mut Brush, texture: TextureId, viewport: Viewport, clip: Rect) {
         let (node, rect) = (self.node, self.rect);
         let number = |name: &str| node.props.get(name).and_then(Value::as_f64);
         let radius = number("radius").unwrap_or(0.0) as f32;
@@ -436,7 +437,7 @@ impl Subject<'_> {
                         Pos2::new(point.x / viewport.width.max(1.0), point.y / viewport.height.max(1.0))
                     };
                     self.context.data_mut(|data| {
-                        data.insert_temp(Id::new("skin-video-area"), rect.intersect(brush.clip));
+                        data.insert_temp(Id::new("skin-video-area"), rect.intersect(clip));
                         data.insert_temp(
                             Id::new("skin-video-origin"),
                             Rect::from_min_max(part(rect.min), part(rect.max)),
@@ -528,6 +529,7 @@ impl Subject<'_> {
                 origin: [left + (width - shaped.width) * 0.5, top + pad * 0.5 + lift],
                 shaped,
                 color: ink,
+                scale: 1.0,
             },
         );
     }

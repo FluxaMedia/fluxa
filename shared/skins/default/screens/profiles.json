@@ -1,5 +1,8 @@
 {
   "type": "stack",
+  "props": {
+    "scene": "profiles"
+  },
   "children": [
     {
       "type": "column",
@@ -280,18 +283,8 @@
                               },
                               "children": [
                                 {
-                                  "type": "spacer",
-                                  "when": "profiles.form.addons",
-                                  "class": "grow"
-                                },
-                                {
                                   "type": "column",
                                   "class": "knob"
-                                },
-                                {
-                                  "type": "spacer",
-                                  "when": "!profiles.form.addons",
-                                  "class": "grow"
                                 }
                               ]
                             }
@@ -320,18 +313,8 @@
                               },
                               "children": [
                                 {
-                                  "type": "spacer",
-                                  "when": "profiles.form.plugins",
-                                  "class": "grow"
-                                },
-                                {
                                   "type": "column",
                                   "class": "knob"
-                                },
-                                {
-                                  "type": "spacer",
-                                  "when": "!profiles.form.plugins",
-                                  "class": "grow"
                                 }
                               ]
                             }

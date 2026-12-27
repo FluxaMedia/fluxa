@@ -1,6 +1,9 @@
 use super::draw::{Brush, Field, Subject, contains, seek_marks};
 use super::dissolve::{self, Dissolve};
+use super::painted::{OPEN, Pose, Zoom};
 use super::*;
+
+const PILL_IDS: u64 = 1 << 37;
 
 const RING_GAP: f32 = 3.0;
 const FILL_SECONDS: f32 = 0.24;
@@ -9,62 +12,6 @@ fn topmost(widget: &Widget) -> i32 {
     widget.children.iter().map(topmost).fold(widget.order.get(), i32::max)
 }
 
-const FLIGHT_SECONDS: f64 = 0.32;
-
-#[derive(Clone, Copy)]
-struct Zoom {
-    scale: f32,
-    shift: Vec2,
-}
-
-impl Zoom {
-    const NONE: Self = Self {
-        scale: 1.0,
-        shift: Vec2::ZERO,
-    };
-
-    pub(super) fn is_none(self) -> bool {
-        self.scale == 1.0 && self.shift == Vec2::ZERO
-    }
-
-    pub(super) fn rect(self, rect: Rect) -> Rect {
-        Rect::from_min_size(
-            Pos2::new(
-                rect.min.x * self.scale + self.shift.x,
-                rect.min.y * self.scale + self.shift.y,
-            ),
-            rect.size() * self.scale,
-        )
-    }
-
-    fn flight(from: Rect, to: Rect, progress: f32) -> Self {
-        if progress >= 1.0 || to.width() <= 0.0 {
-            return Self::NONE;
-        }
-        let start = from.width() / to.width();
-        let scale = start + (1.0 - start) * progress;
-        let corner = from.min + (to.min - from.min) * progress;
-        Self {
-            scale,
-            shift: Vec2::new(corner.x - to.min.x * scale, corner.y - to.min.y * scale),
-        }
-    }
-
-    fn around(self, rect: Rect, scale: f32) -> Self {
-        let center = rect.center();
-        Self {
-            scale: self.scale * scale,
-            shift: Vec2::new(center.x, center.y) * ((1.0 - scale) * self.scale) + self.shift,
-        }
-    }
-}
-
-fn flight_origin(node: &Resolved) -> Option<Rect> {
-    let value = prop(node, "flyFrom");
-    let mut parts = value.split_whitespace().map(|part| part.parse::<f32>().ok());
-    let (x, y, width, height) = (parts.next()??, parts.next()??, parts.next()??, parts.next()??);
-    Some(Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height)))
-}
 
 fn first_image(widget: &Widget) -> Option<usize> {
     widget
@@ -353,6 +300,7 @@ impl MountedSkin {
         (flags, metrics): (u8, Option<crate::geometry::metrics::MetricsKey>),
         pointer: Option<Pos2>,
         scopes: &mut IdMap<u64>,
+        mount: crate::theme::motion::Mount,
         input_state: &PaintInput<'_>,
     ) -> Style {
         match widget.parts {
@@ -370,14 +318,16 @@ impl MountedSkin {
                     None => {
                         let frames = self.frames(widget, input_state.pointer);
                         let (style, settled) = crate::theme::motion::settling(|| {
-                            stylesheet::within(&frames, || {
-                                stylesheet::resolve_with(
-                                    input_state.context,
-                                    rule,
-                                    Id::new(("mounted", widget.id)),
-                                    state,
-                                    modifiers,
-                                )
+                            crate::theme::motion::mounting(mount, || {
+                                stylesheet::within(&frames, || {
+                                    stylesheet::resolve_with(
+                                        input_state.context,
+                                        rule,
+                                        Id::new(("mounted", widget.id)),
+                                        state,
+                                        modifiers,
+                                    )
+                                })
                             })
                         });
                         widget.look.set(settled.then_some((key, style)));
@@ -396,6 +346,41 @@ impl MountedSkin {
             }
             None => widget.style,
         }
+    }
+
+    fn mounts(&self, widget: &Widget, now: f64, drawn: u64) -> crate::theme::motion::Mount {
+        let fresh = widget.drawn.replace(drawn) == 0;
+        let mut resume = 0.0;
+        if fresh {
+            widget.born.set(now);
+            widget.shift.set(None);
+            resume = Ghost::resume(&mut self.ghosts.borrow_mut(), widget.id);
+        }
+        crate::theme::motion::Mount {
+            born: widget.born.get(),
+            fresh,
+            resume,
+        }
+    }
+
+    fn shifted(&self, widget: &Widget, look: Style, now: f64) -> (Style, Option<Style>) {
+        let Some(shift) = widget.shift.get() else {
+            return (look, None);
+        };
+        let start = shift.start.unwrap_or(now);
+        let t = ((now - start) as f32 / widget.style.transition.max(0.001)).clamp(0.0, 1.0);
+        if t >= 1.0 || crate::theme::motion::reduced() {
+            widget.shift.set(None);
+            return (look, None);
+        }
+        let eased = widget.style.easing.at(t);
+        let passed = stylesheet::mix(shift.inherited, widget.style, eased);
+        widget.shift.set(Some(Shift {
+            passed,
+            start: Some(start),
+            ..shift
+        }));
+        (stylesheet::mix(shift.from, look, eased), Some(passed))
     }
 
     pub fn paint(
@@ -467,6 +452,8 @@ impl MountedSkin {
         let metrics = crate::geometry::metrics::active_key();
         let mut paned: IdMap<()> = IdMap::default();
         let mut listed: IdMap<usize> = IdMap::default();
+        let mut groups: IdMap<(usize, i32, Style)> = IdMap::default();
+        self.travel.borrow_mut().resized(viewport, scale);
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
@@ -495,7 +482,18 @@ impl MountedSkin {
                 continue;
             };
             let resting_rect = laid.translate(offset);
-            let outer = parent
+            let mount = self.mounts(widget, now, drawn);
+            let drift = match parent.and_then(|owner| Some((owner, self.placed.get(&owner)?))) {
+                Some((owner, around)) if widget.style.reflow > 0.0 => {
+                    let at = laid.min - around.min;
+                    self.travel.borrow_mut().drifted(widget, (owner, at), self.animating, now, drawn)
+                }
+                _ => Vec2::ZERO,
+            };
+            gliding |= drift != Vec2::ZERO;
+            let shared = widget.skin.is_shared();
+            let owner = parent.filter(|_| !shared);
+            let outer = owner
                 .and_then(|owner| zooms.get(&owner).copied())
                 .unwrap_or(Zoom::NONE);
             if !outer.is_none() {
@@ -556,6 +554,8 @@ impl MountedSkin {
                 child_clip = child_clip.intersect(rect);
             }
             drifts.insert(widget.id, child_lag);
+            let clipping = widget.style.clips_children
+                || widget.skin.kind == "scroll" && prop(&widget.skin, "axis") == "y";
             for child in widget.children.iter().rev() {
                 stack.push((child, child_offset, child_clip, Some(widget.id)));
             }
@@ -624,8 +624,8 @@ impl MountedSkin {
                     }
                 }
                 if let Some(target) = focus_target(node) {
-                    frame.layout.focusable.push((id, rect));
-                    frame.layout.clipped.push((id, rect.intersect(inherited)));
+                    frame.layout.focusable.push((id, resting_rect));
+                    frame.layout.clipped.push((id, resting_rect.intersect(inherited)));
                     frame.targets.push((id, target));
                 }
                 continue;
@@ -680,9 +680,9 @@ impl MountedSkin {
                 if beneath_rail {
                     beneath.push(frame.layout.focusable.len());
                 }
-                frame.layout.focusable.push((id, rect));
+                frame.layout.focusable.push((id, resting_rect));
                 if !inherited.contains_rect(rect) {
-                    frame.layout.clipped.push((id, rect.intersect(inherited)));
+                    frame.layout.clipped.push((id, resting_rect.intersect(inherited)));
                 }
                 frame.targets.push((id, target));
             }
@@ -709,6 +709,24 @@ impl MountedSkin {
             }
             let selected = widget.role & CHOSEN != 0;
             let pressed = hovered && input_state.down;
+            if pressed && widget.within & MARKS != 0 {
+                self.travel.borrow_mut().touched = Some(widget.id);
+            }
+            let group = if widget.within & INDICATES != 0 {
+                let pace = stylesheet::base_with(&prop(node, "indicator"), &[]);
+                if let Some(member) = travel::chosen(widget)
+                    && let Some(at) = self.placed.get(&member.id)
+                {
+                    let at = at.translate(Vec2::ZERO - laid.min.to_vec2());
+                    self.travel.borrow_mut().slide(widget.id, member.id, at, &pace, now, drawn);
+                }
+                Some((widget.id, widget.order.get() + 1, pace))
+            } else {
+                parent.and_then(|owner| groups.get(&owner).copied())
+            };
+            if let Some(group) = group {
+                groups.insert(widget.id, group);
+            }
             let flags = u8::from(hovered) * stylesheet::HOVERED
                 | u8::from(focused) * stylesheet::FOCUSED
                 | u8::from(pressed) * stylesheet::PRESSED
@@ -722,7 +740,23 @@ impl MountedSkin {
                 selected,
                 passive: !interactive,
             };
-            let resolved = self.look(widget, state, (flags, metrics), pointer, &mut scopes, &input_state);
+            let look = self.look(widget, state, (flags, metrics), pointer, &mut scopes, mount, &input_state);
+            let (mut resolved, passed) = self.shifted(widget, look, now);
+            let pill = group.filter(|(group, ..)| *group != widget.id).and_then(|(group, _, pace)| {
+                let mut travel = self.travel.borrow_mut();
+                if travel.vacated(group, widget.id) && flags & (stylesheet::HOVERED | stylesheet::FOCUSED) == 0 {
+                    resolved.fill = Color32::TRANSPARENT;
+                }
+                if !selected || resolved.gradient.is_some() {
+                    return None;
+                }
+                travel.pill(group, widget.id, resting_rect, resolved.fill, &pace, now)
+            });
+            if pill.is_some() {
+                resolved.fill = Color32::TRANSPARENT;
+                gliding = true;
+            }
+            gliding |= passed.is_some();
             if inspecting
                 && (hovered || focused && input_state.pointer.is_none())
                 && let Some(parts) = widget.parts
@@ -730,36 +764,42 @@ impl MountedSkin {
                 let frames = self.frames(widget, pointer);
                 crate::skin::inspect::record(parts, state, &frames, rect, viewport.width);
             }
-            if focused {
-                self.focused_styles.borrow_mut().insert(widget.id, resolved);
+            if let Some(passed) = if focused { Some(resolved) } else { passed } {
+                self.focused_styles.borrow_mut().insert(widget.id, passed);
             } else {
                 self.focused_styles.borrow_mut().remove(&widget.id);
             }
             let style = &resolved;
-            let flight = flight_origin(&widget.skin);
-            let zoom = if let Some(from) = flight {
-                let mut flights = self.flights.borrow_mut();
-                let (start, seen) = flights.entry(widget.id).or_insert((now, drawn));
-                if drawn - *seen > 1 {
-                    *start = now;
-                }
-                *seen = drawn;
-                let progress = if crate::theme::motion::reduced() {
-                    1.0
-                } else {
-                    ((now - *start) / FLIGHT_SECONDS).clamp(0.0, 1.0) as f32
-                };
-                gliding |= progress < 1.0;
-                Zoom::flight(from, resting_rect, crate::theme::motion::cubic_out(progress))
-            } else if style.scale == 1.0 {
+            let flown = self.travel.borrow_mut().flown(widget, mount.fresh, now, drawn);
+            gliding |= flown.is_some_and(|(_, _, progress)| progress < 1.0);
+            let free = flown.filter(|(_, _, progress)| {
+                *progress < 1.0 && widget.children.is_empty()
+            });
+            let resting_rect = free.map_or(resting_rect, |(from, _, progress)| {
+                travel::between(from, resting_rect, progress)
+            });
+            let outer = if drift == Vec2::ZERO { outer } else { outer.after(drift) };
+            let zoom = if free.is_some() {
+                Zoom::NONE
+            } else if let Some((from, _, progress)) = flown {
+                Zoom::flight(from, resting_rect, progress)
+            } else if style.scale == 1.0 && style.translate == [0.0; 4] {
                 outer
             } else {
-                outer.around(resting_rect, style.scale)
+                outer.around(resting_rect, style.scale, style.translate)
             };
+            let paint_clip = if free.is_some() { clip } else { paint_clip };
             if !zoom.is_none() {
                 zooms.insert(widget.id, zoom);
             }
             let rect = zoom.rect(resting_rect);
+            if clipping && zoom != outer {
+                let clip = inherited.intersect(rect);
+                let first = stack.len() - widget.children.len();
+                for child in &mut stack[first..] {
+                    child.2 = clip;
+                }
+            }
             if focused && !input {
                 let resting = widget.parts.map_or(widget.style, |(rule, modifiers)| {
                     let frames = self.frames(widget, None);
@@ -784,7 +824,7 @@ impl MountedSkin {
             {
                 ring = Some((owner, rect.translate(-lag), style.radius.of(rect.height())));
             }
-            let alpha = parent.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
+            let alpha = owner.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
                 * style.opacity.clamp(0.0, 1.0)
                 * dimmed.get(&widget.id).copied().unwrap_or(1.0);
             if alpha != 1.0 {
@@ -793,12 +833,20 @@ impl MountedSkin {
             let rounded = parent
                 .filter(|_| node.kind != "fixed")
                 .and_then(|id| rounds.get(&id).cloned());
-            let corner = style.radius.of(rect.height());
+            let rounded = match free {
+                Some((_, radius, progress)) => Some(Shared::from(vec![Rounded {
+                    rect: scene_rect(resting_rect),
+                    radii: [radius * (1.0 - progress); 4],
+                }])),
+                None => rounded,
+            };
+            let corner = style.radius.of(resting_rect.height());
+            let corner_now = corner * zoom.scale;
             let inner = if style.clips_children && corner > 0.0 {
                 let mut shapes = rounded.as_deref().map_or_else(Vec::new, <[_]>::to_vec);
                 shapes.push(Rounded {
                     rect: scene_rect(rect),
-                    radii: [corner; 4],
+                    radii: [corner_now; 4],
                 });
                 Some(Shared::from(shapes))
             } else {
@@ -948,10 +996,13 @@ impl MountedSkin {
             } else {
                 (0.0, 1.0)
             };
-            let rect = Rect::from_min_size(
-                Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
-                Vec2::new(rect.width() * span, rect.height()),
-            );
+            let split = |rect: Rect| {
+                Rect::from_min_size(
+                    Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
+                    Vec2::new(rect.width() * span, rect.height()),
+                )
+            };
+            let rect = split(rect);
             let [tint, ink, edge] = ["tint", "color", "border"].map(|key| {
                 (widget.role & TINTED != 0)
                     .then(|| crate::skin::typography::hex_color(&prop(node, key)))
@@ -992,51 +1043,100 @@ impl MountedSkin {
                     assets,
                 )
             });
+            let arrived = if style.arrival > 0.0 && dissolve.is_none() && art.1.is_some() {
+                crate::theme::motion::arrival_over(
+                    input_state.context,
+                    Id::new(("arrival", widget.id)),
+                    art.0.is_some(),
+                    style.arrival,
+                    crate::theme::motion::Ease::Token,
+                )
+            } else {
+                1.0
+            };
             let wash = wash_texture(node, input_state.context, assets);
             let video_key = crate::util::fast::hash((
                 &cue,
                 growth,
                 dissolve.as_ref().map(Dissolve::key),
                 wash.map(texture_key),
+                arrived.to_bits(),
             ));
             let layer = self.layer_base + widget.order.get();
             let paint_key: PaintKey = (
                 focused,
                 self.style_generation,
                 scale.to_bits(),
-                resolved,
+                Style {
+                    opacity: 1.0,
+                    scale: 1.0,
+                    translate: [0.0; 4],
+                    ..resolved
+                },
                 flags,
                 art_key,
-                fade.to_bits(),
                 edit_key,
                 (dressing_key, [tint, ink, edge], video_key),
             );
+            if let Some(pill) = pill {
+                let under = group.map_or(widget.order.get(), |(_, under, _)| under);
+                submit(
+                    PILL_IDS | widget.id as u64,
+                    Some(vec![(
+                        0,
+                        Node {
+                            layer: self.layer_base + under,
+                            clip: scene_rect(paint_clip),
+                            rounded: rounded.clone(),
+                            primitive: Primitive::Quad {
+                                rect: scene_rect(zoom.rect(pill.rect)),
+                                radii: [corner_now.min(pill.rect.height() * 0.5); 4],
+                                fill: Fill::Solid(rgba(pill.fill)),
+                                border: None,
+                                picture: None,
+                                backdrop: 0.0,
+                            }
+                            .faded(fade),
+                        },
+                    )]),
+                );
+            }
+            let absolute = node.kind == "video" || wash.is_some() || seek.is_some();
+            let pose = if absolute {
+                Pose {
+                    rect,
+                    zoom: Zoom::NONE,
+                    fade,
+                    clip: paint_clip,
+                    rounded: rounded.clone(),
+                }
+            } else {
+                Pose {
+                    rect: split(resting_rect),
+                    zoom,
+                    fade,
+                    clip: paint_clip,
+                    rounded: rounded.clone(),
+                }
+            };
             if let Some(was) = widget.painted.borrow_mut().as_mut()
                 && was.key == paint_key
+                && if absolute { was.pose.rect == rect && was.pose.clip == paint_clip } else { was.fits(pose.rect) }
             {
-                let still = was.rect == rect && was.clip == paint_clip && was.rounded == rounded;
-                let moved = (!still && node.kind != "video" && wash.is_none())
-                    .then(|| was.moved(rect, paint_clip, rounded.as_ref()))
-                    .flatten();
-                if still || moved.is_some() {
-                    let untouched = still && was.order == layer && was.frame + 1 == drawn;
-                    if let Some(parts) = moved {
-                        was.parts = parts;
-                        was.rect = rect;
-                        was.clip = paint_clip;
-                        was.rounded = rounded.clone();
-                    }
-                    was.relayered(layer);
-                    was.frame = drawn;
-                    submit(id, (!untouched).then(|| was.parts.clone()));
-                    continue;
-                }
+                let untouched = was.pose == pose && was.order == layer && was.frame + 1 == drawn;
+                was.pose = pose;
+                was.style = resolved;
+                was.relayered(layer);
+                was.frame = drawn;
+                submit(id, (!untouched).then(|| was.posed()));
+                continue;
             }
+            let rect = pose.rect;
             let mut brush = Brush {
                 layer,
-                clip: paint_clip,
-                rounded: rounded.clone(),
-                fade,
+                clip: OPEN,
+                rounded: None,
+                fade: 1.0,
                 parts: Vec::new(),
             };
             let mut look = if input {
@@ -1094,7 +1194,7 @@ impl MountedSkin {
                 Fill::Solid(rgba(look.fill))
             };
             let hidden = node.kind == "image"
-                && fade >= 1.0
+                && arrived >= 1.0
                 && border.is_none()
                 && look.backdrop <= 0.0
                 && !contains(node)
@@ -1163,12 +1263,14 @@ impl MountedSkin {
             }
             if let Some(dissolve) = &dissolve {
                 for (slot, (texture, source, alpha)) in (2..).zip(&dissolve.layers) {
-                    brush.fade = fade * alpha;
+                    brush.fade = *alpha;
                     subject.image(&mut brush, assets, slot, *texture, source.as_deref(), art.2);
                 }
-                brush.fade = fade;
+                brush.fade = 1.0;
             } else if let (Some(texture), source, target) = &art {
+                brush.fade = arrived;
                 subject.image(&mut brush, assets, 3, *texture, source.as_deref(), *target);
+                brush.fade = 1.0;
             } else if let Some(url) = plane {
                 subject.plane(&mut brush, url);
             }
@@ -1179,7 +1281,7 @@ impl MountedSkin {
                 brush.qr(node, rect);
             }
             if let Some(Some(texture)) = video {
-                subject.video(&mut brush, texture, viewport);
+                subject.video(&mut brush, texture, viewport, paint_clip);
             }
             if let Some(marks) = seek {
                 brush.layer = layer + rise;
@@ -1190,16 +1292,17 @@ impl MountedSkin {
                 subject.dressing(&mut brush, assets, card.as_deref(), *rank);
             }
             brush.shadow(rect, radius, &look);
-            let mut parts = brush.parts;
-            *widget.painted.borrow_mut() = Some(Painted {
+            let painted = Painted {
                 key: paint_key,
+                style: resolved,
                 order: layer,
-                rect,
-                clip: paint_clip,
-                rounded: rounded.clone(),
-                parts: parts.clone(),
+                drawn_at: rect,
+                pose,
+                parts: brush.parts,
                 frame: drawn,
-            });
+            };
+            let mut parts = painted.posed();
+            *widget.painted.borrow_mut() = Some(painted);
             if let Some(text) = &cue {
                 let size = (rect.width() / 56.0).clamp(14.0, 30.0);
                 let beside = if rect.width() > rect.height() { rect.width() * 0.42 } else { 0.0 };
@@ -1250,6 +1353,11 @@ impl MountedSkin {
                     },
                 )]),
             );
+        }
+        {
+            let mut ghosts = self.ghosts.borrow_mut();
+            Ghost::paint(&mut ghosts, now, self.layer_base, input_state.opacity, &mut submit);
+            gliding |= !ghosts.is_empty();
         }
         self.rail_surface.set(rail_surface);
         if let Some(rail) = rail_surface

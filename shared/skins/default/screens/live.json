@@ -172,9 +172,11 @@
       "when": "!guide.empty && !guide.loading"
     },
     {
+      "key": "tab-dock",
       "include": "tab_dock"
     },
     {
+      "key": "nav",
       "type": "fixed",
       "children": [
         {
@@ -189,5 +191,8 @@
         }
       ]
     }
-  ]
+  ],
+  "props": {
+    "scene": "live"
+  }
 }

@@ -5,11 +5,11 @@ use paint::*;
 mod apply;
 use apply::*;
 mod blend;
-use blend::*;
 mod cascade;
 #[cfg(test)]
 use cascade::*;
-pub(crate) use cascade::{applied, base_with, color, resolve, resolve_with};
+pub(crate) use cascade::{applied, base_with, color, leave, resolve, resolve_with};
+pub(crate) use blend::mix;
 
 use crate::*;
 use serde_json::Value;
@@ -97,7 +97,12 @@ pub(crate) struct Style {
     pub gap_set: Option<f32>,
     pub vars: u32,
     pub rotate: f32,
+    pub translate: [f32; 4],
     pub transition: f32,
+    pub easing: crate::theme::motion::Ease,
+    pub arrival: f32,
+    pub reflow: f32,
+    pub exit: u32,
     pub clip: Option<Clip>,
     pub clips_children: bool,
 }
@@ -213,7 +218,12 @@ impl Style {
             gap_set: None,
             vars: 0,
             rotate: 0.0,
+            translate: [0.0; 4],
             transition: 0.0,
+            easing: crate::theme::motion::Ease::Token,
+            arrival: 0.0,
+            reflow: 0.0,
+            exit: 0,
             clip: None,
             clips_children: false,
         }
@@ -324,6 +334,7 @@ struct Patch {
     deferred: Vec<(String, String)>,
     auto_states: Option<bool>,
     rotate: Option<f32>,
+    translate: Option<[f32; 4]>,
     clip: Option<Clip>,
     clips_children: Option<bool>,
 }
@@ -444,8 +455,11 @@ struct Block {
     source: Source,
     layer: Layer,
     transition: Option<String>,
-    easing: Option<String>,
+    easing: Option<crate::theme::motion::Ease>,
     animation: Option<Animation>,
+    exit: Option<Animation>,
+    arrival: Option<String>,
+    reflow: Option<String>,
 }
 
 impl Block {
@@ -460,18 +474,13 @@ impl Block {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Easing {
-    Linear,
-    Out,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 struct Animation {
     name: String,
     duration: f32,
+    pace: Option<String>,
     delay: f32,
-    easing: Easing,
+    easing: crate::theme::motion::Ease,
     infinite: bool,
     alternate: bool,
 }

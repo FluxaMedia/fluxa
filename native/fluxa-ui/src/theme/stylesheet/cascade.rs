@@ -26,13 +26,89 @@ pub(super) fn base_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Style {
         apply(&mut style, &block.layer.base);
     }
     style.vars = own;
-    style.transition = layers
-        .iter()
-        .rev()
-        .find_map(|block| block.transition.as_deref())
-        .map_or(0.0, |name| seconds(Some(name)));
+    pace(&mut style, &layers);
     inherit(&mut style);
     style
+}
+
+fn pace(style: &mut Style, layers: &[&Block]) {
+    let last = |field: fn(&Block) -> Option<&str>| {
+        layers
+            .iter()
+            .rev()
+            .find_map(|block| field(block))
+            .map_or(0.0, |name| seconds(Some(name)))
+    };
+    style.transition = last(|block| block.transition.as_deref());
+    style.arrival = last(|block| block.arrival.as_deref());
+    style.reflow = last(|block| block.reflow.as_deref());
+    style.easing = layers
+        .iter()
+        .rev()
+        .find_map(|block| block.easing)
+        .unwrap_or_default();
+    style.exit = layers
+        .iter()
+        .rev()
+        .find_map(|block| block.exit.as_ref())
+        .map_or(0, exit_id);
+}
+
+thread_local! {
+    static EXITS: std::cell::RefCell<Vec<Animation>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn exit_id(animation: &Animation) -> u32 {
+    if animation.name == "none" {
+        return 0;
+    }
+    EXITS.with(|exits| {
+        let mut exits = exits.borrow_mut();
+        let at = exits
+            .iter()
+            .position(|known| known == animation)
+            .unwrap_or_else(|| {
+                exits.push(animation.clone());
+                exits.len() - 1
+            });
+        at as u32 + 1
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Leave {
+    pub opacity: f32,
+    pub scale: f32,
+    pub translate: [f32; 4],
+}
+
+impl Animation {
+    fn seconds(&self) -> f32 {
+        match &self.pace {
+            Some(pace) => seconds(Some(pace)),
+            None => self.duration * motion_scale(),
+        }
+    }
+}
+
+pub(crate) fn leave(exit: u32, elapsed: f32) -> Option<Leave> {
+    let animation = EXITS.with(|exits| exits.borrow().get((exit as usize).checked_sub(1)?).cloned())?;
+    let pace = motion_scale();
+    if crate::theme::motion::reduced() || pace <= 0.0 {
+        return None;
+    }
+    let phase = (elapsed - animation.delay * pace) / animation.seconds().max(0.001);
+    if phase >= 1.0 {
+        return None;
+    }
+    let sheet = sheet();
+    let frames = sheet.keyframes.get(&animation.name).filter(|frames| !frames.is_empty())?;
+    let style = sample(frames, phase.max(0.0), animation.easing, Style::blank());
+    Some(Leave {
+        opacity: style.opacity,
+        scale: style.scale,
+        translate: style.translate,
+    })
 }
 
 pub(crate) fn color(rule: &str) -> Color32 {
@@ -184,7 +260,6 @@ pub(super) struct Plan {
     pub(super) derive: bool,
     pub(super) disabled: Vec<Patch>,
     pub(super) duration: f32,
-    pub(super) easing: crate::theme::motion::Ease,
     pub(super) stages: [Vec<Patch>; 4],
     pub(super) variants: Vec<Block>,
     pub(super) animation: Option<Animation>,
@@ -204,6 +279,7 @@ pub(super) fn plan_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Option<P
         apply(&mut base, &block.layer.base);
     }
     base.vars = own;
+    pace(&mut base, &layers);
     inherit(&mut base);
     let derive = layers
         .iter()
@@ -226,11 +302,6 @@ pub(super) fn plan_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Option<P
         derive,
         disabled: declared(|l| &l.disabled),
         duration: seconds(pick(|r| r.transition.as_deref())),
-        easing: match pick(|r| r.easing.as_deref()) {
-            Some("token") => crate::theme::motion::Ease::Token,
-            Some("out") => crate::theme::motion::Ease::Out,
-            _ => crate::theme::motion::Ease::Linear,
-        },
         stages: [
             declared(|l| &l.selected),
             declared(|l| &l.hover),
@@ -244,7 +315,8 @@ pub(super) fn plan_in(sheet: &Sheet, rule: &str, modifiers: &[&str]) -> Option<P
         animation: layers
             .iter()
             .rev()
-            .find_map(|block| block.animation.clone()),
+            .find_map(|block| block.animation.clone())
+            .filter(|animation| animation.name != "none"),
     })
 }
 
@@ -275,7 +347,7 @@ pub(super) fn resolve_plan(
         }
         return style;
     }
-    let (duration, easing) = (plan.duration, plan.easing);
+    let (duration, easing) = (plan.duration, plan.base.easing);
     let mut result = plan.base;
     let stages = [
         ("select", state.selected),
@@ -366,57 +438,95 @@ pub(super) fn animate(
     else {
         return rest;
     };
-    crate::theme::motion::moving();
+    let still = motion_scale() <= 0.0 || crate::theme::motion::reduced();
     let now = context.input(|input| input.time());
     let laps = if animation.alternate { 2.0 } else { 1.0 };
     let mut rest = rest;
-    rest.looping = animation.infinite;
-    let cycle = if animation.infinite {
+    rest.looping = animation.infinite && !still;
+    let cycle = if still {
+        if animation.infinite { 0.0 } else { laps }
+    } else if animation.infinite {
+        crate::theme::motion::moving();
         ((now as f32 - animation.delay) / animation.duration.max(0.001)).rem_euclid(laps)
     } else {
-        let frame = context.cumulative_frame_nr();
-        let key = id.with("keyframes");
-        let start = match context.data(|data| data.get_temp::<(f64, u64)>(key)) {
-            Some((start, seen)) if seen + 1 >= frame => start,
-            _ => now,
-        };
-        context.data_mut(|data| data.insert_temp(key, (start, frame)));
         let pace = motion_scale();
-        let elapsed = (((now - start) as f32 - animation.delay * pace)
-            / (animation.duration * pace).max(0.001))
-        .clamp(0.0, laps);
-        if crate::theme::motion::reduced() {
-            laps
-        } else {
-            if elapsed < laps {
-                crate::util::capture::mark_dirty();
-                context.request_repaint();
-            }
-            elapsed
+        let duration = animation.seconds().max(0.001);
+        let delay = animation.delay * pace;
+        let start = started(context, id.with("keyframes"), animation, now, |resume| {
+            f64::from(delay + duration * animation.easing.inverse(resume))
+        });
+        let elapsed = (((now - start) as f32 - delay) / duration).clamp(0.0, laps);
+        if elapsed < laps {
+            crate::theme::motion::moving();
+            crate::util::capture::mark_dirty();
+            context.request_repaint();
         }
+        elapsed
     };
-    let mut phase = if animation.alternate && cycle > 1.0 {
+    let phase = if animation.alternate && cycle > 1.0 {
         2.0 - cycle
     } else {
         cycle.min(1.0)
     };
-    if animation.easing == Easing::Out {
-        phase = 1.0 - (1.0 - phase) * (1.0 - phase);
-    }
+    sample(frames, phase, animation.easing, rest)
+}
+
+fn started(
+    context: &crate::gfx::Context,
+    key: Id,
+    animation: &Animation,
+    now: f64,
+    skipped: impl FnOnce(f32) -> f64,
+) -> f64 {
+    let name = crate::util::fast::hash(&animation.name);
+    let frame = context.cumulative_frame_nr();
+    let mount = crate::theme::motion::mount();
+    let known = context
+        .data(|data| data.get_temp::<(f64, u64, u64)>(key))
+        .filter(|(_, _, seen)| match mount {
+            Some(mount) => !mount.fresh,
+            None => seen + 1 >= frame,
+        });
+    let start = match known {
+        Some((start, playing, _)) if playing == name => start,
+        Some(_) => now,
+        None => mount.map_or(now, |mount| {
+            if mount.resume > 0.0 {
+                mount.born - skipped(mount.resume)
+            } else {
+                mount.born
+            }
+        }),
+    };
+    context.data_mut(|data| data.insert_temp(key, (start, name, frame)));
+    start
+}
+
+fn sample(
+    frames: &[(f32, Patch)],
+    phase: f32,
+    easing: crate::theme::motion::Ease,
+    rest: Style,
+) -> Style {
     let at = |patch: &Patch| {
         let mut style = rest;
         apply(&mut style, patch);
         style
     };
-    let next = frames.iter().position(|(stop, _)| *stop >= phase);
-    match next {
-        None => at(&frames[frames.len() - 1].1),
-        Some(0) => at(&frames[0].1),
-        Some(index) => {
-            let (from_stop, from) = &frames[index - 1];
-            let (to_stop, to) = &frames[index];
-            let span = (to_stop - from_stop).max(0.0001);
-            mix(at(from), at(to), (phase - from_stop) / span)
-        }
-    }
+    let first = &frames[0];
+    let last = &frames[frames.len() - 1];
+    let (from_stop, from, to_stop, to) = match frames.iter().position(|(stop, _)| *stop >= phase) {
+        None if last.0 >= 1.0 => return at(&last.1),
+        None => (last.0, at(&last.1), 1.0, rest),
+        Some(0) if first.0 <= 0.0 || first.0 == phase => return at(&first.1),
+        Some(0) => (0.0, rest, first.0, at(&first.1)),
+        Some(index) => (
+            frames[index - 1].0,
+            at(&frames[index - 1].1),
+            frames[index].0,
+            at(&frames[index].1),
+        ),
+    };
+    let share = (phase - from_stop) / (to_stop - from_stop).max(0.0001);
+    mix(from, to, easing.at(share))
 }

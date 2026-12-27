@@ -23,7 +23,6 @@ pub(super) const COUNT: usize = 13;
 #[derive(Clone, Copy)]
 pub(super) enum Fade {
     Plain,
-    Transient(&'static str),
     Opacity(f32),
 }
 
@@ -35,7 +34,6 @@ pub(super) struct Spec {
 
 pub(super) struct Overlay {
     pub(super) skin: MountedSkin,
-    pub(super) last: Option<Arc<Vec<Resolved>>>,
 }
 
 impl Overlay {
@@ -43,31 +41,18 @@ impl Overlay {
         (0..COUNT)
             .map(|slot| Self {
                 skin: fresh(slot),
-                last: None,
             })
             .collect()
     }
+}
 
-    pub(super) fn resolve(
-        &mut self,
-        context: &fluxa_ui::gfx::Context,
-        spec: &Spec,
-    ) -> Option<(Arc<Vec<Resolved>>, f32)> {
-        match spec.fade {
-            Fade::Plain => spec.tree.clone().map(|tree| (tree, 1.0)),
-            Fade::Opacity(opacity) => spec.tree.clone().map(|tree| (tree, opacity)),
-            Fade::Transient(key) => {
-                let opacity = fluxa_ui::transient_opacity(context, key, spec.tree.is_some());
-                if spec.tree.is_some() {
-                    self.last = spec.tree.clone();
-                }
-                if opacity <= 0.0 {
-                    self.last = None;
-                    return None;
-                }
-                self.last.clone().map(|tree| (tree, opacity))
-            }
-        }
+impl Spec {
+    pub(super) fn shown(&self) -> Option<(Arc<Vec<Resolved>>, f32)> {
+        let opacity = match self.fade {
+            Fade::Plain => 1.0,
+            Fade::Opacity(opacity) => opacity,
+        };
+        self.tree.clone().map(|tree| (tree, opacity))
     }
 }
 
@@ -115,21 +100,21 @@ pub(super) fn specs(
     specs.push(Spec {
         slot: MODAL,
         tree: modal,
-        fade: Fade::Transient("detail-modal"),
+        fade: Fade::Plain,
     });
     specs.push(Spec {
         slot: MENU,
         tree: overlays
             .menu
             .and_then(|menu| crate::skins::tree(screens, route, crate::skins::Extra::Menu(menu))),
-        fade: Fade::Transient("menu"),
+        fade: Fade::Plain,
     });
     specs.push(Spec {
         slot: SEARCH,
         tree: overlays
             .search
             .and_then(|data| crate::skins::tree(screens, route, crate::skins::Extra::Search(data))),
-        fade: Fade::Transient("search"),
+        fade: Fade::Plain,
     });
     specs.push(Spec {
         slot: WATCH,

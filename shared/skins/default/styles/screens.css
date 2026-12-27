@@ -18,7 +18,7 @@ hero-synopsis-size { font-size: var(--text-md); }
 
 .day-blank { background: transparent; }
 
-.episode { width: 19.5rem; border-radius: var(--radius-lg); }
+.episode { width: 19.5rem; border-radius: var(--radius-lg); transition: fast; }
 .episode:hover { scale: 1.02; }
 .episode:focus { scale: 1.06; }
 .episode-scrim {
@@ -39,8 +39,8 @@ hero-synopsis-size { font-size: var(--text-md); }
   gap: var(--gap-snug);
   padding: var(--space-2);
   align-items: center;
-  animation: face-rise 0.45s ease-out;
-  transition: 0.2s;
+  animation: face-rise slow;
+  transition: fast;
 }
 
 .guide-cell-live { background: var(--ink-raised); border-radius: var(--radius-md); }
@@ -53,9 +53,9 @@ hero-synopsis-size { font-size: var(--text-md); }
 .skeleton-card {
   width: poster-width;
   height: poster-height;
-  animation: skeleton-pulse 1.2s infinite alternate;
+  animation: pulse 1.2s infinite alternate ease-in-out;
 }
-.skeleton-bar { height: var(--step-24); animation: skeleton-pulse 1.2s infinite alternate; }
+.skeleton-bar { height: var(--step-24); animation: pulse 1.2s infinite alternate ease-in-out; }
 
 .shelf-skeleton .skeleton-bar { background: var(--ink-raised); }
 
@@ -74,7 +74,7 @@ hero-synopsis-size { font-size: var(--text-md); }
 .hero.trailing .scrim-side, .pinned-hero.trailing .scrim-side { opacity: 0; }
 .hero.trailing .synopsis, .pinned-hero.trailing .synopsis { opacity: 0; }
 
-.scrim-side, .synopsis, .title-logo { transition: 0.9s; }
+.scrim-side, .synopsis, .title-logo { transition: 0.9s ease-in-out; }
 
 .hero.trailing .title-logo, .pinned-hero.trailing .title-logo { width: 240px; height: 84px; }
 
@@ -91,7 +91,7 @@ hero-synopsis-size { font-size: var(--text-md); }
 
 .modal-scrim { background: rgba(0, 0, 0, 0.72); }
 
-.hero-skeleton { background: var(--ink-faint); animation: skeleton-pulse 1.2s infinite alternate; }
+.hero-skeleton { background: var(--ink-faint); animation: pulse 1.2s infinite alternate ease-in-out; }
 
 .setting-hint,
 .setting-label,
@@ -107,7 +107,7 @@ hero-synopsis-size { font-size: var(--text-md); }
 
 .profile-form { max-width: 32rem; gap: var(--gap-base); padding: 0 var(--space-5); width: 100%; }
 
-.swatch { transition: .15s; border-radius: var(--radius-pill); border: 1px solid var(--ink-soft); }
+.swatch { transition: fast; border-radius: var(--radius-pill); border: 1px solid var(--ink-soft); }
 .swatch:selected { border: 2px solid var(--ink-full); }
 .swatch:hover, .swatch:focus { scale: 1.25; }
 .theme-code { flex-grow: 0; width: 8rem; }
@@ -145,7 +145,7 @@ hero-synopsis-size { font-size: var(--text-md); }
 
 .hero, .hero-skeleton { height: calc(105vh * var(--hero-size)); }
 
-.pinned-hero, .hero-space { height: calc(44vh * var(--hero-size)); transition: 0.22s; }
+.pinned-hero, .hero-space { height: calc(44vh * var(--hero-size)); transition: normal; }
 .pinned-hero.under-nav, .hero-space.under-nav { height: calc(29vh * var(--hero-size)); }
 .pinned-hero { width: 100vw; background: var(--background); }
 .page-wash { width: 100vw; height: 100vh; background: var(--background); }
@@ -219,7 +219,8 @@ button,
 .chip-active,
 .source-row,
 .download-row {
-  transition: 0.12s;
+  reflow: slow;
+  transition: fast;
 }
 button:active,
 .btn-secondary:active,
@@ -256,7 +257,7 @@ button:active,
   font-size: var(--text-md);
   font-weight: 500;
   border-radius: var(--radius-lg);
-  transition: .15s;
+  transition: fast;
 }
 .rows nav, .rows li, .rows article { background: var(--ink-faint); border: 1px solid var(--ink-soft); }
 .rows .profile { height: 6rem; }
@@ -325,8 +326,10 @@ button:active,
 .cast, .mini-poster, .skeleton h2, .info small, .shelf-skeleton .skeleton-bar { width: 10rem; }
 
 .menu-focus { height: 100%; align-items: center; justify-content: center; gap: var(--gap-loose); }
-.menu-settle { animation: menu-focus-in 0.24s ease-out; }
-.menu-fly .menu-focus-items { animation: menu-fade-in 0.32s ease-out; }
+.menu-focus { exit: pop-out normal; }
+.menu-settle { animation: pop-in slow; }
+.menu-focus-items { animation: none; }
+.menu-fly .menu-focus-items { animation: fade-in slow; }
 .menu-focus-art {
   width: 40rem;
   aspect-ratio: 16 / 9;
@@ -339,20 +342,11 @@ button:active,
 .menu-focus-kicker { font-weight: 700; color: var(--ink-text); }
 .menu-focus-logo { width: 16rem; height: 5rem; flex-grow: 0; }
 
-@keyframes menu-fade-in {
-  0% { opacity: 0; }
-  100% { opacity: 1; }
-}
-@keyframes menu-focus-in {
-  0% { scale: 0.86; opacity: 0; }
-  100% { scale: 1; opacity: 1; }
-}
-
 .modal { height: 90vh; overflow: hidden; }
 
 .sources-modal header { height: 16rem; }
 .sources-list, .sources-results { flex-grow: 1; height: 0; }
-.sources-screen, .sources-split { display: none; background: var(--background); bleed: safe; inset: safe; }
+.sources-screen, .sources-split { animation: fade-in slow; exit: fade-out normal; display: none; background: var(--background); bleed: safe; inset: safe; }
 .sources-pane { width: 40vw; height: 100%; }
 .sources-split .sources-pane header { height: 100%; }
 .sources-split .sources-pane .scrim-bottom, .sources-split .sources-backdrop { display: none; }
@@ -457,7 +451,7 @@ button:active,
 .login > button { background: transparent; border: 1px solid #424242; }
 .login > .primary { background: var(--ink-full); border-color: var(--ink-full); }
 .login > .primary span, .login > .primary label { color: var(--background); }
-.login > .primary:hover, .login > .primary:focus { border: 4px solid var(--accent); }
+.login > .primary:hover, .login > .primary:focus { border: 4px solid color-mix(in srgb, var(--background) 35%, transparent); }
 
 .profile-tile:hover, .profile-tile:focus { background: transparent; scale: 1.08; }
 .profile-tile:focus .avatar-img { border: 4px solid var(--ink-full); }
@@ -467,7 +461,7 @@ button:active,
 .dialog .pin-who { flex-direction: column; align-items: center; gap: var(--gap-base); }
 
 .season-strip { gap: var(--gap-base); padding-bottom: var(--space-4); }
-.season-card { width: 104px; gap: var(--gap-tight); align-items: center; border-radius: var(--radius-md); }
+.season-card { transition: fast; width: 104px; gap: var(--gap-tight); align-items: center; border-radius: var(--radius-md); }
 .season-art { width: 104px; height: 156px; border-radius: var(--radius-md); }
 .season-card:selected .season-art { border: 3px solid var(--text); }
 .season-card:focus { scale: 1.06; }

@@ -7,17 +7,103 @@ pub(super) type PaintKey = (
     Style,
     u8,
     Option<(u8, u64)>,
-    u32,
     u64,
     (u64, [Option<Color32>; 3], u64),
 );
 
-pub(super) struct Painted {
-    pub(super) key: PaintKey,
-    pub(super) order: i32,
+pub(super) const OPEN: Rect = Rect {
+    min: Pos2 { x: -1.0e6, y: -1.0e6 },
+    max: Pos2 { x: 1.0e6, y: 1.0e6 },
+};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Zoom {
+    pub(super) scale: f32,
+    pub(super) shift: Vec2,
+}
+
+impl Zoom {
+    pub(super) const NONE: Self = Self {
+        scale: 1.0,
+        shift: Vec2::ZERO,
+    };
+
+    pub(super) fn is_none(self) -> bool {
+        self == Self::NONE
+    }
+
+    pub(super) fn rect(self, rect: Rect) -> Rect {
+        let at = |corner: Pos2| {
+            Pos2::new(
+                corner.x * self.scale + self.shift.x,
+                corner.y * self.scale + self.shift.y,
+            )
+        };
+        Rect::from_min_max(at(rect.min), at(rect.max))
+    }
+
+    pub(super) fn flight(from: Rect, to: Rect, progress: f32) -> Self {
+        if progress >= 1.0 || to.width() <= 0.0 {
+            return Self::NONE;
+        }
+        let start = from.width() / to.width();
+        let scale = start + (1.0 - start) * progress;
+        let corner = from.min + (to.min - from.min) * progress;
+        Self {
+            scale,
+            shift: Vec2::new(corner.x - to.min.x * scale, corner.y - to.min.y * scale),
+        }
+    }
+
+    pub(super) fn around(self, rect: Rect, scale: f32, [x, y, across, down]: [f32; 4]) -> Self {
+        let center = rect.center();
+        let slide = Vec2::new(x + across * rect.width(), y + down * rect.height());
+        Self {
+            scale: self.scale * scale,
+            shift: Vec2::new(center.x, center.y) * ((1.0 - scale) * self.scale)
+                + slide * self.scale
+                + self.shift,
+        }
+    }
+
+    pub(super) fn after(self, by: Vec2) -> Self {
+        Self {
+            scale: self.scale,
+            shift: self.shift + by * self.scale,
+        }
+    }
+
+    pub(super) fn primitive(self, primitive: &Primitive) -> Primitive {
+        if self.is_none() {
+            primitive.clone()
+        } else {
+            primitive.moved(self.scale, [self.shift.x, self.shift.y])
+        }
+    }
+
+    pub(super) fn shapes(self, shapes: &[Rounded]) -> impl Iterator<Item = Rounded> {
+        shapes.iter().map(move |shape| Rounded {
+            rect: shape.rect.moved(self.scale, [self.shift.x, self.shift.y]),
+            radii: shape.radii.map(|radius| radius * self.scale),
+        })
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct Pose {
     pub(super) rect: Rect,
+    pub(super) zoom: Zoom,
+    pub(super) fade: f32,
     pub(super) clip: Rect,
     pub(super) rounded: Option<Shared<[Rounded]>>,
+}
+
+pub(super) struct Painted {
+    pub(super) key: PaintKey,
+    pub(super) style: Style,
+    pub(super) order: i32,
+    pub(super) drawn_at: Rect,
+    pub(super) pose: Pose,
     pub(super) parts: Vec<(u32, Node)>,
     pub(super) frame: u64,
 }
@@ -30,73 +116,44 @@ impl Painted {
         self.order = order;
     }
 
-    pub(super) fn moved(&self, rect: Rect, clip: Rect, rounded: Option<&Shared<[Rounded]>>) -> Option<Vec<(u32, Node)>> {
-        let grown = rect.size() - self.rect.size();
-        if grown.x.abs() > 0.01 || grown.y.abs() > 0.01 {
-            return None;
-        }
-        let by = rect.min - self.rect.min;
-        let was_clip = scene_rect(self.clip);
-        let was_inside = scene_rect(self.clip.intersect(self.rect));
-        let own = |shape: &Rounded| {
-            shape.rect == scene_rect(self.rect)
-        };
+    pub(super) fn fits(&self, rect: Rect) -> bool {
+        let grown = rect.size() - self.drawn_at.size();
+        grown.x.abs() <= 0.01 && grown.y.abs() <= 0.01
+    }
+
+    pub(super) fn posed(&self) -> Vec<(u32, Node)> {
+        let pose = &self.pose;
+        let zoom = pose.zoom.after(pose.rect.min - self.drawn_at.min);
+        let open = scene_rect(OPEN);
         self.parts
             .iter()
             .map(|(slot, node)| {
-                let clip = if node.clip == was_clip {
-                    scene_rect(clip)
-                } else if node.clip == was_inside {
-                    scene_rect(clip.intersect(rect))
+                let clip = if node.clip == open {
+                    pose.clip
                 } else {
-                    return None;
+                    let own = Rect::from_min_size(
+                        Pos2::new(node.clip.x, node.clip.y),
+                        Vec2::new(node.clip.w, node.clip.h),
+                    );
+                    zoom.rect(own).intersect(pose.clip)
                 };
                 let rounded = match node.rounded.as_deref() {
-                    shapes if shapes == self.rounded.as_deref() => rounded.cloned(),
-                    Some([outer @ .., last])
-                        if own(last) && outer == self.rounded.as_deref().unwrap_or_default() =>
-                    {
-                        let mut shapes = rounded.map_or_else(Vec::new, |shapes| shapes.to_vec());
-                        shapes.push(Rounded {
-                            rect: scene_rect(rect),
-                            radii: last.radii,
-                        });
-                        Some(Shared::from(shapes))
+                    None => pose.rounded.clone(),
+                    Some(own) => {
+                        let outer = pose.rounded.iter().flat_map(|shapes| shapes.iter().copied());
+                        Some(outer.chain(zoom.shapes(own)).collect())
                     }
-                    _ => return None,
                 };
-                Some((
-                    *slot,
-                    Node {
-                        layer: node.layer,
-                        clip,
-                        rounded,
-                        primitive: translated(&node.primitive, by),
-                    },
-                ))
+                let node = Node {
+                    layer: node.layer,
+                    clip: scene_rect(clip),
+                    rounded,
+                    primitive: zoom.primitive(&node.primitive).faded(pose.fade),
+                };
+                (*slot, node)
             })
             .collect()
     }
-}
-
-fn translated(primitive: &Primitive, by: Vec2) -> Primitive {
-    let mut moved = primitive.clone();
-    match &mut moved {
-        Primitive::Quad { rect, .. } | Primitive::Shadow { rect, .. } | Primitive::Hole { rect, .. } => {
-            rect.x += by.x;
-            rect.y += by.y;
-        }
-        Primitive::Text { origin, .. } => {
-            origin[0] += by.x;
-            origin[1] += by.y;
-        }
-        Primitive::Turned { pivot, inner, .. } => {
-            pivot[0] += by.x;
-            pivot[1] += by.y;
-            **inner = translated(inner, by);
-        }
-    }
-    moved
 }
 
 pub(super) fn forget(widget: &Widget) {

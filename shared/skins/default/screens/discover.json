@@ -285,9 +285,11 @@
       ]
     },
     {
+      "key": "tab-dock",
       "include": "tab_dock"
     },
     {
+      "key": "nav",
       "type": "fixed",
       "children": [
         {
@@ -302,5 +304,8 @@
         }
       ]
     }
-  ]
+  ],
+  "props": {
+    "scene": "discover"
+  }
 }

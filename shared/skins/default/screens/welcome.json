@@ -1,5 +1,8 @@
 {
   "type": "column",
+  "props": {
+    "scene": "welcome"
+  },
   "class": "screen fullscreen centered fullscreen-center welcome",
   "children": [
     {

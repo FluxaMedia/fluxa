@@ -11,6 +11,39 @@ text.subtle { background: var(--ink-subtle); }
 
 .title-slot { align-items: flex-start; }
 
+.screen, .swap { animation: page-in slow; exit: fade-out normal; }
+
+@keyframes page-in {
+  0% { opacity: 0; translate: 0 10px; }
+}
+@keyframes fade-in {
+  0% { opacity: 0; }
+}
+@keyframes fade-out {
+  100% { opacity: 0; }
+}
+@keyframes pop-in {
+  0% { opacity: 0; scale: 0.94; }
+}
+@keyframes pop-out {
+  100% { opacity: 0; scale: 0.97; }
+}
+@keyframes drop-in {
+  0% { opacity: 0; translate: 0 -16px; }
+}
+@keyframes drop-out {
+  100% { opacity: 0; translate: 0 -8px; }
+}
+@keyframes sheet-in {
+  0% { translate: 0 100%; }
+}
+@keyframes sheet-out {
+  100% { translate: 0 100%; }
+}
+@keyframes pulse {
+  from { opacity: 0.4; }
+}
+
 .fill-space { flex-fill: 1; }
 
 .corner { align-items: flex-end; justify-content: flex-end; flex-fill: 1; }
@@ -36,7 +69,7 @@ a {
   color: var(--ink-muted);
   font-size: var(--text-md);
   font-weight: 500;
-  transition: .15s;
+  transition: fast;
 }
 
 * { states: auto; }

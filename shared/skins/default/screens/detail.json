@@ -1,5 +1,8 @@
 {
   "type": "column",
+  "props": {
+    "scene": "detail"
+  },
   "class": "screen detail",
   "children": [
     {
@@ -349,9 +352,11 @@
       "class": "page"
     },
     {
+      "key": "tab-dock",
       "include": "tab_dock"
     },
     {
+      "key": "nav",
       "type": "fixed",
       "children": [
         {

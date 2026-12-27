@@ -142,6 +142,10 @@ impl PartialEq for Resolved {
 }
 
 impl Resolved {
+    pub fn is_shared(&self) -> bool {
+        self.key.starts_with(SHARED_KEY) && !self.key.contains('.')
+    }
+
     pub fn same_node(&self, other: &Self) -> bool {
         self.key == other.key
             && self.kind == other.kind
@@ -448,6 +452,8 @@ pub fn warm(
     Ok(())
 }
 
+const SHARED_KEY: char = '@';
+
 struct List<'l, 'a> {
     node: &'l Node,
     template: &'l Node,
@@ -485,6 +491,8 @@ impl<'a> Resolver<'a> {
         if self.nodes > MAX_NODES {
             return Err(ResolveError(format!("more than {MAX_NODES} nodes")));
         }
+        let shared = node.key.as_ref().map(|name| format!("{SHARED_KEY}{name}"));
+        let key = shared.as_deref().unwrap_or(key);
         if let Some(source) = &node.when
             && !truthy(&self.eval(source, key)?)
         {
@@ -516,7 +524,11 @@ impl<'a> Resolver<'a> {
                 bound.push(param);
             }
             let from = out.len();
-            let result = self.expand(target, &format!("{key}.{name}"), depth + 1, out);
+            let inner = match &shared {
+                Some(shared) => shared.clone(),
+                None => format!("{key}.{name}"),
+            };
+            let result = self.expand(target, &inner, depth + 1, out);
             for _ in bound {
                 self.scope.pop();
             }

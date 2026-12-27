@@ -350,6 +350,27 @@ States: `:hover`, `:pressed`, `:focused` (or `:focus`), `:selected`, `:disabled`
 
 Properties in use: `background`, `color`, `font-size`, `font-weight`, `border`, `border-width`, `border-radius`, `padding`, `width`, `height`, `min-width`, `max-width`, `aspect-ratio`, `opacity`, `scale`, `box-shadow`, `backdrop-filter`, `transition`, `animation`, with `@keyframes` for animations.
 
+### Motion
+
+`--motion-fast`, `--motion-normal` and `--motion-slow` are the shared durations and `--motion-curve` the shared easing. Use the words `fast`, `normal` and `slow` wherever a duration goes; the easing defaults to the curve. `--motion` scales everything, `--motion: 0` and the system's reduced motion setting turn it off.
+
+| Declaration | What moves |
+|---|---|
+| `transition: fast;` | Colors, scale, translate, radius and size when a state or class changes |
+| `animation: name normal;` | Plays the `@keyframes` when the node appears |
+| `exit: name fast;` | Plays the `@keyframes` after the node is removed |
+| `arrival: normal;` | Artwork fades in when it finishes loading |
+| `reflow: slow;` | The node glides to its new place when its siblings change |
+
+Keyframes animate `opacity`, `scale` and `translate`. Leave out `0%` or `100%` to use the node's own resting style for that end.
+
+Four props connect nodes across a change:
+
+- `scene` on a container replays the entrance and exit of its children when the value changes. Screens set it to their own name, tabbed content to the open tab.
+- `key` on a node keeps it in place while the scene around it changes. The navigation bar uses it.
+- `indicator` on a group slides the background of the selected child to the next one. The value is a class whose `transition` sets the pace and whose `background`, if any, sets the color.
+- `flight` names a node and `flyFrom` starts another one from where that name was last drawn. Cards carry their id as `flight` and the detail artwork flies from it. `reflow` also follows this name inside lists.
+
 `aspect-ratio` works with a width, a height or neither: give one side and the other follows (`.thumb { width: 160px; aspect-ratio: 16 / 9; }`), clamped by `max-width` first; an explicit width and height together win over the ratio. Without an `align-items`, a row centres its children across and a column stretches them, so the same rule lays out differently on the two; write `align-items` when it matters.
 
 Colors: `#rrggbb`, `rgba(r, g, b, a)`, `var(--accent)` (any color token, including the `--ink-*` text alphas) and `color-mix(in srgb, var(--background) 50%, transparent)` for a token at partial alpha. The default skin writes only these forms. The older spellings still parse for existing skins: theme names (`background`, `theme.surface`, `accent`, `text.primary`), `ink/225` and `ink/soft`, `background*0.5`, and a bare `pill` radius.

@@ -324,7 +324,10 @@
     },
     {
       "type": "grid",
-      "class": "poster-grid",
+      "class": "poster-grid swap",
+      "props": {
+        "scene": "{library.tab}"
+      },
       "children": [
         {
           "each": "library.cards",
@@ -337,9 +340,11 @@
       "when": "!library.downloadsOpen"
     },
     {
+      "key": "tab-dock",
       "include": "tab_dock"
     },
     {
+      "key": "nav",
       "type": "fixed",
       "children": [
         {
@@ -354,5 +359,8 @@
         }
       ]
     }
-  ]
+  ],
+  "props": {
+    "scene": "library-{library.downloadsOpen}"
+  }
 }

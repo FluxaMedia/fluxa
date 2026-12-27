@@ -134,6 +134,9 @@
                 {
                   "type": "column",
                   "tag": "nav",
+                  "props": {
+                    "indicator": "nav-pill"
+                  },
                   "children": [
                     {
                       "type": "text",
@@ -184,7 +187,10 @@
                       "include": "settings_content"
                     }
                   ],
-                  "class": "settings-body"
+                  "class": "settings-body swap",
+                  "props": {
+                    "scene": "{prefs.title}"
+                  }
                 }
               ]
             }
@@ -194,9 +200,11 @@
       ]
     },
     {
+      "key": "tab-dock",
       "include": "tab_dock"
     },
     {
+      "key": "nav",
       "type": "fixed",
       "children": [
         {
@@ -211,5 +219,8 @@
         }
       ]
     }
-  ]
+  ],
+  "props": {
+    "scene": "settings"
+  }
 }

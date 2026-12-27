@@ -238,6 +238,9 @@ fn apply_known(style: &mut Style, patch: &Patch) {
     if let Some(rotate) = patch.rotate {
         style.rotate = rotate;
     }
+    if let Some(offset) = patch.translate {
+        style.translate = offset;
+    }
     if let Some(clip) = patch.clip {
         style.clip = Some(clip);
     }

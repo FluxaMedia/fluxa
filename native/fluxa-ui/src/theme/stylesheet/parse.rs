@@ -1,5 +1,6 @@
 use super::css::{Ancestor, CLASS_WEIGHT, Selector};
 use super::*;
+use crate::theme::motion::Ease;
 
 impl Sheet {
     pub(super) fn add(
@@ -22,16 +23,24 @@ impl Sheet {
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned)
         };
+        let motion = |key: &str| {
+            text(key)
+                .map(|spec| Animation::parse(&name, &spec))
+                .transpose()
+        };
         let block = Block {
             query,
             rank: Rank { weight, ..rank },
             source,
             layer: layer_from(&name, value)?,
             transition: text("transition"),
-            easing: text("easing"),
-            animation: text("animation")
-                .map(|spec| Animation::parse(&name, &spec))
+            easing: text("easing")
+                .map(|spec| Ease::parse(&spec).ok_or_else(|| format!("{name}.easing: unknown {spec}")))
                 .transpose()?,
+            animation: motion("animation")?,
+            exit: motion("exit")?,
+            arrival: text("arrival"),
+            reflow: text("reflow"),
             ancestors,
             modifiers,
         };
@@ -155,6 +164,8 @@ impl Selector {
 const PROPERTIES: &[&str] = &[
     "align",
     "animation",
+    "arrival",
+    "reflow",
     "aspect",
     "backdrop",
     "bleed",
@@ -164,6 +175,7 @@ const PROPERTIES: &[&str] = &[
     "direction",
     "display",
     "easing",
+    "exit",
     "extends",
     "fill",
     "flex-fill",
@@ -195,6 +207,7 @@ const PROPERTIES: &[&str] = &[
     "text",
     "text-align",
     "transition",
+    "translate",
     "width",
 ];
 
@@ -225,10 +238,13 @@ pub(super) fn is_property(name: &str) -> bool {
 pub(super) fn check(props: &serde_json::Map<String, Value>) -> Result<(), String> {
     let value = Value::Object(props.clone());
     parse_patch("", &value).map_err(|error| error.trim_start_matches('.').to_owned())?;
-    match value.get("animation").and_then(Value::as_str) {
-        Some(spec) => Animation::parse("", spec).map(drop),
-        None => Ok(()),
+    for spec in ["animation", "exit"]
+        .iter()
+        .filter_map(|key| value.get(*key).and_then(Value::as_str))
+    {
+        Animation::parse("", spec)?;
     }
+    Ok(())
 }
 
 impl Query {
@@ -311,18 +327,26 @@ impl Animation {
         let mut animation = Animation {
             name: String::new(),
             duration: 1.0,
+            pace: None,
             delay: 0.0,
-            easing: Easing::Linear,
+            easing: Ease::Token,
             infinite: false,
             alternate: false,
         };
         let mut times = 0;
-        for word in spec.split_whitespace() {
-            match word {
+        if spec.trim() == "none" {
+            animation.name = "none".to_owned();
+            return Ok(animation);
+        }
+        for word in top_level(spec, ' ') {
+            if let Some(easing) = Ease::parse(&word) {
+                animation.easing = easing;
+                continue;
+            }
+            match word.as_str() {
                 "infinite" => animation.infinite = true,
                 "alternate" => animation.alternate = true,
-                "linear" => animation.easing = Easing::Linear,
-                "ease-out" | "out" => animation.easing = Easing::Out,
+                "fast" | "normal" | "slow" => animation.pace = Some(word),
                 other => {
                     let time = if let Some(ms) = other.strip_suffix("ms") {
                         Some(number(rule, ms)? / 1000.0)
@@ -471,6 +495,9 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             .get("rotate")
             .and_then(Value::as_f64)
             .map(|degrees| degrees as f32),
+        translate: value.get("translate").and_then(Value::as_array).map(|parts| {
+            std::array::from_fn(|i| parts.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32)
+        }),
         margin: length("margin")?,
         width: length("width")?,
         width_vw: view("width", "vw"),
