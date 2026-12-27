@@ -237,8 +237,6 @@
             "enum": [
               "home",
               "discover",
-              "movies",
-              "series",
               "library"
             ]
           },

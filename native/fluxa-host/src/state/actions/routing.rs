@@ -70,18 +70,9 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             }
             NativeAction::Browse { content_type } => {
                 state.discover.query.clear();
-                state.discover.browsing = true;
                 state
                     .pending_native_actions
                     .push(NativeAction::DiscoverType { content_type });
-                NativeAction::Navigate {
-                    destination: Route::Discover,
-                }
-            }
-            NativeAction::Navigate {
-                destination: Route::Discover,
-            } => {
-                state.discover.browsing = false;
                 NativeAction::Navigate {
                     destination: Route::Discover,
                 }

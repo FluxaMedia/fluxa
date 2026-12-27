@@ -31,26 +31,17 @@ pub fn set_nav_language(language: &str) {
     }
 }
 
-const NAV_KEYS: [&str; 6] = [
-    "home",
-    "discover",
-    "movies",
-    "series",
-    "library",
-    "downloads",
-];
+const NAV_KEYS: [&str; 4] = ["home", "discover", "library", "downloads"];
 pub(crate) fn nav_text(key: &str) -> String {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
     localized(key, &language)
 }
 
-pub(crate) fn nav_labels() -> [String; 6] {
+pub(crate) fn nav_labels() -> [String; 4] {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
     [
         "nav.home",
         "nav.discover",
-        "auto.movies",
-        "auto.series_02b3bdba",
         "nav.library",
         "library.downloads",
     ]
@@ -75,45 +66,18 @@ pub(crate) fn nav_entries() -> Vec<(usize, String)> {
 
 pub fn nav_data(active: &str) -> serde_json::Value {
     let screens = NAV_KEYS;
-    let icons = [
-        "NavHome",
-        "NavSearch",
-        "NavMovies",
-        "NavSeries",
-        "NavLibrary",
-        "Downloads",
-    ];
+    let icons = ["NavHome", "NavSearch", "NavLibrary", "Downloads"];
     let items: Vec<_> = nav_entries()
         .into_iter()
         .map(|(index, label)| {
-            let class = if screens[index] == active {
-                "navbar-item-active"
-            } else {
-                "navbar-item"
-            };
-            let content_type = match screens[index] {
-                "movies" => "movie",
-                "series" => "series",
-                _ => "",
-            };
-            let class = if content_type.is_empty() {
-                class.to_owned()
-            } else {
-                format!("{class} browse")
-            };
+            let active = screens[index] == active;
             serde_json::json!({
-                "screen": if content_type.is_empty() { screens[index] } else { "discover" },
-                "contentType": content_type,
+                "screen": screens[index],
                 "label": label,
                 "icon": icons[index],
-                "class": class,
-                "state": match (screens[index] == active, content_type.is_empty()) {
-                    (true, true) => "active",
-                    (true, false) => "active browse",
-                    (false, true) => "",
-                    (false, false) => "browse",
-                },
-                "active": screens[index] == active,
+                "class": if active { "navbar-item-active" } else { "navbar-item" },
+                "state": if active { "active" } else { "" },
+                "active": active,
             })
         })
         .collect();

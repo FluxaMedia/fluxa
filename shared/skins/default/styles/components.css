@@ -278,7 +278,6 @@ dialog[wider] { max-width: 35rem; }
 
 .toast, .stats-panel, .popover, .inspector { background: var(--surface); border: 1px solid var(--ink-faint); }
 
-.nav-dock .browse { display: none; }
 
 a:hover, a:focus, a:selected { color: var(--ink-full); }
 a:focus, a:selected { background: var(--ink-raised); outline: none; }

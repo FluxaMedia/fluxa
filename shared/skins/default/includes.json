@@ -18,8 +18,7 @@
           "action": {
             "name": "navigate",
             "args": {
-              "screen": "{item.screen}",
-              "contentType": "{item.contentType}"
+              "screen": "{item.screen}"
             }
           },
           "children": [
@@ -191,8 +190,7 @@
           "action": {
             "name": "navigate",
             "args": {
-              "screen": "{item.screen}",
-              "contentType": "{item.contentType}"
+              "screen": "{item.screen}"
             }
           },
           "children": [
