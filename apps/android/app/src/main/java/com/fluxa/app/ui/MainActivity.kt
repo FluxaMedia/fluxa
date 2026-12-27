@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private var pipState = 0
     private var stopped = false
     private var leftPip = false
+    private var pickingFont = false
 
     private val pipToggle = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
         host.renderer.onExternalPlay = { request ->
             if (!ExternalPlayer.open(this, request)) host.renderer.externalFailed()
         }
+        if (FontPicker.available(this)) host.renderer.onFontRequest = ::pickFont
         host.renderer.onInstallApk = { path -> ApkInstaller.install(this, path) }
         host.renderer.onNativeAction = { Log.i("FluxaNativeRenderer", "Unhandled native actions: $it") }
         host.renderer.dispatchCoreCommand(
@@ -109,9 +111,37 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FontPicker.REQUEST) {
+            pickingFont = false
+            takeFont(data?.data.takeIf { resultCode == RESULT_OK })
+            return
+        }
         if (requestCode != ExternalPlayer.REQUEST) return
         val position = ExternalPlayer.result(data) ?: return
         host.renderer.externalFinished(position.positionMs, position.durationMs)
+    }
+
+    private fun pickFont() {
+        pickingFont = true
+        runCatching { FontPicker.open(this) }.onFailure {
+            pickingFont = false
+            host.renderer.fontPickFailed(it.toString())
+        }
+    }
+
+    private fun takeFont(uri: Uri?) {
+        if (uri == null) {
+            host.renderer.fontPicked(null)
+            return
+        }
+        val context = applicationContext
+        Thread {
+            val copy = runCatching { FontPicker.copy(context, uri) }
+            runOnUiThread {
+                copy.onSuccess(host.renderer::fontPicked)
+                    .onFailure { host.renderer.fontPickFailed(it.toString()) }
+            }
+        }.start()
     }
 
     override fun onResume() {
@@ -153,7 +183,7 @@ class MainActivity : Activity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipState == 0) return
+        if (pipState == 0 || pickingFont) return
         val params = pipParams() ?: return
         enterPictureInPictureMode(params)
     }

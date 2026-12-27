@@ -36,10 +36,10 @@ pub struct SettingsRow {
 
 impl SettingsRow {
     pub fn choices(&self) -> &'static [&'static str] {
-        if self.key == "themeId" {
-            fluxa_theme::theme::choice_keys()
-        } else {
-            self.fixed
+        match self.key {
+            "themeId" => fluxa_theme::theme::choice_keys(),
+            super::SUBTITLE_FONT_KEY => super::fonts::choices(),
+            _ => self.fixed,
         }
     }
 }

@@ -111,6 +111,8 @@ pub use screens::profiles::{
     profiles_data,
 };
 pub use screens::settings::{
+    SUBTITLE_FONT_ADD, SUBTITLE_FONT_DEFAULT, SUBTITLE_FONT_KEY, SUBTITLE_FONT_REMOVE,
+    can_add_subtitle_font, set_subtitle_fonts, subtitle_font_names, subtitle_fonts_available,
     ACCOUNT_PROVIDERS, ADDON_NAME_LIMIT, APP_ICON_KEY, AccountPrompt, AmbientCatalogRow,
     BadgeCustomRow, BadgePackRow, CollectionEdit, CollectionListRow, DetailSectionRow, FieldKind,
     FolderEdit, FormatterPresetRow, FormatterRow, POSTER_FIELDS, PlayerBadgeChoice,

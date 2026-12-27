@@ -184,7 +184,7 @@ pub(in super::super) const SUBTITLE_LANGUAGE_OPTIONS: &[&str] = &[
     "sl", "fi", "sv", "ta", "te", "th", "tr", "uk", "vi", "is", "cs", "he", "ur", "ar", "fa",
 ];
 
-pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 18] = [
+pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 19] = [
     row(
         "Preferred audio",
         "preferredAudioLanguage",
@@ -207,6 +207,7 @@ pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 18] = [
         LANGUAGE_OPTIONS,
     ),
     row("Auto-enable subtitles", "autoEnableSubtitles", &[]),
+    row("Subtitle font", "subtitleFont", &[]),
     row(
         "Subtitle position",
         "subtitlePosition",
@@ -261,7 +262,7 @@ pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 18] = [
 
 pub(in super::super) const SUBTITLES_GROUPS: [(usize, &str); 2] = [
     (6, "settings.group.audio_subtitles"),
-    (12, "settings.group.subtitle_style"),
+    (13, "settings.group.subtitle_style"),
 ];
 
 pub(in super::super) const PLAYER_SETTINGS: [SettingsRow; 18] = [

@@ -923,6 +923,9 @@ pub(crate) fn apply_choice(state: &mut RendererState, route: Route, key: &str, v
             let shown = crate::skins::field_value(&value).is_some_and(|flag| flag == "true");
             crate::skins::set_field(&value, if shown { String::new() } else { "true".to_owned() });
         }
+        fluxa_ui::SUBTITLE_FONT_REMOVE => {
+            crate::system::subtitle_fonts::remove(state, &value);
+        }
         "downloadDir" => {
             state.storage_polled = None;
             state

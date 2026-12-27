@@ -344,6 +344,28 @@ pub unsafe extern "C" fn fluxa_renderer_external_failed(renderer: *const FluxaRe
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_offer_fonts(renderer: *const FluxaRenderer) {
+    if let Some(renderer) = unsafe { renderer.as_ref() } {
+        renderer.offer_font_requests();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_take_font_request(renderer: *const FluxaRenderer) -> bool {
+    unsafe { renderer.as_ref() }.is_some_and(FluxaHost::take_font_request)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_font_picked(
+    renderer: *const FluxaRenderer,
+    path: *const c_char,
+) {
+    if let Some(renderer) = unsafe { renderer.as_ref() } {
+        renderer.font_picked(unsafe { text(path) }.map(PathBuf::from));
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_renderer_take_app_icon(
     renderer: *const FluxaRenderer,
 ) -> *mut c_char {

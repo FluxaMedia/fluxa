@@ -1,4 +1,6 @@
+use super::super::{apply_subtitle_style, drop_loaded_font};
 use super::*;
+use fluxa_ui::{SUBTITLE_FONT_DEFAULT, SUBTITLE_FONT_KEY};
 
 pub(super) fn stepper(
     label: String,
@@ -132,6 +134,10 @@ pub(super) fn style_rows(player: &PlayerSession) -> Vec<(PanelRow, Item)> {
         force.0.detail = Some(text("settings.row.subtitleForceStyle.description"));
         rows.push(force);
     }
+    if shows(SUBTITLE_FONT_KEY) && fluxa_ui::subtitle_fonts_available() {
+        rows.push(section(text("player.subtitle_font")));
+        rows.extend(font_rows(player));
+    }
     rows.push(section(text("player.style_text")));
     rows.extend(numeric(text("player.style_size"), "subtitleSize"));
     if shows("subtitleColor") {
@@ -196,6 +202,49 @@ pub(super) fn style_rows(player: &PlayerSession) -> Vec<(PanelRow, Item)> {
     rows
 }
 
+fn font_rows(player: &PlayerSession) -> Vec<(PanelRow, Item)> {
+    let text = |key: &str| localized(key, &player.language);
+    let names = fluxa_ui::subtitle_font_names();
+    let used = player
+        .style
+        .get(SUBTITLE_FONT_KEY)
+        .and_then(Value::as_str)
+        .filter(|used| names.contains(used));
+    let mut rows = vec![row(
+        text("settings.subtitle_font_default"),
+        None,
+        used.is_none(),
+        Item::Font(SUBTITLE_FONT_DEFAULT),
+    )];
+    for name in names {
+        rows.push(row(
+            (*name).to_owned(),
+            None,
+            used == Some(*name),
+            Item::Font(name),
+        ));
+        rows.push((
+            PanelRow {
+                step: Some(PanelStep::Remove),
+                ..Default::default()
+            },
+            Item::FontRemove(name),
+        ));
+    }
+    if fluxa_ui::can_add_subtitle_font() {
+        let mut add = row(
+            text("settings.upload_custom_font"),
+            None,
+            false,
+            Item::FontAdd,
+        );
+        add.0.icon = Some("Plus".to_owned());
+        add.0.detail = Some(text("settings.upload_custom_font_desc"));
+        rows.push(add);
+    }
+    rows
+}
+
 pub(in super::super) fn saved_style(settings: &fluxa_ui::SettingsModel) -> Value {
     fluxa_ui::subtitle_style_defaults()
         .into_iter()
@@ -223,7 +272,10 @@ fn style_controls(player: &PlayerSession) -> Value {
     .unwrap_or_default()
 }
 
-pub(super) fn style_note(player: &PlayerSession) -> Option<String> {
+pub(super) fn style_message(player: &PlayerSession) -> Option<String> {
+    if let Some(problem) = player.font_problem {
+        return Some(localized(problem, &player.language));
+    }
     let note = style_controls(player)["note"].as_str()?.to_owned();
     Some(localized(
         &format!("player.style_note_{note}"),
@@ -298,10 +350,58 @@ pub(super) fn put_style(state: &mut RendererState, changes: Vec<(&'static str, V
     }
     let style = saved_style(&state.settings);
     if let Some(video) = state.video.as_mut() {
-        super::super::apply_subtitle_style(video.as_mut(), &style);
+        apply_subtitle_style(
+            video.as_mut(),
+            &style,
+            &state.subtitle_fonts,
+            &mut state.sent_style,
+        );
     }
     if let Some(player) = state.player.as_mut() {
         player.style = style;
+    }
+}
+
+pub(crate) fn set_subtitle_font(state: &mut RendererState, name: &str) {
+    put_style(state, vec![(SUBTITLE_FONT_KEY, json!(name))]);
+}
+
+pub(crate) fn use_new_subtitle_font(state: &mut RendererState, name: &str) {
+    if state.settings.str_value(SUBTITLE_FONT_KEY) == Some(name)
+        && let Some(video) = state.video.as_mut()
+    {
+        drop_loaded_font(video.as_mut(), &mut state.sent_style);
+    }
+    set_subtitle_font(state, name);
+}
+
+pub(crate) fn show_font_problem(state: &mut RendererState, problem: &'static str) -> bool {
+    let shown = tuning(state);
+    if let Some(player) = state.player.as_mut().filter(|_| shown) {
+        player.font_problem = Some(problem);
+        player.touch();
+    }
+    shown
+}
+
+pub(crate) fn hold_for_picker(state: &mut RendererState) -> bool {
+    let playing = state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.loaded_url.is_some() && !player.status.paused);
+    if playing {
+        mpv(state, "pause", "yes");
+    }
+    playing
+}
+
+pub(crate) fn resume_after_picker(state: &mut RendererState) {
+    if state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.loaded_url.is_some())
+    {
+        mpv(state, "pause", "no");
     }
 }
 

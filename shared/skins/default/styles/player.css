@@ -229,6 +229,7 @@ li, .actions, .player-loading-mark { gap: var(--gap-base); align-items: center; 
 .panel-list.tuning .wide-only { display: none; }
 .panel-list.tuning .compact-only { display: flex; }
 .panel-list.tuning .sheet-scroll { height: 34vh; }
+.select-pair { gap: var(--gap-tight); align-items: center; }
 
 .episodes-head { gap: var(--space-3); }
 

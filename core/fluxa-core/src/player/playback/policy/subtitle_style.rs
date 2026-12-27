@@ -2,9 +2,11 @@ use serde_json::{Value, json};
 
 const BASE_COLOR_WHITE: u32 = 0xFFFFFF;
 const SHADOW_COLOR: &str = "#C0000000";
+const DEFAULT_FONT: &str = "sans-serif";
 const GAP_ABOVE_SHEET: f64 = 0.03;
 
-const COLOR_AND_BORDER_KEYS: [&str; 8] = [
+const COLOR_AND_BORDER_KEYS: [&str; 9] = [
+    "subtitleFont",
     "subtitleColor",
     "subtitleTextOpacity",
     "subtitleOutlineColor",
@@ -42,7 +44,7 @@ pub(crate) fn subtitle_style_plan_json(input: &str) -> Option<String> {
     } else {
         "scale"
     };
-    let options = json!([
+    let mut options = json!([
         ["sub-scale", format!("{:.2}", size / 100.0)],
         ["sub-color", argb(text, text_alpha)],
         ["sub-back-color", back],
@@ -53,6 +55,16 @@ pub(crate) fn subtitle_style_plan_json(input: &str) -> Option<String> {
         ["sub-shadow-offset", shadow],
         ["sub-ass-override", override_mode],
     ]);
+    let text_of = |key: &str| settings[key].as_str().filter(|text| !text.is_empty());
+    let font = match (text_of("subtitleFont"), text_of("subtitleFontDir")) {
+        (Some(name), Some(folder)) => Some((folder, name)),
+        _ if settings["subtitleFontApplied"] == true => Some(("", DEFAULT_FONT)),
+        _ => None,
+    };
+    if let (Some((folder, name)), Some(options)) = (font, options.as_array_mut()) {
+        options.push(json!(["sub-fonts-dir", folder]));
+        options.push(json!(["sub-font", name]));
+    }
     serde_json::to_string(&options).ok()
 }
 
@@ -184,6 +196,21 @@ mod tests {
         let plan = options(json!({"subtitleBackgroundOpacity": "0.0", "subtitleShadow": true}));
         assert_eq!(get(&plan, "sub-back-color"), "#C0000000");
         assert_eq!(get(&plan, "sub-shadow-offset"), "3");
+    }
+
+    #[test]
+    fn a_font_missing_on_this_device_falls_back_to_the_default() {
+        let used = options(json!({"subtitleFont": "Lora", "subtitleFontDir": "/fonts/1"}));
+        assert_eq!(get(&used, "sub-font"), "Lora");
+        let missing = options(json!({"subtitleFont": "Lora", "subtitleFontApplied": true}));
+        assert_eq!(get(&missing, "sub-fonts-dir"), "");
+        assert_eq!(get(&missing, "sub-font"), "sans-serif");
+    }
+
+    #[test]
+    fn an_untouched_font_leaves_the_mpv_config_alone() {
+        let plan = options(json!({"subtitleFont": "default"}));
+        assert!(!plan.iter().any(|(name, _)| name.starts_with("sub-font")));
     }
 
     fn controls(input: Value) -> (Vec<String>, Value) {

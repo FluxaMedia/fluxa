@@ -43,11 +43,15 @@ pub enum PanelStep {
     Swatch,
     Choices(usize),
     Choice,
+    Remove,
 }
 
 impl PanelStep {
     pub(super) fn follows_lead(self) -> bool {
-        matches!(self, Self::Minus | Self::Plus | Self::Swatch | Self::Choice)
+        matches!(
+            self,
+            Self::Minus | Self::Plus | Self::Swatch | Self::Choice | Self::Remove
+        )
     }
 }
 

@@ -2439,6 +2439,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "skrifa",
  "wasm-bindgen-futures",
  "web-time",
  "wgpu",

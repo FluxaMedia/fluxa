@@ -912,6 +912,10 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
                 .collect(),
             _ => Vec::new(),
         };
+        let removable = panel
+            .rows
+            .get(index + 1)
+            .is_some_and(|next| next.step == Some(PanelStep::Remove));
         let mut value = serde_json::Map::new();
         value.insert("index".into(), index.into());
         value.insert("label".into(), row.label.clone().into());
@@ -931,8 +935,9 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         value.insert("chevron".into(), row.chevron.into());
         value.insert("separated".into(), row.separated.into());
         value.insert("kind".into(), kind.into());
-        value.insert("plain".into(), (kind == "plain").into());
+        value.insert("plain".into(), (kind == "plain" && !removable).into());
         value.insert("value_kind".into(), (kind == "value").into());
+        value.insert("removable".into(), removable.into());
         value.insert("minus".into(), (index + 1).into());
         value.insert("plus".into(), (index + 2).into());
         value.insert("trail".into(), trail.into());

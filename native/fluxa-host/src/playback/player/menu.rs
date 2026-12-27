@@ -1,5 +1,9 @@
 mod style;
 use style::*;
+pub(crate) use style::{
+    hold_for_picker, resume_after_picker, set_subtitle_font, show_font_problem,
+    use_new_subtitle_font,
+};
 pub(super) use style::{saved_style, tick_subtitle_lift};
 mod tracks;
 use tracks::*;
@@ -61,6 +65,9 @@ enum Item {
     LanguageBack,
     StyleBack,
     StyleReset,
+    Font(&'static str),
+    FontAdd,
+    FontRemove(&'static str),
     CloseMenu,
 }
 
@@ -149,7 +156,9 @@ pub(super) fn model(player: &PlayerSession, menu: Menu) -> PlayerPanel {
     let (title, rows) = items(player, menu);
     PlayerPanel {
         title,
-        message: (menu == Menu::Style).then(|| style_note(player)).flatten(),
+        message: (menu == Menu::Style)
+            .then(|| style_message(player))
+            .flatten(),
         rows: rows.into_iter().map(|(row, _)| row).collect(),
         list: true,
         tuning: menu == Menu::Style,
@@ -181,6 +190,7 @@ pub(super) fn open(state: &mut RendererState, menu: Menu) {
     let style = saved_style(&state.settings);
     if let Some(player) = state.player.as_mut() {
         player.style = style;
+        player.font_problem = None;
         player.track_lang = None;
         let toggled = matches!(player.panel, Some(Panel::Menu(open)) if open == menu);
         player.panel = (!toggled).then_some(Panel::Menu(menu));
@@ -196,6 +206,7 @@ pub(super) fn activate_row(state: &mut RendererState, menu: Menu, index: usize) 
         return;
     };
     player.touch();
+    player.font_problem = None;
     match item {
         Item::None => {}
         Item::Language(subtitles, name) => player.track_lang = Some((subtitles, name)),
@@ -271,6 +282,9 @@ pub(super) fn activate_row(state: &mut RendererState, menu: Menu, index: usize) 
         Item::StyleStep(key, direction) => shift_style(state, key, direction),
         Item::StyleSet(key, option) => put_style(state, vec![(key, json!(option))]),
         Item::StyleReset => reset_style(state),
+        Item::Font(name) => set_subtitle_font(state, name),
+        Item::FontAdd => crate::system::subtitle_fonts::add(state),
+        Item::FontRemove(name) => crate::system::subtitle_fonts::remove(state, name),
         Item::Upscaling => super::toggle_upscaling(state),
         Item::UpscalingMode => player.panel = Some(Panel::Menu(Menu::UpscalingModes)),
         Item::UpscalingPreset(mode) => {

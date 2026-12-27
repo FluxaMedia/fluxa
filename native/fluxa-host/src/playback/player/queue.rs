@@ -144,6 +144,8 @@ pub(super) fn load_resolved(
     settings: &SettingsModel,
     session: Option<&SessionHandle>,
     snapshot: &Snapshot,
+    fonts: &crate::system::subtitle_fonts::State,
+    sent_style: &mut SentStyle,
 ) {
     if player.loaded_url.is_none()
         && let Some(url) = snapshot
@@ -210,7 +212,8 @@ pub(super) fn load_resolved(
                 video.command(VideoCommand::Shaders(shader_chain(settings)));
                 video.command(VideoCommand::Motion(motion_profile(settings)));
                 video.command(VideoCommand::Fit(video_fit(settings).to_owned()));
-                apply_subtitle_style(video.as_mut(), &settings.values);
+                sent_style.send_again();
+                apply_subtitle_style(video.as_mut(), &settings.values, fonts, sent_style);
                 player.loaded_url = Some(url.to_owned());
                 previews.loaded();
                 player.trickplay = trickplay;

@@ -53,6 +53,13 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     var onAppIcon: ((String) -> Unit)? = null
     var onOpenUrl: ((String) -> Boolean)? = null
     var onExternalPlay: ((String) -> Unit)? = null
+    var onFontRequest: (() -> Unit)? = null
+    fun fontPicked(path: String?) {
+        if (nativeHandle != 0L) NativeRenderer.fontPickedNative(nativeHandle, path.orEmpty())
+    }
+    fun fontPickFailed(error: String) {
+        if (nativeHandle != 0L) NativeRenderer.fontPickFailedNative(nativeHandle, error)
+    }
     fun externalFinished(positionMs: Long, durationMs: Long) {
         if (nativeHandle != 0L) NativeRenderer.externalFinishedNative(nativeHandle, positionMs, durationMs)
     }
@@ -111,6 +118,9 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         val externalPlay = NativeRenderer.takeExternalPlayNative(nativeHandle)
         if (!externalPlay.isNullOrEmpty()) {
             post { onExternalPlay?.invoke(externalPlay) }
+        }
+        if (NativeRenderer.takeFontRequestNative(nativeHandle)) {
+            post { onFontRequest?.invoke() }
         }
         val installApk = NativeRenderer.takeInstallApkNative(nativeHandle)
         if (!installApk.isNullOrEmpty()) {
@@ -256,6 +266,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
                 resources.displayMetrics.density,
                 context.cacheDir.resolve("native-artwork").absolutePath,
             )
+            if (onFontRequest != null) NativeRenderer.offerFontsNative(nativeHandle)
             sessionDataDir?.let { dir ->
                 legacyProfilesJson?.invoke()?.let { NativeRenderer.importLegacyNative(dir, it) }
                 NativeRenderer.startSessionNative(nativeHandle, dir)
@@ -934,6 +945,10 @@ private object NativeRenderer {
     @JvmStatic external fun externalFinishedNative(handle: Long, positionMs: Long, durationMs: Long)
     @JvmStatic external fun externalFailedNative(handle: Long)
     @JvmStatic external fun takeInstallApkNative(handle: Long): String?
+    @JvmStatic external fun offerFontsNative(handle: Long)
+    @JvmStatic external fun takeFontRequestNative(handle: Long): Boolean
+    @JvmStatic external fun fontPickedNative(handle: Long, path: String)
+    @JvmStatic external fun fontPickFailedNative(handle: Long, error: String)
     @JvmStatic external fun launcherFeedNative(handle: Long): String?
     @JvmStatic external fun canGoBackNative(handle: Long): Boolean
     @JvmStatic external fun backNative(handle: Long): Boolean
