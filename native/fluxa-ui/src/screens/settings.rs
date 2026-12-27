@@ -113,7 +113,7 @@ fn row_forms(key: &str) -> Forms {
         | "playerShowVolume"
         | "playerShowFullscreen" => DESKTOP,
         "notificationsEnabled" => MOBILE.and(DESKTOP),
-        "transparentSidebar" | "growHeroOnTrailer" => TV,
+        "transparentSidebar" | "growHeroOnTrailer" | "heroColorBackground" => TV,
         "navLayout"
         | "navSidebarMode"
         | "homeCategoryBar"
@@ -312,6 +312,9 @@ fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
     match key {
         "reuseLastStreamTtlHours" => settings.bool_value("reuseLastStream"),
         "posterHoverPreviewDelay" => settings.bool_value("posterHoverPreview"),
+        "heroColorBackground" => {
+            settings.bool_value("showHeroSection") && settings.bool_value("followFocusHero")
+        }
         _ if key.starts_with("posterWeight") && key != "posterWeights" => {
             settings.str_value("posterWeights") == Some("custom")
         }

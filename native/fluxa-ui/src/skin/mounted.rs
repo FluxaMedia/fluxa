@@ -11,6 +11,7 @@ use taffy::{AlignItems, AlignSelf, JustifyContent};
 
 mod arrange;
 mod art;
+mod dissolve;
 mod draw;
 mod measure;
 mod paint;

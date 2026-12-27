@@ -122,6 +122,7 @@ pub(crate) struct ArtworkLoader {
     focus: HashMap<String, std::sync::Arc<[f32]>>,
     frost: HashMap<String, std::sync::Arc<[u8]>>,
     frosted: HashMap<String, fluxa_ui::gfx::TextureHandle>,
+    wash: Option<super::wash::Wash>,
     access_counter: u64,
     disabled: bool,
 }
@@ -257,6 +258,7 @@ impl ArtworkLoader {
             focus: HashMap::new(),
             frost: HashMap::new(),
             frosted: HashMap::new(),
+            wash: None,
             access_counter: 0,
             disabled: std::env::var_os("FLUXA_NATIVE_DISABLE_ARTWORK").is_some(),
         }
@@ -302,6 +304,9 @@ impl ArtworkLoader {
         self.rasterize_emoji(context);
         self.ingest(context, gate);
         self.advance_animations(context);
+        if let Some(wash) = &mut self.wash {
+            wash.advance(context);
+        }
     }
 
     pub(crate) fn hold_uploads(&mut self, moving: bool) {
@@ -914,6 +919,33 @@ impl ArtworkLoader {
         let id = texture.id();
         self.frosted.insert(key.clone(), texture);
         Some(id)
+    }
+
+    pub(crate) fn wash(&mut self, url: Option<&str>, seconds: f32) -> Option<fluxa_ui::gfx::TextureId> {
+        let key = url
+            .and_then(fluxa_artwork::normalize_url)
+            .and_then(|url| self.latest_keys.get(&url))
+            .cloned();
+        let waiting = url.is_some() && key.as_ref().is_none_or(|key| !self.frost.contains_key(key));
+        if let Some(wash) = &self.wash
+            && (waiting || wash.shows(key.as_ref()))
+        {
+            return Some(wash.id());
+        }
+        let key = key.filter(|_| !waiting);
+        let pixels = match key.as_ref().and_then(|key| self.frost.get(key)) {
+            Some(frost) => fluxa_artwork::wash(frost),
+            None => fluxa_artwork::neutral_wash(),
+        };
+        let context = self.context.clone()?;
+        match &mut self.wash {
+            Some(wash) => {
+                wash.turn(key, pixels, seconds);
+                context.request_repaint();
+            }
+            None => self.wash = Some(super::wash::Wash::new(&context, key, pixels)),
+        }
+        self.wash.as_ref().map(super::wash::Wash::id)
     }
 
     pub(crate) fn focus(&self, url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {

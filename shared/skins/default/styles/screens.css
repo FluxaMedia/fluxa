@@ -148,6 +148,7 @@ hero-synopsis-size { font-size: var(--text-md); }
 .pinned-hero, .hero-space { height: calc(44vh * var(--hero-size)); transition: 0.22s; }
 .pinned-hero.under-nav, .hero-space.under-nav { height: calc(29vh * var(--hero-size)); }
 .pinned-hero { width: 100vw; background: var(--background); }
+.page-wash { width: 100vw; height: 100vh; background: var(--background); }
 
 .hero-tail { height: 40vh; }
 

@@ -209,6 +209,13 @@
   .pinned-hero .scrim-bottom {
     background: linear-gradient(to bottom, transparent 45%, var(--background) 100%);
   }
+  .pinned-hero.washed .hero-media { height: 99%; }
+  .pinned-hero.washed .scrim-side {
+    background: linear-gradient(to right, var(--background) 28%, color-mix(in srgb, var(--background) 95%, transparent) 37%, color-mix(in srgb, var(--background) 80%, transparent) 47%, color-mix(in srgb, var(--background) 47%, transparent) 58%, color-mix(in srgb, var(--background) 16%, transparent) 70%, transparent 82%);
+  }
+  .pinned-hero.washed .scrim-bottom {
+    background: linear-gradient(to bottom, transparent 38%, color-mix(in srgb, var(--background) 15%, transparent) 52%, color-mix(in srgb, var(--background) 50%, transparent) 68%, color-mix(in srgb, var(--background) 85%, transparent) 84%, var(--background) 97%);
+  }
   .pinned-hero .hero-content {
     padding: calc(45px * var(--spacing)) var(--space-5) calc(15px * var(--spacing)) var(--step-24);
     gap: calc(9px * var(--spacing));

@@ -20,6 +20,8 @@ pub use blocks::{BlockFormat, Packed, resident_estimate, set_block_format};
 mod framing;
 use framing::*;
 pub use framing::{FROST_SIZE, column_profile, framing_center};
+mod wash;
+pub use wash::{WASH_SIZE, neutral_wash, wash};
 mod cache;
 mod gate;
 use gate::*;

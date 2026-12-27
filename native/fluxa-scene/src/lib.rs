@@ -1115,7 +1115,7 @@ fn build_primitive(
                 ),
                 None => (MODE_FILL, [0.0; 4]),
             };
-            let clip = match (&ramp, mode == MODE_FILL && border.is_none()) {
+            let clip = match (&ramp, mode != MODE_BACKDROP && border.is_none()) {
                 (Some(ramp), true) => painted(ramp, physical(*rect, scale), clip),
                 _ => clip,
             };

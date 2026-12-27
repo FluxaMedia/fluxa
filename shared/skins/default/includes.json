@@ -160,7 +160,8 @@
     "type": "column",
     "class": "sidebar {nav.sidebarStyle}",
     "props": {
-      "group": "sidebar"
+      "group": "sidebar",
+      "wash": "{wash}"
     },
     "children": [
       {
@@ -469,7 +470,8 @@
         "src": "{background}",
         "props": {
           "fit": "cover",
-          "focus": 0.2
+          "focus": 0.2,
+          "dissolve": "{dissolve}"
         }
       },
       {
@@ -488,7 +490,10 @@
   },
   "pinned_hero": {
     "type": "stack",
-    "class": "pinned-hero {home.heroClass} {home.focusHero.trailing} {home.heroOpen}",
+    "class": "pinned-hero {home.focusHero.washed} {home.heroClass} {home.focusHero.trailing} {home.heroOpen}",
+    "props": {
+      "wash": "{home.focusHero.wash}"
+    },
     "children": [
       {
         "include": "hero_media",
@@ -496,16 +501,23 @@
           "background": "home.focusHero.backgroundUrl",
           "item": "home.focusHero.itemId",
           "trailers": "home.focusHero.trailers",
-          "trailerFocus": "0.2"
+          "trailerFocus": "0.2",
+          "dissolve": "home.focusHero.wash"
         }
       },
       {
         "type": "column",
-        "class": "scrim-side fill-space"
+        "class": "scrim-side fill-space",
+        "props": {
+          "wash": "{home.focusHero.wash}"
+        }
       },
       {
         "type": "column",
-        "class": "scrim-bottom fill-space"
+        "class": "scrim-bottom fill-space",
+        "props": {
+          "wash": "{home.focusHero.wash}"
+        }
       },
       {
         "type": "column",

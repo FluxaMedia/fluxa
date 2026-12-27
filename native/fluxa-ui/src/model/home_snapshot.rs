@@ -187,6 +187,10 @@ pub fn home_model_with_rows(
             .unwrap_or_else(|| {
                 form_factor == UiFormFactorJson::Tv && crate::tv_default("followFocusHero")
             }),
+        hero_color_background: snapshot
+            .pointer("/settings/values/heroColorBackground")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
         expanded_posters: snapshot
             .pointer("/settings/values/expandedPosters")
             .and_then(serde_json::Value::as_bool)

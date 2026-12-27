@@ -1200,6 +1200,13 @@
       "category": "appearance"
     },
     {
+      "key": "heroColorBackground",
+      "type": "boolean",
+      "default": false,
+      "scope": "profile",
+      "category": "appearance"
+    },
+    {
       "key": "growHeroOnTrailer",
       "type": "boolean",
       "default": false,
