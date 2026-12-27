@@ -13,6 +13,7 @@ pub(crate) use addon_catalog::{
 pub(crate) use discover::discover_source_requests_json;
 pub(crate) use discover::{merge_discover_sources, merge_discover_sources_json};
 pub(crate) use input::search_input_action_json;
+pub use input::searches_while_typing;
 pub(crate) use search::{
     merge_search_sources, merge_search_sources_json, search_result_grouping_json,
 };

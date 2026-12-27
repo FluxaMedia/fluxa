@@ -1107,7 +1107,7 @@ pub(crate) fn sync_skin_search(state: &mut RendererState) {
     }
 }
 
-const SEARCH_DEBOUNCE: Duration = Duration::from_millis(350);
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(700);
 
 pub(crate) fn schedule_discover_search(state: &mut RendererState) {
     state.search_due = Some(Instant::now() + SEARCH_DEBOUNCE);
@@ -1130,19 +1130,17 @@ pub(crate) fn search_from_sidebar(state: &mut RendererState) {
 }
 
 fn open_search_input(state: &mut RendererState) -> bool {
-    let searching = state.ui.focused().is_some_and(|node| {
-        matches!(
-            node,
-            fluxa_ui::NODE_DISCOVER_SEARCH | fluxa_ui::NODE_SIDEBAR_SEARCH
-        )
-    });
+    let searching = state.route == Route::Discover
+        && crate::state::actions::edited_field(state).as_deref() == Some("discoverSearch");
     if !searching {
         return false;
     }
+    state.search_due = None;
     let Some(action) = core_value("searchInputAction", json!({"query": state.discover.query}))
         .and_then(|action| serde_json::from_value::<NativeAction>(action).ok())
     else {
-        return false;
+        submit_discover_search(state);
+        return true;
     };
     state.pending_native_actions.push(action);
     true
@@ -1150,10 +1148,14 @@ fn open_search_input(state: &mut RendererState) -> bool {
 
 pub(crate) fn request_discover_search(state: &mut RendererState) {
     crate::screens::recent_searches::refresh(state);
-    let query = state.discover.query.trim();
-    if query.chars().count() == 1 {
-        return;
+    let has_submit = state.home.form_factor != UiFormFactorJson::Tv;
+    if fluxa_core::searches_while_typing(&state.discover.query, has_submit) {
+        submit_discover_search(state);
     }
+}
+
+fn submit_discover_search(state: &mut RendererState) {
+    let query = state.discover.query.trim();
     let command = json!({
         "type": "searchRequested",
         "query": query,

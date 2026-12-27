@@ -38,6 +38,7 @@ pub mod types;
 pub mod bindings;
 
 pub mod snapshot;
+pub use catalog::search::searches_while_typing;
 pub use headless_engine::{Engine, PageUpdate, Update};
 pub use home::ranking::{home_hero_plan, home_hero_plan_over};
 pub use snapshot::{HomeSlice, Snapshot};

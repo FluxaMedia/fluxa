@@ -135,17 +135,21 @@ pub(crate) fn node_text(state: &RendererState, node: u64) -> Option<String> {
     })
 }
 
-pub(crate) fn commit_typed_fields(state: &mut RendererState) {
-    if state.welcome.is_some() {
-        return;
-    }
-    let editing = state
+pub(crate) fn edited_field(state: &RendererState) -> Option<String> {
+    state
         .access
         .field
         .as_ref()
         .and_then(|field| field.mounted_node)
         .or_else(|| state.ui.focused())
-        .and_then(crate::skins::field_name);
+        .and_then(crate::skins::field_name)
+}
+
+pub(crate) fn commit_typed_fields(state: &mut RendererState) {
+    if state.welcome.is_some() {
+        return;
+    }
+    let editing = edited_field(state);
     for (index, field) in fluxa_ui::POSTER_FIELDS.iter().enumerate() {
         if field.kind == fluxa_ui::FieldKind::Action {
             continue;

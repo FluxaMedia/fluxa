@@ -860,7 +860,7 @@ pub fn discover_data(discover: &DiscoverModel) -> serde_json::Value {
         "contentTypes": discover.content_types,
         "types": types,
         "results": discover.results,
-        "searching": !discover.query.trim().is_empty(),
+        "searching": discover.searching,
         "sections": discover
             .sections
             .iter()
