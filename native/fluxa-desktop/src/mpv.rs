@@ -731,7 +731,9 @@ impl Target {
             } else {
                 wgpu::TextureFormat::Bgra8Unorm
             },
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -791,7 +793,9 @@ fn render_loop(
             format: if hdr { 64 } else { 44 },
             w: size[0] as i32,
             h: size[1] as i32,
-            usage: (ash::vk::ImageUsageFlags::COLOR_ATTACHMENT | ash::vk::ImageUsageFlags::SAMPLED)
+            usage: (ash::vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | ash::vk::ImageUsageFlags::SAMPLED
+                | ash::vk::ImageUsageFlags::TRANSFER_DST)
                 .as_raw(),
             layout: target.layout,
             wait_semaphore: wait.as_raw(),
