@@ -440,6 +440,7 @@ impl MountedSkin {
         let mut scopes: IdMap<u64> = IdMap::default();
         let metrics = crate::geometry::metrics::active_key();
         let mut paned: IdMap<()> = IdMap::default();
+        let mut listed: IdMap<usize> = IdMap::default();
         loop {
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
@@ -548,6 +549,17 @@ impl MountedSkin {
                     frame.layout.pane.push(id);
                 }
             }
+            let list = if node.kind == "scroll" && prop(node, "axis") == "y" {
+                Some(widget.id)
+            } else {
+                parent.and_then(|parent| listed.get(&parent).copied())
+            };
+            if let Some(list) = list {
+                listed.insert(widget.id, list);
+                if focus_target(node).is_some() {
+                    frame.layout.scrolled.push((id, list as u64));
+                }
+            }
             if in_rail {
                 railed.insert(widget.id, ());
                 if focus_target(node).is_some() {
@@ -587,6 +599,7 @@ impl MountedSkin {
                 }
                 if let Some(target) = focus_target(node) {
                     frame.layout.focusable.push((id, rect));
+                    frame.layout.clipped.push((id, rect.intersect(inherited)));
                     frame.targets.push((id, target));
                 }
                 continue;
@@ -642,6 +655,9 @@ impl MountedSkin {
                     beneath.push(frame.layout.focusable.len());
                 }
                 frame.layout.focusable.push((id, rect));
+                if !inherited.contains_rect(rect) {
+                    frame.layout.clipped.push((id, rect.intersect(inherited)));
+                }
                 frame.targets.push((id, target));
             }
             let paint_clip = inherited.intersect(if input { rect } else { inherited });

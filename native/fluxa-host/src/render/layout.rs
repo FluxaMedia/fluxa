@@ -25,6 +25,7 @@ pub(crate) fn rebuild_current_ui(state: &mut RendererState) {
         // This path only runs when an input event has invalidated the
         // accessibility tree; the normal frame path borrows the layout.
         rebuild_ui_from_layout(state, &layout, size);
+        mark_scrolled(state, &layout);
     }
 }
 
@@ -281,6 +282,30 @@ pub(crate) fn reset_ui(state: &mut RendererState) {
         let mut ui = UiTree::default();
         ui.carry_dock_return(&state.ui);
         state.ui = ui;
+    }
+}
+
+pub(crate) fn mark_scrolled(state: &mut RendererState, layout: &HomeLayout) {
+    for (id, _) in &layout.focusable {
+        if let Some(node) = state.ui.node_mut(*id) {
+            node.clip = None;
+            node.scroller = None;
+        }
+    }
+    for (id, scroller) in &layout.scrolled {
+        if let Some(node) = state.ui.node_mut(*id) {
+            node.scroller = Some(*scroller);
+        }
+    }
+    for (id, shown) in &layout.clipped {
+        if let Some(node) = state.ui.node_mut(*id) {
+            node.clip = Some(fluxa_renderer::Rect {
+                x: shown.left(),
+                y: shown.top(),
+                width: shown.width().max(0.0),
+                height: shown.height().max(0.0),
+            });
+        }
     }
 }
 

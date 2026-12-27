@@ -30,6 +30,8 @@ pub struct UiNode {
     pub id: NodeId,
     pub parent: Option<NodeId>,
     pub bounds: Rect,
+    pub clip: Option<Rect>,
+    pub scroller: Option<u64>,
     pub kind: UiNodeKind,
     pub focus: FocusPolicy,
     pub enabled: bool,
@@ -45,6 +47,8 @@ impl UiNode {
             id,
             parent: None,
             bounds,
+            clip: None,
+            scroller: None,
             kind,
             focus: FocusPolicy::None,
             enabled: true,
@@ -388,6 +392,7 @@ impl UiTree {
         self.nodes
             .values()
             .filter(|node| node.visible && node.enabled && node.bounds.contains(position))
+            .filter(|node| node.clip.is_none_or(|clip| clip.contains(position)))
             .max_by_key(|node| (node.order, node.id))
             .map(|node| node.id)
     }
@@ -522,9 +527,20 @@ impl UiTree {
                 .focusable_nodes()
                 .iter()
                 .any(|node| node.id != current_id && !docked(node.id) && in_row(node.bounds));
+        let scroller = self.node(current_id)?.scroller.filter(|scroller| {
+            !horizontal
+                && self.focusable_nodes().iter().any(|node| {
+                    node.scroller == Some(*scroller)
+                        && allow(node.id)
+                        && is_candidate(node.bounds, focused, direction)
+                })
+        });
         let mut best: Option<(Rect, NodeId)> = None;
         for node in self.focusable_nodes() {
             if node.id == current_id || !allow(node.id) {
+                continue;
+            }
+            if scroller.is_some() && node.scroller != scroller {
                 continue;
             }
             let crosses = from_dock != docked(node.id);
@@ -781,6 +797,26 @@ mod tests {
                 current: Some(second)
             }]
         );
+    }
+
+    #[test]
+    fn up_reaches_a_row_scrolled_out_of_view_before_the_header() {
+        let mut tree = UiTree::default();
+        let button =
+            |id, y| UiNode::new(id, UiNodeKind::Button, Rect::new(0.0, y, 40.0, 40.0)).focusable();
+        let row = |id, y| UiNode {
+            scroller: Some(1),
+            ..button(id, y)
+        };
+        for node in [button(10, 50.0), row(11, -20.0), row(12, 100.0)] {
+            tree.add(tree.root(), node);
+        }
+        tree.set_focus(Some(12));
+        tree.dispatch(UiEvent::KeyDown(Key::Up));
+        assert_eq!(tree.focused(), Some(11));
+        tree.set_focus(Some(11));
+        tree.dispatch(UiEvent::KeyDown(Key::Down));
+        assert_eq!(tree.focused(), Some(12));
     }
 
     #[test]

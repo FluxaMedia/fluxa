@@ -424,22 +424,14 @@ impl Gpu {
                     ..
                 } => {
                     layout.activated = layout
-                        .focusable
-                        .iter()
-                        .rev()
-                        .find(|(_, rect)| rect.contains(fluxa_ui::gfx::Pos2::new(pos.x, pos.y)))
-                        .map(|(id, _)| *id);
+                        .target_at(fluxa_ui::gfx::Pos2::new(pos.x, pos.y))
+                        .map(|(id, _)| id);
                 }
                 _ => {}
             }
         }
         if let Some(at) = mounted.pointer {
-            layout.hovered = layout
-                .focusable
-                .iter()
-                .rev()
-                .find(|(_, rect)| rect.contains(fluxa_ui::gfx::Pos2::new(at.x, at.y)))
-                .map(|(id, rect)| (*id, *rect));
+            layout.hovered = layout.target_at(fluxa_ui::gfx::Pos2::new(at.x, at.y));
         }
         let mut seen = std::collections::HashSet::<u64, Fast>::with_capacity_and_hasher(updates.len(), Fast::default());
         for (widget, nodes) in updates {

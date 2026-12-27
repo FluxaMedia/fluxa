@@ -813,7 +813,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                         fluxa_ui::take_scroll_regions(&gpu.ui),
                     );
                 }
+                if state.scroll_clamp_panes() {
+                    state.redraw_at = Some(Instant::now());
+                }
                 rebuild_ui_from_layout(state, &layout, logical_size);
+                mark_scrolled(state, &layout);
                 state.rendered_layout = Some((route, layout));
                 crate::controls::home_focus::finish(state);
             }
