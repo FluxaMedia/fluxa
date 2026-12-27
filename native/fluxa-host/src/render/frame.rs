@@ -552,7 +552,10 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         }
     }
     if state.home.hero_card.is_none() || state.hero_due.is_some_and(|due| due <= Instant::now()) {
-        state.home.hero_card.clone_from(&state.home.focus_card);
+        if state.home.hero_card != state.home.focus_card {
+            state.home.hero_card.clone_from(&state.home.focus_card);
+            skins::touch();
+        }
         state.hero_due = None;
     }
     crate::controls::home_focus::sync_hero(state);
