@@ -858,6 +858,8 @@ impl FluxaHost {
     pub fn start_session(&self, data_dir: PathBuf) -> Result<(), String> {
         load_user_theme(&data_dir);
         skins::load(&data_dir);
+        #[cfg(target_os = "android")]
+        fluxa_mpv::set_scratch_dir(data_dir.clone());
         let storage = Storage::open(data_dir.clone())?;
         render::preview::seed_profiles(&storage);
         let session = SessionHandle::open(storage)?;

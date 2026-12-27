@@ -118,7 +118,6 @@ mod challenge;
 mod executor;
 mod notices;
 pub use notices::set_notifier;
-#[cfg(not(target_arch = "wasm32"))]
 mod fetch_text;
 #[cfg(not(target_arch = "wasm32"))]
 mod range_proxy;
@@ -147,7 +146,6 @@ pub use executor::{
     remove_media_server, set_simkl_rewatch_intent, set_youtube_proxy, simkl_plan_lacks_rewatch,
 };
 pub use executor::{ScriptRequest, SkinHost, SkinOutcome, run_skin_script};
-#[cfg(not(target_arch = "wasm32"))]
 pub use fetch_text::fetch_text;
 pub use fluxa_app::{HomeSlice, SliceGenerations, Snapshot};
 #[cfg(not(target_arch = "wasm32"))]

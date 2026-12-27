@@ -1,7 +1,6 @@
 use super::*;
 
 pub(super) struct MpvApi {
-    pub(super) _library: &'static Library,
     pub(super) mpv_create: MpvCreate,
     pub(super) mpv_initialize: MpvInitialize,
     pub(super) mpv_terminate_destroy: MpvTerminateDestroy,
@@ -29,115 +28,84 @@ pub(super) struct MpvApi {
 unsafe impl Send for MpvApi {}
 unsafe impl Sync for MpvApi {}
 
-impl MpvApi {
-    pub(super) fn load() -> Result<Self, String> {
-        static LIBRARY: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
-        let library = match LIBRARY.get() {
-            Some(library) => library,
-            None => {
-                let lib_path = find_libmpv_path();
-                eprintln!("[fluxa-native] player: loading libmpv from {lib_path}");
-                let loaded = load_library(&lib_path)
-                    .map_err(|error| format!("failed to load libmpv from '{lib_path}': {error}"))?;
-                LIBRARY.get_or_init(|| loaded)
+macro_rules! bind {
+    ($($name:ident: $kind:ty,)*) => {
+        impl MpvApi {
+            #[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
+            pub(super) fn load() -> Result<Self, String> {
+                let library = library()?;
+                let refresh = unsafe {
+                    library.get::<MpvRenderContextSetUpdateCallback>(
+                        b"mpv_render_context_set_update_callback\0",
+                    )
+                };
+                Ok(Self {
+                    $($name: unsafe {
+                        *library
+                            .get::<$kind>(concat!(stringify!($name), "\0").as_bytes())
+                            .map_err(load_error)?
+                    },)*
+                    mpv_render_context_set_update_callback: refresh.ok().map(|symbol| *symbol),
+                })
             }
-        };
-        unsafe {
-            let mpv_create = *library
-                .get::<MpvCreate>(b"mpv_create\0")
-                .map_err(load_error)?;
-            let mpv_initialize = *library
-                .get::<MpvInitialize>(b"mpv_initialize\0")
-                .map_err(load_error)?;
-            let mpv_terminate_destroy = *library
-                .get::<MpvTerminateDestroy>(b"mpv_terminate_destroy\0")
-                .map_err(load_error)?;
-            let mpv_set_option_string = *library
-                .get::<MpvSetOptionString>(b"mpv_set_option_string\0")
-                .map_err(load_error)?;
-            let mpv_command = *library
-                .get::<MpvCommand>(b"mpv_command\0")
-                .map_err(load_error)?;
-            let mpv_command_string = *library
-                .get::<MpvCommandString>(b"mpv_command_string\0")
-                .map_err(load_error)?;
-            let mpv_command_async = *library
-                .get::<MpvCommandAsync>(b"mpv_command_async\0")
-                .map_err(load_error)?;
-            let mpv_command_ret = *library
-                .get::<MpvCommandRet>(b"mpv_command_ret\0")
-                .map_err(load_error)?;
-            let mpv_free_node_contents = *library
-                .get::<MpvFreeNodeContents>(b"mpv_free_node_contents\0")
-                .map_err(load_error)?;
-            let mpv_get_property = *library
-                .get::<MpvGetProperty>(b"mpv_get_property\0")
-                .map_err(load_error)?;
-            let mpv_free = *library.get::<MpvFree>(b"mpv_free\0").map_err(load_error)?;
-            let mpv_error_string = *library
-                .get::<MpvErrorString>(b"mpv_error_string\0")
-                .map_err(load_error)?;
-            let mpv_render_context_create = *library
-                .get::<MpvRenderContextCreate>(b"mpv_render_context_create\0")
-                .map_err(load_error)?;
-            let mpv_render_context_render = *library
-                .get::<MpvRenderContextRender>(b"mpv_render_context_render\0")
-                .map_err(load_error)?;
-            let mpv_render_context_update = *library
-                .get::<MpvRenderContextUpdate>(b"mpv_render_context_update\0")
-                .map_err(load_error)?;
-            let mpv_render_context_set_update_callback = library
-                .get::<MpvRenderContextSetUpdateCallback>(
-                    b"mpv_render_context_set_update_callback\0",
-                )
-                .ok()
-                .map(|symbol| *symbol);
-            let mpv_render_context_report_swap = *library
-                .get::<MpvRenderContextReportSwap>(b"mpv_render_context_report_swap\0")
-                .map_err(load_error)?;
-            let mpv_render_context_set_parameter = *library
-                .get::<MpvRenderContextSetParameter>(b"mpv_render_context_set_parameter\0")
-                .map_err(load_error)?;
-            let mpv_render_context_free = *library
-                .get::<MpvRenderContextFree>(b"mpv_render_context_free\0")
-                .map_err(load_error)?;
-            let mpv_wait_event = *library
-                .get::<MpvWaitEvent>(b"mpv_wait_event\0")
-                .map_err(load_error)?;
-            let mpv_request_log_messages = *library
-                .get::<MpvRequestLogMessages>(b"mpv_request_log_messages\0")
-                .map_err(load_error)?;
-            let mpv_observe_property = *library
-                .get::<MpvObserveProperty>(b"mpv_observe_property\0")
-                .map_err(load_error)?;
-            Ok(Self {
-                _library: library,
-                mpv_create,
-                mpv_initialize,
-                mpv_terminate_destroy,
-                mpv_set_option_string,
-                mpv_command,
-                mpv_command_string,
-                mpv_command_async,
-                mpv_command_ret,
-                mpv_free_node_contents,
-                mpv_get_property,
-                mpv_free,
-                mpv_error_string,
-                mpv_render_context_create,
-                mpv_render_context_render,
-                mpv_render_context_update,
-                mpv_render_context_set_update_callback,
-                mpv_render_context_report_swap,
-                mpv_render_context_set_parameter,
-                mpv_render_context_free,
-                mpv_wait_event,
-                mpv_request_log_messages,
-                mpv_observe_property,
-            })
-        }
-    }
 
+            #[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+            pub(super) fn load() -> Result<Self, String> {
+                unsafe extern "C" {
+                    $(fn $name();)*
+                    fn mpv_render_context_set_update_callback();
+                }
+                Ok(Self {
+                    $($name: unsafe { std::mem::transmute::<*const (), $kind>($name as *const ()) },)*
+                    mpv_render_context_set_update_callback: Some(unsafe {
+                        std::mem::transmute::<*const (), MpvRenderContextSetUpdateCallback>(
+                            mpv_render_context_set_update_callback as *const (),
+                        )
+                    }),
+                })
+            }
+        }
+    };
+}
+
+bind! {
+    mpv_create: MpvCreate,
+    mpv_initialize: MpvInitialize,
+    mpv_terminate_destroy: MpvTerminateDestroy,
+    mpv_set_option_string: MpvSetOptionString,
+    mpv_command: MpvCommand,
+    mpv_command_string: MpvCommandString,
+    mpv_command_async: MpvCommandAsync,
+    mpv_command_ret: MpvCommandRet,
+    mpv_free_node_contents: MpvFreeNodeContents,
+    mpv_get_property: MpvGetProperty,
+    mpv_free: MpvFree,
+    mpv_error_string: MpvErrorString,
+    mpv_render_context_create: MpvRenderContextCreate,
+    mpv_render_context_render: MpvRenderContextRender,
+    mpv_render_context_update: MpvRenderContextUpdate,
+    mpv_render_context_report_swap: MpvRenderContextReportSwap,
+    mpv_render_context_set_parameter: MpvRenderContextSetParameter,
+    mpv_render_context_free: MpvRenderContextFree,
+    mpv_wait_event: MpvWaitEvent,
+    mpv_request_log_messages: MpvRequestLogMessages,
+    mpv_observe_property: MpvObserveProperty,
+}
+
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
+fn library() -> Result<&'static Library, String> {
+    static LIBRARY: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
+    if let Some(library) = LIBRARY.get() {
+        return Ok(library);
+    }
+    let path = find_libmpv_path();
+    eprintln!("[fluxa-native] player: loading libmpv from {path}");
+    let loaded = load_library(&path)
+        .map_err(|error| format!("failed to load libmpv from '{path}': {error}"))?;
+    Ok(LIBRARY.get_or_init(|| loaded))
+}
+
+impl MpvApi {
     pub(super) fn error_string(&self, code: c_int) -> String {
         let ptr = unsafe { (self.mpv_error_string)(code) };
         if ptr.is_null() {

@@ -75,3 +75,7 @@ const BUFFERING_SHOWN_AFTER: Duration = Duration::from_millis(1500);
 const SEEK_RUN: Duration = Duration::from_millis(1400);
 const TOAST_FADE: Duration = Duration::from_millis(250);
 const THUMBNAIL_INTERVAL: Duration = Duration::from_millis(75);
+
+pub(crate) fn nudge_subtitles(state: &mut RendererState, step: f64) {
+    subtitle_sync::nudge(state, step);
+}

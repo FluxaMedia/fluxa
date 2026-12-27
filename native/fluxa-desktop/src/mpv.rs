@@ -183,10 +183,6 @@ impl VideoBackend for MpvBackend {
         true
     }
 
-    fn extracts_subtitles(&self) -> bool {
-        true
-    }
-
     fn track_count(&mut self) -> usize {
         self.player
             .as_ref()
@@ -261,33 +257,7 @@ impl VideoBackend for MpvBackend {
         start: f64,
         length: f64,
     ) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
-        let stream = track.parse::<usize>().ok()?.checked_sub(1)?;
-        let url = url.to_owned();
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let output = std::process::Command::new(
-                fluxa_streaming_engine::ffmpeg_locator::resolve("ffmpeg"),
-            )
-            .args([
-                "-v",
-                "error",
-                "-ss",
-                &format!("{start:.1}"),
-                "-copyts",
-                "-i",
-                &url,
-                "-map",
-            ])
-            .arg(format!("0:s:{stream}"))
-            .args(["-to", &format!("{:.1}", start + length), "-f", "srt", "-"])
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .filter(|text| !text.trim().is_empty());
-            let _ = sender.send(output);
-        });
-        Some(receiver)
+        Some(crate::mpv_common::extract_subtitle(url, track, start, length))
     }
 
     fn tracks(&mut self) -> Vec<fluxa_host::VideoTrack> {

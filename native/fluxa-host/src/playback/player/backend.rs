@@ -147,9 +147,6 @@ pub trait VideoBackend: Send {
     ) -> Option<Receiver<Option<VoiceActivity>>> {
         None
     }
-    fn extracts_subtitles(&self) -> bool {
-        false
-    }
     fn extract_subtitle(
         &mut self,
         _url: &str,

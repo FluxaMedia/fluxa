@@ -5,7 +5,6 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 const WINDOW_SECONDS: f64 = 90.0;
 const WINDOW_POSITIONS: [f64; 3] = [0.1, 0.45, 0.75];
-const AUTO_MIN_DURATION: f64 = 600.0;
 const BRIDGES: usize = 5;
 const TRACK_POLL: Duration = Duration::from_secs(1);
 
@@ -17,9 +16,15 @@ pub(super) struct SyncState {
     pub(super) cues: Vec<(f64, String)>,
     pub(super) matches_open: bool,
     pub(super) auto: HashSet<String>,
-    fixes: HashMap<String, Option<Fix>>,
+    fixes: HashMap<String, Fix>,
     shown: Option<Shown>,
     polled: Option<Instant>,
+}
+
+impl SyncState {
+    pub(super) fn busy(&self) -> bool {
+        self.job.is_some()
+    }
 }
 
 #[derive(Clone)]
@@ -48,7 +53,6 @@ struct Shown {
 }
 
 struct Job {
-    kind: Kind,
     url: String,
     subtitle: Receiver<Option<String>>,
     text: Option<String>,
@@ -64,6 +68,7 @@ enum Stage {
         pending: Option<Receiver<Option<String>>>,
         collected: String,
     },
+    Addon(Receiver<Option<String>>),
     Audio {
         starts: Vec<f64>,
         length: f64,
@@ -71,7 +76,6 @@ enum Stage {
         windows: Vec<Value>,
         fetching: Vec<Receiver<Option<String>>>,
         bridges: Vec<String>,
-        embedded: String,
     },
     Matching(Receiver<Option<Fix>>),
 }
@@ -79,9 +83,15 @@ enum Stage {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Kind {
     Manual,
-    Reference(usize),
+    Track(usize),
+    Addon(usize),
     Audio,
-    Auto,
+}
+
+pub(super) struct Reference {
+    pub(super) kind: Kind,
+    pub(super) label: String,
+    pub(super) source: String,
 }
 
 enum Step {
@@ -90,50 +100,88 @@ enum Step {
 }
 
 pub(super) fn active_url(player: &PlayerSession) -> Option<String> {
+    let external = |track: &&VideoTrack| track.subtitle && track.external;
     let track = player
         .tracks
         .iter()
-        .find(|track| track.subtitle && track.selected && track.external)?;
-    let listed = &player.overlay.addon_subtitles;
-    listed
+        .filter(external)
+        .find(|track| track.selected)?;
+    let twin = player
+        .tracks
         .iter()
-        .find(|entry| entry["label"].as_str() == track.title.as_deref())
+        .filter(external)
+        .filter(|other| other.title == track.title)
+        .position(|other| other.id == track.id)?;
+    let listed = &player.overlay.addon_subtitles;
+    let named = |entry: &&Value| entry["label"].as_str() == track.title.as_deref();
+    player
+        .overlay
+        .addon_loaded
+        .iter()
+        .filter_map(|index| listed.get(*index))
+        .filter(named)
+        .nth(twin)
+        .or_else(|| listed.iter().find(named))
         .or_else(|| (listed.len() == 1).then(|| &listed[0]))?["url"]
         .as_str()
         .map(str::to_owned)
 }
 
-pub(super) fn references(player: &PlayerSession, language: &str) -> Vec<(usize, String)> {
-    let mut labels: Vec<(usize, String)> = player
+fn has_text(track: &VideoTrack) -> bool {
+    let format = track.format.as_deref().unwrap_or_default();
+    let format = format.to_ascii_lowercase();
+    !["pgs", "dvd", "dvb", "vobsub", "xsub"]
+        .iter()
+        .any(|picture| format.contains(picture))
+}
+
+pub(super) fn references(player: &PlayerSession, language: &str) -> Vec<Reference> {
+    let named = |code: Option<&str>, title: Option<&str>| {
+        let code = code.filter(|code| !code.is_empty());
+        match code.and_then(menu::language_key) {
+            Some(key) => fluxa_ui::localized(key, language),
+            None => code.or(title).unwrap_or("Subtitle").to_uppercase(),
+        }
+    };
+    let active = active_url(player);
+    let embedded = player
         .tracks
         .iter()
         .enumerate()
-        .filter(|(_, track)| track.subtitle && !track.external)
-        .map(|(index, track)| {
-            let code = track.language.as_deref().filter(|code| !code.is_empty());
-            let label = match code.and_then(menu::language_key) {
-                Some(key) => fluxa_ui::localized(key, language),
-                None => code
-                    .or(track.title.as_deref())
-                    .unwrap_or("Subtitle")
-                    .to_uppercase(),
-            };
-            (index, label)
-        })
-        .collect();
-    let totals: Vec<usize> = labels
+        .filter(|(_, track)| track.subtitle && !track.external && has_text(track))
+        .map(|(index, track)| Reference {
+            kind: Kind::Track(index),
+            label: named(track.language.as_deref(), track.title.as_deref()),
+            source: fluxa_ui::localized("player.embedded", language),
+        });
+    let addons = player
+        .overlay
+        .addon_subtitles
         .iter()
-        .map(|(_, label)| labels.iter().filter(|(_, other)| other == label).count())
-        .collect();
-    let mut seen: Vec<String> = Vec::new();
-    for ((_, label), total) in labels.iter_mut().zip(totals) {
-        if total > 1 {
-            let nth = seen.iter().filter(|prev| *prev == label).count() + 1;
-            seen.push(label.clone());
-            *label = format!("{label} {nth}");
+        .enumerate()
+        .filter(|(_, entry)| entry["url"].is_string() && entry["url"].as_str() != active.as_deref())
+        .map(|(index, entry)| Reference {
+            kind: Kind::Addon(index),
+            label: named(entry["lang"].as_str(), entry["label"].as_str()),
+            source: entry["addonName"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| fluxa_ui::localized("player.external", language)),
+        });
+    let mut found: Vec<Reference> = embedded.chain(addons).collect();
+    let mut totals: HashMap<String, usize> = HashMap::new();
+    for reference in &found {
+        *totals.entry(reference.label.clone()).or_default() += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for reference in &mut found {
+        if totals[&reference.label] > 1 {
+            let nth = seen.entry(reference.label.clone()).or_default();
+            *nth += 1;
+            reference.label = format!("{} {nth}", reference.label);
         }
     }
-    labels
+    found
 }
 
 fn say(player: &mut PlayerSession, key: &'static str, arg: Option<String>) {
@@ -155,24 +203,8 @@ fn english(language: Option<&str>) -> bool {
     language.is_some_and(|code| code.to_ascii_lowercase().starts_with("en"))
 }
 
-fn embedded_stage(player: &PlayerSession, index: Option<usize>) -> Option<Stage> {
-    let usable = |track: &&VideoTrack| {
-        track.subtitle
-            && !track.external
-            && !track
-                .title
-                .as_deref()
-                .is_some_and(|title| title.to_ascii_lowercase().contains("forced"))
-    };
-    let track = match index {
-        Some(index) => player.tracks.get(index),
-        None => player
-            .tracks
-            .iter()
-            .filter(usable)
-            .find(|track| english(track.language.as_deref()))
-            .or_else(|| player.tracks.iter().find(usable)),
-    }?;
+fn embedded_stage(player: &PlayerSession, index: usize) -> Option<Stage> {
+    let track = player.tracks.get(index)?;
     let (starts, length) = windows(player.status.duration);
     Some(Stage::Embedded {
         track: track.id.clone(),
@@ -183,7 +215,12 @@ fn embedded_stage(player: &PlayerSession, index: Option<usize>) -> Option<Stage>
     })
 }
 
-fn audio_stage(player: &PlayerSession, active: &str, embedded: String) -> Stage {
+fn addon_stage(player: &PlayerSession, index: usize) -> Option<Stage> {
+    let url = player.overlay.addon_subtitles.get(index)?["url"].as_str()?;
+    Some(Stage::Addon(crate::playback::trailer::fetch_text(url)))
+}
+
+fn audio_stage(player: &PlayerSession, active: &str) -> Stage {
     let mut others: Vec<&Value> = player
         .overlay
         .addon_subtitles
@@ -210,7 +247,6 @@ fn audio_stage(player: &PlayerSession, active: &str, embedded: String) -> Stage 
         windows: Vec::new(),
         fetching,
         bridges: Vec::new(),
-        embedded,
     }
 }
 
@@ -218,10 +254,6 @@ pub(super) fn begin(state: &mut RendererState, kind: Kind) {
     if let (Some(video), Some(player)) = (state.video.as_mut(), state.player.as_mut()) {
         player.tracks = video.tracks();
     }
-    let extracts = state
-        .video
-        .as_ref()
-        .is_some_and(|video| video.extracts_subtitles());
     let Some(player) = state.player.as_mut() else {
         return;
     };
@@ -231,14 +263,9 @@ pub(super) fn begin(state: &mut RendererState, kind: Kind) {
     };
     let stage = match kind {
         Kind::Manual => Some(Stage::Loading),
-        Kind::Reference(index) => extracts
-            .then(|| embedded_stage(player, Some(index)))
-            .flatten(),
-        Kind::Audio => Some(audio_stage(player, &url, String::new())),
-        Kind::Auto => extracts
-            .then(|| embedded_stage(player, None))
-            .flatten()
-            .or_else(|| Some(audio_stage(player, &url, String::new()))),
+        Kind::Track(index) => embedded_stage(player, index),
+        Kind::Addon(index) => addon_stage(player, index),
+        Kind::Audio => Some(audio_stage(player, &url)),
     };
     let Some(stage) = stage else {
         say(player, "player.sync_unavailable", None);
@@ -246,7 +273,6 @@ pub(super) fn begin(state: &mut RendererState, kind: Kind) {
     };
     player.sync.captured = player.status.position;
     player.sync.job = Some(Job {
-        kind,
         subtitle: crate::playback::trailer::fetch_text(&url),
         url,
         text: None,
@@ -257,21 +283,30 @@ pub(super) fn begin(state: &mut RendererState, kind: Kind) {
 
 pub(super) fn reset(state: &mut RendererState) {
     if let Some(player) = state.player.as_mut() {
-        keep_hands_off(player);
+        forget(player);
         player.subtitle_delay = 0.0;
-        player.sync.auto.clear();
         say(player, "player.sync_reset_done", None);
     }
     menu::mpv(state, "sub-delay", "0");
     menu::mpv(state, "sub-speed", "1");
 }
 
-fn keep_hands_off(player: &mut PlayerSession) {
+fn forget(player: &mut PlayerSession) {
     player.sync.job = None;
     player.sync.shown = None;
+    player.sync.auto.clear();
     if let Some(url) = active_url(player) {
-        player.sync.fixes.insert(url, None);
+        player.sync.fixes.remove(&url);
     }
+}
+
+pub(super) fn nudge(state: &mut RendererState, step: f64) {
+    let Some(player) = state.player.as_mut() else {
+        return;
+    };
+    player.subtitle_delay = ((player.subtitle_delay + step) * 10.0).round() / 10.0;
+    let value = player.subtitle_delay.to_string();
+    menu::mpv(state, "sub-delay", &value);
 }
 
 pub(super) fn pick_cue(state: &mut RendererState, index: usize) {
@@ -294,7 +329,7 @@ pub(super) fn pick_cue(state: &mut RendererState, index: usize) {
         say(player, "player.sync_failed", None);
         return;
     };
-    keep_hands_off(player);
+    forget(player);
     player.subtitle_delay = delay;
     say(player, "player.sync_applied", Some(format!("{delay:+.1}s")));
     menu::mpv(state, "sub-delay", &delay.to_string());
@@ -339,6 +374,9 @@ fn follow(state: &mut RendererState) {
     let Some(player) = state.player.as_mut() else {
         return;
     };
+    if player.sync.job.is_none() && player.sync.shown.is_none() && player.sync.fixes.is_empty() {
+        return;
+    }
     if player
         .sync
         .polled
@@ -385,17 +423,8 @@ fn follow(state: &mut RendererState) {
     let Some(url) = active else {
         return;
     };
-    if let Some(known) = player.sync.fixes.get(&url) {
-        if let Some(fix) = known.clone() {
-            show(state, url, fix);
-        }
-        return;
-    }
-    if player.sync.job.is_none()
-        && player.status.duration >= AUTO_MIN_DURATION
-        && player.subtitle_delay == 0.0
-    {
-        begin(state, Kind::Auto);
+    if let Some(fix) = player.sync.fixes.get(&url).cloned() {
+        show(state, url, fix);
     }
 }
 
@@ -408,19 +437,10 @@ pub(super) fn tick(state: &mut RendererState) {
     else {
         return;
     };
-    match advance(state, &mut job) {
-        Step::Wait => {
-            if let Some(player) = state.player.as_mut() {
-                player.sync.job = Some(job);
-            }
-        }
-        Step::Done => {
-            if job.kind == Kind::Auto
-                && let Some(player) = state.player.as_mut()
-            {
-                player.sync.fixes.entry(job.url).or_insert(None);
-            }
-        }
+    if let Step::Wait = advance(state, &mut job)
+        && let Some(player) = state.player.as_mut()
+    {
+        player.sync.job = Some(job);
     }
 }
 
@@ -440,6 +460,7 @@ fn advance(state: &mut RendererState, job: &mut Job) -> Step {
             None => Step::Wait,
         },
         Stage::Embedded { .. } => embedded(state, job),
+        Stage::Addon(_) => addon(state, job),
         Stage::Audio { .. } => audio(state, job),
         Stage::Matching(_) => matched(state, job),
     }
@@ -505,13 +526,9 @@ fn embedded(state: &mut RendererState, job: &mut Job) -> Step {
             });
         return Step::Wait;
     }
-    let collected = std::mem::take(collected);
-    if job.kind == Kind::Auto {
-        let Some(player) = state.player.as_ref() else {
-            return Step::Done;
-        };
-        job.stage = audio_stage(player, &job.url, collected);
-        return Step::Wait;
+    if collected.is_empty() {
+        fail(state, "player.sync_failed");
+        return Step::Done;
     }
     let Some(text) = job.text.as_deref() else {
         return Step::Wait;
@@ -520,6 +537,28 @@ fn embedded(state: &mut RendererState, job: &mut Job) -> Step {
         json!({"subtitleText": text, "referenceText": collected}),
     ));
     Step::Wait
+}
+
+fn addon(state: &mut RendererState, job: &mut Job) -> Step {
+    let Some(text) = job.text.as_deref() else {
+        return Step::Wait;
+    };
+    let Stage::Addon(receiver) = &job.stage else {
+        return Step::Done;
+    };
+    match poll(receiver) {
+        Ok(Some(reference)) => {
+            job.stage = Stage::Matching(estimate(
+                json!({"subtitleText": text, "referenceText": reference}),
+            ));
+            Step::Wait
+        }
+        Ok(None) => Step::Wait,
+        Err(()) => {
+            fail(state, "player.sync_failed");
+            Step::Done
+        }
+    }
 }
 
 fn matched(state: &mut RendererState, job: &mut Job) -> Step {
@@ -544,7 +583,6 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
         windows,
         fetching,
         bridges,
-        embedded,
     } = &mut job.stage
     else {
         return Step::Done;
@@ -582,7 +620,7 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
         }
         return Step::Wait;
     }
-    if windows.is_empty() && embedded.is_empty() {
+    if windows.is_empty() {
         fail(state, "player.sync_unavailable_audio");
         return Step::Done;
     }
@@ -594,7 +632,6 @@ fn audio(state: &mut RendererState, job: &mut Job) -> Step {
     };
     let request = json!({
         "subtitleText": text,
-        "referenceText": embedded,
         "windows": windows,
         "bridges": bridges,
     });
@@ -634,15 +671,68 @@ fn finish(state: &mut RendererState, job: &Job, fix: Fix) -> Step {
     let Some(player) = state.player.as_mut() else {
         return Step::Done;
     };
-    if job.kind == Kind::Auto && player.subtitle_delay != 0.0 {
-        return Step::Done;
-    }
-    player.sync.fixes.insert(job.url.clone(), Some(fix.clone()));
+    player.sync.fixes.insert(job.url.clone(), fix.clone());
     let delay = fix.delay(fix.segment(player.status.position));
     say(player, "player.sync_applied", Some(format!("{delay:+.1}s")));
-    if job.kind != Kind::Auto {
-        player.panel = Some(Panel::Menu(Menu::Sync));
-    }
     show(state, job.url.clone(), fix);
     Step::Done
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::VoiceActivity;
+    use crate::playback::mpv;
+
+    fn media() -> (String, String) {
+        let folder = std::env::var("FLUXA_TEST_SYNC").expect("FLUXA_TEST_SYNC");
+        let late = std::fs::read_to_string(format!("{folder}/late.srt")).expect("late.srt");
+        (format!("{folder}/movie.mkv"), late)
+    }
+
+    fn assert_moved_back(fix: Option<Fix>) {
+        let delay = fix.expect("fix").segments[0].1;
+        assert!((delay + 7.3).abs() < 0.3, "delay {delay}");
+    }
+
+    #[test]
+    #[ignore = "needs libmpv and FLUXA_TEST_SYNC"]
+    fn late_subtitles_move_back_onto_the_speech() {
+        let (movie, late) = media();
+        let (starts, length) = windows(420.0);
+        let heard: Vec<Value> = starts
+            .iter()
+            .filter_map(|start| mpv::analyze_voice(&movie, *start, length).recv().ok()?)
+            .map(|voice: VoiceActivity| {
+                json!({
+                    "start": voice.start,
+                    "frameSeconds": voice.frame_seconds,
+                    "probabilities": voice.probabilities,
+                })
+            })
+            .collect();
+        assert_eq!(heard.len(), starts.len());
+        assert_moved_back(solve(
+            json!({"subtitleText": late, "windows": heard, "bridges": []}),
+        ));
+    }
+
+    #[test]
+    #[ignore = "needs libmpv and FLUXA_TEST_SYNC"]
+    fn late_subtitles_move_back_onto_an_embedded_track() {
+        let (movie, late) = media();
+        let (starts, length) = windows(420.0);
+        let reference: String = starts
+            .iter()
+            .rev()
+            .filter_map(|start| {
+                mpv::extract_subtitle(&movie, "1", *start, length)
+                    .recv()
+                    .ok()?
+            })
+            .collect();
+        assert_moved_back(solve(
+            json!({"subtitleText": late, "referenceText": reference}),
+        ));
+    }
 }

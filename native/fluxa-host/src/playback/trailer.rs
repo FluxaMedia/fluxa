@@ -827,17 +827,13 @@ fn queue_requested(state: &mut RendererState, id: &str, kind: &str) {
     }
 }
 
+pub(crate) use fluxa_effects::fetch_text;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use fluxa_effects::{fetch_text, range_proxy};
+pub(crate) use fluxa_effects::range_proxy;
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn range_proxy(_url: &str) -> Option<String> {
     None
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn fetch_text(_url: &str) -> std::sync::mpsc::Receiver<Option<String>> {
-    std::sync::mpsc::channel().1
 }
 
 fn resolve(state: &mut RendererState) {

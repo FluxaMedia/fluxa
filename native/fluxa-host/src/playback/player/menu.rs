@@ -261,14 +261,12 @@ pub(super) fn activate_row(state: &mut RendererState, menu: Menu, index: usize) 
             let value = player.audio_delay.to_string();
             mpv(state, "audio-delay", &value);
         }
-        Item::SubtitleDelay(step) => {
-            player.subtitle_delay = ((player.subtitle_delay + step) * 10.0).round() / 10.0;
-            let value = player.subtitle_delay.to_string();
-            mpv(state, "sub-delay", &value);
-        }
+        Item::SubtitleDelay(step) => subtitle_sync::nudge(state, step),
         Item::OpenStyle => player.panel = Some(Panel::Menu(Menu::Style)),
         Item::OpenSync => {
-            player.sync.message = None;
+            if !player.sync.busy() {
+                player.sync.message = None;
+            }
             player.sync.matches_open = false;
             player.panel = Some(Panel::Menu(Menu::Sync));
         }

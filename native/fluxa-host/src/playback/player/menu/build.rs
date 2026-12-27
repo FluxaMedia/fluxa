@@ -305,16 +305,11 @@ pub(super) fn build_items(player: &PlayerSession, menu: Menu) -> (String, Vec<(P
                 entry.0.detail = Some(text("player.sync_match_hint"));
                 rows.push(role(fluxa_ui::SyncRole::Method, entry));
                 if player.sync.matches_open {
-                    rows.extend(references.into_iter().map(|(index, label)| {
-                        role(
-                            fluxa_ui::SyncRole::Choice,
-                            row(
-                                label,
-                                None,
-                                false,
-                                Item::Sync(subtitle_sync::Kind::Reference(index)),
-                            ),
-                        )
+                    rows.extend(references.into_iter().map(|reference| {
+                        let mut entry =
+                            row(reference.label, None, false, Item::Sync(reference.kind));
+                        entry.0.detail = Some(reference.source);
+                        role(fluxa_ui::SyncRole::Choice, entry)
                     }));
                 }
             }

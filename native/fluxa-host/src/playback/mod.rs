@@ -11,3 +11,4 @@ pub(crate) mod player;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod threaded;
 pub(crate) mod trailer;
+pub(crate) mod voice;

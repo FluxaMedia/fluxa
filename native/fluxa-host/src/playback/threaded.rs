@@ -103,7 +103,6 @@ pub struct ThreadedVideo {
     passthrough: bool,
     frame_driven: bool,
     starts_at: bool,
-    extracts_subtitles: bool,
 }
 
 impl ThreadedVideo {
@@ -114,7 +113,6 @@ impl ThreadedVideo {
         let passthrough = backend.passthrough();
         let frame_driven = backend.frame_driven();
         let starts_at = backend.starts_at();
-        let extracts_subtitles = backend.extracts_subtitles();
         let (requests, inbox) = mpsc::channel();
         let worker = Worker {
             backend: Box::new(backend),
@@ -147,7 +145,6 @@ impl ThreadedVideo {
             passthrough,
             frame_driven,
             starts_at,
-            extracts_subtitles,
         }
     }
 
@@ -310,10 +307,6 @@ impl VideoBackend for ThreadedVideo {
         Some(receiver)
     }
 
-    fn extracts_subtitles(&self) -> bool {
-        self.extracts_subtitles
-    }
-
     fn extract_subtitle(
         &mut self,
         url: &str,
@@ -321,9 +314,6 @@ impl VideoBackend for ThreadedVideo {
         start: f64,
         length: f64,
     ) -> Option<Receiver<Option<String>>> {
-        if !self.extracts_subtitles {
-            return None;
-        }
         let (reply, receiver) = mpsc::channel();
         self.send(Request::Extract {
             url: url.to_owned(),

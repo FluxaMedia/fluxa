@@ -126,12 +126,7 @@ impl MpvClientHandle {
         if headers.is_empty() {
             return self.set_option("http-header-fields", "");
         }
-        let joined = headers
-            .iter()
-            .map(|(key, value)| format!("{key}: {value}").replace(',', "\\,"))
-            .collect::<Vec<_>>()
-            .join(",");
-        self.set_option("http-header-fields", &joined)
+        self.set_option("http-header-fields", &header_fields(headers))
     }
 
     pub fn apply_options(&self, options: &[(String, String)]) -> Result<(), String> {
@@ -210,4 +205,12 @@ unsafe fn read_thumbnail(node: &MpvNode) -> Option<SeekThumbnail> {
         exact,
         rgba,
     })
+}
+
+pub(crate) fn header_fields(headers: &[(String, String)]) -> String {
+    headers
+        .iter()
+        .map(|(key, value)| format!("{key}: {value}").replace(',', "\\,"))
+        .collect::<Vec<_>>()
+        .join(",")
 }

@@ -1,6 +1,5 @@
 use crate::Snapshot;
 use fluxa_effects::now_ms;
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -32,7 +31,7 @@ pub(super) struct Overlay {
     addon_subtitles_request: Option<Receiver<Option<Value>>>,
     addon_subtitles_started: bool,
     pub(super) addon_subtitles: Vec<Value>,
-    pub(super) addon_loaded: HashSet<usize>,
+    pub(super) addon_loaded: Vec<usize>,
     dismissed: Vec<String>,
     tracks_applied: bool,
     last_scrobble: Option<String>,
@@ -704,7 +703,9 @@ pub(super) fn load_addon_subtitle(
         args.push(lang.to_owned());
     }
     video.command(VideoCommand::Mpv(args));
-    player.overlay.addon_loaded.insert(index);
+    if !player.overlay.addon_loaded.contains(&index) {
+        player.overlay.addon_loaded.push(index);
+    }
 }
 
 fn prefetch_next_streams(player: &mut PlayerSession, session: &SessionHandle, snapshot: &Snapshot) {

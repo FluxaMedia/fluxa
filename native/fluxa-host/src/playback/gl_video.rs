@@ -630,6 +630,16 @@ impl VideoBackend for GlVideo {
         Some(mpv::analyze_voice(url, start, length))
     }
 
+    fn extract_subtitle(
+        &mut self,
+        url: &str,
+        track: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<String>>> {
+        Some(mpv::extract_subtitle(url, track, start, length))
+    }
+
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {
         self.plan = plan.clone();
         if let Some(player) = self.player.as_mut() {

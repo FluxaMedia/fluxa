@@ -278,6 +278,18 @@ impl VideoBackend for AppleBackend {
         Some(crate::mpv_common::analyze_voice(url, start, length))
     }
 
+    fn extract_subtitle(
+        &mut self,
+        url: &str,
+        track: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
+        Some(crate::mpv_common::extract_subtitle(
+            url, track, start, length,
+        ))
+    }
+
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {
         self.plan = plan.clone();
         if let Some(player) = self.player.as_mut() {

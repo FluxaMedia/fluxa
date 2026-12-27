@@ -304,6 +304,18 @@ impl FluxaWeb {
         }
     }
 
+    pub fn video_heard(&self, id: u32, start: f64, speed: f64, samples: &[i16]) {
+        if let Ok(mut bridge) = video_bridge().lock() {
+            bridge.heard(id, start, speed, samples);
+        }
+    }
+
+    pub fn video_captions(&self, id: u32, json: &str) {
+        if let Ok(mut bridge) = video_bridge().lock() {
+            bridge.set_captions_json(id, json);
+        }
+    }
+
     pub fn video_chapters(&self, json: &str) {
         if let Ok(mut bridge) = video_bridge().lock() {
             bridge.set_chapters_json(json);

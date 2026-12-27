@@ -295,8 +295,8 @@ fn player_action(state: &mut RendererState, action: &str) {
         "player_frame_back" => mpv(state, &["frame-back-step"]),
         "player_cycle_audio" => mpv(state, &["cycle", "audio"]),
         "player_cycle_subtitles" => mpv(state, &["cycle", "sub"]),
-        "player_subtitle_delay_decrease" => mpv(state, &["add", "sub-delay", "-0.1"]),
-        "player_subtitle_delay_increase" => mpv(state, &["add", "sub-delay", "0.1"]),
+        "player_subtitle_delay_decrease" => player::nudge_subtitles(state, -0.1),
+        "player_subtitle_delay_increase" => player::nudge_subtitles(state, 0.1),
         "player_mute" => player::command(state, VideoCommand::ToggleMute),
         id if id.starts_with("player_seek_percent_") => {
             if let Some(tenth) = id.chars().last().and_then(|c| c.to_digit(10)) {

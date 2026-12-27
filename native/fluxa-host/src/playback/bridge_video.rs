@@ -1,9 +1,12 @@
+#[cfg(target_arch = "wasm32")]
+use std::collections::HashMap;
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
 use crate::playback::audio::video_plan;
 use crate::{
     PlaybackStats, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend, VideoCommand,
-    VideoStatus, VideoTrack,
+    VideoStatus, VideoTrack, VoiceActivity,
 };
 use serde_json::{Value, json};
 
@@ -18,6 +21,73 @@ pub struct VideoBridge {
     stats: Option<PlaybackStats>,
     thumbnail: Option<Thumbnail>,
     thumbnail_progress: Option<ThumbnailProgress>,
+    #[cfg(target_arch = "wasm32")]
+    asked: u32,
+    #[cfg(target_arch = "wasm32")]
+    voices: HashMap<u32, std::sync::mpsc::Sender<Option<VoiceActivity>>>,
+    #[cfg(target_arch = "wasm32")]
+    captions: HashMap<u32, std::sync::mpsc::Sender<Option<String>>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl VideoBridge {
+    fn listen(&mut self, url: &str, start: f64, length: f64) -> Receiver<Option<VoiceActivity>> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.asked += 1;
+        self.voices.insert(self.asked, sender);
+        self.requests.push(json!({
+            "type": "listen",
+            "id": self.asked,
+            "url": url,
+            "start": start,
+            "length": length,
+            "rate": crate::playback::voice::RATE,
+        }));
+        receiver
+    }
+
+    fn read_captions(
+        &mut self,
+        url: &str,
+        track: &str,
+        start: f64,
+        length: f64,
+    ) -> Receiver<Option<String>> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.asked += 1;
+        self.captions.insert(self.asked, sender);
+        self.requests.push(json!({
+            "type": "readSubtitle",
+            "id": self.asked,
+            "url": url,
+            "track": track,
+            "start": start,
+            "length": length,
+        }));
+        receiver
+    }
+
+    pub fn heard(&mut self, id: u32, start: f64, speed: f64, samples: &[i16]) {
+        if let Some(sender) = self.voices.remove(&id) {
+            let voice = (!samples.is_empty())
+                .then(|| crate::playback::voice::detect(start, speed, samples));
+            let _ = sender.send(voice);
+        }
+    }
+
+    pub fn set_captions_json(&mut self, id: u32, json: &str) {
+        let Some(sender) = self.captions.remove(&id) else {
+            return;
+        };
+        let lines: Vec<(f64, f64, String)> = serde_json::from_str(json).unwrap_or_default();
+        let text = (!lines.is_empty()).then(|| crate::playback::voice::timed_text(&lines));
+        let _ = sender.send(text);
+    }
+
+    fn forget_questions(&mut self) {
+        self.voices.clear();
+        self.captions.clear();
+    }
 }
 
 impl VideoBridge {
@@ -220,6 +290,10 @@ impl VideoBackend for BridgeVideo {
             bridge.thumbnail = None;
             bridge.thumbnail_progress = None;
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Ok(mut bridge) = self.0.lock() {
+            bridge.forget_questions();
+        }
         self.send(json!({"type": "stop"}));
     }
 
@@ -290,6 +364,38 @@ impl VideoBackend for BridgeVideo {
             .lock()
             .map(|bridge| bridge.tracks.clone())
             .unwrap_or_default()
+    }
+
+    fn analyze_voice(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<VoiceActivity>>> {
+        #[cfg(target_arch = "wasm32")]
+        return Some(self.0.lock().ok()?.listen(url, start, length));
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(crate::playback::mpv::analyze_voice(url, start, length))
+    }
+
+    fn extract_subtitle(
+        &mut self,
+        url: &str,
+        track: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<String>>> {
+        #[cfg(target_arch = "wasm32")]
+        return Some(
+            self.0
+                .lock()
+                .ok()?
+                .read_captions(url, track, start, length),
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(crate::playback::mpv::extract_subtitle(
+            url, track, start, length,
+        ))
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {

@@ -4,6 +4,7 @@ use web_time::Instant;
 
 use std::sync::mpsc::{Receiver, channel};
 
+use crate::playback::voice;
 use crate::{
     PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, TrackSelection,
     VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
@@ -328,15 +329,32 @@ pub fn analyze_audio(url: &str, start: f64, length: f64) -> Receiver<Option<Spee
 }
 
 pub fn analyze_voice(url: &str, start: f64, length: f64) -> Receiver<Option<VoiceActivity>> {
-    let analysis = fluxa_mpv::analyze_voice(url, start, length);
+    let url = url.to_owned();
+    in_background(move || {
+        let samples = fluxa_mpv::record(&url, start, length)?;
+        Some(voice::detect(start, 1.0, &samples))
+    })
+}
+
+pub fn extract_subtitle(
+    url: &str,
+    track: &str,
+    start: f64,
+    length: f64,
+) -> Receiver<Option<String>> {
+    let (url, track) = (url.to_owned(), track.to_owned());
+    in_background(move || {
+        let lines = fluxa_mpv::subtitle_lines(&url, &track, start, length)?;
+        (!lines.is_empty()).then(|| voice::timed_text(&lines))
+    })
+}
+
+fn in_background<T: Send + 'static>(
+    work: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Receiver<Option<T>> {
     let (sender, receiver) = channel();
     std::thread::spawn(move || {
-        let voice = analysis.recv().ok().flatten().map(|voice| VoiceActivity {
-            start: voice.start,
-            frame_seconds: voice.frame_seconds,
-            probabilities: voice.probabilities,
-        });
-        let _ = sender.send(voice);
+        let _ = sender.send(work());
     });
     receiver
 }

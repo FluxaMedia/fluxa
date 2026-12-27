@@ -1,4 +1,5 @@
 use base64::{Engine as _, engine::general_purpose};
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
 use libloading::Library;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ mod analysis;
 mod api;
 mod clip;
 mod remux;
-pub use analysis::{SpeechEnergy, VoiceActivity, analyze_speech, analyze_voice};
+pub use analysis::{SpeechEnergy, analyze_speech, record, set_scratch_dir, subtitle_lines};
 use api::MpvApi;
 pub use clip::{ClipFrame, MpvClip};
 pub use remux::{RemuxProgress, remux};
@@ -276,6 +277,9 @@ type MpvWaitEvent = unsafe extern "C" fn(*mut MpvHandle, f64) -> *mut MpvEvent;
 type MpvRequestLogMessages = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> c_int;
 type MpvObserveProperty = unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
 
+const MPV_FORMAT_DOUBLE: c_int = 5;
+const MPV_FORMAT_NODE: c_int = 6;
+const MPV_FORMAT_NODE_ARRAY: c_int = 7;
 const MPV_FORMAT_NODE_MAP: c_int = 8;
 const MPV_FORMAT_BYTE_ARRAY: c_int = 9;
 
@@ -637,6 +641,7 @@ mod frame;
 mod lifecycle;
 mod status;
 
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
 fn load_error(error: libloading::Error) -> String {
     error.to_string()
 }
@@ -660,7 +665,10 @@ fn load_library(path: &str) -> Result<Library, String> {
     })
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(
+    target_os = "windows",
+    all(target_vendor = "apple", not(target_os = "macos"))
+)))]
 fn load_library(path: &str) -> Result<Library, String> {
     unsafe { Library::new(path) }.map_err(|error| error.to_string())
 }
@@ -671,6 +679,7 @@ pub fn set_library_dir(directory: PathBuf) {
     let _ = LIBRARY_DIR.set(directory);
 }
 
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
 pub(crate) fn find_libmpv_path() -> String {
     #[cfg(target_os = "windows")]
     let lib_names: &[&str] = &["mpv-2.dll", "libmpv-2.dll", "libmpv.dll"];
@@ -678,7 +687,14 @@ pub(crate) fn find_libmpv_path() -> String {
     let lib_names: &[&str] = &["libmpv.dylib", "libmpv.2.dylib", "libmpv.1.dylib"];
     #[cfg(target_os = "linux")]
     let lib_names: &[&str] = &["libmpv.so.2.5.0", "libmpv.so.2", "libmpv.so"];
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    let lib_names: &[&str] = &["libmpv.so"];
+    #[cfg(not(any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "android"
+    )))]
     let lib_names: &[&str] = &[];
 
     let mut search_dirs: Vec<PathBuf> = LIBRARY_DIR.get().cloned().into_iter().collect();
@@ -742,7 +758,9 @@ pub(crate) fn find_libmpv_path() -> String {
     return "mpv-2.dll".to_string();
     #[cfg(target_os = "macos")]
     return "libmpv.dylib".to_string();
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    return "libmpv.so".to_string();
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
     return "libmpv.so.2".to_string();
 }
 
