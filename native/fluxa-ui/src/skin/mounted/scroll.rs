@@ -1,6 +1,7 @@
 use super::*;
 
 const REVEAL_MARGIN: f32 = 20.0;
+pub(super) const PAGE_AHEAD: f32 = 3.0;
 
 pub(super) fn focusable(widget: &Widget) -> bool {
     widget.skin.action.is_some() || widget.children.iter().any(focusable)
@@ -25,6 +26,19 @@ fn pending_above<'a>(mut siblings: &'a [Widget], path: &[&'a Widget], view: f32)
 }
 
 impl MountedSkin {
+    pub(super) fn next_page(&self, grid: &Resolved, near: bool) -> Option<serde_json::Value> {
+        let mut asked = self.asked.borrow_mut();
+        let Some(request) = grid.props.get("more").filter(|more| more.is_object()) else {
+            asked.remove(&grid.key);
+            return None;
+        };
+        if !near || asked.get(&grid.key) == Some(request) {
+            return None;
+        }
+        asked.insert(grid.key.clone(), request.clone());
+        Some(request.clone())
+    }
+
     pub(super) fn glide(&self, key: &str, to: f32, now: f64, seconds: f64) -> f32 {
         let mut glides = self.glides.borrow_mut();
         if let Some(glide) = glides.get_mut(key) {

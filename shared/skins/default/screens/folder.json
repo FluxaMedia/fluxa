@@ -98,9 +98,13 @@
       "type": "grid",
       "class": "poster-grid",
       "when": "folder.grid",
+      "props": {
+        "more": "{folder.nextPage}"
+      },
       "children": [
         {
           "each": "folder.cards",
+          "limit": 100000,
           "as": "card",
           "template": {
             "include": "card"

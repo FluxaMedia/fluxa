@@ -32,6 +32,7 @@ use self::paint::holds;
 pub use self::paint::{EditView, PaintInput, set_edit_view};
 use self::painted::{PaintKey, Painted, forget};
 use self::reconcile::{Pass, View, grid_cells, page_margins, pinned, proportional};
+use self::scroll::PAGE_AHEAD;
 use self::travel::Travel;
 use self::tween::{Anim, Tween, step};
 
@@ -179,6 +180,7 @@ pub struct MountedSkin {
     pagers: RefCell<HashMap<usize, web_time::Instant>>,
     travel: RefCell<Travel>,
     ghosts: RefCell<Vec<Ghost>>,
+    asked: RefCell<HashMap<String, serde_json::Value>>,
 }
 
 #[derive(Default)]

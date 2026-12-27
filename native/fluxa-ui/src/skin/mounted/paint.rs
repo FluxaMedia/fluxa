@@ -562,6 +562,10 @@ impl MountedSkin {
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
             let input = node.kind == "input";
+            if node.kind == "grid" {
+                let left = rect.bottom() - inherited.bottom();
+                frame.layout.load_more.extend(self.next_page(node, left < viewport.height * PAGE_AHEAD));
+            }
             let in_rail = widget.role & RAIL != 0
                 || parent.is_some_and(|parent| railed.contains_key(&parent));
             if widget.role & CHOSEN != 0 && focus_target(node).is_some() {

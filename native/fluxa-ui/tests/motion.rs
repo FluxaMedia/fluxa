@@ -34,6 +34,7 @@ struct Stage {
     context: Context,
     shaper: SharedShaper,
     shown: HashMap<u64, Vec<(u32, Node)>>,
+    requested: Vec<serde_json::Value>,
     _turn: MutexGuard<'static, ()>,
 }
 
@@ -49,6 +50,7 @@ impl Stage {
             context: Context::default(),
             shaper: SharedShaper::new(Mutex::new(fluxa_text::Shaper::new())),
             shown: HashMap::new(),
+            requested: Vec::new(),
             _turn: turn,
         }
     }
@@ -63,15 +65,16 @@ impl Stage {
             .expect("resolves");
         let viewport = Viewport::new(400, 300, UiFormFactor::Desktop);
         let mut next = HashMap::new();
-        let Self { skin, context, shaper, shown, .. } = self;
+        let Self { skin, context, shaper, shown, requested, .. } = self;
         let input = FrameInput { time, ..Default::default() };
         context.run(input, |context| {
             skin.arrange(&Arc::new(tree.clone()), viewport, shaper, 1.0, 1.0);
             let input = PaintInput { context, pointer: None, down: false, opacity: 1.0 };
-            skin.paint(shaper, 1.0, None, None, &mut Blank, input, |id, parts| {
+            let frame = skin.paint(shaper, 1.0, None, None, &mut Blank, input, |id, parts| {
                 let parts = parts.or_else(|| shown.remove(&id)).expect("known node");
                 next.insert(id, parts);
             });
+            *requested = frame.layout.load_more;
         });
         self.shown = next;
     }
@@ -255,4 +258,26 @@ fn reduced_motion_moves_cards_and_highlight_at_once() {
     stage.frame(3.0, tabs(2));
     assert_eq!(lit(&stage), [200.0]);
     fluxa_ui::set_reduce_motion(false);
+}
+
+#[test]
+fn a_grid_asks_for_each_page_once_as_its_end_comes_near() {
+    let mut stage = Stage::new(".tall { height: 5000px; }");
+    let page = |skip: u32| json!({"type": "discoverPageRequested", "skip": skip});
+    let grid = |more: serde_json::Value, class: &str| {
+        json!([{"type": "grid", "key": "results", "props": {"more": more}, "children": [
+            {"type": "column", "class": class}
+        ]}])
+    };
+    stage.frame(1.0, grid(page(20), "tall"));
+    assert!(stage.requested.is_empty());
+    stage.frame(1.1, grid(page(20), "box"));
+    assert_eq!(stage.requested, [page(20)]);
+    stage.frame(1.2, grid(page(20), "box"));
+    assert!(stage.requested.is_empty());
+    stage.frame(1.3, grid(page(40), "box"));
+    assert_eq!(stage.requested, [page(40)]);
+    stage.frame(1.4, grid(serde_json::Value::Null, "box"));
+    stage.frame(1.5, grid(page(40), "box"));
+    assert_eq!(stage.requested, [page(40)]);
 }

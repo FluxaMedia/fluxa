@@ -198,7 +198,7 @@ pub fn folder_model_from_core_snapshot(snapshot: &impl crate::Root) -> FolderMod
                 type_label: None,
                 loading: tabs.iter().all(|tab| tab.loading),
                 error: None,
-                next_page: None,
+                next_page: tabs.iter().rev().find_map(|tab| tab.next_page.clone()),
                 cards: merged,
             },
         );
