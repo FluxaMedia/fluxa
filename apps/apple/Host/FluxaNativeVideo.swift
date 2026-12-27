@@ -76,6 +76,8 @@ final class FluxaNativeVideo {
         case "setSpeed":
             guard let value = request["value"] as? Double else { return }
             command("set", "speed", String(value))
+        case "mpv":
+            command(request["args"] as? [String] ?? [])
         default:
             break
         }
@@ -181,7 +183,11 @@ final class FluxaNativeVideo {
     }
 
     private func command(_ args: String...) {
-        guard let mpv else { return }
+        command(args)
+    }
+
+    private func command(_ args: [String]) {
+        guard let mpv, !args.isEmpty else { return }
         var cargs = args.map { strdup($0) }
         defer { cargs.forEach { free($0) } }
         cargs.append(nil)
