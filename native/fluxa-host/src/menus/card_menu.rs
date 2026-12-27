@@ -248,19 +248,7 @@ fn open_profiles(state: &mut RendererState, anchor: Pos2, keyboard: bool) -> boo
 }
 
 pub(crate) fn hold(state: &mut RendererState, pressed: bool, position: Pos2) {
-    state.hold = None;
-    if !pressed || state.card_menu.is_some() {
-        return;
-    }
-    rebuild_current_ui(state);
-    let held = state
-        .ui
-        .hit_test([position.x, position.y])
-        .and_then(crate::skins::skin_action)
-        .is_some_and(|action| action.args.contains_key("hold"));
-    if held {
-        state.hold = Some((Instant::now(), position));
-    }
+    state.hold = (pressed && state.card_menu.is_none()).then(|| (Instant::now(), position));
 }
 
 #[derive(Clone, Copy)]
@@ -315,6 +303,8 @@ fn tick_hold(state: &mut RendererState) {
     }
     state.hold = None;
     if open_at(state, position) {
+        crate::controls::input::mouse_pan(state, PointerPhase::Up, position);
+        state.hold_opened = true;
         state.input_events.push(fluxa_input::Event::PointerGone);
     }
 }
@@ -1188,7 +1178,6 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     state.touch_down_at = None;
     if open_at(state, Pos2::new(start[0], start[1])) {
-        state.touch_menu_opened = true;
         fluxa_ui::buzz(fluxa_ui::Haptic::LongPress);
     }
 }

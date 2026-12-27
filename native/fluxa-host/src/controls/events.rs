@@ -118,6 +118,10 @@ impl FluxaHost {
             }
             if matches!(button, MouseButton::Primary) {
                 crate::menus::card_menu::hold(state, pressed, position);
+                if std::mem::take(&mut state.hold_opened) && !pressed {
+                    crate::controls::input::drop_press(state);
+                    return;
+                }
                 let sped_up = crate::playback::player::release(state);
                 if pressed {
                     crate::playback::player::press(state, position);
