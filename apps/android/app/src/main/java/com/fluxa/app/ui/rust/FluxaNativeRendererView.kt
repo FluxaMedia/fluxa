@@ -62,7 +62,8 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     var onInstallApk: ((String) -> Unit)? = null
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
-    @Volatile private var rendering = false
+    @Volatile var rendering = false
+        private set
     private val renderBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private val vsyncMissed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val vsync = object : Choreographer.FrameCallback {

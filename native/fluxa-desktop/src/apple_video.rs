@@ -189,7 +189,12 @@ impl VideoBackend for AppleBackend {
         self.start(url, None);
     }
 
+    fn media_session(&mut self, plan: &serde_json::Value) {
+        crate::now_playing::publish(plan);
+    }
+
     fn stop(&mut self) {
+        crate::now_playing::clear();
         if let Some(mut player) = self.player.take() {
             player.session.stop();
         }

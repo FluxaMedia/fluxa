@@ -353,7 +353,15 @@ pub(super) fn publish_media(player: &mut PlayerSession, video: &mut Option<Box<d
         "speed": speed,
         "hasNext": has_next,
     });
-    if let Some(plan) = core_value("playerMediaSessionPlan", input) {
+    if let Some(mut plan) = core_value("playerMediaSessionPlan", input) {
+        let label = |key: &str| fluxa_ui::localized(key, &player.language);
+        plan["labels"] = json!({
+            "channel": label("player.now_playing"),
+            "play": label("player.play"),
+            "pause": label("player.pause"),
+            "back": label("player.seek_back"),
+            "forward": label("player.seek_forward"),
+        });
         video.media_session(&plan);
     }
     player.media_sent = Some((Instant::now(), key, position));

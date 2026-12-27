@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -11,7 +13,11 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import com.fluxa.app.BuildConfig
 import org.json.JSONObject
+import java.net.URL
 
 class PlaybackMediaSession(
     private val context: Context,
@@ -22,6 +28,10 @@ class PlaybackMediaSession(
     private var focus: AudioFocusRequest? = null
     private var pausedByFocus = false
     private var noisyRegistered = false
+    private val main = Handler(Looper.getMainLooper())
+    private var plan: JSONObject? = null
+    private var artUrl = ""
+    private var art: Bitmap? = null
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -55,13 +65,48 @@ class PlaybackMediaSession(
     }
 
     fun update(plan: JSONObject) {
+        this.plan = plan
+        loadArt(if (plan.isNull("poster")) "" else plan.optString("poster"))
+        publish(plan)
+    }
+
+    fun moved(paused: Boolean, position: Double) {
+        val plan = plan ?: return
+        plan.put("state", if (paused) "paused" else "playing")
+        plan.put("positionMs", (position * 1000).toLong())
+        publish(plan)
+    }
+
+    private fun loadArt(url: String) {
+        if (url == artUrl) return
+        artUrl = url
+        art = null
+        if (url.isEmpty()) return
+        Thread {
+            val loaded = runCatching {
+                val connection = URL(url).openConnection().apply {
+                    connectTimeout = ART_TIMEOUT_MS
+                    readTimeout = ART_TIMEOUT_MS
+                }
+                connection.getInputStream().use(BitmapFactory::decodeStream)
+            }.getOrNull() ?: return@Thread
+            main.post {
+                if (url != artUrl) return@post
+                art = loaded
+                plan?.let(::publish)
+            }
+        }.start()
+    }
+
+    private fun publish(plan: JSONObject) {
         val state = plan.optString("state")
         val session = session ?: create()
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, plan.optString("title"))
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, plan.optString("subtitle"))
-                .putString(MediaMetadata.METADATA_KEY_ART_URI, plan.optString("poster"))
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, if (plan.isNull("subtitle")) "" else plan.optString("subtitle"))
+                .putString(MediaMetadata.METADATA_KEY_ART_URI, artUrl)
+                .putBitmap(MediaMetadata.METADATA_KEY_ART, art)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, plan.optLong("durationMs"))
                 .build(),
         )
@@ -78,9 +123,14 @@ class PlaybackMediaSession(
                 .build(),
         )
         if (playing) requestFocus()
+        if (!BuildConfig.IS_TV) PlaybackService.show(context, session.sessionToken, plan, art) { send(it, 0.0) }
     }
 
     fun release() {
+        plan = null
+        artUrl = ""
+        art = null
+        if (!BuildConfig.IS_TV) PlaybackService.hide(context)
         abandonFocus()
         if (noisyRegistered) {
             runCatching { context.unregisterReceiver(noisy) }
@@ -151,5 +201,9 @@ class PlaybackMediaSession(
             @Suppress("DEPRECATION")
             audio.abandonAudioFocus(focusChange)
         }
+    }
+
+    private companion object {
+        const val ART_TIMEOUT_MS = 10_000
     }
 }

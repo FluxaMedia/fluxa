@@ -43,9 +43,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
     private var audioLanguage: String? = null
     private var subtitleLanguage: String? = null
     private var displayMode: DisplayModeHint? = null
-    private val mediaSession = PlaybackMediaSession(context) { command, value ->
-        renderer.pushAction(JSONObject(mapOf("type" to "mediaCommand", "command" to command, "value" to value)).toString())
-    }
+    private val mediaSession = PlaybackMediaSession(context, ::mediaCommand)
     var onPlayingChanged: ((Boolean) -> Unit)? = null
     private var backgroundPlayback = false
 
@@ -150,6 +148,29 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
 
     fun pause() {
         player?.setPaused(true)
+    }
+
+    private fun mediaCommand(command: String, value: Double) {
+        if (renderer.rendering) {
+            renderer.pushAction(JSONObject(mapOf("type" to "mediaCommand", "command" to command, "value" to value)).toString())
+            return
+        }
+        val player = player ?: return
+        var paused = player.paused
+        var position = player.position
+        when (command) {
+            "play" -> paused = false
+            "pause", "stop" -> paused = true
+            "seekTo" -> position = value
+            "previous" -> position = 0.0
+            "fastForward" -> position += BACKGROUND_SKIP
+            "rewind" -> position -= BACKGROUND_SKIP
+            else -> return
+        }
+        position = position.coerceIn(0.0, maxOf(player.duration, 0.0))
+        if (paused != player.paused) player.setPaused(paused)
+        if (position != player.position) player.seekTo(position)
+        mediaSession.moved(paused, position)
     }
 
     fun pauseUnlessBackground() {
@@ -312,3 +333,4 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
 }
 
 private const val PINCH_STEP = 1.15f
+private const val BACKGROUND_SKIP = 10.0

@@ -32,6 +32,10 @@ mod mpris;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod mpv;
 mod notify;
+#[cfg(target_os = "macos")]
+mod now_playing;
+#[cfg(target_os = "windows")]
+mod smtc;
 use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
@@ -617,6 +621,10 @@ impl ApplicationHandler<LoopEvent> for App {
         }));
         #[cfg(target_os = "linux")]
         mpris::start(host.clone());
+        #[cfg(target_os = "windows")]
+        smtc::start(host.clone(), window.clone());
+        #[cfg(target_os = "macos")]
+        now_playing::start(host.clone(), window.clone());
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let window = window.clone();

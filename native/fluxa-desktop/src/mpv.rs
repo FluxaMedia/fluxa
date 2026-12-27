@@ -123,13 +123,15 @@ impl VideoBackend for MpvBackend {
     fn media_session(&mut self, plan: &serde_json::Value) {
         #[cfg(target_os = "linux")]
         crate::mpris::publish(plan);
-        #[cfg(not(target_os = "linux"))]
-        let _ = plan;
+        #[cfg(target_os = "windows")]
+        crate::smtc::publish(plan);
     }
 
     fn stop(&mut self) {
         #[cfg(target_os = "linux")]
         crate::mpris::clear();
+        #[cfg(target_os = "windows")]
+        crate::smtc::clear();
         if let Some(mut player) = self.player.take() {
             player.session.stop();
         }

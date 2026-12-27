@@ -50,6 +50,9 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 pollster = "1"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
+    "Foundation",
+    "Media",
+    "Storage_Streams",
     "UI_Notifications",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
@@ -59,6 +62,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Security",
     "Win32_System_Registry",
+    "Win32_System_WinRT",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
