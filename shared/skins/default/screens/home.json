@@ -3,6 +3,24 @@
   "class": "screen",
   "children": [
     {
+      "type": "fixed",
+      "props": {
+        "x": 0,
+        "y": 0,
+        "beneath": "true"
+      },
+      "when": "home.focusHero.wash",
+      "children": [
+        {
+          "type": "column",
+          "class": "page-wash",
+          "props": {
+            "wash": "{home.focusHero.wash}"
+          }
+        }
+      ]
+    },
+    {
       "type": "column",
       "class": "hero-skeleton",
       "when": "len(home.heroSlides) == 0 && home.isLoading"
@@ -155,6 +173,9 @@
         },
         {
           "include": "sidebar",
+          "with": {
+            "wash": "home.focusHero.wash"
+          },
           "class": "wide-only",
           "when": "nav.rail"
         }

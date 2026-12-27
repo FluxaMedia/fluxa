@@ -45,7 +45,8 @@
       "above",
       "margin",
       "corner",
-      "overlay"
+      "overlay",
+      "beneath"
     ],
     "input": [
       "key",
@@ -73,7 +74,8 @@
       "autoplay",
       "position",
       "reveal",
-      "warm"
+      "warm",
+      "dissolve"
     ],
     "pager": [
       "interval"

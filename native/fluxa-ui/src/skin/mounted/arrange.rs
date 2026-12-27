@@ -340,7 +340,15 @@ impl MountedSkin {
         const STEP: i32 = 64;
         let (mut ordered, mut fixed, mut floats) = (Vec::new(), Vec::new(), Vec::new());
         in_paint_order(&self.roots, &mut ordered, &mut fixed, &mut floats);
-        for widget in fixed.into_iter().chain(floats) {
+        let (beneath, above): (Vec<_>, Vec<_>) = fixed
+            .into_iter()
+            .partition(|widget| prop(&widget.skin, "beneath") == "true");
+        let flowing = std::mem::take(&mut ordered);
+        for widget in beneath {
+            subtree(widget, &mut ordered);
+        }
+        ordered.extend(flowing);
+        for widget in above.into_iter().chain(floats) {
             subtree(widget, &mut ordered);
         }
         let count = ordered.len();

@@ -1,8 +1,9 @@
 use super::*;
 
-pub(in super::super) const HOME_SETTINGS: [SettingsRow; 11] = [
+pub(in super::super) const HOME_SETTINGS: [SettingsRow; 12] = [
     row("Show hero section", "showHeroSection", &[]),
     row("Hero follows focus", "followFocusHero", &[]),
+    row("Hero background from artwork", "heroColorBackground", &[]),
     row("Hero artwork", "homeHeroArtwork", &["backdrop", "poster"]),
     row("Hero season posters", "homeSeasonPostersOnHero", &[]),
     row("Hero ratings", "homeHeroRatings", &[]),
@@ -22,7 +23,7 @@ pub(in super::super) const HOME_SETTINGS: [SettingsRow; 11] = [
     row("Catalog type suffix", "catalogTypeSuffixEnabled", &[]),
 ];
 
-pub(in super::super) const HOME_GROUPS: [(usize, &str); 1] = [(11, "settings.group.home")];
+pub(in super::super) const HOME_GROUPS: [(usize, &str); 1] = [(12, "settings.group.home")];
 
 pub(in super::super) const CONTINUE_SETTINGS: [SettingsRow; 10] = [
     row("Continue Watching shelf", "continueWatchingEnabled", &[]),

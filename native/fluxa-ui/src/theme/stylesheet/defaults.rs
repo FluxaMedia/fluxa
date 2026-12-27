@@ -57,6 +57,7 @@ const BASE: &[(&str, V)] = &[
     ("content-header-top", V::Px(110.0)),
     ("library-search-reserved-width", V::Px(150.0)),
     ("screen-poster-expand-seconds", V::Num(0.25)),
+    ("hero-dissolve", V::Num(0.45)),
     ("screen-poster-expand-aspect", V::Num(1.77778)),
     ("screen-hero-landscape-switch", V::Num(1.15)),
     ("screen-hero-landscape-ratio", V::Num(0.416667)),

@@ -122,6 +122,9 @@ impl HomeAssets for HostAssets<'_> {
     fn frosted_texture(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
         self.artwork.frosted(url)
     }
+    fn wash_texture(&mut self, url: Option<&str>, seconds: f32) -> Option<fluxa_ui::gfx::TextureId> {
+        self.artwork.wash(url, seconds)
+    }
     fn artwork_tones(&self, url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         self.artwork.tones(url)
     }

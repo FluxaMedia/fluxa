@@ -324,6 +324,7 @@ impl Subject<'_> {
         &self,
         brush: &mut Brush,
         assets: &impl HomeAssets,
+        slot: u32,
         texture: TextureId,
         source: Option<&str>,
         target: [u32; 2],
@@ -355,7 +356,7 @@ impl Subject<'_> {
         } else {
             capped(self.radius, dest)
         };
-        brush.picture(3, scene_rect(dest), radius, Rgba::WHITE, texture_key(texture), scene_rect(uv));
+        brush.picture(slot, scene_rect(dest), radius, Rgba::WHITE, texture_key(texture), scene_rect(uv));
     }
 
     pub(super) fn plane(&self, brush: &mut Brush, url: String) {

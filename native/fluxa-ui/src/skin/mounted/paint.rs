@@ -1,4 +1,5 @@
 use super::draw::{Brush, Field, Subject, contains, seek_marks};
+use super::dissolve::{self, Dissolve};
 use super::*;
 
 const RING_GAP: f32 = 3.0;
@@ -112,6 +113,31 @@ fn focus_target(node: &Resolved) -> Option<SkinTarget> {
         ))
     } else {
         node.action.clone().map(SkinTarget::Action)
+    }
+}
+
+fn wash_texture(
+    node: &Resolved,
+    context: &crate::gfx::Context,
+    assets: &mut impl HomeAssets,
+) -> Option<TextureId> {
+    let source = prop(node, "wash");
+    if source.is_empty() {
+        return None;
+    }
+    let target = backdrop_size(context).unwrap_or_default();
+    let missing = source == crate::model::NO_ARTWORK || assets.artwork_failed(Some(&source), target);
+    assets.wash_texture((!missing).then_some(source.as_ref()), dissolve::seconds())
+}
+
+fn stencil(fill: Fill) -> Fill {
+    let white = |Rgba([.., alpha]): Rgba| Rgba([255, 255, 255, alpha]);
+    match fill {
+        Fill::Solid(color) => Fill::Solid(white(color)),
+        Fill::Linear { stops, dir } => Fill::Linear {
+            stops: stops.map(|(at, color)| (at, white(color))),
+            dir,
+        },
     }
 }
 
@@ -958,7 +984,21 @@ impl MountedSkin {
                 .flatten()
                 .and_then(|state| state["progress"].as_f64())
                 .map(f64::to_bits);
-            let video_key = crate::util::fast::hash((&cue, growth));
+            let dissolve = (node.kind == "image" && !prop(node, "dissolve").is_empty()).then(|| {
+                dissolve::dissolve(
+                    input_state.context,
+                    widget.id,
+                    (art.0, art.1.as_deref(), art.2),
+                    assets,
+                )
+            });
+            let wash = wash_texture(node, input_state.context, assets);
+            let video_key = crate::util::fast::hash((
+                &cue,
+                growth,
+                dissolve.as_ref().map(Dissolve::key),
+                wash.map(texture_key),
+            ));
             let layer = self.layer_base + widget.order.get();
             let paint_key: PaintKey = (
                 focused,
@@ -975,7 +1015,7 @@ impl MountedSkin {
                 && was.key == paint_key
             {
                 let still = was.rect == rect && was.clip == paint_clip && was.rounded == rounded;
-                let moved = (!still && node.kind != "video")
+                let moved = (!still && node.kind != "video" && wash.is_none())
                     .then(|| was.moved(rect, paint_clip, rounded.as_ref()))
                     .flatten();
                 if still || moved.is_some() {
@@ -1060,6 +1100,17 @@ impl MountedSkin {
                 && !contains(node)
                 && art.0.is_some()
                 && assets.texture_opaque(art.1.as_deref());
+            let screen = Vec2::new(viewport.width + viewport.side_inset, viewport.height);
+            let picture = wash.map(|texture| Picture {
+                texture: texture_key(texture),
+                uv: fluxa_scene::Rect::new(
+                    rect.min.x / screen.x,
+                    rect.min.y / screen.y,
+                    rect.width() / screen.x,
+                    rect.height() / screen.y,
+                ),
+            });
+            let fill = if picture.is_some() { stencil(fill) } else { fill };
             if !hidden && (fill != Fill::NONE || border.is_some() || look.backdrop > 0.0) {
                 brush.push(
                     0,
@@ -1068,7 +1119,7 @@ impl MountedSkin {
                         radii: [radius; 4],
                         fill,
                         border,
-                        picture: None,
+                        picture,
                         backdrop: look.backdrop,
                     },
                 );
@@ -1110,8 +1161,14 @@ impl MountedSkin {
                     subject.logo(&mut brush, texture_key(texture));
                 }
             }
-            if let (Some(texture), source, target) = &art {
-                subject.image(&mut brush, assets, *texture, source.as_deref(), *target);
+            if let Some(dissolve) = &dissolve {
+                for (slot, (texture, source, alpha)) in (2..).zip(&dissolve.layers) {
+                    brush.fade = fade * alpha;
+                    subject.image(&mut brush, assets, slot, *texture, source.as_deref(), art.2);
+                }
+                brush.fade = fade;
+            } else if let (Some(texture), source, target) = &art {
+                subject.image(&mut brush, assets, 3, *texture, source.as_deref(), *target);
             } else if let Some(url) = plane {
                 subject.plane(&mut brush, url);
             }

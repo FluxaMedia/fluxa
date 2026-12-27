@@ -277,6 +277,7 @@ pub struct HomeModel {
     pub trailer_sound: bool,
     #[serde(skip)]
     pub follow_focus_hero: bool,
+    pub hero_color_background: bool,
     #[serde(skip)]
     pub hero_open: bool,
     #[serde(skip)]
@@ -414,6 +415,7 @@ impl HomeModel {
             poster_trailer: None,
             trailer_sound: false,
             follow_focus_hero: false,
+            hero_color_background: false,
             hero_open: false,
             focus_driven: false,
             glide_scroll: false,
@@ -905,10 +907,19 @@ pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
     serde_json::Value::Array(slides.collect())
 }
 
+pub(crate) const NO_ARTWORK: &str = "none";
+
 pub fn focus_hero_data(home: &HomeModel) -> Option<serde_json::Value> {
     let hero = home.focus_hero()?;
     let resume = hero.item_id.as_deref().and_then(|id| home.resume_for(id));
-    Some(slide_data(home, &hero, resume))
+    let mut slide = slide_data(home, &hero, resume);
+    slide["wash"] = if home.hero_washed() {
+        hero.background_url.as_deref().unwrap_or(NO_ARTWORK).into()
+    } else {
+        "".into()
+    };
+    slide["washed"] = if home.hero_washed() { "washed" } else { "" }.into();
+    Some(slide)
 }
 
 fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> serde_json::Value {
@@ -976,6 +987,10 @@ impl HomeModel {
             && self.show_hero_section
             && self.form_factor != UiFormFactorJson::Mobile
             && (!self.cards.is_empty() || !self.rows.is_empty())
+    }
+
+    pub fn hero_washed(&self) -> bool {
+        self.hero_color_background && self.form_factor == UiFormFactorJson::Tv && self.hero_pinned()
     }
 
     pub fn hero_source(&self) -> Option<&String> {
