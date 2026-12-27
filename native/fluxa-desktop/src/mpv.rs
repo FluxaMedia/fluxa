@@ -39,6 +39,7 @@ pub struct MpvBackend {
     motion: String,
     size: [u32; 2],
     preview: bool,
+    queued: Vec<VideoCommand>,
 }
 
 impl MpvBackend {
@@ -55,6 +56,7 @@ impl MpvBackend {
             motion: String::new(),
             size: FRAME_SIZE,
             preview: false,
+            queued: Vec::new(),
         }
     }
 
@@ -136,6 +138,7 @@ impl VideoBackend for MpvBackend {
             player.session.stop();
         }
         self.pending = None;
+        self.queued.clear();
         self.error = None;
         self.url = None;
     }
@@ -165,6 +168,9 @@ impl VideoBackend for MpvBackend {
             return;
         }
         let Some(player) = self.player.as_mut() else {
+            if self.pending.is_some() {
+                self.queued.push(command);
+            }
             return;
         };
         let result = player.session.command(command);
@@ -202,6 +208,9 @@ impl VideoBackend for MpvBackend {
                         player.frames.resize(self.size);
                     }
                     self.player = Some(player);
+                    for command in std::mem::take(&mut self.queued) {
+                        self.command(command);
+                    }
                 }
                 Ok(Err(error)) => {
                     eprintln!("[fluxa-desktop] mpv setup failed: {error}");
