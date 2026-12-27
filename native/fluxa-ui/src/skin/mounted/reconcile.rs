@@ -138,17 +138,21 @@ pub(super) fn proportional(skin: &Resolved, style: &Style) -> bool {
         && style.aspect.is_some_and(|ratio| ratio > 0.0)
 }
 
-pub(super) fn grid_cells(skin: &Resolved, style: &Style, view: Vec2, room: f32) -> (f32, f32, f32, f32) {
+pub(super) fn page_margins() -> [f32; 2] {
+    [crate::geometry::metrics::gutter_start(), crate::vars::px("gutter")]
+}
+
+pub(super) fn grid_cells(skin: &Resolved, style: &Style, view: Vec2, room: f32) -> (f32, f32, [f32; 2], f32) {
     let own = skin
         .width
         .or(style.width_vw.map(|share| share * view.x));
     let margin = if own.is_some() || prop(skin, "gutter") == "none" {
-        0.0
+        [0.0; 2]
     } else {
-        crate::vars::px("gutter")
+        page_margins()
     };
     let room = if room > 0.0 { room } else { view.x };
-    let inner = own.unwrap_or(room - margin * 2.0);
+    let inner = own.unwrap_or(room - margin[0] - margin[1]);
     let columns = skin
         .props
         .get("columns")

@@ -318,17 +318,17 @@ impl Widget {
             .or(style.padding_box)
             .unwrap_or([style.padding; 4]);
         let gutter = match skin.kind.as_str() {
-            "page" => crate::vars::px("gutter"),
+            "page" => page_margins(),
             "grid" => grid_cells(skin, style, view, self.room).2,
-            _ => 0.0,
+            _ => [0.0; 2],
         };
         let inset = bled(style.inset, safe);
         layout = layout
             .padding(Insets {
                 top: padding[0] + inset.top,
-                right: padding[1] + inset.right + gutter,
+                right: padding[1] + inset.right + gutter[1],
                 bottom: padding[2] + inset.bottom,
-                left: padding[3] + inset.left + gutter + lead,
+                left: padding[3] + inset.left + gutter[0] + lead,
             })
             .gap(if skin.kind == "grid" {
                 grid_cells(skin, style, view, self.room).1

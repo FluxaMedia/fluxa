@@ -31,7 +31,7 @@ use self::measure::{corner, margins};
 use self::paint::holds;
 pub use self::paint::{EditView, PaintInput, set_edit_view};
 use self::painted::{PaintKey, Painted, forget};
-use self::reconcile::{Pass, View, grid_cells, pinned, proportional};
+use self::reconcile::{Pass, View, grid_cells, page_margins, pinned, proportional};
 use self::travel::Travel;
 use self::tween::{Anim, Tween, step};
 

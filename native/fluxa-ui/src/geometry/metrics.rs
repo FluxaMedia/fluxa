@@ -21,6 +21,7 @@ pub(crate) struct View {
     pub window_class: &'static str,
     pub width: f32,
     pub height: f32,
+    pub rail: bool,
 }
 
 impl View {
@@ -45,6 +46,7 @@ impl View {
             },
             width: viewport.width,
             height: viewport.height,
+            rail: viewport.side_inset > 0.0,
         }
     }
 
@@ -154,6 +156,15 @@ pub(crate) fn view() -> View {
     on(&VIEW, read)
         .map(|(_, view)| view)
         .unwrap_or_else(|| View::of(Viewport::new(1280, 800, UiFormFactor::Desktop)))
+}
+
+pub(crate) fn gutter_start() -> f32 {
+    let gutter = crate::vars::px("gutter");
+    if view().rail {
+        gutter.min(crate::vars::px("navigation-rail-content-gap"))
+    } else {
+        gutter
+    }
 }
 
 pub(crate) fn active_key() -> Option<MetricsKey> {

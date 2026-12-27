@@ -171,12 +171,12 @@ hero-synopsis-size { font-size: var(--text-md); }
 .hero-content {
   inset: left right;
   gap: var(--gap-base);
-  padding: var(--space-5) gutter;
+  padding: var(--space-5) gutter var(--space-5) gutter-start;
   align-items: flex-start;
   justify-content: flex-end;
 }
 
-.detail-hero header { inset: safe; padding: 0 gutter; align-items: flex-start; }
+.detail-hero header { inset: safe; padding: 0 gutter 0 gutter-start; align-items: flex-start; }
 
 @media (size: medium) {
   hero-metadata-size { font-size: var(--text-sm); }
@@ -279,14 +279,14 @@ button:active,
 .empty-home button { padding: 0 var(--space-7); }
 .empty { align-items: center; justify-content: center; padding: 0 var(--space-5); }
 
-.feed { gap: var(--gap-loose); padding: 0 gutter var(--space-5); overlap: 33vh; }
+.feed { gap: var(--gap-loose); padding: 0 gutter var(--space-5) gutter-start; overlap: 33vh; }
 
 .hero-clear { height: 33vh; }
 
 .skeleton h1 { width: 17.5rem; }
 .skeleton p { width: 27.5rem; }
 
-.guide { padding: 0 0 0 gutter; }
+.guide { padding: 0 0 0 gutter-start; }
 .guide-label, .guide-channel { width: 8.75rem; }
 
 .day-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--ink-full); }
@@ -309,7 +309,7 @@ button:active,
 
 .action-row { gap: var(--gap-base); flex-grow: 0; }
 
-.detail-hero .below-bar { padding: var(--space-8) gutter 0; }
+.detail-hero .below-bar { padding: var(--space-8) gutter 0 gutter-start; }
 
 .episode header { padding: var(--space-2); align-items: flex-end; }
 .episode footer section {

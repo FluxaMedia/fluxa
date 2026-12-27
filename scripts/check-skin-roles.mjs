@@ -20,7 +20,7 @@ const scaled = (token) => new RegExp(`^calc\\([\\d.]+px \\* var\\(--${token}\\)\
 const spacing = [/^0$/, /^var\(--page-padding\)$/, /^var\(--(space|step)-\d+\)$/, /^var\(--gap-(tight|snug|base|loose)\)$/, scaled("spacing")];
 const checks = {
   gap: every(...spacing),
-  padding: every(...spacing, /^gutter$/),
+  padding: every(...spacing, /^gutter(-start)?$/),
   "padding-top": every(...spacing),
   "padding-bottom": every(...spacing),
   "border-radius": every(/^0$/, /^var\(--(radius-(sm|md|lg|pill|sheet)|(card|button|dialog)-radius)\)$/, /^calc\(var\(--((card|button|dialog)-)?radius\) \* [\d.]+\)$/),

@@ -250,7 +250,7 @@ const BASE: &[(&str, V)] = &[
     ("navigation-rail-width-desktop", V::Px(76.0)),
     ("navigation-rail-expanded-width-desktop", V::Px(232.0)),
     ("navigation-rail-scrim", V::Num(0.7)),
-    ("navigation-rail-content-gap", V::Px(16.0)),
+    ("navigation-rail-content-gap", V::Px(24.0)),
     ("navigation-sidebar-idle-opacity", V::Num(0.5)),
     ("navigation-rail-width-tv", V::Px(76.0)),
     ("navigation-rail-expanded-width-tv", V::Px(300.0)),
