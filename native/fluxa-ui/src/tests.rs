@@ -355,7 +355,7 @@ fn responsive_metrics_come_from_the_metrics_sheet() {
     crate::geometry::metrics::enter(Viewport::new(1920, 1080, UiFormFactor::Desktop));
     assert_eq!(
         crate::geometry::metrics::theme().accent,
-        Color32::from_rgb(0xFF, 0xB4, 0x5C)
+        Color32::WHITE
     );
     assert_eq!(crate::metric("page-padding"), 24.0);
     assert_eq!(crate::metric("horizontal-card-width"), 300.0);
