@@ -38,6 +38,7 @@ int32_t fluxa_renderer_pip_state(const FluxaRenderer *renderer);
 bool fluxa_renderer_take_launch_sound(void);
 char *fluxa_renderer_poll_video(void);
 void fluxa_renderer_video_status(double position, double duration, bool paused, bool has_frame, float buffering, const char *error);
+void fluxa_renderer_video_tracks(const char *json);
 void fluxa_renderer_destroy(FluxaRenderer *renderer);
 void fluxa_renderer_string_free(char *value);
 

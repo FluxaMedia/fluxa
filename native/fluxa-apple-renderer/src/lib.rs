@@ -138,6 +138,13 @@ pub unsafe extern "C" fn fluxa_renderer_video_status(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_video_tracks(json: *const c_char) {
+    if let (Some(json), Ok(mut bridge)) = (unsafe { text(json) }, video_bridge().lock()) {
+        bridge.set_tracks_json(&json);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_renderer_push_action(
     renderer: *const FluxaRenderer,
     json: *const c_char,

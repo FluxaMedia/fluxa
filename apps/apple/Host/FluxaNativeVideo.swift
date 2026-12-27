@@ -27,6 +27,7 @@ final class FluxaNativeVideo {
     private var loaded = false
     private var error: String?
     private var matchedRate = 0.0
+    private var tracksReportedAt = 0.0
 
     init() {
         layer.backgroundColor = UIColor.black.cgColor
@@ -76,6 +77,8 @@ final class FluxaNativeVideo {
         case "setSpeed":
             guard let value = request["value"] as? Double else { return }
             command("set", "speed", String(value))
+        case "selectTracks":
+            selectTracks(request)
         case "mpv":
             command(request["args"] as? [String] ?? [])
         default:
@@ -140,6 +143,7 @@ final class FluxaNativeVideo {
         error = nil
         loaded = true
         matchedRate = 0
+        tracksReportedAt = 0
         layer.isHidden = false
         command("loadfile", url, "replace")
         mpv_set_property_string(mpv, "pause", "no")
@@ -228,8 +232,49 @@ final class FluxaNativeVideo {
         return value != 0
     }
 
+    private func selectTracks(_ request: [String: Any]) {
+        guard let mpv else { return }
+        if let audio = request["audio"] as? String {
+            mpv_set_property_string(mpv, "aid", audio)
+        }
+        if let subtitle = request["subtitle"] as? String {
+            mpv_set_property_string(mpv, "sid", subtitle)
+        } else if request["subtitlesOff"] as? Bool == true {
+            mpv_set_property_string(mpv, "sid", "no")
+        }
+        tracksReportedAt = 0
+    }
+
+    private func reportTracks() {
+        let now = CACurrentMediaTime()
+        guard now - tracksReportedAt >= 1 else { return }
+        tracksReportedAt = now
+        let count = string("track-list/count").flatMap { Int($0) } ?? 0
+        let tracks: [[String: Any]] = (0..<count).compactMap { index in
+            let prefix = "track-list/\(index)"
+            guard let id = string("\(prefix)/id"), let type = string("\(prefix)/type"), type == "audio" || type == "sub" else {
+                return nil
+            }
+            let codec = string("\(prefix)/codec")
+            var track: [String: Any] = [
+                "id": id,
+                "subtitle": type == "sub",
+                "selected": flag("\(prefix)/selected"),
+                "external": flag("\(prefix)/external"),
+                "forced": flag("\(prefix)/forced"),
+            ]
+            track["language"] = string("\(prefix)/lang")
+            track["title"] = string("\(prefix)/title") ?? codec?.uppercased()
+            if type == "sub" { track["format"] = codec }
+            return track
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: tracks) else { return }
+        fluxa_renderer_video_tracks(String(decoding: data, as: UTF8.self))
+    }
+
     private func report() {
         guard mpv != nil, loaded else { return }
+        reportTracks()
         if matchedRate == 0, double("container-fps") > 0 { matchDisplayRate(double("container-fps")) }
         let paused = flag("pause")
         let buffering = flag("paused-for-cache") || (flag("core-idle") && !paused)
