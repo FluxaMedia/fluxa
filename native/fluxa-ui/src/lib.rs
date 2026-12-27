@@ -111,6 +111,8 @@ pub use screens::profiles::{
     profiles_data,
 };
 pub use screens::settings::{
+    SUBTITLE_FONT_ADD, SUBTITLE_FONT_DEFAULT, SUBTITLE_FONT_KEY, SUBTITLE_FONT_REMOVE,
+    can_add_subtitle_font, set_subtitle_fonts, subtitle_font_names, subtitle_fonts_available,
     ACCOUNT_PROVIDERS, ADDON_NAME_LIMIT, APP_ICON_KEY, AccountPrompt, AmbientCatalogRow,
     BadgeCustomRow, BadgePackRow, CollectionEdit, CollectionListRow, DetailSectionRow, FieldKind,
     FolderEdit, FormatterPresetRow, FormatterRow, POSTER_FIELDS, PlayerBadgeChoice,
@@ -124,9 +126,9 @@ pub use screens::settings::{
     kit_section, option_label, plugin_config_fields, plugin_config_input, poster_field,
     server_index, server_input, settings_data, settings_link_url,
     settings_model_from_core_snapshot, settings_page_for_node, settings_row_by_index,
-    settings_row_label, settings_search_entries, setup_accepts, setup_export, subtitle_style_rows,
-    usenet_field_key, usenet_field_label, usenet_indexer_action, usenet_input,
-    usenet_provider_action,
+    settings_row_label, settings_search_entries, setup_accepts, setup_export,
+    subtitle_style_defaults, subtitle_style_rows, usenet_field_key, usenet_field_label,
+    usenet_indexer_action, usenet_input, usenet_provider_action,
 };
 pub use screens::watch_together::{
     WatchChatView, WatchMemberView, WatchTicket, WatchTogetherModel, WatchTogetherRequest,

@@ -16,6 +16,7 @@ mod compact;
 mod detail_sections;
 mod extended;
 mod fields;
+mod fonts;
 mod hero;
 mod model;
 mod page;
@@ -36,6 +37,7 @@ pub use addons::{
 pub use badges::{badge_input, badge_input_label};
 pub use collections::{collection_input, collection_input_label, collection_view_modes};
 pub use fields::*;
+pub use fonts::*;
 pub use model::*;
 pub use poster_fields::*;
 pub use report::*;
@@ -145,6 +147,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
             viewport.platform,
             UiPlatform::Android | UiPlatform::Windows | UiPlatform::Macos | UiPlatform::Linux
         ),
+        SUBTITLE_FONT_KEY => subtitle_fonts_available(),
         _ => true,
     }
 }
@@ -475,6 +478,13 @@ pub fn subtitle_style_rows(language: &str) -> Vec<(&'static str, String, &'stati
         .collect()
 }
 
+pub fn subtitle_style_defaults() -> Vec<(&'static str, &'static serde_json::Value)> {
+    SUBTITLES_SETTINGS[6..]
+        .iter()
+        .filter_map(|row| Some((row.key, crate::setting_default(row.key)?)))
+        .collect()
+}
+
 pub fn option_label(key: &str, value: &str, language: &str) -> String {
     let named = match (key, value) {
         (_, "off") => Some("settings.off"),
@@ -500,6 +510,12 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             }
             None => None,
         },
+        (SUBTITLE_FONT_KEY, SUBTITLE_FONT_ADD) => Some("settings.upload_custom_font"),
+        (SUBTITLE_FONT_KEY, SUBTITLE_FONT_REMOVE) => Some("settings.subtitle_font_remove"),
+        (SUBTITLE_FONT_KEY, name) if subtitle_font_names().contains(&name) => {
+            return name.to_owned();
+        }
+        (SUBTITLE_FONT_KEY, _) => Some("settings.subtitle_font_default"),
         ("animeUpscalingMode", "auto") => Some("settings.auto"),
         ("animeUpscalingQuality", _) => Some(match value {
             "anime4k_s" => "settings.anime4k_s",
@@ -585,6 +601,7 @@ pub fn settings_row_label(setting: &SettingsRow, language: &str) -> String {
         "playerBufferCacheMb" => "settings.buffer_cache",
         "playerForwardBufferSeconds" => "settings.forward_buffer",
         "playerBackBufferSeconds" => "settings.back_buffer",
+        SUBTITLE_FONT_KEY => "settings.subtitle_font",
         "subtitleColor" => "settings.subtitle_text",
         "subtitleBackgroundColor" => "settings.subtitle_background",
         "subtitleBackgroundOpacity" => "auto.background_transparency",

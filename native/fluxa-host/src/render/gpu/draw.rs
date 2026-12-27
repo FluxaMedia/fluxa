@@ -20,6 +20,8 @@ pub(super) fn merge(layout: &mut HomeLayout, skin: HomeLayout) {
         layout.text_input_node = skin.text_input_node;
     }
     layout.focusable.extend(skin.focusable);
+    layout.clipped.extend(skin.clipped);
+    layout.scrolled.extend(skin.scrolled);
 }
 
 pub(super) fn skin_video(texture: Option<fluxa_ui::gfx::TextureId>) -> Option<fluxa_ui::gfx::TextureId> {

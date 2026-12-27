@@ -18,6 +18,7 @@ pub struct PanelRow {
     pub subline: Option<String>,
     pub separated: bool,
     pub back: bool,
+    pub reset: bool,
     pub chips: Vec<String>,
 }
 
@@ -42,11 +43,15 @@ pub enum PanelStep {
     Swatch,
     Choices(usize),
     Choice,
+    Remove,
 }
 
 impl PanelStep {
     pub(super) fn follows_lead(self) -> bool {
-        matches!(self, Self::Minus | Self::Plus | Self::Swatch | Self::Choice)
+        matches!(
+            self,
+            Self::Minus | Self::Plus | Self::Swatch | Self::Choice | Self::Remove
+        )
     }
 }
 
@@ -56,6 +61,7 @@ pub struct PlayerPanel {
     pub message: Option<String>,
     pub rows: Vec<PanelRow>,
     pub list: bool,
+    pub tuning: bool,
     pub look: Option<crate::SubtitleLook>,
     pub chips: bool,
 }

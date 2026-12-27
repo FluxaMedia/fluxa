@@ -39,6 +39,11 @@
 
   .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
   .player .cue-layer, .player .panel-layer { padding-bottom: var(--space-9); }
+  .panel-list.tuning { width: 480px; }
+  .panel-list.tuning .chip:selected { background: var(--ink-strong); }
+  .panel-list.tuning .chip:selected .chip-label { color: var(--ink-full); }
+  .panel-list.tuning .chip:focus { background: var(--ink-full); }
+  .panel-list.tuning .chip:focus .chip-label { color: #000000; }
 
   .menu-focus { direction: row; }
   .menu-focus-art, .menu-focus .continue { width: 26rem; }

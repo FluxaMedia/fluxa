@@ -61,7 +61,6 @@ pub(crate) fn pump(state: &mut RendererState) {
     }
     advance_shuffle(state);
     menu::tick_sleep(state);
-    menu::tick_style(state);
     menu::tick_subtitle_lift(state);
     subtitle_sync::tick(state);
     external_audio::tick(state);
@@ -75,6 +74,8 @@ pub(crate) fn pump(state: &mut RendererState) {
         core_snapshot,
         pending_native_actions,
         notice,
+        subtitle_fonts,
+        sent_style,
         ..
     } = state;
     let Some(player) = player.as_mut() else {
@@ -117,7 +118,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
     }
     let Some(session) = session else {
-        load_resolved(player, video, gpu, settings, None, &snapshot);
+        load_resolved(player, video, gpu, settings, None, &snapshot, subtitle_fonts, sent_style);
         if let Some(video) = video.as_mut() {
             player.status = video.status();
         }
@@ -136,7 +137,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         return;
     }
     poll_torrent(player, session, &snapshot);
-    load_resolved(player, video, gpu, settings, Some(session), &snapshot);
+    load_resolved(player, video, gpu, settings, Some(session), &snapshot, subtitle_fonts, sent_style);
     if let Some(command) = failover_command(player, &snapshot)
         && session.dispatch(command).is_ok()
     {
@@ -195,7 +196,10 @@ pub(crate) fn pump(state: &mut RendererState) {
             }
         }
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
-        if matches!(player.panel, Some(Panel::Menu(menu::Menu::Tracks))) {
+        if matches!(
+            player.panel,
+            Some(Panel::Menu(menu::Menu::Tracks | menu::Menu::Style))
+        ) {
             player.tracks = video.tracks();
         }
         refresh_stats(player, video.as_mut(), &snapshot);

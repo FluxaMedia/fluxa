@@ -103,6 +103,30 @@ impl RendererState {
         }
     }
 
+    pub(crate) fn scroll_reset_panes(&mut self, route: Route) {
+        self.scroll
+            .offsets
+            .retain(|key, _| !matches!(key, ScrollKey::Pane(owner, _) if *owner == route));
+    }
+
+    pub(crate) fn scroll_clamp_panes(&mut self) -> bool {
+        if self.touch_start.is_some() || self.active_scroll.is_some() {
+            return false;
+        }
+        let (route, regions) = &self.scroll_regions;
+        let mut clamped = false;
+        for region in regions {
+            if let fluxa_ui::ScrollId::Pane(pane) = region.id
+                && let Some(offset) = self.scroll.offsets.get_mut(&ScrollKey::Pane(*route, pane))
+                && *offset > region.max
+            {
+                *offset = region.max;
+                clamped = true;
+            }
+        }
+        clamped
+    }
+
     pub(crate) fn scroll_reset_screens(&mut self) {
         let keys: Vec<_> = self
             .scroll

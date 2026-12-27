@@ -100,7 +100,14 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
             {
                 Some(Panel::Cast) => casting::activate_row(state, row),
                 Some(Panel::External) => handoff::activate_row(state, row),
-                Some(Panel::Menu(kind)) => menu::activate_row(state, *kind, row),
+                Some(Panel::Menu(kind)) => {
+                    let kind = *kind;
+                    let before = menu::page(state);
+                    menu::activate_row(state, kind, row);
+                    if menu::page(state) != before {
+                        state.scroll_reset_panes(Route::Player);
+                    }
+                }
                 _ => submit::activate_row(state, row),
             }
         }
@@ -282,6 +289,7 @@ pub(crate) fn key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutco
                 }
                 player.touch();
             }
+            state.scroll_reset_panes(Route::Player);
         } else if state.watch_panel {
             crate::screens::watch_together::handle(state, fluxa_ui::WatchTogetherRequest::Close);
             if let Some(player) = state.player.as_mut() {

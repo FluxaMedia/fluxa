@@ -1,4 +1,7 @@
 use super::*;
+use std::collections::HashMap;
+
+const FONT_FOLDER: &str = "sub-fonts-dir";
 
 pub(crate) fn seek(state: &mut RendererState, direction: f64) {
     let step = state
@@ -117,19 +120,56 @@ pub(crate) fn step_fit(state: &mut RendererState, direction: i32, wrap: bool) {
     }
 }
 
-pub(super) fn apply_subtitle_style(video: &mut dyn VideoBackend, settings: &Value) {
-    let Some(Value::Array(options)) = core_value("subtitleStylePlan", settings.clone()) else {
+#[derive(Default)]
+pub(crate) struct SentStyle {
+    options: HashMap<String, String>,
+    font_used: bool,
+}
+
+impl SentStyle {
+    pub(super) fn send_again(&mut self) {
+        self.options.clear();
+    }
+}
+
+pub(super) fn apply_subtitle_style(
+    video: &mut dyn VideoBackend,
+    settings: &Value,
+    fonts: &crate::system::subtitle_fonts::State,
+    sent: &mut SentStyle,
+) {
+    let mut input = settings.clone();
+    input["subtitleFontDir"] = settings[fluxa_ui::SUBTITLE_FONT_KEY]
+        .as_str()
+        .and_then(|name| fonts.folder(name))
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .into();
+    input["subtitleFontApplied"] = sent.font_used.into();
+    let Some(Value::Array(options)) = core_value("subtitleStylePlan", input) else {
         return;
     };
     for option in options {
-        if let (Some(name), Some(value)) = (option[0].as_str(), option[1].as_str()) {
-            video.command(VideoCommand::Mpv(vec![
-                "set".to_owned(),
-                name.to_owned(),
-                value.to_owned(),
-            ]));
+        let (Some(name), Some(value)) = (option[0].as_str(), option[1].as_str()) else {
+            continue;
+        };
+        if sent.options.get(name).is_some_and(|last| last == value) {
+            continue;
         }
+        sent.font_used |= name == FONT_FOLDER && !value.is_empty();
+        sent.options.insert(name.to_owned(), value.to_owned());
+        video.command(VideoCommand::Mpv(vec![
+            "set".to_owned(),
+            name.to_owned(),
+            value.to_owned(),
+        ]));
     }
+}
+
+pub(super) fn drop_loaded_font(video: &mut dyn VideoBackend, sent: &mut SentStyle) {
+    sent.options.insert(FONT_FOLDER.to_owned(), String::new());
+    video.command(VideoCommand::Mpv(
+        ["set", FONT_FOLDER, ""].map(str::to_owned).to_vec(),
+    ));
 }
 
 pub(super) fn motion_profile(settings: &SettingsModel) -> String {

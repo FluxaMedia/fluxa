@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) fn route_actions_to_session(state: &mut RendererState) {
+    crate::system::subtitle_fonts::run_choices(state);
     let Some(session) = state.session.as_ref() else {
         start_playback_without_session(state);
         return;

@@ -254,6 +254,7 @@ streamDiscoveryPlan
 streamMatchesEpisode
 streamPlaybackInfo
 streamSubtitlesResult
+subtitleStyleControls
 subtitleStylePlan
 subtitleCueList
 subtitleSyncApply

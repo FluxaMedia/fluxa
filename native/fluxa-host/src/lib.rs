@@ -177,6 +177,7 @@ use render::frame::*;
 use render::gpu::*;
 use render::layout::*;
 pub use screens::profiles::{ImagePicker, import_legacy};
+pub use system::subtitle_fonts::{FontPicker, PickedFont};
 use state::actions::*;
 use state::route::*;
 use state::sync::*;
@@ -338,6 +339,8 @@ struct RendererState {
     updates: system::updates::State,
     crash: system::crash::State,
     speedtest: system::speedtest::State,
+    subtitle_fonts: system::subtitle_fonts::State,
+    sent_style: playback::player::SentStyle,
     usenet: screens::usenet::State,
     open_url: Option<String>,
     external_play: Option<String>,
@@ -641,6 +644,8 @@ impl FluxaHost {
             updates: Default::default(),
             crash: Default::default(),
             speedtest: Default::default(),
+            subtitle_fonts: Default::default(),
+            sent_style: Default::default(),
             usenet: Default::default(),
             open_url: None,
             external_play: None,
@@ -863,6 +868,7 @@ impl FluxaHost {
         self.with_state(|state| {
             system::updates::start(state, &data_dir);
             system::crash::start(state, &data_dir);
+            system::subtitle_fonts::start(state, &data_dir);
             render::preview::start(state);
             state.session = Some(session);
             state.picker_background = background;

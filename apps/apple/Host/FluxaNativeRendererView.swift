@@ -3,6 +3,7 @@ import FluxaRendererFFI
 import GameController
 import QuartzCore
 import UIKit
+import UniformTypeIdentifiers
 
 @MainActor
 final class FluxaNativeRendererView: UIView, UIKeyInput {
@@ -44,6 +45,9 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         video.onMediaCommand = { [weak self] command, value in
             self?.pushAction("{\"type\":\"mediaCommand\",\"command\":\"\(command)\",\"value\":\(value)}")
         }
+        #if os(iOS)
+        fluxa_renderer_offer_fonts(renderer)
+        #endif
         installIndirectInput()
         observeControllers()
         observeAppActivity()
@@ -143,7 +147,24 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
             UIApplication.shared.open(url)
             #endif
         }
+        #if os(iOS)
+        if fluxa_renderer_take_font_request(renderer) {
+            pickFont()
+        }
+        #endif
     }
+
+    #if os(iOS)
+    private func pickFont() {
+        guard let presenter = window?.rootViewController else {
+            fluxa_renderer_font_picked(renderer, nil)
+            return
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.font], asCopy: true)
+        picker.delegate = self
+        presenter.present(picker, animated: true)
+    }
+    #endif
 
     private func openExternal(_ request: String) {
         guard let data = request.data(using: .utf8),
@@ -571,3 +592,15 @@ final class FluxaAccessElement: UIAccessibilityElement {
         MainActor.assumeIsolated { owner.seek(by: -10, from: node) }
     }
 }
+
+#if os(iOS)
+extension FluxaNativeRendererView: UIDocumentPickerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        fluxa_renderer_font_picked(renderer, urls.first?.path)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        fluxa_renderer_font_picked(renderer, nil)
+    }
+}
+#endif

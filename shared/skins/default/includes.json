@@ -6466,6 +6466,52 @@
       },
       {
         "type": "row",
+        "when": "row.removable",
+        "children": [
+          {
+            "type": "row",
+            "class": "select-row grow",
+            "props": {
+              "selected": "{row.selected}"
+            },
+            "action": {
+              "name": "player_row",
+              "args": {
+                "index": "{row.index}"
+              }
+            },
+            "children": [
+              {
+                "type": "text",
+                "text": "{row.label}",
+                "props": {
+                  "lines": 2
+                },
+                "class": "panel-label grow"
+              },
+              {
+                "type": "icon",
+                "when": "row.selected",
+                "props": {
+                  "name": "Check",
+                  "size": 18
+                }
+              }
+            ]
+          },
+          {
+            "include": "panel_step",
+            "with": {
+              "icon": "\"Trash\"",
+              "index": "row.minus"
+            },
+            "class": "small"
+          }
+        ],
+        "class": "select-pair"
+      },
+      {
+        "type": "row",
         "when": "row.value_kind",
         "children": [
           {
@@ -6563,6 +6609,7 @@
                 {
                   "type": "text",
                   "text": "{part.label}",
+                  "class": "chip-label",
                   "style": "meta"
                 }
               ]

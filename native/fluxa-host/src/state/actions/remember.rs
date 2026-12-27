@@ -346,7 +346,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 && let Some(row) = node
                     .checked_sub(fluxa_ui::NODE_SETTINGS_ROW_BASE)
                     .and_then(|index| fluxa_ui::settings_row_by_index(index as usize))
-                && (row.key == fluxa_ui::APP_ICON_KEY
+                && ([fluxa_ui::APP_ICON_KEY, fluxa_ui::SUBTITLE_FONT_KEY].contains(&row.key)
                     || logical_viewport(state).is_compact()
                     || logical_viewport(state).is_tv())
                 && !row.choices().is_empty()

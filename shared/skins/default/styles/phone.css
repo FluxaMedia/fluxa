@@ -104,9 +104,14 @@
 
   .layer.sheet-on-mobile { place: bottom center; padding: 0; }
 
-  .panel-layer.sheet-on-mobile { padding: 0 0 var(--space-4); }
+  .panel-layer.sheet-on-mobile { place: bottom center; padding: 0 0 var(--space-4); }
 
   .sheet-on-mobile .player-panel, .sync-panel { width: min(100vw, 480px); }
+}
+
+@media (max-height: 479px) {
+  .panel-layer.sheet-on-mobile.tuning { place: top right; padding: var(--space-3); }
+  .sheet-on-mobile.tuning .player-panel { width: 360px; }
 }
 
 @media (platform: mobile) {

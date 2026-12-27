@@ -110,6 +110,7 @@ pub struct EffectExecutor {
     tmdb_responses: std::sync::Arc<std::sync::Mutex<addons::MetaCache>>,
     watch: std::sync::Arc<watch_together::WatchTogether>,
     recent_library: std::sync::Arc<library::RecentLibrary>,
+    unsaved_settings: std::sync::Arc<std::sync::Mutex<Vec<(String, Value)>>>,
     #[cfg(not(target_arch = "wasm32"))]
     downloads: std::sync::Arc<downloads::Downloads>,
 }
@@ -138,6 +139,7 @@ impl EffectExecutor {
             tmdb_responses: Default::default(),
             watch: Default::default(),
             recent_library: Default::default(),
+            unsaved_settings: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             downloads: Default::default(),
         }
@@ -169,7 +171,45 @@ impl EffectExecutor {
         self.storage.read_json(&Storage::prefs_key(profile_id))
     }
 
-    pub fn spawn(&self, effect: Value, sender: Sender<EffectCompletion>) {
+    fn queue_setting(&self, payload: &Value) -> Result<(), String> {
+        let key = payload
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "settings write is missing key".to_owned())?;
+        let value = payload.get("value").cloned().unwrap_or(Value::Null);
+        self.unsaved_settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((key.to_owned(), value));
+        Ok(())
+    }
+
+    fn save_settings(&self, profile_id: &str) -> Result<Value, String> {
+        let mut unsaved = self
+            .unsaved_settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut settings = self
+            .profile_prefs(profile_id)?
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        if unsaved.is_empty() {
+            return Ok(settings);
+        }
+        for (key, value) in unsaved.iter() {
+            settings[key.as_str()] = value.clone();
+        }
+        self.storage
+            .write_json(&Storage::prefs_key(profile_id), &settings)?;
+        unsaved.clear();
+        Ok(settings)
+    }
+
+    pub fn spawn(&self, mut effect: Value, sender: Sender<EffectCompletion>) {
+        if effect["type"] == "writeSettings" && self.queue_setting(&effect["payload"]).is_ok() {
+            effect["payload"]["queued"] = json!(true);
+        }
         let executor = self.clone();
         let task = async move {
             let effect_id = effect
@@ -476,20 +516,13 @@ impl EffectExecutor {
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .ok_or_else(|| "settings write is missing key".to_owned())?;
-        let value = payload.get("value").cloned().unwrap_or(Value::Null);
+        if payload["queued"] != true {
+            self.queue_setting(payload)?;
+        }
         let active_id = self
             .current_profile_id()?
             .unwrap_or_else(|| "guest".to_owned());
-        let mut settings = self.profile_prefs(&active_id)?.unwrap_or_else(|| json!({}));
-        if !settings.is_object() {
-            settings = json!({});
-        }
-        settings
-            .as_object_mut()
-            .expect("settings was normalized to an object")
-            .insert(key.to_owned(), value);
-        self.storage
-            .write_json(&Storage::prefs_key(&active_id), &settings)?;
+        let settings = self.save_settings(&active_id)?;
         if key == "libraryCollections" {
             self.push_nuvio_collections(&active_id, &settings["libraryCollections"])
                 .await;
@@ -1038,6 +1071,34 @@ mod tests {
                 .is_none()
         );
         assert!(storage.read_json("prefs").unwrap().is_none());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn settings_changed_together_are_all_saved_in_order() {
+        let directory = temporary_directory();
+        let storage = Storage::open(directory.clone()).expect("open storage");
+        let executor = EffectExecutor::bound_to(storage.clone(), "mine");
+        let (sender, done) = std::sync::mpsc::channel();
+        let write = |key: String, value: usize| {
+            executor.spawn(
+                json!({"type": "writeSettings", "payload": {"key": key, "value": value}}),
+                sender.clone(),
+            );
+        };
+        for index in 0..20 {
+            write(format!("key{index}"), index);
+            write("size".to_owned(), index);
+        }
+        for _ in 0..40 {
+            assert_eq!(done.recv().expect("completion").status, "ok");
+        }
+        let saved = storage
+            .read_json(&Storage::prefs_key("mine"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved["size"], 19);
+        assert!((0..20).all(|index| saved[format!("key{index}")] == index));
         let _ = std::fs::remove_dir_all(directory);
     }
 

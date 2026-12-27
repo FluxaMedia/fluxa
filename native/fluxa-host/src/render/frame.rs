@@ -88,6 +88,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         .and_then(|gpu| gpu.artwork.next_animation_frame());
     let updating = (crate::system::updates::busy(state)
         || crate::system::speedtest::busy(state)
+        || crate::system::subtitle_fonts::busy(state)
         || crate::screens::usenet::busy(state))
     .then(|| since + Duration::from_millis(120));
     let notice = (state.notice.is_some())
@@ -407,6 +408,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     timer.mark("snap-updates");
     crate::system::crash::poll(state);
     crate::system::speedtest::poll(state);
+    crate::system::subtitle_fonts::poll(state);
     crate::screens::usenet::poll(state);
     timer.mark("snap-crash");
     crate::screens::profiles::poll(state);
@@ -816,7 +818,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                         fluxa_ui::take_scroll_regions(&gpu.ui),
                     );
                 }
+                if state.scroll_clamp_panes() {
+                    state.redraw_at = Some(Instant::now());
+                }
                 rebuild_ui_from_layout(state, &layout, logical_size);
+                mark_scrolled(state, &layout);
                 state.rendered_layout = Some((route, layout));
                 crate::controls::home_focus::finish(state);
             }

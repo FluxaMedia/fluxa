@@ -60,6 +60,9 @@ char *fluxa_renderer_take_open_url(const FluxaRenderer *renderer);
 char *fluxa_renderer_take_external_play(const FluxaRenderer *renderer);
 void fluxa_renderer_external_finished(const FluxaRenderer *renderer, double position);
 void fluxa_renderer_external_failed(const FluxaRenderer *renderer);
+void fluxa_renderer_offer_fonts(const FluxaRenderer *renderer);
+bool fluxa_renderer_take_font_request(const FluxaRenderer *renderer);
+void fluxa_renderer_font_picked(const FluxaRenderer *renderer, const char *path);
 
 void fluxa_renderer_scroll(const FluxaRenderer *renderer, float delta_y);
 void fluxa_renderer_pointer(const FluxaRenderer *renderer, uint32_t phase, float x, float y);

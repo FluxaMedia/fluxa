@@ -99,7 +99,7 @@ impl Target {
 pub(crate) struct CardMenu {
     target: Target,
     pub(crate) selected: Option<usize>,
-    anchor: Pos2,
+    pub(crate) anchor: Pos2,
 }
 
 pub(crate) struct MenuView {
@@ -927,6 +927,10 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
         }
         Target::Setting(row) => {
             if let Some(option) = row.choices().get(index) {
+                if *option == fluxa_ui::SUBTITLE_FONT_REMOVE {
+                    crate::system::subtitle_fonts::ask_which_to_remove(state, menu.anchor);
+                    return;
+                }
                 state
                     .pending_native_actions
                     .push(NativeAction::SettingsChange {

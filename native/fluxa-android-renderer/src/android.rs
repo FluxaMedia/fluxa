@@ -687,6 +687,52 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_openUrlF
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_offerFontsNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) {
+    if let Some(host) = host(handle) {
+        host.offer_font_requests();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_takeFontRequestNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jni::sys::jboolean {
+    host(handle).is_some_and(FluxaHost::take_font_request)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_fontPickedNative(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    path: JString<'_>,
+) {
+    let path = string(&mut env, &path).filter(|path| !path.is_empty());
+    if let Some(host) = host(handle) {
+        host.font_picked(path.map(Into::into));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_fontPickFailedNative(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    error: JString<'_>,
+) {
+    let error = string(&mut env, &error).unwrap_or_default();
+    if let Some(host) = host(handle) {
+        host.font_pick_failed(error);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_takeExternalPlayNative(
     mut env: EnvUnowned<'_>,
     _class: JClass<'_>,

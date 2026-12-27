@@ -610,6 +610,12 @@ impl ApplicationHandler<LoopEvent> for App {
         host.set_platform(std::env::consts::OS);
         host.set_image_picker(Box::new(pick_image));
         host.set_folder_picker(Box::new(pick_folder));
+        host.set_font_picker(Arc::new(|| {
+            Ok(pick_font()?.map(|path| fluxa_host::PickedFont {
+                path,
+                temporary: false,
+            }))
+        }));
         let notified = window.clone();
         host.set_pre_present(std::sync::Arc::new(move || notified.pre_present_notify()));
         let proxy = self.proxy.clone();
@@ -1299,4 +1305,54 @@ fn pick_image() -> Option<std::path::PathBuf> {
     let path = String::from_utf8(output.stdout).ok()?;
     let path = path.trim();
     (!path.is_empty()).then(|| path.into())
+}
+
+fn pick_font() -> Result<Option<std::path::PathBuf>, String> {
+    #[cfg(target_os = "macos")]
+    let output = std::process::Command::new("osascript")
+        .args(["-e", "POSIX path of (choose file of type {\"public.font\"})"])
+        .output();
+    #[cfg(target_os = "windows")]
+    let output = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("powershell")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args([
+                "-NoProfile",
+                "-STA",
+                "-Command",
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'TTF, OTF, TTC|*.ttf;*.otf;*.ttc'; $o = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}; if ($d.ShowDialog($o) -eq 'OK') { $d.FileName }",
+            ])
+            .output()
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let output = std::process::Command::new("zenity")
+        .args([
+            "--file-selection",
+            "--file-filter=TTF, OTF, TTC | *.ttf *.otf *.ttc *.TTF *.OTF *.TTC",
+        ])
+        .output()
+        .or_else(|_| {
+            std::process::Command::new("kdialog")
+                .args([
+                    "--getopenfilename",
+                    ".",
+                    "*.ttf *.otf *.ttc *.TTF *.OTF *.TTC",
+                ])
+                .output()
+        });
+    let output = output.map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let cancelled = if cfg!(target_os = "macos") {
+            reason.contains("-128")
+        } else {
+            output.status.code() == Some(1) && !reason.contains("display")
+        };
+        return if cancelled { Ok(None) } else { Err(reason) };
+    }
+    let path = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
+    let path = path.trim_end_matches(['\r', '\n']);
+    Ok((!path.is_empty()).then(|| path.into()))
 }
