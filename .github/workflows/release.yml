@@ -429,44 +429,16 @@ jobs:
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
 
-      - name: Check out the mpv fork
-        uses: actions/checkout@v7
-        with:
-          repository: KhooLy/mpv
-          ref: integrated
-          path: mpv-fork
-
-      - name: Resolve libmpv revision
-        id: mpv
+      - name: Fetch libmpv
         run: |
-          libass=$(git ls-remote --exit-code https://github.com/KhooLy/libass.git refs/heads/integrated)
-          echo "sha=$(git -C mpv-fork rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "libass=${libass%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore libmpv
-        id: libmpv
-        uses: actions/cache/restore@v4
-        with:
-          path: mpv-fork/webos-build/out
-          key: webos-libmpv-2026.08-${{ steps.mpv.outputs.sha }}-${{ steps.mpv.outputs.libass }}
+          curl -fsSL -o libmpv.zip https://github.com/KhooLy/mpv/releases/latest/download/libmpv-webos.zip
+          unzip -q libmpv.zip -d libmpv-webos
 
       - name: Install webOS SDK
         run: |
           mkdir -p "$WEBOS_SDK"
           curl -fsSL "$SDK_URL" | tar -xz --strip-components=1 -C "$WEBOS_SDK"
           "$WEBOS_SDK/relocate-sdk.sh"
-
-      - name: Install cargo-c
-        if: steps.libmpv.outputs.cache-hit != 'true'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-c
-
-      - name: Build libmpv
-        if: steps.libmpv.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config
-          mpv-fork/ci/webos/build.sh
 
       - name: Stamp version
         run: node scripts/set-version.mjs "$RELEASE_TAG"
@@ -482,7 +454,7 @@ jobs:
           FLUXA_SYNC_URL: ${{ secrets.FLUXA_SYNC_URL }}
           FLUXA_SYNC_KEY: ${{ secrets.FLUXA_SYNC_KEY }}
           FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
-          FLUXA_WEBOS_LIBMPV: ${{ github.workspace }}/mpv-fork/webos-build/out/libmpv.so
+          FLUXA_WEBOS_LIBMPV: ${{ github.workspace }}/libmpv-webos/libmpv.so
         run: |
           ./scripts/package-webos-native.sh "$RELEASE_TAG"
           mkdir -p out
@@ -538,40 +510,16 @@ jobs:
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
 
-      - name: Check out the mpv fork
-        uses: actions/checkout@v7
-        with:
-          repository: KhooLy/mpv
-          ref: integrated
-          path: mpv-fork
-
-      - name: Resolve libmpv revision
-        id: mpv
+      - name: Fetch libmpv
         run: |
-          libass=$(git ls-remote --exit-code https://github.com/KhooLy/libass.git refs/heads/integrated)
-          echo "sha=$(git -C mpv-fork rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "libass=${libass%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore libmpv
-        id: libmpv
-        uses: actions/cache/restore@v4
-        with:
-          path: mpv-fork/tizen-build/out
-          key: tizen-libmpv-2026.08-${{ steps.mpv.outputs.sha }}-${{ steps.mpv.outputs.libass }}
+          curl -fsSL -o libmpv.zip https://github.com/KhooLy/mpv/releases/latest/download/libmpv-tizen.zip
+          unzip -q libmpv.zip -d libmpv-tizen
 
       - name: Install webOS SDK
         run: |
           mkdir -p "$WEBOS_SDK"
           curl -fsSL "$SDK_URL" | tar -xz --strip-components=1 -C "$WEBOS_SDK"
           "$WEBOS_SDK/relocate-sdk.sh"
-
-      - name: Build libmpv
-        if: steps.libmpv.outputs.cache-hit != 'true'
-        env:
-          TIZEN_CROSS_SDK: ${{ env.WEBOS_SDK }}
-        run: |
-          sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config
-          mpv-fork/ci/tizen/build.sh
 
       - name: Stamp version
         run: node scripts/set-version.mjs "$RELEASE_TAG"
@@ -587,7 +535,7 @@ jobs:
           FLUXA_SYNC_URL: ${{ secrets.FLUXA_SYNC_URL }}
           FLUXA_SYNC_KEY: ${{ secrets.FLUXA_SYNC_KEY }}
           FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
-          TIZEN_LIBMPV: ${{ github.workspace }}/mpv-fork/tizen-build/out/libmpv.so
+          TIZEN_LIBMPV: ${{ github.workspace }}/libmpv-tizen/libmpv.so
         run: |
           ./scripts/package-tizen-native.sh "$RELEASE_TAG"
           version="${RELEASE_TAG#v}"
