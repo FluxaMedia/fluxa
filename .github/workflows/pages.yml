@@ -7,6 +7,7 @@ on:
 
 env:
   RUST_VERSION: "1.99.1"
+  EMSDK_VERSION: "7.0.5"
 
 permissions:
   contents: read
@@ -45,6 +46,21 @@ jobs:
       - name: Install wasm-bindgen
         run: |
           cargo install wasm-bindgen-cli --locked --version "$(cargo metadata --manifest-path native/Cargo.toml --format-version 1 | node -e 'const m=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(m.packages.find(p=>p.name==="wasm-bindgen").version)')"
+
+      - name: Cache Emscripten
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/emsdk
+            ~/.cache/fluxa/betterass-web
+          key: emsdk-${{ env.EMSDK_VERSION }}-${{ hashFiles('scripts/build-betterass-web.sh') }}
+
+      - name: Install Emscripten
+        run: |
+          [ -d ~/emsdk ] || git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk ~/emsdk
+          ~/emsdk/emsdk install "$EMSDK_VERSION"
+          ~/emsdk/emsdk activate "$EMSDK_VERSION"
+          echo "$HOME/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
 
       - name: Build site
         env:

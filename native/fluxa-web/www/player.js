@@ -1,4 +1,7 @@
 
+import { assToVtt, createAss, isAss } from "./ass.js";
+import { createSync } from "./sync.js";
+
 const HLS_MODULE = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.mjs";
 const STATUS_INTERVAL = 250;
 const TRACK_INTERVAL = 1000;
@@ -15,6 +18,13 @@ const srtToVtt = (text) =>
     .replace(/^﻿/, "")
     .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
 
+const decode = (bytes) => {
+  const [first, second] = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
+  const encoding =
+    first === 0xff && second === 0xfe ? "utf-16le" : first === 0xfe && second === 0xff ? "utf-16be" : "utf-8";
+  return new TextDecoder(encoding).decode(bytes);
+};
+
 export const createPlayer = ({ app, video, proxy, trailer }) => {
   let hls = null;
   let hlsModule = null;
@@ -30,6 +40,10 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
   let externalTracks = new Set();
   let preferred = { audio: "", subtitle: "" };
   let restored = false;
+  let subtitleDelay = 0;
+  let subtitleSpeed = 1;
+  const cueTimes = new WeakMap();
+  const scripts = new WeakMap();
 
   const wrap = (target) => (proxy ? `${proxy}/proxy?url=${encodeURIComponent(target)}` : target);
 
@@ -38,7 +52,22 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     return hlsModule;
   };
 
+  const sync = createSync({ app, wrap, isHls, loadHls });
+  const ass = createAss({
+    video,
+    onFail: () => {
+      const drawn = subtitleTracks().find((track) => scripts.has(track) && track.mode === "hidden");
+      if (drawn) drawn.mode = "showing";
+      retimeCues();
+    },
+  });
+
   const destroy = () => {
+    sync.stop();
+    subtitleDelay = 0;
+    subtitleSpeed = 1;
+    ass.hide();
+    ass.retime(0, 1);
     clearInterval(timer);
     timer = 0;
     if (hls) {
@@ -83,7 +112,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
         subtitle: true,
         language: track.language,
         title: track.label,
-        selected: track.mode === "showing",
+        selected: track.mode === "showing" || (scripts.has(track) && track.mode === "hidden"),
         external: externalTracks.has(track),
       }));
 
@@ -123,9 +152,32 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
 
   const selectSubtitle = (id) => {
     const index = id === null ? -1 : Number(id.slice(1));
-    subtitleTracks().forEach((track, i) => {
-      track.mode = i === index ? "showing" : "disabled";
+    const tracks = subtitleTracks();
+    const script = scripts.get(tracks[index]);
+    if (script === undefined) ass.hide();
+    const drawn = script !== undefined && ass.show(script);
+    tracks.forEach((track, i) => {
+      track.mode = i !== index ? "disabled" : drawn ? "hidden" : "showing";
     });
+    retimeCues();
+  };
+
+  const retimeCues = () => {
+    for (const track of subtitleTracks()) {
+      if (track.mode !== "showing") continue;
+      for (const cue of [...(track.cues ?? [])]) {
+        let times = cueTimes.get(cue);
+        if (!times) {
+          if (subtitleDelay === 0 && subtitleSpeed === 1) continue;
+          times = [cue.startTime, cue.endTime];
+          cueTimes.set(cue, times);
+        }
+        const [start, end] = times.map((time) => Math.max(0, time * subtitleSpeed + subtitleDelay));
+        if (cue.startTime === start && cue.endTime === end) continue;
+        cue.startTime = start;
+        cue.endTime = end;
+      }
+    }
   };
 
   const played = () => {
@@ -160,6 +212,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       buffered,
       problem(),
     );
+    retimeCues();
     const now = performance.now();
     if (now - trackAt > TRACK_INTERVAL) {
       trackAt = now;
@@ -169,6 +222,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
 
   const applyFit = () => {
     video.style.objectFit = fit === "fill" ? "cover" : fit === "stretch" ? "fill" : "contain";
+    ass.setFit(fit);
   };
 
   const fail = (message) => {
@@ -233,24 +287,38 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     fail(video.error?.message || `media error ${code ?? ""}`.trim());
   });
 
-  const addExternalSubtitle = async (source) => {
+  const addExternalSubtitle = async (source, flag, title, lang) => {
+    const playing = url;
     const response = await fetch(wrap(source)).catch(() => null);
     if (!response?.ok) return;
-    const text = await response.text();
-    const body = text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text);
+    const text = decode(await response.arrayBuffer());
+    if (url !== playing) return;
+    const styled = isAss(text);
+    const body = styled ? assToVtt(text) : text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text);
     const blob = URL.createObjectURL(new Blob([body], { type: "text/vtt" }));
     const element = document.createElement("track");
     element.kind = "subtitles";
-    element.label = `External ${++externalSeq}`;
+    element.label = title || `External ${++externalSeq}`;
+    if (lang) element.srclang = lang;
     element.src = blob;
     video.append(element);
     externalTracks.add(element.track);
+    if (styled) scripts.set(element.track, text);
+    if (flag === "select") selectSubtitle(`s${subtitleTracks().indexOf(element.track)}`);
     reportTracks(true);
   };
 
   const handleMpv = (args) => {
     const [command, ...rest] = args;
-    if (command === "sub-add" && rest[0]) addExternalSubtitle(rest[0]);
+    if (command === "sub-add" && rest[0]) addExternalSubtitle(...rest);
+    if (command !== "set") return;
+    const value = Number(rest[1]);
+    if (!Number.isFinite(value)) return;
+    if (rest[0] === "sub-delay") subtitleDelay = value;
+    else if (rest[0] === "sub-speed") subtitleSpeed = value;
+    else return;
+    ass.retime(subtitleDelay, subtitleSpeed);
+    retimeCues();
   };
 
   const handlers = {
@@ -304,6 +372,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       navigator.mediaSession.playbackState = plan.state === "playing" ? "playing" : "paused";
     },
     mpv: (request) => handleMpv(request.args || []),
+    listen: (request) => sync.listen(request),
+    readSubtitle: (request) => sync.readSubtitle(request, subtitleTracks()[Number(request.track.slice(1))]),
   };
 
   if ("mediaSession" in navigator) {
