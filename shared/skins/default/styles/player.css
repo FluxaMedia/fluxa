@@ -182,6 +182,7 @@ li, .actions, .player-loading-mark { gap: var(--gap-base); align-items: center; 
   max-width: 80vw;
 }
 
+.panel-layer.tuning { place: top right; padding-top: var(--space-4); }
 .panel-layer { padding-bottom: var(--space-9); }
 
 .player .skip-layer.above-controls { padding-bottom: calc(150px * var(--spacing)); }
@@ -223,6 +224,11 @@ li, .actions, .player-loading-mark { gap: var(--gap-base); align-items: center; 
 
 .panel-list.media .panel-cols section { width: 440px; }
 .panel-list.media .panel-scroll { height: 52vh; }
+
+.panel-list.tuning { width: 420px; }
+.panel-list.tuning .wide-only { display: none; }
+.panel-list.tuning .compact-only { display: flex; }
+.panel-list.tuning .sheet-scroll { height: 34vh; }
 
 .episodes-head { gap: var(--space-3); }
 

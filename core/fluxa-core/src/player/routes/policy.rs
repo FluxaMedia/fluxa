@@ -24,6 +24,9 @@ pub(crate) fn route_player_policy(method: &str, args_json: &str) -> Outcome {
         "subtitleLiftPlan" => opt_json(crate::player::playback::policy::subtitle_lift_plan_json(
             args_json,
         )),
+        "subtitleStyleControls" => {
+            opt_json(crate::player::playback::policy::subtitle_style_controls_json(args_json))
+        }
         "subtitleStylePlan" => opt_json(crate::player::playback::policy::subtitle_style_plan_json(
             args_json,
         )),

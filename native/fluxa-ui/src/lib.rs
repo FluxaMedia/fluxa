@@ -124,9 +124,9 @@ pub use screens::settings::{
     kit_section, option_label, plugin_config_fields, plugin_config_input, poster_field,
     server_index, server_input, settings_data, settings_link_url,
     settings_model_from_core_snapshot, settings_page_for_node, settings_row_by_index,
-    settings_row_label, settings_search_entries, setup_accepts, setup_export, subtitle_style_rows,
-    usenet_field_key, usenet_field_label, usenet_indexer_action, usenet_input,
-    usenet_provider_action,
+    settings_row_label, settings_search_entries, setup_accepts, setup_export,
+    subtitle_style_defaults, subtitle_style_rows, usenet_field_key, usenet_field_label,
+    usenet_indexer_action, usenet_input, usenet_provider_action,
 };
 pub use screens::watch_together::{
     WatchChatView, WatchMemberView, WatchTicket, WatchTogetherModel, WatchTogetherRequest,

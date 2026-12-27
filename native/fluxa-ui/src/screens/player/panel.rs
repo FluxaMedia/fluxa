@@ -18,6 +18,7 @@ pub struct PanelRow {
     pub subline: Option<String>,
     pub separated: bool,
     pub back: bool,
+    pub reset: bool,
     pub chips: Vec<String>,
 }
 
@@ -56,6 +57,7 @@ pub struct PlayerPanel {
     pub message: Option<String>,
     pub rows: Vec<PanelRow>,
     pub list: bool,
+    pub tuning: bool,
     pub look: Option<crate::SubtitleLook>,
     pub chips: bool,
 }

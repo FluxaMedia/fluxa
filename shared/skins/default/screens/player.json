@@ -669,6 +669,24 @@
                   "class": "grow"
                 },
                 {
+                  "type": "row",
+                  "tag": "button",
+                  "when": "player.panel.reset",
+                  "action": {
+                    "name": "player_row",
+                    "args": {
+                      "index": "{player.panel.reset.index}"
+                    }
+                  },
+                  "children": [
+                    {
+                      "type": "text",
+                      "tag": "span",
+                      "text": "{player.panel.reset.label}"
+                    }
+                  ]
+                },
+                {
                   "include": "player_button",
                   "with": {
                     "icon": "\"Close\"",
@@ -802,7 +820,7 @@
           ]
         }
       ],
-      "class": "fullscreen layer bottom-right panel-layer sheet-on-mobile"
+      "class": "fullscreen layer bottom-right panel-layer sheet-on-mobile {player.panel.sizeClass}"
     },
     {
       "type": "row",

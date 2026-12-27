@@ -6551,6 +6551,7 @@
                 {
                   "type": "text",
                   "text": "{part.label}",
+                  "class": "chip-label",
                   "style": "meta"
                 }
               ]

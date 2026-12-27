@@ -472,6 +472,13 @@ pub fn subtitle_style_rows(language: &str) -> Vec<(&'static str, String, &'stati
         .collect()
 }
 
+pub fn subtitle_style_defaults() -> Vec<(&'static str, &'static serde_json::Value)> {
+    SUBTITLES_SETTINGS[6..]
+        .iter()
+        .filter_map(|row| Some((row.key, crate::setting_default(row.key)?)))
+        .collect()
+}
+
 pub fn option_label(key: &str, value: &str, language: &str) -> String {
     let named = match (key, value) {
         (_, "off") => Some("settings.off"),

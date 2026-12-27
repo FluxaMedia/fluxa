@@ -201,6 +201,7 @@ static METHODS: &[(&str, Router)] = &[
     ("streamRequestIds", route_content_identity),
     ("streamSubtitlesResult", route_player_policy),
     ("subtitleLiftPlan", route_player_policy),
+    ("subtitleStyleControls", route_player_policy),
     ("subtitleStylePlan", route_player_policy),
     ("subtitleTracks", route_addon_resource),
     ("terminalRecommendationEligibility", route_library_state),

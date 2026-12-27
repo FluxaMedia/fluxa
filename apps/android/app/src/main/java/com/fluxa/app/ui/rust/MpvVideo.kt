@@ -107,6 +107,7 @@ class MpvVideo(
                     .put("subtitle", type == "sub")
                     .put("language", Mpv.getProperty(mpv, "$prefix/lang"))
                     .put("title", Mpv.getProperty(mpv, "$prefix/title") ?: Mpv.getProperty(mpv, "$prefix/codec")?.uppercase())
+                    .put("format", if (type == "sub") Mpv.getProperty(mpv, "$prefix/codec") else null)
                     .put("selected", Mpv.getProperty(mpv, "$prefix/selected") == "yes")
                     .put("external", Mpv.getProperty(mpv, "$prefix/external") == "yes"),
             )

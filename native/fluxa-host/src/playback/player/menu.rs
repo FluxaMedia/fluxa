@@ -1,6 +1,6 @@
 mod style;
 use style::*;
-pub(super) use style::{tick_style, tick_subtitle_lift};
+pub(super) use style::{saved_style, tick_subtitle_lift};
 mod tracks;
 use tracks::*;
 pub(super) use tracks::{language_key, restore_tracks};
@@ -60,6 +60,7 @@ enum Item {
     Language(bool, String),
     LanguageBack,
     StyleBack,
+    StyleReset,
     CloseMenu,
 }
 
@@ -98,7 +99,14 @@ fn section(label: String) -> (PanelRow, Item) {
 }
 
 pub(super) fn back(player: &mut PlayerSession) -> bool {
-    player.track_lang.take().is_some()
+    if player.track_lang.take().is_some() {
+        return true;
+    }
+    let nested = matches!(player.panel, Some(Panel::Menu(Menu::Style | Menu::Sync)));
+    if nested {
+        player.panel = Some(Panel::Menu(Menu::Tracks));
+    }
+    nested
 }
 
 fn episodes(player: &PlayerSession) -> &[Value] {
@@ -141,22 +149,36 @@ pub(super) fn model(player: &PlayerSession, menu: Menu) -> PlayerPanel {
     let (title, rows) = items(player, menu);
     PlayerPanel {
         title,
-        message: None,
+        message: (menu == Menu::Style).then(|| style_note(player)).flatten(),
         rows: rows.into_iter().map(|(row, _)| row).collect(),
         list: true,
+        tuning: menu == Menu::Style,
         chips: player.compact && menu == Menu::Speed,
-        look: (menu == Menu::Style).then(|| fluxa_ui::SubtitleLook::from_values(&player.style)),
+        look: (menu == Menu::Style)
+            .then(|| style_sample(player))
+            .flatten(),
     }
 }
 
+pub(super) fn page(state: &RendererState) -> Option<(Option<Menu>, Option<(bool, String)>)> {
+    state.player.as_ref().map(|player| {
+        let menu = match player.panel {
+            Some(Panel::Menu(menu)) => Some(menu),
+            _ => None,
+        };
+        (menu, player.track_lang.clone())
+    })
+}
+
 pub(super) fn open(state: &mut RendererState, menu: Menu) {
+    state.scroll_reset_panes(Route::Player);
     if matches!(menu, Menu::Tracks)
         && let Some(video) = state.video.as_mut()
         && let Some(player) = state.player.as_mut()
     {
         player.tracks = video.tracks();
     }
-    let style = (*state.settings.values).clone();
+    let style = saved_style(&state.settings);
     if let Some(player) = state.player.as_mut() {
         player.style = style;
         player.track_lang = None;
@@ -245,9 +267,10 @@ pub(super) fn activate_row(state: &mut RendererState, menu: Menu, index: usize) 
         Item::SyncBack => player.panel = Some(Panel::Menu(Menu::Tracks)),
         Item::SyncMatches => player.sync.matches_open = !player.sync.matches_open,
         Item::SyncCue(index) => subtitle_sync::pick_cue(state, index),
-        Item::Style(key) => step_style(state, key),
+        Item::Style(key) => flip_style(state, key),
         Item::StyleStep(key, direction) => shift_style(state, key, direction),
-        Item::StyleSet(key, option) => set_style(state, key, json!(option)),
+        Item::StyleSet(key, option) => put_style(state, vec![(key, json!(option))]),
+        Item::StyleReset => reset_style(state),
         Item::Upscaling => super::toggle_upscaling(state),
         Item::UpscalingMode => player.panel = Some(Panel::Menu(Menu::UpscalingModes)),
         Item::UpscalingPreset(mode) => {

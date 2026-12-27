@@ -233,7 +233,9 @@ pub fn is_sources_modal(viewport: Viewport, player: &PlayerModel) -> bool {
 
 impl PlayerModel {
     pub fn overlay_shown(&self) -> bool {
+        let tuning = self.panel.as_ref().is_some_and(|panel| panel.tuning);
         !self.pip
+            && !tuning
             && (!self.has_video() || self.controls_visible || self.paused || self.panel.is_some())
     }
 }
@@ -833,7 +835,8 @@ pub fn has_sources_view(player: &PlayerModel) -> bool {
 }
 
 fn color_hex(color: Color32) -> String {
-    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+    let [red, green, blue, alpha] = color.to_srgba_unmultiplied();
+    format!("#{red:02x}{green:02x}{blue:02x}{alpha:02x}")
 }
 
 fn sync_data(panel: &PlayerPanel) -> serde_json::Value {
@@ -939,10 +942,13 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         serde_json::Value::Object(value)
     };
     let mut back = None;
+    let mut reset = None;
     let mut columns: Vec<(Option<String>, Vec<serde_json::Value>)> = Vec::new();
     for (index, row) in panel.rows.iter().enumerate().take(PLAYER_PANEL_ROW_LIMIT) {
         if row.back {
             back = Some(index);
+        } else if row.reset {
+            reset = Some(serde_json::json!({"index": index, "label": row.label}));
         } else if row.heading || row.group {
             columns.push((Some(row.label.clone()), Vec::new()));
         } else if row.step.is_some_and(PanelStep::follows_lead) {
@@ -965,6 +971,8 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         "tall": tall,
         "sizeClass": if panel.rows.iter().any(|row| row.thumbnail.is_some()) {
             "media"
+        } else if panel.tuning {
+            "tuning"
         } else {
             ""
         },
@@ -972,6 +980,7 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         "message": panel.message,
         "back": back,
         "hasBack": back.is_some(),
+        "reset": reset,
         "columns": columns,
         "sync": sync_data(panel),
         "chipsSheet": panel.chips && mobile,

@@ -61,7 +61,6 @@ pub(crate) fn pump(state: &mut RendererState) {
     }
     advance_shuffle(state);
     menu::tick_sleep(state);
-    menu::tick_style(state);
     menu::tick_subtitle_lift(state);
     subtitle_sync::tick(state);
     external_audio::tick(state);
@@ -195,7 +194,10 @@ pub(crate) fn pump(state: &mut RendererState) {
             }
         }
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
-        if matches!(player.panel, Some(Panel::Menu(menu::Menu::Tracks))) {
+        if matches!(
+            player.panel,
+            Some(Panel::Menu(menu::Menu::Tracks | menu::Menu::Style))
+        ) {
             player.tracks = video.tracks();
         }
         refresh_stats(player, video.as_mut(), &snapshot);
