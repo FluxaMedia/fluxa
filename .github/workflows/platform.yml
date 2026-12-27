@@ -27,6 +27,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 defaults:
   run:
     working-directory: apps/android
@@ -50,6 +53,13 @@ jobs:
         with:
           toolchain: 1.99.1
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          workspaces: native
+          key: ci-android
 
       - name: Install Android NDK
         run: |
