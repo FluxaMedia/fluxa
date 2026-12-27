@@ -201,3 +201,32 @@ fn torrent_stream_is_enqueued_with_its_torrent_url() {
     assert_eq!(effects[0].kind, EffectKind::EnqueueOfflineDownload);
     assert_eq!(effects[0].payload["url"], "stremio://torrent/abc123/2");
 }
+
+#[test]
+fn a_finished_download_is_announced_with_its_episode() {
+    let mut engine = HeadlessEngine::new(Default::default());
+    request(&mut engine, 3);
+    let effects = act(
+        &mut engine,
+        json!({"type": "offlineDownloadCompleted", "id": "tt1|tt1:1:3", "path": "/x/a.mkv", "nowMs": 9000}),
+    );
+    assert_eq!(effects[0].kind, EffectKind::NotifyDownload);
+    assert_eq!(effects[0].payload["name"], "Show");
+    assert_eq!(effects[0].payload["episode"], 3);
+    assert_eq!(effects[0].payload["failed"], false);
+}
+
+#[test]
+fn a_paused_download_that_errors_late_is_not_announced() {
+    let mut engine = HeadlessEngine::new(Default::default());
+    request(&mut engine, 1);
+    act(
+        &mut engine,
+        json!({"type": "offlineDownloadPauseRequested", "id": "tt1|tt1:1:1"}),
+    );
+    let effects = act(
+        &mut engine,
+        json!({"type": "offlineDownloadFailed", "id": "tt1|tt1:1:1", "error": "aborted"}),
+    );
+    assert!(effects.is_empty());
+}

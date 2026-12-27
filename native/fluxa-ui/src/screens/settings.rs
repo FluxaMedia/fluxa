@@ -112,6 +112,7 @@ fn row_forms(key: &str) -> Forms {
         | "playerShowSettings"
         | "playerShowVolume"
         | "playerShowFullscreen" => DESKTOP,
+        "notificationsEnabled" => MOBILE.and(DESKTOP),
         "transparentSidebar" | "growHeroOnTrailer" => TV,
         "navLayout"
         | "navSidebarMode"
@@ -140,7 +141,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
             !viewport.is_compact()
         }
         "preferredPlayer" | "externalPlayer" => external_player_applies(viewport),
-        "automaticUpdates" => matches!(
+        "automaticUpdates" | "notificationsEnabled" => matches!(
             viewport.platform,
             UiPlatform::Android | UiPlatform::Windows | UiPlatform::Macos | UiPlatform::Linux
         ),

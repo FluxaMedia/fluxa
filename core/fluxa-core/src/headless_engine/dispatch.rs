@@ -540,14 +540,8 @@ impl HeadlessEngine {
                 path,
                 bytes_total,
                 now_ms,
-            } => {
-                offline::completed(self, &id, path, bytes_total, now_ms);
-                vec![]
-            }
-            AppAction::OfflineDownloadFailed { id, error } => {
-                offline::failed(self, &id, error);
-                vec![]
-            }
+            } => offline::completed(self, &id, path, bytes_total, now_ms),
+            AppAction::OfflineDownloadFailed { id, error } => offline::failed(self, &id, error),
             AppAction::OfflineDownloadPauseRequested { id } => offline::pause(self, &id),
             AppAction::OfflineDownloadResumeRequested { id, now_ms } => {
                 offline::resume(self, &id, now_ms)

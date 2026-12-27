@@ -369,15 +369,37 @@ pub(crate) fn progress(
     sample_speed(engine, now_ms);
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadNotice {
+    id: String,
+    name: String,
+    season: Option<u32>,
+    episode: Option<u32>,
+    failed: bool,
+}
+
+impl DownloadNotice {
+    fn of(item: &DownloadItem, failed: bool) -> Self {
+        Self {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            season: item.season,
+            episode: item.episode,
+            failed,
+        }
+    }
+}
+
 pub(crate) fn completed(
     engine: &mut HeadlessEngine,
     id: &str,
     path: String,
     bytes_total: Option<u64>,
     now_ms: u64,
-) {
+) -> Vec<EffectEnvelope> {
     let Some(item) = item_mut(engine, id) else {
-        return;
+        return vec![];
     };
     if item.last_tick_ms > 0 && now_ms > item.last_tick_ms {
         item.elapsed_ms += now_ms - item.last_tick_ms;
@@ -392,22 +414,26 @@ pub(crate) fn completed(
     item.last_tick_ms = 0;
     item.path = Some(path);
     item.error = None;
+    let notice = DownloadNotice::of(item, false);
     refresh_total(engine);
+    vec![engine.effect(EffectKind::NotifyDownload, 0, notice)]
 }
 
-pub(crate) fn failed(engine: &mut HeadlessEngine, id: &str, error: String) {
+pub(crate) fn failed(engine: &mut HeadlessEngine, id: &str, error: String) -> Vec<EffectEnvelope> {
     let Some(item) = item_mut(engine, id) else {
-        return;
+        return vec![];
     };
     if item.status != DownloadStatus::Downloading {
-        return;
+        return vec![];
     }
     item.status = DownloadStatus::Failed;
     item.speed_bps = 0.0;
     item.eta_ms = None;
     item.last_tick_ms = 0;
     item.error = Some(error);
+    let notice = DownloadNotice::of(item, true);
     refresh_total(engine);
+    vec![engine.effect(EffectKind::NotifyDownload, 0, notice)]
 }
 
 pub(crate) fn restored(engine: &mut HeadlessEngine, items: Vec<Value>) {

@@ -168,6 +168,29 @@ fn input_focus_changed() {
     });
 }
 
+static NOTICES: OnceLock<Global<JClass<'static>>> = OnceLock::new();
+
+fn deliver_notice(notice: &serde_json::Value) {
+    let (Some(class), Ok(vm)) = (NOTICES.get(), JavaVM::singleton()) else {
+        return;
+    };
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let text = JString::from_str(env, notice.to_string())?;
+        if env
+            .call_static_method(
+                class,
+                jni_str!("deliver"),
+                jni::jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&text)],
+            )
+            .is_err()
+        {
+            env.exception_clear();
+        }
+        Ok(())
+    });
+}
+
 static ARTWORK: OnceLock<Global<JClass<'static>>> = OnceLock::new();
 
 fn decode_artwork(bytes: &[u8], target: [u32; 2]) -> Option<(u32, u32, Vec<u8>)> {
@@ -224,9 +247,10 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_createNa
             global(jni_str!("com/fluxa/app/ui/rust/EmojiRasterizer")),
             global(jni_str!("com/fluxa/app/ui/rust/ArtworkDecoder")),
             global(jni_str!("com/fluxa/app/ui/rust/NativeInputFocus")),
+            global(jni_str!("com/fluxa/app/ui/rust/NativeNotices")),
         ))
     });
-    if let Some((emoji, artwork, input_focus)) = classes {
+    if let Some((emoji, artwork, input_focus, notices)) = classes {
         if let Ok(class) = emoji {
             let _ = EMOJI.set(class);
             fluxa_host::set_emoji_rasterizer(rasterize_emoji);
@@ -238,6 +262,10 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_createNa
         if let Ok(class) = input_focus {
             let _ = INPUT_FOCUS.set(class);
             fluxa_host::set_input_focus_listener(input_focus_changed);
+        }
+        if let Ok(class) = notices {
+            let _ = NOTICES.set(class);
+            fluxa_host::set_notifier(deliver_notice, true);
         }
     }
     let artwork_cache_dir = string(&mut env, &artwork_cache_dir).map(PathBuf::from);

@@ -2325,6 +2325,7 @@ dependencies = [
  "accesskit_winit",
  "arboard",
  "ash",
+ "block2 0.6.2",
  "fluxa-effects",
  "fluxa-host",
  "fluxa-input",

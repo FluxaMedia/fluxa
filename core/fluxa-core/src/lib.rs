@@ -19,6 +19,7 @@ mod headless_engine;
 mod home;
 pub mod kits;
 mod library;
+pub mod notifications;
 pub mod player;
 pub mod poster_ratings;
 pub mod poster_release;

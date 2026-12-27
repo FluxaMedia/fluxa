@@ -100,6 +100,7 @@ Scheduling fields are optional and are present for effects with a policy. `dedup
 | `runSearch` | Execute a search query across installed addons |
 | `runDiscover` | Run a discover/browse query |
 | `enqueueOfflineDownload` | Add an item to the offline download queue |
+| `notifyDownload` | Tell the system that a download finished or failed |
 | `notifyReleasedEpisodes` | Push a notification for newly released episodes |
 
 ## completeEffect result shapes

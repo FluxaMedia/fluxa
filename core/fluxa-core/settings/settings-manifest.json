@@ -690,7 +690,7 @@
     {
       "key": "notificationsEnabled",
       "type": "boolean",
-      "default": true,
+      "default": false,
       "scope": "profile",
       "category": "system"
     },

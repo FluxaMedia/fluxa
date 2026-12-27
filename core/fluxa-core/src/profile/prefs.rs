@@ -209,7 +209,7 @@ fn profile_safe_prefs(profile: &Value) -> ProfileSafePrefs {
         ))
         .to_string(),
         start_page: text(profile, "startPage").unwrap_or("home").to_string(),
-        notifications_enabled: bool_value(profile, "notificationsEnabled").unwrap_or(true),
+        notifications_enabled: bool_value(profile, "notificationsEnabled").unwrap_or(false),
         alert_new_episodes: bool_value(profile, "alertNewEpisodes").unwrap_or(true),
         automatic_updates: bool_value(profile, "automaticUpdates").unwrap_or(true),
         background_playback: bool_value(profile, "backgroundPlayback").unwrap_or(false),

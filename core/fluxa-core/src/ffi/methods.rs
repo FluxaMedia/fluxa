@@ -67,6 +67,7 @@ static METHODS: &[(&str, Router)] = &[
     ("epgGuideCatalogs", route_epg),
     ("epgRefreshDelayMs", route_epg),
     ("epgUtcDays", route_epg),
+    ("episodeReleaseNotices", route_calendar),
     ("exportCollections", route_watchlist),
     ("filterEnabledAddons", route_addon_store),
     ("homeHeroPlan", route_library_state),

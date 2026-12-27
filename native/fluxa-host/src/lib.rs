@@ -53,6 +53,10 @@ pub fn set_input_focus_listener(listener: fn()) {
     let _ = INPUT_FOCUS.set(listener);
 }
 
+pub fn set_notifier(shell: fn(&Value), schedules_releases: bool) {
+    system::notices::connect(shell, schedules_releases);
+}
+
 pub fn set_logger(logger: fn(&str)) {
     let _ = LOGGER.set(logger);
     fluxa_effects::set_logger(effects_log);

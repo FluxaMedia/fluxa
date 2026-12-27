@@ -616,6 +616,7 @@ impl SessionHandle {
             executor.set_download_sink(forward);
         }
         spawn_nuvio_pull(executor.clone(), commands.clone());
+        executor.watch_release_notices();
         let timer = commands.clone();
         crate::executor::spawn(async move {
             loop {

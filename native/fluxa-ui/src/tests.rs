@@ -347,7 +347,7 @@ fn core_snapshot_projection_maps_detail_and_settings() {
         "Similar"
     );
     assert!(!settings.bool_value("compactCards"));
-    assert!(settings.bool_value("notificationsEnabled"));
+    assert!(!settings.bool_value("notificationsEnabled"));
 }
 
 #[test]

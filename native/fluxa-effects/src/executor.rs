@@ -19,6 +19,7 @@ mod http_cache;
 mod kits;
 mod library;
 mod mediaserver;
+mod notices;
 mod nuvio_settings;
 mod pipeline;
 mod plugin_repos;
@@ -356,6 +357,11 @@ impl EffectExecutor {
             fluxa_core::runtime::EffectKind::ReadCalendarMonth => {
                 self.read_calendar_month(&payload).await
             }
+            fluxa_core::runtime::EffectKind::NotifyDownload => self.notify_download(&payload),
+            fluxa_core::runtime::EffectKind::NotifyReleasedEpisodes => {
+                self.refresh_release_notices().await;
+                Ok(Value::Null)
+            }
             fluxa_core::runtime::EffectKind::WriteSettings => self.write_settings(&payload).await,
             fluxa_core::runtime::EffectKind::ClearPlaybackProgress => {
                 self.clear_playback_progress(&payload).await
@@ -490,6 +496,9 @@ impl EffectExecutor {
         }
         if key == "p2pEnabled" {
             self.apply_p2p_setting();
+        }
+        if key == "notificationsEnabled" {
+            self.apply_notifications_setting()?;
         }
         Ok(settings)
     }

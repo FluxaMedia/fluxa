@@ -52,6 +52,11 @@ class MainActivity : Activity() {
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
+        if (!com.fluxa.app.BuildConfig.IS_TV) {
+            com.fluxa.app.ui.rust.NativeNotices.listener = { json ->
+                if (Notices.handle(applicationContext, json)) runOnUiThread { Notices.askPermission(this) }
+            }
+        }
         host = NativeVideoHost(this)
         com.fluxa.app.ui.rust.CloudflareSolver.start(this)
         host.onPlayingChanged = ::setPlaying
@@ -198,6 +203,11 @@ class MainActivity : Activity() {
         val query = intent.getStringExtra(android.app.SearchManager.QUERY) ?: intent.getStringExtra("query")
         if (query != null && intent.action in searchActions) {
             host.renderer.pushAction(gson.toJson(mapOf("type" to "search", "query" to query)))
+        }
+        intent.getStringExtra(Notices.SERIES)?.let { id ->
+            intent.removeExtra(Notices.SERIES)
+            host.renderer.pushAction(gson.toJson(mapOf("type" to "detail", "id" to id, "itemType" to "series")))
+            return
         }
         val data = intent.data
         if (intent.action == Intent.ACTION_VIEW && (data?.scheme == "content" || data?.scheme == "file")) {

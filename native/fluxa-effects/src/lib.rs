@@ -116,6 +116,8 @@ mod addon_health;
 #[cfg(not(target_arch = "wasm32"))]
 mod challenge;
 mod executor;
+mod notices;
+pub use notices::set_notifier;
 #[cfg(not(target_arch = "wasm32"))]
 mod fetch_text;
 #[cfg(not(target_arch = "wasm32"))]

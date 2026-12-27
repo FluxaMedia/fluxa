@@ -31,6 +31,7 @@ mod emoji;
 mod mpris;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod mpv;
+mod notify;
 use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
@@ -600,6 +601,7 @@ impl ApplicationHandler<LoopEvent> for App {
             emoji::warm_up();
             fluxa_host::set_emoji_rasterizer(emoji::rasterize);
         }
+        fluxa_host::set_notifier(notify::deliver, false);
         host.set_form_factor("desktop");
         host.set_platform(std::env::consts::OS);
         host.set_image_picker(Box::new(pick_image));
