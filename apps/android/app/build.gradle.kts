@@ -38,7 +38,7 @@ android {
 
     defaultConfig {
         applicationId = "com.fluxa.app"
-        minSdk = 24
+        minSdk = 28
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
@@ -74,16 +74,15 @@ android {
     productFlavors {
         create("mobile") {
             dimension = "device"
-            // libmpv is the lowest common native playback floor for mobile and TV.
-            minSdk = 26
+            minSdk = 28
             applicationId = "com.fluxa.app.mobile"
             buildConfigField("String", "DEVICE_FLAVOR", "\"mobile\"")
             buildConfigField("Boolean", "IS_TV", "false")
         }
         create("tv") {
             dimension = "device"
-            // libmpv requires API 26; Android TV 7.0/7.1 (API 24-25) devices are unsupported.
-            minSdk = 26
+            // libmpv is built against API 28 and does not load on older versions.
+            minSdk = 28
             applicationId = "com.fluxa.app.tv"
             buildConfigField("String", "DEVICE_FLAVOR", "\"tv\"")
             buildConfigField("Boolean", "IS_TV", "true")

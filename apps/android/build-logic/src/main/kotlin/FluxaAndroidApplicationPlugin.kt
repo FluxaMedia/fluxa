@@ -14,7 +14,7 @@ class FluxaAndroidApplicationPlugin : Plugin<Project> {
         extensions.configure<BaseAppModuleExtension> {
             compileSdk = 37
             defaultConfig {
-                minSdk = 24
+                minSdk = 28
                 targetSdk = 35
             }
             compileOptions {
