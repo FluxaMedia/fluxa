@@ -19,7 +19,6 @@ debug = false
 
 [profile.dev]
 debug = "line-tables-only"
-opt-level = 2
 
 # Keep CPU-heavy artwork decoding representative of release performance while
 # running the native app in the dev profile. Animated WebP decoding is handled
