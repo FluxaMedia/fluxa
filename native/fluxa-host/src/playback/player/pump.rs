@@ -191,11 +191,9 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
         seek_previews::follow_setting(player, settings, &snapshot, Some(session), video.as_mut());
         if let Some(previews) = player.seek_previews.as_mut() {
-            previews.tick(video.as_mut());
-            if let Some(source) = previews.server_source() {
-                player.trickplay = Some(trickplay::from_source(source));
-            }
+            previews.tick(player.loaded_url.as_deref().unwrap_or_default(), video.as_mut());
         }
+        seek_previews::follow_server(player, video.as_mut());
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
         if matches!(
             player.panel,

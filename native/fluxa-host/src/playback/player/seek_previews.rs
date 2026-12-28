@@ -68,6 +68,29 @@ pub(super) fn follow_setting(
     player.filmstrip = Default::default();
 }
 
+pub(super) fn follow_server(player: &mut PlayerSession, video: &mut dyn VideoBackend) {
+    let (Some(previews), Some(url)) = (player.seek_previews.as_mut(), player.loaded_url.as_deref())
+    else {
+        return;
+    };
+    let failed = match previews.server_answer() {
+        Some(answer) => {
+            player.trickplay = answer;
+            player.trickplay.is_none()
+        }
+        None => player
+            .trickplay
+            .as_ref()
+            .is_some_and(|trickplay| !trickplay.usable()),
+    };
+    if failed {
+        player.trickplay = None;
+        player.thumbnail_requested = None;
+        previews.pregenerate = false;
+        previews.generate_locally(url, video);
+    }
+}
+
 impl SeekPreviews {
     pub(super) fn begin(
         settings: &SettingsModel,
@@ -142,21 +165,29 @@ impl SeekPreviews {
         self.plan.interval
     }
 
-    pub(super) fn server_source(&mut self) -> Option<fluxa_core::player::trickplay::Source> {
-        let bytes = self.manifest.as_ref()?.try_recv();
-        let bytes = match bytes {
+    pub(super) fn server_answer(&mut self) -> Option<Option<trickplay::Trickplay>> {
+        let bytes = match self.manifest.as_ref()?.try_recv() {
             Ok(bytes) => bytes,
             Err(std::sync::mpsc::TryRecvError::Empty) => return None,
             Err(_) => None,
         };
         self.manifest = None;
-        let (base, id) = self.server.take()?;
-        let manifest: Value = serde_json::from_slice(&bytes?).ok()?;
-        let source = core_value(
-            "trickplayServerSource",
-            json!({"base": base, "videoId": id, "manifest": manifest}),
-        )?;
-        serde_json::from_value(source).ok()
+        let source = self.server.take().zip(bytes).and_then(|((base, id), bytes)| {
+            let manifest: Value = serde_json::from_slice(&bytes).ok()?;
+            let source = core_value(
+                "trickplayServerSource",
+                json!({"base": base, "videoId": id, "manifest": manifest}),
+            )?;
+            serde_json::from_value(source).ok()
+        });
+        Some(source.map(trickplay::from_source))
+    }
+
+    fn generate_locally(&mut self, stream_url: &str, video: &mut dyn VideoBackend) {
+        self.plan.enabled = true;
+        self.plan.url = None;
+        self.plan.headers = Vec::new();
+        video.thumbnails(&self.initial_plan(stream_url));
     }
 
     pub(super) fn ready_to_load(&mut self) -> bool {
@@ -192,9 +223,12 @@ impl SeekPreviews {
         self.pregenerate && self.resolving.is_some()
     }
 
-    pub(super) fn tick(&mut self, video: &mut dyn VideoBackend) {
+    pub(super) fn tick(&mut self, stream_url: &str, video: &mut dyn VideoBackend) {
         if self.poll_source() {
             let mut plan = self.plan.clone();
+            if plan.url.is_none() && !is_loopback(stream_url) {
+                plan.url = Some(stream_url.to_owned());
+            }
             plan.hold = self.holding;
             video.thumbnails(&plan);
         }
@@ -240,9 +274,6 @@ impl SeekPreviews {
                     ))
                 })
                 .collect();
-        }
-        if self.plan.url.is_none() {
-            self.plan.enabled = false;
         }
         true
     }
@@ -307,5 +338,28 @@ mod tests {
         assert_eq!(video.plans, [false, true]);
         assert!(video.released);
         assert!(player.seek_previews.unwrap().holding().is_none());
+    }
+
+    #[test]
+    fn unreachable_trickplay_server_falls_back_to_the_playing_stream() {
+        let snapshot = Snapshot::from_value(json!({}));
+        let mut video = Recorder::default();
+        let mut player = PlayerSession::new(json!({}));
+        player.loaded_url = Some("https://example.com/video.mkv".to_owned());
+        let mut previews =
+            SeekPreviews::begin(&settings(true), &snapshot, &player.meta, None, true);
+        let (reply, manifest) = std::sync::mpsc::channel();
+        previews.manifest = Some(manifest);
+        previews.server = Some(("https://example.com".to_owned(), "tt1".to_owned()));
+        player.seek_previews = Some(previews);
+
+        follow_server(&mut player, &mut video);
+        assert!(video.plans.is_empty());
+        reply.send(None).unwrap();
+        follow_server(&mut player, &mut video);
+        follow_server(&mut player, &mut video);
+
+        assert_eq!(video.plans, [true]);
+        assert!(player.trickplay.is_none());
     }
 }
