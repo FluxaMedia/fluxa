@@ -136,7 +136,6 @@ android {
     }
     packaging {
         jniLibs {
-            useLegacyPackaging = false
             pickFirsts.add("**/*.so")
         }
     }
@@ -150,6 +149,11 @@ android {
     }
 }
 
+androidComponents {
+    onVariants { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(variant.flavorName == "mobile")
+    }
+}
 
 val requestedTasks = gradle.startParameter.taskNames.map { it.lowercase() }
 val requiresSignedRelease = requestedTasks.any { task ->
