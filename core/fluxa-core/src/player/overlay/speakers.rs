@@ -11,6 +11,9 @@ const SIGN_NAMES: [&str; 13] = [
     "caption", "ed", "karaoke", "lyrics", "note", "op", "screen", "sign", "signs", "song", "songs",
     "text", "title",
 ];
+const SONG_AND_SIGN_STYLES: [&str; 11] = [
+    "ed", "ending", "karaoke", "lyrics", "op", "opening", "sign", "signs", "song", "songs", "title",
+];
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -199,11 +202,15 @@ impl State {
 
 fn dialogue(raw: &str) -> Option<Line<'_>> {
     let fields: Vec<&str> = raw.strip_prefix("Dialogue:")?.splitn(10, ',').collect();
-    let [_, start, end, _, name, _, _, _, _, text] = fields[..] else {
+    let [_, start, end, style, name, _, _, _, _, text] = fields[..] else {
         return None;
     };
     let name = name.split('(').next().unwrap_or_default().trim();
-    if typeset(text) || SIGN_NAMES.contains(&name.to_lowercase().as_str()) {
+    if typeset(text)
+        || !visible(text)
+        || song_or_sign(style)
+        || SIGN_NAMES.contains(&name.to_lowercase().as_str())
+    {
         return None;
     }
     Some(Line {
@@ -211,6 +218,32 @@ fn dialogue(raw: &str) -> Option<Line<'_>> {
         end: seconds(end)?,
         name,
     })
+}
+
+fn visible(text: &str) -> bool {
+    let mut hidden = false;
+    text.replace("\\N", " ")
+        .replace("\\n", " ")
+        .replace("\\h", " ")
+        .chars()
+        .any(|c| {
+            match c {
+                '{' => hidden = true,
+                '}' if hidden => {
+                    hidden = false;
+                    return false;
+                }
+                _ => {}
+            }
+            !hidden && !c.is_whitespace()
+        })
+}
+
+fn song_or_sign(style: &str) -> bool {
+    style
+        .to_lowercase()
+        .split(|c: char| !c.is_alphabetic())
+        .any(|word| SONG_AND_SIGN_STYLES.contains(&word) || word.ends_with("signs"))
 }
 
 fn typeset(text: &str) -> bool {
@@ -408,6 +441,10 @@ mod tests {
             line(1, "Sign", "Open"),
             line(1, "shape", "{\\p1}m 0 0"),
             line(1, "romaji", "{\\k20}la"),
+            line(1, "marker", "{Episode}"),
+            line(1, "marker", "{\\an8}\\N"),
+            line(1, "glow", "La la").replace(",Main,", ",OP1-Light_main,"),
+            line(1, "door", "Closed").replace(",Main,", ",MarySigns,"),
         ];
         assert!(shown(&step(&json!({}), 2.0, &heard)).is_empty());
     }
