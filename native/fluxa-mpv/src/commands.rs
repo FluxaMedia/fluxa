@@ -93,6 +93,11 @@ impl MpvClientHandle {
         self.hold_unpause = hold;
     }
 
+    /// Keeps a file that is still seeking to its start position from playing once it gets there.
+    pub fn cancel_start(&mut self) {
+        self.pending_unpause = false;
+    }
+
     pub fn release_start(&mut self) {
         self.hold_unpause = false;
         if self.pending_unpause

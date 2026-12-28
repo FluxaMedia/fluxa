@@ -72,6 +72,10 @@ pub fn command(client: &fluxa_mpv::MpvClientHandle, command: VideoCommand) -> Re
     }
 }
 
+fn asks_to_pause(command: &VideoCommand) -> bool {
+    matches!(command, VideoCommand::Mpv(args) if args.iter().eq(["set", "pause", "yes"]))
+}
+
 pub fn select_tracks(
     client: &fluxa_mpv::MpvClientHandle,
     selection: &TrackSelection,
@@ -429,7 +433,10 @@ impl MpvSession {
         Ok(loaded)
     }
 
-    pub fn command(&self, request: VideoCommand) -> Result<(), String> {
+    pub fn command(&mut self, request: VideoCommand) -> Result<(), String> {
+        if asks_to_pause(&request) {
+            self.client.cancel_start();
+        }
         command(&self.client, request)
     }
 
@@ -492,5 +499,18 @@ impl MpvSession {
     pub fn stop(&mut self) {
         let _ = self.client.command(&["stop"]);
         self.seek_preview.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_explicit_pause_cancels_the_start() {
+        let mpv = |args: [&str; 3]| VideoCommand::Mpv(args.map(str::to_owned).to_vec());
+        assert!(asks_to_pause(&mpv(["set", "pause", "yes"])));
+        assert!(!asks_to_pause(&mpv(["set", "pause", "no"])));
+        assert!(!asks_to_pause(&VideoCommand::SeekTo(900.0)));
     }
 }
