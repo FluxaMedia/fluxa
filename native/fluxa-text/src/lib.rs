@@ -50,4 +50,17 @@ mod tests {
             assert!((measured_width - shaped.width).abs() < 0.01);
         }
     }
+
+    #[test]
+    fn label_opening_up_looks_the_same_as_one_shaped_at_each_width() {
+        let style = Style { lines: 1, ..STYLE };
+        let mut kept = Shaper::new();
+        for width in (1..30).chain((1..30).rev()).map(|step| step as f32 * 6.0 + 0.5) {
+            let drawn = kept.shape("Recently watched", style, Some(width));
+            let fresh = Shaper::new().shape("Recently watched", style, Some(width));
+            let spots = |shaped: &Shaped| shaped.glyphs.iter().map(|glyph| (glyph.x, glyph.y)).collect::<Vec<_>>();
+            assert_eq!((drawn.width, drawn.height), (fresh.width, fresh.height));
+            assert_eq!(spots(&drawn), spots(&fresh));
+        }
+    }
 }

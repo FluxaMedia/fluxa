@@ -81,6 +81,7 @@ impl Laid {
 
 const MEMO_CAP: usize = 8192;
 const EMOJI_ADVANCE: f32 = 1.15;
+const REUSED_PROBE: usize = 64;
 
 struct Memo<V> {
     now: HashMap<u64, (Box<str>, V)>,
@@ -338,13 +339,14 @@ impl Shaper {
         glyphs: bool,
     ) -> Shaped {
         let emoji = split_system(text).1;
-        place(
-            &mut self.build(text, style),
-            &emoji,
-            style,
-            max_width,
-            glyphs,
-        )
+        if text.len() > REUSED_PROBE {
+            return place(&mut self.build(text, style), &emoji, style, max_width, glyphs);
+        }
+        let base = unwrapped_key(text, style);
+        let mut layout = self.unwrapped(base, text, style);
+        let shaped = place(&mut layout, &emoji, style, max_width, glyphs);
+        self.laid.put(base, text, layout);
+        shaped
     }
 }
 
