@@ -40,6 +40,8 @@ use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
 #[cfg(target_os = "linux")]
+mod urgency;
+#[cfg(target_os = "linux")]
 mod wayland_hdr;
 
 #[cfg(target_os = "macos")]
@@ -1267,6 +1269,8 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             || sentry::capture_message(&error.message, sentry::Level::Error),
         );
     });
+    #[cfg(target_os = "linux")]
+    urgency::raise_ui_thread();
     let event_loop = EventLoop::<LoopEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     event_loop.run_app(&mut App::new(proxy))

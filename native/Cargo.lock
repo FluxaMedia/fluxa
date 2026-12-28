@@ -2335,6 +2335,7 @@ dependencies = [
  "fontdb",
  "gilrs",
  "image",
+ "libc",
  "log",
  "mimalloc",
  "objc2 0.6.5",
