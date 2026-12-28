@@ -1823,10 +1823,10 @@
     "children": [
       {
         "include": "avatar",
+        "class": "speaker-face",
         "with": {
           "image": "speaker.photo",
           "name": "speaker.name",
-          "size": "56",
           "badge": "\"\"",
           "ring": "-1"
         }

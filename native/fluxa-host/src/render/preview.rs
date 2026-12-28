@@ -562,7 +562,7 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
         "speakers" => {
             model.speakers = PEOPLE
                 .iter()
-                .take(3)
+                .take(4)
                 .enumerate()
                 .map(|(index, (name, actor))| fluxa_ui::PlayerSpeaker {
                     name: (*name).to_owned(),

@@ -697,6 +697,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         })).collect::<Vec<_>>(),
         "speakersOn": player.options.speakers
             && !player.speakers.is_empty()
+            && !player.show_pause_info
             && player.panel.is_none()
             && !player.pip,
         "speakersLabel": t("player.in_this_scene"),

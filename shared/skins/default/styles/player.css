@@ -76,9 +76,11 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 
 .chat-text:selected, .welcome-busy { color: var(--accent); }
 
+.speakers-layer { justify-content: center; }
 .speakers { gap: var(--gap-base); align-items: flex-start; }
 .speaker { gap: var(--gap-base); align-items: center; opacity: 0.6; transition: normal; }
 .speaker.speaking { opacity: 1; }
+.speaker-face, .speaker-face .avatar-img, .speaker-face .avatar-blank { width: 56px; height: 56px; }
 .speaker-text { gap: 0; max-width: 16rem; }
 .speaker-name { font-weight: 600; color: var(--ink-full); }
 .pause-people { gap: var(--gap-base); padding: var(--space-4) 0 0; align-items: flex-start; }
