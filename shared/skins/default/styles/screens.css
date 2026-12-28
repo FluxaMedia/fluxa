@@ -297,7 +297,7 @@ button:active,
 
 .program { height: 4rem; gap: var(--gap-tight); padding: var(--space-4); }
 
-.tail, .copy-logo { height: 6rem; }
+.copy-logo { height: 6rem; }
 
 .search { width: 20rem; }
 

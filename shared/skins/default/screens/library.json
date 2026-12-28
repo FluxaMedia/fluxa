@@ -294,10 +294,6 @@
             "hint": "\"\""
           },
           "when": "library.downloads.none"
-        },
-        {
-          "type": "spacer",
-          "class": "compact-only tail"
         }
       ],
       "class": "page-dense listing"
