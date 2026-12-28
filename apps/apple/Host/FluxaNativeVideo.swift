@@ -24,6 +24,8 @@ final class FluxaNativeVideo {
     private var subtitleLanguage = ""
     private var customOptions = ""
     private var audioFilter = ""
+    private var thumbnailPlan: [String: Any] = [:]
+    private var held = false
     private var loaded = false
     private var error: String?
     private var matchedRate = 0.0
@@ -79,6 +81,18 @@ final class FluxaNativeVideo {
             command("set", "speed", String(value))
         case "selectTracks":
             selectTracks(request)
+        case "thumbnails":
+            thumbnailPlan = request
+            guard mpv != nil else { return }
+            applyThumbnailPlan()
+            command("thumbnail-reload")
+        case "thumbnail":
+            guard let time = request["time"] as? Double else { return }
+            reportThumbnail(time)
+        case "releaseStart":
+            guard held else { return }
+            held = false
+            command("set", "pause", "no")
         case "mpv":
             command(request["args"] as? [String] ?? [])
         default:
@@ -145,8 +159,12 @@ final class FluxaNativeVideo {
         matchedRate = 0
         tracksReportedAt = 0
         layer.isHidden = false
+        held = thumbnailPlan["hold"] as? Bool == true
+        if applyThumbnailPlan() {
+            command("thumbnail-reload")
+        }
         command("loadfile", url, "replace")
-        mpv_set_property_string(mpv, "pause", "no")
+        mpv_set_property_string(mpv, "pause", held ? "yes" : "no")
         onPlayingChanged?(true)
     }
 
@@ -156,10 +174,93 @@ final class FluxaNativeVideo {
         mpv_terminate_destroy(mpv)
         self.mpv = nil
         loaded = false
+        held = false
         layer.isHidden = true
         matchDisplayRate(0)
         nowPlaying.deactivate()
         onPlayingChanged?(false)
+    }
+
+    @discardableResult
+    private func applyThumbnailPlan() -> Bool {
+        guard let mpv else { return false }
+        guard thumbnailPlan["enabled"] as? Bool == true else {
+            mpv_set_property_string(mpv, "thumbnails", "no")
+            return false
+        }
+        let url = thumbnailPlan["url"] as? String ?? ""
+        let headers = (thumbnailPlan["headers"] as? [[String]] ?? [])
+            .filter { $0.count == 2 }
+            .map { "\($0[0]): \($0[1])".replacingOccurrences(of: ",", with: "\\,") }
+            .joined(separator: ",")
+        let interval = max(5, thumbnailPlan["interval"] as? Double ?? 10)
+        let options = [
+            ("thumbnail-url", url),
+            ("thumbnail-http-header-fields", headers),
+            ("thumbnail-width", "320"),
+            ("thumbnail-interval", String(interval)),
+            ("thumbnail-keyframes", thumbnailPlan["keyframesOnly"] as? Bool == true ? "yes" : "no"),
+            ("thumbnail-sweep", thumbnailPlan["sheet"] as? Bool == false ? "no" : "yes"),
+            ("thumbnail-delay", "0"),
+            ("thumbnails", "yes"),
+        ]
+        options.forEach { mpv_set_property_string(mpv, $0.0, $0.1) }
+        return !url.isEmpty
+    }
+
+    private func reportThumbnail(_ time: Double) {
+        guard let mpv else { return }
+        var result = mpv_node()
+        let name = strdup("thumbnail")
+        let position = strdup(String(time))
+        defer {
+            free(name)
+            free(position)
+        }
+        var args: [UnsafePointer<CChar>?] = [UnsafePointer(name), UnsafePointer(position), nil]
+        guard mpv_command_ret(mpv, &args, &result) >= 0 else { return }
+        defer { mpv_free_node_contents(&result) }
+        guard result.format == MPV_FORMAT_NODE_MAP, let list = result.u.list?.pointee else { return }
+        var fields: [String: mpv_node] = [:]
+        for index in 0..<Int(list.num) {
+            guard let key = list.keys[index] else { continue }
+            fields[String(cString: key)] = list.values[index]
+        }
+        guard let width = fields["w"]?.u.int64,
+              let height = fields["h"]?.u.int64,
+              let stride = fields["stride"]?.u.int64,
+              let at = fields["time"]?.u.double_,
+              let bytes = fields["data"]?.u.ba?.pointee,
+              let data = bytes.data,
+              width > 0, height > 0, stride >= width * 4,
+              bytes.size >= Int(stride * height)
+        else { return }
+        fluxa_renderer_video_thumbnail(
+            at,
+            UInt32(width),
+            UInt32(height),
+            UInt32(stride),
+            data.assumingMemoryBound(to: UInt8.self),
+            bytes.size
+        )
+    }
+
+    private func reportThumbnailProgress() {
+        var info = mpv_node()
+        guard let mpv, mpv_get_property(mpv, "thumbnail-info", MPV_FORMAT_NODE, &info) >= 0 else { return }
+        defer { mpv_free_node_contents(&info) }
+        guard info.format == MPV_FORMAT_NODE_MAP, let list = info.u.list?.pointee else { return }
+        var done: Int64 = 0
+        var count: Int64 = 0
+        for index in 0..<Int(list.num) {
+            guard let key = list.keys[index] else { continue }
+            switch String(cString: key) {
+            case "done": done = list.values[index].u.int64
+            case "count": count = list.values[index].u.int64
+            default: break
+            }
+        }
+        if count > 0 { fluxa_renderer_video_thumbnail_progress(UInt32(done), UInt32(count)) }
     }
 
     private func matchDisplayRate(_ fps: Double) {
@@ -275,6 +376,7 @@ final class FluxaNativeVideo {
     private func report() {
         guard mpv != nil, loaded else { return }
         reportTracks()
+        reportThumbnailProgress()
         if matchedRate == 0, double("container-fps") > 0 { matchDisplayRate(double("container-fps")) }
         let paused = flag("pause")
         let buffering = flag("paused-for-cache") || (flag("core-idle") && !paused)

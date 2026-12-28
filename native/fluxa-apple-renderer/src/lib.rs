@@ -145,6 +145,46 @@ pub unsafe extern "C" fn fluxa_renderer_video_tracks(json: *const c_char) {
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_video_thumbnail(
+    time: f64,
+    width: u32,
+    height: u32,
+    stride: u32,
+    bgra: *const u8,
+    length: usize,
+) {
+    let (width, height, stride) = (width as usize, height as usize, stride as usize);
+    if bgra.is_null() || width == 0 || height == 0 || stride < width * 4 || length < stride * height
+    {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(bgra, length) };
+    let rgba = bytes
+        .chunks_exact(stride)
+        .take(height)
+        .flat_map(|row| row[..width * 4].chunks_exact(4))
+        .flat_map(|pixel| [pixel[2], pixel[1], pixel[0], 255])
+        .collect();
+    if let Ok(mut bridge) = video_bridge().lock() {
+        bridge.set_thumbnail(fluxa_host::Thumbnail {
+            time,
+            size: [width, height],
+            rgba,
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fluxa_renderer_video_thumbnail_progress(done: u32, count: u32) {
+    if let Ok(mut bridge) = video_bridge().lock() {
+        bridge.set_thumbnail_progress(fluxa_host::ThumbnailProgress {
+            done: done as usize,
+            count: count as usize,
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_renderer_push_action(
     renderer: *const FluxaRenderer,
     json: *const c_char,
