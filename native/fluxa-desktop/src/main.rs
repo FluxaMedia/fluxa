@@ -9,12 +9,12 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, CursorIcon as HostCursor};
+use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase, CursorIcon as HostCursor};
 use fluxa_renderer::platform::GraphicsBackend;
 use gilrs::{Axis, Button, EventType, Gilrs};
 use winit::{
     application::ApplicationHandler,
-    event::{ElementState, Ime, MouseScrollDelta, WindowEvent},
+    event::{ElementState, Ime, MouseScrollDelta, Touch, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
     window::{CursorIcon, Fullscreen, Icon, Window, WindowId},
@@ -232,6 +232,7 @@ struct App {
     modifiers: ModifiersState,
     cursor: HostCursor,
     pointer: [f32; 2],
+    finger: Option<u64>,
     wheel: WheelSmoother,
     shown: bool,
     opened_at: Instant,
@@ -292,6 +293,7 @@ impl App {
             modifiers: ModifiersState::empty(),
             cursor: HostCursor::Default,
             pointer: [0.0, 0.0],
+            finger: None,
             wheel: WheelSmoother::default(),
             shown: false,
             opened_at: Instant::now(),
@@ -419,6 +421,32 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    fn touch(&mut self, host: &FluxaHost, touch: Touch) {
+        let scale = self.scale();
+        let (x, y) = (touch.location.x as f32 / scale, touch.location.y as f32 / scale);
+        if touch.phase == TouchPhase::Started && self.finger.is_none() {
+            self.finger = Some(touch.id);
+            host.mouse_left();
+            host.pointer(PointerPhase::Down, x, y);
+            return;
+        }
+        if self.finger != Some(touch.id) {
+            return;
+        }
+        match touch.phase {
+            TouchPhase::Started => {}
+            TouchPhase::Moved => host.pointer(PointerPhase::Move, x, y),
+            TouchPhase::Ended => {
+                self.finger = None;
+                host.pointer(PointerPhase::Up, x, y);
+            }
+            TouchPhase::Cancelled => {
+                self.finger = None;
+                host.pointer_cancelled(x, y);
+            }
+        }
     }
 
     fn key(&mut self, host: &FluxaHost, key: &WinitKey, text: Option<&str>, pressed: bool) {
@@ -932,6 +960,8 @@ impl ApplicationHandler<LoopEvent> for App {
                     },
                 });
             }
+            WindowEvent::Touch(touch) => self.touch(&host, touch),
+            WindowEvent::CursorMoved { .. } if self.finger.is_some() => {}
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = [position.x as f32 / scale, position.y as f32 / scale];
                 host.mouse_moved(self.pointer[0], self.pointer[1]);

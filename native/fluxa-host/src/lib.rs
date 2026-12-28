@@ -1277,4 +1277,18 @@ mod tests {
         let host = FluxaHost::new(1.0, None);
         assert_eq!(released_on(&host, &[400.0, 404.0], 500.0), [404.0]);
     }
+
+    #[test]
+    fn a_touch_the_system_takes_over_is_not_a_tap() {
+        let host = FluxaHost::new(1.0, None);
+        host.with_state(|state| state.player = Some(playback::player::PlayerSession::new(json!({}))));
+        host.pointer(PointerPhase::Down, 200.0, 400.0);
+        host.pointer_cancelled(200.0, 400.0);
+        host.with_state(|state| {
+            assert!(!state.input_events.iter().any(|event| matches!(
+                event,
+                fluxa_input::Event::PointerButton { pos, pressed: false, .. } if pos.y == 400.0
+            )));
+        });
+    }
 }
