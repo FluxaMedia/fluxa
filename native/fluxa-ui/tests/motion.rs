@@ -44,6 +44,7 @@ struct Stage {
     layout: fluxa_ui::HomeLayout,
     scroll: f32,
     pointer: Option<Pos2>,
+    viewport: Viewport,
     _turn: Option<MutexGuard<'static, ()>>,
 }
 
@@ -70,6 +71,7 @@ impl Stage {
             layout: fluxa_ui::HomeLayout::default(),
             scroll: 0.0,
             pointer: None,
+            viewport: Viewport::new(400, 300, UiFormFactor::Desktop),
             _turn: None,
         }
     }
@@ -82,7 +84,7 @@ impl Stage {
         let node: fluxa_skin::Node = serde_json::from_value(root).expect("node");
         let tree = fluxa_skin::resolve(&node, &BTreeMap::new(), &json!({}), &mut Default::default())
             .expect("resolves");
-        let viewport = Viewport { scroll_y: self.scroll, ..Viewport::new(400, 300, UiFormFactor::Desktop) };
+        let viewport = Viewport { scroll_y: self.scroll, ..self.viewport };
         let mut next = HashMap::new();
         let Self { skin, context, shaper, shown, requested, layout, pointer, .. } = self;
         let input = FrameInput { time, ..Default::default() };
@@ -351,4 +353,20 @@ fn scrolled_tiles_match_a_page_drawn_from_scratch() {
         assert_eq!(stage.layout.focusable, fresh.layout.focusable, "scrolled to {scroll}");
         assert_eq!(stage.layout.clipped, fresh.layout.clipped, "scrolled to {scroll}");
     }
+}
+
+#[test]
+fn a_page_ends_at_the_bottom_bar_above_a_navigation_inset() {
+    let mut stage = Stage::new(".page { width: 100px; height: 500px; } .holder { width: 100vw; height: 100vh; justify-content: flex-end; } .bar { width: 100px; height: 60px; }");
+    stage.viewport = Viewport::new(400, 300, UiFormFactor::Mobile).with_safe_bottom(48.0);
+    stage.frame(1.0, json!([{"type": "column", "class": "page"}]));
+    let ends_at = |stage: &Stage| stage.skin.scroll_regions()[0].max;
+    let without_bar = ends_at(&stage);
+    stage.root(1.1, json!({"type": "column", "children": [
+        {"type": "column", "class": "page"},
+        {"type": "fixed", "props": {"anchor": "bottom"}, "children": [
+            {"type": "column", "class": "holder", "children": [{"type": "column", "class": "bar"}]}
+        ]}
+    ]}));
+    close(ends_at(&stage) - without_bar, 108.0);
 }
