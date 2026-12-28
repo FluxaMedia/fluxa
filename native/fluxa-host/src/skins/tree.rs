@@ -650,7 +650,7 @@ fn home_rows(
         if ready.key != key {
             redecorate(&mut ready.rows, home, personal);
         }
-        fluxa_ui::publish_cards(ready.cards);
+        crate::state::sync::retire(fluxa_ui::publish_cards(ready.cards));
         return Some(ready.rows);
     }
     let old = DATA.lock().ok().and_then(|mut cache| {
@@ -672,7 +672,7 @@ fn home_rows(
         }
     }
     let rows = build_rows(home, personal, landscape)?;
-    fluxa_ui::publish_cards(index_home(home));
+    crate::state::sync::retire(fluxa_ui::publish_cards(index_home(home)));
     Some(rows)
 }
 
