@@ -67,6 +67,8 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         if (nativeHandle != 0L) NativeRenderer.externalFailedNative(nativeHandle)
     }
     var onInstallApk: ((String) -> Unit)? = null
+    private val frameHints = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) FrameHints(context) else null
+    @Volatile private var frameRate = 60f
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
     @Volatile var rendering = false
@@ -99,7 +101,10 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
 
     private fun renderOnce() {
         if (nativeHandle == 0L || !rendering) return
-        NativeRenderer.renderNative(nativeHandle)
+        val started = System.nanoTime()
+        if (NativeRenderer.renderNative(nativeHandle)) {
+            frameHints?.report(System.nanoTime() - started, frameRate, NativeRenderer.presenterThreadNative())
+        }
         val actions = NativeRenderer.pollActionsNative(nativeHandle)
         if (actions.isNotBlank() && actions != "[]") {
             post { onNativeAction?.invoke(actions) }
@@ -363,6 +368,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         if (!surface.isValid) return
         val peak = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
         val rate = if (playerScreen) 60f else peak
+        frameRate = rate
         surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
     }
 
@@ -370,6 +376,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         rendering = false
         Choreographer.getInstance().removeFrameCallback(vsync)
         renderHandler?.removeCallbacksAndMessages(null)
+        renderHandler?.post { frameHints?.close() }
         renderHandler = null
         renderThread?.quitSafely()
         renderThread = null
@@ -936,7 +943,8 @@ private object NativeRenderer {
     @JvmStatic external fun surfaceCreatedNative(handle: Long, surface: android.view.Surface, width: Int, height: Int)
     @JvmStatic external fun surfaceChangedNative(handle: Long, width: Int, height: Int)
     @JvmStatic external fun surfaceDestroyedNative(handle: Long)
-    @JvmStatic external fun renderNative(handle: Long)
+    @JvmStatic external fun renderNative(handle: Long): Boolean
+    @JvmStatic external fun presenterThreadNative(): Int
     @JvmStatic external fun pollActionsNative(handle: Long): String
     @JvmStatic external fun takeAppIconNative(handle: Long): String?
     @JvmStatic external fun takeOpenUrlNative(handle: Long): String?

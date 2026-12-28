@@ -2,7 +2,10 @@ use std::{
     ffi::{CString, c_char, c_void},
     path::PathBuf,
     ptr::NonNull,
-    sync::{Arc, Condvar, Mutex, OnceLock},
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicI32, Ordering},
+    },
     time::Duration,
 };
 
@@ -25,6 +28,7 @@ unsafe extern "C" {
         surface: jni::sys::jobject,
     ) -> *mut c_void;
     fn ANativeWindow_release(window: *mut c_void);
+    fn gettid() -> i32;
 }
 
 fn android_log(message: &str) {
@@ -109,6 +113,9 @@ fn android_key(key_code: jint, shift: bool) -> Option<KeyInput> {
 const PRESENT_WAIT: Duration = Duration::from_millis(16);
 
 static PRESENTABLE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// The presenter thread, which reports itself with every frame it takes.
+static PRESENTER: AtomicI32 = AtomicI32::new(0);
 
 fn set_presentable(ready: bool) {
     *PRESENTABLE.0.lock().unwrap_or_else(|error| error.into_inner()) = ready;
@@ -292,7 +299,10 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_createNa
     let artwork_cache_dir = string(&mut env, &artwork_cache_dir).map(PathBuf::from);
     let host = FluxaHost::new(density, artwork_cache_dir);
     host.set_platform("android");
-    host.on_presentable(Arc::new(|| set_presentable(true)));
+    host.on_presentable(Arc::new(|| {
+        PRESENTER.store(unsafe { gettid() }, Ordering::Relaxed);
+        set_presentable(true);
+    }));
     host.set_video_backend(Box::new(fluxa_host::BridgeVideo(video_bridge().clone())));
     Box::into_raw(Box::new(host)) as jlong
 }
@@ -1042,11 +1052,19 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_renderNa
     _env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
-) {
-    if let Some(host) = host(handle) {
+) -> jboolean {
+    host(handle).is_some_and(|host| {
         await_presentable(host);
-        host.render_due();
-    }
+        host.render_due()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_presenterThreadNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+) -> jint {
+    PRESENTER.load(Ordering::Relaxed)
 }
 
 #[unsafe(no_mangle)]
