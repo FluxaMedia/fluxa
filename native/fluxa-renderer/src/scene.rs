@@ -1,4 +1,5 @@
 mod backdrop;
+mod pipelines;
 
 use std::collections::HashMap;
 
@@ -31,9 +32,7 @@ pub struct Stats {
 }
 
 pub struct SceneRenderer {
-    shader: wgpu::ShaderModule,
-    layout: wgpu::PipelineLayout,
-    pipelines: HashMap<u32, wgpu::RenderPipeline>,
+    pipelines: pipelines::Pipelines,
     replace: wgpu::RenderPipeline,
     erase: wgpu::RenderPipeline,
     format: wgpu::TextureFormat,
@@ -182,9 +181,7 @@ impl SceneRenderer {
         let (ramp_texture, gradient_texture, ramp_bind) =
             ramp_resources(device, &ramp_layout, 1, &emoji);
         let mut renderer = Self {
-            shader,
-            layout,
-            pipelines: HashMap::new(),
+            pipelines: pipelines::Pipelines::new(device, layout, shader, format),
             replace,
             erase,
             format,
@@ -503,11 +500,8 @@ impl SceneRenderer {
             }
         }
         ranges.push(start..batches.len());
-        for batch in batches {
-            self.pipelines.entry(batch.features).or_insert_with(|| {
-                specialised(device, &self.layout, &self.shader, self.format, batch.features)
-            });
-        }
+        self.pipelines
+            .request(batches.iter().filter(|batch| !batch.erase).map(|batch| batch.features));
         for (index, range) in ranges.into_iter().enumerate() {
             if let (Some(pass), Some(chain)) = (
                 &backdrop,
@@ -558,12 +552,10 @@ impl SceneRenderer {
                     if runs.is_empty() {
                         continue;
                     }
-                    let Some(pipeline) = (if batch.erase {
-                        Some(&self.erase)
+                    let pipeline = if batch.erase {
+                        &self.erase
                     } else {
-                        self.pipelines.get(&batch.features)
-                    }) else {
-                        continue;
+                        self.pipelines.get(batch.features)
                     };
                     pass.set_pipeline(pipeline);
                     let bind = if batch.backdrop.is_some() {
@@ -1140,6 +1132,20 @@ mod tests {
         populate(&mut rig.scene, &shaped, 0, 0.0);
         assert!(rig.draw().is_none());
         assert_eq!(rig.renderer.stats(), Stats::default());
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn first_frame_looks_the_same_once_its_shaders_are_ready() {
+        let (device, queue) = gpu();
+        let mut rig = Rig::new(&device, &queue);
+        populate(&mut rig.scene, &shaped(), 1, 0.5);
+        rig.draw().unwrap();
+        let first = rig.pixels();
+        rig.renderer.pipelines.settle();
+        rig.scene.invalidate_all();
+        rig.draw().unwrap();
+        assert!(first == rig.pixels());
     }
 
     #[test]
