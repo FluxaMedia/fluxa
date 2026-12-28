@@ -10,7 +10,7 @@ fn cook(image: &RgbaImage, format: BlockFormat) -> Cooked {
     Cooked {
         packed: crate::blocks::pack(image, format),
         tones: edge_tones(image),
-        focus: column_profile(image).into(),
+        focus: Arc::new(Framing::of(image)),
         frost: frost(image),
     }
 }

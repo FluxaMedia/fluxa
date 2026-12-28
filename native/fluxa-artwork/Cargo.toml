@@ -7,6 +7,7 @@ description = "Provider-independent asynchronous artwork fetch, decode, and rast
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+rustface = { version = "0.2", default-features = false }
 resvg = { version = "0.48", default-features = false }
 tiny-skia = "0.12"
 web-time = "1"

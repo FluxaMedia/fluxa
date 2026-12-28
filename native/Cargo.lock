@@ -2299,6 +2299,7 @@ dependencies = [
  "libloading 0.9.0",
  "reqwest",
  "resvg",
+ "rustface",
  "tiny-skia 0.12.0",
  "tokio",
  "wasm-bindgen-futures",
@@ -7316,6 +7317,12 @@ checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
 ]
+
+[[package]]
+name = "rustface"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4f424114377bca2895e448e98949a3afa2cfcbb2fce1945bcc4fc815dc65760"
 
 [[package]]
 name = "rustix"

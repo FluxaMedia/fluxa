@@ -22,9 +22,49 @@ pub(super) fn transparent_ratio(image: &RgbaImage) -> f32 {
     image.pixels().filter(|pixel| pixel.0[3] < 250).count() as f32 / pixels as f32
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Framing {
+    columns: Vec<f32>,
+    faces: Vec<crate::faces::Face>,
+}
+
+impl Framing {
+    pub(super) fn of(image: &RgbaImage) -> Self {
+        Self {
+            columns: column_profile(image),
+            faces: crate::faces::faces(image),
+        }
+    }
+
+    pub(super) fn pack(&self) -> Vec<f32> {
+        std::iter::once(self.columns.len() as f32)
+            .chain(self.columns.iter().copied())
+            .chain(self.faces.iter().flat_map(|face| [face.left, face.right]))
+            .collect()
+    }
+
+    pub(super) fn unpack(mut values: impl Iterator<Item = f32>) -> Option<Self> {
+        let count = values.next()? as usize;
+        let columns: Vec<_> = values.by_ref().take(count).collect();
+        let edges: Vec<_> = values.collect();
+        Some(Self {
+            columns,
+            faces: edges
+                .chunks_exact(2)
+                .map(|edge| crate::faces::Face { left: edge[0], right: edge[1] })
+                .collect(),
+        })
+    }
+
+    pub fn center(&self, visible: f32) -> f32 {
+        crate::faces::center_on(&self.faces, visible)
+            .unwrap_or_else(|| framing_center(&self.columns, visible))
+    }
+}
+
 pub(super) const FOCUS_COLUMNS: usize = 96;
 
-pub fn column_profile(image: &RgbaImage) -> Vec<f32> {
+pub(super) fn column_profile(image: &RgbaImage) -> Vec<f32> {
     let (width, height) = image.dimensions();
     let w = FOCUS_COLUMNS;
     if width < w as u32 || height < 8 {
@@ -111,7 +151,7 @@ pub fn column_profile(image: &RgbaImage) -> Vec<f32> {
     smoothed.into_iter().map(|value| value / total).collect()
 }
 
-pub fn framing_center(profile: &[f32], visible: f32) -> f32 {
+pub(super) fn framing_center(profile: &[f32], visible: f32) -> f32 {
     let count = profile.len();
     if count == 0 || visible >= 0.97 {
         return 0.5;

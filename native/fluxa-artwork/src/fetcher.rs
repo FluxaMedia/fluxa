@@ -14,19 +14,19 @@ pub struct ArtworkFetcher {
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>, std::sync::Arc<[u8]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<Framing>, std::sync::Arc<[u8]>), String>,
     )>,
     pub(super) receiver: Receiver<(
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>, std::sync::Arc<[u8]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<Framing>, std::sync::Arc<[u8]>), String>,
     )>,
     pub(super) landed: std::collections::VecDeque<(
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>, std::sync::Arc<[u8]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<Framing>, std::sync::Arc<[u8]>), String>,
     )>,
     /// Covers both queued and active work, so repeated immediate-mode draws
     /// coalesce into one fetch instead of filling the queue with duplicates.
@@ -279,7 +279,7 @@ impl ArtworkFetcher {
                 }
                 let ratio = transparent_ratio(&prepared.image);
                 let tones = edge_tones(&prepared.image);
-                let focus: std::sync::Arc<[f32]> = column_profile(&prepared.image).into();
+                let focus = Arc::new(Framing::of(&prepared.image));
                 let frost = frost(&prepared.image);
                 (prepared, ratio, tones, focus, frost)
             });

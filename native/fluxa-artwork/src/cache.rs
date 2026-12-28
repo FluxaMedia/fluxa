@@ -145,10 +145,11 @@ pub(super) fn read_packed_cache(path: &Path, format: BlockFormat) -> Option<Cook
             [header[13], header[14], header[15]],
             [header[16], header[17], header[18]],
         ],
-        focus: focus
-            .chunks_exact(4)
-            .map(|value| f32::from_le_bytes([value[0], value[1], value[2], value[3]]))
-            .collect(),
+        focus: Arc::new(Framing::unpack(
+            focus
+                .chunks_exact(4)
+                .map(|value| f32::from_le_bytes([value[0], value[1], value[2], value[3]])),
+        )?),
         frost: frost.into(),
     })
 }
@@ -160,6 +161,7 @@ pub(super) fn write_packed_cache(path: &Path, cooked: &Cooked) {
         focus,
         frost,
     } = cooked;
+    let focus = focus.pack();
     let mut header = Vec::with_capacity(RASTER_HEADER_LEN + 10 + focus.len() * 4);
     header.extend_from_slice(packed.format.cache_magic());
     header.extend_from_slice(&packed.width.to_le_bytes());

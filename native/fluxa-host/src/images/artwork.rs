@@ -96,7 +96,7 @@ struct ConvertedArtwork {
     image: Pixels,
     transparent_ratio: f32,
     tones: [[u8; 3]; 2],
-    focus: std::sync::Arc<[f32]>,
+    focus: std::sync::Arc<fluxa_artwork::Framing>,
     frost: std::sync::Arc<[u8]>,
 }
 
@@ -127,7 +127,7 @@ pub(crate) struct ArtworkLoader {
     frame: u64,
     transparent_pixel_ratio: HashMap<String, f32>,
     pub(crate) tones: HashMap<String, [[u8; 3]; 2]>,
-    focus: HashMap<String, std::sync::Arc<[f32]>>,
+    focus: HashMap<String, std::sync::Arc<fluxa_artwork::Framing>>,
     frost: HashMap<String, std::sync::Arc<[u8]>>,
     frosted: HashMap<String, fluxa_ui::gfx::TextureHandle>,
     wash: Option<super::wash::Wash>,
@@ -1061,7 +1061,7 @@ impl ArtworkLoader {
         self.wash.as_ref().map(super::wash::Wash::id)
     }
 
-    pub(crate) fn focus(&self, url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {
+    pub(crate) fn focus(&self, url: Option<&str>) -> Option<std::sync::Arc<fluxa_artwork::Framing>> {
         let url = fluxa_artwork::normalize_url(url?)?;
         self.latest_keys
             .get(&url)

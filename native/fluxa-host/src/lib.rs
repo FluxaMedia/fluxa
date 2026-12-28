@@ -764,6 +764,7 @@ impl FluxaHost {
             "desktop" => UiFormFactorJson::Desktop,
             _ => return,
         };
+        fluxa_artwork::look_for_faces(form_factor == UiFormFactorJson::Mobile);
         self.with_state(|state| {
             state.home.form_factor = form_factor;
             reset_ui(state);

@@ -73,7 +73,7 @@ pub trait HomeAssets {
     fn artwork_tones(&self, _url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         None
     }
-    fn artwork_focus(&self, _url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {
+    fn artwork_focus(&self, _url: Option<&str>) -> Option<std::sync::Arc<fluxa_artwork::Framing>> {
         None
     }
     fn animated_texture_for(
