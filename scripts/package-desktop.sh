@@ -35,6 +35,7 @@ package_linux() {
     local app="$stage/fluxa"
     mkdir -p "$app/lib"
     install -m 755 "$bin" "$app/fluxa-desktop"
+    strip --strip-unneeded "$app/fluxa-desktop"
     bundled_libs -exec cp -a {} "$app/lib/" \;
     tar -C "$stage" -czf "$dist/$portable.tar.gz" fluxa
     if [[ "$arch" == x86_64 ]]; then
@@ -60,6 +61,7 @@ package_macos() {
     local contents="$app/Contents"
     mkdir -p "$contents/MacOS" "$contents/Resources/lib"
     install -m 755 "$bin" "$contents/MacOS/fluxa-desktop"
+    strip -x "$contents/MacOS/fluxa-desktop"
     cp -a "$mpv_lib"/*.dylib "$contents/Resources/lib/"
     make_icns "$contents/Resources/Fluxa.icns"
     cat > "$contents/Info.plist" <<PLIST

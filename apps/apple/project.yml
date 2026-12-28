@@ -35,6 +35,7 @@ targetTemplates:
       - path: ../../shared/brand/audio/raw/launch.m4a
     dependencies:
       - framework: Vendor/Libmpv.xcframework
+        embed: false
       - sdk: UIKit.framework
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
