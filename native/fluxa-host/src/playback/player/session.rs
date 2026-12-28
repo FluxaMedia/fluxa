@@ -804,6 +804,7 @@ impl PlayerSession {
             } else {
                 Vec::new()
             },
+            addon_order: self.stream_addons.clone(),
             source_filter: self.source_filter.clone(),
             source_chips_offset: self.source_chips_offset,
             toast: self.toast_model(),

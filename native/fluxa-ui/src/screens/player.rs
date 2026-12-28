@@ -109,6 +109,7 @@ pub struct PlayerModel {
     pub source_chips_offset: f32,
     pub sources_loading: bool,
     pub sources_pending: Vec<String>,
+    pub addon_order: Vec<String>,
     pub toast: Option<PlayerToast>,
     pub panel: Option<PlayerPanel>,
     pub dim: f32,
@@ -221,6 +222,12 @@ impl PlayerModel {
                 }
             }
         }
+        addons.sort_by_key(|addon| {
+            self.addon_order
+                .iter()
+                .position(|listed| listed == addon)
+                .unwrap_or(usize::MAX)
+        });
         addons
     }
 

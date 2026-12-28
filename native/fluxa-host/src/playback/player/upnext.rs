@@ -200,9 +200,8 @@ pub(super) fn stream_addon_names(snapshot: &Snapshot) -> Vec<String> {
     };
     installed
         .iter()
-        .filter_map(|addon| addon.get("manifest"))
-        .filter(|manifest| {
-            manifest
+        .filter(|addon| {
+            addon["manifest"]
                 .get("resources")
                 .and_then(Value::as_array)
                 .is_some_and(|resources| {
@@ -211,8 +210,7 @@ pub(super) fn stream_addon_names(snapshot: &Snapshot) -> Vec<String> {
                     })
                 })
         })
-        .filter_map(|manifest| manifest.get("name").and_then(Value::as_str))
-        .map(ToOwned::to_owned)
+        .map(fluxa_core::addons::addon_display_name)
         .chain(scrapers)
         .collect()
 }
