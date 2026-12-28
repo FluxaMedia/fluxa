@@ -83,7 +83,7 @@ dialog[wider] { max-width: 35rem; }
   background: #0E0E0EF0;
 }
 
-.rail-strut { width: 60px; transition: normal; }
+.rail-strut { width: 60px; flex-grow: 1; transition: normal; }
 .rail-strut.wide { width: 216px; }
 .rail-avatar, .rail-avatar .avatar-img, .rail-avatar .avatar-blank { width: 28px; height: 28px; }
 .rail-item {
