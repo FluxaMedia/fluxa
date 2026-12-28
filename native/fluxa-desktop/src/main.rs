@@ -901,8 +901,9 @@ impl ApplicationHandler<LoopEvent> for App {
                 host.set_window_focused(focused);
             }
             WindowEvent::Resized(size) => host.surface_changed(size.width, size.height),
-            #[cfg(target_os = "macos")]
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                host.set_density(scale_factor as f32);
+                #[cfg(target_os = "macos")]
                 if let Some(layer) = self.video_layer.as_ref() {
                     layer.set_scale(scale_factor);
                 }
