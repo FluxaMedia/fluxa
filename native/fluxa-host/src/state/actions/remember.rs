@@ -537,7 +537,7 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 .gpu
                 .as_ref()
                 .and_then(|gpu| fluxa_ui::active_home_hero(&gpu.ui, &state.home));
-            if let Some(native_action) = native_action_for_node(
+            if let Some(mut native_action) = native_action_for_node(
                 node,
                 &state.home,
                 &state.library,
@@ -551,6 +551,18 @@ pub(crate) fn remember_actions(state: &mut RendererState, actions: Vec<UiAction>
                 state.route,
                 hero,
             ) {
+                if state.route == Route::Home
+                    && crate::skins::skin_action(node)
+                        .is_some_and(|action| crate::playback::trailer::opens_hero(&action))
+                    && let NativeAction::Detail { id, preview, .. } = &mut native_action
+                    && let Some(slide) = state
+                        .home
+                        .hero_slides
+                        .iter()
+                        .find(|slide| slide.item_id.as_ref() == Some(id))
+                {
+                    *preview = slide.preview();
+                }
                 if let NativeAction::Detail { preview, .. }
                 | NativeAction::DetailModal { preview, .. } = &native_action
                 {

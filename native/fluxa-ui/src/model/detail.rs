@@ -739,10 +739,10 @@ pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailMod
         background_url: first_value_string(
             meta,
             &[
-                "backdrop",
-                "backdropUrl",
                 "background",
                 "backgroundUrl",
+                "backdrop",
+                "backdropUrl",
                 "fanart",
             ],
         ),
@@ -798,12 +798,13 @@ pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailMod
             .and_then(serde_json::Value::as_array)
             .map(|items| items.iter().take(24).map(core_home_card).collect())
             .unwrap_or_default(),
-        logo_url: detail
-            .pointer("/fanartArtwork/hdLogo")
-            .and_then(serde_json::Value::as_str)
-            .filter(|url| !url.is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| value_string(meta, "logo")),
+        logo_url: first_value_string(meta, &["logo", "logoUrl", "clearLogo"]).or_else(|| {
+            detail
+                .pointer("/fanartArtwork/hdLogo")
+                .and_then(serde_json::Value::as_str)
+                .filter(|url| !url.is_empty())
+                .map(ToOwned::to_owned)
+        }),
         facts,
         cast: detail_cast(meta),
         crew: detail_crew(meta, &language),

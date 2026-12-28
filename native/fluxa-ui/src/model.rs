@@ -1063,6 +1063,20 @@ impl HomeModel {
     }
 }
 
+impl HomeHero {
+    pub fn preview(&self) -> serde_json::Value {
+        let mut preview = self.raw.clone();
+        if let Some(fields) = preview.as_object_mut() {
+            for (key, shown) in [("background", &self.background_url), ("logo", &self.logo_url)] {
+                if let Some(url) = shown {
+                    fields.insert(key.to_owned(), url.as_str().into());
+                }
+            }
+        }
+        preview
+    }
+}
+
 pub fn hero_from_meta(item: &serde_json::Value, language: &str) -> HomeHero {
     core_home_hero(item, language)
 }
