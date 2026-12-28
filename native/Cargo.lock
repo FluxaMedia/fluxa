@@ -2336,6 +2336,7 @@ dependencies = [
  "gilrs",
  "image",
  "log",
+ "mimalloc",
  "objc2 0.6.5",
  "pollster",
  "raw-window-metal",
