@@ -49,8 +49,8 @@ class FluxaAndroidRustPlugin : Plugin<Project> {
             gradle.startParameter.taskNames.any {
                 it.contains("release", ignoreCase = true) || it.contains("benchmark", ignoreCase = true)
             }
-        val profile = if (releaseBuild) "release" else "debug"
-        val cargoProfileArgs = if (releaseBuild) listOf("--release") else emptyList()
+        val profile = if (releaseBuild) "android" else "debug"
+        val cargoProfileArgs = if (releaseBuild) listOf("--profile", profile) else emptyList()
         val allAbis = targets.map { it.abi }
         val requestedAbis = providers.gradleProperty("fluxaRustAbis").orNull?.trim()
         val selectedAbis = when {
