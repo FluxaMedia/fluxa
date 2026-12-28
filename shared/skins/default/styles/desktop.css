@@ -190,7 +190,7 @@
 
   .player .icon-btn { width: 50px; height: 50px; }
   .player .icon-btn.small { width: 40px; height: 40px; }
-  .player .overlay-fade .icon-btn icon { width: 26px; height: 26px; }
+  .player .overlay-fade .icon-btn icon { width: 32px; height: 32px; }
   .player h1 { font-size: calc(var(--text-xl) * 1.25); }
   .player h4 { font-size: calc(var(--text-lg) * 1.25); }
   .player p, .player small, .player button, .player .player-time { font-size: calc(var(--text-sm) * 1.25); }
