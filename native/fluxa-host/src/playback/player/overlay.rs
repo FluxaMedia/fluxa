@@ -490,6 +490,10 @@ fn refresh_plan(player: &mut PlayerSession) {
             "prefs": overlay.prefs,
             "dismissed": overlay.dismissed,
             "nextDismissed": overlay.next_dismissed,
+            "anime": overlay
+                .lookup
+                .as_ref()
+                .is_some_and(|lookup| lookup.ctx["anime"] == true),
         }),
     );
     let overlay = &mut player.overlay;

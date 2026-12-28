@@ -5,9 +5,8 @@ use super::{
     intro_db_segments_plan_json, match_anime_skip_episode_id, merge_intro_segments_json,
     parse_anime_skip_results_json, parse_aniskip_results_json, parse_intro_db_segments_json,
     parse_publicmetadb_segments_json, parse_skipdb_segments_json, parse_the_introdb_segments_json,
-    skipdb_segments_plan_json, the_introdb_media_plan_json,
+    reconcile_with_chapters, skipdb_segments_plan_json, the_introdb_media_plan_json,
 };
-use crate::player::playback::desktop::chapter_skip_segments_json;
 use crate::services::publicmetadb::{publicmetadb_bearer, publicmetadb_skips_url};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -199,13 +198,6 @@ fn chained_anime(input: &Input, ask: &mut impl FnMut(&str, Option<String>)) {
 
 fn merged(input: &Input) -> Vec<Value> {
     let mut sources: Vec<Vec<Value>> = Vec::new();
-    if input.providers.chapters
-        && let Some(duration) = input.ctx.duration_ms.filter(|d| *d > 0)
-        && !input.chapters.is_null()
-    {
-        let chapters = chapter_skip_segments_json(&input.chapters.to_string(), duration);
-        sources.push(serde_json::from_str(&chapters).unwrap_or_default());
-    }
     sources.push(tagged(
         body(input, "theintrodb").and_then(|raw| {
             parse_the_introdb_segments_json(
@@ -236,9 +228,23 @@ fn merged(input: &Input) -> Vec<Value> {
     ));
     let sources: Vec<Value> = sources.into_iter().map(Value::Array).collect();
     let duration = input.ctx.duration_ms.filter(|d| *d > 0);
-    merge_intro_segments_json(&Value::Array(sources).to_string(), duration)
+    let online = merge_intro_segments_json(&Value::Array(sources).to_string(), duration)
         .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let chapters: Vec<(i64, &str)> = input
+        .chapters
+        .as_array()
+        .filter(|_| input.providers.chapters)
+        .into_iter()
+        .flatten()
+        .filter_map(|chapter| {
+            Some((
+                chapter.get("startTime")?.as_i64()?,
+                chapter.get("title")?.as_str()?,
+            ))
+        })
+        .collect();
+    reconcile_with_chapters(online, &chapters, duration.unwrap_or(0), input.ctx.anime)
 }
 
 pub(crate) fn player_segments_step_json(input: &str) -> Option<String> {
@@ -393,6 +399,38 @@ mod tests {
             },
         }));
         assert_eq!(intro_of(&tie)["provider"], "TheIntroDB");
+    }
+
+    #[test]
+    fn start_and_end_are_voted_separately() {
+        let result = step(json!({
+            "ctx": { "imdbId": "tt1", "season": 1, "episode": 6, "durationMs": 1_422_800 },
+            "providers": { "chapters": false },
+            "responses": {
+                "theintrodb": { "credits": [{ "start_ms": 1_302_900, "end_ms": 1_415_000 }] },
+                "introdb": { "segments": [{ "type": "outro", "startTime": 1_338_300, "endTime": 1_415_000 }] },
+                "skipdb": { "segments": [{ "type": "outro", "startTime": 1_338_900, "endTime": 1_422_000 }] },
+            },
+        }));
+        assert_eq!(result["segments"][0]["startTime"], 1_338_600);
+        assert_eq!(result["segments"][0]["endTime"], 1_415_000);
+    }
+
+    #[test]
+    fn edges_of_unrelated_segments_are_not_joined() {
+        let result = step(json!({
+            "ctx": { "imdbId": "tt1", "season": 1, "episode": 4, "durationMs": 1_465_000 },
+            "providers": { "chapters": false },
+            "responses": {
+                "theintrodb": { "intro": [
+                    { "start_ms": 0, "end_ms": 15_000 },
+                    { "start_ms": 229_000, "end_ms": 319_000 },
+                ] },
+                "introdb": { "segments": [{ "type": "intro", "startTime": 229_300, "endTime": 319_100 }] },
+                "skipdb": { "segments": [{ "type": "intro", "startTime": 0, "endTime": 104_000 }] },
+            },
+        }));
+        assert_eq!(intro_of(&result)["startTime"], 229_150);
     }
 
     #[test]

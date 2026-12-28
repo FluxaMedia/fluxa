@@ -1,11 +1,13 @@
 #[cfg(test)]
 use serde_json::{Value, json};
 
+mod chapters;
 mod lookup;
 mod parsers;
 mod request_plans;
 mod submit;
 
+pub(crate) use chapters::reconcile_with_chapters;
 pub(crate) use lookup::player_segments_step_json;
 pub(crate) use parsers::*;
 pub(crate) use request_plans::*;

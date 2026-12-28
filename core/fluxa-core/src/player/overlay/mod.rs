@@ -6,13 +6,15 @@ pub(crate) use tick::player_tick_plan_json;
 pub(crate) use toast::player_toast_plan_json;
 pub(crate) use tracks::player_track_plan_json;
 
-use crate::player::playback::desktop;
+use crate::player::segments::reconcile_with_chapters;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const CARD_KINDS: [&str; 3] = ["intro", "recap", "outro"];
 const MIN_CHAPTER_FRACTION: f64 = 0.004;
 const POST_CREDITS_MS: i64 = 45_000;
+const NEXT_CARD_LEAD_MS: i64 = 50_000;
+const SCENE_CARD_LEAD_MS: i64 = 10_000;
 const SKIP_LEAD_MS: i64 = 400;
 
 #[derive(Default, Deserialize)]
@@ -29,6 +31,8 @@ struct Segment {
     kind: String,
     start_time: i64,
     end_time: i64,
+    #[serde(default)]
+    scene_end: Option<i64>,
     #[serde(default)]
     provider: Option<String>,
 }
@@ -77,6 +81,7 @@ struct OverlayInput {
     prefs: OverlayPrefs,
     dismissed: Vec<String>,
     next_dismissed: bool,
+    anime: bool,
 }
 
 #[derive(Serialize)]
@@ -180,32 +185,22 @@ fn chapter_spans(chapters: &[Chapter], duration: i64) -> Vec<ChapterSpan> {
 }
 
 fn merged_segments(input: &OverlayInput, duration: i64) -> Vec<Segment> {
-    let mut segments: Vec<Segment> = input
-        .segments
+    let chapters: Vec<(i64, &str)> = input
+        .chapters
         .iter()
-        .filter_map(|value| serde_json::from_value(value.clone()).ok())
+        .filter(|_| input.prefs.use_chapter_skip)
+        .map(|chapter| (chapter.start_ms, chapter.title.as_str()))
         .collect();
-    let chapters = json!(
-        input
-            .chapters
-            .iter()
-            .filter(|_| input.prefs.use_chapter_skip)
-            .map(|chapter| json!({"title": chapter.title, "startMs": chapter.start_ms}))
-            .collect::<Vec<_>>()
-    );
-    let from_chapters: Vec<Segment> = serde_json::from_str(&desktop::chapter_skip_segments_json(
-        &chapters.to_string(),
-        duration,
-    ))
-    .unwrap_or_default();
-    for segment in from_chapters {
-        if !segments.iter().any(|known| known.kind == segment.kind) {
-            segments.push(segment);
-        }
-    }
-    segments.retain(|segment| {
-        CARD_KINDS.contains(&segment.kind.as_str()) && segment.end_time > segment.start_time
-    });
+    reconcile_with_chapters(input.segments.clone(), &chapters, duration, input.anime)
+        .into_iter()
+        .filter_map(|value| serde_json::from_value::<Segment>(value).ok())
+        .filter(|segment| segment.end_time > segment.start_time)
+        .collect()
+}
+
+fn card_segments(input: &OverlayInput, duration: i64) -> Vec<Segment> {
+    let mut segments = merged_segments(input, duration);
+    segments.retain(|segment| CARD_KINDS.contains(&segment.kind.as_str()));
     segments
 }
 
@@ -214,7 +209,7 @@ fn segment_spans(input: &OverlayInput, duration: i64) -> Vec<SegmentSpan> {
         return Vec::new();
     }
     let fraction = |ms: i64| (ms as f64 / duration as f64).clamp(0.0, 1.0);
-    merged_segments(input, duration)
+    card_segments(input, duration)
         .into_iter()
         .map(|segment| SegmentSpan {
             start_fraction: fraction(segment.start_time),
@@ -229,7 +224,7 @@ fn skip_card(input: &OverlayInput, duration: i64) -> Option<SkipCard> {
         return None;
     }
     let position = input.position_ms;
-    merged_segments(input, duration)
+    card_segments(input, duration)
         .into_iter()
         .filter(|segment| !input.dismissed.contains(&segment.kind))
         .find(|segment| {
@@ -250,18 +245,29 @@ fn next_card(input: &OverlayInput, duration: i64) -> Option<NextCard> {
     if input.next_dismissed || duration <= 0 {
         return None;
     }
-    let outro = merged_segments(input, duration)
-        .into_iter()
+    let segments = merged_segments(input, duration);
+    let outro = segments
+        .iter()
         .filter(|segment| segment.kind == "outro" && segment.start_time > duration / 2)
         .min_by_key(|segment| segment.start_time);
     let threshold_ms =
         (duration as f64 * input.prefs.next_episode_threshold_percent / 100.0) as i64;
+    let fallback = threshold_ms.max(duration - NEXT_CARD_LEAD_MS);
+    let preview_ms: i64 = segments
+        .iter()
+        .filter(|segment| segment.kind == "preview")
+        .map(|segment| segment.end_time - segment.start_time)
+        .sum();
     let show_at = match outro {
-        Some(outro) if duration - outro.end_time > POST_CREDITS_MS => {
-            threshold_ms.max(outro.end_time)
+        Some(Segment {
+            scene_end: Some(end),
+            ..
+        }) => (*end).min(duration - SCENE_CARD_LEAD_MS),
+        Some(outro) if duration - outro.end_time - preview_ms > POST_CREDITS_MS => {
+            fallback.max(outro.end_time)
         }
-        Some(outro) => outro.start_time.min(threshold_ms),
-        None => threshold_ms,
+        Some(outro) => outro.start_time,
+        None => fallback,
     };
     (input.position_ms >= show_at).then(|| NextCard {
         title: next.title.clone(),
@@ -277,6 +283,7 @@ fn next_card(input: &OverlayInput, duration: i64) -> Option<NextCard> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn plan(input: Value) -> Value {
         serde_json::from_str(&player_overlay_plan_json(&input.to_string()).unwrap()).unwrap()
@@ -392,6 +399,41 @@ mod tests {
     }
 
     #[test]
+    fn next_card_never_covers_the_story() {
+        let shows_at = |seconds: i64, segments: Value| {
+            let result = plan(json!({
+                "positionMs": seconds * 1000, "durationMs": 1440000,
+                "segments": segments, "nextEpisode": {"title": "Pilot"}
+            }));
+            !result["next"].is_null()
+        };
+        assert!(!shows_at(1385, json!([])));
+        assert!(shows_at(1391, json!([])));
+        let outro = json!([{"type": "outro", "startTime": 1330000, "endTime": 1420000}]);
+        assert!(!shows_at(1325, outro.clone()));
+        assert!(shows_at(1331, outro));
+    }
+
+    #[test]
+    fn next_card_waits_for_a_named_epilogue() {
+        let next_at = |seconds: i64| {
+            plan(json!({
+                "positionMs": seconds * 1000, "durationMs": 1435000,
+                "chapters": [
+                    {"title": "Part A", "startMs": 0},
+                    {"title": "Ending", "startMs": 1274000},
+                    {"title": "Epilogue", "startMs": 1364000},
+                    {"title": "Preview", "startMs": 1424000}
+                ],
+                "nextEpisode": {"title": "Pilot"}
+            }))["next"]
+                .clone()
+        };
+        assert!(next_at(1400).is_null());
+        assert_eq!(next_at(1425)["title"], "Pilot");
+    }
+
+    #[test]
     fn next_card_waits_for_threshold() {
         let early = plan(json!({
             "positionMs": 500000, "durationMs": 1500000,
@@ -399,7 +441,7 @@ mod tests {
         }));
         assert!(early["next"].is_null());
         let late = plan(json!({
-            "positionMs": 1400000, "durationMs": 1500000,
+            "positionMs": 1460000, "durationMs": 1500000,
             "nextEpisode": {"title": "Pilot"}
         }));
         assert_eq!(late["next"]["countdownSecs"], 7);
