@@ -77,6 +77,13 @@ fn wash_texture(
     assets.wash_texture((!missing).then_some(source.as_ref()), dissolve::seconds())
 }
 
+pub(super) fn part_of(rect: Rect, [start, span]: [f32; 2]) -> Rect {
+    Rect::from_min_size(
+        Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
+        Vec2::new(rect.width() * span, rect.height()),
+    )
+}
+
 fn stencil(fill: Fill) -> Fill {
     let white = |Rgba([.., alpha]): Rgba| Rgba([255, 255, 255, alpha]);
     match fill {
@@ -313,8 +320,9 @@ impl MountedSkin {
                     state.enabled,
                     !state.passive,
                 ));
-                match widget.look.get().filter(|(kept, _)| *kept == key) {
-                    Some((_, style)) => style,
+                let known = widget.look.borrow().as_ref().filter(|look| look.0 == key).map(|look| look.1);
+                match known {
+                    Some(style) => style,
                     None => {
                         let frames = self.frames(widget, input_state.pointer);
                         let (style, settled) = crate::theme::motion::settling(|| {
@@ -330,7 +338,7 @@ impl MountedSkin {
                                 })
                             })
                         });
-                        widget.look.set(settled.then_some((key, style)));
+                        *widget.look.borrow_mut() = settled.then(|| Box::new((key, style)));
                         style
                     }
                 }
@@ -353,7 +361,7 @@ impl MountedSkin {
         let mut resume = 0.0;
         if fresh {
             widget.born.set(now);
-            widget.shift.set(None);
+            widget.shift.take();
             resume = Ghost::resume(&mut self.ghosts.borrow_mut(), widget.id);
         }
         crate::theme::motion::Mount {
@@ -364,22 +372,20 @@ impl MountedSkin {
     }
 
     fn shifted(&self, widget: &Widget, look: Style, now: f64) -> (Style, Option<Style>) {
-        let Some(shift) = widget.shift.get() else {
+        let mut running = widget.shift.borrow_mut();
+        let Some(shift) = running.as_mut() else {
             return (look, None);
         };
         let start = shift.start.unwrap_or(now);
         let t = ((now - start) as f32 / widget.style.transition.max(0.001)).clamp(0.0, 1.0);
         if t >= 1.0 || crate::theme::motion::reduced() {
-            widget.shift.set(None);
+            *running = None;
             return (look, None);
         }
         let eased = widget.style.easing.at(t);
         let passed = stylesheet::mix(shift.inherited, widget.style, eased);
-        widget.shift.set(Some(Shift {
-            passed,
-            start: Some(start),
-            ..shift
-        }));
+        shift.passed = passed;
+        shift.start = Some(start);
         (stylesheet::mix(shift.from, look, eased), Some(passed))
     }
 
@@ -454,7 +460,16 @@ impl MountedSkin {
         let mut listed: IdMap<usize> = IdMap::default();
         let mut groups: IdMap<(usize, i32, Style)> = IdMap::default();
         self.travel.borrow_mut().resized(viewport, scale);
+        let climate = self.climate(input_state.context, viewport, scale);
+        let soon = Rect::from_min_max(
+            Pos2::new(-viewport.width * 0.25, -viewport.height * 0.5),
+            Pos2::new(viewport.width * 1.25, viewport.height * 1.5),
+        );
+        let mut recorder: Option<Recorder<'_>> = None;
         loop {
+            if let Some(done) = recorder.take_if(|recorder| recorder.over(stack.len())) {
+                done.finish();
+            }
             let Some((widget, offset, inherited, parent)) = stack.pop() else {
                 if overlay || deferred.is_empty() {
                     if !floating && let Some((root, at, _)) = &floats {
@@ -479,6 +494,9 @@ impl MountedSkin {
                     .filter(|_| floating)
                     .and_then(|(_, _, placed)| placed.get(&widget.id))
             }) else {
+                if let Some(recorder) = &mut recorder {
+                    recorder.absent(widget);
+                }
                 continue;
             };
             let resting_rect = laid.translate(offset);
@@ -496,6 +514,43 @@ impl MountedSkin {
             let outer = owner
                 .and_then(|owner| zooms.get(&owner).copied())
                 .unwrap_or(Zoom::NONE);
+            if widget.keeps
+                && recorder.is_none()
+                && !floating
+                && drift == Vec2::ZERO
+                && outer.is_none()
+                && parent.is_none_or(|parent| {
+                    !railed.contains_key(&parent)
+                        && !paned.contains_key(&parent)
+                        && !rounds.contains_key(&parent)
+                        && !groups.contains_key(&parent)
+                })
+            {
+                let beneath_rail = !overlay;
+                let pointer = input_state.pointer.filter(|at| {
+                    !beneath_rail || self.rail_surface.get().is_none_or(|rail| !rail.contains(*at))
+                });
+                let mut moment = Moment {
+                    climate,
+                    scope: self.scope_key(&widget.chain, pointer, &mut scopes),
+                    offset,
+                    clip: inherited,
+                    fade: input_state.opacity
+                        * owner.and_then(|id| alphas.get(&id).copied()).unwrap_or(1.0)
+                        * dimmed.get(&widget.id).copied().unwrap_or(1.0),
+                    drawn,
+                    soon,
+                    list: parent.and_then(|parent| listed.get(&parent).copied()),
+                    beneath_rail,
+                    focus,
+                    pointer: input_state.pointer,
+                    beneath: &mut beneath,
+                };
+                if self.replay(widget, &mut moment, assets, &mut frame, &mut submit) {
+                    continue;
+                }
+                recorder = Some(Recorder::new(widget, stack.len(), &moment, self.arranged));
+            }
             if !outer.is_none() {
                 zooms.insert(widget.id, outer);
             }
@@ -616,18 +671,23 @@ impl MountedSkin {
                 !beneath_rail || self.rail_surface.get().is_none_or(|rail| !rail.contains(*at))
             });
             if !rect.intersects(inherited) && node.kind != "fixed" {
-                let soon = Rect::from_min_max(
-                    Pos2::new(-viewport.width * 0.25, -viewport.height * 0.5),
-                    Pos2::new(viewport.width * 1.25, viewport.height * 1.5),
-                );
-                if node.kind == "image" && soon.intersects(rect) {
-                    let (target, priority) = art_request(node, laid.size(), viewport.width, scale);
-                    if priority != ArtworkPriority::Hero {
-                        let source = card_art(input_state.context, node).or_else(|| node.src.clone());
-                        assets.prefetch_for(source.as_deref(), target, ArtworkPriority::Prefetch);
-                    }
+                let wanted = (node.kind == "image" && (recorder.is_some() || soon.intersects(rect)))
+                    .then(|| art_request(node, laid.size(), viewport.width, scale))
+                    .filter(|(_, priority)| *priority != ArtworkPriority::Hero)
+                    .and_then(|(target, _)| {
+                        let source = card_art(input_state.context, node).or_else(|| node.src.clone())?;
+                        Some((source, target, None))
+                    });
+                if let Some((source, target, _)) = &wanted
+                    && soon.intersects(rect)
+                {
+                    assets.prefetch_for(Some(source), *target, ArtworkPriority::Prefetch);
                 }
-                if let Some(target) = focus_target(node) {
+                let target = focus_target(node);
+                if let Some(recorder) = &mut recorder {
+                    recorder.piece(widget, parent, laid, target.clone(), wanted, None);
+                }
+                if let Some(target) = target {
                     frame.layout.focusable.push((id, resting_rect));
                     frame.layout.clipped.push((id, resting_rect.intersect(inherited)));
                     frame.targets.push((id, target));
@@ -674,6 +734,7 @@ impl MountedSkin {
                 fields.push((id, kind));
             }
             let target = focus_target(node);
+            let kept_target = target.clone().filter(|_| recorder.is_some());
             let focused = target.is_some() && focus == Some(id);
             let seek = (widget.role & SEEKS != 0)
                 .then(|| seek_marks(node, rect, input_state.pointer, focused))
@@ -869,9 +930,15 @@ impl MountedSkin {
                     input_state.context.data_mut(|data| data.insert_temp(episode_still_id(), target));
                 }
                 let mut source = card_art(input_state.context, node).or_else(|| node.src.clone());
-                let mut texture = assets
-                    .texture_for(source.as_deref(), target, priority)
-                    .or_else(|| assets.cached_texture(source.as_deref()));
+                let mut texture = assets.texture_for(source.as_deref(), target, priority);
+                if let Some(recorder) = &mut recorder
+                    && (priority == ArtworkPriority::Hero || texture.is_none() && source.is_some())
+                {
+                    recorder.spoil();
+                }
+                if texture.is_none() {
+                    texture = assets.cached_texture(source.as_deref());
+                }
                 let fallback = prop(node, "fallback").into_owned();
                 if texture.is_none() && !fallback.is_empty() {
                     texture = assets.texture_for(Some(&fallback), target, ArtworkPriority::Visible);
@@ -1000,12 +1067,7 @@ impl MountedSkin {
             } else {
                 (0.0, 1.0)
             };
-            let split = |rect: Rect| {
-                Rect::from_min_size(
-                    Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
-                    Vec2::new(rect.width() * span, rect.height()),
-                )
-            };
+            let split = |rect: Rect| part_of(rect, [start, span]);
             let rect = split(rect);
             let [tint, ink, edge] = ["tint", "color", "border"].map(|key| {
                 (widget.role & TINTED != 0)
@@ -1123,16 +1185,45 @@ impl MountedSkin {
                     rounded: rounded.clone(),
                 }
             };
+            if let Some(recorder) = &mut recorder {
+                let logo = dressing.as_ref().and_then(|(card, _)| card.as_deref()).and_then(|card| {
+                    let (source, target) =
+                        crate::widgets::poster_overlay::logo_art(input_state.context, card, rect.size(), scale)?;
+                    let texture = assets.texture_for(Some(&source), target, ArtworkPriority::Visible);
+                    Some((source, target, texture))
+                });
+                let busy = flags & !stylesheet::SELECTED != 0
+                    || widget.tween.is_some()
+                    || widget.shift.borrow().is_some()
+                    || widget.parts.is_some() && widget.look.borrow().is_none()
+                    || arrived < 1.0
+                    || art.0.is_none() && art.1.is_some()
+                    || logo.as_ref().is_some_and(|(.., texture)| texture.is_none());
+                if busy {
+                    recorder.spoil();
+                }
+                let held = art.0.and_then(|texture| Some((art.1.clone()?, art.2, Some(texture))));
+                recorder.piece(
+                    widget,
+                    parent,
+                    laid,
+                    kept_target,
+                    None,
+                    Some(Shown {
+                        pose: &pose,
+                        alpha: fade,
+                        part: [start, span],
+                        art: held,
+                        logo,
+                    }),
+                );
+            }
             if let Some(was) = widget.painted.borrow_mut().as_mut()
                 && was.key == paint_key
                 && if absolute { was.pose.rect == rect && was.pose.clip == paint_clip } else { was.fits(pose.rect) }
             {
-                let untouched = was.pose == pose && was.order == layer && was.frame + 1 == drawn;
-                was.pose = pose;
                 was.style = resolved;
-                was.relayered(layer);
-                was.frame = drawn;
-                submit(id, (!untouched).then(|| was.posed()));
+                submit(id, was.reposed(pose, layer, drawn));
                 continue;
             }
             let rect = pose.rect;
@@ -1306,7 +1397,7 @@ impl MountedSkin {
                 frame: drawn,
             };
             let mut parts = painted.posed();
-            *widget.painted.borrow_mut() = Some(painted);
+            *widget.painted.borrow_mut() = Some(Box::new(painted));
             if let Some(text) = &cue {
                 let size = (rect.width() / 56.0).clamp(14.0, 30.0);
                 let beside = if rect.width() > rect.height() { rect.width() * 0.42 } else { 0.0 };

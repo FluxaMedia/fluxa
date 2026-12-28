@@ -165,12 +165,9 @@ impl Travel {
         now: f64,
         drawn: u64,
     ) -> Vec2 {
-        let name = prop(&widget.skin, "flight");
-        let key = if name.is_empty() {
-            widget.id
-        } else {
-            crate::util::fast::hash((parent, name.as_ref())) as usize
-        };
+        let key = widget
+            .flight
+            .map_or(widget.id, |name| crate::util::fast::hash((parent, name)) as usize);
         let secs = f64::from(widget.style.reflow);
         let known = self.spots.get(&key).copied().filter(|spot| spot.seen + 1 >= drawn);
         let Some(mut spot) = known else {

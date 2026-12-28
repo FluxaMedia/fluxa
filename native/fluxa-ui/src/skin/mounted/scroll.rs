@@ -331,8 +331,12 @@ impl MountedSkin {
                 }
             }
         }
+        if let Some((_, top)) = self.dock.get().filter(|(known, _)| *known == view) {
+            return top;
+        }
         let mut top = view;
         walk(&self.roots, &self.placed, view, &mut top);
+        self.dock.set(Some((view, top)));
         top
     }
 

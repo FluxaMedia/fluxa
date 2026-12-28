@@ -242,6 +242,8 @@ impl MountedSkin {
             self.viewport = Some(viewport);
             return false;
         }
+        self.dock.set(None);
+        self.arranged += 1;
         if restyle {
             self.tracks.clear();
         }

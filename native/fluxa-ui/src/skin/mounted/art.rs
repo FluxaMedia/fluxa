@@ -39,22 +39,29 @@ pub(super) fn card_art(context: &crate::gfx::Context, node: &Resolved) -> Option
     })
 }
 
+fn logo_lane_id() -> Id {
+    Id::new("title-logo-target")
+}
+
+pub(super) fn logo_lane(context: &crate::gfx::Context) -> Option<[u32; 2]> {
+    context.data(|data| data.get_temp(logo_lane_id()))
+}
+
 pub(super) fn ready_logo(
     context: &crate::gfx::Context,
     node: &Resolved,
     target: [u32; 2],
     assets: &mut impl HomeAssets,
 ) {
-    let lane = Id::new("title-logo-target");
     if node.class.as_deref().is_some_and(|class| class.split_whitespace().any(|name| name == "title-logo")) {
-        context.data_mut(|data| data.insert_temp(lane, target));
+        context.data_mut(|data| data.insert_temp(logo_lane_id(), target));
         return;
     }
     let card = prop(node, "overlayCard");
     if card.is_empty() {
         return;
     }
-    let Some(target) = context.data(|data| data.get_temp::<[u32; 2]>(lane)) else {
+    let Some(target) = logo_lane(context) else {
         return;
     };
     let Some(card) = crate::widgets::card_registry::card(&card) else {

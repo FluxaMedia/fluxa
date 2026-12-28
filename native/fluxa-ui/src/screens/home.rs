@@ -21,6 +21,9 @@ pub trait HomeAssets {
         let _ = target_size;
         self.texture(url)
     }
+    fn keep_texture(&mut self, _texture: TextureId) -> bool {
+        false
+    }
     /// Starts loading artwork without requiring its row/card to be painted yet.
     /// Hosts can use this to prepare the next shelf while the current shelf is
     /// on screen. The default keeps simple/test hosts compatible.

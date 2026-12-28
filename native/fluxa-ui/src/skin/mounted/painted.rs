@@ -109,7 +109,18 @@ pub(super) struct Painted {
 }
 
 impl Painted {
-    pub(super) fn relayered(&mut self, order: i32) {
+    pub(super) fn reposed(&mut self, pose: Pose, layer: i32, drawn: u64) -> Option<Vec<(u32, Node)>> {
+        let untouched = self.pose == pose && self.order == layer && self.frame + 1 == drawn;
+        self.pose = pose;
+        self.relayered(layer);
+        self.frame = drawn;
+        (!untouched).then(|| self.posed())
+    }
+
+    fn relayered(&mut self, order: i32) {
+        if self.order == order {
+            return;
+        }
         for (_, node) in &mut self.parts {
             node.layer += order - self.order;
         }
@@ -158,6 +169,7 @@ impl Painted {
 
 pub(super) fn forget(widget: &Widget) {
     widget.painted.take();
+    widget.kept.take();
     for child in &widget.children {
         forget(child);
     }

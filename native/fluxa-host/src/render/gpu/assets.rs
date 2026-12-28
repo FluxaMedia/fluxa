@@ -59,6 +59,9 @@ impl HomeAssets for HostAssets<'_> {
         fluxa_ui::capture::mark_dirty();
         self.artwork.texture(url)
     }
+    fn keep_texture(&mut self, texture: fluxa_ui::gfx::TextureId) -> bool {
+        self.artwork.mark_used(texture)
+    }
     fn has_native_emoji(&self) -> bool {
         crate::EMOJI_RASTERIZER.get().is_some()
     }

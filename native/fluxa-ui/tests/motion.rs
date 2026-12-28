@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fluxa_scene::{Fill, Node, Primitive};
-use fluxa_ui::gfx::{Context, FrameInput, TextureId};
+use fluxa_ui::gfx::{Context, FrameInput, Pos2, TextureId};
 use fluxa_ui::{HomeAssets, MountedSkin, PaintInput, SharedShaper, UiFormFactor, Viewport};
 use serde_json::json;
 
@@ -19,13 +19,19 @@ const CSS: &str = "
 .pace { transition: 1s linear; }
 .tab { width: 100px; height: 50px; }
 .tab:selected { background: #ffffff; }
+.tile { width: 100px; height: 120px; radius: 12px; overflow: hidden; background: #202020; }
+.tile:hover { background: #404040; }
+.art { width: 100px; height: 80px; }
+.name { color: #ffffff; font-size: 14px; }
 ";
 
 struct Blank;
 
 impl HomeAssets for Blank {
-    fn texture(&mut self, _: Option<&str>) -> Option<TextureId> {
-        None
+    fn texture(&mut self, url: Option<&str>) -> Option<TextureId> {
+        url.and_then(|url| url.strip_prefix("https://example.com/"))
+            .and_then(|name| name.parse().ok())
+            .map(TextureId::User)
     }
 }
 
@@ -35,7 +41,10 @@ struct Stage {
     shaper: SharedShaper,
     shown: HashMap<u64, Vec<(u32, Node)>>,
     requested: Vec<serde_json::Value>,
-    _turn: MutexGuard<'static, ()>,
+    layout: fluxa_ui::HomeLayout,
+    scroll: f32,
+    pointer: Option<Pos2>,
+    _turn: Option<MutexGuard<'static, ()>>,
 }
 
 static STYLES: Mutex<()> = Mutex::new(());
@@ -46,12 +55,22 @@ impl Stage {
         fluxa_ui::set_reduce_motion(false);
         assert!(fluxa_ui::reload_styles(css).is_empty());
         Self {
+            _turn: Some(turn),
+            ..Self::bare()
+        }
+    }
+
+    fn bare() -> Self {
+        Self {
             skin: MountedSkin::default(),
             context: Context::default(),
             shaper: SharedShaper::new(Mutex::new(fluxa_text::Shaper::new())),
             shown: HashMap::new(),
             requested: Vec::new(),
-            _turn: turn,
+            layout: fluxa_ui::HomeLayout::default(),
+            scroll: 0.0,
+            pointer: None,
+            _turn: None,
         }
     }
 
@@ -63,18 +82,19 @@ impl Stage {
         let node: fluxa_skin::Node = serde_json::from_value(root).expect("node");
         let tree = fluxa_skin::resolve(&node, &BTreeMap::new(), &json!({}), &mut Default::default())
             .expect("resolves");
-        let viewport = Viewport::new(400, 300, UiFormFactor::Desktop);
+        let viewport = Viewport { scroll_y: self.scroll, ..Viewport::new(400, 300, UiFormFactor::Desktop) };
         let mut next = HashMap::new();
-        let Self { skin, context, shaper, shown, requested, .. } = self;
+        let Self { skin, context, shaper, shown, requested, layout, pointer, .. } = self;
         let input = FrameInput { time, ..Default::default() };
         context.run(input, |context| {
             skin.arrange(&Arc::new(tree.clone()), viewport, shaper, 1.0, 1.0);
-            let input = PaintInput { context, pointer: None, down: false, opacity: 1.0 };
+            let input = PaintInput { context, pointer: *pointer, down: false, opacity: 1.0 };
             let frame = skin.paint(shaper, 1.0, None, None, &mut Blank, input, |id, parts| {
                 let parts = parts.or_else(|| shown.remove(&id)).expect("known node");
                 next.insert(id, parts);
             });
-            *requested = frame.layout.load_more;
+            *layout = frame.layout;
+            *requested = layout.load_more.clone();
         });
         self.shown = next;
     }
@@ -280,4 +300,55 @@ fn a_grid_asks_for_each_page_once_as_its_end_comes_near() {
     stage.frame(1.4, grid(serde_json::Value::Null, "box"));
     stage.frame(1.5, grid(page(40), "box"));
     assert_eq!(stage.requested, [page(40)]);
+}
+
+fn tiles(count: usize) -> serde_json::Value {
+    let tile = |at: usize| {
+        json!({"type": "column", "class": "tile", "action": {"name": "open", "args": {"id": at.to_string()}}, "children": [
+            {"type": "image", "class": "art", "src": format!("https://example.com/{at}")},
+            {"type": "text", "class": "name", "text": format!("Title {at}")},
+        ]})
+    };
+    let rows: Vec<_> = (0..count)
+        .step_by(3)
+        .map(|at| json!({"type": "row", "children": (at..at + 3).map(tile).collect::<Vec<_>>()}))
+        .collect();
+    json!([{"type": "column", "children": rows}])
+}
+
+fn drawing(stage: &Stage) -> Vec<String> {
+    let mut nodes: Vec<_> = stage
+        .shown
+        .iter()
+        .flat_map(|(id, parts)| parts.iter().map(move |(slot, node)| (*id, *slot, node)))
+        .collect();
+    nodes.sort_by_key(|(id, slot, _)| (*id, *slot));
+    nodes.iter().map(|node| format!("{node:?}")).collect()
+}
+
+#[test]
+fn scrolled_tiles_match_a_page_drawn_from_scratch() {
+    let mut stage = Stage::new(CSS);
+    let pointer = Some(Pos2::new(150.0, 150.0));
+    for (step, scroll) in [0.0, 0.0, 7.0, 64.0, 65.0, 130.0, 400.0, 405.0, 90.0, 0.0, 12.0].into_iter().enumerate() {
+        let time = 1.0 + step as f64;
+        stage.pointer = pointer.filter(|_| step >= 5);
+        stage.scroll = scroll;
+        for tick in 0..if stage.pointer.is_some() { 30 } else { 1 } {
+            stage.frame(time + f64::from(tick) * 0.03, tiles(18));
+        }
+        let mut fresh = Stage::bare();
+        fresh.shaper = stage.shaper.clone();
+        fresh.pointer = stage.pointer;
+        fresh.scroll = scroll;
+        fresh.frame(time, tiles(18));
+        fresh.frame(time, tiles(18));
+        assert!(drawing(&fresh).len() > 6);
+        for (kept, drawn) in drawing(&stage).iter().zip(&drawing(&fresh)) {
+            assert_eq!(kept, drawn, "scrolled to {scroll}");
+        }
+        assert_eq!(stage.shown.len(), fresh.shown.len(), "scrolled to {scroll}");
+        assert_eq!(stage.layout.focusable, fresh.layout.focusable, "scrolled to {scroll}");
+        assert_eq!(stage.layout.clipped, fresh.layout.clipped, "scrolled to {scroll}");
+    }
 }

@@ -36,7 +36,7 @@ impl Ghost {
     pub(super) fn close(
         id: usize,
         style: &Style,
-        painted: &RefCell<Option<Painted>>,
+        painted: &RefCell<Option<Box<Painted>>>,
         children: &[Widget],
         drawn: u64,
         into: &mut Vec<Self>,
@@ -52,7 +52,7 @@ impl Ghost {
         else {
             return;
         };
-        fn gather(painted: &RefCell<Option<Painted>>, children: &[Widget], drawn: u64, into: &mut Vec<Node>) {
+        fn gather(painted: &RefCell<Option<Box<Painted>>>, children: &[Widget], drawn: u64, into: &mut Vec<Node>) {
             if let Some(painted) = painted.borrow().as_ref().filter(|painted| painted.frame == drawn) {
                 into.extend(
                     painted
