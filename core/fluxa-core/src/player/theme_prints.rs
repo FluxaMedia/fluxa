@@ -9,6 +9,8 @@ const MAX_AVERAGE_BITS: u32 = 8;
 const MAX_THEME_BITS: f64 = 5.0;
 const JOIN_SECONDS: f64 = 2.0;
 const THEME_SECONDS: Range<f64> = 40.0..150.0;
+const TV_SONG_SECONDS: f64 = 90.0;
+const TITLE_CARD_SECONDS: f64 = 20.0;
 const SMALLEST_EPISODE_BYTES: u64 = 40_000_000;
 const MAX_BYTES_PER_SECOND: f64 = 1_600_000.0;
 const SOURCES_TRIED: usize = 2;
@@ -22,7 +24,7 @@ pub struct ThemePrint {
 struct Run {
     current: Range<usize>,
     previous: usize,
-    bits: f64,
+    score: f64,
 }
 
 fn overlap(current: &[u32], previous: &[u32], shift: isize) -> (usize, usize, usize) {
@@ -64,7 +66,7 @@ fn alike(bits: &[u32], join: usize) -> Vec<Range<usize>> {
     found
 }
 
-fn longest(current: &ThemePrint, previous: &ThemePrint) -> Option<Run> {
+fn closest(current: &ThemePrint, previous: &ThemePrint) -> Option<Run> {
     let items = |seconds: f64| (seconds / current.item_seconds) as usize;
     let shortest = items(THEME_SECONDS.start);
     let (a, b) = (&current.items, &previous.items);
@@ -77,15 +79,19 @@ fn longest(current: &ThemePrint, previous: &ThemePrint) -> Option<Run> {
         }
         distances(a.get(from..)?, b.get(other..)?, &mut bits);
         for run in alike(&bits, items(JOIN_SECONDS)) {
-            let beaten = best.as_ref().is_some_and(|b| b.current.len() >= run.len());
-            if run.len() < shortest || beaten {
+            if run.len() < shortest {
                 continue;
             }
             let total: u32 = bits.get(run.clone())?.iter().sum();
+            let score = 16.0 * run.len() as f64 - f64::from(total);
+            let average = f64::from(total) / run.len() as f64;
+            if average > MAX_THEME_BITS || best.as_ref().is_some_and(|b| b.score >= score) {
+                continue;
+            }
             best = Some(Run {
                 current: run.start + from..run.end + from,
                 previous: run.start + other,
-                bits: f64::from(total) / run.len() as f64,
+                score,
             });
         }
     }
@@ -96,17 +102,20 @@ pub fn shared_theme(current: &ThemePrint, previous: &ThemePrint) -> Option<Range
     if current.item_seconds <= 0.0 {
         return None;
     }
-    let run = longest(current, previous)?;
+    let run = closest(current, previous)?;
     let cut = |print: &ThemePrint, index: usize| print.start != 0.0 && index <= WINDOW;
-    if run.bits > MAX_THEME_BITS
-        || cut(current, run.current.start)
-        || cut(previous, run.previous)
-        || run.current.len() as f64 * current.item_seconds > THEME_SECONDS.end
+    let length = run.current.len() as f64 * current.item_seconds;
+    if cut(current, run.current.start) || cut(previous, run.previous) || length > THEME_SECONDS.end
     {
         return None;
     }
-    let at = |index: usize| current.start + index as f64 * current.item_seconds;
-    Some(at(run.current.start)..at(run.current.end))
+    let start = current.start + run.current.start as f64 * current.item_seconds;
+    let song = if length < TV_SONG_SECONDS + TITLE_CARD_SECONDS {
+        length.min(TV_SONG_SECONDS)
+    } else {
+        length
+    };
+    Some(start..start + song)
 }
 
 pub fn nearby_episode<'a>(
@@ -259,5 +268,24 @@ mod tests {
         let song = noise(99, 720);
         let previous = episode(2, 560, &song, 500);
         assert!(shared_theme(&episode(1, 0, &song, 900), &previous).is_none());
+    }
+
+    #[test]
+    fn title_card_after_the_song_is_left_to_the_story() {
+        let shared = noise(99, 768);
+        let current = episode(1, 800, &shared, 300);
+        let theme = shared_theme(&current, &episode(2, 560, &shared, 500)).unwrap();
+        assert!((theme.end - 1190.0).abs() < 1.5, "{theme:?}");
+    }
+
+    #[test]
+    fn closer_match_wins_over_a_longer_blurry_one() {
+        let shared = noise(99, 768);
+        let blurry: Vec<u32> = shared.iter().map(|item| item ^ 0x7f).collect();
+        let mut previous = episode(2, 560, &shared[..720], 500);
+        previous.items.extend(blurry);
+        previous.items.extend(noise(5, 300));
+        let theme = shared_theme(&episode(1, 800, &shared, 300), &previous).unwrap();
+        assert!((theme.start - 1100.0).abs() < 1.5, "{theme:?}");
     }
 }
