@@ -205,7 +205,7 @@ pub(crate) fn tree(
             discover.results.last().and_then(|card| card.id.as_deref()),
             discover.next_page.as_ref().map(json_key),
             discover.generation,
-            &discover.query,
+            discover.searching,
             &discover.content_type,
             &discover.selected_catalog_key,
             &discover.selected_extra_value,
@@ -280,24 +280,32 @@ pub(crate) fn tree(
         &skin,
         home,
         settings,
-        fields_key,
-        &nav,
+        nav["rail"] == true,
         &(hero_key(home), screen_key, extra_key),
         ext::version(),
     );
-    let base = if skin.reads(screen, "home") {
+    let base = {
         let mut hasher = fluxa_ui::FastHasher::default();
-        (
-            content,
-            trailer_item(home),
-            home.trailer_sound,
-            home.hero_pinned().then_some(home.hero_source()),
-            home.hero_open,
-        )
-            .hash(&mut hasher);
+        content.hash(&mut hasher);
+        if skin.reads(screen, "home") {
+            (
+                trailer_item(home),
+                home.trailer_sound,
+                home.hero_pinned().then_some(home.hero_source()),
+                home.hero_open,
+            )
+                .hash(&mut hasher);
+        }
+        if skin.reads(screen, "nav") {
+            json_key(&nav).hash(&mut hasher);
+        }
+        if skin.reads(screen, "fields") {
+            fields_key.hash(&mut hasher);
+        }
+        if route == Route::Discover && skin.reads(screen, "discover") {
+            discover.query.hash(&mut hasher);
+        }
         hasher.finish()
-    } else {
-        content
     };
     let key = tree_key(base, &windows);
     if let Ok(cache) = CACHE.lock()
@@ -324,12 +332,24 @@ pub(crate) fn tree(
         }
         if entry.base != base {
             let data = Arc::get_mut(&mut entry.value)?;
-            let target = data.get_mut("home").filter(|home| home.is_object())?;
-            for (key, path, value) in live_home(home) {
-                if target[key] != value {
-                    target[key] = value;
-                    patched.push(path);
-                }
+            if data["home"].is_object() {
+                patched.extend(patch(data, "home", live_home(home)));
+            }
+            patched.extend(patch(data, "nav", entries(&nav)));
+            let typed = json!(*fields);
+            if let Some(kept) = data["fields"].as_object_mut() {
+                kept.retain(|name, _| {
+                    let keep = typed.get(name).is_some();
+                    if !keep {
+                        patched.push(slot_path("fields", name));
+                    }
+                    keep
+                });
+            }
+            patched.extend(patch(data, "fields", entries(&typed)));
+            if data["discover"].is_object() {
+                let query = json!(discover.query);
+                patched.extend(patch(data, "discover", vec![("query", query)]));
             }
             previous_base = Some(entry.base);
             entry.base = base;
@@ -340,7 +360,8 @@ pub(crate) fn tree(
         && let Ok(mut caches) = RESOLVE.lock()
         && let Some((cache, _)) = caches.get_mut(screen)
     {
-        cache.update_data_paths(previous, base, &patched);
+        let paths: Vec<_> = patched.iter().map(String::as_str).collect();
+        cache.update_data_paths(previous, base, &paths);
     }
     let data = match cached {
         Some(data) => data,
@@ -546,7 +567,9 @@ fn build_rows(
                 card["rank"] = json!(rank);
             }
             decorate(card, &row.cards[index], personal);
+            fluxa_skin::sign(card);
         }
+        fluxa_skin::sign(data);
     }
     Some(rows)
 }
@@ -591,13 +614,20 @@ fn redecorate(rows: &mut Value, home: &HomeModel, personal: &fluxa_ui::PersonalI
         .iter()
         .zip(rows.as_array_mut().into_iter().flatten())
     {
+        let mut changed = false;
         for (card, source) in data["cards"]
             .as_array_mut()
             .into_iter()
             .flatten()
             .zip(row.cards.iter())
         {
-            decorate(card, source, personal);
+            if decorate_personal(card, source, personal) {
+                fluxa_skin::sign(card);
+                changed = true;
+            }
+        }
+        if changed {
+            fluxa_skin::sign(data);
         }
     }
 }
@@ -730,22 +760,46 @@ fn sound_icon(home: &HomeModel) -> &'static str {
     }
 }
 
-fn live_home(home: &HomeModel) -> Vec<(&'static str, &'static str, Value)> {
+fn live_home(home: &HomeModel) -> Vec<(&'static str, Value)> {
     let mut live = vec![
-        ("trailerItem", "home.trailerItem", json!(trailer_item(home))),
-        ("soundIcon", "home.soundIcon", json!(sound_icon(home))),
-        (
-            "trailer_sound",
-            "home.trailer_sound",
-            json!(home.trailer_sound),
-        ),
-        ("heroOpen", "home.heroOpen", json!(hero_open_class(home))),
+        ("trailerItem", json!(trailer_item(home))),
+        ("soundIcon", json!(sound_icon(home))),
+        ("trailer_sound", json!(home.trailer_sound)),
+        ("heroOpen", json!(hero_open_class(home))),
     ];
     if home.hero_pinned() {
         let hero = fluxa_ui::focus_hero_data(home).unwrap_or_default();
-        live.push(("focusHero", "home.focusHero", hero));
+        live.push(("focusHero", hero));
     }
     live
+}
+
+fn entries(value: &Value) -> Vec<(&str, Value)> {
+    value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| (name.as_str(), value.clone()))
+        .collect()
+}
+
+fn slot_path(slot: &str, name: &str) -> String {
+    if name.contains(['.', '[']) {
+        slot.to_owned()
+    } else {
+        format!("{slot}.{name}")
+    }
+}
+
+fn patch(data: &mut Value, slot: &str, values: Vec<(&str, Value)>) -> Vec<String> {
+    let mut changed = Vec::new();
+    for (name, value) in values {
+        if data[slot].get(name) != Some(&value) {
+            data[slot][name] = value;
+            changed.push(slot_path(slot, name));
+        }
+    }
+    changed
 }
 
 fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {

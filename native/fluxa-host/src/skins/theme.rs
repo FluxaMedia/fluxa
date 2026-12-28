@@ -143,7 +143,7 @@ fn load_dev(path: &Path, base: Option<&Skin>) -> Option<Result<Skin, Vec<String>
     }
 }
 
-fn forget_trees() {
+pub(super) fn forget_trees() {
     if let Ok(mut cache) = CACHE.lock() {
         cache.clear();
     }

@@ -314,14 +314,12 @@ pub(crate) fn rebuild_ui_from_layout(
     layout: &HomeLayout,
     [width, height]: [u32; 2],
 ) {
+    let dismissers = crate::skins::menu_dismissers();
     let reachable = |(id, bounds): &&(u64, fluxa_ui::gfx::Rect)| {
         !bounds.is_negative()
             && bounds.width() >= 1.0
             && bounds.height() >= 1.0
-            && !matches!(
-                crate::skins::local_for_node(*id),
-                Some(crate::skins::Local::MenuDismiss)
-            )
+            && !dismissers.contains(id)
     };
     let target_count = layout.focusable.iter().filter(reachable).count();
     let root = state.ui.root();

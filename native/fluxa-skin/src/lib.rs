@@ -9,7 +9,7 @@ mod resolve;
 
 pub use blocks::files_from_css;
 pub use contract::{Contract, contract};
-pub use expr::{Expr, Scope, Template, display, truthy};
+pub use expr::{Expr, Scope, Template, display, sign, truthy};
 pub use extension::{Extension, ExtensionKind, Setting, SettingKind, parse_extension};
 pub use layout::{Action, Align, FormFactor, Justify, Node, Pad, Size, validate_node};
 pub use package::{

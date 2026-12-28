@@ -77,6 +77,17 @@ pub(crate) fn local_for_node(node: u64) -> Option<Local> {
     local(action)
 }
 
+pub(crate) fn menu_dismissers() -> Vec<u64> {
+    let Ok(targets) = TARGETS.lock() else {
+        return Vec::new();
+    };
+    targets
+        .iter()
+        .filter(|(_, target)| matches!(target, SkinTarget::Action(action) if action.name == "menu_dismiss"))
+        .map(|(id, _)| *id)
+        .collect()
+}
+
 pub(crate) fn submit_for_node(node: u64) -> Option<Local> {
     let targets = TARGETS.lock().ok()?;
     match find(&targets, node)? {
