@@ -285,7 +285,7 @@ fn strip_at(state: &RendererState, at: [f32; 2]) -> bool {
 fn pan_enabled(state: &RendererState, at: [f32; 2]) -> bool {
     match input_layer(state) {
         InputLayer::Screen => {
-            !state.nav_dragging && state.card_menu.is_none() && state.search.is_none()
+            state.nav_drag.is_none() && state.card_menu.is_none() && state.search.is_none()
         }
         InputLayer::Player => {
             screen_scroll_max(state) > 0.0
@@ -566,33 +566,61 @@ pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, posi
     remember_actions(state, actions);
 }
 
+pub(crate) struct NavDrag {
+    over: Option<fluxa_renderer::Rect>,
+    slid: bool,
+}
+
 fn nav_drag(state: &mut RendererState, phase: PointerPhase, position: [f32; 2]) -> bool {
-    let at = Pos2::new(position[0], position[1]);
     if phase == PointerPhase::Down {
         let on_bar = !state.player_full()
-            && state.profiles.is_none()
-            && state.welcome.is_none()
-            && state.gpu.as_ref().is_some_and(|gpu| {
-                fluxa_ui::skin_group_rect(
-                    &&gpu.ui,
-                    "navbar",
-                )
-                .is_some_and(|bar| bar.contains(at))
-            });
+            && state
+                .ui
+                .node(fluxa_ui::NODE_SURFACE)
+                .is_some_and(|bar| holds(bar.bounds, position));
         if !on_bar {
             return false;
         }
         state.keyboard_focus_visible = false;
-        state.nav_dragging = true;
+        state.auto_focus = None;
+        state.nav_drag = Some(NavDrag {
+            over: nav_tab(state, position).map(|(_, bounds)| bounds),
+            slid: false,
+        });
+        return true;
     }
-    if !state.nav_dragging {
+    let Some(drag) = &state.nav_drag else {
         return false;
+    };
+    let (over, slid) = (drag.over, drag.slid);
+    let tab = nav_tab(state, position);
+    let target = match phase {
+        PointerPhase::Move => tab.filter(|_| over.is_none_or(|bounds| !holds(bounds, position))),
+        _ => {
+            state.nav_drag = None;
+            tab.filter(|_| !slid)
+        }
+    };
+    if let Some((node, bounds)) = target {
+        if let Some(drag) = &mut state.nav_drag {
+            *drag = NavDrag { over: Some(bounds), slid: true };
+        }
+        remember_actions(state, vec![UiAction::Activated(node)]);
     }
-    if phase == PointerPhase::Up {
-        state.nav_dragging = false;
-    }
-    forward_pointer(state, phase, at);
     true
+}
+
+fn holds(bounds: fluxa_renderer::Rect, [x, y]: [f32; 2]) -> bool {
+    x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height
+}
+
+fn nav_tab(state: &RendererState, position: [f32; 2]) -> Option<(u64, fluxa_renderer::Rect)> {
+    let bar = state.ui.node(fluxa_ui::NODE_SURFACE)?.bounds;
+    if !holds(bar, position) {
+        return None;
+    }
+    let node = state.ui.node(state.ui.hit_test(position)?)?;
+    (node.kind == UiNodeKind::Button).then_some((node.id, node.bounds))
 }
 
 pub(crate) fn hide_pointer(state: &mut RendererState) {

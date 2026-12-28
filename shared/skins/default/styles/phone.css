@@ -23,7 +23,8 @@
 
   .wide-only, .pointer-only, .desktop-only { display: none; }
 
-  .nav-dock { display: flex; width: 100vw; padding: 0 var(--space-4) var(--space-3); }
+  .nav-dock { display: flex; width: 100vw; }
+  .nav-catch { width: 100%; align-items: center; padding: var(--space-2) var(--space-4) var(--space-3); }
 
   .settings-compact { display: flex; }
   .settings-wide { display: none; }

@@ -9,7 +9,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-mod boxed;
 mod glide;
 mod inspect;
 mod reveal;
@@ -26,7 +25,6 @@ mod style;
 mod window;
 mod typography;
 
-pub use self::boxed::skin_group_rect;
 pub use self::inspect::{Inspected, InspectedStyle, inspected, inspecting, set_inspecting, settle_inspected};
 pub use self::reveal::{grid_windows, reveal_shelf_card};
 pub use self::lazy::set_realizer;

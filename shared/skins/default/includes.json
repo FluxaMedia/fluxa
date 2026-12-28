@@ -6811,7 +6811,16 @@
         "class": "compact-only nav-dock",
         "children": [
           {
-            "include": "navbar"
+            "type": "column",
+            "class": "nav-catch",
+            "props": {
+              "surface": true
+            },
+            "children": [
+              {
+                "include": "navbar"
+              }
+            ]
           }
         ]
       }
