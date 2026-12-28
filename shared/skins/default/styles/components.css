@@ -164,8 +164,8 @@ dialog[wider] { max-width: 35rem; }
   arrival: normal;
 }
 .poster:active { scale: 0.96; }
-.poster.wide, .poster-preview .poster { width: 128px; }
-.poster.landscape { width: wide-width; }
+.poster-preview .poster { width: 128px; }
+.poster.wide, .poster.landscape { width: wide-width; }
 .poster.square { width: square-size; }
 .poster-art { border-radius: var(--card-radius); }
 .poster-preview { gap: var(--gap-base); justify-content: center; padding: var(--space-5) var(--space-8) 0; }
