@@ -69,9 +69,10 @@ impl VideoLayer {
             if ns_window.is_null() || superview.is_null() {
                 return None;
             }
-            let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+            // Shows wherever neither the page nor the video paints, such as beside a wide video.
+            let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
             let _: () = msg_send![ns_window, setOpaque: false];
-            let _: () = msg_send![ns_window, setBackgroundColor: clear];
+            let _: () = msg_send![ns_window, setBackgroundColor: black];
 
             let frame: Rect = msg_send![content, frame];
             let alloc: Allocated<AnyObject> = msg_send_id![class!(NSView), alloc];
