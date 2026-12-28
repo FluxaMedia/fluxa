@@ -250,7 +250,7 @@
 @media (size: compact) {
   :root {
     --page-padding: 16px;
-    --poster-card: calc(112px * var(--card-size));
+    --poster-card: calc(136px * var(--card-size));
     --continue-card: calc(225px * var(--card-size));
     --horizontal-spacing: 10px;
     --control-text-xl: calc(20px * var(--text-scale));

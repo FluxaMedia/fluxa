@@ -142,12 +142,7 @@
 
   .discover h1 { display: none; }
   .discover .poster-grid, .library .poster-grid { gap: var(--step-8); }
-  .discover .poster-grid .poster,
-  .discover .poster-grid .poster-art,
-  .library .poster-grid .poster,
-  .library .poster-grid .poster-art {
-    width: 100%;
-  }
+  .poster-grid .poster, .poster-grid .poster-art { width: 100%; }
   .discover .poster-grid .card-title,
   .discover .poster-grid .card-subtitle,
   .library .poster-grid .card-title,
@@ -177,7 +172,9 @@
 
   .sheet-fields { width: 100%; }
 
-  .hero, .hero-skeleton { height: calc(60vh * var(--hero-size)); }
+  .hero, .hero-skeleton { height: calc(72vh * var(--hero-size)); }
+  .detail-hero { height: 70vh; }
+  .detail-hero .hero-content { padding-bottom: 0; }
 
   .feed { overlap: 0vh; }
 
