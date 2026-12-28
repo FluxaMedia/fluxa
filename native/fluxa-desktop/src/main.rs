@@ -191,6 +191,7 @@ const ACCESS_INTERVAL: Duration = Duration::from_millis(200);
 const GAMEPAD_POLL: Duration = Duration::from_millis(50);
 const STARVED_FRAME_POLL: Duration = Duration::from_millis(100);
 const STARVED_AFTER: Duration = Duration::from_millis(400);
+const FALLBACK_REFRESH: Duration = Duration::from_nanos(16_666_667);
 const FIRST_FRAME_GRACE: Duration = Duration::from_millis(1500);
 
 enum LoopEvent {
@@ -214,7 +215,10 @@ struct App {
     redraw_asked: Arc<AtomicBool>,
     redraw_pending: Option<Instant>,
     rendered_at: Option<Instant>,
-    redraw_spacing: Duration,
+    wayland: bool,
+    refresh: Option<Duration>,
+    redraw_held: bool,
+    drawn_ahead: bool,
     awaiting_present: Arc<AtomicBool>,
     gamepad: Option<Gilrs>,
     axis_dirs: [i8; 2],
@@ -234,6 +238,32 @@ struct App {
 }
 
 impl App {
+    fn draw(&mut self) {
+        let Some(host) = self.host.clone() else {
+            return;
+        };
+        self.redraw_pending = None;
+        if (cfg!(target_os = "linux") || self.refresh.is_none())
+            && let Some(window) = self.window.as_ref()
+        {
+            self.refresh = refresh_interval(window);
+        }
+        if let Some((x, y)) = self.wheel.step() {
+            host.wheel(x, y);
+        }
+        self.rendered_at = Some(Instant::now());
+        host.render();
+        self.show_window_once(host.gpu_ready());
+        self.after_frame();
+    }
+
+    fn confirmation_late_at(&self) -> Option<Instant> {
+        if !self.wayland || self.drawn_ahead {
+            return None;
+        }
+        Some(self.rendered_at? + self.refresh?)
+    }
+
     fn new(proxy: EventLoopProxy<LoopEvent>) -> Self {
         Self {
             proxy,
@@ -245,7 +275,10 @@ impl App {
             redraw_asked: Arc::default(),
             redraw_pending: None,
             rendered_at: None,
-            redraw_spacing: Duration::ZERO,
+            wayland: false,
+            refresh: None,
+            redraw_held: false,
+            drawn_ahead: false,
             awaiting_present: Arc::default(),
             gamepad: Gilrs::new().ok(),
             axis_dirs: [0; 2],
@@ -706,6 +739,7 @@ impl ApplicationHandler<LoopEvent> for App {
                 && let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) =
                     (display.as_raw(), handle.as_raw())
             {
+                self.wayland = true;
                 wayland_hdr::watch(display.display, handle.surface);
             }
         }
@@ -722,7 +756,7 @@ impl ApplicationHandler<LoopEvent> for App {
         window.request_redraw();
         deeplink::attach(window.clone());
         self.host = Some(host);
-        self.redraw_spacing = redraw_spacing(&window);
+        self.refresh = refresh_interval(&window);
         self.window = Some(window);
     }
 
@@ -790,7 +824,7 @@ impl ApplicationHandler<LoopEvent> for App {
         };
         let now = Instant::now();
         if let Some(rendered) = self.rendered_at {
-            let earliest = rendered + self.redraw_spacing;
+            let earliest = rendered + self.refresh.unwrap_or(FALLBACK_REFRESH) / 2;
             wake = wake.map(|at| at.max(earliest));
         }
         if host.waiting_to_exit() {
@@ -801,12 +835,23 @@ impl ApplicationHandler<LoopEvent> for App {
             let grace = self.opened_at + FIRST_FRAME_GRACE;
             wake = Some(wake.map_or(grace, |at| at.min(grace)));
         }
+        let mut confirmation_late = None;
         if wake.is_some_and(|at| at <= now) {
             self.awaiting_present.store(true, Ordering::Release);
             if host.presentable() {
                 self.awaiting_present.store(false, Ordering::Release);
                 self.redraw_asked.store(true, Ordering::Relaxed);
                 window.request_redraw();
+                if let Some(late) = self.confirmation_late_at() {
+                    if self.redraw_held && late <= now {
+                        self.drawn_ahead = true;
+                        self.draw();
+                        event_loop.set_control_flow(ControlFlow::Poll);
+                        return;
+                    }
+                    confirmation_late = Some(late);
+                }
+                self.redraw_held = true;
             }
             let since = *self.redraw_pending.get_or_insert(now);
             if now.duration_since(since) >= STARVED_AFTER {
@@ -814,6 +859,9 @@ impl ApplicationHandler<LoopEvent> for App {
                 wake = Some(now + STARVED_FRAME_POLL);
             } else {
                 wake = Some(since + STARVED_AFTER);
+            }
+            if let Some(late) = confirmation_late {
+                wake = wake.map(|at| at.min(late));
             }
         }
         if self.gamepad.is_some() {
@@ -837,7 +885,7 @@ impl ApplicationHandler<LoopEvent> for App {
         if let WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::Focused(_) = event
             && let Some(window) = self.window.as_ref()
         {
-            self.redraw_spacing = redraw_spacing(window);
+            self.refresh = refresh_interval(window);
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -860,17 +908,12 @@ impl ApplicationHandler<LoopEvent> for App {
                 }
             }
             WindowEvent::RedrawRequested => {
-                self.redraw_pending = None;
+                self.drawn_ahead = false;
+                self.redraw_held = false;
                 if !self.redraw_asked.swap(false, Ordering::Relaxed) {
                     host.expose();
                 }
-                if let Some((x, y)) = self.wheel.step() {
-                    host.wheel(x, y);
-                }
-                self.rendered_at = Some(Instant::now());
-                host.render();
-                self.show_window_once(host.gpu_ready());
-                self.after_frame();
+                self.draw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
@@ -1224,12 +1267,15 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     event_loop.run_app(&mut App::new(proxy))
 }
 
-fn redraw_spacing(window: &Window) -> Duration {
-    let refresh = window
-        .current_monitor()
-        .and_then(|monitor| monitor.refresh_rate_millihertz())
-        .unwrap_or(60_000);
-    Duration::from_secs_f64(500.0 / f64::from(refresh.max(1)))
+fn refresh_interval(window: &Window) -> Option<Duration> {
+    let refresh = match window.current_monitor() {
+        Some(monitor) => monitor.refresh_rate_millihertz(),
+        None => window
+            .available_monitors()
+            .filter_map(|monitor| monitor.refresh_rate_millihertz())
+            .max(),
+    }?;
+    (refresh > 0).then(|| Duration::from_secs_f64(1000.0 / f64::from(refresh)))
 }
 
 fn pick_folder() -> Option<std::path::PathBuf> {
