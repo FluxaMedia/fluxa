@@ -9,6 +9,10 @@ const MIN_FLING_DP: f32 = 50.0;
 const VELOCITY_HORIZON: f32 = 0.1;
 const POINTER_STOPPED: f32 = 0.04;
 
+const WHEEL_PAUSE: Duration = Duration::from_millis(150);
+const WHEEL_MEMORY: f32 = 0.8;
+const WHEEL_TURN: f32 = 2.0;
+
 const SCROLL_FRICTION: f32 = 0.015;
 const INFLEXION: f32 = 0.35;
 const START_TENSION: f32 = 0.5;
@@ -85,6 +89,37 @@ impl VelocityTracker {
 
     pub fn fling_velocity(&self, axis: usize) -> f32 {
         self.velocity(axis).clamp(-MAX_FLING_DP, MAX_FLING_DP)
+    }
+}
+
+/// Keeps a wheel or trackpad scroll on the axis it started on. A clear turn moves it to the other
+/// axis, because trackpads do not report where one gesture ends and the next begins.
+#[derive(Debug, Default)]
+pub struct WheelLock {
+    recent: [f32; 2],
+    sideways: Option<bool>,
+}
+
+impl WheelLock {
+    pub fn lock(&mut self, delta: [f32; 2], since_last: Duration) -> [f32; 2] {
+        if since_last > WHEEL_PAUSE {
+            *self = Self::default();
+        }
+        for (recent, delta) in self.recent.iter_mut().zip(delta) {
+            *recent = *recent * WHEEL_MEMORY + delta;
+        }
+        let [x, y] = self.recent.map(f32::abs);
+        let sideways = match self.sideways {
+            None => x > y * 1.15,
+            Some(true) => y <= x * WHEEL_TURN,
+            Some(false) => x > y * WHEEL_TURN,
+        };
+        self.sideways = Some(sideways);
+        if sideways {
+            [delta[0], 0.0]
+        } else {
+            [0.0, delta[1]]
+        }
     }
 }
 
@@ -355,6 +390,30 @@ mod tests {
     fn holding_still_before_release_cancels_the_fling() {
         let tracker = tracker(&[(0, 0.0), (16, 8.0), (32, 16.0), (120, 16.0)]);
         assert_eq!(tracker.velocity(1), 0.0);
+    }
+
+    fn wheeled(lock: &mut WheelLock, deltas: &[[f32; 2]]) -> [f32; 2] {
+        deltas.iter().fold([0.0; 2], |total, &delta| {
+            let [x, y] = lock.lock(delta, Duration::from_millis(8));
+            [total[0] + x, total[1] + y]
+        })
+    }
+
+    #[test]
+    fn a_slanted_wheel_scroll_moves_one_axis() {
+        let slanted = [[6.0, 2.0], [9.0, 5.0], [10.0, 11.0], [8.0, -4.0]];
+        assert_eq!(wheeled(&mut WheelLock::default(), &slanted), [33.0, 0.0]);
+        let steep = slanted.map(|[x, y]| [y, x]);
+        assert_eq!(wheeled(&mut WheelLock::default(), &steep), [0.0, 33.0]);
+    }
+
+    #[test]
+    fn a_wheel_scroll_can_turn_or_start_over() {
+        let mut lock = WheelLock::default();
+        wheeled(&mut lock, &[[0.0, 10.0]; 20]);
+        wheeled(&mut lock, &[[10.0, 0.0]; 8]);
+        assert_eq!(wheeled(&mut lock, &[[10.0, 3.0]]), [10.0, 0.0]);
+        assert_eq!(lock.lock([3.0, 10.0], Duration::from_millis(200)), [0.0, 10.0]);
     }
 
     #[test]
