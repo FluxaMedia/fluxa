@@ -1101,65 +1101,6 @@
       }
     ]
   },
-  "choice_chips": {
-    "type": "row",
-    "class": "choice-chips",
-    "props": {
-      "indicator": "tab-pill"
-    },
-    "children": [
-      {
-        "each": "options",
-        "as": "opt",
-        "template": {
-          "type": "row",
-          "children": [
-            {
-              "type": "row",
-              "class": "chip-active",
-              "when": "opt.value == value",
-              "props": {
-                "selected": "true"
-              },
-              "action": {
-                "name": "choose",
-                "args": {
-                  "key": "{key}",
-                  "value": "{opt.value}"
-                }
-              },
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{opt.label}",
-                  "style": "meta"
-                }
-              ]
-            },
-            {
-              "type": "row",
-              "class": "chip",
-              "when": "opt.value != value",
-              "action": {
-                "name": "choose",
-                "args": {
-                  "key": "{key}",
-                  "value": "{opt.value}"
-                }
-              },
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{opt.label}",
-                  "style": "meta"
-                }
-              ]
-            }
-          ]
-        }
-      }
-    ]
-  },
   "section_tabs": {
     "type": "row",
     "tag": "ul",
