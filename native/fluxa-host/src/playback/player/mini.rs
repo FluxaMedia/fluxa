@@ -25,21 +25,23 @@ impl PlayerSession {
 }
 
 pub(crate) fn want_filmstrip(state: &mut RendererState, slots: Option<Vec<f64>>) {
-    let enabled = state.settings.bool_value("seekThumbnailEnabled");
+    let enabled = seek_previews::wanted(&state.settings);
     let Some(player) = state.player.as_mut() else {
         return;
     };
     let chapters_open = matches!(player.panel, Some(Panel::Menu(menu::Menu::Chapters)));
-    if chapters_open {
+    if !enabled {
+        player.filmstrip.want(None);
+    } else if chapters_open {
         let starts = player.status.chapters.iter().map(|(start, _)| *start);
         player.filmstrip.want_chapters(starts.collect());
-    } else if enabled {
+    } else {
         player.filmstrip.want(slots);
     }
 }
 
 pub(crate) fn hover_seek(state: &mut RendererState, time: Option<f64>) {
-    if !state.settings.bool_value("seekThumbnailEnabled") {
+    if !seek_previews::wanted(&state.settings) {
         return;
     }
     let (Some(player), Some(video)) = (state.player.as_mut(), state.video.as_mut()) else {

@@ -173,7 +173,9 @@ pub(super) fn load_resolved(
         }
         match (video.as_mut(), gpu.as_mut()) {
             (Some(video), Some(gpu)) => {
-                let trickplay = trickplay::from_snapshot(snapshot);
+                let trickplay = seek_previews::wanted(settings)
+                    .then(|| trickplay::from_snapshot(snapshot))
+                    .flatten();
                 let previews = player.seek_previews.get_or_insert_with(|| {
                     seek_previews::SeekPreviews::begin(
                         settings,

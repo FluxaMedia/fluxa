@@ -189,6 +189,7 @@ pub(crate) fn pump(state: &mut RendererState) {
                 ]));
             }
         }
+        seek_previews::follow_setting(player, settings, &snapshot, Some(session), video.as_mut());
         if let Some(previews) = player.seek_previews.as_mut() {
             previews.tick(video.as_mut());
             if let Some(source) = previews.server_source() {
@@ -207,7 +208,8 @@ pub(crate) fn pump(state: &mut RendererState) {
             .trickplay
             .as_mut()
             .and_then(|trickplay| trickplay.poll(session))
-            .or_else(|| video.take_thumbnail());
+            .or_else(|| video.take_thumbnail())
+            .filter(|_| seek_previews::wanted(settings));
         let thumbnail = match (thumbnail, gpu.as_ref()) {
             (Some(thumbnail), Some(gpu)) => player.filmstrip.accept(thumbnail, &gpu.ui),
             (thumbnail, _) => thumbnail,

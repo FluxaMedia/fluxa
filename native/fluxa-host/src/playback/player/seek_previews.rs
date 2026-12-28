@@ -11,6 +11,7 @@ const NO_PROGRESS_TIMEOUT: Duration = Duration::from_secs(15);
 const HOLD_LIMIT: Duration = Duration::from_secs(120);
 
 pub(super) struct SeekPreviews {
+    wanted: bool,
     plan: ThumbnailPlan,
     pregenerate: bool,
     resolving: Option<(Receiver<Option<Value>>, Instant)>,
@@ -19,6 +20,52 @@ pub(super) struct SeekPreviews {
     loaded_at: Option<Instant>,
     holding: bool,
     progress: Option<ThumbnailProgress>,
+}
+
+pub(super) fn wanted(settings: &SettingsModel) -> bool {
+    settings.bool_value("seekThumbnailEnabled")
+}
+
+pub(super) fn follow_setting(
+    player: &mut PlayerSession,
+    settings: &SettingsModel,
+    snapshot: &Snapshot,
+    session: Option<&SessionHandle>,
+    video: &mut dyn VideoBackend,
+) {
+    let wanted = wanted(settings);
+    let Some(url) = player.loaded_url.clone() else {
+        return;
+    };
+    if player
+        .seek_previews
+        .as_ref()
+        .is_none_or(|previews| previews.wanted == wanted)
+    {
+        return;
+    }
+    let trickplay = wanted.then(|| trickplay::from_snapshot(snapshot)).flatten();
+    let mut previews = SeekPreviews::begin(
+        settings,
+        snapshot,
+        &player.meta,
+        session,
+        trickplay.is_some(),
+    );
+    previews.pregenerate = false;
+    video.thumbnails(&previews.initial_plan(&url));
+    if player
+        .seek_previews
+        .as_ref()
+        .is_some_and(|previews| previews.holding)
+    {
+        video.release_start();
+    }
+    player.seek_previews = Some(previews);
+    player.trickplay = trickplay;
+    player.thumbnail = None;
+    player.thumbnail_requested = None;
+    player.filmstrip = Default::default();
 }
 
 impl SeekPreviews {
@@ -68,6 +115,7 @@ impl SeekPreviews {
             (session.resolve_trickplay_source(payload), Instant::now())
         });
         Self {
+            wanted: wanted(settings),
             plan: ThumbnailPlan {
                 enabled,
                 url: None,
@@ -204,4 +252,60 @@ fn is_loopback(url: &str) -> bool {
     ["http://127.0.0.1", "http://localhost", "http://[::1]"]
         .iter()
         .any(|prefix| url.starts_with(prefix))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Recorder {
+        plans: Vec<bool>,
+        released: bool,
+    }
+
+    impl VideoBackend for Recorder {
+        fn load(&mut self, _: &wgpu::Instance, _: &wgpu::Device, _: &str) {}
+        fn stop(&mut self) {}
+        fn command(&mut self, _: VideoCommand) {}
+        fn render(&mut self, _: &wgpu::Device) -> Option<wgpu::TextureView> {
+            None
+        }
+        fn status(&mut self) -> VideoStatus {
+            VideoStatus::default()
+        }
+        fn thumbnails(&mut self, plan: &ThumbnailPlan) {
+            self.plans.push(plan.enabled);
+        }
+        fn release_start(&mut self) {
+            self.released = true;
+        }
+    }
+
+    fn settings(on: bool) -> SettingsModel {
+        fluxa_ui::settings_model_from_core_snapshot(&json!({
+            "settings": {"values": {"seekThumbnailEnabled": on, "trickplayMode": "pregenerate"}}
+        }))
+    }
+
+    #[test]
+    fn switching_the_setting_mid_playback_stops_and_restarts_generation() {
+        let snapshot = Snapshot::from_value(json!({}));
+        let mut video = Recorder::default();
+        let mut player = PlayerSession::new(json!({}));
+        let url = "https://example.com/video.mkv";
+        player.loaded_url = Some(url.to_owned());
+        let mut previews =
+            SeekPreviews::begin(&settings(true), &snapshot, &player.meta, None, false);
+        assert!(previews.initial_plan(url).hold);
+        player.seek_previews = Some(previews);
+
+        for on in [true, false, false, true] {
+            follow_setting(&mut player, &settings(on), &snapshot, None, &mut video);
+        }
+
+        assert_eq!(video.plans, [false, true]);
+        assert!(video.released);
+        assert!(player.seek_previews.unwrap().holding().is_none());
+    }
 }
