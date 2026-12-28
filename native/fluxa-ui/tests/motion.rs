@@ -124,6 +124,26 @@ fn close(value: f32, wanted: f32) {
 }
 
 #[test]
+fn a_dismissed_card_breaks_into_pieces_while_its_neighbour_stays() {
+    let mut stage = Stage::new(CSS);
+    let card = |id: &str| json!({"type": "column", "class": "box", "props": {"flight": id}});
+    let both = json!([{"type": "row", "children": [card("kept"), card("gone")]}]);
+    let one = json!([{"type": "row", "children": [card("kept")]}]);
+    stage.frame(1.0, both.clone());
+    stage.frame(2.0, both);
+    fluxa_ui::crumble("gone");
+    stage.frame(2.1, one.clone());
+    stage.frame(2.5, one.clone());
+    let pieces = stage.boxes().len();
+    assert!(pieces > 10, "{pieces}");
+    assert!(stage.skin.moving());
+    stage.frame(3.7, one.clone());
+    stage.frame(3.8, one);
+    assert_eq!(stage.boxes().len(), 1);
+    assert!(!stage.skin.moving());
+}
+
+#[test]
 fn a_removed_node_fades_out_and_then_the_screen_goes_quiet() {
     let mut stage = Stage::new(CSS);
     let card = json!([{"type": "column", "class": "box card"}]);

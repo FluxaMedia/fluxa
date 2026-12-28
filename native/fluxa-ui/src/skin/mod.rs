@@ -16,7 +16,7 @@ mod layout;
 mod lazy;
 mod media;
 mod mounted;
-pub use mounted::{
+pub use mounted::{crumble, 
     EditView, MountedSkin, PaintInput, SharedShaper, backdrop_size, episode_still_size, prime,
     set_edit_view,
 };

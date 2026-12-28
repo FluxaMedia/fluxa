@@ -262,6 +262,7 @@ impl MountedSkin {
             let seen = if rebuild {
                 rebuilt = true;
                 let pins = self.pins.borrow().clone();
+                let doomed = crumble::doomed(&self.roots, self.frame.get());
                 let mut pass = Pass {
                     next_id: &mut self.next_id,
                     ids: &mut self.ids,
@@ -310,6 +311,7 @@ impl MountedSkin {
                 short = pass.short;
                 let seen = std::mem::take(&mut pass.seen);
                 self.animating |= pass.tweening;
+                crumble::settle(&self.roots, doomed, self.ghosts.get_mut());
                 restyle = false;
                 moved |= changed;
                 if changed || unsolved || self.viewport.is_none() {

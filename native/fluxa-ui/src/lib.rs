@@ -37,6 +37,7 @@ use render::paint::*;
 pub use screens::home::*;
 pub use screens::home_category::{HomeCategory, home_category, set_home_category};
 pub use skin::{
+    crumble,
     EditView, Inspected, InspectedStyle, MountedSkin, PaintInput, PlayingVideo, SeekPreview,
     SharedShaper, SkinFrame, SkinTarget, VideoRequest, backdrop_size, episode_still_size,
     drag_pager, expanded_trailer, grid_windows, inspected, inspecting, over_video, pager_at, player_video,
