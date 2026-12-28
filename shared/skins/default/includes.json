@@ -657,7 +657,7 @@
       },
       {
         "type": "image",
-        "when": "slide.posterUrl",
+        "when": "slide.posterUrl && !slide.backgroundUrl",
         "src": "{slide.posterUrl}",
         "class": "hero-poster mobile-only fill-space",
         "props": {
