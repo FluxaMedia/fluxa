@@ -730,6 +730,7 @@ mod tests {
                     .recv()
                     .ok()?
             })
+            .map(|subtitle| subtitle.text)
             .collect();
         assert_moved_back(solve(
             json!({"subtitleText": late, "referenceText": reference}),
