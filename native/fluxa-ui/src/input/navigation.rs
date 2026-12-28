@@ -31,18 +31,19 @@ pub fn set_nav_language(language: &str) {
     }
 }
 
-const NAV_KEYS: [&str; 4] = ["home", "discover", "library", "downloads"];
+const NAV_KEYS: [&str; 5] = ["home", "discover", "library", "calendar", "downloads"];
 pub(crate) fn nav_text(key: &str) -> String {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
     localized(key, &language)
 }
 
-pub(crate) fn nav_labels() -> [String; 4] {
+pub(crate) fn nav_labels() -> [String; 5] {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
     [
         "nav.home",
         "nav.discover",
         "nav.library",
+        "nav.calendar",
         "library.downloads",
     ]
     .map(|key| localized(key, &language))
@@ -55,6 +56,9 @@ pub(crate) fn nav_entries() -> Vec<(usize, String)> {
         if crate::widgets::sidebar::is_tv() {
             order.swap(0, 1);
         }
+        if !crate::widgets::sidebar::rail_enabled() {
+            order.retain(|key| key != "calendar");
+        }
         order
     });
     order
@@ -66,8 +70,13 @@ pub(crate) fn nav_entries() -> Vec<(usize, String)> {
 
 pub fn nav_data(active: &str) -> serde_json::Value {
     let screens = NAV_KEYS;
-    let icons = ["NavHome", "NavSearch", "NavLibrary", "Downloads"];
-    let items: Vec<_> = nav_entries()
+    let icons = ["NavHome", "NavSearch", "NavLibrary", "Calendar", "Downloads"];
+    let entries = nav_entries();
+    let active = match active {
+        "calendar" if !entries.iter().any(|(index, _)| screens[*index] == "calendar") => "library",
+        _ => active,
+    };
+    let items: Vec<_> = entries
         .into_iter()
         .map(|(index, label)| {
             let active = screens[index] == active;
