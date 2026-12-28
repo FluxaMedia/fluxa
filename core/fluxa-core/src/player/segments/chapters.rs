@@ -7,6 +7,9 @@ const MAX_RECAP_MS: i64 = 300_000;
 const SNAP_LENGTH_MS: i64 = 5_000;
 const SNAP_START_MS: i64 = 30_000;
 const SHARED_EDGE_MS: i64 = 5_000;
+const SHORTEST_CREDITS_MS: i64 = 40_000;
+const FILE_TAIL_MS: i64 = 15_000;
+const AFTER_SHORT_CREDITS_MS: i64 = 60_000;
 
 const OPENING: &[&str] = &[
     "op",
@@ -127,7 +130,7 @@ const NUMBERED: &[&str] = &[
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Role {
+pub(super) enum Role {
     Opening,
     Ending,
     Recap,
@@ -139,9 +142,9 @@ enum Role {
     Story,
 }
 
-struct Span {
-    start: i64,
-    end: i64,
+pub(super) struct Span {
+    pub(super) start: i64,
+    pub(super) end: i64,
     role: Role,
     guessed: bool,
 }
@@ -209,7 +212,7 @@ fn role(title: &str) -> Role {
     }
 }
 
-fn spans(chapters: &[(i64, &str)], duration: i64) -> Vec<Span> {
+pub(super) fn spans(chapters: &[(i64, &str)], duration: i64) -> Vec<Span> {
     let mut rows: Vec<_> = chapters
         .iter()
         .filter(|(start, _)| (0..duration).contains(start))
@@ -291,7 +294,16 @@ fn guess_themes(spans: &mut [Span], duration: i64, named: [bool; 2]) {
                 .filter(|&i| close || i + 3 >= spans.len())
                 .find(|&i| spans[i].start > duration * 13 / 20 && fits(&spans[i], i, close))
         };
-        if let Some(index) = late(true).or_else(|| late(false)) {
+        let short = || {
+            (spans.len().saturating_sub(3)..spans.len()).find(|&i| {
+                let after = duration - spans[i].end;
+                spans[i].role == Role::Unnamed
+                    && spans[i].start > duration * 4 / 5
+                    && (SHORTEST_CREDITS_MS..75_000).contains(&spans[i].length())
+                    && (MIN_CHAPTER_MS..=AFTER_SHORT_CREDITS_MS).contains(&after)
+            })
+        };
+        if let Some(index) = late(true).or_else(|| late(false)).or_else(short) {
             spans[index].role = Role::Ending;
             spans[index].guessed = true;
         }
@@ -349,11 +361,11 @@ fn marks(spans: &[Span]) -> Vec<(&'static str, bool, Value)> {
         .collect()
 }
 
-fn time(segment: &Value, key: &str) -> i64 {
+pub(super) fn time(segment: &Value, key: &str) -> i64 {
     segment.get(key).and_then(Value::as_i64).unwrap_or(0)
 }
 
-fn snap(segment: &mut Value, spans: &[Span]) -> bool {
+pub(super) fn snap(segment: &mut Value, spans: &[Span]) -> bool {
     let start = time(segment, "startTime");
     let length = time(segment, "endTime") - start;
     let Some(span) = spans
@@ -377,7 +389,20 @@ fn corrects(segment: &Value, mark: &Value) -> bool {
         && start.abs().min(end.abs()) <= SHARED_EDGE_MS
 }
 
-fn well_placed(kind: &str, segment: &Value, duration: i64) -> bool {
+pub(crate) fn is_preview(outro: &Value, duration: i64) -> bool {
+    let (start, end) = (time(outro, "startTime"), time(outro, "endTime"));
+    duration > 0 && end - start < SHORTEST_CREDITS_MS && duration - end < FILE_TAIL_MS
+}
+
+fn covers_preview(outro: &Value, spans: &[Span]) -> bool {
+    let (start, end) = (time(outro, "startTime"), time(outro, "endTime"));
+    spans
+        .iter()
+        .filter(|span| span.role == Role::Preview)
+        .any(|span| (end.min(span.end) - start.max(span.start)) * 2 > end - start)
+}
+
+pub(super) fn well_placed(kind: &str, segment: &Value, duration: i64) -> bool {
     match kind {
         "intro" | "recap" => time(segment, "startTime") < duration / 2,
         "outro" => {
@@ -404,6 +429,11 @@ pub(crate) fn reconcile_with_chapters(
         .into_iter()
         .filter_map(|mut segment| {
             let kind = segment.get("type")?.as_str()?.to_owned();
+            if kind == "outro"
+                && (covers_preview(&segment, &spans) || anime && is_preview(&segment, duration))
+            {
+                return None;
+            }
             if matches!(kind.as_str(), "intro" | "outro")
                 && well_placed(&kind, &segment, duration)
                 && marks
@@ -543,6 +573,30 @@ mod tests {
         assert_eq!(intro(3, 70_300), 160_300);
         assert_eq!(intro(1, 70_300), 144_000);
         assert_eq!(intro(3, 110_000), 144_000);
+    }
+
+    #[test]
+    fn next_episode_preview_is_not_the_credits() {
+        let online = || {
+            vec![json!({
+                "type": "outro", "startTime": 1_431_000, "endTime": 1_451_000,
+                "provider": "IntroDB", "agreed": 2
+            })]
+        };
+        let named = [(0, "Part A"), (795_000, "Part B"), (1_435_000, "Preview")];
+        let result = reconcile_with_chapters(online(), &named, 1_452_000, false);
+        assert!(result.iter().all(|s| s["type"] != "outro"));
+        assert!(reconcile_with_chapters(online(), &[], 1_452_000, true).is_empty());
+
+        let numbered = [
+            (793_000, "Chapter 04"),
+            (1_368_700, "Chapter 05"),
+            (1_418_100, "Chapter 06"),
+            (1_436_100, "Chapter 07"),
+        ];
+        let result = reconcile_with_chapters(online(), &numbered, 1_452_000, true);
+        assert_eq!(result[0]["type"], "outro");
+        assert_eq!(result[0]["startTime"], 1_368_700);
     }
 
     #[test]

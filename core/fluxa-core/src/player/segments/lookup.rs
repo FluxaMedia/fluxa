@@ -2,10 +2,11 @@ use super::{
     anilist_id_json, anilist_mal_id_json, anilist_media_id_plan_json,
     anime_skip_find_episodes_plan_json, anime_skip_find_show_plan_json,
     anime_skip_find_timestamps_plan_json, anime_skip_show_id_json, aniskip_segments_plan_json,
-    intro_db_segments_plan_json, match_anime_skip_episode_id, merge_intro_segments_json,
-    parse_anime_skip_results_json, parse_aniskip_results_json, parse_intro_db_segments_json,
-    parse_publicmetadb_segments_json, parse_skipdb_segments_json, parse_the_introdb_segments_json,
-    reconcile_with_chapters, skipdb_segments_plan_json, the_introdb_media_plan_json,
+    intro_db_segments_plan_json, is_preview, match_anime_skip_episode_id,
+    merge_intro_segments_json, parse_anime_skip_results_json, parse_aniskip_results_json,
+    parse_intro_db_segments_json, parse_publicmetadb_segments_json, parse_skipdb_segments_json,
+    parse_the_introdb_segments_json, reconcile_with_chapters, skipdb_segments_plan_json,
+    the_introdb_media_plan_json,
 };
 use crate::services::publicmetadb::{publicmetadb_bearer, publicmetadb_skips_url};
 use serde::Deserialize;
@@ -226,8 +227,13 @@ fn merged(input: &Input) -> Vec<Value> {
         body(input, "animeskip-times").and_then(|raw| parse_anime_skip_results_json(&raw)),
         "Anime-Skip",
     ));
-    let sources: Vec<Value> = sources.into_iter().map(Value::Array).collect();
     let duration = input.ctx.duration_ms.filter(|d| *d > 0);
+    if input.ctx.anime {
+        for source in &mut sources {
+            source.retain(|s| s["type"] != "outro" || !is_preview(s, duration.unwrap_or(0)));
+        }
+    }
+    let sources: Vec<Value> = sources.into_iter().map(Value::Array).collect();
     let online = merge_intro_segments_json(&Value::Array(sources).to_string(), duration)
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
