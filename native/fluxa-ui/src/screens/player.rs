@@ -38,6 +38,14 @@ pub struct PlayerLit {
     pub stats: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct PlayerSpeaker {
+    pub name: String,
+    pub actor: Option<String>,
+    pub photo: Option<String>,
+    pub speaking: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PlayerModel {
     pub title: String,
@@ -74,6 +82,8 @@ pub struct PlayerModel {
     pub season_episode: Option<(i64, i64)>,
     pub synopsis: Option<String>,
     pub description: Option<String>,
+    pub people: Vec<DetailCastMember>,
+    pub speakers: Vec<PlayerSpeaker>,
     pub chapters: Vec<(f64, String)>,
     pub buffered: f64,
     pub chapter_spans: Vec<ChapterSpan>,
@@ -130,6 +140,7 @@ pub struct PlayerOptions {
     pub mark_segment: bool,
     pub segments: bool,
     pub chapters: bool,
+    pub speakers: bool,
     pub gestures: bool,
     pub double_tap: bool,
     pub center_controls: bool,
@@ -151,6 +162,7 @@ impl Default for PlayerOptions {
             mark_segment: true,
             segments: true,
             chapters: true,
+            speakers: true,
             gestures: true,
             double_tap: true,
             center_controls: true,
@@ -678,6 +690,22 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             .chapter_at(player.position)
             .map(|title| format!("{}: {title}", t("player.chapter"))),
         "description": player.description,
+        "people": player.people.iter().map(|person| serde_json::json!({
+            "name": person.name,
+            "role": person.role,
+            "photo": person.photo,
+        })).collect::<Vec<_>>(),
+        "speakersOn": player.options.speakers
+            && !player.speakers.is_empty()
+            && player.panel.is_none()
+            && !player.pip,
+        "speakersLabel": t("player.in_this_scene"),
+        "speakers": player.speakers.iter().map(|speaker| serde_json::json!({
+            "name": speaker.name,
+            "actor": speaker.actor,
+            "photo": speaker.photo,
+            "tone": if speaker.speaking { "speaking" } else { "" },
+        })).collect::<Vec<_>>(),
         "stats": stats::stats_data(player, mobile),
         "loading": !player.has_video(),
         "loadingMounted": !player.has_video() || player.loading_mounted,

@@ -84,6 +84,9 @@ class MpvVideo(
             return if (width > 0 && height > 0 && rate > 0f) DisplayModeHint(width, height, rate) else null
         }
 
+    val dialogue: String
+        get() = Mpv.getProperty(mpv, "secondary-sub-text/ass-full") ?: Mpv.getProperty(mpv, "sub-text/ass-full").orEmpty()
+
     fun statsJson(): String {
         val stats = JSONObject()
         STATS_PROPERTIES.forEach { name -> Mpv.getProperty(mpv, name)?.let { stats.put(name, it) } }
@@ -108,7 +111,7 @@ class MpvVideo(
                     .put("language", Mpv.getProperty(mpv, "$prefix/lang"))
                     .put("title", Mpv.getProperty(mpv, "$prefix/title") ?: Mpv.getProperty(mpv, "$prefix/codec")?.uppercase())
                     .put("format", if (type == "sub") Mpv.getProperty(mpv, "$prefix/codec") else null)
-                    .put("selected", Mpv.getProperty(mpv, "$prefix/selected") == "yes")
+                    .put("selected", Mpv.getProperty(mpv, "$prefix/selected") == "yes" && Mpv.getProperty(mpv, "$prefix/main-selection") != "1")
                     .put("external", Mpv.getProperty(mpv, "$prefix/external") == "yes"),
             )
         }
@@ -152,6 +155,7 @@ class MpvVideo(
 
     fun selectTracks(audio: String?, subtitle: String?, subtitlesOff: Boolean) {
         if (audio != null) Mpv.setProperty(mpv, "aid", audio)
+        if (subtitle != null && Mpv.getProperty(mpv, "secondary-sid") == subtitle) Mpv.setProperty(mpv, "secondary-sid", "no")
         if (subtitle != null) Mpv.setProperty(mpv, "sid", subtitle) else if (subtitlesOff) Mpv.setProperty(mpv, "sid", "no")
     }
 

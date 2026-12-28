@@ -1304,6 +1304,34 @@
     },
     {
       "type": "column",
+      "when": "player.mounted && player.hasVideo && !player.trailer && player.speakersOn",
+      "class": "overlay-fade fullscreen layer left speakers-layer",
+      "props": {
+        "selected": "{player.visible}"
+      },
+      "children": [
+        {
+          "type": "column",
+          "class": "speakers",
+          "children": [
+            {
+              "type": "text",
+              "tag": "small",
+              "text": "{player.speakersLabel}"
+            },
+            {
+              "each": "player.speakers",
+              "as": "speaker",
+              "template": {
+                "include": "speaker_row"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "column",
       "when": "player.warnings",
       "class": "fullscreen layer warning-layer",
       "children": [
@@ -1386,6 +1414,21 @@
               "props": {
                 "lines": 3
               }
+            },
+            {
+              "type": "row",
+              "when": "player.people",
+              "class": "pause-people",
+              "children": [
+                {
+                  "each": "player.people",
+                  "as": "person",
+                  "limit": 8,
+                  "template": {
+                    "include": "cast_face"
+                  }
+                }
+              ]
             }
           ],
           "class": "fill-space layer bottom-left"

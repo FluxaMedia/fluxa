@@ -13,7 +13,9 @@ mod analysis;
 mod api;
 mod clip;
 mod remux;
-pub use analysis::{SpeechEnergy, analyze_speech, record, set_scratch_dir, subtitle_lines};
+pub use analysis::{
+    SpeechEnergy, SubtitleLine, analyze_speech, record, set_scratch_dir, subtitle_lines,
+};
 use api::MpvApi;
 pub use clip::{ClipFrame, MpvClip};
 pub use remux::{RemuxProgress, remux};

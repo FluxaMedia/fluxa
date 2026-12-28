@@ -551,9 +551,12 @@ impl MpvClientHandle {
             let codec = self
                 .get_string_property(&format!("track-list/{index}/codec"))
                 .filter(|value| !value.trim().is_empty());
-            let selected = self
-                .get_flag_property(&format!("track-list/{index}/selected"))
-                .unwrap_or(false);
+            let hidden = self.get_i64_property(&format!("track-list/{index}/main-selection"))
+                == Some(1);
+            let selected = !hidden
+                && self
+                    .get_flag_property(&format!("track-list/{index}/selected"))
+                    .unwrap_or(false);
             let forced = self
                 .get_flag_property(&format!("track-list/{index}/forced"))
                 .unwrap_or(false);

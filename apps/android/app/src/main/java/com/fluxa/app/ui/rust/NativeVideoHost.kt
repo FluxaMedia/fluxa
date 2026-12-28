@@ -48,6 +48,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
     private var backgroundPlayback = false
 
     private var lastTracks = ""
+    private var lastDialogue = ""
     private var tick = 0
 
     private val reportStatus = object : Runnable {
@@ -60,6 +61,10 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
                     lastTracks = tracks
                     renderer.reportVideoTracks(tracks)
                 }
+            }
+            player.dialogue.takeIf { it != lastDialogue }?.let {
+                lastDialogue = it
+                renderer.reportVideoDialogue(it)
             }
             if (tick % 2 == 0) renderer.reportVideoStats(player.statsJson())
             if (BuildConfig.IS_TV) applyDisplayMode(player.displayModeHint)

@@ -266,7 +266,7 @@ pub(in super::super) const SUBTITLES_GROUPS: [(usize, &str); 2] = [
     (13, "settings.group.subtitle_style"),
 ];
 
-pub(in super::super) const PLAYER_SETTINGS: [SettingsRow; 18] = [
+pub(in super::super) const PLAYER_SETTINGS: [SettingsRow; 19] = [
     row("Pause screen info", "pauseMetadataOverlayEnabled", &[]),
     row("Content warnings", "contentWarningsEnabled", &[]),
     row("Content info", "playerShowTitle", &[]),
@@ -282,6 +282,7 @@ pub(in super::super) const PLAYER_SETTINGS: [SettingsRow; 18] = [
     row("Mark segment", "playerShowMarkSegment", &[]),
     row("Segments on seek bar", "playerShowSegments", &[]),
     row("Chapters on seek bar", "playerShowChapters", &[]),
+    row("People in the scene", "playerShowSpeakers", &[]),
     row("Brightness and volume gestures", "playerGestures", &[]),
     row("Double-tap to seek", "playerDoubleTapSeek", &[]),
     row("Controls in the middle", "playerCenterControls", &[]),
@@ -289,6 +290,6 @@ pub(in super::super) const PLAYER_SETTINGS: [SettingsRow; 18] = [
 
 pub(in super::super) const PLAYER_GROUPS: [(usize, &str); 3] = [
     (4, "settings.group.player_overlay"),
-    (11, "settings.group.player_controls"),
+    (12, "settings.group.player_controls"),
     (3, "settings.group.player_touch"),
 ];

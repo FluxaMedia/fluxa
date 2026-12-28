@@ -506,7 +506,7 @@ fn embedded(state: &mut RendererState, job: &mut Job) -> Step {
         match poll(receiver) {
             Ok(None) => return Step::Wait,
             Ok(Some(text)) => {
-                collected.push_str(&text);
+                collected.push_str(&text.text);
                 collected.push_str("\n\n");
             }
             Err(()) => {}

@@ -612,7 +612,7 @@ pub(crate) fn detail_show_info(meta: &serde_json::Value, language: &str) -> Vec<
     .collect()
 }
 
-pub(crate) fn detail_cast(meta: &serde_json::Value) -> Vec<DetailCastMember> {
+pub fn detail_cast(meta: &serde_json::Value) -> Vec<DetailCastMember> {
     let mut cast = Vec::<DetailCastMember>::new();
     let sources = [
         meta.get("cast"),

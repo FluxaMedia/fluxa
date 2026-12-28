@@ -235,6 +235,10 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         NativeRenderer.videoTracksNative(json)
     }
 
+    fun reportVideoDialogue(text: String) {
+        NativeRenderer.videoDialogueNative(text)
+    }
+
     fun reportVideoStats(json: String) {
         NativeRenderer.videoStatsNative(json)
     }
@@ -968,6 +972,7 @@ private object NativeRenderer {
         error: String?,
     )
     @JvmStatic external fun videoTracksNative(json: String)
+    @JvmStatic external fun videoDialogueNative(text: String)
     @JvmStatic external fun videoStatsNative(json: String)
     @JvmStatic external fun videoChaptersNative(json: String)
     @JvmStatic external fun audioOutputNative(json: String)

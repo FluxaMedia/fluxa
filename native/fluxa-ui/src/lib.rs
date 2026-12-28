@@ -100,7 +100,7 @@ pub use screens::guide::{
 };
 pub use screens::player::{
     CONTENT_WARNING_SECONDS, ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerLit, PlayerModel,
-    PlayerOptions, PlayerPanel, PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind,
+    PlayerOptions, PlayerPanel, PlayerSource, PlayerSpeaker, PlayerToast, SegmentSpan, SkipCard, SkipKind,
     SourceBadge, StatsSection, SyncRole, ToastGauge, format_time, has_recommendations_view,
     has_sources_view, is_sources_modal, player_base, player_cue, player_data, player_data_for,
     player_skinnable, player_toast_data, recommendations_data, set_skin_cue, sources_data,

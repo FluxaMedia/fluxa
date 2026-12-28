@@ -187,6 +187,13 @@ pub extern "C" fn fluxa_renderer_video_thumbnail_progress(done: u32, count: u32)
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_video_dialogue(dialogue: *const c_char) {
+    if let (Some(dialogue), Ok(mut bridge)) = (unsafe { text(dialogue) }, video_bridge().lock()) {
+        bridge.set_dialogue(dialogue);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_renderer_push_action(
     renderer: *const FluxaRenderer,
     json: *const c_char,

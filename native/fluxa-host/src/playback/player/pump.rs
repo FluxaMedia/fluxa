@@ -195,6 +195,11 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
         seek_previews::follow_server(player, video.as_mut());
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
+        speakers::tick(
+            player,
+            video.as_mut(),
+            settings.bool_value("playerShowSpeakers"),
+        );
         if matches!(
             player.panel,
             Some(Panel::Menu(menu::Menu::Tracks | menu::Menu::Style))
@@ -291,6 +296,7 @@ pub(super) fn refresh_display(
     player.stream_addons = stream_addon_names(snapshot);
     player.pending_addons = player.stream_addons.clone();
     seek_logo(player, session, snapshot);
+    seek_people(player, session, snapshot);
     if !player.warnings_requested {
         player.warnings_requested = true;
         player.language =

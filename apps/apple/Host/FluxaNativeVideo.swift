@@ -345,6 +345,7 @@ final class FluxaNativeVideo {
             mpv_set_property_string(mpv, "aid", audio)
         }
         if let subtitle = request["subtitle"] as? String {
+            if string("secondary-sid") == subtitle { mpv_set_property_string(mpv, "secondary-sid", "no") }
             mpv_set_property_string(mpv, "sid", subtitle)
         } else if request["subtitlesOff"] as? Bool == true {
             mpv_set_property_string(mpv, "sid", "no")
@@ -366,7 +367,7 @@ final class FluxaNativeVideo {
             var track: [String: Any] = [
                 "id": id,
                 "subtitle": type == "sub",
-                "selected": flag("\(prefix)/selected"),
+                "selected": flag("\(prefix)/selected") && string("\(prefix)/main-selection") != "1",
                 "external": flag("\(prefix)/external"),
                 "forced": flag("\(prefix)/forced"),
             ]
@@ -383,6 +384,7 @@ final class FluxaNativeVideo {
         guard mpv != nil, loaded else { return }
         reportTracks()
         reportThumbnailProgress()
+        fluxa_renderer_video_dialogue(string("secondary-sub-text/ass-full") ?? string("sub-text/ass-full") ?? "")
         if matchedRate == 0, double("container-fps") > 0 { matchDisplayRate(double("container-fps")) }
         let paused = flag("pause")
         let buffering = flag("paused-for-cache") || (flag("core-idle") && !paused)

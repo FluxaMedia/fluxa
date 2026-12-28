@@ -260,6 +260,13 @@ impl VideoBackend for AppleBackend {
         Some(self.player.as_ref()?.session.stats())
     }
 
+    fn dialogue(&mut self) -> Vec<String> {
+        self.player
+            .as_ref()
+            .map(|player| player.session.dialogue())
+            .unwrap_or_default()
+    }
+
     fn analyze_audio(
         &mut self,
         url: &str,
@@ -284,7 +291,7 @@ impl VideoBackend for AppleBackend {
         track: &str,
         start: f64,
         length: f64,
-    ) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
+    ) -> Option<std::sync::mpsc::Receiver<Option<fluxa_host::ExtractedSubtitle>>> {
         Some(crate::mpv_common::extract_subtitle(
             url, track, start, length,
         ))

@@ -346,6 +346,15 @@ pub(crate) fn play_demo(state: &mut RendererState) {
     }
 }
 
+const PEOPLE: [(&str, &str); 6] = [
+    ("Mira Vale", "First Actor"),
+    ("Tomas Reed", "Second Actor"),
+    ("Captain Anouk", "Third Actor"),
+    ("Lena Hart", "Fourth Actor"),
+    ("Oskar Finn", "Fifth Actor"),
+    ("The Archivist", "Sixth Actor"),
+];
+
 pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
     let Some(scene) = player_scene() else {
         return;
@@ -541,6 +550,27 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
             model.show_pause_info = true;
             model.description =
                 Some("Fixture description for the pause overlay used in visual tests.".to_owned());
+            model.people = PEOPLE
+                .iter()
+                .map(|(role, name)| fluxa_ui::DetailCastMember {
+                    name: (*name).to_owned(),
+                    role: Some((*role).to_owned()),
+                    photo: None,
+                })
+                .collect();
+        }
+        "speakers" => {
+            model.speakers = PEOPLE
+                .iter()
+                .take(3)
+                .enumerate()
+                .map(|(index, (name, actor))| fluxa_ui::PlayerSpeaker {
+                    name: (*name).to_owned(),
+                    actor: Some((*actor).to_owned()),
+                    photo: None,
+                    speaking: index == 0,
+                })
+                .collect();
         }
         "stats" => {
             let rows = |items: &[(&str, &str)]| {

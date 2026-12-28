@@ -269,7 +269,7 @@ impl VideoBackend for MpvBackend {
         track: &str,
         start: f64,
         length: f64,
-    ) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
+    ) -> Option<std::sync::mpsc::Receiver<Option<fluxa_host::ExtractedSubtitle>>> {
         Some(crate::mpv_common::extract_subtitle(url, track, start, length))
     }
 
@@ -294,6 +294,13 @@ impl VideoBackend for MpvBackend {
 
     fn stats(&mut self) -> Option<PlaybackStats> {
         Some(self.player.as_ref()?.session.stats())
+    }
+
+    fn dialogue(&mut self) -> Vec<String> {
+        self.player
+            .as_ref()
+            .map(|player| player.session.dialogue())
+            .unwrap_or_default()
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {

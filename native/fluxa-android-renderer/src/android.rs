@@ -339,6 +339,18 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoSta
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoDialogueNative(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    text: JString<'_>,
+) {
+    let text = string(&mut env, &text).unwrap_or_default();
+    if let Ok(mut bridge) = video_bridge().lock() {
+        bridge.set_dialogue(text);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoTracksNative(
     mut env: EnvUnowned<'_>,
     _class: JClass<'_>,

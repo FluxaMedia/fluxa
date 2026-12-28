@@ -1773,17 +1773,10 @@
       }
     ]
   },
-  "cast_card": {
+  "cast_face": {
     "type": "column",
     "tag": "section",
     "class": "cast",
-    "action": {
-      "name": "detail",
-      "args": {
-        "op": "cast",
-        "index": "{person.index}"
-      }
-    },
     "children": [
       {
         "include": "avatar",
@@ -1805,6 +1798,61 @@
         "type": "text",
         "tag": "small",
         "text": "{person.role}"
+      }
+    ]
+  },
+  "cast_card": {
+    "type": "column",
+    "class": "cast-link",
+    "action": {
+      "name": "detail",
+      "args": {
+        "op": "cast",
+        "index": "{person.index}"
+      }
+    },
+    "children": [
+      {
+        "include": "cast_face"
+      }
+    ]
+  },
+  "speaker_row": {
+    "type": "row",
+    "class": "speaker {speaker.tone}",
+    "children": [
+      {
+        "include": "avatar",
+        "with": {
+          "image": "speaker.photo",
+          "name": "speaker.name",
+          "size": "56",
+          "badge": "\"\"",
+          "ring": "-1"
+        }
+      },
+      {
+        "type": "column",
+        "class": "speaker-text",
+        "children": [
+          {
+            "type": "text",
+            "text": "{speaker.name}",
+            "class": "speaker-name",
+            "props": {
+              "lines": 1
+            }
+          },
+          {
+            "type": "text",
+            "tag": "small",
+            "text": "{speaker.actor}",
+            "when": "speaker.actor",
+            "props": {
+              "lines": 1
+            }
+          }
+        ]
       }
     ]
   },

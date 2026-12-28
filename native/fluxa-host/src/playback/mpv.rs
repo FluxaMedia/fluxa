@@ -6,8 +6,8 @@ use std::sync::mpsc::{Receiver, channel};
 
 use crate::playback::voice;
 use crate::{
-    PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, TrackSelection,
-    VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
+    ExtractedSubtitle, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
+    TrackSelection, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const THUMBNAIL_WIDTH: &str = "320";
@@ -80,7 +80,12 @@ pub fn select_tracks(
         client.command(&["set", "aid", audio])?;
     }
     match (&selection.subtitle, selection.subtitles_off) {
-        (Some(subtitle), _) => client.command(&["set", "sid", subtitle])?,
+        (Some(subtitle), _) => {
+            if client.query_property("secondary-sid").as_ref() == Some(subtitle) {
+                client.command(&["set", "secondary-sid", "no"])?;
+            }
+            client.command(&["set", "sid", subtitle])?
+        }
         (None, true) => client.command(&["set", "sid", "no"])?,
         (None, false) => {}
     }
@@ -346,11 +351,21 @@ pub fn extract_subtitle(
     track: &str,
     start: f64,
     length: f64,
-) -> Receiver<Option<String>> {
+) -> Receiver<Option<ExtractedSubtitle>> {
     let (url, track) = (url.to_owned(), track.to_owned());
     in_background(move || {
         let lines = fluxa_mpv::subtitle_lines(&url, &track, start, length)?;
-        (!lines.is_empty()).then(|| voice::timed_text(&lines))
+        if lines.is_empty() {
+            return None;
+        }
+        let (timed, dialogue): (Vec<_>, Vec<_>) = lines
+            .into_iter()
+            .map(|line| ((line.start, line.end, line.text), line.ass))
+            .unzip();
+        Some(ExtractedSubtitle {
+            text: voice::timed_text(&timed),
+            dialogue: dialogue.into_iter().flatten().collect(),
+        })
     })
 }
 
@@ -446,6 +461,15 @@ impl MpvSession {
 
     pub fn status(&mut self, has_frame: bool, error: Option<String>) -> VideoStatus {
         status(&mut self.client, has_frame, &self.chapters, error)
+    }
+
+    pub fn dialogue(&self) -> Vec<String> {
+        ["secondary-sub-text/ass-full", "sub-text/ass-full"]
+            .iter()
+            .find_map(|name| self.client.query_property(name))
+            .filter(|text| !text.is_empty())
+            .into_iter()
+            .collect()
     }
 
     pub fn stats(&self) -> PlaybackStats {
