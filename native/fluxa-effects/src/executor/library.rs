@@ -443,6 +443,8 @@ impl EffectExecutor {
                     .collect::<Vec<_>>();
                 json!({
                     "watchlist": updated.get("watchlist").cloned().unwrap_or_else(|| json!([])),
+                    "completed": updated.get("completed").cloned().unwrap_or_else(|| json!([])),
+                    "watched": updated.get("watched").cloned().unwrap_or_else(|| json!({})),
                     "localWatchedVideoIds": local_watched_video_ids,
                 })
             }
