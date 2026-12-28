@@ -113,7 +113,8 @@ fn row_forms(key: &str) -> Forms {
         | "discordRichPresenceEnabled"
         | "playerShowSettings"
         | "playerShowVolume"
-        | "playerShowFullscreen" => DESKTOP,
+        | "playerShowFullscreen"
+        | "compareNearbyEpisode" => DESKTOP,
         "notificationsEnabled" => MOBILE.and(DESKTOP),
         "transparentSidebar" | "growHeroOnTrailer" | "heroColorBackground" => TV,
         "navLayout"

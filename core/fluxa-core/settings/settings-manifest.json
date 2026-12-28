@@ -1613,6 +1613,13 @@
       "category": "general"
     },
     {
+      "key": "compareNearbyEpisode",
+      "type": "boolean",
+      "default": false,
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "useSkipSegments",
       "type": "boolean",
       "default": true,

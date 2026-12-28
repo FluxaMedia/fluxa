@@ -1,3 +1,7 @@
+use crate::catalog::identity::stream_matches_episode;
+use crate::stream_pipeline::parse_values;
+use fluxa_streamkit::types::StreamType;
+use serde_json::Value;
 use std::ops::Range;
 
 const WINDOW: usize = 16;
@@ -5,6 +9,9 @@ const MAX_AVERAGE_BITS: u32 = 8;
 const MAX_THEME_BITS: f64 = 5.0;
 const JOIN_SECONDS: f64 = 2.0;
 const THEME_SECONDS: Range<f64> = 40.0..150.0;
+const SMALLEST_EPISODE_BYTES: u64 = 40_000_000;
+const MAX_BYTES_PER_SECOND: f64 = 1_600_000.0;
+const SOURCES_TRIED: usize = 2;
 
 pub struct ThemePrint {
     pub start: f64,
@@ -90,7 +97,7 @@ pub fn shared_theme(current: &ThemePrint, previous: &ThemePrint) -> Option<Range
         return None;
     }
     let run = longest(current, previous)?;
-    let cut = |print: &ThemePrint, index: usize| print.start > 0.0 && index <= WINDOW;
+    let cut = |print: &ThemePrint, index: usize| print.start != 0.0 && index <= WINDOW;
     if run.bits > MAX_THEME_BITS
         || cut(current, run.current.start)
         || cut(previous, run.previous)
@@ -102,9 +109,111 @@ pub fn shared_theme(current: &ThemePrint, previous: &ThemePrint) -> Option<Range
     Some(at(run.current.start)..at(run.current.end))
 }
 
+pub fn nearby_episode<'a>(
+    next: Option<&'a Value>,
+    videos: &'a [Value],
+    season: i64,
+    episode: i64,
+) -> Option<(i64, &'a str)> {
+    let place = |video: &'a Value| {
+        let number = |key: &str| video.get(key).and_then(Value::as_i64);
+        let same_season = number("season") == Some(season);
+        let episode = number("episode").or_else(|| number("number"))?;
+        same_season.then_some((episode, video.get("id")?.as_str()?))
+    };
+    next.and_then(place).or_else(|| {
+        videos
+            .iter()
+            .filter_map(place)
+            .filter(|(number, _)| (1..episode).contains(number))
+            .max_by_key(|(number, _)| *number)
+    })
+}
+
+pub fn ready_sources(streams: Vec<Value>, video_id: &str, duration: f64) -> Vec<String> {
+    let limit = (duration * MAX_BYTES_PER_SECOND) as u64;
+    let mut found: Vec<(u64, String)> = parse_values(streams, "")
+        .into_iter()
+        .filter(|stream| match stream.stream_type {
+            StreamType::Debrid => stream.is_cached() == Some(true),
+            StreamType::Http => stream.is_cached() != Some(false),
+            _ => false,
+        })
+        .filter(|stream| stream.request_headers.is_empty())
+        .filter(|stream| {
+            let name = stream.filename.clone().unwrap_or_default();
+            stream_matches_episode(video_id, &[name])
+        })
+        .filter_map(|stream| {
+            let size = stream.size?;
+            let url = stream.url.filter(|url| url.starts_with("http"))?;
+            (SMALLEST_EPISODE_BYTES..=limit)
+                .contains(&size)
+                .then_some((size, url))
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+        .into_iter()
+        .take(SOURCES_TRIED)
+        .map(|(_, url)| url)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn next_episode_is_preferred_within_the_season() {
+        let videos: Vec<Value> = (1..=3)
+            .map(|n| json!({"id": format!("tt1:1:{n}"), "season": 1, "episode": n}))
+            .collect();
+        let next = json!({"id": "tt1:1:3", "season": 1, "episode": 3});
+        let other_season = json!({"id": "tt1:2:1", "season": 2, "episode": 1});
+        assert_eq!(
+            nearby_episode(Some(&next), &videos, 1, 2),
+            Some((3, "tt1:1:3"))
+        );
+        assert_eq!(
+            nearby_episode(Some(&other_season), &videos, 1, 3),
+            Some((2, "tt1:1:2"))
+        );
+        assert_eq!(nearby_episode(None, &videos, 1, 1), None);
+    }
+
+    #[test]
+    fn only_small_ready_sources_of_that_episode_are_read() {
+        let source = |id: &str, name: &str, file: &str, size: u64| {
+            json!({
+                "name": name, "url": format!("https://cdn.example/{id}"),
+                "behaviorHints": {"filename": file, "videoSize": size}
+            })
+        };
+        let file = "Example.Show.S01E03.1080p.mkv";
+        let mut torrent = source("torrent", "Example", file, 200_000_000);
+        torrent["infoHash"] = json!("a".repeat(40));
+        torrent.as_object_mut().unwrap().remove("url");
+        let streams = vec![
+            source("big", "[TB⚡] Example", file, 9_000_000_000),
+            source("ready", "[TB⚡] Example", file, 400_000_000),
+            source("small", "[TB⚡] Example", file, 300_000_000),
+            source("waiting", "[TB⏳] Example", file, 200_000_000),
+            source(
+                "other",
+                "[TB⚡] Example",
+                "Example.Show.S01E04.mkv",
+                100_000_000,
+            ),
+            torrent,
+        ];
+        assert_eq!(
+            ready_sources(streams, "tt1:1:3", 1440.0),
+            ["https://cdn.example/small", "https://cdn.example/ready"]
+        );
+    }
 
     fn noise(seed: u32, length: usize) -> Vec<u32> {
         let mut state = seed;

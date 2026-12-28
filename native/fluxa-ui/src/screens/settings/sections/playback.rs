@@ -151,14 +151,15 @@ pub(in super::super) const VIDEO_GROUPS: [(usize, &str); 3] = [
     (4, "settings.group.player_advanced"),
 ];
 
-pub(in super::super) const SKIP_SETTINGS: [SettingsRow; 4] = [
+pub(in super::super) const SKIP_SETTINGS: [SettingsRow; 5] = [
     row("Auto skip intro", "autoSkipIntro", &[]),
     row("Anime skip integration", "useAnimeSkip", &[]),
     row("Chapter skip", "useChapterSkip", &[]),
     row("Skip segments", "useSkipSegments", &[]),
+    row("Compare nearby episode", "compareNearbyEpisode", &[]),
 ];
 
-pub(in super::super) const SKIP_GROUPS: [(usize, &str); 1] = [(4, "settings.group.skipping")];
+pub(in super::super) const SKIP_GROUPS: [(usize, &str); 1] = [(5, "settings.group.skipping")];
 
 pub(in super::super) const LANGUAGE_OPTIONS: &[&str] = &[
     "none", "af", "am", "hy", "az", "id", "ms", "be", "bn", "bs", "bg", "my", "ca", "zh", "cy",

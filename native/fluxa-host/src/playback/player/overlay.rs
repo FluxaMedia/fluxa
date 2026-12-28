@@ -1,9 +1,10 @@
 use crate::Snapshot;
 use fluxa_effects::now_ms;
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use fluxa_core::player::theme_prints;
 use fluxa_ui::{ChapterSpan, NextEpisodeCard, SegmentSpan, SkipCard, SkipKind};
 use serde_json::{Map, Value, json};
 use web_time::Instant;
@@ -13,6 +14,7 @@ use crate::state::actions::preferences;
 use crate::{SessionHandle, core_value, host_log, profile_language};
 
 const MAX_LISTEN_BYTES: f64 = 500_000_000.0;
+const NEARBY_WAIT: Duration = Duration::from_secs(60);
 const PLAN_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -42,6 +44,7 @@ pub(super) struct Overlay {
     themes: Vec<Value>,
     heard: Vec<String>,
     listening: Option<Receiver<Option<Value>>>,
+    nearby_urls: Arc<OnceLock<Vec<String>>>,
 }
 
 struct Lookup {
@@ -520,7 +523,36 @@ fn heavy(stream: Option<&Value>, duration: f64, length: f64) -> bool {
     size / duration.max(1.0) * length > MAX_LISTEN_BYTES
 }
 
-fn listen_for_themes(player: &mut PlayerSession, snapshot: &Snapshot) {
+fn nearby(
+    player: &PlayerSession,
+    session: &SessionHandle,
+    season: i64,
+    episode: i64,
+) -> Option<themes::Nearby> {
+    let overlay = &player.overlay;
+    if overlay.prefs.as_ref()?["compareNearbyEpisode"] != true {
+        return None;
+    }
+    let videos = player.meta.get("videos")?.as_array()?;
+    let (episode, id) =
+        theme_prints::nearby_episode(overlay.next_episode.as_ref(), videos, season, episode)?;
+    let mut meta = player.meta.clone();
+    meta["lastVideoId"] = json!(id);
+    let executor = session.executor();
+    let duration = player.status.duration;
+    Some(themes::Nearby {
+        episode,
+        urls: overlay.nearby_urls.clone(),
+        ask: Box::new(move || {
+            executor
+                .nearby_sources(meta, duration)
+                .recv_timeout(NEARBY_WAIT)
+                .unwrap_or_default()
+        }),
+    })
+}
+
+fn listen_for_themes(player: &mut PlayerSession, session: &SessionHandle, snapshot: &Snapshot) {
     if let Some(receiver) = player.overlay.listening.as_ref() {
         match receiver.try_recv() {
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
@@ -573,7 +605,8 @@ fn listen_for_themes(player: &mut PlayerSession, snapshot: &Snapshot) {
             episode,
             duration,
         };
-        themes::listen(url, episode, part)
+        let nearby = nearby(player, session, season, episode.episode);
+        themes::listen(url, episode, part, nearby)
     };
     player.overlay.heard.push(kind);
     player.overlay.listening = listening;
@@ -667,7 +700,7 @@ pub(super) fn tick(
     load_addon_subtitles(player, session, video, snapshot, &saved);
     tick_scrobble(player, session, snapshot);
     refresh_plan(player);
-    listen_for_themes(player, snapshot);
+    listen_for_themes(player, session, snapshot);
     prefetch_next_streams(player, session, snapshot);
     auto_skip(player, video);
     player.overlay.countdown_done()

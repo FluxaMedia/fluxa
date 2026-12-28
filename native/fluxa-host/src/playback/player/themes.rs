@@ -1,6 +1,6 @@
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 
@@ -23,29 +23,41 @@ pub(super) struct Episode {
     pub duration: f64,
 }
 
+pub(super) struct Nearby {
+    pub episode: i64,
+    pub urls: Arc<OnceLock<Vec<String>>>,
+    pub ask: Box<dyn FnOnce() -> Vec<String> + Send>,
+}
+
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub(super) fn listen(
     _url: &str,
     _episode: Episode,
     _part: Part,
+    _nearby: Option<Nearby>,
 ) -> Option<Receiver<Option<Value>>> {
     None
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-pub(super) fn listen(url: &str, episode: Episode, part: Part) -> Option<Receiver<Option<Value>>> {
+pub(super) fn listen(
+    url: &str,
+    episode: Episode,
+    part: Part,
+    nearby: Option<Nearby>,
+) -> Option<Receiver<Option<Value>>> {
     let folder = FOLDER.get()?.clone();
     let url = url.to_owned();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = sender.send(desktop::find(&folder, &url, &episode, &part));
+        let _ = sender.send(desktop::find(&folder, &url, &episode, &part, nearby));
     });
     Some(receiver)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod desktop {
-    use super::{Episode, Part};
+    use super::{Episode, Nearby, Part};
     use fluxa_core::player::theme_prints::{ThemePrint, shared_theme};
     use rusty_chromaprint::{Configuration, Fingerprinter};
     use serde_json::{Value, json};
@@ -163,20 +175,53 @@ mod desktop {
         }
     }
 
-    pub(super) fn find(folder: &Path, url: &str, episode: &Episode, part: &Part) -> Option<Value> {
-        let path = folder.join(name(episode, part));
-        let current = match load(&path) {
-            Some(print) => print,
-            None => {
-                let samples = fluxa_mpv::record(url, part.start, part.length)?;
-                let print = print(part.start, &samples)?;
-                std::fs::create_dir_all(folder).ok()?;
-                save(&path, &print).ok()?;
-                prune(folder);
-                print
-            }
+    fn hear(folder: &Path, url: &str, name: &str, start: f64, length: f64) -> Option<ThemePrint> {
+        let path = folder.join(name);
+        if let Some(print) = load(&path) {
+            return Some(print);
+        }
+        let samples = fluxa_mpv::record(url, start, length)?;
+        let print = print(start, &samples)?;
+        std::fs::create_dir_all(folder).ok()?;
+        save(&path, &print).ok()?;
+        prune(folder);
+        Some(print)
+    }
+
+    fn hear_nearby(
+        folder: &Path,
+        episode: &Episode,
+        part: &Part,
+        nearby: Nearby,
+    ) -> Option<ThemePrint> {
+        let start = if part.start > 0.0 { -part.length } else { 0.0 };
+        let other = Episode {
+            show: episode.show.clone(),
+            season: episode.season,
+            episode: nearby.episode,
+            duration: 0.0,
         };
-        let theme = neighbours(folder, episode, part)
+        let name = name(&other, part);
+        nearby
+            .urls
+            .get_or_init(nearby.ask)
+            .iter()
+            .find_map(|url| hear(folder, url, &name, start, part.length))
+    }
+
+    pub(super) fn find(
+        folder: &Path,
+        url: &str,
+        episode: &Episode,
+        part: &Part,
+        nearby: Option<Nearby>,
+    ) -> Option<Value> {
+        let current = hear(folder, url, &name(episode, part), part.start, part.length)?;
+        let mut known = neighbours(folder, episode, part);
+        if known.is_empty() {
+            known.extend(nearby.and_then(|nearby| hear_nearby(folder, episode, part, nearby)));
+        }
+        let theme = known
             .iter()
             .find_map(|previous| shared_theme(&current, previous))?;
         Some(json!({
