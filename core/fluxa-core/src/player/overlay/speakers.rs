@@ -7,9 +7,9 @@ const JUMP_SECONDS: f64 = 5.0;
 const PIECE_SECONDS: f64 = 15.0;
 const NAMELESS_LIMIT: usize = 12;
 const SHOWN: usize = 4;
-const SIGN_NAMES: [&str; 13] = [
-    "caption", "ed", "karaoke", "lyrics", "note", "op", "screen", "sign", "signs", "song", "songs",
-    "text", "title",
+const SIGN_NAMES: [&str; 17] = [
+    "caption", "chptr", "ed", "karaoke", "lyrics", "note", "op", "screen", "sign", "signs", "song",
+    "songs", "text", "title", "titolo", "type", "надпись",
 ];
 const SONG_AND_SIGN_STYLES: [&str; 11] = [
     "ed", "ending", "karaoke", "lyrics", "op", "opening", "sign", "signs", "song", "songs", "title",
@@ -206,10 +206,15 @@ fn dialogue(raw: &str) -> Option<Line<'_>> {
         return None;
     };
     let name = name.split('(').next().unwrap_or_default().trim();
+    let name = if name.eq_ignore_ascii_case("ntp") { "" } else { name };
     if typeset(text)
         || !visible(text)
         || song_or_sign(style)
-        || SIGN_NAMES.contains(&name.to_lowercase().as_str())
+        || name
+            .to_lowercase()
+            .split(" - ")
+            .next()
+            .is_some_and(|name| SIGN_NAMES.contains(&name))
     {
         return None;
     }
@@ -405,6 +410,14 @@ mod tests {
             .iter()
             .map(|speaker| (speaker["name"].as_str().unwrap(), speaker["actor"].as_str()))
             .collect()
+    }
+
+    #[test]
+    fn placeholder_names_move_on_to_the_next_track() {
+        let heard: Vec<String> = (0..12).map(|at| line(at, "NTP", "Hi")).collect();
+        let first = step(&json!({}), 12.0, &heard);
+        assert!(shown(&first).is_empty());
+        assert_eq!(step(&first["state"], 12.0, &[])["track"], "3");
     }
 
     #[test]
