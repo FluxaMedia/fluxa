@@ -9,6 +9,7 @@ pub(crate) mod segments;
 pub(crate) mod sessions;
 pub(crate) mod streams;
 pub(crate) mod subtitles;
+pub mod theme_prints;
 pub(crate) mod thumbnail_cache;
 pub mod trickplay;
 

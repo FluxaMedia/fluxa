@@ -6,7 +6,7 @@ pub(crate) use tick::player_tick_plan_json;
 pub(crate) use toast::player_toast_plan_json;
 pub(crate) use tracks::player_track_plan_json;
 
-use crate::player::segments::reconcile_with_chapters;
+use crate::player::segments::{listening_plan, reconcile_with_chapters, settle_with_themes};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -82,6 +82,7 @@ struct OverlayInput {
     dismissed: Vec<String>,
     next_dismissed: bool,
     anime: bool,
+    themes: Vec<Value>,
 }
 
 #[derive(Serialize)]
@@ -131,6 +132,7 @@ struct OverlayPlan {
     segments: Vec<SegmentSpan>,
     skip: Option<SkipCard>,
     next: Option<NextCard>,
+    listen: Vec<Value>,
 }
 
 pub(crate) fn player_overlay_plan_json(input: &str) -> Option<String> {
@@ -143,6 +145,7 @@ pub(crate) fn player_overlay_plan_json(input: &str) -> Option<String> {
         segments: segment_spans(&input, duration),
         skip,
         next,
+        listen: listen(&input, duration),
     };
     serde_json::to_string(&plan).ok()
 }
@@ -184,18 +187,35 @@ fn chapter_spans(chapters: &[Chapter], duration: i64) -> Vec<ChapterSpan> {
     spans
 }
 
-fn merged_segments(input: &OverlayInput, duration: i64) -> Vec<Segment> {
-    let chapters: Vec<(i64, &str)> = input
+fn chapter_starts(input: &OverlayInput) -> Vec<(i64, &str)> {
+    input
         .chapters
         .iter()
         .filter(|_| input.prefs.use_chapter_skip)
         .map(|chapter| (chapter.start_ms, chapter.title.as_str()))
-        .collect();
-    reconcile_with_chapters(input.segments.clone(), &chapters, duration, input.anime)
+        .collect()
+}
+
+fn settled(input: &OverlayInput, duration: i64) -> Vec<Value> {
+    let chapters = chapter_starts(input);
+    let merged = reconcile_with_chapters(input.segments.clone(), &chapters, duration, input.anime);
+    settle_with_themes(merged, &input.segments, &input.themes, &chapters, duration)
+}
+
+fn merged_segments(input: &OverlayInput, duration: i64) -> Vec<Segment> {
+    settled(input, duration)
         .into_iter()
         .filter_map(|value| serde_json::from_value::<Segment>(value).ok())
         .filter(|segment| segment.end_time > segment.start_time)
         .collect()
+}
+
+fn listen(input: &OverlayInput, duration: i64) -> Vec<Value> {
+    if !input.anime || duration <= 0 || !input.prefs.use_skip_segments {
+        return Vec::new();
+    }
+    let merged = settled(input, duration);
+    listening_plan(&merged, &input.segments, &chapter_starts(input), duration)
 }
 
 fn card_segments(input: &OverlayInput, duration: i64) -> Vec<Segment> {

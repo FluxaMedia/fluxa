@@ -871,6 +871,7 @@ impl FluxaHost {
     pub fn start_session(&self, data_dir: PathBuf) -> Result<(), String> {
         load_user_theme(&data_dir);
         skins::load(&data_dir);
+        playback::player::themes::keep_in(data_dir.join("theme-prints"));
         #[cfg(target_os = "android")]
         fluxa_mpv::set_scratch_dir(data_dir.clone());
         let storage = Storage::open(data_dir.clone())?;
