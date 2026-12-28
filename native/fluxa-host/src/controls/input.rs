@@ -490,24 +490,36 @@ fn grip_pointer(state: &mut RendererState, phase: PointerPhase, position: [f32; 
 pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, position: [f32; 2]) {
     if phase == PointerPhase::Down {
         state.pointer_down_at = position;
+        state.pointer_slid = false;
     }
+    let [from_x, from_y] = state.pointer_down_at;
+    state.pointer_slid |= (position[0] - from_x).hypot(position[1] - from_y) > scroll_feel(state).touch_slop();
     if grip_pointer(state, phase, position) {
         return;
     }
     if input_layer(state) != InputLayer::Screen {
         let at = Pos2::new(position[0], position[1]);
-        match phase {
-            PointerPhase::Down => crate::playback::player::press(state, at),
-            PointerPhase::Move => crate::playback::player::drag(state, at),
-            PointerPhase::Up if crate::playback::player::release(state) => {
-                pan(state, phase, position);
-                drop_press(state);
-                return;
+        let sped_up = match phase {
+            PointerPhase::Down => {
+                crate::playback::player::press(state, at);
+                false
             }
-            PointerPhase::Up => {}
+            PointerPhase::Move => {
+                crate::playback::player::drag(state, at);
+                false
+            }
+            PointerPhase::Up => crate::playback::player::release(state),
+        };
+        let was_scrolling = state.touch_scrolled;
+        let scrolling = pan(state, phase, position);
+        match phase {
+            PointerPhase::Up if sped_up || scrolling || state.pointer_slid => drop_press(state),
+            PointerPhase::Move if scrolling && !was_scrolling => {
+                state.input_events.push(fluxa_input::Event::PointerGone);
+            }
+            _ if scrolling => {}
+            _ => forward_pointer(state, phase, at),
         }
-        pan(state, phase, position);
-        forward_pointer(state, phase, Pos2::new(position[0], position[1]));
         return;
     }
     if nav_drag(state, phase, position) {
@@ -546,7 +558,7 @@ pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, posi
             if std::mem::take(&mut state.field_touch) {
                 forward_pointer(state, phase, Pos2::new(position[0], position[1]));
             }
-            if pan(state, phase, position) {
+            if pan(state, phase, position) || state.pointer_slid {
                 return;
             }
         }

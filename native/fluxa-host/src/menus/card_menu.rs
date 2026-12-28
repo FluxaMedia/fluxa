@@ -1178,6 +1178,7 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     state.touch_down_at = None;
     if open_at(state, Pos2::new(start[0], start[1])) {
+        state.pointer_slid = true;
         fluxa_ui::buzz(fluxa_ui::Haptic::LongPress);
     }
 }

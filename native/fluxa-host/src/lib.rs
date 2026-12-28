@@ -231,6 +231,7 @@ struct RendererState {
     prefetched: Option<String>,
     touch_start: Option<[f32; 2]>,
     pointer_down_at: [f32; 2],
+    pointer_slid: bool,
     player_tap: Option<(Instant, bool, bool)>,
     touch_last: Option<[f32; 2]>,
     touch_last_at: Option<Instant>,
@@ -537,6 +538,7 @@ impl FluxaHost {
             prefetched: None,
             touch_start: None,
             pointer_down_at: [0.0; 2],
+            pointer_slid: false,
             player_tap: None,
             touch_last: None,
             touch_last_at: None,
@@ -1226,5 +1228,53 @@ mod tests {
             playback::player::expand(state);
             assert_eq!(controls::input::active_route(state), Route::Player);
         });
+    }
+
+    fn released_on(host: &FluxaHost, path: &[f32], list_max: f32) -> Vec<f32> {
+        host.with_state(|state| {
+            state.player = Some(playback::player::PlayerSession::new(json!({})));
+            state.scroll_regions = (
+                Route::Player,
+                vec![fluxa_ui::ScrollRegion {
+                    id: fluxa_ui::ScrollId::Pane(0),
+                    axis: fluxa_ui::ScrollAxis::Vertical,
+                    rect: fluxa_ui::gfx::Rect::from_min_max(Pos2::ZERO, Pos2::new(400.0, 800.0)),
+                    max: list_max,
+                    lead: 0.0,
+                }],
+            );
+        });
+        host.pointer(PointerPhase::Down, 200.0, path[0]);
+        for y in &path[1..] {
+            host.pointer(PointerPhase::Move, 200.0, *y);
+        }
+        host.pointer(PointerPhase::Up, 200.0, path[path.len() - 1]);
+        host.with_state(|state| {
+            state
+                .input_events
+                .iter()
+                .filter_map(|event| match event {
+                    fluxa_input::Event::PointerButton { pos, pressed: false, .. } => Some(pos.y),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn dragging_the_source_list_never_picks_a_source() {
+        for list_max in [500.0, 0.0] {
+            let host = FluxaHost::new(1.0, None);
+            assert_eq!(released_on(&host, &[400.0, 380.0, 340.0], list_max), [-1.0]);
+            let host = FluxaHost::new(1.0, None);
+            assert_eq!(released_on(&host, &[400.0, 380.0, 400.0], list_max), [-1.0]);
+        }
+    }
+
+    #[test]
+    fn a_slightly_shaky_tap_still_picks_a_source() {
+        let host = FluxaHost::new(1.0, None);
+        assert_eq!(released_on(&host, &[400.0, 404.0], 500.0), [404.0]);
     }
 }
