@@ -51,31 +51,38 @@
 
   .nav-dock .navbar {
     width: 100%;
-    gap: var(--gap-tight);
-    padding: var(--space-2);
-    background: #0E0E0EF7;
-    border: 1px solid #272727;
-    border-radius: var(--radius-pill);
+    max-width: 400px;
+    gap: 0;
+    padding: var(--step-6);
+    background: #181818BD;
+    border: 1px solid #FFFFFF1C;
+    border-radius: calc(var(--radius) * 2.6);
   }
   .nav-dock .navbar a {
     flex-grow: 1;
+    width: 0;
+    height: 56px;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     gap: var(--step-4);
-    padding: var(--step-4) 0;
-    height: 3.6rem;
-    border-radius: var(--radius-pill);
-    color: var(--text-muted);
+    padding: 0;
+    border-radius: calc(var(--radius) * 2);
   }
-  .nav-dock .navbar .navbar-item { color: var(--ink-subtle); }
+  .nav-dock .navbar .navbar-item { color: #FFFFFFB8; }
   .nav-dock .navbar .navbar-item-active { color: var(--ink-full); }
-  .nav-dock .navbar .me { padding: var(--space-1) var(--space-4); }
   .nav-dock .navbar a:selected, .nav-dock .navbar-item-active {
-    background: var(--ink-raised);
+    background: #FFFFFF26;
     color: var(--ink-full);
   }
-  .nav-dock .tab-label { font-size: calc(11px * var(--text-scale)); font-weight: 700; }
+  .nav-dock .nav-avatar,
+  .nav-dock .nav-avatar .avatar-img,
+  .nav-dock .nav-avatar .avatar-blank,
+  .nav-dock .nav-avatar .avatar-placeholder {
+    width: 22px;
+    height: 22px;
+  }
+  .nav-dock .tab-label { font-size: calc(11px * var(--text-scale)); font-weight: 600; }
 
   .detail-hero .actions { direction: column; width: 100%; align-items: stretch; gap: var(--step-14); }
   .detail-hero .actions .primary { height: 48px; width: 100%; }

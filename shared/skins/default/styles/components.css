@@ -71,6 +71,7 @@ dialog[wider] { max-width: 35rem; }
 }
 .navbar a { gap: var(--gap-snug); padding: var(--space-1) var(--space-4); }
 .navbar .me { padding: var(--space-1) var(--space-4); }
+.nav-avatar, .nav-avatar .avatar-img, .nav-avatar .avatar-blank { width: 34px; height: 34px; }
 .navbar-item { color: var(--ink-subtle); border-radius: var(--radius-pill); }
 .navbar-item:focus { background: var(--ink-strong); outline: none; }
 .navbar-item-active { color: var(--ink-full); border-radius: var(--radius-pill); }

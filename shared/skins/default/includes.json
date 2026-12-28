@@ -126,10 +126,10 @@
         "children": [
           {
             "include": "avatar",
+            "class": "nav-avatar",
             "with": {
               "image": "home.profileAvatarUrl",
               "name": "home.profileName",
-              "size": "34",
               "badge": "nav.update.icon",
               "ring": "nav.update.ring"
             }
