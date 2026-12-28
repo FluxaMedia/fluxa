@@ -65,7 +65,7 @@ enum Stage {
         track: String,
         starts: Vec<f64>,
         length: f64,
-        pending: Option<Receiver<Option<String>>>,
+        pending: Option<Receiver<Option<super::backend::ExtractedSubtitle>>>,
         collected: String,
     },
     Addon(Receiver<Option<String>>),
