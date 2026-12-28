@@ -291,6 +291,27 @@
       }
     ]
   },
+  "poster_art": {
+    "type": "image",
+    "when": "!card.collectionShape",
+    "src": "{card.artworkUrl}",
+    "class": "poster-art {card.shape} surface solid",
+    "props": {
+      "posterOnly": true,
+      "overlayCard": "{card.id}",
+      "rank": "{card.rank}"
+    }
+  },
+  "poster_art_folder": {
+    "type": "image",
+    "when": "card.collectionShape",
+    "src": "{card.artworkUrl}",
+    "class": "poster-art {card.collectionShape} surface solid",
+    "props": {
+      "fit": "contain",
+      "posterOnly": true
+    }
+  },
   "card": {
     "type": "column",
     "class": "poster {card.collectionShape} {card.shape}",
@@ -309,25 +330,10 @@
         "type": "stack",
         "children": [
           {
-            "type": "image",
-            "when": "!card.collectionShape",
-            "src": "{card.artworkUrl}",
-            "class": "poster-art {card.shape} surface solid",
-            "props": {
-              "posterOnly": true,
-              "overlayCard": "{card.id}",
-              "rank": "{card.rank}"
-            }
+            "include": "poster_art"
           },
           {
-            "type": "image",
-            "when": "card.collectionShape",
-            "src": "{card.artworkUrl}",
-            "class": "poster-art {card.collectionShape} surface solid",
-            "props": {
-              "fit": "contain",
-              "posterOnly": true
-            }
+            "include": "poster_art_folder"
           },
           {
             "type": "image",

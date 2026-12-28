@@ -48,7 +48,15 @@
   .panel-list.tuning .chip:focus .chip-label { color: #000000; }
 
   .menu-focus { direction: row; }
-  .menu-focus-art, .menu-focus .continue { width: 26rem; }
+  .menu-focus .poster,
+  .menu-focus .poster-art { width: 12rem; }
+  .menu-focus .poster.square,
+  .menu-focus .poster-art.square { width: 16rem; }
+  .menu-focus .continue,
+  .menu-focus .poster.wide,
+  .menu-focus .poster.landscape,
+  .menu-focus .poster-art.wide,
+  .menu-focus .poster-art.landscape { width: 26rem; }
   .menu-focus .continue-art { width: 26rem; height: 14.625rem; }
 
   .sources-modal, .sources-screen { display: none; }

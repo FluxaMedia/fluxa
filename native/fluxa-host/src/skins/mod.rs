@@ -200,7 +200,6 @@ fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::Libra
     });
     let origin = view
         .origin
-        .filter(|_| card.as_ref().is_some_and(|card| card["continue"] == true))
         .map(|[x, y, width, height]| format!("{x} {y} {width} {height}"));
     json!({
         "title": view.title,

@@ -34,7 +34,14 @@
   .hero-content .logo-center { display: flex; }
   .hero-content .ratings, .hero-content .actions { justify-content: center; }
 
-  .menu-focus-art { width: 92vw; }
+  .menu-focus .poster,
+  .menu-focus .poster-art { width: 56vw; }
+  .menu-focus .poster.square,
+  .menu-focus .poster-art.square { width: 72vw; }
+  .menu-focus .poster.wide,
+  .menu-focus .poster.landscape,
+  .menu-focus .poster-art.wide,
+  .menu-focus .poster-art.landscape { width: 92vw; }
   .menu-focus .continue { width: 92vw; }
   .menu-focus .continue-art { width: 92vw; height: 13.5rem; }
 }

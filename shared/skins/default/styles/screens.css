@@ -190,7 +190,7 @@ hero-synopsis-size { font-size: var(--text-md); }
   hero-metadata-size { font-size: calc(15px * var(--text-scale)); }
 }
 
-h1, .page-title, .welcome-title, .menu-focus-title { font-size: var(--text-xl); font-weight: 700; }
+h1, .page-title, .welcome-title { font-size: var(--text-xl); font-weight: 700; }
 
 h3, .empty-title, .sources-episode { font-size: var(--text-lg); font-weight: 600; }
 
@@ -330,17 +330,17 @@ button:active,
 .menu-settle { animation: pop-in slow; }
 .menu-focus-items { animation: none; }
 .menu-fly .menu-focus-items { animation: fade-in slow; }
-.menu-focus-art {
-  width: 40rem;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--radius-lg);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
-}
+.menu-focus .poster,
+.menu-focus .poster-art { width: 14rem; }
+.menu-focus .poster.wide,
+.menu-focus .poster.landscape,
+.menu-focus .poster-art.wide,
+.menu-focus .poster-art.landscape { width: 40rem; }
+.menu-focus .poster.square,
+.menu-focus .poster-art.square { width: 20rem; }
 .menu-focus .continue { width: 40rem; }
 .menu-focus .continue-art { width: 40rem; height: 22.5rem; }
 .menu-focus .continue-mark { display: flex; width: 14rem; height: 5rem; }
-.menu-focus-kicker { font-weight: 700; color: var(--ink-text); }
-.menu-focus-logo { width: 16rem; height: 5rem; flex-grow: 0; }
 
 .modal { height: 90vh; overflow: hidden; }
 
