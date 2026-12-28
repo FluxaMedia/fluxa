@@ -114,6 +114,8 @@ pub unsafe extern "C" fn fluxa_renderer_video_status(
     position: f64,
     duration: f64,
     paused: bool,
+    muted: bool,
+    volume: f64,
     has_frame: bool,
     buffering: f32,
     error: *const c_char,
@@ -122,8 +124,8 @@ pub unsafe extern "C" fn fluxa_renderer_video_status(
         position,
         duration,
         paused,
-        muted: false,
-        volume: 100.0,
+        muted,
+        volume,
         has_frame,
         error: unsafe { text(error) },
         chapters: Vec::new(),
@@ -305,6 +307,16 @@ pub unsafe extern "C" fn fluxa_renderer_set_window_focused(
 ) {
     if let Some(renderer) = unsafe { renderer.as_ref() } {
         renderer.set_window_focused(focused);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fluxa_renderer_set_external_display(
+    renderer: *const FluxaRenderer,
+    active: bool,
+) {
+    if let Some(renderer) = unsafe { renderer.as_ref() } {
+        renderer.set_external_display(active);
     }
 }
 

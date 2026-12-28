@@ -44,6 +44,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 .volume-slider { width: 7.5rem; height: 24px; opacity: 0; transition: normal; }
 .volume:hover .volume-slider, .volume-slider:focus { opacity: 1; outline: none; }
 .volume-fill { background: var(--ink-full); border-radius: var(--radius-sm); }
+.volume-shown .volume-slider { opacity: 1; }
 
 .button-note { font-size: var(--text-sm); font-weight: 700; color: var(--ink-full); }
 
@@ -107,6 +108,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
   to { opacity: 1; }
 }
 
+.player-loading-mark.still { animation: none; }
 .player-buffering-veil { background: rgba(0, 0, 0, 0.43); }
 
 .stats-panel { align-items: flex-start; border-radius: var(--radius-md); }

@@ -2449,6 +2449,7 @@
   "player.torrent_unresponsive_hint": "Eşler bulundu ama henüz hiçbirinde torrent bilgisi yok. Beklemeye devam ederse başka bir kaynak dene.",
   "player.status_buffering": "Arabelleğe alınıyor",
   "player.status_starting_playback": "Oynatma başlatılıyor",
+  "player.playing_external": "Harici ekranda oynatılıyor",
   "player.status_trying_next_source": "Sonraki kaynak deneniyor",
   "player.source_provider": "Sağlayıcı",
   "player.source_file": "Dosya",

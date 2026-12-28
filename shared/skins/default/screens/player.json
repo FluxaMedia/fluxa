@@ -116,6 +116,56 @@
     },
     {
       "type": "stack",
+      "when": "player.external && !player.buffering && !player.error",
+      "children": [
+        {
+          "type": "image",
+          "src": "{player.background}",
+          "props": {
+            "fit": "cover"
+          }
+        },
+        {
+          "type": "column",
+          "class": "player-loading-scrim fill-space"
+        },
+        {
+          "type": "column",
+          "children": [
+            {
+              "type": "column",
+              "class": "player-loading-mark still",
+              "children": [
+                {
+                  "include": "title_logo",
+                  "with": {
+                    "logo": "player.logo",
+                    "title": "player.title",
+                    "reveal": "player.logoReveal"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "tag": "h4",
+              "text": "{player.episodeTitle}",
+              "when": "player.episodeTitle"
+            },
+            {
+              "type": "text",
+              "text": "{player.externalLabel}",
+              "style": "body",
+              "class": "player-loading-status"
+            }
+          ],
+          "class": "fill-space centered splash"
+        }
+      ],
+      "class": "fullscreen fill-space"
+    },
+    {
+      "type": "stack",
       "when": "player.buffering && !player.error",
       "children": [
         {
@@ -446,7 +496,7 @@
             },
             {
               "type": "row",
-              "class": "volume desktop-only",
+              "class": "volume {player.volumeClass}",
               "when": "player.volume",
               "children": [
                 {

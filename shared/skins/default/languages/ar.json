@@ -2368,6 +2368,7 @@
   "player.torrent_unresponsive_hint": "تم العثور على نظراء لكن لا أحد منهم يملك بيانات التورنت بعد. جرّب مصدرًا آخر إذا استمر الانتظار.",
   "player.status_buffering": "جارٍ التخزين المؤقت",
   "player.status_starting_playback": "جارٍ بدء التشغيل",
+  "player.playing_external": "يتم التشغيل على شاشة خارجية",
   "player.status_trying_next_source": "جارٍ تجربة المصدر التالي",
   "player.source_provider": "المزوّد",
   "player.source_file": "الملف",

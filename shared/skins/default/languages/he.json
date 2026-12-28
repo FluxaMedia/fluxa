@@ -2368,6 +2368,7 @@
   "player.torrent_unresponsive_hint": "נמצאו עמיתים אך לאף אחד מהם אין עדיין את מטא-דאטה הטורנט. נסה מקור אחר אם ההמתנה נמשכת.",
   "player.status_buffering": "טוען לחיץ",
   "player.status_starting_playback": "מתחיל ניגון",
+  "player.playing_external": "מתנגן במסך חיצוני",
   "player.status_trying_next_source": "מנסה את המקור הבא",
   "player.source_provider": "ספק",
   "player.source_file": "קובץ",

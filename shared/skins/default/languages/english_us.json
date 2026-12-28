@@ -2449,6 +2449,7 @@
   "player.torrent_unresponsive_hint": "Peers were found but none has the torrent metadata yet. Try another source if this keeps waiting.",
   "player.status_buffering": "Buffering",
   "player.status_starting_playback": "Starting playback",
+  "player.playing_external": "Playing on external display",
   "player.status_trying_next_source": "Trying next source",
   "player.source_provider": "Provider",
   "player.source_file": "File",

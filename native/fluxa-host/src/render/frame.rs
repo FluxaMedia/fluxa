@@ -533,6 +533,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         model.volume_max = crate::playback::player::volume_max(state);
         model.video_hole = state.gpu.as_ref().is_some_and(|gpu| gpu.hdr_active());
         model.pip = state.pip;
+        model.external = state.external_display;
         crate::playback::player::apply_options(&mut model, &state.settings);
         crate::render::preview::decorate_player(&mut model);
         model

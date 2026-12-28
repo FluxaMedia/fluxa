@@ -337,6 +337,7 @@ struct RendererState {
     watch_panel: bool,
     window_fullscreen: bool,
     pip: bool,
+    external_display: bool,
     stream_badges: menus::stream_badges::State,
     applied_app_icon: Option<String>,
     updates: system::updates::State,
@@ -645,6 +646,7 @@ impl FluxaHost {
             watch_panel: false,
             window_fullscreen: false,
             pip: false,
+            external_display: false,
             stream_badges: Default::default(),
             applied_app_icon: None,
             updates: Default::default(),
@@ -963,7 +965,7 @@ impl FluxaHost {
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(true);
             match state.player.as_ref() {
-                Some(player) if enabled && player.can_pip() => 1 + player.status.paused as i32,
+                Some(player) if enabled && !state.external_display && player.can_pip() => 1 + player.status.paused as i32,
                 _ => 0,
             }
         })
@@ -972,6 +974,10 @@ impl FluxaHost {
 
     pub fn set_pip(&self, on: bool) {
         self.peek(|state| state.pip = on);
+    }
+
+    pub fn set_external_display(&self, on: bool) {
+        self.peek(|state| state.external_display = on);
     }
 
     pub fn set_window_fullscreen(&self, on: bool) {

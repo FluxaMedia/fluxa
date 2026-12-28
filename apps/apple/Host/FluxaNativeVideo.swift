@@ -100,6 +100,11 @@ final class FluxaNativeVideo {
         }
     }
 
+    func resetVolume() {
+        command("set", "volume", "100")
+        command("set", "mute", "no")
+    }
+
     private func create() -> OpaquePointer? {
         guard let mpv = mpv_create() else { return nil }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -386,6 +391,8 @@ final class FluxaNativeVideo {
             double("time-pos"),
             double("duration"),
             paused,
+            flag("mute"),
+            double("volume"),
             double("video-params/w") > 0,
             buffering ? 0 : -1,
             error

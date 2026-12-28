@@ -813,6 +813,7 @@ impl PlayerSession {
             minimized: self.minimized,
             minimizable: false,
             pip: false,
+            external: false,
             has_episodes: menu::has_episodes(self),
             can_change_source: !self.local && self.trailer.is_none(),
             can_open_externally: self.external_supported

@@ -390,6 +390,10 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
     model.has_previous = true;
     model.has_episodes = true;
     match scene.as_str() {
+        "external" => {
+            model.external = true;
+            model.status = None;
+        }
         "sources" => {
             model.passthrough = false;
             model.sources = Some(std::sync::Arc::new(sample_sources()));

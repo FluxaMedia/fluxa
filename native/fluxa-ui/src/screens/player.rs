@@ -44,6 +44,7 @@ pub struct PlayerModel {
     pub video: Option<TextureId>,
     pub video_hole: bool,
     pub passthrough: bool,
+    pub external: bool,
     pub subtitle: Option<String>,
     pub watch_button: bool,
     pub locked: bool,
@@ -634,6 +635,9 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "speed": player.options.speed,
         "settings": player.options.settings,
         "volume": player.options.volume,
+        "volumeClass": if player.external { "volume-shown" } else { "desktop-only" },
+        "external": player.external && player.has_video(),
+        "externalLabel": t("player.playing_external"),
         "fullscreen": player.options.fullscreen,
         "cast": player.options.cast,
         "changeSource": player.can_change_source,
@@ -668,7 +672,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             Vec::new()
         },
         "episodeTitle": player.episode_title,
-        "pause": player.show_pause_info && !player.pip,
+        "pause": player.show_pause_info && !player.pip && !player.external,
         "pauseLabel": t("player.youre_watching"),
         "chapter": player
             .chapter_at(player.position)

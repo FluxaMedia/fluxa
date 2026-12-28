@@ -73,6 +73,10 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         fluxa_renderer_external_finished(renderer, seconds)
     }
 
+    func setExternalDisplay(_ active: Bool) {
+        fluxa_renderer_set_external_display(renderer, active)
+    }
+
     func pushAction(_ json: String) {
         fluxa_renderer_push_action(renderer, json)
     }
