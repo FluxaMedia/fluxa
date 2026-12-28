@@ -914,15 +914,26 @@ fn canonical(name: &str) -> &str {
 }
 
 pub(crate) fn reveals(rule: &str, modifiers: &[&str]) -> bool {
-    cascade::stateful(&sheet(), rule, modifiers)
-        .iter()
-        .any(|block| {
-            block
-                .layer
-                .base
-                .opacity
-                .is_some_and(|opacity| opacity > 0.0)
-        })
+    thread_local! {
+        static REVEALS: std::cell::RefCell<Memo<bool>> = Default::default();
+    }
+    memoized(&REVEALS, rule, modifiers, |sheet| {
+        cascade::stateful(sheet, rule, modifiers)
+            .iter()
+            .any(|block| block.layer.base.opacity.is_some_and(|opacity| opacity > 0.0))
+    })
+}
+
+pub(crate) fn places() -> std::collections::HashSet<String> {
+    sheet()
+        .rules
+        .values()
+        .flat_map(|rule| &rule.blocks)
+        .flat_map(|block| &block.modifiers)
+        .map(|wanted| wanted.trim_start_matches('!'))
+        .filter(|wanted| wanted.ends_with("-child") || wanted.starts_with("nth-child("))
+        .map(str::to_owned)
+        .collect()
 }
 
 pub(crate) fn has_rule(rule: &str) -> bool {
