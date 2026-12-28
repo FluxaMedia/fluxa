@@ -2616,25 +2616,6 @@
       },
       {
         "type": "column",
-        "class": "continue-center mobile-only fill-space",
-        "children": [
-          {
-            "type": "row",
-            "class": "continue-go centred",
-            "children": [
-              {
-                "type": "icon",
-                "props": {
-                  "name": "PlayFilled",
-                  "size": 18
-                }
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "column",
         "tag": "footer",
         "class": "layer bottom continue-foot fill-space",
         "children": [
