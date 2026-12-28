@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, TryRecvError},
 };
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ash::vk::Handle as _;
@@ -30,6 +31,7 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub struct MpvBackend {
     wake: Wake,
     pending: Option<Receiver<Result<MpvPlayer, String>>>,
+    openers: Vec<JoinHandle<()>>,
     player: Option<MpvPlayer>,
     error: Option<String>,
     url: Option<String>,
@@ -47,6 +49,7 @@ impl MpvBackend {
         Self {
             wake,
             pending: None,
+            openers: Vec::new(),
             player: None,
             error: None,
             url: None,
@@ -76,7 +79,8 @@ impl MpvBackend {
         let plan = self.plan.clone();
         let audio = self.audio.clone();
         let wake = self.wake.clone();
-        std::thread::spawn(move || {
+        self.openers.retain(|opener| !opener.is_finished());
+        self.openers.push(std::thread::spawn(move || {
             let player = MpvPlayer::new(
                 &instance,
                 &device,
@@ -88,10 +92,19 @@ impl MpvBackend {
             );
             let _ = sender.send(player);
             wake();
-        });
+        }));
         self.url = Some(url.clone());
         self.pending = Some(receiver);
         self.preview = preview;
+    }
+}
+
+impl Drop for MpvBackend {
+    fn drop(&mut self) {
+        self.stop();
+        for opener in self.openers.drain(..) {
+            let _ = opener.join();
+        }
     }
 }
 

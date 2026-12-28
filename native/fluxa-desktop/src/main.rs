@@ -813,6 +813,15 @@ impl ApplicationHandler<LoopEvent> for App {
         }
     }
 
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(window) = self.window.as_ref() {
+            window.set_visible(false);
+        }
+        if let Some(host) = self.host.as_ref() {
+            host.close_video();
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_gamepad();
         let (Some(host), Some(window)) = (self.host.as_ref(), self.window.as_ref()) else {

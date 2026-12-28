@@ -939,6 +939,11 @@ impl FluxaHost {
         self.with_state(|state| state.video = Some(backend));
     }
 
+    pub fn close_video(&self) {
+        let video = self.with_state(|state| state.video.take());
+        drop(video);
+    }
+
     pub fn wants_landscape(&self) -> bool {
         self.peek(|state| {
             state
