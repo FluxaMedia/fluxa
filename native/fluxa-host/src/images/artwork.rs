@@ -24,6 +24,9 @@ const MAX_ARTWORK_TEXTURES: usize = 1024;
 const MIN_DECODED_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 384 * 1024 * 1024;
 const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
+const MIN_REEL_BYTES: usize = 32 * 1024 * 1024;
+const MAX_REEL_BYTES: usize = 192 * 1024 * 1024;
+const TILES_TOGETHER: Duration = Duration::from_millis(8);
 const LOW_MEMORY_TEXTURE_SHARE: u64 = 10;
 const LOW_MEMORY_DECODED_SHARE: u64 = 7;
 
@@ -97,6 +100,12 @@ struct ConvertedArtwork {
     frost: std::sync::Arc<[u8]>,
 }
 
+#[derive(Clone, Copy)]
+struct TextureUse {
+    last: u64,
+    frame: Option<u64>,
+}
+
 pub(crate) struct ArtworkLoader {
     converted: std::collections::VecDeque<ConvertedArtwork>,
     held_since: Option<Instant>,
@@ -111,8 +120,7 @@ pub(crate) struct ArtworkLoader {
     animation_slots: HashSet<String>,
     animation_inflight: HashSet<String>,
     latest_keys: HashMap<String, String>,
-    texture_last_used: HashMap<String, u64>,
-    texture_frame: HashMap<String, u64>,
+    uses: HashMap<fluxa_ui::gfx::TextureId, TextureUse, fluxa_ui::FastBuild>,
     decoded: DecodedCache,
     backdrop: Option<(String, String, [u32; 2])>,
     context: Option<fluxa_ui::gfx::Context>,
@@ -132,12 +140,91 @@ pub(crate) struct ArtworkAnimation {
     target_size: [u32; 2],
     size: [u32; 2],
     stream: Option<AnimationStream>,
+    reel: Reel,
 }
 
 struct AnimationStream {
-    frames: std::sync::mpsc::Receiver<fluxa_artwork::stream::StreamFrame>,
-    held: Option<fluxa_artwork::stream::StreamFrame>,
+    frames: std::sync::mpsc::Receiver<AnimationFrame>,
     next_frame_at: Instant,
+}
+
+struct AnimationFrame {
+    image: Arc<fluxa_ui::gfx::ColorImage>,
+    duration: Duration,
+    restarted: bool,
+}
+
+#[derive(Default)]
+struct Reel {
+    frames: Vec<AnimationFrame>,
+    bytes: usize,
+    state: ReelState,
+}
+
+#[derive(Default, Clone, Copy, PartialEq)]
+enum ReelState {
+    #[default]
+    Recording,
+    Playing(usize),
+    TooLong,
+}
+
+impl Reel {
+    fn blank(source: &fluxa_artwork::stream::MediaSource) -> Self {
+        Self {
+            state: match source {
+                fluxa_artwork::stream::MediaSource::Bytes(_) => ReelState::Recording,
+                fluxa_artwork::stream::MediaSource::Video(_) => ReelState::TooLong,
+            },
+            ..Default::default()
+        }
+    }
+
+    fn complete(&self) -> bool {
+        matches!(self.state, ReelState::Playing(_))
+    }
+
+    fn keep(&mut self, frame: &AnimationFrame, free: usize) {
+        if self.state != ReelState::Recording {
+            return;
+        }
+        if frame.restarted {
+            self.state = ReelState::Playing(1 % self.frames.len().max(1));
+            return;
+        }
+        let bytes = frame.image.pixels.len() * 4;
+        if bytes > free {
+            *self = Self {
+                state: ReelState::TooLong,
+                ..Default::default()
+            };
+            return;
+        }
+        self.bytes += bytes;
+        self.frames.push(AnimationFrame {
+            image: frame.image.clone(),
+            ..*frame
+        });
+    }
+
+    fn play(&mut self) -> Option<AnimationFrame> {
+        let ReelState::Playing(at) = &mut self.state else {
+            return None;
+        };
+        let frame = &self.frames[*at];
+        *at = (*at + 1) % self.frames.len();
+        Some(AnimationFrame {
+            image: frame.image.clone(),
+            ..*frame
+        })
+    }
+}
+
+fn reel_budget(total_kb: Option<u64>) -> usize {
+    if fluxa_artwork::low_memory() {
+        return 0;
+    }
+    total_kb.map_or(MIN_REEL_BYTES, |kb| (kb * 1024 / 128) as usize).clamp(MIN_REEL_BYTES, MAX_REEL_BYTES)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -175,6 +262,13 @@ impl fluxa_artwork::stream::FrameDecoder for VideoClip {
 }
 
 impl AnimationStream {
+    fn recorded() -> Self {
+        Self {
+            frames: std::sync::mpsc::sync_channel(0).1,
+            next_frame_at: Instant::now(),
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn spawn(source: fluxa_artwork::stream::MediaSource, target_size: [u32; 2]) -> Self {
         let (sender, frames) = std::sync::mpsc::sync_channel(2);
@@ -194,6 +288,12 @@ impl AnimationStream {
                     return;
                 };
                 while let Ok(frame) = stream.next_frame() {
+                    let size = [frame.image.width() as usize, frame.image.height() as usize];
+                    let frame = AnimationFrame {
+                        image: Arc::new(color_image(size, frame.image.into_raw())),
+                        duration: frame.duration,
+                        restarted: stream.restarted(),
+                    };
                     if sender.send(frame).is_err() {
                         break;
                     }
@@ -201,7 +301,6 @@ impl AnimationStream {
             });
         Self {
             frames,
-            held: None,
             next_frame_at: Instant::now(),
         }
     }
@@ -211,7 +310,6 @@ impl AnimationStream {
         let (_, frames) = std::sync::mpsc::sync_channel(1);
         Self {
             frames,
-            held: None,
             next_frame_at: Instant::now(),
         }
     }
@@ -237,8 +335,7 @@ impl ArtworkLoader {
             animation_slots: HashSet::new(),
             animation_inflight: HashSet::new(),
             latest_keys: HashMap::new(),
-            texture_last_used: HashMap::new(),
-            texture_frame: HashMap::new(),
+            uses: HashMap::default(),
             backdrop: None,
             decoded: DecodedCache::with_config(
                 clru::CLruCacheConfig::new(
@@ -455,8 +552,10 @@ impl ArtworkLoader {
                 self.animation_checked.insert(key.clone());
             }
             self.access_counter = self.access_counter.wrapping_add(1);
-            self.texture_last_used
-                .insert(key.clone(), self.access_counter);
+            if let Some(replaced) = self.textures.get(&key) {
+                self.uses.remove(&replaced.id());
+            }
+            self.uses.insert(texture.id(), TextureUse { last: self.access_counter, frame: None });
             self.textures.insert(key.clone(), texture);
             if let Some(source) = converted.animation_source {
                 if fluxa_artwork::low_memory() {
@@ -467,13 +566,10 @@ impl ArtworkLoader {
                         .cloned()
                         .collect::<Vec<_>>();
                     for other in stale {
-                        self.textures.remove(&other);
-                        self.texture_last_used.remove(&other);
-                        self.texture_frame.remove(&other);
-                        self.animations.remove(&other);
-                        self.animation_checked.remove(&other);
+                        self.evict(&other);
                     }
                 }
+                let reel = Reel::blank(&source);
                 self.animations.insert(
                     key,
                     ArtworkAnimation {
@@ -481,26 +577,15 @@ impl ArtworkLoader {
                         target_size,
                         size: [width, height],
                         stream: None,
+                        reel,
                     },
                 );
             }
             while self.over_texture_budget() {
-                let frame = self.frame;
-                let texture_frame = &self.texture_frame;
-                let Some(oldest) = self
-                    .texture_last_used
-                    .iter()
-                    .filter(|(key, _)| texture_frame.get(*key).is_none_or(|used| used + 1 < frame))
-                    .min_by_key(|(_, last_used)| *last_used)
-                    .map(|(key, _)| key.clone())
-                else {
+                let Some(oldest) = self.oldest_idle(|_| true) else {
                     break;
                 };
-                self.textures.remove(&oldest);
-                self.texture_last_used.remove(&oldest);
-                self.texture_frame.remove(&oldest);
-                self.animations.remove(&oldest);
-                self.animation_checked.remove(&oldest);
+                self.evict(&oldest);
             }
             self.evict_idle_animations();
             let (static_bytes, animation_bytes) = self.resident_bytes();
@@ -524,8 +609,12 @@ impl ArtworkLoader {
         for (key, animation) in &mut self.animations {
             if !active.contains(key) {
                 animation.stream = None;
+                if !animation.reel.complete() {
+                    animation.reel = Reel::blank(&animation.source);
+                }
             }
         }
+        let mut free = self.free_reel_bytes(&active);
         let mut next_frame_in = None;
         for key in &active {
             let Some(animation) = self.animations.get_mut(key) else {
@@ -534,11 +623,10 @@ impl ArtworkLoader {
             let Some(stream) = animation.stream.as_mut() else {
                 continue;
             };
-            if now >= stream.next_frame_at {
-                if stream.held.is_none() {
-                    stream.held = stream.frames.try_recv().ok();
-                }
-                if let Some(frame) = stream.held.take() {
+            if now + TILES_TOGETHER >= stream.next_frame_at {
+                let recorded = animation.reel.play();
+                let replayed = recorded.is_some();
+                if let Some(frame) = recorded.or_else(|| stream.frames.try_recv().ok()) {
                     let behind = now.saturating_duration_since(stream.next_frame_at);
                     let base = if behind > frame.duration * 2 {
                         now
@@ -546,15 +634,17 @@ impl ArtworkLoader {
                         stream.next_frame_at
                     };
                     stream.next_frame_at = base + frame.duration;
+                    if !replayed {
+                        let before = animation.reel.bytes;
+                        animation.reel.keep(&frame, free);
+                        free = (free + before).saturating_sub(animation.reel.bytes);
+                        if animation.reel.complete() {
+                            stream.frames = AnimationStream::recorded().frames;
+                        }
+                    }
                     if let Some(ArtworkTexture::Managed(texture)) = self.textures.get_mut(key) {
-                        let (width, height) = (frame.image.width(), frame.image.height());
-                        animation.size = [width, height];
-                        let image =
-                            color_image([width as usize, height as usize], frame.image.into_raw());
-                        texture.set(
-                            image,
-                            fluxa_ui::gfx::TextureOptions::LINEAR,
-                        );
+                        animation.size = frame.image.size.map(|side| side as u32);
+                        texture.set(frame.image, fluxa_ui::gfx::TextureOptions::LINEAR);
                     }
                 }
             }
@@ -569,6 +659,31 @@ impl ArtworkLoader {
         if let Some(wait) = next_frame_in {
             context.request_repaint_after(wait.max(Duration::from_millis(1)));
         }
+    }
+
+    fn free_reel_bytes(&mut self, active: &HashSet<String>) -> usize {
+        let budget = reel_budget(total_memory_kb());
+        let mut held = self.animations.values().map(|animation| animation.reel.bytes).sum::<usize>();
+        while held + budget / 8 > budget {
+            let used = |key: &String| {
+                let texture = self.textures.get(key)?;
+                self.uses.get(&texture.id()).map(|used| used.last)
+            };
+            let Some(idle) = self
+                .animations
+                .iter()
+                .filter(|(key, animation)| !active.contains(*key) && !animation.reel.frames.is_empty())
+                .min_by_key(|(key, _)| used(key))
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(animation) = self.animations.get_mut(&idle) {
+                held -= animation.reel.bytes;
+                animation.reel = Reel::blank(&animation.source);
+            }
+        }
+        budget.saturating_sub(held)
     }
 
     pub(crate) fn resident_bytes(&self) -> (usize, usize) {
@@ -592,6 +707,36 @@ impl ArtworkLoader {
         self.resident_bytes().0 as u64 > budget
     }
 
+    fn oldest_idle(&self, wanted: impl Fn(&String) -> bool) -> Option<String> {
+        self.textures
+            .iter()
+            .filter(|(key, _)| wanted(key))
+            .map(|(key, texture)| (key, self.uses.get(&texture.id())))
+            .filter(|(_, used)| {
+                used.and_then(|used| used.frame)
+                    .is_none_or(|frame| frame + 1 < self.frame)
+            })
+            .min_by_key(|(_, used)| used.map_or(0, |used| used.last))
+            .map(|(key, _)| key.clone())
+    }
+
+    fn evict(&mut self, key: &str) {
+        if let Some(texture) = self.textures.remove(key) {
+            self.uses.remove(&texture.id());
+        }
+        self.animations.remove(key);
+        self.animation_checked.remove(key);
+    }
+
+    pub(crate) fn mark_used(&mut self, id: fluxa_ui::gfx::TextureId) -> bool {
+        let Some(used) = self.uses.get_mut(&id) else {
+            return false;
+        };
+        self.access_counter = self.access_counter.wrapping_add(1);
+        *used = TextureUse { last: self.access_counter, frame: Some(self.frame) };
+        true
+    }
+
     fn evict_idle_animations(&mut self) {
         let budget = if fluxa_artwork::low_memory() {
             MAX_IDLE_ANIMATION_BYTES / 4
@@ -599,27 +744,12 @@ impl ArtworkLoader {
             MAX_IDLE_ANIMATION_BYTES
         };
         while self.resident_bytes().1 > budget {
-            let frame = self.frame;
-            let Some(oldest) = self
-                .animations
-                .keys()
-                .filter(|key| {
-                    !self.active_animations.contains(*key)
-                        && self
-                            .texture_frame
-                            .get(*key)
-                            .is_none_or(|used| used + 1 < frame)
-                })
-                .min_by_key(|key| self.texture_last_used.get(*key).copied().unwrap_or(0))
-                .cloned()
-            else {
+            let Some(oldest) = self.oldest_idle(|key| {
+                self.animations.contains_key(key) && !self.active_animations.contains(key)
+            }) else {
                 break;
             };
-            self.textures.remove(&oldest);
-            self.texture_last_used.remove(&oldest);
-            self.texture_frame.remove(&oldest);
-            self.animations.remove(&oldest);
-            self.animation_checked.remove(&oldest);
+            self.evict(&oldest);
         }
     }
 
@@ -671,17 +801,16 @@ impl ArtworkLoader {
             self.animation_slots.insert(key.clone());
         }
         self.access_counter = self.access_counter.wrapping_add(1);
-        if self.textures.contains_key(&key) {
-            self.texture_last_used
-                .insert(key.clone(), self.access_counter);
-            self.texture_frame.insert(key.clone(), self.frame);
+        if let Some(texture) = self.textures.get(&key) {
+            self.uses.insert(texture.id(), TextureUse { last: self.access_counter, frame: Some(self.frame) });
         }
         if let Some(animation) = self.animations.get_mut(&key) {
             if animation.stream.is_none() {
-                animation.stream = Some(AnimationStream::spawn(
-                    animation.source.clone(),
-                    animation.target_size,
-                ));
+                animation.stream = Some(if animation.reel.complete() {
+                    AnimationStream::recorded()
+                } else {
+                    AnimationStream::spawn(animation.source.clone(), animation.target_size)
+                });
             }
             let size = animation.size;
             let texture = self.textures.get(&key)?;
@@ -771,9 +900,7 @@ impl ArtworkLoader {
         let texture = self.create_texture(context, &key, image, false)?;
         let id = texture.id();
         self.latest_keys.insert(url, key.clone());
-        self.texture_last_used
-            .insert(key.clone(), self.access_counter);
-        self.texture_frame.insert(key.clone(), self.frame);
+        self.uses.insert(id, TextureUse { last: self.access_counter, frame: Some(self.frame) });
         self.textures.insert(key, texture);
         Some(id)
     }
@@ -822,21 +949,7 @@ impl ArtworkLoader {
         self.access_counter = self.access_counter.wrapping_add(1);
         if let Some(texture) = self.textures.get(&key) {
             if priority != ArtworkFetchPriority::Prefetch {
-                let id = texture.id();
-                match self.texture_last_used.get_mut(&key) {
-                    Some(used) => *used = self.access_counter,
-                    None => {
-                        self.texture_last_used
-                            .insert(key.clone(), self.access_counter);
-                    }
-                }
-                match self.texture_frame.get_mut(&key) {
-                    Some(frame) => *frame = self.frame,
-                    None => {
-                        self.texture_frame.insert(key, self.frame);
-                    }
-                }
-                return Some(id);
+                self.uses.insert(texture.id(), TextureUse { last: self.access_counter, frame: Some(self.frame) });
             }
             return Some(texture.id());
         }
@@ -984,6 +1097,39 @@ mod tests {
             .encode_frames(frames)
             .unwrap();
         std::fs::write(path, bytes).unwrap();
+    }
+
+    fn reel_frame(shade: u8, restarted: bool) -> super::AnimationFrame {
+        super::AnimationFrame {
+            image: std::sync::Arc::new(super::color_image([1, 1], vec![shade, 0, 0, 255])),
+            duration: std::time::Duration::from_millis(40),
+            restarted,
+        }
+    }
+
+    #[test]
+    fn recorded_loop_carries_on_where_the_decoder_stopped() {
+        let mut reel = super::Reel::default();
+        for shade in [1, 2, 3] {
+            reel.keep(&reel_frame(shade, false), 1024);
+        }
+        assert!(reel.play().is_none());
+        reel.keep(&reel_frame(1, true), 1024);
+        let shown = (0..5)
+            .map(|_| reel.play().unwrap().image.pixels[0][0])
+            .collect::<Vec<_>>();
+        assert_eq!(shown, [2, 3, 1, 2, 3]);
+        assert_eq!(reel.bytes, 12);
+    }
+
+    #[test]
+    fn loop_over_the_budget_keeps_streaming() {
+        let mut reel = super::Reel::default();
+        reel.keep(&reel_frame(1, false), 4);
+        reel.keep(&reel_frame(2, false), 0);
+        reel.keep(&reel_frame(1, true), 1024);
+        assert!(!reel.complete());
+        assert_eq!(reel.bytes, 0);
     }
 
     #[test]

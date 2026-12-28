@@ -3,7 +3,7 @@ use crate::gfx::{Align2, Color32, Id, Pos2, Rect, TextureId, Vec2};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::Hash, sync::OnceLock, time::Duration};
 
-pub use util::fast::Fx as FastHasher;
+pub use util::fast::{Build as FastBuild, Fx as FastHasher};
 mod geometry;
 mod input;
 mod render;
