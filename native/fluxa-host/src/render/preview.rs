@@ -805,6 +805,9 @@ pub(crate) fn start(state: &mut RendererState) {
 }
 
 pub(crate) fn queue_route(state: &mut RendererState) {
+    let inset = |name| setting(name).and_then(|value| value.parse::<f32>().ok()).unwrap_or(0.0);
+    state.safe_bottom = inset("FLUXA_PREVIEW_SAFE_BOTTOM");
+    state.keyboard_inset = inset("FLUXA_PREVIEW_KEYBOARD");
     let Some(target) = setting("FLUXA_PREVIEW") else {
         return;
     };

@@ -6725,7 +6725,8 @@
   "tab_dock": {
     "type": "fixed",
     "props": {
-      "anchor": "bottom"
+      "anchor": "bottom",
+      "keyboard": "over"
     },
     "children": [
       {

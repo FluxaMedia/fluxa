@@ -93,6 +93,7 @@ pub struct Viewport {
     /// Vertical content offset supplied by the platform input adapter.
     /// Headers and navigation remain fixed while the screen body scrolls.
     pub scroll_y: f32,
+    pub keyboard: f32,
     pub nav_lead: f32,
     pub side_inset: f32,
 }
@@ -111,6 +112,7 @@ impl Viewport {
             safe_left: Self::min_safe(form_factor).left,
             safe_right: Self::min_safe(form_factor).right,
             scroll_y: 0.0,
+            keyboard: 0.0,
             nav_lead: 0.0,
         }
     }
@@ -164,6 +166,12 @@ impl Viewport {
         } else {
             floor
         };
+        self
+    }
+
+    pub fn with_keyboard(mut self, inset: f32) -> Self {
+        self.keyboard = inset.clamp(0.0, self.height);
+        self.height -= self.keyboard;
         self
     }
 

@@ -725,11 +725,15 @@ impl FluxaHost {
 
     pub fn set_keyboard_inset(&self, inset_dp: f32) {
         self.with_state(|state| {
+            let before = state.keyboard_inset;
             state.keyboard_inset = if inset_dp.is_finite() {
                 inset_dp.max(0.0)
             } else {
                 0.0
             };
+            if state.keyboard_inset > before {
+                render::layout::reveal_field(state);
+            }
         });
     }
 

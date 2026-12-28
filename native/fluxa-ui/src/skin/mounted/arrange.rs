@@ -510,6 +510,11 @@ impl MountedSkin {
                 shift(child, target - bounds.min, &mut self.placed);
             }
         }
+        for node in pinned.iter().filter(|node| prop(&node.skin, "keyboard") == "over") {
+            for child in &node.children {
+                shift(child, Vec2::new(0.0, viewport.keyboard), &mut self.placed);
+            }
+        }
         for node in pinned {
             self.placed
                 .insert(node.id, Rect::from_min_size(Pos2::ZERO, total));
