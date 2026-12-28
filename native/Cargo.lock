@@ -2538,15 +2538,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fluxa-trickplay-gen"
-version = "0.1.0"
-dependencies = [
- "image",
- "reqwest",
- "tokio",
-]
-
-[[package]]
 name = "fluxa-ui"
 version = "0.1.0"
 dependencies = [
