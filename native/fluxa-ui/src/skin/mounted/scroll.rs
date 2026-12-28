@@ -312,22 +312,22 @@ impl MountedSkin {
     }
 
     fn dock_top(&self, view: f32) -> f32 {
-        fn docked(widgets: &[Widget], placed: &Placed, view: f32, top: &mut f32) {
+        fn docked(widgets: &[Widget], placed: &Placed, top: &mut f32) {
             for widget in widgets.iter().filter(|widget| !widget.style.hidden) {
                 match placed.get(&widget.id) {
-                    Some(rect) if rect.height() > 0.0 && rect.height() < view => {
+                    Some(rect) if rect.height() > 0.0 && rect.top() > 0.0 => {
                         *top = top.min(rect.top());
                     }
-                    _ => docked(&widget.children, placed, view, top),
+                    _ => docked(&widget.children, placed, top),
                 }
             }
         }
-        fn walk(widgets: &[Widget], placed: &Placed, view: f32, top: &mut f32) {
+        fn walk(widgets: &[Widget], placed: &Placed, top: &mut f32) {
             for widget in widgets.iter().filter(|widget| !widget.style.hidden) {
                 if widget.skin.kind == "fixed" && prop(&widget.skin, "anchor") == "bottom" {
-                    docked(&widget.children, placed, view, top);
+                    docked(&widget.children, placed, top);
                 } else {
-                    walk(&widget.children, placed, view, top);
+                    walk(&widget.children, placed, top);
                 }
             }
         }
@@ -335,7 +335,7 @@ impl MountedSkin {
             return top;
         }
         let mut top = view;
-        walk(&self.roots, &self.placed, view, &mut top);
+        walk(&self.roots, &self.placed, &mut top);
         self.dock.set(Some((view, top)));
         top
     }

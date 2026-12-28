@@ -44,6 +44,7 @@ struct Stage {
     layout: fluxa_ui::HomeLayout,
     scroll: f32,
     pointer: Option<Pos2>,
+    safe_bottom: f32,
     _turn: Option<MutexGuard<'static, ()>>,
 }
 
@@ -70,6 +71,7 @@ impl Stage {
             layout: fluxa_ui::HomeLayout::default(),
             scroll: 0.0,
             pointer: None,
+            safe_bottom: 0.0,
             _turn: None,
         }
     }
@@ -82,7 +84,8 @@ impl Stage {
         let node: fluxa_skin::Node = serde_json::from_value(root).expect("node");
         let tree = fluxa_skin::resolve(&node, &BTreeMap::new(), &json!({}), &mut Default::default())
             .expect("resolves");
-        let viewport = Viewport { scroll_y: self.scroll, ..Viewport::new(400, 300, UiFormFactor::Desktop) };
+        let viewport = Viewport { scroll_y: self.scroll, ..Viewport::new(400, 300, UiFormFactor::Desktop) }
+            .with_safe_bottom(self.safe_bottom);
         let mut next = HashMap::new();
         let Self { skin, context, shaper, shown, requested, layout, pointer, .. } = self;
         let input = FrameInput { time, ..Default::default() };
@@ -351,4 +354,31 @@ fn scrolled_tiles_match_a_page_drawn_from_scratch() {
         assert_eq!(stage.layout.focusable, fresh.layout.focusable, "scrolled to {scroll}");
         assert_eq!(stage.layout.clipped, fresh.layout.clipped, "scrolled to {scroll}");
     }
+}
+
+const BAR: &str = "
+.card { width: 400px; height: 300px; }
+.bar { padding: 10px; gap: 20px; }
+.tab { width: 100px; height: 50px; }
+";
+
+fn page_end(safe_bottom: f32) -> f32 {
+    let mut stage = Stage::new(&format!("{BAR} .dock {{ height: 100vh; justify-content: flex-end; }} .page {{ height: 900px; }}"));
+    stage.safe_bottom = safe_bottom;
+    stage.root(1.0, json!({"type": "column", "children": [
+        {"type": "column", "class": "page"},
+        {"type": "fixed", "props": {"anchor": "bottom"}, "children": [
+            {"type": "column", "class": "dock", "children": [
+                {"type": "row", "class": "bar", "children": [{"type": "column", "class": "tab"}]},
+            ]},
+        ]},
+    ]}));
+    let page = stage.skin.scroll_regions().into_iter().find(|region| region.id == fluxa_ui::ScrollId::Screen);
+    stage.skin.content_height() - page.expect("page").max
+}
+
+#[test]
+fn a_page_ends_at_the_bottom_bar_with_and_without_a_system_inset() {
+    assert_eq!(page_end(0.0), 230.0);
+    assert_eq!(page_end(24.0), 206.0);
 }
