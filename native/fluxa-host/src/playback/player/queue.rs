@@ -196,6 +196,10 @@ pub(super) fn load_resolved(
                         .unwrap_or("?")
                 ));
                 video.configure(&settings.values);
+                #[cfg(not(target_arch = "wasm32"))]
+                previews.keep_in(session.and_then(|session| {
+                    thumbnail_cache::file(session, snapshot, &player.meta, url)
+                }));
                 video.thumbnails(&previews.initial_plan(url));
                 #[cfg(not(target_arch = "wasm32"))]
                 fluxa_effects::set_stream_headers(

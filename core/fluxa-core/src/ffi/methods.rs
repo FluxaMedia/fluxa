@@ -206,6 +206,8 @@ static METHODS: &[(&str, Router)] = &[
     ("subtitleTracks", route_addon_resource),
     ("terminalRecommendationEligibility", route_library_state),
     ("terminalRecommendationPlan", route_library_state),
+    ("thumbnailCacheFile", route_player_policy),
+    ("thumbnailCachePrune", route_player_policy),
     ("tmdbBuiltinCatalogUrl", route_tmdb),
     ("tmdbBuiltinManifest", route_tmdb),
     ("tmdbBulkMetas", route_tmdb),

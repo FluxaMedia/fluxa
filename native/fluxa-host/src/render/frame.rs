@@ -442,6 +442,8 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::screens::welcome::poll(state);
     sync_home_from_core_snapshot(state);
     crate::playback::player::restore_interrupted(state);
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::playback::player::follow_continue_watching(state);
     apply_notice(state);
     crate::screens::guide::tick(state);
     if let Some(gpu) = state.gpu.as_ref()

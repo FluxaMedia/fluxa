@@ -201,6 +201,7 @@ final class FluxaNativeVideo {
             ("thumbnail-interval", String(interval)),
             ("thumbnail-keyframes", thumbnailPlan["keyframesOnly"] as? Bool == true ? "yes" : "no"),
             ("thumbnail-sweep", thumbnailPlan["sheet"] as? Bool == false ? "no" : "yes"),
+            ("thumbnail-cache", thumbnailPlan["cache"] as? String ?? ""),
             ("thumbnail-delay", "0"),
             ("thumbnails", "yes"),
         ]

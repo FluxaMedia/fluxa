@@ -45,6 +45,7 @@ pub struct ThumbnailPlan {
     pub sheet: bool,
     pub keyframes: bool,
     pub hold: bool,
+    pub cache: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]

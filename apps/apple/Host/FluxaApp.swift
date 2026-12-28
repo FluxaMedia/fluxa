@@ -36,6 +36,11 @@ final class FluxaHostView: UIView {
         let dataDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("fluxa-native")
         try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        var thumbnails = dataDir.appendingPathComponent("seek-thumbnails")
+        try? FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
+        var backup = URLResourceValues()
+        backup.isExcludedFromBackup = true
+        try? thumbnails.setResourceValues(backup)
         renderer.startSession(dataDir: dataDir.path)
         NotificationCenter.default.addObserver(
             forName: FluxaHostView.openURL,

@@ -314,6 +314,7 @@ private fun thumbnailOptions(plan: JSONObject?): Map<String, String> {
         "thumbnail-interval" to plan.optDouble("interval", 10.0).coerceAtLeast(5.0).toString(),
         "thumbnail-keyframes" to if (plan.optBoolean("keyframesOnly", false)) "yes" else "no",
         "thumbnail-sweep" to if (plan.optBoolean("sheet", true)) "yes" else "no",
+        "thumbnail-cache" to plan.optString("cache").takeUnless { plan.isNull("cache") }.orEmpty(),
         "thumbnail-delay" to "0",
         "thumbnails" to "yes",
     )

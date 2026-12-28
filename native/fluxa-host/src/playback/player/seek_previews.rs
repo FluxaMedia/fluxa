@@ -53,6 +53,10 @@ pub(super) fn follow_setting(
         trickplay.is_some(),
     );
     previews.pregenerate = false;
+    previews.plan.cache = player
+        .seek_previews
+        .as_mut()
+        .and_then(|previews| previews.plan.cache.take());
     video.thumbnails(&previews.initial_plan(&url));
     if player
         .seek_previews
@@ -150,6 +154,7 @@ impl SeekPreviews {
                 sheet: flag("sheet"),
                 keyframes: flag("keyframesOnly"),
                 hold: false,
+                cache: None,
             },
             pregenerate: flag("pregenerate"),
             resolving,
@@ -159,6 +164,10 @@ impl SeekPreviews {
             holding: false,
             progress: None,
         }
+    }
+
+    pub(super) fn keep_in(&mut self, file: Option<String>) {
+        self.plan.cache = file;
     }
 
     pub(super) fn interval(&self) -> f64 {

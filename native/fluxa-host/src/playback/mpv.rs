@@ -102,10 +102,11 @@ pub fn enable_thumbnails(
         .clone()
         .filter(|source| source != url)
         .unwrap_or_else(|| thumbnail_url(url));
-    if source != url {
-        if client.set_option("thumbnail-url", &source).is_err() {
-            return false;
-        }
+    let external = if source != url { source.as_str() } else { "" };
+    if client.set_option("thumbnail-url", external).is_err() {
+        return false;
+    }
+    if !external.is_empty() {
         let headers = plan
             .headers
             .iter()
@@ -129,6 +130,10 @@ pub fn enable_thumbnails(
             Some(if plan.sheet { "yes" } else { "no" }.to_owned()),
         ),
         ("thumbnail-delay", Some("0".to_owned())),
+        (
+            "thumbnail-cache",
+            Some(plan.cache.clone().unwrap_or_default()),
+        ),
     ];
     for (name, value) in tuning {
         if let Some(value) = value {

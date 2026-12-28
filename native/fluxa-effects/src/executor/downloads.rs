@@ -394,7 +394,7 @@ fn volume(path: &std::path::Path, label: &str) -> Value {
     })
 }
 
-fn free_bytes(path: &std::path::Path) -> Option<u64> {
+pub fn free_bytes(path: &std::path::Path) -> Option<u64> {
     space(path).map(|(free, _)| free)
 }
 

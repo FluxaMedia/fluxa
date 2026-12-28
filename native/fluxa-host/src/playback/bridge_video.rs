@@ -408,6 +408,7 @@ impl VideoBackend for BridgeVideo {
             "sheet": plan.sheet,
             "keyframesOnly": plan.keyframes,
             "hold": plan.hold && plan.enabled,
+            "cache": plan.cache,
         }));
     }
 

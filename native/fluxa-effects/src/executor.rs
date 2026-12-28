@@ -41,6 +41,8 @@ pub use account::follows_primary;
 use account::*;
 use addons::*;
 use catalog::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use downloads::free_bytes;
 pub use mediaserver::{media_servers, remove_media_server};
 pub use nuvio_settings::NuvioSettingsPull;
 #[cfg(not(target_arch = "wasm32"))]
