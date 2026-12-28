@@ -127,6 +127,7 @@
 }
 
 @media (max-height: 479px) {
+  .player .speakers-layer { padding-top: calc(76px * var(--spacing)); }
   .speakers { gap: var(--space-1); }
   .speaker-face, .speaker-face .avatar-img, .speaker-face .avatar-blank { width: 36px; height: 36px; }
   .panel-layer.sheet-on-mobile.tuning { place: top right; padding: var(--space-3); }

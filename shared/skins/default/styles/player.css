@@ -76,7 +76,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 
 .chat-text:selected, .welcome-busy { color: var(--accent); }
 
-.speakers-layer { justify-content: center; }
+.player .speakers-layer { place: top left; padding-top: calc(104px * var(--spacing)); }
 .speakers { gap: var(--gap-base); align-items: flex-start; }
 .speaker { gap: var(--gap-base); align-items: center; opacity: 0.6; transition: normal; }
 .speaker.speaking { opacity: 1; }
