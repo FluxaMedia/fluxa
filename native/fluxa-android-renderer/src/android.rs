@@ -2,7 +2,8 @@ use std::{
     ffi::{CString, c_char, c_void},
     path::PathBuf,
     ptr::NonNull,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Condvar, Mutex, OnceLock},
+    time::Duration,
 };
 
 use fluxa_host::{
@@ -103,6 +104,26 @@ fn android_key(key_code: jint, shift: bool) -> Option<KeyInput> {
         _ => return None,
     };
     Some(KeyInput::Key(key))
+}
+
+const PRESENT_WAIT: Duration = Duration::from_millis(16);
+
+static PRESENTABLE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn set_presentable(ready: bool) {
+    *PRESENTABLE.0.lock().unwrap_or_else(|error| error.into_inner()) = ready;
+    PRESENTABLE.1.notify_one();
+}
+
+/// Waits for the previous frame to leave the presenter, so the next one is drawn late instead of
+/// losing its vsync. The host is asked before taking the lock, which the presenter needs to report.
+fn await_presentable(host: &FluxaHost) {
+    set_presentable(false);
+    if host.presentable() {
+        return;
+    }
+    let ready = PRESENTABLE.0.lock().unwrap_or_else(|error| error.into_inner());
+    drop(PRESENTABLE.1.wait_timeout_while(ready, PRESENT_WAIT, |ready| !*ready));
 }
 
 static EMOJI: OnceLock<Global<JClass<'static>>> = OnceLock::new();
@@ -271,6 +292,7 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_createNa
     let artwork_cache_dir = string(&mut env, &artwork_cache_dir).map(PathBuf::from);
     let host = FluxaHost::new(density, artwork_cache_dir);
     host.set_platform("android");
+    host.on_presentable(Arc::new(|| set_presentable(true)));
     host.set_video_backend(Box::new(fluxa_host::BridgeVideo(video_bridge().clone())));
     Box::into_raw(Box::new(host)) as jlong
 }
@@ -1022,6 +1044,7 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_renderNa
     handle: jlong,
 ) {
     if let Some(host) = host(handle) {
+        await_presentable(host);
         host.render_due();
     }
 }
