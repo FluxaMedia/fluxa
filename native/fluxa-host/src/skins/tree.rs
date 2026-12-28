@@ -151,7 +151,10 @@ pub(crate) fn tree(
             .and_then(Value::as_str)
             .unwrap_or("hover")
     };
-    let behavior = if behavior == "hover" && fluxa_ui::nav_hot() {
+    let behavior = if behavior == "hover"
+        && fluxa_ui::nav_hot()
+        && home.form_factor != UiFormFactorJson::Mobile
+    {
         "expanded"
     } else {
         behavior

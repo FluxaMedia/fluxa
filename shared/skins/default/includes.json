@@ -24,6 +24,7 @@
           "children": [
             {
               "type": "icon",
+              "class": "nav-icon",
               "props": {
                 "name": "{item.icon}",
                 "size": 22,
@@ -32,23 +33,12 @@
             },
             {
               "type": "text",
-              "class": "nav-label",
+              "class": "nav-label {nav.width} {item.state}",
               "text": "{item.label}",
               "style": "meta",
-              "when": "nav.expanded",
+              "when": "!nav.collapsed",
               "props": {
                 "lines": 1
-              }
-            },
-            {
-              "type": "text",
-              "class": "nav-label",
-              "text": "{item.label}",
-              "style": "meta",
-              "when": "nav.hover",
-              "props": {
-                "lines": 1,
-                "follow": "navbar"
               }
             },
             {
@@ -78,6 +68,7 @@
           "children": [
             {
               "type": "icon",
+              "class": "nav-icon",
               "props": {
                 "name": "{item.icon}",
                 "size": 22,
@@ -86,23 +77,12 @@
             },
             {
               "type": "text",
-              "class": "nav-label",
+              "class": "nav-label {nav.width} {item.state}",
               "text": "{item.label}",
               "style": "meta",
-              "when": "nav.expanded",
+              "when": "!nav.collapsed",
               "props": {
                 "lines": 1
-              }
-            },
-            {
-              "type": "text",
-              "class": "nav-label",
-              "text": "{item.label}",
-              "style": "meta",
-              "when": "nav.hover",
-              "props": {
-                "lines": 1,
-                "follow": "navbar"
               }
             },
             {
@@ -119,7 +99,7 @@
       {
         "type": "row",
         "tag": "a",
-        "class": "navbar-item me",
+        "class": "navbar-item me {nav.profile.state}",
         "action": {
           "name": "open_settings"
         },
@@ -136,23 +116,12 @@
           },
           {
             "type": "text",
-            "class": "nav-label",
+            "class": "nav-label {nav.width} {nav.profile.state}",
             "text": "{home.profileName}",
             "style": "meta",
-            "when": "nav.expanded",
+            "when": "!nav.collapsed",
             "props": {
               "lines": 1
-            }
-          },
-          {
-            "type": "text",
-            "class": "nav-label",
-            "text": "{home.profileName}",
-            "style": "meta",
-            "when": "nav.hover",
-            "props": {
-              "lines": 1,
-              "follow": "navbar"
             }
           },
           {

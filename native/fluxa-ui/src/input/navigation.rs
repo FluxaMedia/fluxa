@@ -95,7 +95,7 @@ pub fn nav_data(active: &str) -> serde_json::Value {
         "items": items,
         "rail": crate::widgets::sidebar::rail_enabled(),
         "sidebarOverlay": crate::widgets::sidebar::overlays_content(),
-        "profile": { "active": !on_item },
+        "profile": { "active": !on_item, "state": if on_item { "" } else { "active" } },
         "update": crate::screens::update::update_data(),
     })
 }

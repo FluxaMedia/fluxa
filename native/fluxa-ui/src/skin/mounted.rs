@@ -149,7 +149,7 @@ fn role(skin: &Resolved) -> u16 {
     let scrolls = skin.kind == "scroll";
     let column = scrolls && prop(skin, "axis") == "y";
     u16::from(skin.kind == "fixed") * FIXED
-        | u16::from(group == "sidebar") * RAIL
+        | u16::from(matches!(group.as_ref(), "sidebar" | "navbar")) * RAIL
         | u16::from(group == "pane") * PANE
         | u16::from(skin.props.get("selected").is_some_and(truthy)) * CHOSEN
         | u16::from(skin.props.get("modal").is_some_and(truthy)) * MODAL

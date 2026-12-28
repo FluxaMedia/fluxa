@@ -14,6 +14,14 @@
   .sidebar .rail-update .rail-icon { color: var(--background); }
   .sidebar .rail-update, .sidebar .rail-update:hover { background: var(--ink-full); color: var(--background); }
 
+  .navbar { background: #141414E6; }
+  .navbar a { height: 44px; gap: 0; padding: 0 var(--space-4); align-items: center; }
+  .navbar .navbar-item-active, .navbar .navbar-item-active:selected, .navbar .me.active, .navbar .me.active:selected { background: var(--ink-full); color: var(--background); }
+  .navbar .navbar-item-active .nav-icon, .navbar .nav-label.active { color: var(--background); }
+  .navbar .nav-label.active { max-width: 160px; opacity: 1; }
+  .navbar .nav-label.wide, .navbar .nav-label.active { padding: 0 0 0 var(--space-3); }
+  .navbar .nav-avatar, .navbar .nav-avatar .avatar-img, .navbar .nav-avatar .avatar-blank { width: 28px; height: 28px; }
+
   .hero .actions button,
   .detail-hero .actions .primary,
   .detail-hero .action-row .act,

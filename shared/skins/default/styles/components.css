@@ -101,6 +101,7 @@ dialog[wider] { max-width: 35rem; }
 .rail-item:focus .rail-label, .rail-item:focus .rail-icon { color: var(--ink-full); }
 .rail-label, .nav-label { max-width: 0; opacity: 0; transition: normal; }
 .rail-label.wide { max-width: 160px; opacity: 1; padding: 0 0 0 var(--space-3); }
+.nav-label.wide { max-width: 160px; opacity: 1; }
 
 .nav-pill, .tab-pill { transition: slow; }
 
