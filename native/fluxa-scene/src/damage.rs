@@ -61,6 +61,13 @@ impl Damage {
         self.rects.clear();
     }
 
+    pub fn settle(&mut self, size: [u32; 2]) {
+        let screen = u64::from(size[0]) * u64::from(size[1]);
+        if !self.full && area(&self.scissors(size)) * 4 >= screen * 3 {
+            self.add_all();
+        }
+    }
+
     pub fn scissors(&self, size: [u32; 2]) -> Vec<[u32; 4]> {
         if self.full {
             return vec![[0, 0, size[0], size[1]]];
@@ -168,6 +175,21 @@ mod tests {
         let mut damage = Damage::default();
         damage.add(Rect::new(-5.0, 9.5, 20.0, 10.2));
         assert_eq!(damage.scissors([12, 100]), vec![[0, 9, 12, 11]]);
+    }
+
+    #[test]
+    fn mostly_dirty_screen_is_redrawn_in_one_pass() {
+        let mut damage = Damage::default();
+        for i in 0..4 {
+            damage.add(Rect::new(i as f32 * 25.0, 0.0, 15.0, 100.0));
+        }
+        damage.settle([100, 100]);
+        assert!(!damage.is_full());
+        for i in 0..4 {
+            damage.add(Rect::new(i as f32 * 25.0, 0.0, 20.0, 100.0));
+        }
+        damage.settle([100, 100]);
+        assert!(damage.is_full());
     }
 
     #[test]

@@ -364,6 +364,7 @@ impl SceneRenderer {
                 damage.add_all();
             }
         }
+        damage.settle(size_px);
         let scissors = damage.scissors(size_px);
         if scissors.is_empty() {
             if backdrop.is_some() {
