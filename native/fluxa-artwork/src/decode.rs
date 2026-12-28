@@ -257,9 +257,9 @@ pub(super) fn decode_target(bytes: &[u8], target_size: [u32; 2]) -> Result<RgbaI
     #[cfg(target_os = "linux")]
     if let Some(image) = crate::turbojpeg::decode(bytes, Some(target_size)) {
         let filter = if target_size[0] >= BACKDROP_WIDTH {
-            FilterType::Triangle
+            Filter::Triangle
         } else {
-            FilterType::Lanczos3
+            Filter::Lanczos3
         };
         return Ok(resize_premultiplied_with_filter(image, target_size, filter));
     }
@@ -289,35 +289,30 @@ pub(super) fn decode_target(bytes: &[u8], target_size: [u32; 2]) -> Result<RgbaI
 }
 
 pub(super) fn resize_rgba_preserving_alpha(image: RgbaImage, target_size: [u32; 2]) -> RgbaImage {
-    resize_rgba_preserving_alpha_with_filter(image, target_size, FilterType::Lanczos3)
+    resize_rgba_preserving_alpha_with_filter(image, target_size, Filter::Lanczos3)
 }
 
 pub(super) fn resize_rgba_preserving_alpha_with_filter(
     image: RgbaImage,
     target_size: [u32; 2],
-    filter: FilterType,
+    filter: Filter,
 ) -> RgbaImage {
     // Resampling straight-alpha RGB mixes hidden transparent RGB values into
     // edge pixels. Premultiply first and keep the result premultiplied for
     // egui-wgpu's `src_factor = One` blending.
     let mut premultiplied = image;
-    for pixel in premultiplied.pixels_mut() {
-        let alpha = pixel[3] as u16;
-        for channel in 0..3 {
-            pixel[channel] = ((pixel[channel] as u16 * alpha + 127) / 255) as u8;
-        }
-    }
+    premultiply(&mut premultiplied);
     resize_premultiplied_with_filter(premultiplied, target_size, filter)
 }
 
 pub(super) fn resize_premultiplied(image: RgbaImage, target_size: [u32; 2]) -> RgbaImage {
-    resize_premultiplied_with_filter(image, target_size, FilterType::Lanczos3)
+    resize_premultiplied_with_filter(image, target_size, Filter::Lanczos3)
 }
 
 pub(super) fn resize_premultiplied_with_filter(
     image: RgbaImage,
     target_size: [u32; 2],
-    filter: FilterType,
+    filter: Filter,
 ) -> RgbaImage {
     let (source_width, source_height) = image.dimensions();
     let scale = (target_size[0] as f32 / source_width.max(1) as f32)
@@ -331,7 +326,7 @@ pub(super) fn resize_premultiplied_with_filter(
     if scale <= 0.5 {
         return image::imageops::thumbnail(&image, width, height);
     }
-    image::imageops::resize(&image, width, height, filter)
+    resample(&image, [width, height], filter)
 }
 
 /// Resize an already-composited animation canvas to an exact tile size.
@@ -341,17 +336,12 @@ pub(super) fn resize_premultiplied_with_filter(
 pub(super) fn resize_rgba_exact_with_filter(
     image: RgbaImage,
     target_size: [u32; 2],
-    filter: FilterType,
+    filter: Filter,
 ) -> RgbaImage {
     let mut premultiplied = image;
-    for pixel in premultiplied.pixels_mut() {
-        let alpha = pixel[3] as u16;
-        for channel in 0..3 {
-            pixel[channel] = ((pixel[channel] as u16 * alpha + 127) / 255) as u8;
-        }
-    }
+    premultiply(&mut premultiplied);
     if premultiplied.dimensions() == (target_size[0], target_size[1]) {
         return premultiplied;
     }
-    image::imageops::resize(&premultiplied, target_size[0], target_size[1], filter)
+    resample(&premultiplied, target_size, filter)
 }

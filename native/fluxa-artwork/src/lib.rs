@@ -16,6 +16,7 @@ pub use decode::{PlatformDecoder, set_platform_decoder};
 #[cfg(test)]
 use fetcher::*;
 mod blocks;
+mod resample;
 pub use blocks::{BlockFormat, Packed, resident_estimate, set_block_format};
 mod framing;
 use framing::*;
@@ -29,7 +30,8 @@ use gate::*;
 pub use cache::limit_disk_cache;
 use cache::*;
 
-use image::{ImageReader, RgbaImage, imageops::FilterType};
+use image::{ImageReader, RgbaImage};
+use resample::{Filter, premultiply, resample};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
