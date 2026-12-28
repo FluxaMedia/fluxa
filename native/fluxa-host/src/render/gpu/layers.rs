@@ -85,7 +85,7 @@ pub(super) fn specs(
         }),
     );
     if let Some(mini) = overlays.mini {
-        fluxa_ui::set_player_video(context, super::draw::skin_video(mini.video));
+        fluxa_ui::set_player_video(context, super::draw::mini_video(mini));
     }
     specs.push(Spec {
         slot: MINI,

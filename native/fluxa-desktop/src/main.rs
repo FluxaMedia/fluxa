@@ -684,7 +684,7 @@ impl ApplicationHandler<LoopEvent> for App {
             self.video_layer = apple_video::VideoLayer::attach(&window);
             match self.video_layer.as_ref() {
                 Some(layer) => host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(
-                    apple_video::AppleBackend::new(layer.pointer()),
+                    apple_video::AppleBackend::new(layer.pointer(), layer.view()),
                     None,
                 ))),
                 None => eprintln!("[fluxa-desktop] could not attach the video layer"),

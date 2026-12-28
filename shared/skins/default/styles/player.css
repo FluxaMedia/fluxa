@@ -62,7 +62,8 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 .sheet-grab { width: 40px; height: 4px; border-radius: var(--radius-pill); background: #4D4D4D; }
 .sheet-rule { height: 1px; width: 100%; background: #303030; }
 
-.mini-tile { aspect-ratio: 16 / 9; max-width: 25rem; width: 22vw; }
+.mini-tile { aspect-ratio: 16 / 9; max-width: 25rem; width: 22vw; overflow: hidden; }
+.mini-tile footer { gap: 0; }
 .mini-controls {
   opacity: 0;
   transition: normal;
