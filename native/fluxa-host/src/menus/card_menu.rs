@@ -497,21 +497,26 @@ fn start_cast(state: &mut RendererState, then: Then, device: crate::playback::ca
         Then::Stream(stream) => crate::menus::stream_menu::cast_to(state, &stream, device),
         Then::Card(card) => {
             state.cast_next = Some(device);
-            state
-                .pending_native_actions
-                .push(play_action(card.raw.cloned(), card));
+            let resume = card.id.as_deref().and_then(|id| state.home.resume_for(id));
+            let action = play_action(&card, resume);
+            state.pending_native_actions.push(action);
             crate::state::sync::show_notice(state, "sources.play_on_tv_preparing");
         }
     }
 }
 
-fn play_action(raw: Value, card: HomeCard) -> NativeAction {
-    let id = card.id.unwrap_or_default();
-    let item_type = card.item_type.unwrap_or_default();
-    if raw.get("lastVideoId").is_some() {
-        NativeAction::StartPlayback { item: raw }
-    } else {
-        NativeAction::Play { id, item_type }
+fn play_action(card: &HomeCard, resume: Option<&HomeCard>) -> NativeAction {
+    if card.raw.get("lastVideoId").is_some() {
+        return NativeAction::StartPlayback { item: card.raw.cloned() };
+    }
+    let id = card.id.clone().unwrap_or_default();
+    let item_type = card.item_type.clone().unwrap_or_default();
+    if card.upcoming || resume.is_some_and(|card| card.upcoming) {
+        return NativeAction::Play { id, item_type };
+    }
+    let first = crate::state::actions::series_start(&id, &item_type);
+    NativeAction::StartPlayback {
+        item: crate::state::actions::playback_target(&card.raw, resume, None, first),
     }
 }
 
@@ -1021,12 +1026,8 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
                 crate::state::actions::series_start(&id, &item_type),
             )),
         },
-        Entry::Play | Entry::Rewatch if card.raw.get("lastVideoId").is_some() => {
-            NativeAction::StartPlayback {
-                item: card.raw.cloned(),
-            }
-        }
-        Entry::Play | Entry::Rewatch => NativeAction::Play { id, item_type },
+        Entry::Play => play_action(&card, state.home.resume_for(&id)),
+        Entry::Rewatch => play_action(&card, None),
         Entry::Details => NativeAction::Detail {
             id,
             item_type,
@@ -1194,6 +1195,22 @@ mod tests {
             profile: json!({"nuvioAccessToken": "token"}),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn play_skips_detail_unless_the_title_is_not_out_yet() {
+        let mut card = HomeCard {
+            id: Some("tt1655610".to_owned()),
+            item_type: Some("series".to_owned()),
+            raw: json!({"id": "tt1655610", "type": "series"}).into(),
+            ..HomeCard::default()
+        };
+        let NativeAction::StartPlayback { item } = play_action(&card, None) else {
+            panic!("play opened something else");
+        };
+        assert_eq!(item["lastVideoId"], "tt1655610:1:1");
+        card.upcoming = true;
+        assert!(matches!(play_action(&card, None), NativeAction::Play { .. }));
     }
 
     #[test]

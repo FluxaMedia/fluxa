@@ -12,7 +12,7 @@ mod accounts;
 pub mod addons;
 pub mod ambient;
 mod catalog;
-pub use catalog::identity::parse_episode_locator;
+pub use catalog::identity::{first_episode_id, parse_episode_locator};
 pub mod debrid;
 pub mod detail_sections;
 mod headless_engine;
