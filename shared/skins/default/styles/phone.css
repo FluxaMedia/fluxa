@@ -98,6 +98,8 @@
 @media (form: mobile) {
   .mobile-only { display: flex; }
 
+  .hero-pager { transition: slow; }
+
   .hero, .hero-skeleton { height: calc(71vh * var(--hero-size)); }
   .hero .actions { width: 100%; }
   .hero .actions button { flex-grow: 1; height: 44px; }

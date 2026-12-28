@@ -65,6 +65,7 @@ pub fn expanded_trailer(context: &crate::gfx::Context) -> Option<Value> {
 
 const ACTIVE_PAGER: &str = "skin-pager-active";
 const PAGER_TURN: &str = "skin-pager-turn";
+const PAGER_DRAG: &str = "skin-pager-drag";
 
 pub(super) fn offer_swipe(context: &crate::gfx::Context, area: crate::gfx::Rect) {
     context.data_mut(|data| data.insert_temp(Id::new(ACTIVE_PAGER), area));
@@ -74,15 +75,29 @@ pub(super) fn take_swipe(context: &crate::gfx::Context) -> Option<bool> {
     context.data_mut(|data| data.remove_temp::<bool>(Id::new(PAGER_TURN)))
 }
 
-pub fn pager_swipe(context: &crate::gfx::Context, at: crate::gfx::Pos2, forward: bool) -> bool {
-    let hit = context
+pub(super) fn pager_dragged(context: &crate::gfx::Context) -> Option<f32> {
+    context.data(|data| data.get_temp::<f32>(Id::new(PAGER_DRAG)))
+}
+
+pub fn pager_at(context: &crate::gfx::Context, at: crate::gfx::Pos2) -> bool {
+    context
         .data(|data| data.get_temp::<crate::gfx::Rect>(Id::new(ACTIVE_PAGER)))
-        .is_some_and(|area| area.contains(at));
-    if hit {
-        context.data_mut(|data| data.insert_temp(Id::new(PAGER_TURN), forward));
-        context.request_repaint();
-    }
-    hit
+        .is_some_and(|area| area.contains(at))
+}
+
+pub fn drag_pager(context: &crate::gfx::Context, by: f32) {
+    context.data_mut(|data| data.insert_temp(Id::new(PAGER_DRAG), by));
+    context.request_repaint();
+}
+
+pub fn release_pager(context: &crate::gfx::Context, turn: Option<bool>) {
+    context.data_mut(|data| {
+        data.remove::<f32>(Id::new(PAGER_DRAG));
+        if let Some(forward) = turn {
+            data.insert_temp(Id::new(PAGER_TURN), forward);
+        }
+    });
+    context.request_repaint();
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

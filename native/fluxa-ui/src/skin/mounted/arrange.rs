@@ -519,6 +519,7 @@ impl MountedSkin {
             self.placed
                 .insert(node.id, Rect::from_min_size(Pos2::ZERO, total));
         }
+        self.place_turning_pages(view, shaper, scale, wordmark_aspect, safe);
         fn measure(nodes: &[Widget], placed: &Placed) {
             for node in nodes.iter().filter(|node| node.within & EASES != 0) {
                 if node.style.transition > 0.0

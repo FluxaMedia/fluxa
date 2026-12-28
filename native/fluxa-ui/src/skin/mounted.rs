@@ -17,6 +17,7 @@ mod ghost;
 mod kept;
 mod measure;
 mod paint;
+mod pager;
 mod painted;
 mod reconcile;
 mod scroll;
@@ -204,7 +205,8 @@ pub struct MountedSkin {
     unseen: bool,
     rail_surface: Cell<Option<Rect>>,
     dock: Cell<Option<(f32, f32)>>,
-    pagers: RefCell<HashMap<usize, web_time::Instant>>,
+    pagers: RefCell<HashMap<usize, pager::Pager>>,
+    page_solver: SolverSlot,
     travel: RefCell<Travel>,
     ghosts: RefCell<Vec<Ghost>>,
     asked: RefCell<HashMap<String, serde_json::Value>>,

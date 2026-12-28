@@ -370,3 +370,21 @@ fn a_page_ends_at_the_bottom_bar_above_a_navigation_inset() {
     ]}));
     close(ends_at(&stage) - without_bar, 108.0);
 }
+
+#[test]
+fn a_dragged_pager_brings_the_next_page_in_beside_it() {
+    let mut stage = Stage::new(".box { width: 100px; height: 50px; background: #ffffff; } .turns { width: 100px; height: 50px; transition: 1s linear; }");
+    let pager = json!([{"type": "pager", "class": "turns", "children": [
+        {"type": "column", "class": "box"}, {"type": "column", "class": "box"}
+    ]}]);
+    stage.frame(1.0, pager.clone());
+    let at = Pos2::new(50.0, 25.0);
+    assert!(fluxa_ui::pager_at(&stage.context, at));
+    fluxa_ui::drag_pager(&stage.context, -40.0);
+    stage.frame(1.1, pager.clone());
+    stage.frame(1.2, pager);
+    let mut places: Vec<f32> = stage.boxes().iter().map(|(x, _)| *x).collect();
+    places.sort_by(f32::total_cmp);
+    assert_eq!(places.len(), 2);
+    close(places[1] - places[0], 100.0);
+}

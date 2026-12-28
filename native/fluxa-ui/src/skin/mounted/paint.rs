@@ -95,11 +95,6 @@ fn stencil(fill: Fill) -> Fill {
     }
 }
 
-fn plays_video(node: &Resolved, item: &str) -> bool {
-    (node.kind == "video" && prop(node, "item") == item)
-        || node.children.iter().any(|child| plays_video(child, item))
-}
-
 impl MountedSkin {
     fn frames(&self, widget: &Widget, pointer: Option<Pos2>) -> Vec<stylesheet::Frame> {
         let states = self.states.borrow();
@@ -161,37 +156,6 @@ impl MountedSkin {
         let key = hasher.finish();
         memo.insert(link.id, key);
         key
-    }
-
-    fn turn_page(&self, widget: &Widget, area: Rect, context: &crate::gfx::Context) {
-        crate::skin::offer_swipe(context, area);
-        let swipe = crate::skin::take_swipe(context);
-        let interval = prop(&widget.skin, "interval").parse::<f64>().unwrap_or(8.0).max(1.0);
-        let now = web_time::Instant::now();
-        let count = widget.children.len();
-        let current = &widget.children[widget.page.get().min(count - 1)];
-        let trailer = crate::skin::playing_video(context)
-            .filter(|playing| plays_video(&current.skin, &playing.item));
-        let mut pagers = self.pagers.borrow_mut();
-        let since = pagers.entry(widget.id).or_insert(now);
-        let advance = match trailer {
-            Some(playing) if !playing.finished => {
-                *since = now;
-                false
-            }
-            Some(_) => true,
-            None => now.duration_since(*since).as_secs_f64() >= interval,
-        };
-        if advance || swipe.is_some() {
-            *since = now;
-            let step = if swipe == Some(false) { count - 1 } else { 1 };
-            widget.page.set((widget.page.get() + step) % count);
-            self.invalid.borrow_mut().push(widget.id);
-            context.request_repaint();
-        } else {
-            context
-                .request_repaint_after(std::time::Duration::from_secs_f64(interval));
-        }
     }
 
     fn open_float<'a>(
@@ -611,8 +575,13 @@ impl MountedSkin {
             drifts.insert(widget.id, child_lag);
             let clipping = widget.style.clips_children
                 || widget.skin.kind == "scroll" && prop(&widget.skin, "axis") == "y";
-            for child in widget.children.iter().rev() {
-                stack.push((child, child_offset, child_clip, Some(widget.id)));
+            for (index, child) in widget.children.iter().enumerate().rev() {
+                let slid = if widget.skin.kind == "pager" {
+                    child_offset + self.page_offset(widget, index)
+                } else {
+                    child_offset
+                };
+                stack.push((child, slid, child_clip, Some(widget.id)));
             }
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;

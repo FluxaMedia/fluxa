@@ -296,22 +296,15 @@ fn pan_enabled(state: &RendererState, at: [f32; 2]) -> bool {
     }
 }
 
-fn swipe_pager(state: &RendererState, end: [f32; 2]) -> bool {
-    let Some(start) = state.touch_start else {
-        return false;
-    };
-    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
-    if dx.abs() < 60.0 || dx.abs() < dy.abs() * 1.15 {
-        return false;
-    }
-    if !matches!(state.active_scroll, Some(ScrollKey::Screen(Route::Home))) {
-        return false;
-    }
-    let Some(gpu) = state.gpu.as_ref() else {
-        return false;
-    };
-    let context = &gpu.ui;
-    fluxa_ui::pager_swipe(&context, Pos2::new(start[0], start[1]), dx < 0.0)
+const PAGE_TURN: f32 = 60.0;
+
+fn grabs_pager(state: &RendererState, start: [f32; 2], total_x: f32, total_y: f32) -> bool {
+    total_x.abs() > total_y.abs() * 1.15
+        && matches!(state.active_scroll, Some(ScrollKey::Screen(Route::Home)))
+        && state
+            .gpu
+            .as_ref()
+            .is_some_and(|gpu| fluxa_ui::pager_at(&gpu.ui, Pos2::new(start[0], start[1])))
 }
 
 pub(crate) fn pan(state: &mut RendererState, phase: PointerPhase, position: [f32; 2]) -> bool {
@@ -349,6 +342,15 @@ pub(crate) fn pan(state: &mut RendererState, phase: PointerPhase, position: [f32
                 }
                 state.touch_scrolled = true;
                 state.active_scroll = Some(pan_target(state, start, total_x, total_y));
+                state.pager_grabbed = grabs_pager(state, start, total_x, total_y);
+            }
+            if state.pager_grabbed {
+                if let Some(gpu) = state.gpu.as_ref() {
+                    fluxa_ui::drag_pager(&gpu.ui, position[0] - start[0]);
+                }
+                state.touch_last = Some(position);
+                state.touch_last_at = Some(now);
+                return true;
             }
             if let Some(target) = state.active_scroll {
                 let axis = target.axis();
@@ -364,7 +366,11 @@ pub(crate) fn pan(state: &mut RendererState, phase: PointerPhase, position: [f32
         }
         PointerPhase::Up => {
             let was_scroll = state.touch_scrolled;
-            if was_scroll && swipe_pager(state, position) {
+            if std::mem::take(&mut state.pager_grabbed) {
+                let dx = position[0] - origin[0];
+                if let Some(gpu) = state.gpu.as_ref() {
+                    fluxa_ui::release_pager(&gpu.ui, (dx.abs() >= PAGE_TURN).then_some(dx < 0.0));
+                }
                 state.active_scroll = None;
             } else if was_scroll {
                 scroll_release(state, position);
