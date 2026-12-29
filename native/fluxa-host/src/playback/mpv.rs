@@ -379,6 +379,10 @@ fn in_background<T: Send + 'static>(
     receiver
 }
 
+fn competes_with_startup(url: &str, plan: &ThumbnailPlan) -> bool {
+    plan.enabled && !plan.hold && plan.url.as_deref().is_none_or(|source| source == url)
+}
+
 pub struct MpvSession {
     client: fluxa_mpv::MpvClientHandle,
     url: String,
@@ -387,6 +391,7 @@ pub struct MpvSession {
     chapters: Chapters,
     seek_preview: SeekPreview,
     restarted: bool,
+    thumbnails_wait: bool,
 }
 
 impl MpvSession {
@@ -397,7 +402,10 @@ impl MpvSession {
         preview: bool,
         plan: &ThumbnailPlan,
     ) -> Result<Self, String> {
-        if !preview {
+        let thumbnails_wait = !preview && competes_with_startup(url, plan);
+        if thumbnails_wait {
+            let _ = client.set_option("thumbnails", "no");
+        } else if !preview {
             let active = enable_thumbnails(&client, url, plan);
             client.hold_start(plan.hold && active);
             if active && plan.url.as_deref().is_some_and(|source| source != url) {
@@ -413,6 +421,7 @@ impl MpvSession {
             chapters: Chapters::default(),
             seek_preview: SeekPreview::default(),
             restarted: false,
+            thumbnails_wait,
         })
     }
 
@@ -467,7 +476,13 @@ impl MpvSession {
     }
 
     pub fn status(&mut self, has_frame: bool, error: Option<String>) -> VideoStatus {
-        status(&mut self.client, has_frame, &self.chapters, error)
+        let status = status(&mut self.client, has_frame, &self.chapters, error);
+        if self.thumbnails_wait && status.has_frame && !status.stalled {
+            self.thumbnails_wait = false;
+            enable_thumbnails(&self.client, &self.url, &self.plan);
+            let _ = self.client.reload_thumbnails();
+        }
+        status
     }
 
     pub fn dialogue(&self) -> Vec<String> {
@@ -488,7 +503,8 @@ impl MpvSession {
             return;
         }
         self.plan = plan.clone();
-        if self.preview {
+        self.thumbnails_wait &= competes_with_startup(&self.url, plan);
+        if self.preview || self.thumbnails_wait {
             return;
         }
         enable_thumbnails(&self.client, &self.url, plan);
