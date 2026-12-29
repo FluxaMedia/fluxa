@@ -16,7 +16,6 @@ use serde_json::Value;
 use std::sync::{Arc, RwLock};
 
 mod css;
-mod defaults;
 pub(crate) mod math;
 mod names;
 mod parse;
@@ -25,6 +24,8 @@ pub(crate) mod vars;
 pub use names::{ThemePart, ThemeToken, TokenKind, read_theme, theme_code};
 
 pub const DEFAULT_SHEET: &str = concat!(
+    include_str!("../../../../shared/skins/default/styles/metrics.css"),
+    "\n",
     include_str!("../../../../shared/skins/default/styles/tokens.css"),
     "\n",
     include_str!("../../../../shared/skins/default/styles/base.css"),

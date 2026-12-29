@@ -146,7 +146,6 @@
   }
   .info-facts { font-size: calc(12px * var(--text-scale)); font-weight: 600; color: var(--text-soft); }
 
-  .nav-band { height: 88px; }
 
   .navbar { padding: var(--step-2); }
   .navbar a { padding: var(--space-1) var(--space-3); }
