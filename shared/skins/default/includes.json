@@ -5554,7 +5554,8 @@
                 "src": "{sources.logo}",
                 "when": "sources.logo",
                 "props": {
-                  "fit": "contain"
+                  "fit": "contain",
+                  "position": "start"
                 },
                 "class": "source-logo"
               },
