@@ -30,7 +30,6 @@ impl MpvClientHandle {
             log_ring: std::collections::VecDeque::new(),
             pending_unpause: false,
             hold_unpause: false,
-            pending_seek_seconds: None,
             current_url: None,
             static_properties: HashMap::new(),
             track_list_cache: Mutex::new(None),
@@ -281,7 +280,7 @@ impl MpvClientHandle {
         Ok((client, render))
     }
 
-    pub fn load(&mut self, url: &str, start_at: Option<u64>) -> Result<(), String> {
+    pub fn load(&mut self, url: &str, start_at: Option<f64>) -> Result<(), String> {
         self.frame_state.loaded.store(false, Ordering::Release);
         let is_new_item = self.current_url.as_deref() != Some(url);
         self.current_url = Some(url.to_string());
@@ -299,13 +298,10 @@ impl MpvClientHandle {
             .store(false, Ordering::Release);
         self.pending_unpause = true;
         self.frame_state.forget_video();
-        self.pending_seek_seconds = start_at.filter(|&s| s > 0).map(|s| s as f64);
-        self.frame_state
-            .pending_seek_active
-            .store(self.pending_seek_seconds.is_some(), Ordering::Release);
-        self.frame_state
-            .waiting_for_seek_restart
-            .store(false, Ordering::Release);
+        let start = start_at
+            .filter(|seconds| *seconds > 0.0)
+            .map_or_else(|| "none".to_owned(), |seconds| format!("{seconds:.3}"));
+        self.set_option("start", &start)?;
         self.frame_state
             .frame_ready_to_restore_audio
             .store(false, Ordering::Release);
@@ -346,8 +342,7 @@ impl MpvClientHandle {
         let position = self
             .get_string_property("time-pos")
             .and_then(|value| value.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .map(|value| value as u64);
+            .filter(|value| value.is_finite() && *value > 0.0);
         self.set_option("hwdec", "videotoolbox-copy")?;
         self.load(&url, position)
     }
@@ -388,15 +383,7 @@ impl MpvClientHandle {
         if command == "cycle pause" || command.starts_with("set pause ") {
             self.pending_unpause = false;
         }
-        if command.starts_with("seek ") || command.starts_with("set time-pos ") {
-            self.pending_seek_seconds = None;
-            self.frame_state
-                .pending_seek_active
-                .store(false, Ordering::Release);
-            self.frame_state
-                .waiting_for_seek_restart
-                .store(false, Ordering::Release);
-        }
+        if command.starts_with("seek ") || command.starts_with("set time-pos ") {}
         self.command_string(command)
     }
 

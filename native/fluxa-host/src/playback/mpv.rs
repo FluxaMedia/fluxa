@@ -392,7 +392,7 @@ impl MpvSession {
     pub fn open(
         mut client: fluxa_mpv::MpvClientHandle,
         url: &str,
-        start_at: Option<u64>,
+        start_at: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
     ) -> Result<Self, String> {

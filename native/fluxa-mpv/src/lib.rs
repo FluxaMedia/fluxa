@@ -328,8 +328,6 @@ pub struct MpvFrameState {
     video_started: AtomicBool,
     video_shown: AtomicBool,
     frame_ready_to_restore_audio: AtomicBool,
-    waiting_for_seek_restart: AtomicBool,
-    pending_seek_active: AtomicBool,
     #[cfg(target_os = "windows")]
     muted_until_first_frame: AtomicBool,
     #[cfg(target_os = "windows")]
@@ -346,8 +344,6 @@ impl MpvFrameState {
             video_started: AtomicBool::new(false),
             video_shown: AtomicBool::new(false),
             frame_ready_to_restore_audio: AtomicBool::new(false),
-            waiting_for_seek_restart: AtomicBool::new(false),
-            pending_seek_active: AtomicBool::new(false),
             #[cfg(target_os = "windows")]
             muted_until_first_frame: AtomicBool::new(false),
             #[cfg(target_os = "windows")]
@@ -363,7 +359,6 @@ pub struct MpvClientHandle {
     log_ring: std::collections::VecDeque<(c_int, String)>,
     pending_unpause: bool,
     hold_unpause: bool,
-    pending_seek_seconds: Option<f64>,
     current_url: Option<String>,
     static_properties: HashMap<String, Option<String>>,
     track_list_cache: Mutex<Option<(bool, bool)>>,
@@ -463,7 +458,6 @@ pub struct PlayerStatus {
     pub first_frame_presented: bool,
     pub has_video_track: bool,
     pub track_list_ready: bool,
-    pub resuming: bool,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -503,7 +497,6 @@ pub struct PlayerStaticStatus {
     pub first_frame_presented: bool,
     pub has_video_track: bool,
     pub track_list_ready: bool,
-    pub resuming: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -601,7 +594,6 @@ impl PlayerStatus {
             first_frame_presented: self.first_frame_presented,
             has_video_track: self.has_video_track,
             track_list_ready: self.track_list_ready,
-            resuming: self.resuming,
         }
     }
 

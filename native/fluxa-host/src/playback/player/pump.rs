@@ -118,7 +118,16 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
     }
     let Some(session) = session else {
-        load_resolved(player, video, gpu, settings, None, &snapshot, subtitle_fonts, sent_style);
+        load_resolved(
+            player,
+            video,
+            gpu,
+            settings,
+            None,
+            &snapshot,
+            subtitle_fonts,
+            sent_style,
+        );
         if let Some(video) = video.as_mut() {
             player.status = video.status();
         }
@@ -132,12 +141,20 @@ pub(crate) fn pump(state: &mut RendererState) {
             browser::explain(player, &mut status, &snapshot);
             player.status = status;
         }
-        player.language =
-            profile_language(&crate::state::actions::preferences(&snapshot));
+        player.language = profile_language(&crate::state::actions::preferences(&snapshot));
         return;
     }
     poll_torrent(player, session, &snapshot);
-    load_resolved(player, video, gpu, settings, Some(session), &snapshot, subtitle_fonts, sent_style);
+    load_resolved(
+        player,
+        video,
+        gpu,
+        settings,
+        Some(session),
+        &snapshot,
+        subtitle_fonts,
+        sent_style,
+    );
     if let Some(command) = failover_command(player, &snapshot)
         && session.dispatch(command).is_ok()
     {
@@ -178,7 +195,9 @@ pub(crate) fn pump(state: &mut RendererState) {
             if player.speed != 1.0 {
                 video.command(VideoCommand::SetSpeed(player.speed));
             }
-            if let Some(at) = player.resume_at.take() {
+            if let Some(at) = player.resume_at.take()
+                && !video.starts_at()
+            {
                 video.command(VideoCommand::SeekTo(at));
             }
             if std::mem::take(&mut player.start_paused) {
@@ -191,7 +210,10 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
         seek_previews::follow_setting(player, settings, &snapshot, Some(session), video.as_mut());
         if let Some(previews) = player.seek_previews.as_mut() {
-            previews.tick(player.loaded_url.as_deref().unwrap_or_default(), video.as_mut());
+            previews.tick(
+                player.loaded_url.as_deref().unwrap_or_default(),
+                video.as_mut(),
+            );
         }
         seek_previews::follow_server(player, video.as_mut());
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
@@ -299,8 +321,7 @@ pub(super) fn refresh_display(
     seek_people(player, session, snapshot);
     if !player.warnings_requested {
         player.warnings_requested = true;
-        player.language =
-            profile_language(&crate::state::actions::preferences(&snapshot));
+        player.language = profile_language(&crate::state::actions::preferences(&snapshot));
         player.description = player
             .meta
             .get("description")

@@ -209,10 +209,8 @@ pub(super) fn load_resolved(
                     ),
                 );
                 gpu.set_hdr_wanted(true);
-                if let Some(at) = player.resume_at.filter(|at| *at > 0.0)
-                    && video.start_at(at)
-                {
-                    player.resume_at = None;
+                if let Some(at) = player.resume_at.filter(|at| *at > 0.0) {
+                    video.start_at(at);
                 }
                 video.load(&gpu.instance, &gpu.device, url);
                 video.command(VideoCommand::Shaders(shader_chain(settings)));

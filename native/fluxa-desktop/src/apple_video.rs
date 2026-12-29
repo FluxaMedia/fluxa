@@ -105,6 +105,7 @@ impl VideoLayer {
 pub struct AppleBackend {
     layer: usize,
     player: Option<Player>,
+    resume: Option<f64>,
     error: Option<String>,
     url: Option<String>,
     shaders: String,
@@ -122,6 +123,7 @@ impl AppleBackend {
         Self {
             layer,
             player: None,
+            resume: None,
             error: None,
             url: None,
             shaders: String::new(),
@@ -130,7 +132,7 @@ impl AppleBackend {
         }
     }
 
-    fn start(&mut self, url: &str, start_at: Option<u64>) {
+    fn start(&mut self, url: &str, start_at: Option<f64>) {
         self.stop();
         let plan = self.plan.clone();
         let result = fluxa_mpv::MpvClientHandle::new_with_apple_layer(self.layer, &self.shaders)
@@ -186,7 +188,17 @@ impl VideoBackend for AppleBackend {
     }
 
     fn load(&mut self, _instance: &wgpu::Instance, _device: &wgpu::Device, url: &str) {
-        self.start(url, None);
+        let resume = self.resume.take();
+        self.start(url, resume);
+    }
+
+    fn starts_at(&self) -> bool {
+        true
+    }
+
+    fn start_at(&mut self, seconds: f64) -> bool {
+        self.resume = Some(seconds);
+        true
     }
 
     fn media_session(&mut self, plan: &serde_json::Value) {

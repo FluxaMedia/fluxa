@@ -287,6 +287,7 @@ impl Player {
         size: [u32; 2],
         url: &str,
         extra: &[(&str, &str)],
+        start_at: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
         audio: &[(String, String)],
@@ -305,7 +306,7 @@ impl Player {
         render.create_opengl_context(proc_address)?;
         client.apply_options(audio)?;
         client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
-        let session = MpvSession::open(client, url, None, preview, plan)?;
+        let session = MpvSession::open(client, url, start_at, preview, plan)?;
         Ok(Self {
             render,
             session,
@@ -369,7 +370,7 @@ pub struct GlVideo {
     plane: bool,
     plan: ThumbnailPlan,
     rect: Option<[f32; 4]>,
-    start: Option<String>,
+    start: Option<f64>,
     device_audio: fn() -> Value,
     audio: Vec<(String, String)>,
 }
@@ -404,7 +405,14 @@ impl GlVideo {
         self
     }
 
-    fn open(&mut self, device: &wgpu::Device, url: &str, extra: &[(&str, &str)], preview: bool) {
+    fn open(
+        &mut self,
+        device: &wgpu::Device,
+        url: &str,
+        extra: &[(&str, &str)],
+        start_at: Option<f64>,
+        preview: bool,
+    ) {
         self.close();
         self.reap();
         self.error = None;
@@ -428,6 +436,7 @@ impl GlVideo {
             self.size,
             url,
             extra,
+            start_at,
             preview,
             &self.plan,
             &self.audio,
@@ -488,19 +497,11 @@ impl VideoBackend for GlVideo {
 
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         let start = self.start.take();
-        let extra: Vec<(&str, &str)> = start
-            .as_deref()
-            .map(|at| ("start", at))
-            .into_iter()
-            .collect();
-        self.open(device, url, &extra, false);
+        self.open(device, url, &[], start, false);
     }
 
     fn start_at(&mut self, seconds: f64) -> bool {
-        if !self.plane {
-            return false;
-        }
-        self.start = Some(format!("{seconds:.3}"));
+        self.start = Some(seconds);
         true
     }
 
@@ -509,11 +510,11 @@ impl VideoBackend for GlVideo {
     }
 
     fn starts_at(&self) -> bool {
-        self.plane
+        true
     }
 
     fn load_preview(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
-        self.open(device, url, &PREVIEW_OPTIONS, true);
+        self.open(device, url, &PREVIEW_OPTIONS, None, true);
     }
 
     fn place_preview(&mut self, rect: Option<[f32; 4]>) {

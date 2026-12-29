@@ -54,8 +54,7 @@ impl MpvClientHandle {
         let position = self
             .get_string_property("time-pos")
             .and_then(|value| value.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value >= 0.0)
-            .map(|value| value.round() as u64);
+            .filter(|value| value.is_finite() && *value >= 0.0);
         {
             let mut policy = self.audio_policy.lock().unwrap();
             policy.fallback_attempted = true;
@@ -248,46 +247,10 @@ impl MpvClientHandle {
                     );
                 }
                 MPV_EVENT_PLAYBACK_RESTART => {
-                    if let Some(secs) = self.pending_seek_seconds.take() {
-                        self.frame_state
-                            .pending_seek_active
-                            .store(false, Ordering::Release);
-                        self.frame_state
-                            .waiting_for_seek_restart
-                            .store(true, Ordering::Release);
-                        self.frame_state
-                            .frame_ready_to_restore_audio
-                            .store(false, Ordering::Release);
-                        let _ =
-                            self.command_args(&["seek", &format!("{secs:.3}"), "absolute+exact"]);
-                    } else if self
-                        .frame_state
-                        .waiting_for_seek_restart
-                        .load(Ordering::Acquire)
-                    {
-                        self.frame_state
-                            .waiting_for_seek_restart
-                            .store(false, Ordering::Release);
-                        self.frame_state
-                            .frame_ready_to_restore_audio
-                            .store(false, Ordering::Release);
-                    }
-                    if !self
-                        .frame_state
-                        .waiting_for_seek_restart
-                        .load(Ordering::Acquire)
-                    {
-                        self.frame_state
-                            .video_started
-                            .store(true, Ordering::Release);
-                    }
-                    if self.pending_unpause
-                        && !self.hold_unpause
-                        && !self
-                            .frame_state
-                            .waiting_for_seek_restart
-                            .load(Ordering::Acquire)
-                    {
+                    self.frame_state
+                        .video_started
+                        .store(true, Ordering::Release);
+                    if self.pending_unpause && !self.hold_unpause {
                         self.pending_unpause = false;
                         let _ = self.command_args(&["set", "pause", "no"]);
                     }
@@ -302,15 +265,10 @@ impl MpvClientHandle {
     fn restore_audio_only(&mut self) {
         #[cfg(target_os = "windows")]
         {
-            if self.pending_seek_seconds.is_some()
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire)
-                || !self
-                    .frame_state
-                    .muted_until_first_frame
-                    .load(Ordering::Acquire)
+            if !self
+                .frame_state
+                .muted_until_first_frame
+                .load(Ordering::Acquire)
             {
                 return;
             }
@@ -417,11 +375,6 @@ impl MpvClientHandle {
                 .load(Ordering::Acquire),
             has_video_track,
             track_list_ready,
-            resuming: self.pending_seek_seconds.is_some()
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire),
         }
     }
 
@@ -498,11 +451,6 @@ impl MpvClientHandle {
                 .load(Ordering::Acquire),
             has_video_track,
             track_list_ready,
-            resuming: self.pending_seek_seconds.is_some()
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire),
         }
     }
 

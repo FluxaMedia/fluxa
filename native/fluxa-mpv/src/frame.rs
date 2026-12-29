@@ -324,11 +324,6 @@ impl MpvRenderState {
             .frame_state
             .frame_ready_to_restore_audio
             .load(Ordering::Acquire)
-            && !self.frame_state.pending_seek_active.load(Ordering::Acquire)
-            && !self
-                .frame_state
-                .waiting_for_seek_restart
-                .load(Ordering::Acquire)
         {
             self.frame_state
                 .first_frame_presented
@@ -364,11 +359,6 @@ impl MpvRenderState {
                 .frame_state
                 .frame_ready_to_restore_audio
                 .load(Ordering::Acquire)
-                || self.frame_state.pending_seek_active.load(Ordering::Acquire)
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire)
             {
                 return;
             }
