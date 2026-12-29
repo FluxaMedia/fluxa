@@ -327,6 +327,7 @@ pub struct MpvFrameState {
     first_frame_presented: AtomicBool,
     video_started: AtomicBool,
     video_shown: AtomicBool,
+    video_rolling: AtomicBool,
     frame_ready_to_restore_audio: AtomicBool,
     #[cfg(target_os = "windows")]
     muted_until_first_frame: AtomicBool,
@@ -343,6 +344,7 @@ impl MpvFrameState {
             first_frame_presented: AtomicBool::new(false),
             video_started: AtomicBool::new(false),
             video_shown: AtomicBool::new(false),
+            video_rolling: AtomicBool::new(false),
             frame_ready_to_restore_audio: AtomicBool::new(false),
             #[cfg(target_os = "windows")]
             muted_until_first_frame: AtomicBool::new(false),
@@ -378,6 +380,7 @@ impl MpvFrameState {
     fn forget_video(&self) {
         self.video_started.store(false, Ordering::Release);
         self.video_shown.store(false, Ordering::Release);
+        self.video_rolling.store(false, Ordering::Release);
     }
 }
 

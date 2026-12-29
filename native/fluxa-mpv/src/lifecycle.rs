@@ -132,11 +132,7 @@ impl MpvClientHandle {
 
             client.set_option("video-sync", "audio")?;
 
-            // Start playback immediately without waiting for the cache to fill.
-            // cache-pause-initial=yes (default in many MPV builds) causes MPV to pause
-            // at the beginning until demuxer-readahead-secs worth of data is buffered,
-            // which looks like a frozen seekbar with no video or audio.
-            client.set_option("cache-pause-initial", "no")?;
+            client.set_option("cache-pause-initial", "yes")?;
 
             // Network stream buffering (important for HLS/DASH/torrent)
             client.set_option("cache", "yes")?;
@@ -356,14 +352,21 @@ impl MpvClientHandle {
     }
 
     pub fn video_visible(&self) -> bool {
-        if !self.frame_state.video_started.load(Ordering::Acquire) {
-            return false;
-        }
-        if self.frame_state.video_shown.load(Ordering::Acquire) {
+        if self.frame_state.video_rolling.load(Ordering::Acquire) {
             return true;
         }
+        if !self.frame_state.video_started.load(Ordering::Acquire)
+            || self.get_string_property("paused-for-cache").as_deref() == Some("yes")
+        {
+            return false;
+        }
         let (has_video_track, track_list_ready) = self.track_list_status();
-        track_list_ready && !has_video_track
+        let visible = self.frame_state.video_shown.load(Ordering::Acquire)
+            || (track_list_ready && !has_video_track);
+        self.frame_state
+            .video_rolling
+            .store(visible, Ordering::Release);
+        visible
     }
 
     pub fn first_frame_presented(&self) -> bool {
