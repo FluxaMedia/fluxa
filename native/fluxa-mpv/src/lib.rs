@@ -354,6 +354,7 @@ pub struct MpvClientHandle {
     frame_state: Arc<MpvFrameState>,
     log_ring: std::collections::VecDeque<(c_int, String)>,
     pending_unpause: bool,
+    video_started: bool,
     hold_unpause: bool,
     pending_seek_seconds: Option<f64>,
     current_url: Option<String>,

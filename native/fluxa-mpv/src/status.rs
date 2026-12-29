@@ -272,6 +272,10 @@ impl MpvClientHandle {
                             .frame_ready_to_restore_audio
                             .store(false, Ordering::Release);
                     }
+                    self.video_started |= !self
+                        .frame_state
+                        .waiting_for_seek_restart
+                        .load(Ordering::Acquire);
                     if self.pending_unpause
                         && !self.hold_unpause
                         && !self

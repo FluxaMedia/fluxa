@@ -259,7 +259,7 @@ pub fn status(
         paused: status.pause.as_deref() == Some("yes"),
         muted: status.mute.as_deref() == Some("yes"),
         volume: number(status.volume.as_deref()).unwrap_or(100.0),
-        has_frame,
+        has_frame: has_frame && client.video_started(),
         error,
         chapters: chapters.list().to_vec(),
         buffering: buffering(&position),
