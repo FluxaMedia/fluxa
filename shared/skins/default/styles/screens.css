@@ -338,7 +338,10 @@ button:active,
 .menu-focus .poster-art.landscape { width: 40rem; }
 .menu-focus .poster.square,
 .menu-focus .poster-art.square { width: 20rem; }
-.menu-focus .continue { width: 40rem; }
+.menu-focus .continue,
+.menu-focus .episode,
+.menu-focus .thumb.large { width: 40rem; }
+.menu-focus .episode:hover { scale: 1; }
 .menu-focus .continue-art { width: 40rem; height: 22.5rem; }
 .menu-focus .continue-mark { display: flex; width: 14rem; height: 5rem; }
 

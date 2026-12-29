@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use super::*;
 use super::presenter;
+use super::*;
 use fluxa_renderer::scene::SceneRenderer;
 use fluxa_scene::{Node, Scene};
 use fluxa_text::{GlyphAtlas, Shaper};
@@ -219,7 +219,10 @@ impl Gpu {
                     .theme_background
                     .as_ref()
                     .map(|(texture, size)| (texture.id(), *size)),
-                brand_mark: self.brand_mark.as_ref().map(fluxa_ui::gfx::TextureHandle::id),
+                brand_mark: self
+                    .brand_mark
+                    .as_ref()
+                    .map(fluxa_ui::gfx::TextureHandle::id),
                 brand_colors: Some([
                     hex_color(&self.brand_icon.from),
                     hex_color(&self.brand_icon.to),
@@ -269,20 +272,19 @@ impl Gpu {
             launching = fluxa_ui::launch_holds(elapsed);
             if elapsed < fluxa_ui::LAUNCH_SECONDS {
                 let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, elapsed);
-                updates.push((LAUNCH, Some(fluxa_ui::launch_nodes(viewport, frame, elapsed))));
+                updates.push((
+                    LAUNCH,
+                    Some(fluxa_ui::launch_nodes(viewport, frame, elapsed)),
+                ));
                 context.request_repaint();
             } else {
                 fluxa_ui::HomeAssets::release_launch(&mut assets);
             }
-            let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> = specs
+            let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> =
+                specs.iter().map(layers::Spec::shown).collect();
+            let covering = resolved
                 .iter()
-                .map(layers::Spec::shown)
-                .collect();
-            let covering = resolved.iter().rposition(|entry| {
-                entry
-                    .as_ref()
-                    .is_some_and(|(tree, _)| layers::modal(tree))
-            });
+                .rposition(|entry| entry.as_ref().is_some_and(|(tree, _)| layers::modal(tree)));
             let below = |index: Option<usize>| match covering {
                 Some(top) => index.is_none_or(|index| index < top),
                 None => false,
@@ -366,7 +368,11 @@ impl Gpu {
                 overlay.skin.refresh_logos(&assets);
                 overlay.skin.arrange(
                     &tree,
-                    viewport,
+                    if spec.slot == layers::UNDER {
+                        viewport
+                    } else {
+                        viewport.with_scroll_y(0.0)
+                    },
                     &mounted.shaper,
                     scale,
                     mounted.wordmark.unwrap_or(1.0),
@@ -424,10 +430,7 @@ impl Gpu {
         let repaint = output.repaint_after;
         let frame = painted.ok_or_else(|| "Mounted skin did not paint".to_owned())?;
         for region in mounted.skin.scroll_regions() {
-            fluxa_ui::report_scroll_region(
-                &self.ui,
-                region,
-            );
+            fluxa_ui::report_scroll_region(&self.ui, region);
         }
         let content = mounted.skin.content_height();
         let mut layout = crate::skins::remember(frame);
@@ -459,7 +462,10 @@ impl Gpu {
         if let Some(at) = mounted.pointer {
             layout.hovered = layout.target_at(fluxa_ui::gfx::Pos2::new(at.x, at.y));
         }
-        let mut seen = std::collections::HashSet::<u64, Fast>::with_capacity_and_hasher(updates.len(), Fast::default());
+        let mut seen = std::collections::HashSet::<u64, Fast>::with_capacity_and_hasher(
+            updates.len(),
+            Fast::default(),
+        );
         for (widget, nodes) in updates {
             seen.insert(widget);
             let Some(nodes) = nodes else {
@@ -467,7 +473,10 @@ impl Gpu {
             };
             let slots = mounted.mounted.entry(widget).or_default();
             if !slots.iter().eq(nodes.iter().map(|(slot, _)| slot)) {
-                for slot in slots.iter().filter(|slot| !nodes.iter().any(|(kept, _)| kept == *slot)) {
+                for slot in slots
+                    .iter()
+                    .filter(|slot| !nodes.iter().any(|(kept, _)| kept == *slot))
+                {
                     mounted.scene.remove(node_id(widget, *slot));
                 }
                 slots.clear();

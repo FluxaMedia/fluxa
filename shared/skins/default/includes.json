@@ -1628,6 +1628,90 @@
       }
     ]
   },
+  "episode_art": {
+    "type": "stack",
+    "tag": "figure",
+    "class": "thumb large",
+    "children": [
+      {
+        "type": "image",
+        "src": "{ep.thumb}",
+        "class": "thumb large surface solid",
+        "props": {
+          "warm": "episode",
+          "fit": "cover"
+        }
+      },
+      {
+        "type": "column",
+        "class": "episode-scrim fill-space"
+      },
+      {
+        "type": "column",
+        "tag": "header",
+        "class": "fill-space",
+        "when": "ep.watched",
+        "children": [
+          {
+            "type": "stack",
+            "class": "episode-check",
+            "children": [
+              {
+                "type": "column",
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": {
+                      "name": "Check",
+                      "size": 12
+                    }
+                  }
+                ],
+                "class": "centered fill-space"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "tag": "footer",
+        "class": "fill-space",
+        "children": [
+          {
+            "type": "row",
+            "tag": "section",
+            "children": [
+              {
+                "type": "row",
+                "class": "episode-chip",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "{ep.label}",
+                    "class": "label-strong episode-chip-label"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "{ep.runtime}",
+                "class": "episode-time",
+                "when": "ep.runtime"
+              }
+            ]
+          },
+          {
+            "include": "progress",
+            "with": {
+              "value": "ep.progress"
+            },
+            "when": "ep.progress > 0"
+          }
+        ]
+      }
+    ]
+  },
   "episode_card": {
     "type": "column",
     "class": "episode {ep.state}",
@@ -1640,88 +1724,7 @@
     },
     "children": [
       {
-        "type": "stack",
-        "tag": "figure",
-        "class": "thumb large",
-        "children": [
-          {
-            "type": "image",
-            "src": "{ep.thumb}",
-            "class": "thumb large surface solid",
-            "props": {
-              "warm": "episode",
-              "fit": "cover"
-            }
-          },
-          {
-            "type": "column",
-            "class": "episode-scrim fill-space"
-          },
-          {
-            "type": "column",
-            "tag": "header",
-            "class": "fill-space",
-            "when": "ep.watched",
-            "children": [
-              {
-                "type": "stack",
-                "class": "episode-check",
-                "children": [
-                  {
-                    "type": "column",
-                    "children": [
-                      {
-                        "type": "icon",
-                        "props": {
-                          "name": "Check",
-                          "size": 12
-                        }
-                      }
-                    ],
-                    "class": "centered fill-space"
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "type": "column",
-            "tag": "footer",
-            "class": "fill-space",
-            "children": [
-              {
-                "type": "row",
-                "tag": "section",
-                "children": [
-                  {
-                    "type": "row",
-                    "class": "episode-chip",
-                    "children": [
-                      {
-                        "type": "text",
-                        "text": "{ep.label}",
-                        "class": "label-strong episode-chip-label"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "text",
-                    "text": "{ep.runtime}",
-                    "class": "episode-time",
-                    "when": "ep.runtime"
-                  }
-                ]
-              },
-              {
-                "include": "progress",
-                "with": {
-                  "value": "ep.progress"
-                },
-                "when": "ep.progress > 0"
-              }
-            ]
-          }
-        ]
+        "include": "episode_art"
       },
       {
         "type": "column",

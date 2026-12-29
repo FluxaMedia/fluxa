@@ -10,7 +10,7 @@
       "action": {
         "name": "menu_dismiss"
       },
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "column",
@@ -18,7 +18,7 @@
       "props": {
         "modal": true
       },
-      "when": "menu.card",
+      "when": "menu.focus",
       "action": {
         "name": "menu_dismiss"
       }
@@ -95,7 +95,7 @@
         }
       ],
       "class": "desktop-only",
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "fixed",
@@ -150,7 +150,7 @@
         }
       ],
       "class": "compact-only",
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "fixed",
@@ -191,11 +191,11 @@
         }
       ],
       "class": "tv-only",
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "fixed",
-      "when": "menu.card",
+      "when": "menu.focus",
       "children": [
         {
           "type": "column",
@@ -229,7 +229,7 @@
               "props": {
                 "flyFrom": "{menu.origin}"
               },
-              "when": "!menu.card.continue",
+              "when": "menu.card && !menu.card.continue",
               "children": [
                 {
                   "include": "poster_art",
@@ -259,6 +259,22 @@
                   "text": "{menu.card.subtitle}",
                   "props": {
                     "lines": 1
+                  }
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "class": "episode menu-focus-card",
+              "props": {
+                "flyFrom": "{menu.origin}"
+              },
+              "when": "menu.episode",
+              "children": [
+                {
+                  "include": "episode_art",
+                  "with": {
+                    "ep": "menu.episode"
                   }
                 }
               ]

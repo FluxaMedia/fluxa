@@ -54,6 +54,8 @@
   .menu-focus .poster.square,
   .menu-focus .poster-art.square { width: 16rem; }
   .menu-focus .continue,
+  .menu-focus .episode,
+  .menu-focus .thumb.large,
   .menu-focus .poster.wide,
   .menu-focus .poster.landscape,
   .menu-focus .poster-art.wide,
