@@ -1933,7 +1933,6 @@
   "format.season_abbrev": "م",
   "format.episode_abbrev": "ح",
   "format.play_episode": "%s: م%s، ح%s",
-  "format.special_episode": "حلقة خاصة %s",
   "format.season_episode_short": "م%s ح%s",
   "format.continue_episode": "متابعة: %s",
   "format.hero_episode": "م%s، ح%s: %s",

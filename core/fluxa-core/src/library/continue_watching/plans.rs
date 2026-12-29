@@ -115,7 +115,8 @@ pub(crate) fn format_episode_line_json(
     }
 
     let code = match (season, episode) {
-        (Some(s), Some(e)) if s > 0 => format!("S{s}:E{e}"),
+        (Some(0), Some(e)) => format!("E{e}"),
+        (Some(s), Some(e)) => format!("S{s}:E{e}"),
         _ => String::new(),
     };
     let mut name = last_episode_name.map(str::trim).unwrap_or("").to_string();

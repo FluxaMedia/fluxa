@@ -2014,7 +2014,6 @@
   "format.season_abbrev": "S",
   "format.episode_abbrev": "E",
   "format.play_episode": "%s: S%s, E%s",
-  "format.special_episode": "Special %s",
   "format.season_episode_short": "S%s E%s",
   "format.continue_episode": "Continue: %s",
   "format.hero_episode": "S%s, E%s: %s",

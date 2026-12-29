@@ -90,8 +90,7 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
             let view = detail.episode_view(episode);
             serde_json::json!({
                 "index": index.to_string(),
-                "label": crate::special_label(language, episode.season, episode.number)
-                    .unwrap_or_else(|| format!("S{}E{}", episode.season, episode.number)),
+                "label": crate::episode_code(episode.season, episode.number, ""),
                 "title": view.title,
                 "overview": view.overview.unwrap_or_default(),
                 "thumb": if view.hide_still { None } else { episode.thumbnail.clone() },

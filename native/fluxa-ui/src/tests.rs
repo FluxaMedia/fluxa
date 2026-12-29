@@ -933,7 +933,7 @@ fn source_chips_follow_the_addon_list_not_the_reply_order() {
 }
 
 #[test]
-fn specials_are_named_instead_of_season_zero() {
+fn specials_show_only_the_episode_number() {
     let label = crate::play_label("en", None, Some((0, 1, Some("Finding Harry"))));
-    assert_eq!(label, "Play: Special 1: Finding Harry");
+    assert_eq!(label, "Play: E1: Finding Harry");
 }

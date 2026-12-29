@@ -2014,7 +2014,6 @@
   "format.season_abbrev": "S",
   "format.episode_abbrev": "B",
   "format.play_episode": "%s: S%s, B%s",
-  "format.special_episode": "Özel Bölüm %s",
   "format.season_episode_short": "%s. S %s. B",
   "format.continue_episode": "Devam et: %s",
   "format.hero_episode": "S%s, E%s: %s",

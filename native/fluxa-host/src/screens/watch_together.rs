@@ -159,7 +159,7 @@ pub(crate) fn tick(state: &mut RendererState) {
     let room = watch["roomCode"].as_str().map(ToOwned::to_owned);
     state.settings.watch_room = room.clone();
     if !crate::render::preview::watch_demo() {
-        state.settings.watch_ticket = ticket(&watch, state.settings.language());
+        state.settings.watch_ticket = ticket(&watch);
     }
     if room != state.watch.room {
         if state.watch.room.is_some() && (state.watch.correcting || state.watch.rate.is_some()) {
@@ -241,7 +241,7 @@ fn announce_event(state: &mut RendererState, watch: &Value) {
     state.notice = Some((text, Instant::now()));
 }
 
-fn ticket(watch: &Value, language: &str) -> fluxa_ui::WatchTicket {
+fn ticket(watch: &Value) -> fluxa_ui::WatchTicket {
     let content = &watch["content"];
     let artwork = &content["artwork"];
     let text = |value: &Value| {
@@ -252,8 +252,7 @@ fn ticket(watch: &Value, language: &str) -> fluxa_ui::WatchTicket {
     };
     let episode = match (artwork["season"].as_u64(), artwork["episode"].as_u64()) {
         (Some(season), Some(episode)) => {
-            let code = fluxa_ui::special_label(language, season as i64, episode as i64)
-                .unwrap_or_else(|| format!("S{season} · E{episode}"));
+            let code = fluxa_ui::episode_code(season as i64, episode as i64, " · ");
             Some(match text(&artwork["episodeTitle"]) {
                 Some(title) => format!("{code} · {title}"),
                 None => code,
