@@ -204,6 +204,7 @@ dialog[wider] { max-width: 35rem; }
   color: var(--text-muted);
 }
 
+.hero-pager { transition: slow; }
 .continue { transition: fast; reflow: slow; width: continue-width; gap: var(--step-6); }
 .continue-art { width: continue-width; height: continue-height; flex-grow: 0; }
 .continue-img { border-radius: var(--card-radius); background: var(--surface-raised); }
