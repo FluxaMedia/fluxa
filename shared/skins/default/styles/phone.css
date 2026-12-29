@@ -111,7 +111,6 @@
   .hero .actions .icon-btn { height: icon-button; }
   .hero .scrim-side, .detail-hero .scrim-side { opacity: 0; }
 
-  .menu-blur { backdrop-filter: none; background: rgba(0, 0, 0, 0.62); }
   .menu-sheet { border-radius: calc(var(--radius) * 2.2); }
 
   .panel-layer { padding-bottom: var(--space-4); }
@@ -198,4 +197,27 @@
   .whats-new-row { padding: calc(16px * var(--spacing)) calc(22px * var(--spacing)); gap: calc(14px * var(--spacing)); }
   .whats-new-tag { width: 64px; min-width: 64px; }
   .whats-new-actions { flex-direction: column; align-items: stretch; padding: calc(16px * var(--spacing)) calc(22px * var(--spacing)) calc(22px * var(--spacing)); }
+}
+
+@media (form: mobile) {
+  :root { --screen-control-height: 44px; }
+  .chip, .chip-active, .tabs li { height: 2.5rem; }
+  .chip-filters { padding-bottom: var(--space-3); }
+
+  .rows figure { min-width: 3rem; }
+
+  .back span { display: none; }
+  .back { height: 48px; width: 48px; }
+
+  .episode-grid { display: flex; }
+  .episode-grid .episode { width: 100%; padding: 0; }
+  .episode-grid .thumb { width: 100%; }
+  .episode-grid .episode-text { width: 100%; }
+  .episode-strip { display: none; }
+}
+
+@media (platform: android) {
+  .rows li { background: transparent; border: 1px solid transparent; }
+  .rows figure { background: transparent; }
+  .chevron-more { display: none; }
 }

@@ -368,6 +368,7 @@ struct Layer {
 enum Query {
     Platform(String),
     Form(String),
+    Os(String),
     Input(String),
     Theme(String),
     Window(String),
@@ -384,6 +385,7 @@ impl Query {
         match self {
             Query::Platform(name) => metrics.platform == name,
             Query::Form(name) => metrics.form == name,
+            Query::Os(name) => metrics.os == name,
             Query::Input(name) => crate::geometry::metrics::input() == name,
             Query::Theme(id) => fluxa_theme::theme::selected_theme_id() == *id,
             Query::Window(name) => metrics.window_class == name,

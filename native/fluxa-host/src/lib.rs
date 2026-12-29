@@ -791,7 +791,9 @@ impl FluxaHost {
     }
 
     pub fn set_platform(&self, platform: &str) {
-        let Some(platform) = fluxa_ui::UiPlatform::parse(platform) else {
+        let Some(platform) =
+            render::preview::platform().or_else(|| fluxa_ui::UiPlatform::parse(platform))
+        else {
             return;
         };
         self.with_state(|state| {

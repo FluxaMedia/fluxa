@@ -573,6 +573,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         | "autoPlayCountdownSecs"
         | "playerForwardBufferSeconds"
         | "playerBackBufferSeconds"
+        | "seekSeconds"
         | "posterHoverPreviewDelay" => format!("{value}s"),
         "reuseLastStreamTtlHours" => match value.parse::<u32>() {
             Ok(hours) if hours >= 24 => format!("{}d", hours / 24),
@@ -714,7 +715,7 @@ mod setup_tests {
             ..Default::default()
         };
         let data = settings_data(&settings, UiFormFactor::Desktop);
-        assert!(data.to_string().contains(r#"{"label":"7","value":"7"}"#));
+        assert!(data.to_string().contains(r#"{"label":"7s","value":"7"}"#));
     }
 }
 
@@ -791,7 +792,10 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                                 current.map_or(raw, |current| range.format(current)),
                                 labels
                                     .into_iter()
-                                    .map(|text| serde_json::json!({"value": text, "label": text}))
+                                    .map(|text| {
+                                        let label = option_label(row.key, &text, language);
+                                        serde_json::json!({"value": text, "label": label})
+                                    })
                                     .collect(),
                             )
                         } else {

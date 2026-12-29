@@ -75,8 +75,10 @@ pub fn discover_model_from_core_snapshot(snapshot: &impl crate::Root) -> Discove
                 Some("series") => Some("settings.addon_type.series"),
                 _ => None,
             };
-            if let Some(key) = kind_key {
-                title = format!("{title} · {}", crate::localized(key, &language));
+            if let Some(label) = kind_key.map(|key| crate::localized(key, &language))
+                && !title.to_lowercase().contains(&label.to_lowercase())
+            {
+                title = format!("{title} · {label}");
             }
             model.sections.push(DiscoverSection {
                 title,

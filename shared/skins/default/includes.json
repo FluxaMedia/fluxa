@@ -127,7 +127,7 @@
           {
             "type": "text",
             "class": "tab-label compact-only",
-            "text": "{home.profileName}"
+            "i18n": "nav.settings"
           }
         ],
         "props": {
@@ -1581,6 +1581,7 @@
       },
       {
         "type": "icon",
+        "class": "chevron-more",
         "props": {
           "name": "ChevronRight",
           "size": 18
@@ -2693,6 +2694,33 @@
       },
       {
         "include": "card_preview"
+      }
+    ]
+  },
+  "clear_toggle": {
+    "type": "row",
+    "class": "reveal-slot fill-space",
+    "children": [
+      {
+        "type": "row",
+        "tag": "button",
+        "class": "reveal centred",
+        "action": {
+          "name": "choose",
+          "args": {
+            "key": "clearField",
+            "value": "{field}"
+          }
+        },
+        "children": [
+          {
+            "type": "icon",
+            "props": {
+              "name": "Close",
+              "size": 18
+            }
+          }
+        ]
       }
     ]
   },

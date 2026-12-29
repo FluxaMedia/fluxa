@@ -59,6 +59,9 @@ pub(crate) fn nav_entries() -> Vec<(usize, String)> {
         if !crate::widgets::sidebar::rail_enabled() {
             order.retain(|key| key != "calendar");
         }
+        if crate::geometry::metrics::view().form == "mobile" {
+            order.retain(|key| key != "downloads");
+        }
         order
     });
     order
@@ -73,7 +76,9 @@ pub fn nav_data(active: &str) -> serde_json::Value {
     let icons = ["NavHome", "NavSearch", "NavLibrary", "Calendar", "Downloads"];
     let entries = nav_entries();
     let active = match active {
-        "calendar" if !entries.iter().any(|(index, _)| screens[*index] == "calendar") => "library",
+        "calendar" | "downloads" if !entries.iter().any(|(index, _)| screens[*index] == active) => {
+            "library"
+        }
         _ => active,
     };
     let items: Vec<_> = entries

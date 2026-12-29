@@ -14,6 +14,10 @@ pub(crate) fn form_factor(requested: &str) -> String {
     setting("FLUXA_PREVIEW_FORM").unwrap_or_else(|| requested.to_owned())
 }
 
+pub(crate) fn platform() -> Option<fluxa_ui::UiPlatform> {
+    fluxa_ui::UiPlatform::parse(&setting("FLUXA_PREVIEW_PLATFORM")?)
+}
+
 pub(crate) fn fixture_snapshot(live: &crate::Snapshot) -> Option<crate::Snapshot> {
     static SNAPSHOT: std::sync::OnceLock<Option<serde_json::Value>> = std::sync::OnceLock::new();
     let fixture = SNAPSHOT

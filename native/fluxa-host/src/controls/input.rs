@@ -721,7 +721,9 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     {
         state.ime_engaged = Some(node);
     }
-    if matches!(input, KeyInput::Key(Key::Enter)) && open_search_input(state) {
+    if matches!(input, KeyInput::Key(Key::Enter))
+        && (open_search_input(state) || submit_addon_url(state))
+    {
         return;
     }
     let confirm = matches!(
@@ -969,6 +971,11 @@ pub(crate) fn apply_choice(state: &mut RendererState, route: Route, key: &str, v
             let shown = crate::skins::field_value(&value).is_some_and(|flag| flag == "true");
             crate::skins::set_field(&value, if shown { String::new() } else { "true".to_owned() });
         }
+        "clearField" => {
+            crate::skins::set_field(&value, String::new());
+            sync_skin_search(state);
+            reset_ui(state);
+        }
         fluxa_ui::SUBTITLE_FONT_REMOVE => {
             crate::system::subtitle_fonts::remove(state, &value);
         }
@@ -1173,6 +1180,20 @@ pub(crate) fn search_from_sidebar(state: &mut RendererState) {
             destination: Route::Discover,
         });
     }
+}
+
+fn submit_addon_url(state: &mut RendererState) -> bool {
+    if state.route != Route::Settings
+        || crate::state::actions::edited_field(state).as_deref() != Some("addonUrl")
+    {
+        return false;
+    }
+    state.settings.addon_url = crate::skins::field_value("addonUrl").unwrap_or_default();
+    remember_actions(
+        state,
+        vec![UiAction::Activated(fluxa_ui::NODE_SETTINGS_ADDON_INSTALL)],
+    );
+    true
 }
 
 fn open_search_input(state: &mut RendererState) -> bool {

@@ -12,16 +12,26 @@ pub(crate) struct MetricsKey {
     tv: bool,
     mobile: bool,
     landscape: bool,
+    os: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct View {
     pub platform: &'static str,
+    pub os: &'static str,
     pub form: &'static str,
     pub window_class: &'static str,
     pub width: f32,
     pub height: f32,
     pub rail: bool,
+}
+
+fn os_name(platform: UiPlatform) -> &'static str {
+    match platform {
+        UiPlatform::Android => "android",
+        UiPlatform::Ios => "ios",
+        _ => "",
+    }
 }
 
 impl View {
@@ -34,6 +44,7 @@ impl View {
             } else {
                 "desktop"
             },
+            os: os_name(viewport.platform),
             form: match viewport.form_factor {
                 UiFormFactor::Mobile => "mobile",
                 UiFormFactor::Desktop => "desktop",
@@ -198,6 +209,7 @@ pub(crate) fn enter(viewport: Viewport) {
         tv: viewport.is_tv(),
         mobile: viewport.form_factor == UiFormFactor::Mobile,
         landscape: crate::widgets::poster_overlay::landscape(),
+        os: os_name(viewport.platform),
     };
     if active_key() != Some(key) {
         on(&VIEW, |slot| write(slot, Some((key, View::of(viewport)))));

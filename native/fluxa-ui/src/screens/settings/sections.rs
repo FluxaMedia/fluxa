@@ -282,7 +282,7 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
     SettingsSection {
         title: "Plugins",
         category: "Content",
-        description: "Scraper repositories and plugins",
+        description: "Plugin repositories and plugins",
         rows: &EMPTY_SETTINGS,
         groups: &[],
     },

@@ -287,6 +287,7 @@ impl Query {
         match body {
             "mobile" | "desktop" | "tv" => Ok(Query::Platform(body.to_owned())),
             "compact" | "medium" | "expanded" => Ok(Query::Window(body.to_owned())),
+            "android" | "ios" => Ok(Query::Os(body.to_owned())),
             _ => Err(format!("{key}: unknown media query")),
         }
     }

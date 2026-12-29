@@ -332,26 +332,27 @@ pub fn home_model_with_rows(
                     (_, Some("collection" | "collection_folder")) => HomeRowKind::Collection,
                     _ => HomeRowKind::Poster,
                 };
+                let title =
+                    first_value_string(category, &["homeTitle", "name", "label", "title", "id"])
+                        .filter(|title| !title.trim().is_empty())
+                        .map(|title| normalize_home_row_title(&title))
+                        .unwrap_or_else(|| format!("Catalog {}", index + 1));
+                let type_label = show_catalog_type
+                    .then(|| category.get("type"))
+                    .flatten()
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|kind| match kind {
+                        "movie" => Some("settings.addon_type.movie"),
+                        "series" => Some("settings.addon_type.series"),
+                        _ => None,
+                    })
+                    .map(|key| crate::localized(key, &language))
+                    .filter(|label| !title.to_lowercase().contains(&label.to_lowercase()));
                 Some(HomeRow {
                     id: value_string(category, "id"),
                     catalog_page: Some(std::sync::Arc::clone(category)),
-                    title: first_value_string(
-                        category,
-                        &["homeTitle", "name", "label", "title", "id"],
-                    )
-                    .filter(|title| !title.trim().is_empty())
-                    .map(|title| normalize_home_row_title(&title))
-                    .unwrap_or_else(|| format!("Catalog {}", index + 1)),
-                    type_label: show_catalog_type
-                        .then(|| category.get("type"))
-                        .flatten()
-                        .and_then(serde_json::Value::as_str)
-                        .and_then(|kind| match kind {
-                            "movie" => Some("settings.addon_type.movie"),
-                            "series" => Some("settings.addon_type.series"),
-                            _ => None,
-                        })
-                        .map(|key| crate::localized(key, &language)),
+                    title,
+                    type_label,
                     cards: cards
                         .iter()
                         .enumerate()
