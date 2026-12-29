@@ -4,7 +4,6 @@ use serde_json::json;
 const SCENE_SECONDS: f64 = 45.0;
 const KEPT_SECONDS: f64 = 90.0;
 const JUMP_SECONDS: f64 = 5.0;
-const PIECE_SECONDS: f64 = 15.0;
 const NAMELESS_LIMIT: usize = 12;
 const SHOWN: usize = 4;
 const SIGN_NAMES: [&str; 17] = [
@@ -189,14 +188,10 @@ impl State {
             return Vec::new();
         }
         self.from = Some(start);
-        let count = ((from - start) / PIECE_SECONDS).ceil() as usize;
-        (0..count)
-            .map(|index| start + index as f64 * PIECE_SECONDS)
-            .map(|start| Piece {
-                start,
-                length: PIECE_SECONDS.min(from - start),
-            })
-            .collect()
+        vec![Piece {
+            start,
+            length: from - start,
+        }]
     }
 }
 
@@ -467,13 +462,7 @@ mod tests {
         let first = step(&json!({}), 0.0, &[]);
         assert_eq!(first["pieces"], json!([]));
         let skipped = step(&first["state"], 300.0, &[]);
-        let starts: Vec<f64> = skipped["pieces"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|piece| piece["start"].as_f64().unwrap())
-            .collect();
-        assert_eq!(starts, [255.0, 270.0, 285.0]);
+        assert_eq!(skipped["pieces"], json!([{"start": 255.0, "length": 45.0}]));
         assert_eq!(step(&skipped["state"], 300.5, &[])["pieces"], json!([]));
     }
 
