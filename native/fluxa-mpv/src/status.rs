@@ -247,6 +247,7 @@ impl MpvClientHandle {
                     );
                 }
                 MPV_EVENT_PLAYBACK_RESTART => {
+                    events.push(PlayerEvent::PlaybackRestart);
                     self.frame_state
                         .video_started
                         .store(true, Ordering::Release);

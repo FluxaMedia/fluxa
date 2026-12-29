@@ -116,3 +116,11 @@ impl MpvApi {
         unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() }
     }
 }
+
+#[cfg(target_os = "android")]
+pub fn set_java_vm(vm: *mut c_void) -> Result<(), String> {
+    type SetJavaVm = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+    let symbol = unsafe { library()?.get::<SetJavaVm>(b"av_jni_set_java_vm\0") }.map_err(load_error)?;
+    unsafe { symbol(vm, ptr::null_mut()) };
+    Ok(())
+}

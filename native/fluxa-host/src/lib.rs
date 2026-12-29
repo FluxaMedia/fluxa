@@ -173,6 +173,10 @@ use controls::scroll::*;
 use images::artwork::*;
 pub use playback::audio::{mpv_options, video_plan};
 pub use playback::bridge_video::{BridgeVideo, VideoBridge};
+#[cfg(target_os = "android")]
+pub use playback::native_video::set_java_vm;
+#[cfg(not(target_arch = "wasm32"))]
+pub use playback::native_video::{MediaListener, NativeStage, NativeVideo};
 use render::frame::*;
 use render::gpu::*;
 use render::layout::*;

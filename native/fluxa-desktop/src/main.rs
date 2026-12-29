@@ -711,10 +711,17 @@ impl ApplicationHandler<LoopEvent> for App {
         {
             self.video_layer = apple_video::VideoLayer::attach(&window);
             match self.video_layer.as_ref() {
-                Some(layer) => host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(
-                    apple_video::AppleBackend::new(layer.pointer()),
-                    None,
-                ))),
+                Some(layer) => {
+                    let stage = fluxa_host::NativeStage::default();
+                    stage.attach_surface(layer.pointer(), 0, 0);
+                    let video = fluxa_host::NativeVideo::new(stage).with_media_listener(Box::new(
+                        |plan| match plan {
+                            Some(plan) => now_playing::publish(plan),
+                            None => now_playing::clear(),
+                        },
+                    ));
+                    host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(video, None)));
+                }
                 None => eprintln!("[fluxa-desktop] could not attach the video layer"),
             }
         }

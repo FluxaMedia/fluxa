@@ -386,6 +386,7 @@ pub struct MpvSession {
     plan: ThumbnailPlan,
     chapters: Chapters,
     seek_preview: SeekPreview,
+    restarted: bool,
 }
 
 impl MpvSession {
@@ -411,6 +412,7 @@ impl MpvSession {
             plan: plan.clone(),
             chapters: Chapters::default(),
             seek_preview: SeekPreview::default(),
+            restarted: false,
         })
     }
 
@@ -438,10 +440,15 @@ impl MpvSession {
                     self.chapters.load(&self.client);
                     loaded = true;
                 }
+                fluxa_mpv::PlayerEvent::PlaybackRestart => self.restarted = true,
                 _ => {}
             }
         }
         Ok(loaded)
+    }
+
+    pub fn take_restart(&mut self) -> bool {
+        std::mem::take(&mut self.restarted)
     }
 
     pub fn command(&self, request: VideoCommand) -> Result<(), String> {

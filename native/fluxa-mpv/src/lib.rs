@@ -17,6 +17,8 @@ pub use analysis::{
     SpeechEnergy, SubtitleLine, analyze_speech, record, set_scratch_dir, subtitle_lines,
 };
 use api::MpvApi;
+#[cfg(target_os = "android")]
+pub use api::set_java_vm;
 pub use clip::{ClipFrame, MpvClip};
 pub use remux::{RemuxProgress, remux};
 
@@ -129,6 +131,7 @@ pub enum PlayerEvent {
     EndFile { eof: bool, error: Option<String> },
     PauseChanged(bool),
     FileLoaded,
+    PlaybackRestart,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -366,6 +369,7 @@ pub struct MpvClientHandle {
     track_list_cache: Mutex<Option<(bool, bool)>>,
     audio_policy: Mutex<MpvAudioPolicyState>,
     next_async_command_id: AtomicU64,
+    native_surface: bool,
 }
 
 unsafe impl Send for MpvClientHandle {}

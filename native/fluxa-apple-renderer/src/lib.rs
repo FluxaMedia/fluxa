@@ -2,12 +2,12 @@ use std::{
     ffi::{CStr, CString, c_char, c_void},
     path::PathBuf,
     ptr::NonNull,
-    sync::{Arc, Mutex, OnceLock},
+    sync::OnceLock,
 };
 
 use fluxa_host::{
-    BridgeVideo, FluxaHost, GamepadButton, Key, KeyInput, NativeSurface, PointerPhase, VideoBridge,
-    VideoStatus,
+    FluxaHost, GamepadButton, Key, KeyInput, NativeStage, NativeSurface, NativeVideo, PointerPhase,
+    ThreadedVideo,
 };
 use fluxa_renderer::platform::APPLE_BACKEND_ORDER;
 
@@ -86,13 +86,16 @@ pub unsafe extern "C" fn fluxa_renderer_create(
     } else {
         "ios"
     });
-    host.set_video_backend(Box::new(BridgeVideo(video_bridge().clone())));
+    host.set_video_backend(Box::new(ThreadedVideo::new(
+        NativeVideo::new(stage().clone()),
+        None,
+    )));
     Box::into_raw(Box::new(host))
 }
 
-fn video_bridge() -> &'static Arc<Mutex<VideoBridge>> {
-    static BRIDGE: OnceLock<Arc<Mutex<VideoBridge>>> = OnceLock::new();
-    BRIDGE.get_or_init(Default::default)
+fn stage() -> &'static NativeStage {
+    static STAGE: OnceLock<NativeStage> = OnceLock::new();
+    STAGE.get_or_init(Default::default)
 }
 
 #[unsafe(no_mangle)]
@@ -101,96 +104,21 @@ pub extern "C" fn fluxa_renderer_take_launch_sound() -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fluxa_renderer_poll_video() -> *mut c_char {
-    let requests = video_bridge()
-        .lock()
-        .map(|mut bridge| bridge.take_requests())
-        .unwrap_or_default();
-    owned(Some(serde_json::Value::from(requests).to_string()))
+pub unsafe extern "C" fn fluxa_video_attach(layer: *mut c_void, config_dir: *const c_char) {
+    if let Some(directory) = unsafe { text(config_dir) } {
+        stage().set_config_dir(PathBuf::from(directory));
+    }
+    stage().attach_surface(layer as usize, 0, 0);
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fluxa_renderer_video_status(
-    position: f64,
-    duration: f64,
-    paused: bool,
-    muted: bool,
-    volume: f64,
-    has_frame: bool,
-    buffering: f32,
-    error: *const c_char,
-) {
-    let status = VideoStatus {
-        position,
-        duration,
-        paused,
-        muted,
-        volume,
-        has_frame,
-        error: unsafe { text(error) },
-        chapters: Vec::new(),
-        buffering: (buffering >= 0.0).then_some(buffering),
-        stalled: buffering >= 0.0,
-        buffered: 0.0,
-        ended: false,
-    };
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_status(status);
-    }
+pub extern "C" fn fluxa_video_report() -> *mut c_char {
+    owned(Some(stage().report_json()))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fluxa_renderer_video_tracks(json: *const c_char) {
-    if let (Some(json), Ok(mut bridge)) = (unsafe { text(json) }, video_bridge().lock()) {
-        bridge.set_tracks_json(&json);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fluxa_renderer_video_thumbnail(
-    time: f64,
-    width: u32,
-    height: u32,
-    stride: u32,
-    bgra: *const u8,
-    length: usize,
-) {
-    let (width, height, stride) = (width as usize, height as usize, stride as usize);
-    if bgra.is_null() || width == 0 || height == 0 || stride < width * 4 || length < stride * height
-    {
-        return;
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(bgra, length) };
-    let rgba = bytes
-        .chunks_exact(stride)
-        .take(height)
-        .flat_map(|row| row[..width * 4].chunks_exact(4))
-        .flat_map(|pixel| [pixel[2], pixel[1], pixel[0], 255])
-        .collect();
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_thumbnail(fluxa_host::Thumbnail {
-            time,
-            size: [width, height],
-            rgba,
-        });
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fluxa_renderer_video_thumbnail_progress(done: u32, count: u32) {
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_thumbnail_progress(fluxa_host::ThumbnailProgress {
-            done: done as usize,
-            count: count as usize,
-        });
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fluxa_renderer_video_dialogue(dialogue: *const c_char) {
-    if let (Some(dialogue), Ok(mut bridge)) = (unsafe { text(dialogue) }, video_bridge().lock()) {
-        bridge.set_dialogue(dialogue);
-    }
+pub extern "C" fn fluxa_video_reset_volume() {
+    stage().reset_volume();
 }
 
 #[unsafe(no_mangle)]

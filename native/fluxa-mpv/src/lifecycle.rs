@@ -7,11 +7,31 @@ enum Profile {
     Clip,
 }
 
+#[derive(Clone, Copy)]
+struct NativeOutput<'a> {
+    #[cfg_attr(not(any(target_os = "android", target_vendor = "apple")), allow(dead_code))]
+    surface: Option<usize>,
+    options: &'a [(&'a str, &'a str)],
+}
+
+const HANDHELD_OPTIONS: &[(&str, &str)] = &[
+    ("keep-open", "yes"),
+    ("cache-secs", "60"),
+    ("demuxer-max-bytes", "96MiB"),
+    ("demuxer-lavf-o", "allowed_extensions=ALL"),
+    ("network-timeout", "15"),
+    ("sub-auto", "fuzzy"),
+    ("sub-ass", "yes"),
+    ("sub-ass-override", "scale"),
+    ("audio-display", "no"),
+    ("thumbnail-width", "320"),
+];
+
 impl MpvClientHandle {
     fn new_internal(
         profile: Profile,
         scripts: &[PathBuf],
-        apple_layer: Option<(usize, String)>,
+        native: Option<NativeOutput<'_>>,
         disable_ytdl: bool,
         overrides: &[(&str, &str)],
     ) -> Result<(Self, MpvRenderState), String> {
@@ -35,6 +55,7 @@ impl MpvClientHandle {
             track_list_cache: Mutex::new(None),
             audio_policy: Mutex::new(MpvAudioPolicyState::default()),
             next_async_command_id: AtomicU64::new(2000),
+            native_surface: native.is_some(),
         };
         let render = MpvRenderState {
             api: api.clone(),
@@ -97,14 +118,7 @@ impl MpvClientHandle {
             if disable_ytdl && let Err(error) = client.set_option("ytdl", "no") {
                 log::warn!("set_option(ytdl, no) failed (mpv build without lua?): {error}");
             }
-            if let Some((layer, shaders)) = apple_layer {
-                client.set_option("vo", "apple_native")?;
-                client.set_option("ao", "avfoundation,coreaudio")?;
-                client.set_option("wid", &layer.to_string())?;
-                if !shaders.is_empty() {
-                    client.set_option("profile", &shaders)?;
-                }
-            } else {
+            if native.is_none() {
                 client.set_option("vo", "libmpv")?;
             }
             client.set_option("idle", "yes")?;
@@ -156,6 +170,9 @@ impl MpvClientHandle {
 
         for (name, value) in overrides {
             client.set_option(name, value)?;
+        }
+        if let Some(native) = native {
+            client.configure_native(native)?;
         }
 
         let init_result = unsafe { (client.api.mpv_initialize)(client.handle) };
@@ -246,18 +263,49 @@ impl MpvClientHandle {
         Self::new_internal(Profile::Player, &scripts, None, false, &[])
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn new_with_apple_layer(
-        layer: usize,
-        profile: &str,
+    #[cfg(any(target_os = "android", target_vendor = "apple"))]
+    pub fn new_native(
+        surface: Option<usize>,
+        options: &[(&str, &str)],
     ) -> Result<(Self, MpvRenderState), String> {
-        Self::new_internal(
-            Profile::Player,
-            &[],
-            Some((layer, profile.to_owned())),
-            false,
-            &[],
-        )
+        let native = NativeOutput { surface, options };
+        Self::new_internal(Profile::Player, &[], Some(native), true, &[])
+    }
+
+    fn configure_native(&self, native: NativeOutput<'_>) -> Result<(), String> {
+        if cfg!(target_os = "android") {
+            self.set_option("vo", "mediacodec_embed")?;
+            self.set_option("hwdec", "mediacodec")?;
+            self.set_option("ao", "audiotrack")?;
+        } else {
+            self.set_option("vo", "apple_native")?;
+            self.set_option("hwdec", "videotoolbox")?;
+            let audio = if cfg!(target_os = "macos") {
+                "avfoundation,coreaudio"
+            } else {
+                "audiounit"
+            };
+            self.set_option("ao", audio)?;
+        }
+        if let Some(surface) = native.surface {
+            self.attach_surface(surface)?;
+        }
+        let handheld = cfg!(not(target_os = "macos"));
+        for (name, value) in HANDHELD_OPTIONS.iter().filter(|_| handheld).chain(native.options) {
+            if let Err(error) = self.set_option(name, value) {
+                log::warn!("mpv preference skipped: {error}");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn attach_surface(&self, surface: usize) -> Result<(), String> {
+        self.set_option("wid", &(surface as isize as i64).to_string())
+    }
+
+    pub fn detach_surface(&self) -> Result<(), String> {
+        self.set_option("vo", "null")?;
+        self.set_option("wid", "0")
     }
 
     pub fn new_embedded(options: &[(&str, &str)]) -> Result<(Self, MpvRenderState), String> {
@@ -361,7 +409,12 @@ impl MpvClientHandle {
             return false;
         }
         let (has_video_track, track_list_ready) = self.track_list_status();
-        let visible = self.frame_state.video_shown.load(Ordering::Acquire)
+        let shown = if self.native_surface {
+            self.get_string_property("vo-configured").as_deref() == Some("yes")
+        } else {
+            self.frame_state.video_shown.load(Ordering::Acquire)
+        };
+        let visible = shown
             || (track_list_ready && !has_video_track);
         self.frame_state
             .video_rolling
