@@ -272,10 +272,15 @@ impl MpvClientHandle {
                             .frame_ready_to_restore_audio
                             .store(false, Ordering::Release);
                     }
-                    self.video_started |= !self
+                    if !self
                         .frame_state
                         .waiting_for_seek_restart
-                        .load(Ordering::Acquire);
+                        .load(Ordering::Acquire)
+                    {
+                        self.frame_state
+                            .video_started
+                            .store(true, Ordering::Release);
+                    }
                     if self.pending_unpause
                         && !self.hold_unpause
                         && !self
@@ -555,8 +560,8 @@ impl MpvClientHandle {
             let codec = self
                 .get_string_property(&format!("track-list/{index}/codec"))
                 .filter(|value| !value.trim().is_empty());
-            let hidden = self.get_i64_property(&format!("track-list/{index}/main-selection"))
-                == Some(1);
+            let hidden =
+                self.get_i64_property(&format!("track-list/{index}/main-selection")) == Some(1);
             let selected = !hidden
                 && self
                     .get_flag_property(&format!("track-list/{index}/selected"))

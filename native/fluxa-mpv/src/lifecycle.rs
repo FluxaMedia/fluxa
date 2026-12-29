@@ -29,7 +29,6 @@ impl MpvClientHandle {
             frame_state: frame_state.clone(),
             log_ring: std::collections::VecDeque::new(),
             pending_unpause: false,
-            video_started: false,
             hold_unpause: false,
             pending_seek_seconds: None,
             current_url: None,
@@ -299,7 +298,7 @@ impl MpvClientHandle {
             .first_frame_presented
             .store(false, Ordering::Release);
         self.pending_unpause = true;
-        self.video_started = false;
+        self.frame_state.forget_video();
         self.pending_seek_seconds = start_at.filter(|&s| s > 0).map(|s| s as f64);
         self.frame_state
             .pending_seek_active
@@ -355,14 +354,21 @@ impl MpvClientHandle {
 
     pub fn load_thumbnail(&mut self, url: &str) -> Result<(), String> {
         self.frame_state.loaded.store(false, Ordering::Release);
-        self.video_started = false;
+        self.frame_state.forget_video();
         self.command(&["loadfile", url, "replace"])?;
         self.frame_state.loaded.store(true, Ordering::Release);
         Ok(())
     }
 
-    pub fn video_started(&self) -> bool {
-        self.video_started
+    pub fn video_visible(&self) -> bool {
+        if !self.frame_state.video_started.load(Ordering::Acquire) {
+            return false;
+        }
+        if self.frame_state.video_shown.load(Ordering::Acquire) {
+            return true;
+        }
+        let (has_video_track, track_list_ready) = self.track_list_status();
+        track_list_ready && !has_video_track
     }
 
     pub fn first_frame_presented(&self) -> bool {

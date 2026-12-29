@@ -29,6 +29,9 @@ const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
 const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
 const MPV_RENDER_PARAM_ICC_PROFILE: c_int = 6;
+const MPV_RENDER_PARAM_NEXT_FRAME_INFO: c_int = 11;
+const MPV_RENDER_FRAME_INFO_PRESENT: u64 = 1 << 0;
+const MPV_RENDER_FRAME_INFO_REDRAW: u64 = 1 << 1;
 const MPV_RENDER_PARAM_SW_SIZE: c_int = 17;
 const MPV_RENDER_PARAM_SW_FORMAT: c_int = 18;
 const MPV_RENDER_PARAM_SW_STRIDE: c_int = 19;
@@ -272,6 +275,7 @@ type MpvRenderContextSetUpdateCallback = unsafe extern "C" fn(
     *mut c_void,
 );
 type MpvRenderContextReportSwap = unsafe extern "C" fn(*mut MpvRenderContext);
+type MpvRenderContextGetInfo = unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
 type MpvRenderContextSetParameter =
     unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
 type MpvRenderContextFree = unsafe extern "C" fn(*mut MpvRenderContext);
@@ -321,6 +325,8 @@ pub struct MpvFrameState {
     render_update: AtomicBool,
     frames_rendered: AtomicU64,
     first_frame_presented: AtomicBool,
+    video_started: AtomicBool,
+    video_shown: AtomicBool,
     frame_ready_to_restore_audio: AtomicBool,
     waiting_for_seek_restart: AtomicBool,
     pending_seek_active: AtomicBool,
@@ -337,6 +343,8 @@ impl MpvFrameState {
             render_update: AtomicBool::new(false),
             frames_rendered: AtomicU64::new(0),
             first_frame_presented: AtomicBool::new(false),
+            video_started: AtomicBool::new(false),
+            video_shown: AtomicBool::new(false),
             frame_ready_to_restore_audio: AtomicBool::new(false),
             waiting_for_seek_restart: AtomicBool::new(false),
             pending_seek_active: AtomicBool::new(false),
@@ -354,7 +362,6 @@ pub struct MpvClientHandle {
     frame_state: Arc<MpvFrameState>,
     log_ring: std::collections::VecDeque<(c_int, String)>,
     pending_unpause: bool,
-    video_started: bool,
     hold_unpause: bool,
     pending_seek_seconds: Option<f64>,
     current_url: Option<String>,
@@ -365,6 +372,19 @@ pub struct MpvClientHandle {
 }
 
 unsafe impl Send for MpvClientHandle {}
+
+#[repr(C)]
+struct MpvRenderFrameInfo {
+    flags: u64,
+    target_time: i64,
+}
+
+impl MpvFrameState {
+    fn forget_video(&self) {
+        self.video_started.store(false, Ordering::Release);
+        self.video_shown.store(false, Ordering::Release);
+    }
+}
 
 pub struct MpvRenderState {
     api: Arc<MpvApi>,
