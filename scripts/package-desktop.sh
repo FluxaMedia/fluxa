@@ -15,15 +15,17 @@ case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) os=windows ;;
     *) echo "unsupported host $(uname -s)" >&2; exit 1 ;;
 esac
-arch="$(uname -m | sed 's/aarch64/arm64/; s/amd64/x86_64/')"
+target="${FLUXA_DESKTOP_TARGET:-}"
+machine="${target%%-*}"
+arch="$(echo "${machine:-$(uname -m)}" | sed 's/aarch64/arm64/; s/amd64/x86_64/')"
 name="fluxa-$version-$os-$arch"
 portable="$name-portable"
 
 rm -rf "$dist"
 mkdir -p "$stage"
 
-cargo build --release --manifest-path "$native/Cargo.toml" -p fluxa-desktop
-bin="$native/target/release/fluxa-desktop"
+cargo build --release --manifest-path "$native/Cargo.toml" -p fluxa-desktop ${target:+--target "$target"}
+bin="$native/target/${target:+$target/}release/fluxa-desktop"
 [[ "$os" == windows ]] && bin="$bin.exe"
 
 bundled_libs() {

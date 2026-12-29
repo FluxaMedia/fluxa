@@ -296,7 +296,7 @@ jobs:
       FLUXA_SYNC_URL: ${{ secrets.FLUXA_SYNC_URL }}
       FLUXA_SYNC_KEY: ${{ secrets.FLUXA_SYNC_KEY }}
       FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
         with:
@@ -316,7 +316,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios
+          targets: aarch64-apple-ios,x86_64-apple-darwin
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -348,6 +348,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-macos-arm64
+          path: dist/fluxa-*
+
+      - name: Fetch libmpv for Intel macOS
+        env:
+          FLUXA_LIBMPV_ARCH: x86_64
+        run: |
+          rm -rf native/fluxa-mpv/lib
+          native/fluxa-mpv/fetch-libmpv.sh
+
+      - name: Package Intel macOS
+        env:
+          FLUXA_DESKTOP_TARGET: x86_64-apple-darwin
+        run: scripts/package-desktop.sh "$RELEASE_TAG"
+
+      - name: Upload Intel macOS debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: fluxamedia
+          SENTRY_PROJECT: rust
+        run: npx --yes @sentry/cli@2 debug-files upload native/target/x86_64-apple-darwin/release/fluxa-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-x86_64
           path: dist/fluxa-*
 
       - name: Build Rust renderer
