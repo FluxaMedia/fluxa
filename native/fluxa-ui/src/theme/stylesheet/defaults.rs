@@ -254,7 +254,7 @@ const BASE: &[(&str, V)] = &[
     ("navigation-sidebar-idle-opacity", V::Num(0.5)),
     ("navigation-rail-width-tv", V::Px(76.0)),
     ("navigation-rail-expanded-width-tv", V::Px(300.0)),
-    ("tv-zoom", V::Px(2.0)),
+    ("tv-zoom", V::Px(1.5)),
 ];
 
 const COMPACT: &[(&str, V)] = &[

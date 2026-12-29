@@ -5,11 +5,8 @@
 
   panel { padding: var(--step-24); gap: var(--step-12); }
 
-  hero-sizes { height: 112; max-width: 380; scale: 2; }
-  hero-synopsis-size { font-size: var(--text-lg); }
 
   .poster:focus { scale: 1.04; transition: fast; }
-  .poster .card-title { font-size: var(--text-xs); }
 
   .desktop-only { display: none; }
   .tip { background: transparent; border: 0px solid transparent; box-shadow: none; padding: 0; }
@@ -18,9 +15,7 @@
 
   .continue-mark { display: flex; }
 
-  .hero .synopsis { width: min(25rem, 40vw); }
 
-  .pinned-hero .synopsis { font-size: var(--text-xs); width: 380px; }
 
 
   .poster-grid { column-width: poster-width; gap: var(--step-16); }
@@ -97,9 +92,6 @@
   .detail-nav { display: none; }
   .detail-hero { height: 87vh; }
 
-  .cast { width: 100px; }
-  .cast .cast-name { font-size: calc(10.5px * var(--text-scale)); }
-  .cast small { font-size: calc(9px * var(--text-scale)); }
 
   .detail-hero .scrim-side {
     background: linear-gradient(to right, color-mix(in srgb, var(--background) 95%, transparent) 0%, color-mix(in srgb, var(--background) 55%, transparent) 42%, color-mix(in srgb, var(--background) 0%, transparent) 70%);
@@ -112,7 +104,6 @@
     padding: 0 calc(7px * var(--spacing)) calc(7px * var(--spacing));
     gap: var(--step-12);
   }
-  .detail-hero .title-logo { width: 250px; height: 105px; }
   .detail-hero .synopsis { font-size: calc(12.5px * var(--text-scale)); width: 450px; color: var(--text-soft); }
   .detail-hero .actions { gap: var(--step-10); padding-top: calc(7px * var(--spacing)); }
   .detail-hero .action-row { gap: var(--step-10); }
@@ -207,7 +198,6 @@
     padding: calc(45px * var(--spacing)) var(--space-5) calc(15px * var(--spacing)) var(--step-24);
     gap: calc(9px * var(--spacing));
   }
-  .pinned-hero .title-logo { width: 280px; height: 75px; }
   .pinned-hero .spot { gap: calc(9px * var(--spacing)); }
   .pinned-hero .resume-line {
     font-size: calc(12px * var(--text-scale));
@@ -357,13 +347,9 @@
   .rows nav a:selected { background: var(--surface-raised); }
   .rows nav a:focus span, .rows nav a:focus label, .rows nav a:focus .focus-glyph { color: var(--background); }
 
-  .icon-picker { max-width: 740px; }
 
   .hero, .hero-skeleton { height: calc(60vh * var(--hero-size)); }
 
 
-  .season-card { width: 80px; }
-  .season-art { width: 80px; height: 120px; }
 
-  .search { width: 22rem; }
 }
