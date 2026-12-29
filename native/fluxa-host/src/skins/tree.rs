@@ -540,7 +540,7 @@ fn rows_identity(
 ) -> RowsKey {
     (
         home.rows.as_ptr() as usize,
-        home.rows.digest(|rows| rows_key(rows)),
+        home_cards_key(home),
         Arc::as_ptr(personal) as usize,
         landscape,
         fluxa_ui::top_numbers_key(),

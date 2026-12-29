@@ -933,3 +933,23 @@ fn broken_studio_edit_keeps_the_last_good_skin() {
     studio::wear(&BTreeMap::new());
     assert_ne!(fluxa_ui::theme_value("accent"), "#112233");
 }
+
+#[test]
+fn removing_a_continue_watching_card_changes_the_home_cache_key() {
+    let home = |ids: &[&str]| {
+        let mut home = HomeModel::default();
+        home.cards = ids
+            .iter()
+            .map(|id| fluxa_ui::HomeCard {
+                id: Some((*id).to_owned()),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>()
+            .into();
+        home
+    };
+    assert_ne!(
+        home_cards_key(&home(&["tt1", "tt2"])),
+        home_cards_key(&home(&["tt2"]))
+    );
+}
