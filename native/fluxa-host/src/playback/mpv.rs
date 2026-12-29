@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 use web_time::Instant;
 
@@ -394,6 +395,29 @@ pub struct MpvSession {
     thumbnails_wait: bool,
 }
 
+const KEPT_INDEXES: usize = 64;
+static INDEX_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn keep_index_in(dir: PathBuf) {
+    if INDEX_DIR.set(dir.clone()).is_ok() {
+        std::thread::spawn(move || prune_indexes(&dir, KEPT_INDEXES));
+    }
+}
+
+fn prune_indexes(dir: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(keep) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 impl MpvSession {
     pub fn open(
         mut client: fluxa_mpv::MpvClientHandle,
@@ -412,6 +436,11 @@ impl MpvSession {
                 let _ = client.reload_thumbnails();
             }
         }
+        let index = INDEX_DIR.get().filter(|_| !preview);
+        let _ = client.set_option(
+            "curl-index-cache",
+            &index.map_or_else(Default::default, |dir| dir.to_string_lossy()),
+        );
         client.load(url, start_at)?;
         Ok(Self {
             client,

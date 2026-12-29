@@ -197,6 +197,12 @@ pub(super) fn load_resolved(
                 ));
                 video.configure(&settings.values);
                 #[cfg(not(target_arch = "wasm32"))]
+                if let Some(session) = session {
+                    crate::playback::mpv::keep_index_in(
+                        session.storage().dir().join("stream-index"),
+                    );
+                }
+                #[cfg(not(target_arch = "wasm32"))]
                 previews.keep_in(session.and_then(|session| {
                     thumbnail_cache::file(session, snapshot, &player.meta, url)
                 }));
@@ -219,6 +225,7 @@ pub(super) fn load_resolved(
                 sent_style.send_again();
                 apply_subtitle_style(video.as_mut(), &settings.values, fonts, sent_style);
                 player.loaded_url = Some(url.to_owned());
+                player.load_started = Some(Instant::now());
                 previews.loaded();
                 player.trickplay = trickplay;
             }
