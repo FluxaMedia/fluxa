@@ -430,6 +430,7 @@ impl MountedSkin {
             Pos2::new(viewport.width * 1.25, viewport.height * 1.5),
         );
         let mut recorder: Option<Recorder<'_>> = None;
+        let crumbled_by = Ghost::crumbled_by(&self.ghosts.borrow(), now);
         loop {
             if let Some(done) = recorder.take_if(|recorder| recorder.over(stack.len())) {
                 done.finish();
@@ -468,7 +469,7 @@ impl MountedSkin {
             let drift = match parent.and_then(|owner| Some((owner, self.placed.get(&owner)?))) {
                 Some((owner, around)) if widget.style.reflow > 0.0 => {
                     let at = laid.min - around.min;
-                    self.travel.borrow_mut().drifted(widget, (owner, at), self.animating, now, drawn)
+                    self.travel.borrow_mut().drifted(widget, (owner, at), self.animating, crumbled_by, now, drawn)
                 }
                 _ => Vec2::ZERO,
             };

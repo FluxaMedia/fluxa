@@ -105,6 +105,14 @@ impl Ghost {
         }
     }
 
+    pub(super) fn crumbled_by(ghosts: &[Self], now: f64) -> f64 {
+        ghosts
+            .iter()
+            .filter(|ghost| ghost.dust)
+            .map(|ghost| ghost.start.unwrap_or(now) + f64::from(crumble::SECONDS))
+            .fold(now, f64::max)
+    }
+
     pub(super) fn resume(ghosts: &mut Vec<Self>, id: usize) -> f32 {
         let found = ghosts.iter().position(|ghost| ghost.id == id && !ghost.behind);
         found.map_or(0.0, |at| ghosts.swap_remove(at).opacity)
