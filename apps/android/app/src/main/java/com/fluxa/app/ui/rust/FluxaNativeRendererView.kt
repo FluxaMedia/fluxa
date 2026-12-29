@@ -868,7 +868,7 @@ fun installJvmCrashReporter() {
     }
 }
 
-private object NativeRenderer {
+internal object NativeRenderer {
     init {
         System.loadLibrary("fluxa_android_renderer")
     }
