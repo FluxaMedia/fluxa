@@ -463,10 +463,10 @@ button:active,
 .dialog .danger-soft span, .dialog .danger-soft label { color: #FF8A80; }
 .dialog .pin-who { flex-direction: column; align-items: center; gap: var(--gap-base); }
 
-.season-strip { gap: var(--gap-base); padding-bottom: var(--space-4); }
+.season-strip { gap: var(--gap-base); padding-top: var(--space-2); padding-bottom: var(--space-4); }
 .season-card { transition: fast; width: 104px; gap: var(--gap-tight); align-items: center; border-radius: var(--radius-md); }
 .season-art { width: 104px; height: 156px; border-radius: var(--radius-md); }
-.season-card:selected .season-art { border: 3px solid var(--text); }
+.season-card:selected .season-art { border: 3px solid var(--accent); }
 .season-card:focus { scale: 1.06; }
 
 .director, .play-status { align-items: center; gap: var(--step-10); }
