@@ -43,6 +43,21 @@ fn numbers(item: &Value) -> Option<[String; 2]> {
     ])
 }
 
+fn code(language: &str, season: &str, episode: &str) -> String {
+    let special = episode
+        .parse()
+        .ok()
+        .zip(season.parse().ok())
+        .and_then(|(episode, season)| fluxa_ui::special_label(language, season, episode));
+    special.unwrap_or_else(|| {
+        filled(
+            "player.next_episode_number_format",
+            language,
+            &[season, episode],
+        )
+    })
+}
+
 fn download(item: &Value, language: &str) -> Value {
     let title = if item["failed"] == true {
         "notifications.download_failed_title"
@@ -51,14 +66,7 @@ fn download(item: &Value, language: &str) -> Value {
     };
     let name = item["name"].as_str().unwrap_or_default();
     let body = match numbers(item) {
-        Some([season, episode]) => format!(
-            "{name} · {}",
-            filled(
-                "player.next_episode_number_format",
-                language,
-                &[&season, &episode]
-            )
-        ),
+        Some([season, episode]) => format!("{name} · {}", code(language, &season, &episode)),
         None => name.to_owned(),
     };
     json!({

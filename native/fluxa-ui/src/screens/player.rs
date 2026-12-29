@@ -565,7 +565,10 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
     let t = |key: &str| localized(key, language);
     let episode = player
         .season_episode
-        .map(|(season, number)| format!("S{season}E{number}"))
+        .map(|(season, number)| {
+            crate::special_label(language, season.into(), number.into())
+                .unwrap_or_else(|| format!("S{season}E{number}"))
+        })
         .into_iter()
         .chain(player.episode_title.clone())
         .collect::<Vec<_>>()
@@ -809,9 +812,11 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
         })
         .collect();
     let season = player.season_episode.map(|(season, episode)| {
-        t("player.next_episode_number_format")
-            .replacen("%s", &season.to_string(), 1)
-            .replacen("%s", &episode.to_string(), 1)
+        crate::special_label(&player.language, season.into(), episode.into()).unwrap_or_else(|| {
+            t("player.next_episode_number_format")
+                .replacen("%s", &season.to_string(), 1)
+                .replacen("%s", &episode.to_string(), 1)
+        })
     });
     let waiting = player.sources_loading && !player.sources_pending.is_empty();
     serde_json::json!({

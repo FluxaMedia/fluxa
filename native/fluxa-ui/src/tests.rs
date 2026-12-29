@@ -931,3 +931,9 @@ fn source_chips_follow_the_addon_list_not_the_reply_order() {
     };
     assert_eq!(player.addons(), ["First", "Second", "Third"]);
 }
+
+#[test]
+fn specials_are_named_instead_of_season_zero() {
+    let label = crate::play_label("en", None, Some((0, 1, Some("Finding Harry"))));
+    assert_eq!(label, "Play: Special 1: Finding Harry");
+}

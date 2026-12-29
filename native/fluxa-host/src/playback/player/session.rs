@@ -475,10 +475,13 @@ impl PlayerSession {
                 let season = parts.next()?.parse::<i64>().ok()?;
                 Some((season, episode))
             });
-        match (numbers, self.episode_title.as_deref()) {
-            (Some((season, episode)), Some(title)) => Some(format!("S{season}:E{episode} {title}")),
-            (Some((season, episode)), None) => Some(format!("S{season}:E{episode}")),
-            (None, title) => title.map(ToOwned::to_owned),
+        let code = numbers.map(|(season, episode)| {
+            fluxa_ui::special_label(&self.language, season, episode)
+                .unwrap_or_else(|| format!("S{season}:E{episode}"))
+        });
+        match (code, self.episode_title.as_deref()) {
+            (Some(code), Some(title)) => Some(format!("{code} {title}")),
+            (code, title) => code.or_else(|| title.map(ToOwned::to_owned)),
         }
     }
 
@@ -777,7 +780,7 @@ impl PlayerSession {
                 .overlay
                 .skip_card(self.status.position)
                 .filter(|_| self.had_frame),
-            next_episode: self.overlay.next_card(),
+            next_episode: self.overlay.next_card(&self.language),
             thumbnail: self
                 .thumbnail
                 .as_ref()

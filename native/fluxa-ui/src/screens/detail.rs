@@ -66,7 +66,8 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
                     .season_posters
                     .iter()
                     .find(|(number, _)| *number == season)
-                    .map(|(_, url)| url),
+                    .map(|(_, url)| url)
+                    .or(detail.poster_url.as_ref()),
             })
         })
         .collect();
@@ -89,7 +90,8 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
             let view = detail.episode_view(episode);
             serde_json::json!({
                 "index": index.to_string(),
-                "label": format!("S{}E{}", episode.season, episode.number),
+                "label": crate::special_label(language, episode.season, episode.number)
+                    .unwrap_or_else(|| format!("S{}E{}", episode.season, episode.number)),
                 "title": view.title,
                 "overview": view.overview.unwrap_or_default(),
                 "thumb": if view.hide_still { None } else { episode.thumbnail.clone() },

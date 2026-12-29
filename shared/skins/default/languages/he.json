@@ -1933,6 +1933,7 @@
   "format.season_abbrev": "ע",
   "format.episode_abbrev": "פ",
   "format.play_episode": "%s: ע%s, פ%s",
+  "format.special_episode": "פרק מיוחד %s",
   "format.season_episode_short": "ע%s פ%s",
   "format.continue_episode": "המשך: %s",
   "format.hero_episode": "ע%s, פ%s: %s",

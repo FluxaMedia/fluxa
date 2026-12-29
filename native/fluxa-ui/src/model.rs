@@ -648,6 +648,12 @@ pub(crate) fn first_episode(meta: &serde_json::Value) -> Option<(i64, i64, Strin
     Some((first.season, first.number, first.title.clone()))
 }
 
+pub fn special_label(language: &str, season: i64, number: i64) -> Option<String> {
+    (season == 0).then(|| {
+        localized("format.special_episode", language).replacen("%s", &number.to_string(), 1)
+    })
+}
+
 pub fn play_label(
     language: &str,
     resume: Option<&HomeCard>,
@@ -672,10 +678,13 @@ pub fn play_label(
     let Some((season, number, name)) = resumed.or(episode) else {
         return action;
     };
-    let label = localized("format.play_episode", language)
-        .replacen("%s", &action, 1)
-        .replacen("%s", &season.to_string(), 1)
-        .replacen("%s", &number.to_string(), 1);
+    let label = match special_label(language, season, number) {
+        Some(special) => format!("{action}: {special}"),
+        None => localized("format.play_episode", language)
+            .replacen("%s", &action, 1)
+            .replacen("%s", &season.to_string(), 1)
+            .replacen("%s", &number.to_string(), 1),
+    };
     match name.map(str::trim).filter(|name| !name.is_empty()) {
         Some(name) => format!("{label}: {name}"),
         None => label,
@@ -967,7 +976,10 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
         fields.insert("ratings".into(), ratings.into());
         fields.insert(
             "resumeLine".into(),
-            resume.map(resume_line).unwrap_or_default().into(),
+            resume
+                .map(|card| resume_line(card, &home.language))
+                .unwrap_or_default()
+                .into(),
         );
         let trailing = home.trailing(hero.item_id.as_deref());
         fields.insert("trailing".into(), if trailing { "trailing" } else { "" }.into());
@@ -975,8 +987,10 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
     slide
 }
 
-fn resume_line(card: &HomeCard) -> String {
-    let episode = resume_episode(card).map(|(season, number)| format!("S{season} E{number}"));
+fn resume_line(card: &HomeCard, language: &str) -> String {
+    let episode = resume_episode(card).map(|(season, number)| {
+        special_label(language, season, number).unwrap_or_else(|| format!("S{season} E{number}"))
+    });
     let name = card.raw.get("lastEpisodeName").and_then(|name| name.as_str());
     episode
         .as_deref()

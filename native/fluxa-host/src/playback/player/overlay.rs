@@ -179,10 +179,11 @@ impl Overlay {
         })
     }
 
-    pub(super) fn next_card(&self) -> Option<NextEpisodeCard> {
+    pub(super) fn next_card(&self, language: &str) -> Option<NextEpisodeCard> {
         let next = self.plan.get("next").filter(|next| !next.is_null())?;
         let label = match (next["season"].as_i64(), next["episode"].as_i64()) {
-            (Some(season), Some(episode)) => format!("S{season}:E{episode}"),
+            (Some(season), Some(episode)) => fluxa_ui::special_label(language, season, episode)
+                .unwrap_or_else(|| format!("S{season}:E{episode}")),
             (None, Some(episode)) => format!("E{episode}"),
             _ => String::new(),
         };
