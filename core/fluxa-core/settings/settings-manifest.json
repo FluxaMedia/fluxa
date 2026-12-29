@@ -1396,20 +1396,6 @@
       "category": "system"
     },
     {
-      "key": "trickplayInterval",
-      "type": "string",
-      "default": "10",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "trickplayKeyframesOnly",
-      "type": "boolean",
-      "default": false,
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
       "key": "trickplayMode",
       "type": "string",
       "default": "async",
@@ -1427,13 +1413,6 @@
       "key": "trickplayServerUrl",
       "type": "string",
       "default": "",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "trickplaySheet",
-      "type": "boolean",
-      "default": true,
       "scope": "profile",
       "category": "playback"
     },

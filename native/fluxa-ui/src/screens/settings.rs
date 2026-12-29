@@ -330,7 +330,6 @@ fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
         }
         "tmdbEnrichmentEnabled" => true,
         _ if key.starts_with("tmdb") => settings.bool_value("tmdbEnrichmentEnabled"),
-        "trickplayMode" | "trickplayInterval" => !settings.bool_value("trickplayKeyframesOnly"),
         "homeSeasonPostersOnHero" => {
             settings
                 .value("homeHeroArtwork")
@@ -574,8 +573,7 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         | "autoPlayCountdownSecs"
         | "playerForwardBufferSeconds"
         | "playerBackBufferSeconds"
-        | "posterHoverPreviewDelay"
-        | "trickplayInterval" => format!("{value}s"),
+        | "posterHoverPreviewDelay" => format!("{value}s"),
         "reuseLastStreamTtlHours" => match value.parse::<u32>() {
             Ok(hours) if hours >= 24 => format!("{}d", hours / 24),
             _ => format!("{value}h"),

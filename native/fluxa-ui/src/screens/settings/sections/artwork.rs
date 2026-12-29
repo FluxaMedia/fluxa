@@ -244,24 +244,17 @@ pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 7] = [
     (7, "settings.group.poster_top_numbers"),
 ];
 
-pub(in super::super) const PREVIEWS_SETTINGS: [SettingsRow; 5] = [
+pub(in super::super) const PREVIEWS_SETTINGS: [SettingsRow; 2] = [
     row("Seek thumbnails", "seekThumbnailEnabled", &[]),
-    row("Keyframes only", "trickplayKeyframesOnly", &[]),
     row(
         "Generation mode",
         "trickplayMode",
         &["async", "pregenerate"],
     ),
-    row(
-        "Frame interval",
-        "trickplayInterval",
-        &["5", "10", "20", "30", "60"],
-    ),
-    row("Preview sheet", "trickplaySheet", &[]),
 ];
 
 pub(in super::super) const PREVIEWS_GROUPS: [(usize, &str); 1] =
-    [(5, "settings.group.seek_previews")];
+    [(2, "settings.group.seek_previews")];
 
 pub(in super::super) const BADGES_GROUPS: [(usize, &str); 1] =
     [(9, "settings.group.badges_general")];

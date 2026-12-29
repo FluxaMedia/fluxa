@@ -85,7 +85,6 @@ pub fn slider_range(key: &str) -> Option<SettingsRange> {
         "autoPlayCountdownSecs" => (1.0, 30.0, 1.0, &[1.0, 10.0, 20.0, 30.0]),
         "reuseLastStreamTtlHours" => (1.0, 720.0, 1.0, &[1.0, 12.0, 24.0, 168.0, 720.0]),
         "autoplayTrailerDelaySecs" => (0.0, 10.0, 1.0, &[0.0, 5.0, 10.0]),
-        "trickplayInterval" => (5.0, 60.0, 5.0, &[5.0, 30.0, 60.0]),
         "playerForwardBufferSeconds" => (10.0, 600.0, 10.0, &[10.0, 300.0, 600.0]),
         "playerBackBufferSeconds" => (0.0, 300.0, 5.0, &[0.0, 60.0, 300.0]),
         "subtitleTextOpacity" | "subtitleBackgroundOpacity" | "subtitleOutlineOpacity" => {
