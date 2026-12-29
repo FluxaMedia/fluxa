@@ -118,6 +118,8 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 }
 
 .player-loading-mark.still { animation: none; }
+.player-loading-mark .logo-start { display: none; }
+.player-loading-mark .logo-center { display: flex; }
 .player-buffering-veil { background: rgba(0, 0, 0, 0.43); }
 
 .stats-panel { align-items: flex-start; border-radius: var(--radius-md); }
