@@ -52,7 +52,7 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 .aside .icon-btn.lit { opacity: 0.72; }
 .aside .icon-btn.open { opacity: 1; }
 
-.slider-buffered { background: var(--ink-soft); border-radius: var(--radius-sm); }
+.slider-buffered { background: var(--ink-dim); border-radius: var(--radius-sm); }
 .slider-segment, .mini-tile { border-radius: var(--radius-sm); }
 .slider-chapter { background: #000000; }
 
