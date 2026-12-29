@@ -1277,14 +1277,16 @@ impl MountedSkin {
                 ),
             });
             let fill = if picture.is_some() { stencil(fill) } else { fill };
-            if !hidden && (fill != Fill::NONE || border.is_some() || look.backdrop > 0.0) {
+            let framed = art.0.is_some() || dissolve.is_some();
+            let under = border.filter(|_| !framed);
+            if !hidden && (fill != Fill::NONE || under.is_some() || picture.is_some() || look.backdrop > 0.0) {
                 brush.push(
                     0,
                     Primitive::Quad {
                         rect: scene_rect(rect),
                         radii: [radius; 4],
                         fill,
-                        border,
+                        border: under,
                         picture,
                         backdrop: look.backdrop,
                     },
@@ -1342,6 +1344,19 @@ impl MountedSkin {
             }
             if let Some(motion) = &motion {
                 brush.motion(motion, rect, radius);
+            }
+            if framed && !hidden && border.is_some() {
+                brush.push(
+                    9,
+                    Primitive::Quad {
+                        rect: scene_rect(rect),
+                        radii: [radius; 4],
+                        fill: Fill::NONE,
+                        border,
+                        picture: None,
+                        backdrop: 0.0,
+                    },
+                );
             }
             if node.kind == "qr" {
                 brush.qr(node, rect);
