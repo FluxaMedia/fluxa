@@ -725,6 +725,7 @@ impl MountedSkin {
             let hovered = pointer.is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
             if node.kind == "pager" && widget.children.len() > 1 {
                 self.turn_page(widget, rect, input_state.context);
+                warm_pages(widget, laid.size(), viewport.width, scale, input_state.context, assets);
             }
             if widget.role & RAIL != 0 {
                 rail_surface = Some(rect);

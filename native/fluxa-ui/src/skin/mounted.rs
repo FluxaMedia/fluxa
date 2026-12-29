@@ -28,7 +28,7 @@ mod tween;
 use self::arrange::{AHEAD, SolverSlot};
 pub use self::arrange::prime;
 pub use self::crumble::crumble;
-use self::art::{art_request, backdrop_id, card_art, episode_still_id, expanded_target, ready_logo, video_texture};
+use self::art::{art_request, backdrop_id, card_art, episode_still_id, expanded_target, ready_logo, video_texture, warm_pages};
 pub use self::art::{backdrop_size, episode_still_size};
 use self::ghost::Ghost;
 use self::kept::{Kept, Moment, Recorder, Shown, keeps, unstill};
