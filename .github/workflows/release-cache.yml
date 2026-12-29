@@ -140,7 +140,7 @@ jobs:
           FLUXA_TVOS_TOOLCHAIN: ${{ env.TVOS_NIGHTLY }}
         run: apps/apple/scripts/build-rust-core-xcframework.sh
 
-  webos-native:
+  webos:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -160,7 +160,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-webos-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
@@ -174,7 +174,7 @@ jobs:
       - name: Build
         run: ./scripts/build-webos-native.sh --bin fluxa-webos
 
-  tizen-native:
+  tizen:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -198,7 +198,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-tizen-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-tizen-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev

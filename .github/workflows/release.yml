@@ -453,7 +453,7 @@ jobs:
           name: apple-tvos
           path: out/tvos/*.ipa
 
-  webos-native:
+  webos:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -480,7 +480,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-webos-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
@@ -527,10 +527,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: webos-native
+          name: webos
           path: out/*.ipk
 
-  tizen-native:
+  tizen:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -561,7 +561,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-tizen-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-tizen-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
@@ -601,11 +601,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tizen-native
+          name: tizen
           path: out/*
 
   publish:
-    needs: [notes, android, desktop, apple, webos-native, tizen-native]
+    needs: [notes, android, desktop, apple, webos, tizen]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -618,7 +618,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{notes,desktop-*,apple-*,webos-native,tizen-native,android-mobile,android-tv}"
+          pattern: "{notes,desktop-*,apple-*,webos,tizen,android-mobile,android-tv}"
           path: artifacts
 
       - name: Gather release files
