@@ -128,6 +128,8 @@
   .player .speakers-layer { padding-top: calc(76px * var(--spacing)); }
   .speakers { gap: var(--space-1); }
   .speaker-face, .speaker-face .avatar-img, .speaker-face .avatar-blank { width: 36px; height: 36px; }
+  .speaker-name { font-size: var(--text-md); }
+  .speaker-actor { font-size: var(--text-xs); }
   .panel-layer.sheet-on-mobile.tuning { place: top right; padding: var(--space-3); }
   .sheet-on-mobile.tuning .player-panel { width: 360px; }
 }
