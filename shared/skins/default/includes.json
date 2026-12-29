@@ -2647,19 +2647,6 @@
             "class": "continue-row",
             "children": [
               {
-                "type": "row",
-                "class": "continue-go desktop-only",
-                "children": [
-                  {
-                    "type": "icon",
-                    "props": {
-                      "name": "PlayFilled",
-                      "size": 16
-                    }
-                  }
-                ]
-              },
-              {
                 "type": "image",
                 "props": {
                   "fit": "contain",
