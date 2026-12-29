@@ -189,9 +189,12 @@ pub(crate) fn pump(state: &mut RendererState) {
         player.pin_volume();
         restart_at = recover::tick(player, &snapshot);
         player.subtitle = video.subtitle();
-        if player.status.has_frame && player.loaded_url.is_some() && !player.tracks_restored {
+        if !player.tracks_restored && player.loaded_url.is_some() && video.track_count() > 0 {
             player.tracks_restored = true;
             menu::restore_tracks(player, video.as_mut(), settings);
+        }
+        if player.status.has_frame && player.loaded_url.is_some() && !player.shown_applied {
+            player.shown_applied = true;
             if player.speed != 1.0 {
                 video.command(VideoCommand::SetSpeed(player.speed));
             }

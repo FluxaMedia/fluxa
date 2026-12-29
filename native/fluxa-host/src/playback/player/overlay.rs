@@ -670,6 +670,10 @@ pub(super) fn tick(
             player.speed = speed;
         }
     }
+    if !player.overlay.tracks_applied && player.loaded_url.is_some() && video.track_count() > 0 {
+        let saved = player.overlay.saved.clone();
+        apply_tracks(player, video, &saved);
+    }
     if !player.status.has_frame {
         return false;
     }
@@ -691,10 +695,6 @@ pub(super) fn tick(
         .unwrap_or(true);
     if wants_segments {
         advance_lookup(player, session, snapshot);
-    }
-    if !player.overlay.tracks_applied {
-        let saved = player.overlay.saved.clone();
-        apply_tracks(player, video, &saved);
     }
     let saved = player.overlay.saved.clone();
     load_addon_subtitles(player, session, video, snapshot, &saved);
