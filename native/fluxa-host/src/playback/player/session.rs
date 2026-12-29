@@ -101,6 +101,7 @@ pub(crate) struct PlayerSession {
     pub(super) shown_applied: bool,
     pub(super) recovery: recover::Recovery,
     pub(super) resume_at: Option<f64>,
+    pub(super) load_started: Option<Instant>,
     pub(super) start_paused: bool,
     pub(crate) anime4k: bool,
     pub(crate) upscaling: String,
@@ -136,6 +137,17 @@ impl Panel {
             Self::Menu(Menu::Settings | Menu::UpscalingModes) => "settings",
             Self::Menu(Menu::Chapters) | Self::Submit(_) | Self::External => return None,
         })
+    }
+}
+
+const SLOW_CONNECT: Duration = Duration::from_secs(4);
+
+fn connect_stage(opened: bool, resuming: bool, slow: bool) -> &'static str {
+    match (opened, resuming, slow) {
+        (true, true, _) => "player.status_resuming",
+        (true, false, _) => "player.status_first_frame",
+        (false, _, true) => "player.status_waiting_source",
+        (false, _, false) => "player.status_connecting_source",
     }
 }
 
@@ -277,6 +289,7 @@ impl PlayerSession {
             shown_applied: false,
             recovery: recover::Recovery::new(),
             resume_at: None,
+            load_started: None,
             start_paused: false,
             anime4k: false,
             upscaling: String::new(),
@@ -624,11 +637,18 @@ impl PlayerSession {
                 None => label,
             };
         }
-        match self.status.buffering {
-            Some(fraction) => text("player.status_buffering_percent")
-                .replace("%s", &((fraction * 100.0).round() as u32).to_string()),
-            None => text("player.status_connecting_source"),
+        if let Some(fraction) = self.status.buffering.filter(|fraction| *fraction > 0.0) {
+            return text("player.status_buffering_percent")
+                .replace("%s", &((fraction * 100.0).round() as u32).to_string());
         }
+        let slow = self
+            .load_started
+            .is_some_and(|since| since.elapsed() >= SLOW_CONNECT);
+        text(connect_stage(
+            self.status.duration > 0.0,
+            self.resume_at.is_some_and(|at| at > 0.0),
+            slow,
+        ))
     }
 
     pub(super) fn torrent_unresponsive(&self) -> bool {
