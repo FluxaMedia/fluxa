@@ -78,11 +78,11 @@ player-bottom, .list, .poster, .shelf, .day-grid { gap: var(--gap-snug); }
 
 .player .speakers-layer { place: top left; padding-top: calc(104px * var(--spacing)); }
 .speakers { gap: var(--gap-base); align-items: flex-start; }
-.speaker { gap: var(--gap-base); align-items: center; opacity: 0.6; transition: normal; }
-.speaker.speaking { opacity: 1; }
-.speaker-face, .speaker-face .avatar-img, .speaker-face .avatar-blank { width: 56px; height: 56px; }
-.speaker-text { gap: 0; max-width: 16rem; }
-.speaker-name { font-weight: 600; color: var(--ink-full); }
+.speaker { gap: var(--gap-base); align-items: center; }
+.speaker-face, .speaker-face .avatar-img, .speaker-face .avatar-blank { width: 64px; height: 64px; }
+.speaker-text { gap: 0; max-width: 20rem; }
+.speaker-name { font-size: var(--text-lg); font-weight: 600; color: var(--ink-full); }
+.speaker-actor { font-size: var(--text-md); }
 .pause-people { gap: var(--gap-base); padding: var(--space-4) 0 0; align-items: flex-start; }
 
 .warning-layer { justify-content: flex-start; align-items: flex-start; }

@@ -14,8 +14,8 @@ use wgpu::hal::api::Gles;
 use crate::playback::audio::{mpv_options, video_plan};
 use crate::playback::mpv::{self, MpvSession};
 use crate::{
-    PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend,
-    VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
+    ExtractedSubtitle, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
+    VideoBackend, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const OPTIONS: [(&str, &str); 9] = [

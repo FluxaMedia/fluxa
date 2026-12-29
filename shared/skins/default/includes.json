@@ -1851,6 +1851,7 @@
             "tag": "small",
             "text": "{speaker.actor}",
             "when": "speaker.actor",
+            "class": "speaker-actor",
             "props": {
               "lines": 1
             }
