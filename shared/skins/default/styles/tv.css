@@ -1,4 +1,4 @@
-@media (platform: tv) {
+@media (form: tv) {
   .screen, .swap { animation: fade-in slow; }
 
   .hero .scrim-bottom { background: var(--fade-page); width: 100%; height: 72vh; }
@@ -22,10 +22,8 @@
 
   .pinned-hero .synopsis { font-size: var(--text-xs); width: 380px; }
 
-  .home-feed .shelf h2 { font-size: calc(15px * var(--text-scale)); }
 
   .poster-grid { column-width: poster-width; gap: var(--step-16); }
-  .poster-grid .poster, .poster-grid .poster-art { width: 100%; }
   .poster-grid, .shelves { padding: 0 0 var(--space-5); }
 
   .rail-strut { width: 36px; height: 44px; }
@@ -157,34 +155,6 @@
   }
   .info-facts { font-size: calc(12px * var(--text-scale)); font-weight: 600; color: var(--text-soft); }
 
-  .chip:focus,
-  .chip-active:focus,
-  .tabs li:focus,
-  .select:focus .select-field,
-  .menu-panel .select-row:focus,
-  button:focus {
-    background: var(--ink-full);
-    color: var(--background);
-    outline: none;
-  }
-  .chip:focus, .chip-active:focus, .tabs li:focus { scale: 1.06; }
-  .chip:focus label,
-  .chip-active:focus label,
-  .tabs li:focus h4,
-  .tabs li:focus span,
-  .select:focus .select-field .grow,
-  .select:focus .focus-glyph {
-    color: var(--background);
-  }
-
-  .select:focus { outline: none; }
-
-  .menu-panel .select-row:focus label,
-  .menu-panel .select-row:focus span,
-  .menu-panel .select-row:focus icon {
-    color: var(--background);
-  }
-
   .nav-band { height: 88px; }
 
   .navbar { padding: var(--step-2); }
@@ -207,7 +177,6 @@
   .hero-open:focus { background: transparent; outline: none; scale: 1; }
 
   .pinned-hero.under-nav .hero-content { padding: var(--space-5) var(--space-5) var(--space-4); }
-  .pinned-hero .title-fallback { font-size: calc(var(--text-xl) * 1.25); }
 
   .hero-media { width: 74%; place: top right; }
   .hero .hero-media { height: 72vh; }
@@ -271,20 +240,6 @@
   .sidebar .rail-item:focus .rail-label, .sidebar .rail-item:focus .rail-icon { color: var(--background); }
 
   .month-view { display: none; }
-
-  nav a:focus, a.back:focus { background: var(--ink-full); color: var(--background); scale: 1.03; }
-  nav a:focus .focus-glyph { color: var(--background); }
-
-  .rows li:focus, .rows nav a:focus { background: var(--ink-full); color: var(--background); }
-  .rows li:focus label, .rows li:focus small, .rows li:focus .focus-glyph { color: var(--background); }
-  .rows li:focus .switch { background: color-mix(in srgb, var(--background) 35%, transparent); }
-
-  .watch-inner .primary:focus { scale: 1.08; }
-
-  button:focus span, button:focus label, button:focus icon { color: var(--background); }
-
-  .rows li:focus .switch:selected { background: var(--background); }
-  .rows li:focus .switch:selected .knob { background: var(--ink-full); }
 
   .lead { display: none; }
 
@@ -351,15 +306,11 @@
   }
 
   .discover .poster-grid { column-width: 110px; gap: var(--step-12); }
-  .discover .poster-grid .poster, .discover .poster-grid .poster-art { width: 100%; }
-  .discover .poster-grid .card-title, .discover .poster-grid .card-subtitle { display: none; }
   .discover-results-pane { width: 0; flex-grow: 1; height: 100%; gap: var(--gap-base); }
   .discover-results-scroll { flex-grow: 1; width: 100%; }
   .discover-results-inner { gap: var(--gap-base); padding: 0 0 var(--space-5); }
 
-  .pick header h1, .pick header text, .pick .headline { font-size: calc(36px * var(--text-scale)); }
 
-  .profile-tile h4 { font-size: var(--text-md); }
 
   .pairing row { gap: calc(60px * var(--spacing)); align-items: center; }
   .pairing button { gap: var(--gap-snug); }
@@ -388,18 +339,11 @@
   .downloads-true { align-items: center; }
   .downloads-true .listing { width: 730px; }
 
-  .storage-bar { height: 5px; width: 100%; }
+  .storage-bar { height: 5px; }
 
-  .downloads-true .download-row {
-    background: transparent;
-    border: none;
-    padding: 0;
-    gap: var(--step-12);
-    align-items: center;
-  }
-  .downloads-true .download-row div { flex-grow: 1; }
+  .downloads-true .download-row { gap: var(--step-12); }
 
-  .download-thumb { width: 150px; height: 84px; border-radius: var(--radius-md); }
+  .download-thumb { width: 150px; height: 84px; }
 
   .settings-rail .rows nav, .rows nav { background: transparent; border: 1px solid transparent; }
 
@@ -417,9 +361,6 @@
 
   .hero, .hero-skeleton { height: calc(60vh * var(--hero-size)); }
 
-  .feed { overlap: 0vh; }
-
-  .hero-clear { height: 0; }
 
   .season-card { width: 80px; }
   .season-art { width: 80px; height: 120px; }

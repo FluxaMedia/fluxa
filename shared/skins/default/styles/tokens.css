@@ -267,7 +267,7 @@
   }
 }
 
-@media (platform: tv) {
+@media (form: tv) {
   :root {
     --page-padding: 48px;
     --continue-visible-cards: 3;

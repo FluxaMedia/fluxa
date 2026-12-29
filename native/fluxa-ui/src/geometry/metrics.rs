@@ -13,6 +13,7 @@ pub(crate) struct MetricsKey {
     mobile: bool,
     landscape: bool,
     os: &'static str,
+    input: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -210,6 +211,7 @@ pub(crate) fn enter(viewport: Viewport) {
         mobile: viewport.form_factor == UiFormFactor::Mobile,
         landscape: crate::widgets::poster_overlay::landscape(),
         os: os_name(viewport.platform),
+        input: INPUT.load(Ordering::Relaxed),
     };
     if active_key() != Some(key) {
         on(&VIEW, |slot| write(slot, Some((key, View::of(viewport)))));

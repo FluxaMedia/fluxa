@@ -183,7 +183,7 @@ hero-synopsis-size { font-size: var(--text-md); }
   hero-metadata-size { font-size: var(--text-sm); }
 }
 
-@media (platform: tv) {
+@media (form: tv) {
   hero-metadata-size { font-size: calc(19px * var(--text-scale)); }
 }
 
@@ -495,3 +495,17 @@ button:active,
 .whats-new-actions { padding: calc(22px * var(--spacing)) calc(32px * var(--spacing)) calc(28px * var(--spacing)); gap: calc(10px * var(--spacing)); align-items: center; }
 .whats-new-button { height: 48px; padding: 0 calc(22px * var(--spacing)); gap: calc(9px * var(--spacing)); justify-content: center; align-items: center; border-radius: var(--radius-pill); background: var(--ink-soft); color: var(--ink-full); font-size: calc(14px * var(--text-scale)); font-weight: 800; }
 .whats-new-button.primary { padding: 0 calc(30px * var(--spacing)); background: var(--ink-full); color: var(--background); }
+
+@media (form: mobile), (form: tv) {
+  .poster-grid .poster, .poster-grid .poster-art { width: 100%; }
+  .discover .poster-grid .card-title, .discover .poster-grid .card-subtitle { display: none; }
+  .downloads-true .download-row { background: transparent; border: none; padding: 0; align-items: center; }
+  .downloads-true .download-row div { flex-grow: 1; }
+  .download-thumb { border-radius: var(--radius-md); }
+  .storage-bar { width: 100%; }
+}
+
+@media (size: compact), (form: tv) {
+  .feed { overlap: 0vh; }
+  .hero-clear { height: 0; }
+}

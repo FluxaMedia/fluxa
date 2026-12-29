@@ -8,7 +8,7 @@
   .list { gap: var(--gap-snug); }
 }
 
-@media (platform: mobile) {
+@media (size: compact) {
   .hero .scrim-bottom { background: var(--fade-page); }
 
   panel { padding: var(--step-12); }
@@ -46,7 +46,7 @@
   .menu-focus .continue-art { width: 92vw; height: 13.5rem; }
 }
 
-@media (size: compact), (max-height: 479px), (platform: mobile) {
+@media (size: compact), (max-height: 479px) {
   .sources-modal { display: none; }
   .sources-screen { display: flex; }
 }
@@ -133,7 +133,7 @@
   .sheet-on-mobile.tuning .player-panel { width: 360px; }
 }
 
-@media (platform: mobile) {
+@media (size: compact) {
   .pick header h1, .pick header text, .pick .headline { font-size: calc(27px * var(--text-scale)); }
   .pick-gear { padding: var(--step-48) calc(18px * var(--spacing)); }
 
@@ -148,9 +148,6 @@
 
   .discover h1 { display: none; }
   .discover .poster-grid, .library .poster-grid { gap: var(--step-8); }
-  .poster-grid .poster, .poster-grid .poster-art { width: 100%; }
-  .discover .poster-grid .card-title,
-  .discover .poster-grid .card-subtitle,
   .library .poster-grid .card-title,
   .library .poster-grid .card-subtitle {
     display: none;
@@ -158,21 +155,14 @@
 
   .page-count { font-size: calc(15px * var(--text-scale)); font-weight: 700; color: var(--ink-subtle); }
 
-  .downloads-true .download-row {
-    background: transparent;
-    border: none;
-    padding: 0;
-    gap: var(--step-10);
-    align-items: center;
-  }
-  .downloads-true .download-row div { flex-grow: 1; }
+  .downloads-true .download-row { gap: var(--step-10); }
 
-  .download-thumb { width: 112px; height: 63px; border-radius: var(--radius-md); }
+  .download-thumb { width: 112px; height: 63px; }
 
-  .storage-bar { height: 8px; width: 100%; }
+  .storage-bar { height: 8px; }
 }
 
-@media (platform: mobile) {
+@media (size: compact) {
   .profile-tile:hover, .profile-tile:focus { scale: 1; }
   .profile-tile:active { scale: 0.94; }
 
@@ -182,9 +172,6 @@
   .detail-hero { height: 70vh; }
   .detail-hero .hero-content { padding-bottom: 0; }
 
-  .feed { overlap: 0vh; }
-
-  .hero-clear { height: 0; }
 }
 
 @media (size: compact) {

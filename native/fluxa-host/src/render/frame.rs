@@ -610,6 +610,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         );
     }
     let focus_driven = state.keyboard_focus_visible;
+    fluxa_ui::set_input(if focus_driven { "focus" } else { "" });
     if state.home.focus_driven != focus_driven {
         state.home.focus_driven = focus_driven;
         state.scroll_reset(ScrollKey::Screen(Route::Home));
