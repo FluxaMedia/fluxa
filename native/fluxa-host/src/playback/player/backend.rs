@@ -139,6 +139,10 @@ pub trait VideoBackend: Send {
     fn picture_ready(&self) -> Option<bool> {
         None
     }
+    /// Whether the pictures reach the screen without the window.
+    fn beside_window(&self) -> bool {
+        false
+    }
     /// Whether the window has to be drawn anew though nothing in it changed.
     /// `still`: it shows nothing but the video.
     fn window_stale(&mut self, _still: bool) -> bool {

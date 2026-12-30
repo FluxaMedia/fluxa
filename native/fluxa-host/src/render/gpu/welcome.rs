@@ -723,6 +723,7 @@ fn note_window(largest: [u32; 4]) {
             .collect::<Vec<_>>()
             .join(", ")
     ));
+    host_log(format!("window 10s: {}", crate::render::frame::passes()));
     seen.2.clear();
     seen.0 = None;
 }

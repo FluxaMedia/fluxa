@@ -1041,6 +1041,13 @@ impl VideoBackend for GlVideo {
         })
     }
 
+    fn beside_window(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|player| player.first_frame && player.outside)
+            && !self.calm.drawing()
+    }
+
     fn window_stale(&mut self, still: bool) -> bool {
         let outside = self.player.as_ref().is_some_and(|player| player.outside);
         self.calm.draw(still && outside)

@@ -1,6 +1,10 @@
 use crate::*;
 
 const HERO_REST: Duration = Duration::from_millis(250);
+/// With the video beside the window: how often to ask whether there is something to do, and
+/// how often the shown controls look at the clock and the seek bar.
+const BESIDE_POLL: Duration = Duration::from_millis(25);
+const BESIDE_CONTROLS: Duration = Duration::from_millis(50);
 
 pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     let now = Instant::now();
@@ -51,6 +55,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         return Some((now, name));
     }
     let since = state.last_frame;
+    let beside = beside_window(state);
     let revision = state.session.as_ref().map(SessionHandle::revision);
     if revision.is_some() && revision != state.session_revision {
         return Some((now, "session-revision"));
@@ -144,8 +149,12 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
             state
                 .player
                 .is_some()
-                .then(|| now + Duration::from_millis(4)),
+                .then(|| now + if beside { BESIDE_POLL } else { Duration::from_millis(4) }),
             "player-poll",
+        ),
+        (
+            (beside && player_controls_shown(state)).then(|| since + BESIDE_CONTROLS),
+            "player",
         ),
     ]
     .into_iter()
@@ -289,6 +298,16 @@ fn count_cause(cause: &'static str) {
     });
 }
 
+/// How often the interface was gone through since the last call, and why.
+pub(crate) fn passes() -> String {
+    CAUSES.with(|causes| {
+        let causes = causes.take();
+        let total: u32 = causes.iter().map(|(_, count)| *count as u32).sum();
+        let list: Vec<_> = causes.iter().map(|(name, count)| format!("{name} {count}")).collect();
+        format!("{total} passes: {}", list.join(", "))
+    })
+}
+
 fn percentile(sorted: &[f32], fraction: f32) -> f32 {
     sorted[((sorted.len() - 1) as f32 * fraction).round() as usize]
 }
@@ -417,7 +436,7 @@ fn player_frame_due(state: &RendererState) -> bool {
     let Some(player) = state.player.as_ref() else {
         return false;
     };
-    if player.controls_visible() || player.stats_visible || player.mentions_due() {
+    if player.mentions_due() || player_controls_shown(state) && !beside_window(state) {
         return true;
     }
     state
@@ -425,6 +444,20 @@ fn player_frame_due(state: &RendererState) -> bool {
         .as_ref()
         .and_then(|video| video.picture_ready())
         .unwrap_or(true)
+}
+
+fn player_controls_shown(state: &RendererState) -> bool {
+    state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.controls_visible() || player.stats_visible)
+}
+
+/// The pictures of the video go to the screen without the window, so the window has work
+/// only when something in it changes. Keys and animations ask for a frame themselves.
+fn beside_window(state: &RendererState) -> bool {
+    state.player.as_ref().is_some_and(|player| player.status.has_frame)
+        && state.video.as_ref().is_some_and(|video| video.beside_window())
 }
 
 fn video_closing(state: &RendererState) -> bool {

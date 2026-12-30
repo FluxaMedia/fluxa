@@ -39,6 +39,16 @@ fn is_bar(node: u64) -> bool {
     )
 }
 
+/// These buttons have their name written on them.
+fn says_its_name(node: u64) -> bool {
+    matches!(
+        crate::skins::canonical(node),
+        fluxa_ui::NODE_PLAYER_SKIP
+            | fluxa_ui::NODE_PLAYER_NEXT_PLAY
+            | fluxa_ui::NODE_PLAYER_NEXT_DISMISS
+    )
+}
+
 fn text(state: &RendererState, node: u64) -> Option<String> {
     if is_bar(node) {
         return None;
@@ -107,7 +117,7 @@ pub(crate) fn name_focused(state: &mut RendererState, focusable: &[(u64, fluxa_g
         .as_ref()
         .filter(|player| player.controls_visible() && !player.panel_open() && !state.watch_panel)
         .and_then(|_| state.ui.focused())
-        .filter(|node| !is_bar(*node))
+        .filter(|node| !is_bar(*node) && !says_its_name(*node))
         .and_then(|node| {
             let rect = focusable.iter().find(|(id, _)| *id == node)?.1;
             let rect = rect.shrink(rect.height() * 0.25);
