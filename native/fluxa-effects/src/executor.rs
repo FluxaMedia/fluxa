@@ -9,6 +9,7 @@ use std::time::Duration;
 pub(crate) mod account;
 mod addons;
 mod catalog;
+mod cw_tmdb;
 #[cfg(not(target_arch = "wasm32"))]
 mod downloads;
 mod enrich;
