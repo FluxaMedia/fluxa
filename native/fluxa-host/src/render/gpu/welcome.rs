@@ -622,6 +622,7 @@ impl Gpu {
                     Ok(())
                 })?;
             } else {
+                let damage = drawn.as_ref().and_then(|_| mounted.renderer.damage());
                 self.presenter.show(presenter::Frame {
                     surface: surface.clone(),
                     source: mounted
@@ -631,6 +632,7 @@ impl Gpu {
                         .clone(),
                     hook: pre_present.cloned(),
                     commands: drawn.take(),
+                    damage,
                 });
             }
             timer.mark("present");
