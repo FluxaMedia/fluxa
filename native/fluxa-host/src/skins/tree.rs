@@ -182,6 +182,8 @@ pub(crate) fn tree(
     );
     nav["expanded"] = json!(behavior == "expanded");
     nav["collapsed"] = json!(behavior == "collapsed");
+    nav["tabLabels"] =
+        json!(settings.values.get("navLabels").and_then(Value::as_bool) != Some(false));
     nav["width"] = json!(if behavior == "expanded" { "wide" } else { "" });
     nav["hover"] = json!(
         home.form_factor == UiFormFactorJson::Desktop

@@ -140,7 +140,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         return false;
     }
     match key {
-        "navLayout" | "navMode" | "navSidebarMode" | "homeCategoryBar" | "interfaceDensity" => {
+        "navLayout" | "navSidebarMode" | "homeCategoryBar" | "interfaceDensity" => {
             !viewport.is_compact()
         }
         "preferredPlayer" | "externalPlayer" => external_player_applies(viewport),
@@ -720,6 +720,7 @@ mod setup_tests {
 }
 
 pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json::Value {
+    let searching = !settings.search.trim().is_empty();
     let viewport = Viewport::new(1280, 720, form);
     let language = settings.language();
     let active = settings.active_section.min(SETTINGS_SECTIONS.len() - 1);
@@ -742,7 +743,7 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                 "id": index.to_string(),
                 "key": "settingsCategory",
                 "label": section_label(section.category, language),
-                "selected": section.category == active_category,
+                "selected": !searching && section.category == active_category,
             })
         })
         .collect();
@@ -843,6 +844,11 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                     );
                     serde_json::json!({
                         "key": row.key,
+                        "description": localized_or(
+                            &format!("settings.row.{}.description", row.key),
+                            "",
+                            language,
+                        ),
                         "label": settings_row_label(row, language),
                         "toggle": toggle,
                         "on": settings.bool_value(row.key),
@@ -931,6 +937,11 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
     } else {
         (Vec::new(), inputs)
     };
+    let (lists, lead, lead_inputs, blocks, inputs) = if searching {
+        Default::default()
+    } else {
+        (lists, lead, lead_inputs, blocks, inputs)
+    };
     serde_json::json!({
         "lists": lists,
         "lead": lead,
@@ -940,8 +951,17 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
         "categories": categories,
         "searchPlaceholder": localized("settings.search_placeholder", language),
         "pages": pages,
-        "title": section_label(section.title, language),
-        "description": section_description(section.title, language),
+        "title": if searching {
+            localized("settings.search_results", language).replace("%s", settings.search.trim())
+        } else {
+            section_label(section.title, language)
+        },
+        "description": if searching {
+            String::new()
+        } else {
+            section_description(section.title, language)
+        },
+        "scene": if searching { "search" } else { section.title },
         "groups": groups,
         "empty": groups.is_empty(),
         "open": settings.section_open || !settings.search.trim().is_empty(),

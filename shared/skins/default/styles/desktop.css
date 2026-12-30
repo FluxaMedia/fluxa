@@ -94,9 +94,10 @@
 
   .no-desktop { display: none; }
 
-  .settings-wide { justify-content: center; gap: calc(40px * var(--spacing)); }
-  .settings-wide .settings-rail { width: 240px; }
-  .settings-wide .settings-pane { width: 640px; flex-grow: 0; }
+  .settings-wide { justify-content: start; gap: 0; }
+  .settings-wide .settings-rail { width: 264px; padding: 0 var(--step-12); background: var(--ink-faint); }
+  .settings-wide .settings-pane { flex-grow: 1; padding: 0 var(--step-32); }
+  .rows .settings-wide main { max-width: 4000px; }
   .settings-wide nav {
     width: 240px;
     padding: calc(72px * var(--spacing)) 0 var(--step-24);
@@ -116,7 +117,8 @@
     color: var(--text-soft);
   }
   .settings-wide nav a:selected span { color: var(--background); }
-  .settings-wide .settings-body { padding: calc(72px * var(--spacing)) 0 calc(40px * var(--spacing)); }
+  .settings-wide .settings-body { padding: calc(72px * var(--spacing)) 0 calc(40px * var(--spacing)); align-items: center; }
+  .settings-wide .settings-body .page { width: 100%; max-width: 1000px; }
 
   .downloads-true { align-items: center; }
   .downloads-true .listing { width: 900px; }

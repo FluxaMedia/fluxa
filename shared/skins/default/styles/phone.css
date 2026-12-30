@@ -28,6 +28,8 @@
 
   .settings-compact { display: flex; padding-bottom: var(--space-5); }
   .settings-wide { display: none; }
+  .setting-slot li { height: 5.75rem; }
+  .setting-slot li.menu-only { height: 6.5rem; }
 
   .hero-content { align-items: center; }
   .hero-content .logo-start { display: none; }

@@ -240,6 +240,7 @@
 
   .settings-body { padding: var(--space-4) var(--space-8) var(--space-7); }
   .settings-back { display: none; }
+  .setting-slot li.menu-only { height: 5rem; }
 
   .discover { height: 100%; }
   .discover-split {

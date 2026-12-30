@@ -44,6 +44,7 @@
             {
               "type": "text",
               "class": "tab-label compact-only",
+              "when": "nav.tabLabels",
               "text": "{item.label}"
             }
           ],
@@ -88,6 +89,7 @@
             {
               "type": "text",
               "class": "tab-label compact-only",
+              "when": "nav.tabLabels",
               "text": "{item.label}"
             }
           ],
@@ -127,6 +129,7 @@
           {
             "type": "text",
             "class": "tab-label compact-only",
+              "when": "nav.tabLabels",
             "i18n": "nav.settings"
           }
         ],
@@ -1325,9 +1328,25 @@
         },
         "children": [
           {
-            "type": "text",
-            "tag": "label",
-            "text": "{row.label}"
+            "type": "column",
+            "class": "setting-summary",
+            "children": [
+              {
+                "type": "text",
+                "tag": "label",
+                "text": "{row.label}"
+              },
+              {
+                "type": "text",
+                "tag": "small",
+                "text": "{row.description}",
+                "when": "row.description",
+                "props": {
+                  "lines": 2
+                },
+                "class": "setting-hint"
+              }
+            ]
           },
           {
             "type": "row",
@@ -1368,6 +1387,16 @@
                 "text": "{row.label}"
               },
               {
+                "type": "text",
+                "tag": "small",
+                "text": "{row.description}",
+                "when": "row.description",
+                "props": {
+                  "lines": 2
+                },
+                "class": "setting-hint"
+              },
+              {
                 "each": "row.options",
                 "as": "opt",
                 "template": {
@@ -1391,9 +1420,25 @@
         "when": "!row.toggle && !row.slider",
         "children": [
           {
-            "type": "text",
-            "tag": "label",
-            "text": "{row.label}"
+            "type": "column",
+            "class": "setting-summary",
+            "children": [
+              {
+                "type": "text",
+                "tag": "label",
+                "text": "{row.label}"
+              },
+              {
+                "type": "text",
+                "tag": "small",
+                "text": "{row.description}",
+                "when": "row.description",
+                "props": {
+                  "lines": 2
+                },
+                "class": "setting-hint"
+              }
+            ]
           },
           {
             "include": "dropdown_setting",
@@ -1413,9 +1458,25 @@
         "when": "row.slider",
         "children": [
           {
-            "type": "text",
-            "tag": "label",
-            "text": "{row.label}"
+            "type": "column",
+            "class": "setting-summary",
+            "children": [
+              {
+                "type": "text",
+                "tag": "label",
+                "text": "{row.label}"
+              },
+              {
+                "type": "text",
+                "tag": "small",
+                "text": "{row.description}",
+                "when": "row.description",
+                "props": {
+                  "lines": 2
+                },
+                "class": "setting-hint"
+              }
+            ]
           },
           {
             "type": "row",

@@ -267,6 +267,8 @@ button:active,
 
 .flush, .rows .flush { padding: var(--space-2) 0; gap: 0; }
 
+.setting-slot li { height: 4.25rem; }
+.setting-summary .setting-hint { color: var(--ink-subtle); font-size: var(--text-sm); font-weight: 400; }
 .setting-summary { flex-grow: 1; gap: var(--gap-tight); justify-content: center; align-items: start; }
 
 .keycap {
