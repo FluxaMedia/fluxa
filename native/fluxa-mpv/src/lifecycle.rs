@@ -57,6 +57,7 @@ impl MpvClientHandle {
             static_properties: HashMap::new(),
             diagnostics: HashMap::new(),
             stats_asked: Mutex::new(None),
+            lines_asked: None,
             tracks: Mutex::new(Vec::new()),
             tracks_version: AtomicU64::new(0),
             choices: AtomicU64::new(0),

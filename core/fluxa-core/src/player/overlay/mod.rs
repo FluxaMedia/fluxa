@@ -1,8 +1,10 @@
+mod mentions;
 mod speakers;
 mod tick;
 mod toast;
 mod tracks;
 
+pub(crate) use mentions::player_mentions_json;
 pub(crate) use speakers::player_speakers_step_json;
 pub(crate) use tick::player_tick_plan_json;
 pub(crate) use toast::player_toast_plan_json;

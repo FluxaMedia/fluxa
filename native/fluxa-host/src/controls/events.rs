@@ -87,6 +87,7 @@ impl FluxaHost {
                 });
             if moved && !over_skip && let Some(player) = state.player.as_mut() {
                 player.touch();
+                player.show_all();
             }
             state
                 .input_events

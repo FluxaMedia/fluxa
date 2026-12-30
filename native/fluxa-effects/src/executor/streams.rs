@@ -4,6 +4,35 @@ use fluxa_core::stream_pipeline;
 use fluxa_streamkit::types::RequestContext;
 
 impl EffectExecutor {
+    /// A card (Continue Watching) has no episode list, the details page does, and the ids to ask
+    /// for depend on it. With it both ask for the same.
+    async fn with_details(&self, content_type: &str, meta: &Value) -> Value {
+        let mut meta = meta.clone();
+        let listed = meta
+            .get("videos")
+            .and_then(Value::as_array)
+            .is_some_and(|videos| !videos.is_empty());
+        if listed || !matches!(content_type, "series" | "show") {
+            return meta;
+        }
+        let Some(id) = meta.get("id").and_then(Value::as_str) else {
+            return meta;
+        };
+        let wanted = json!({"contentType": content_type, "id": id});
+        let Ok(Value::Object(details)) = self.fetch_meta_detail(&wanted).await else {
+            return meta;
+        };
+        if let Some(fields) = meta.as_object_mut() {
+            for (key, value) in details {
+                let known = fields.get(&key).is_some_and(|value| !value.is_null());
+                if !known {
+                    fields.insert(key, value);
+                }
+            }
+        }
+        meta
+    }
+
     async fn direct_streams_request(&self, meta: &Value) -> Result<Value, String> {
         let content_type = meta.get("type").and_then(Value::as_str).unwrap_or("movie");
         let id = meta
@@ -13,7 +42,8 @@ impl EffectExecutor {
             .or_else(|| meta.get("id").and_then(Value::as_str))
             .or_else(|| meta.get("imdb_id").and_then(Value::as_str))
             .ok_or_else(|| "direct playback meta is missing id".to_owned())?;
-        let request_ids = stream_request_ids(content_type, id, Some(meta))?;
+        let meta = self.with_details(content_type, meta).await;
+        let request_ids = stream_request_ids(content_type, id, Some(&meta))?;
         let mut request = json!({
             "kind": "streams",
             "resource": "stream",
@@ -21,7 +51,7 @@ impl EffectExecutor {
             "requestIds": request_ids,
             "addons": self.account_addons().await?,
         });
-        request["detail"] = meta.clone();
+        request["detail"] = meta;
         Ok(request)
     }
 

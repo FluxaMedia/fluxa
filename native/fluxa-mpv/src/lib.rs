@@ -91,12 +91,15 @@ const DIAGNOSTIC_PROPERTIES: &[&str] = &[
     "osd-width",
     "osd-height",
     "glsl-shaders",
+    SUBTITLE_LINES,
     "secondary-sub-text/ass-full",
     "sub-text/ass-full",
 ];
 /// At the end of the list: asked for only while the speakers are shown, the text
 /// of a heavy scene is long.
 const DIALOGUE_PROPERTIES: usize = 2;
+/// Every line mpv has read, before those: asked for only while paused.
+const SUBTITLE_LINES: &str = "spoken-lines";
 const LOG_DIAGNOSTICS: usize = 5;
 
 const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
@@ -436,6 +439,7 @@ pub struct MpvClientHandle {
     static_properties: HashMap<String, Option<String>>,
     diagnostics: HashMap<&'static str, Option<String>>,
     stats_asked: Mutex<Option<std::time::Instant>>,
+    lines_asked: Option<std::time::Instant>,
     /// What mpv last reported, with the choices already sent to it.
     tracks: Mutex<Vec<tracks::Track>>,
     tracks_version: AtomicU64,

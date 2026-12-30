@@ -495,7 +495,7 @@ impl MpvClientHandle {
                 self.diagnostics.remove(name);
             }
         }
-        self.ask_for(DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES);
+        self.ask_for(DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES - 1);
     }
 
     fn ask_for(&self, count: usize) {
@@ -520,6 +520,26 @@ impl MpvClientHandle {
             .iter()
             .filter_map(|name| self.answer(name))
             .find(|text| !text.is_empty())
+    }
+
+    /// Every subtitle line mpv has read so far, as JSON. Asks for them and does not wait:
+    /// to be called until they are there.
+    pub fn subtitle_lines(&mut self) -> Option<String> {
+        let now = std::time::Instant::now();
+        let waited = self.lines_asked.map(|at| now - at);
+        let long_ago = waited.is_none_or(|waited| waited > std::time::Duration::from_secs(2));
+        if let Some(Some(lines)) = self.diagnostics.remove(SUBTITLE_LINES)
+            && !long_ago
+        {
+            self.lines_asked = None;
+            return Some(lines);
+        }
+        if long_ago {
+            self.lines_asked = Some(now);
+            let index = DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES - 1;
+            self.ask(DIAGNOSTIC_REPLY_BASE + index as u64, SUBTITLE_LINES);
+        }
+        None
     }
 
     /// The second subtitle track as mpv last reported it; does not wait.

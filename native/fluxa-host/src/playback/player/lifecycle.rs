@@ -159,6 +159,23 @@ pub(crate) fn video_belongs_to(video: &str, meta: &Value) -> bool {
             })
 }
 
+/// For progress saved under this title. An anime service's episode (`kitsu:49194:4`) under a title
+/// of another service can only be checked with the title's episodes, and cards come without them.
+pub(crate) fn saved_video_belongs_to(video: &str, meta: &Value) -> bool {
+    let service = |id: &str| {
+        ["kitsu:", "mal:", "anilist:", "anidb:"]
+            .into_iter()
+            .find(|prefix| id.starts_with(prefix))
+    };
+    let id = meta.get("id").and_then(Value::as_str).unwrap_or_default();
+    let listed = meta
+        .get("videos")
+        .and_then(Value::as_array)
+        .is_some_and(|videos| !videos.is_empty());
+    video_belongs_to(video, meta)
+        || (!listed && service(video).is_some() && service(video) != service(id))
+}
+
 pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, snapshot: &Snapshot) {
     if player.local || player.status.duration <= 0.0 || player.status.position < 5.0 {
         return;
@@ -166,7 +183,11 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
     let began = Instant::now();
     let last_video = snapshot
         .pointer("/player/currentVideoId")
-        .filter(|video| video_belongs_to(video.as_str().unwrap_or_default(), &player.meta));
+        .filter(|video| {
+            // Also the one that was started: a card's title comes without its episodes.
+            video_belongs_to(video.as_str().unwrap_or_default(), &player.meta)
+                || player.meta.get("lastVideoId") == Some(*video)
+        });
     let profile = session.active_profile();
     let stream = overlay::current_stream(player, snapshot);
     let marker = fluxa_core::player::interrupted::marker(

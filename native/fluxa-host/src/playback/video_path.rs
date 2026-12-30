@@ -78,6 +78,34 @@ pub(crate) static SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// Whether our pictures there get the TV's colour space (the TV colours setting).
 pub(crate) static TV_COLORS: AtomicBool = AtomicBool::new(true);
 
+/// Since when the video's pictures go to a plane of the TV and the window has only a
+/// see-through one in their place, which stays the same.
+static OUTSIDE_SINCE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+pub(crate) fn set_outside(outside: bool) {
+    let mut since = OUTSIDE_SINCE.lock().unwrap_or_else(|error| error.into_inner());
+    if outside != since.is_some() {
+        *since = outside.then(Instant::now);
+    }
+}
+
+/// The whole window is wanted once more, though nothing in it changed.
+fn draw_window_anew() {
+    let mut since = OUTSIDE_SINCE.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(since) = since.as_mut() {
+        *since = Instant::now();
+    }
+}
+
+/// Whether the video's place in the window needs no drawing. Not at once: the see-through
+/// picture has to get there first.
+pub(crate) fn window_is_clear() -> bool {
+    OUTSIDE_SINCE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .is_some_and(|since| since.elapsed() >= std::time::Duration::from_secs(1))
+}
+
 /// Whether the open video is on the second plane right now.
 pub(crate) fn on_second_plane() -> bool {
     ON_SECOND_PLANE.load(Ordering::Relaxed)
@@ -122,6 +150,7 @@ impl Calm {
         if self.frames > 0 {
             self.frames -= 1;
             self.since = None;
+            draw_window_anew();
             return true;
         }
         let Some((since, before)) = self.since else {

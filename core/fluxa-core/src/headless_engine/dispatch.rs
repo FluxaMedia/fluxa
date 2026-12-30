@@ -115,6 +115,9 @@ impl HeadlessEngine {
                 language,
                 profile,
             } => detail::dispatch_meta_detail(self, content_type, id, language, profile),
+            AppAction::CharactersRequested { id, search } => {
+                detail::dispatch_characters(self, id, search)
+            }
             AppAction::DirectPlaybackRequested {
                 meta,
                 language,

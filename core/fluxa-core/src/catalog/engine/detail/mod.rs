@@ -101,6 +101,7 @@ impl Default for DetailState {
 pub(crate) struct LookupState {
     trailers: Value,
     meta_detail: Value,
+    characters: Value,
     error: Value,
 }
 
@@ -187,6 +188,12 @@ struct FetchMetaDetailLookupPayload {
     id: String,
     language: String,
     profile: Value,
+}
+
+#[derive(Serialize)]
+struct FetchCharactersPayload {
+    id: String,
+    search: String,
 }
 
 #[derive(Serialize)]

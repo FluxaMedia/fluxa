@@ -211,6 +211,10 @@ pub trait VideoBackend: Send {
     fn subtitle(&mut self) -> Option<String> {
         None
     }
+    /// Every subtitle line read so far, as JSON: to be called until it is there.
+    fn past_lines(&mut self) -> Option<String> {
+        None
+    }
     fn dialogue(&mut self) -> Vec<String> {
         Vec::new()
     }

@@ -32,6 +32,8 @@ pub struct Stats {
     pub draws: usize,
     pub instances: usize,
     pub backdrops: usize,
+    /// The largest part drawn, in pixels: x, y, width, height.
+    pub largest: [u32; 4],
 }
 
 pub struct SceneRenderer {
@@ -634,9 +636,19 @@ impl SceneRenderer {
             pixels: fluxa_scene::area(&scissors),
             rects: scissors.len(),
             draws,
+            largest: scissors
+                .iter()
+                .copied()
+                .max_by_key(|[_, _, w, h]| u64::from(*w) * u64::from(*h))
+                .unwrap_or_default(),
             instances: scene.instances().len(),
             backdrops: batches.iter().filter(|batch| batch.backdrop.is_some()).count(),
         };
+        // MEASURE
+        let [x, y, w, h] = self.stats.largest;
+        if (35..80).contains(&w) && (20..40).contains(&h) {
+            eprintln!("MEASURE spot {w}x{h}@{x},{y}: {:?}", scene.first_in([x, y, w, h]));
+        }
         Some(encoder.finish())
     }
 

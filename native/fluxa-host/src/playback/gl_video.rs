@@ -540,6 +540,7 @@ impl GlVideo {
             }
         }
         player.outside = outside;
+        super::video_path::set_outside(outside);
         self.match_screen(outside);
     }
 
@@ -672,6 +673,7 @@ impl GlVideo {
         let Some(player) = self.player.take() else {
             return;
         };
+        super::video_path::set_outside(false);
         if !self.plane {
             return player.close();
         }
@@ -907,6 +909,15 @@ fn sound_options(settings: &Value, output: &Value, tv: bool) -> Vec<(String, Str
     mpv_options(&plan)
         .into_iter()
         .filter(|(name, _)| !tv || name.starts_with("audio-") || name == "af")
+        .map(|(name, value)| {
+            // The TV takes every layout as it is. A list of layouts makes mpv convert
+            // sound that is in none of them, such as 5.1(side).
+            if tv && name == "audio-channels" && value.starts_with("7.1") {
+                (name, "auto".to_owned())
+            } else {
+                (name, value)
+            }
+        })
         .collect()
 }
 
@@ -1096,6 +1107,10 @@ impl VideoBackend for GlVideo {
         self.player
             .as_ref()
             .map_or(0, |player| player.session.track_count())
+    }
+
+    fn past_lines(&mut self) -> Option<String> {
+        self.player.as_mut()?.session.past_lines()
     }
 
     fn dialogue(&mut self) -> Vec<String> {

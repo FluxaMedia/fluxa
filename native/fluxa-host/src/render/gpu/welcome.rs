@@ -443,6 +443,9 @@ impl Gpu {
                 .into_iter()
                 .chain(ambient.and_then(|view| view.video))
                 .chain(fluxa_ui::player_video(&self.ui))
+                // With the video on a plane of the TV its place in the window stays the
+                // same: drawing it again made every change of the controls a full screen.
+                .filter(|_| !crate::playback::video_path::window_is_clear())
                 .chain(fluxa_ui::playing_video(&self.ui).map(|playing| playing.texture));
             for id in live {
                 mounted.scene.invalidate_texture(id.key());
@@ -561,6 +564,7 @@ impl Gpu {
             None
         } else {
             let backend = self.textures.lock();
+            timer.mark("textures");
             mounted.renderer.render(
                 &self.device,
                 &self.queue,
@@ -578,6 +582,10 @@ impl Gpu {
         };
         timer.mark("encode");
         mounted.stale |= drawn.is_some();
+        note_drawn(drawn.is_some().then(|| mounted.renderer.stats()));
+        if drawn.is_some() && player.is_some() {
+            note_window(mounted.renderer.stats().largest);
+        }
         if drawn.is_some() {
             if scene_stats_enabled() {
                 let stats = mounted.renderer.stats();
@@ -682,6 +690,51 @@ fn texture_key(id: fluxa_ui::gfx::TextureId) -> fluxa_scene::TextureKey {
         fluxa_ui::gfx::TextureId::Managed(id) => fluxa_scene::external(true, id),
         fluxa_ui::gfx::TextureId::User(id) => fluxa_scene::external(false, id),
     }
+}
+
+static DRAWN: std::sync::Mutex<(u64, usize, usize, usize)> = std::sync::Mutex::new((0, 0, 0, 0));
+
+/// Every 10 s how often the window changed over a video, and where most: each change is
+/// work for the GPU and the TV's window system beside the video.
+fn note_window(largest: [u32; 4]) {
+    type Seen = (Option<web_time::Instant>, HashMap<[u32; 4], u32>, Vec<String>);
+    static SEEN: std::sync::LazyLock<std::sync::Mutex<Seen>> =
+        std::sync::LazyLock::new(Default::default);
+    let mut seen = SEEN.lock().unwrap_or_else(|error| error.into_inner());
+    let since = *seen.0.get_or_insert_with(web_time::Instant::now);
+    *seen.1.entry(largest).or_default() += 1;
+    if seen.2.len() < 200 {
+        let [x, y, w, h] = largest;
+        seen.2.push(format!("{}:{w}x{h}@{x},{y}", since.elapsed().as_millis()));
+    }
+    if since.elapsed() < Duration::from_secs(10) {
+        return;
+    }
+    let total: u32 = seen.1.values().sum();
+    let mut most: Vec<_> = seen.1.drain().collect();
+    most.sort_by_key(|(_, times)| std::cmp::Reverse(*times));
+    host_log(format!(
+        "window 10s: changed {total} times | {}",
+        most.iter()
+            .take(6)
+            .map(|([x, y, w, h], times)| format!("{times}x {w}x{h} at {x},{y}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    host_log(format!("window seq: {}", std::mem::take(&mut seen.2).join(" ")));
+    seen.0 = None;
+}
+
+fn note_drawn(stats: Option<fluxa_renderer::scene::Stats>) {
+    *DRAWN.lock().unwrap_or_else(|error| error.into_inner()) = stats
+        .map(|stats| (stats.pixels, stats.rects, stats.draws, stats.backdrops))
+        .unwrap_or_default();
+}
+
+/// What the last frame drew anew, for the log of slow frames.
+pub(crate) fn drawn_last() -> String {
+    let (pixels, rects, draws, backdrops) = *DRAWN.lock().unwrap_or_else(|error| error.into_inner());
+    format!("drew {} kpx in {rects} rects, {draws} draws, {backdrops} blurs", pixels / 1000)
 }
 
 fn scene_stats_enabled() -> bool {

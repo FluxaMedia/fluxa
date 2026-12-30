@@ -34,6 +34,19 @@ fn hero_or_card_playback(action: &fluxa_skin::ResolvedAction, home: &HomeModel) 
     Some(playback_target(&raw, resume, None, series_start(id, item_type)))
 }
 
+/// A series without its episode finds the sources of anything of that name.
+fn lacks_episode(item: &Value) -> bool {
+    let series = item
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| matches!(kind, "series" | "tv" | "show"));
+    series
+        && item
+            .get("lastVideoId")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+}
+
 pub(crate) fn native_action_for_node(
     node: u64,
     home: &HomeModel,
@@ -63,6 +76,12 @@ pub(crate) fn native_action_for_node(
             });
         }
         let mut item = playback_target(&card.raw, Some(card), None, None);
+        if lacks_episode(&item) {
+            return Some(NativeAction::Play {
+                id: card.id.clone()?,
+                item_type: card.item_type.clone()?,
+            });
+        }
         item.as_object_mut()?
             .insert("pickUnlessSaved".to_owned(), true.into());
         return Some(NativeAction::StartPlayback { item });
@@ -392,8 +411,14 @@ pub(crate) fn native_action_for_node(
             });
         }
         if card.row_kind == fluxa_ui::HomeRowKind::Continue && !card.upcoming {
-            return Some(NativeAction::StartPlayback {
-                item: playback_target(&card.raw, Some(card), None, None),
+            let item = playback_target(&card.raw, Some(card), None, None);
+            return Some(match (lacks_episode(&item), &card.id, &card.item_type) {
+                // The details are loaded anew and know the episodes.
+                (true, Some(id), Some(item_type)) => NativeAction::Play {
+                    id: id.clone(),
+                    item_type: item_type.clone(),
+                },
+                _ => NativeAction::StartPlayback { item },
             });
         }
         (card.id.as_ref()?, card.item_type.as_ref()?, card.preview())
@@ -486,6 +511,18 @@ mod tests {
     fn anime_ids_start_without_a_season() {
         assert_eq!(series_start("kitsu:45951", "series").as_deref(), Some("kitsu:45951:1"));
         assert_eq!(series_start("tmdb:42", "series").as_deref(), Some("tmdb:42:1:1"));
+    }
+
+    #[test]
+    fn a_card_without_episodes_resumes_an_anime_service_episode() {
+        let card = json!({"id": "tt7263328", "type": "series", "timeOffset": 90,
+            "lastVideoId": "kitsu:49194:4", "lastEpisodeNumber": 4});
+        let item = playback_item(&card, None, None);
+        assert_eq!(item["lastVideoId"], "kitsu:49194:4");
+        assert_eq!(item["timeOffset"], 90);
+
+        let card = json!({"id": "kitsu:1", "type": "series", "lastVideoId": "kitsu:49194:4"});
+        assert!(playback_item(&card, None, None).get("lastVideoId").is_none());
     }
 
     #[test]

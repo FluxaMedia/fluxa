@@ -355,6 +355,9 @@ impl EffectExecutor {
             fluxa_core::runtime::EffectKind::FetchMetaDetailLookup => {
                 self.fetch_meta_detail(&payload).await
             }
+            fluxa_core::runtime::EffectKind::FetchCharacters => {
+                self.fetch_characters(&payload).await
+            }
             fluxa_core::runtime::EffectKind::FetchDetailSecondary => {
                 self.fetch_detail_secondary(&payload).await
             }

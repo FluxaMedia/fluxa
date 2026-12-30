@@ -77,6 +77,17 @@ fn wash_texture(
     assets.wash_texture((!missing).then_some(source.as_ref()), dissolve::seconds())
 }
 
+/// A part of a bar that begins and ends between two pixels. The seek bar grows by less than
+/// one with every picture, and each step nobody sees had the window drawn and shown again.
+fn whole_pixels(start: f32, span: f32, pixels: f32) -> (f32, f32) {
+    if pixels < 1.0 || span <= 0.0 {
+        return (start, span);
+    }
+    let edge = |share: f32| (share * pixels).round();
+    let from = edge(start);
+    (from / pixels, (edge(start + span) - from).max(1.0) / pixels)
+}
+
 pub(super) fn part_of(rect: Rect, [start, span]: [f32; 2]) -> Rect {
     Rect::from_min_size(
         Pos2::new(rect.min.x + rect.width() * start, rect.min.y),
@@ -708,7 +719,12 @@ impl MountedSkin {
             let focused = target.is_some() && focus == Some(id);
             let seek = (widget.role & SEEKS != 0)
                 .then(|| seek_marks(node, rect, input_state.pointer, focused))
-                .flatten();
+                .flatten()
+                .map(|mut marks| {
+                    // Between two pixels the knob changed with every picture of the video.
+                    marks.dot = marks.dot.map(|x| (x * scale).round() / scale);
+                    marks
+                });
             let rise = if seek.is_some() { topmost(widget) + 1 - widget.order.get() } else { 0 };
             let video = (node.kind == "video").then(|| video_texture(node, input_state.context));
             if let Some(target) = target {
@@ -1034,7 +1050,7 @@ impl MountedSkin {
                     .map_or(fallback, |share| share.clamp(0.0, 1.0))
             };
             let (start, span) = if widget.role & SPLIT != 0 {
-                (share("start", 0.0), share("span", 1.0))
+                whole_pixels(share("start", 0.0), share("span", 1.0), rect.width() * scale)
             } else {
                 (0.0, 1.0)
             };

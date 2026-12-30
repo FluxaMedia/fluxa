@@ -80,6 +80,8 @@ pub(crate) enum AppAction {
         language: Option<String>,
         profile: Option<Value>,
     },
+    #[serde(rename = "charactersRequested")]
+    CharactersRequested { id: String, search: Option<String> },
     #[serde(rename = "directPlaybackRequested")]
     DirectPlaybackRequested {
         meta: Value,

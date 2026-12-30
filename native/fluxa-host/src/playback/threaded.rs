@@ -71,6 +71,7 @@ struct Snapshot {
     subtitle: Option<String>,
     line: Option<String>,
     dialogue: VecDeque<String>,
+    past_lines: Option<String>,
     stats: Option<PlaybackStats>,
     progress: Option<ThumbnailProgress>,
     thumbnails: VecDeque<Thumbnail>,
@@ -83,6 +84,7 @@ struct Shared {
     latest: AtomicU64,
     stats_wanted: AtomicBool,
     dialogue_wanted: AtomicBool,
+    lines_wanted: AtomicBool,
 }
 
 impl Shared {
@@ -375,6 +377,12 @@ impl VideoBackend for ThreadedVideo {
         self.current()?.subtitle.clone()
     }
 
+    fn past_lines(&mut self) -> Option<String> {
+        let found = self.current()?.past_lines.take();
+        self.shared.lines_wanted.store(found.is_none(), Ordering::Release);
+        found
+    }
+
     fn dialogue(&mut self) -> Vec<String> {
         self.shared.dialogue_wanted.store(true, Ordering::Release);
         self.current()
@@ -578,6 +586,12 @@ impl Worker {
             .load(Ordering::Acquire)
             .then(|| self.backend.dialogue().pop())
             .flatten();
+        let past_lines = self
+            .shared
+            .lines_wanted
+            .load(Ordering::Acquire)
+            .then(|| self.backend.past_lines())
+            .flatten();
         let progress = (self.plan_enabled && due(&mut self.progressed, PROGRESS_INTERVAL))
             .then(|| self.backend.thumbnail_progress());
         let thumbnail = self.backend.take_thumbnail();
@@ -596,6 +610,10 @@ impl Worker {
         }
         snapshot.thumbnails.extend(thumbnail);
         snapshot.subtitle = subtitle;
+        if past_lines.is_some() {
+            self.shared.lines_wanted.store(false, Ordering::Release);
+            snapshot.past_lines = past_lines;
+        }
         if snapshot.line != line {
             snapshot.dialogue.extend(line.clone());
             let extra = snapshot.dialogue.len().saturating_sub(DIALOGUE_KEPT);

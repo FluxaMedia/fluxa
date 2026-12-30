@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-const SCENE_SECONDS: f64 = 45.0;
+pub(super) const SCENE_SECONDS: f64 = 45.0;
 const KEPT_SECONDS: f64 = 90.0;
 const JUMP_SECONDS: f64 = 5.0;
 const NAMELESS_LIMIT: usize = 12;
@@ -50,10 +50,12 @@ struct State {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Member {
-    name: String,
-    character: Option<String>,
-    photo: Option<String>,
+pub(super) struct Member {
+    pub(super) name: String,
+    pub(super) character: Option<String>,
+    pub(super) photo: Option<String>,
+    /// What else the character is called.
+    pub(super) aliases: Vec<String>,
 }
 
 struct Line<'a> {
@@ -62,18 +64,18 @@ struct Line<'a> {
     name: &'a str,
 }
 
-struct Role<'a> {
-    character: &'a str,
-    words: Vec<String>,
-    member: &'a Member,
+pub(super) struct Role<'a> {
+    pub(super) character: &'a str,
+    pub(super) words: Vec<String>,
+    pub(super) member: &'a Member,
 }
 
 #[derive(Serialize)]
-struct Speaker<'a> {
-    name: &'a str,
-    actor: Option<&'a str>,
-    photo: Option<&'a str>,
-    speaking: bool,
+pub(super) struct Speaker<'a> {
+    pub(super) name: &'a str,
+    pub(super) actor: Option<&'a str>,
+    pub(super) photo: Option<&'a str>,
+    pub(super) speaking: bool,
 }
 
 #[derive(Serialize)]
@@ -195,6 +197,11 @@ impl State {
     }
 }
 
+/// Someone says it: no sign, song or drawing.
+pub(super) fn plain_dialogue(raw: &str) -> bool {
+    dialogue(raw).is_some()
+}
+
 fn dialogue(raw: &str) -> Option<Line<'_>> {
     let fields: Vec<&str> = raw.strip_prefix("Dialogue:")?.splitn(10, ',').collect();
     let [_, start, end, style, name, _, _, _, _, text] = fields[..] else {
@@ -264,7 +271,17 @@ fn seconds(stamp: &str) -> Option<f64> {
     })
 }
 
-fn in_scene<'a>(lines: &'a [String], cast: &'a [Member], position: f64) -> Vec<Speaker<'a>> {
+pub(super) fn in_scene<'a>(lines: &'a [String], cast: &'a [Member], position: f64) -> Vec<Speaker<'a>> {
+    speakers_in(lines, cast, position, false)
+}
+
+/// `ranked`: the main characters come first, so a shared family name is the first who bears it.
+pub(super) fn speakers_in<'a>(
+    lines: &'a [String],
+    cast: &'a [Member],
+    position: f64,
+    ranked: bool,
+) -> Vec<Speaker<'a>> {
     let roles = roles(cast);
     let mut said: Vec<Line> = lines
         .iter()
@@ -280,7 +297,16 @@ fn in_scene<'a>(lines: &'a [String], cast: &'a [Member], position: f64) -> Vec<S
             if wanted.is_empty() {
                 continue;
             }
-            let role = role_of(&roles, &wanted);
+            let role = role_of(&roles, &wanted).or_else(|| {
+                roles
+                    .iter()
+                    .find(|role| ranked && wanted.iter().all(|word| role.words.contains(word)))
+                    .or_else(|| {
+                        roles.iter().find(|role| {
+                            role.member.aliases.iter().any(|alias| words(alias) == wanted)
+                        })
+                    })
+            });
             let shown = role.map_or(name, |role| role.character);
             if let Some(known) = speakers
                 .iter_mut()
@@ -291,7 +317,9 @@ fn in_scene<'a>(lines: &'a [String], cast: &'a [Member], position: f64) -> Vec<S
             }
             speakers.push(Speaker {
                 name: shown,
-                actor: role.map(|role| role.member.name.as_str()),
+                actor: role
+                    .map(|role| role.member.name.as_str())
+                    .filter(|name| !name.is_empty()),
                 photo: role.and_then(|role| role.member.photo.as_deref()),
                 speaking,
             });
@@ -301,7 +329,7 @@ fn in_scene<'a>(lines: &'a [String], cast: &'a [Member], position: f64) -> Vec<S
     speakers
 }
 
-fn roles(cast: &[Member]) -> Vec<Role<'_>> {
+pub(super) fn roles(cast: &[Member]) -> Vec<Role<'_>> {
     cast.iter()
         .flat_map(|member| {
             let characters = member.character.as_deref().unwrap_or_default();
@@ -318,7 +346,7 @@ fn roles(cast: &[Member]) -> Vec<Role<'_>> {
         .collect()
 }
 
-fn role_of<'a, 'b>(roles: &'b [Role<'a>], wanted: &[String]) -> Option<&'b Role<'a>> {
+pub(super) fn role_of<'a, 'b>(roles: &'b [Role<'a>], wanted: &[String]) -> Option<&'b Role<'a>> {
     let only = |fits: &dyn Fn(&Role) -> bool| {
         let mut found = roles.iter().filter(|role| fits(role));
         found.next().filter(|_| found.next().is_none())
@@ -336,7 +364,7 @@ fn role_of<'a, 'b>(roles: &'b [Role<'a>], wanted: &[String]) -> Option<&'b Role<
         })
 }
 
-fn words(name: &str) -> Vec<String> {
+pub(super) fn words(name: &str) -> Vec<String> {
     let plain: String = name.to_lowercase().chars().filter_map(unaccented).collect();
     plain
         .split(|c: char| !c.is_alphanumeric())

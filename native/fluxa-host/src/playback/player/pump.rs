@@ -43,11 +43,15 @@ pub(crate) fn pump(state: &mut RendererState) {
     if let Some(player) = state.player.as_mut() {
         player.external_supported = external_supported;
     }
-    if let Some((time, _)) = state
-        .player
-        .as_mut()
-        .and_then(|player| player.scrub.take_if(|(_, at)| at.elapsed() >= SCRUB_COMMIT))
-    {
+    let scrub_wait = if seek_previews::wanted(&state.settings) {
+        SCRUB_COMMIT_PICTURES
+    } else {
+        SCRUB_COMMIT
+    };
+    if let Some((time, _)) = state.player.as_mut().and_then(|player| {
+        player.scrub_wait = scrub_wait;
+        player.scrub.take_if(|(_, at)| at.elapsed() >= scrub_wait)
+    }) {
         input::send_scrub(state, time);
     }
     if let Some(Panel::Submit(submit)) = state
@@ -231,10 +235,19 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
         seek_previews::follow_server(player, video.as_mut());
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
+        mentions::tick(
+            player,
+            session,
+            &snapshot,
+            video.as_mut(),
+            settings.bool_value("playerShowSpeakers"),
+        );
         speakers::tick(
             player,
             video.as_mut(),
-            settings.bool_value("playerShowSpeakers"),
+            // It reads other subtitle tracks in players of its own and draws a second one
+            // unseen, next to the video: too much for a TV's processor.
+            settings.bool_value("playerShowSpeakers") && !crate::dom_images::plane(),
         );
         if matches!(
             player.panel,

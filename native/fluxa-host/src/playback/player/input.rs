@@ -392,6 +392,26 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
         KeyInput::Key(Key::Enter) | KeyInput::Gamepad(GamepadButton::South)
     );
     let visible = player.controls_visible();
+    if !visible {
+        player.bar_only = direction != 0.0;
+    } else if player.bar_only && direction == 0.0 && !ok {
+        player.bar_only = false;
+        player.touch();
+        return KeyOutcome::Handled;
+    }
+    let down = matches!(
+        input,
+        KeyInput::Key(Key::Down) | KeyInput::Gamepad(GamepadButton::DPadDown)
+    );
+    if down
+        && visible
+        && player.status.has_frame
+        && player.panel.is_none()
+        && state.ui.focus_is_lowest()
+    {
+        player.hide();
+        return KeyOutcome::Handled;
+    }
     player.left_seek_bar &= visible;
     if direction == 0.0 && !ok && visible {
         player.on_seek_bar = false;

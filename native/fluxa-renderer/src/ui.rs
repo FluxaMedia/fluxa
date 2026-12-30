@@ -282,6 +282,15 @@ impl UiTree {
         self.focused
     }
 
+    /// Nothing that can take the focus begins below the focused node.
+    pub fn focus_is_lowest(&self) -> bool {
+        let Some(bounds) = self.focused.and_then(|id| self.node(id)).map(|node| node.bounds) else {
+            return false;
+        };
+        let end = bounds.y + bounds.height;
+        !self.focusable_nodes().iter().any(|node| node.bounds.y >= end)
+    }
+
     pub fn find_focusable(&self, wanted: impl Fn(NodeId) -> bool) -> Option<NodeId> {
         self.focusable_nodes()
             .into_iter()

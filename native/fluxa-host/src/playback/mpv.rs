@@ -208,7 +208,12 @@ impl SeekPreview {
     /// The answer for `time`, unless another picture is wanted by now.
     fn accept(&mut self, time: f64, found: Option<fluxa_mpv::SeekThumbnail>) -> Option<Thumbnail> {
         let found = found?;
-        self.wanted.filter(|(wanted, _)| *wanted == time)?;
+        let (_, since) = self.wanted.filter(|(wanted, _)| *wanted == time)?;
+        crate::host_log(format!(
+            "seek picture for {time:.1} s: from {:.1} s, after {} ms",
+            found.time,
+            since.elapsed().as_millis()
+        ));
         if found.exact {
             self.wanted = None;
         }
@@ -550,6 +555,10 @@ impl MpvSession {
             let _ = self.client.reload_thumbnails();
         }
         status
+    }
+
+    pub fn past_lines(&mut self) -> Option<String> {
+        self.client.subtitle_lines()
     }
 
     pub fn dialogue(&self) -> Vec<String> {

@@ -256,6 +256,23 @@ pub(crate) fn dispatch_meta_detail(
     )]
 }
 
+/// The show's characters, for the player's pause screen.
+pub(crate) fn dispatch_characters(
+    engine: &mut HeadlessEngine,
+    id: String,
+    search: Option<String>,
+) -> Vec<EffectEnvelope> {
+    let generation = engine.state.runtime.get(GenerationKey::Lookup);
+    vec![engine.effect(
+        EffectKind::FetchCharacters,
+        generation,
+        FetchCharactersPayload {
+            id,
+            search: search.unwrap_or_default(),
+        },
+    )]
+}
+
 pub(crate) fn dispatch_season(
     engine: &mut HeadlessEngine,
     series_id: String,

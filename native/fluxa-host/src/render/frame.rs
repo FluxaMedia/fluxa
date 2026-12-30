@@ -228,7 +228,11 @@ impl FrameTimer {
             })
             .collect::<Vec<_>>()
             .join(" ");
-        host_log(format!("Slow {label}: {}ms {phases}", total.as_millis()));
+        host_log(format!(
+            "Slow {label}: {}ms {phases} | {}",
+            total.as_millis(),
+            super::gpu::drawn_last()
+        ));
     }
 }
 
@@ -413,7 +417,7 @@ fn player_frame_due(state: &RendererState) -> bool {
     let Some(player) = state.player.as_ref() else {
         return false;
     };
-    if player.controls_visible() || player.stats_visible {
+    if player.controls_visible() || player.stats_visible || player.mentions_due() {
         return true;
     }
     state
@@ -514,6 +518,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::screens::episode_details::tick(state);
     crate::screens::episode_stills::tick(state);
     crate::screens::neighbour_backdrops::tick(state);
+    crate::playback::player::fetch_faces(state);
     crate::images::card_logos::tick(state);
     timer.mark("sync");
     if state.route == Route::Home || matches!(state.active_scroll, Some(_)) {

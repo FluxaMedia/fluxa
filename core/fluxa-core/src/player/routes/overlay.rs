@@ -5,6 +5,9 @@ pub(crate) fn route_player_overlay(method: &str, args_json: &str) -> Outcome {
         "playerOverlayPlan" => {
             opt_json(crate::player::overlay::player_overlay_plan_json(args_json))
         }
+        "playerMentions" => {
+            opt_json(crate::player::overlay::player_mentions_json(args_json))
+        }
         "playerSpeakersStep" => {
             opt_json(crate::player::overlay::player_speakers_step_json(args_json))
         }

@@ -73,6 +73,7 @@ pub struct PlayerModel {
     pub stats: Vec<StatsSection>,
     pub stats_health: String,
     pub controls_visible: bool,
+    pub bar_only: bool,
     pub overlay_mounted: bool,
     pub loading_mounted: bool,
     pub show_pause_info: bool,
@@ -570,7 +571,11 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         .chain(player.episode_title.clone())
         .collect::<Vec<_>>()
         .join("  ·  ");
-    let position = player.scrub.unwrap_or(player.position);
+    // In anything longer than a clip the bar moves by a pixel or so a second. It goes on
+    // with the clock then: moving in between had the window shown anew several times a
+    // second, each time taking the GPU from the video.
+    let playing_at = if player.duration > 600.0 { player.position.floor() } else { player.position };
+    let position = player.scrub.unwrap_or(playing_at);
     let quiet = player.muted || player.volume <= 0.0;
     let paced = player.speed > 0.0 && (player.speed - 1.0).abs() > 0.001;
     let button = |op: &str, on: bool| {
@@ -588,7 +593,9 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "cueSkin": SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed),
         "title": player.title,
         "episode": episode,
-        "visible": player.overlay_shown(),
+        "visible": player.overlay_shown() && !player.bar_only,
+        "barVisible": player.overlay_shown(),
+        "buttonsOn": !player.bar_only,
         "mounted": player.overlay_shown() || player.overlay_mounted,
         "hasVideo": player.has_video(),
         "trailer": player.trailer,
@@ -644,7 +651,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "duration": player.duration,
         "buffered": player.buffered,
         "played": if player.duration > 0.0 { (position / player.duration).clamp(0.0, 1.0) } else { 0.0 },
-        "bufferedTo": if player.duration > 0.0 { ((position + player.buffered) / player.duration).clamp(0.0, 1.0) } else { 0.0 },
+        "bufferedTo": if player.duration > 0.0 { ((player.position + player.buffered) / player.duration).clamp(0.0, 1.0) } else { 0.0 },
         "elapsed": format_time(position),
         "remaining": format_time((player.duration - position).max(0.0)),
         "hasPrevious": player.has_previous,
@@ -701,6 +708,14 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             "name": person.name,
             "role": person.role,
             "photo": person.photo,
+        })).collect::<Vec<_>>(),
+        // The pause screen shows who the scene is about above the cast, a character's name
+        // above the name of who plays it.
+        "mentionedLabel": t("player.mentioned_in_scene"),
+        "mentioned": player.speakers.iter().map(|one| serde_json::json!({
+            "name": one.name,
+            "role": one.actor,
+            "photo": one.photo,
         })).collect::<Vec<_>>(),
         "speakersOn": player.options.speakers
             && !player.speakers.is_empty()
