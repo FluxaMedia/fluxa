@@ -108,7 +108,7 @@ pub(crate) fn build_content_warnings_json(request_json: &str) -> Option<String> 
     };
     let result = warnings
         .into_iter()
-        .map(|(label, severity)| json!({ "label": label, "severity": severity_label(&severity) }))
+        .map(|(label, severity)| json!({ "label": label, "severity": severity_label(&severity), "level": severity }))
         .collect::<Vec<_>>();
     serde_json::to_string(&json!({ "warnings": result })).ok()
 }

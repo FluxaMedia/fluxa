@@ -9,47 +9,6 @@ fn artwork_decode_size_tracks_card_pixels_and_display_density() {
     assert_eq!(artwork_target_size(logical_card, 2.5), [500, 250]);
 }
 
-struct EmptyHomeAssets;
-
-impl HomeAssets for EmptyHomeAssets {
-    fn texture(&mut self, _url: Option<&str>) -> Option<TextureId> {
-        None
-    }
-}
-
-fn draw_test_frame(
-    viewport: Viewport,
-    draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> HomeLayout {
-    draw_test_frames(viewport, 1, draw)
-}
-
-fn draw_test_frames(
-    viewport: Viewport,
-    frames: usize,
-    mut draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> HomeLayout {
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    let mut assets = EmptyHomeAssets;
-    let mut layout = HomeLayout::default();
-    for _ in 0..frames {
-        context
-            .run_ui(
-                crate::gfx::RawInput {
-                    screen_rect: Some(Rect::from_min_size(
-                        Pos2::ZERO,
-                        Vec2::new(viewport.width, viewport.height),
-                    )),
-                    ..Default::default()
-                },
-                |ui| layout = draw(ui.ctx(), &mut assets),
-            )
-            .drop_without_applying_deltas();
-    }
-    layout
-}
-
 #[test]
 fn core_snapshot_projection_keeps_home_rows_and_progress() {
     let model = home_model_from_core_snapshot(
@@ -388,7 +347,7 @@ fn core_snapshot_projection_maps_detail_and_settings() {
         "Similar"
     );
     assert!(!settings.bool_value("compactCards"));
-    assert!(settings.bool_value("notificationsEnabled"));
+    assert!(!settings.bool_value("notificationsEnabled"));
 }
 
 #[test]
@@ -396,12 +355,12 @@ fn responsive_metrics_come_from_the_metrics_sheet() {
     crate::geometry::metrics::enter(Viewport::new(1920, 1080, UiFormFactor::Desktop));
     assert_eq!(
         crate::geometry::metrics::theme().accent,
-        Color32::from_rgb(0xFF, 0x4D, 0x55)
+        Color32::WHITE
     );
     assert_eq!(crate::metric("page-padding"), 24.0);
     assert_eq!(crate::metric("horizontal-card-width"), 300.0);
-    assert_eq!(crate::geometry::metrics::theme().poster_width, 200.0);
-    assert_eq!(crate::geometry::metrics::theme().poster_height, 300.0);
+    assert_eq!(crate::geometry::metrics::theme().poster_width, 184.0);
+    assert_eq!(crate::geometry::metrics::theme().poster_height, 276.0);
     assert_eq!(crate::metric("poster-height-ratio"), 1.5);
     assert_eq!(crate::metric("library-search-reserved-width"), 150.0);
     assert_eq!(crate::metric("focus-ring-width"), 2.5);
@@ -577,6 +536,20 @@ fn settings_row_labels_reuse_existing_web_translations() {
 }
 
 #[test]
+fn every_settings_row_has_a_translated_label() {
+    let unnamed: Vec<&str> = crate::screens::settings::SETTINGS_SECTIONS
+        .iter()
+        .flat_map(|section| section.rows)
+        .filter(|row| {
+            let row = SettingsRow { label: "", ..**row };
+            crate::screens::settings::settings_row_label(&row, "tr").is_empty()
+        })
+        .map(|row| row.key)
+        .collect();
+    assert_eq!(unnamed, Vec::<&str>::new());
+}
+
+#[test]
 fn app_extras_feed_the_detail_model() {
     let snapshot = serde_json::json!({
         "detail": {
@@ -737,60 +710,6 @@ fn folder_all_tab_merges_sources_without_duplicates() {
     assert_eq!(folder.cards(2).len(), 2);
 }
 
-fn rtl_galley(text: &str) -> std::sync::Arc<crate::gfx::Galley> {
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    for _ in 0..2 {
-        context
-            .run_ui(crate::gfx::RawInput::default(), |_| {})
-            .drop_without_applying_deltas();
-    }
-    context.fonts_mut(|fonts| {
-        fonts.layout_no_wrap(
-            text.to_owned(),
-            crate::render::fonts::regular(20.0),
-            Color32::WHITE,
-        )
-    })
-}
-
-#[test]
-fn arabic_word_is_joined_and_drawn_right_to_left() {
-    let galley = rtl_galley("با");
-    let glyphs = &galley.rows[0].glyphs;
-    assert_eq!(glyphs[0].chr, '\u{0627}');
-    assert_eq!(glyphs[1].chr, '\u{0628}');
-    assert!(glyphs[0].pos.x < glyphs[1].pos.x);
-    let isolated = rtl_galley("\u{0628}");
-    assert_ne!(
-        glyphs[1].uv_rect.size,
-        isolated.rows[0].glyphs[0].uv_rect.size
-    );
-    assert!(
-        glyphs
-            .iter()
-            .all(|glyph| glyph.uv_rect.size != crate::gfx::vec2(0.0, 0.0))
-    );
-}
-
-#[test]
-fn hebrew_title_has_glyphs_and_keeps_numbers_in_order() {
-    let galley = rtl_galley("שלום 2024");
-    let chars: String = galley.rows[0]
-        .glyphs
-        .iter()
-        .map(|glyph| glyph.chr)
-        .collect();
-    assert!(chars.starts_with("2024"));
-    assert!(
-        galley.rows[0]
-            .glyphs
-            .iter()
-            .filter(|glyph| !glyph.chr.is_whitespace())
-            .all(|glyph| glyph.uv_rect.size != crate::gfx::vec2(0.0, 0.0))
-    );
-}
-
 #[test]
 fn mdblist_ratings_keep_source_order_and_precision() {
     let item = serde_json::json!({
@@ -884,48 +803,6 @@ fn full_detail() -> DetailModel {
 }
 
 #[test]
-fn rails_below_the_fold_keep_their_height() {
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    let mut heights = Vec::new();
-    for frame in 0..3 {
-        heights.clear();
-        let output = context.run_ui(
-            crate::gfx::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 200.0))),
-                time: Some(frame as f64 / 60.0),
-                ..Default::default()
-            },
-            |ui| {
-                ui.scope_builder(
-                    crate::gfx::UiBuilder::new().max_rect(Rect::from_min_size(
-                        Pos2::new(0.0, 180.0),
-                        Vec2::new(400.0, 20.0),
-                    )),
-                    |ui| {
-                        let out = crate::widgets::components::pan_row(
-                            ui,
-                            "rail",
-                            |area| area,
-                            |ui| {
-                                ui.allocate_space(Vec2::new(900.0, 150.0));
-                            },
-                        );
-                        heights.push(out.inner_rect.height());
-                        let strip = crate::widgets::components::pan_strip(ui, "strip", |ui| {
-                            ui.allocate_space(Vec2::new(900.0, 90.0));
-                        });
-                        heights.push(strip.inner_rect.height());
-                    },
-                );
-            },
-        );
-        output.drop_without_applying_deltas();
-    }
-    assert_eq!(heights, [150.0, 90.0]);
-}
-
-#[test]
 fn movie_without_extras_shows_no_empty_sections() {
     let detail = DetailModel::default();
     for section in DetailSection::ALL {
@@ -979,59 +856,6 @@ fn screens() -> std::sync::MutexGuard<'static, ()> {
     SCREENS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn painted_bottom(
-    viewport: Viewport,
-    mut draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> f32 {
-    let _screens = screens();
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    let mut assets = EmptyHomeAssets;
-    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    let mut bounds = None;
-    for _ in 0..4 {
-        let output = context.run_ui(
-            crate::gfx::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ui| {
-                draw(ui.ctx(), &mut assets);
-            },
-        );
-        bounds = output.text_bounds();
-        output.drop_without_applying_deltas();
-    }
-    bounds.map_or(0.0, |bounds| bounds.max.y)
-}
-
-fn focus_targets_after(
-    viewport: Viewport,
-    mut draw: impl FnMut(&crate::gfx::Context, &mut EmptyHomeAssets) -> HomeLayout,
-) -> Vec<(u64, Rect)> {
-    let _screens = screens();
-    let context = crate::gfx::Context::default();
-    context.set_fonts(crate::render::fonts::definitions());
-    let mut assets = EmptyHomeAssets;
-    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
-    let mut targets = Vec::new();
-    for _ in 0..4 {
-        crate::begin_focus_frame(&context, None);
-        let output = context.run_ui(
-            crate::gfx::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ui| {
-                draw(ui.ctx(), &mut assets);
-            },
-        );
-        targets = crate::take_focus_targets(&context).0;
-        output.drop_without_applying_deltas();
-    }
-    targets
 }
 
 #[test]
@@ -1090,4 +914,26 @@ fn season_opens_on_the_one_being_resumed() {
     assert_eq!(detail.current_season(), 3);
     detail.selected_season = Some(2);
     assert_eq!(detail.current_season(), 2);
+}
+
+#[test]
+fn source_chips_follow_the_addon_list_not_the_reply_order() {
+    let source = |addon: &str| PlayerSource {
+        addon: addon.to_owned(),
+        ..Default::default()
+    };
+    let player = PlayerModel {
+        sources: Some(std::sync::Arc::new(vec![source("Second"), source("Third")])),
+        sources_loading: true,
+        sources_pending: vec!["First".to_owned()],
+        addon_order: ["First", "Second", "Third"].map(str::to_owned).to_vec(),
+        ..Default::default()
+    };
+    assert_eq!(player.addons(), ["First", "Second", "Third"]);
+}
+
+#[test]
+fn specials_show_only_the_episode_number() {
+    let label = crate::play_label("en", None, Some((0, 1, Some("Finding Harry"))));
+    assert_eq!(label, "Play: E1: Finding Harry");
 }

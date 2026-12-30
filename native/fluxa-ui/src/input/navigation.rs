@@ -13,18 +13,10 @@ pub(crate) fn set_top_labels(behavior: &str) {
 
 static NAV_BOTTOM: AtomicU32 = AtomicU32::new(0);
 
-pub(crate) fn set_nav_bottom(bottom: f32) {
-    NAV_BOTTOM.store(bottom.to_bits(), Ordering::Relaxed);
-}
-
 pub fn nav_bar_bottom() -> f32 {
     f32::from_bits(NAV_BOTTOM.load(Ordering::Relaxed))
 }
 static NAV_BAND: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn set_nav_band(height: f32) {
-    NAV_BAND.store(height.to_bits(), Ordering::Relaxed);
-}
 
 pub fn nav_band() -> f32 {
     f32::from_bits(NAV_BAND.load(Ordering::Relaxed))
@@ -39,21 +31,39 @@ pub fn set_nav_language(language: &str) {
     }
 }
 
-const NAV_KEYS: [&str; 3] = ["home", "discover", "library"];
+const NAV_KEYS: [&str; 5] = ["home", "discover", "library", "calendar", "downloads"];
 pub(crate) fn nav_text(key: &str) -> String {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
     localized(key, &language)
 }
 
-pub(crate) fn nav_labels() -> [String; 3] {
+pub(crate) fn nav_labels() -> [String; 5] {
     let language = NAV_LANGUAGE.read().map(|l| l.clone()).unwrap_or_default();
-    ["nav.home", "nav.discover", "nav.library"].map(|key| localized(key, &language))
+    [
+        "nav.home",
+        "nav.discover",
+        "nav.library",
+        "nav.calendar",
+        "library.downloads",
+    ]
+    .map(|key| localized(key, &language))
 }
 
 pub(crate) fn nav_entries() -> Vec<(usize, String)> {
     let labels = nav_labels();
-    let order =
-        fluxa_theme::user::nav_items().unwrap_or_else(|| NAV_KEYS.map(str::to_owned).to_vec());
+    let order = fluxa_theme::user::nav_items().unwrap_or_else(|| {
+        let mut order = NAV_KEYS.map(str::to_owned).to_vec();
+        if crate::widgets::sidebar::is_tv() {
+            order.swap(0, 1);
+        }
+        if !crate::widgets::sidebar::rail_enabled() {
+            order.retain(|key| key != "calendar");
+        }
+        if crate::geometry::metrics::view().form == "mobile" {
+            order.retain(|key| key != "downloads");
+        }
+        order
+    });
     order
         .iter()
         .filter_map(|key| NAV_KEYS.iter().position(|known| known == key))
@@ -62,23 +72,26 @@ pub(crate) fn nav_entries() -> Vec<(usize, String)> {
 }
 
 pub fn nav_data(active: &str) -> serde_json::Value {
-    let screens = ["home", "discover", "library"];
-    let icons = ["NavHome", "NavSearch", "NavLibrary"];
-    let items: Vec<_> = nav_entries()
+    let screens = NAV_KEYS;
+    let icons = ["NavHome", "NavSearch", "NavLibrary", "Calendar", "Downloads"];
+    let entries = nav_entries();
+    let active = match active {
+        "calendar" | "downloads" if !entries.iter().any(|(index, _)| screens[*index] == active) => {
+            "library"
+        }
+        _ => active,
+    };
+    let items: Vec<_> = entries
         .into_iter()
         .map(|(index, label)| {
-            let class = if screens[index] == active {
-                "navbar-item-active"
-            } else {
-                "navbar-item"
-            };
+            let active = screens[index] == active;
             serde_json::json!({
                 "screen": screens[index],
                 "label": label,
                 "icon": icons[index],
-                "class": class,
-                "state": if screens[index] == active { "active" } else { "" },
-                "active": screens[index] == active,
+                "class": if active { "navbar-item-active" } else { "navbar-item" },
+                "state": if active { "active" } else { "" },
+                "active": active,
             })
         })
         .collect();
@@ -86,19 +99,10 @@ pub fn nav_data(active: &str) -> serde_json::Value {
     serde_json::json!({
         "items": items,
         "rail": crate::widgets::sidebar::rail_enabled(),
-        "profile": { "active": !on_item },
+        "sidebarOverlay": crate::widgets::sidebar::overlays_content(),
+        "profile": { "active": !on_item, "state": if on_item { "" } else { "active" } },
         "update": crate::screens::update::update_data(),
     })
-}
-
-static NAV_RESERVE: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn set_nav_reserve(height: f32) {
-    NAV_RESERVE.store(height.to_bits(), Ordering::Relaxed);
-}
-
-pub(crate) fn nav_reserve() -> f32 {
-    f32::from_bits(NAV_RESERVE.load(Ordering::Relaxed))
 }
 
 pub fn is_navigation_node(node: u64) -> bool {
@@ -114,13 +118,4 @@ pub fn is_navigation_node(node: u64) -> bool {
             | NODE_SIDEBAR_DOWNLOADS
             | NODE_UPDATE_OPEN
     )
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    TOP_LABELS.load(Ordering::Relaxed).hash(hasher);
-    NAV_BOTTOM.load(Ordering::Relaxed).hash(hasher);
-    if let Ok(language) = NAV_LANGUAGE.read() {
-        language.hash(hasher);
-    }
 }

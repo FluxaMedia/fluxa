@@ -16,7 +16,9 @@ fluxa_streamkit = { path = "../../core/fluxa-core/fluxa-streamkit" }
 fluxa_aggmeta = { path = "../../core/fluxa-core/fluxa-aggmeta" }
 futures = "0.3"
 tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
+roxmltree = "0.20"
 web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -28,7 +30,7 @@ libc = "0.2"
 log = "0.4"
 fluxa_plugin_runtime = { path = "../../core/fluxa-core/fluxa-plugin-runtime" }
 fluxa_streaming_engine = { path = "../../core/fluxa-core/fluxa-streaming-engine", default-features = false, features = ["native"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "stream"] }
 webpki-root-certs = "1"
 rusqlite = { version = "0.40", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

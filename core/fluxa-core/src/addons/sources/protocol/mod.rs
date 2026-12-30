@@ -7,7 +7,7 @@ mod url;
 pub(crate) use assets::resolve_manifest_assets_json;
 pub(crate) use catalogs::{
     catalog_has_required_extra_except, catalog_requires_extra, catalog_supports_extra,
-    supports_resource,
+    declared_extras, supports_resource,
 };
 pub(crate) use manifest_parse::normalize_addon_descriptor_json;
 pub use manifest_parse::parse_manifest;

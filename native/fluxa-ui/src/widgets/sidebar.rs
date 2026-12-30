@@ -8,9 +8,12 @@ const COLLAPSED: u8 = 3;
 
 static LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MODE: AtomicU8 = AtomicU8::new(OFF);
+static OVERLAY: AtomicBool = AtomicBool::new(false);
 static IMMERSIVE: AtomicBool = AtomicBool::new(false);
 static TV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FOCUSED: AtomicU64 = AtomicU64::new(0);
+static HOT: AtomicBool = AtomicBool::new(false);
+static HOT_CHANGED: AtomicBool = AtomicBool::new(false);
 static QUERY: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 static TYPED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -30,7 +33,7 @@ pub fn take_nav_search() -> Option<String> {
     TYPED.lock().ok()?.take()
 }
 
-pub fn set_nav_sidebar(layout: &str, behavior: &str) {
+pub fn set_nav_sidebar(layout: &str, behavior: &str, transparent: bool) {
     crate::input::navigation::set_top_labels(behavior);
     let mode = if layout != "sidebar" {
         OFF
@@ -42,19 +45,33 @@ pub fn set_nav_sidebar(layout: &str, behavior: &str) {
         }
     };
     MODE.store(mode, Ordering::Relaxed);
+    OVERLAY.store(mode != OFF && transparent, Ordering::Relaxed);
+}
+
+pub(crate) fn is_tv() -> bool {
+    TV.load(Ordering::Relaxed)
+}
+
+pub(crate) fn overlays_content() -> bool {
+    OVERLAY.load(Ordering::Relaxed)
 }
 
 pub(crate) fn rail_enabled() -> bool {
     MODE.load(Ordering::Relaxed) != OFF
 }
 
-pub(crate) fn gutter(context: &crate::gfx::Context) -> f32 {
-    (-context.content_rect().left()).max(0.0)
+pub fn set_nav_hot(hot: bool) {
+    if HOT.swap(hot, Ordering::Relaxed) != hot {
+        HOT_CHANGED.store(true, Ordering::Relaxed);
+    }
 }
 
-pub(crate) fn holds_focus(mut nodes: impl Iterator<Item = u64>) -> bool {
-    let focused = FOCUSED.load(Ordering::Relaxed);
-    focused != 0 && nodes.any(|node| node == focused)
+pub fn nav_hot() -> bool {
+    HOT.load(Ordering::Relaxed)
+}
+
+pub fn take_nav_hot_changed() -> bool {
+    HOT_CHANGED.swap(false, Ordering::Relaxed)
 }
 
 pub fn set_nav_focus(node: Option<u64>) {
@@ -73,10 +90,6 @@ fn widths(form_factor: UiFormFactor) -> (f32, f32) {
     )
 }
 
-pub(crate) fn tv() -> bool {
-    TV.load(Ordering::Relaxed)
-}
-
 pub fn set_immersive(on: bool) {
     IMMERSIVE.store(on, Ordering::Relaxed);
 }
@@ -84,21 +97,14 @@ pub fn set_immersive(on: bool) {
 pub(crate) fn side_inset(width: f32, form_factor: UiFormFactor) -> f32 {
     TV.store(form_factor == UiFormFactor::Tv, Ordering::Relaxed);
     let mode = MODE.load(Ordering::Relaxed);
-    if mode == OFF || form_factor == UiFormFactor::Mobile || IMMERSIVE.load(Ordering::Relaxed) {
+    if mode == OFF
+        || form_factor == UiFormFactor::Mobile
+        || IMMERSIVE.load(Ordering::Relaxed)
+        || overlays_content()
+    {
         return 0.0;
     }
     let (rail, expanded) = widths(form_factor);
     let inset = if mode == EXPANDED { expanded } else { rail };
     if width - inset < 600.0 { 0.0 } else { inset }
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    LIVE.load(Ordering::Relaxed).hash(hasher);
-    MODE.load(Ordering::Relaxed).hash(hasher);
-    IMMERSIVE.load(Ordering::Relaxed).hash(hasher);
-    FOCUSED.load(Ordering::Relaxed).hash(hasher);
-    if let Ok(query) = QUERY.read() {
-        query.hash(hasher);
-    }
 }

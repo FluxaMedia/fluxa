@@ -46,16 +46,9 @@ pub(crate) fn playback_progress_merge_plan_json(request_json: &str) -> Option<St
     let incoming_video_id = incoming.get("lastVideoId").and_then(Value::as_str);
     let video_changed = incoming_video_id.is_some() && incoming_video_id != existing_video_id;
 
-    // `kitsu:44382:8`: the middle number is the show's ID, not a season.
     let id_parts = incoming_video_id
-        .filter(|id| crate::catalog::identity::anime_part_episode(id).is_none())
-        .and_then(|id| {
-        let mut parts = id.rsplitn(3, ':');
-        let episode = parts.next()?.parse::<i64>().ok()?;
-        let season = parts.next()?.parse::<i64>().ok()?;
-        parts.next()?;
-        Some((season, episode))
-    });
+        .and_then(crate::parse_episode_locator)
+        .map(|(_, season, episode)| (i64::from(season), i64::from(episode)));
 
     let resolve_field = |key: &str| -> Value {
         let incoming_value = incoming.get(key).filter(|v| !v.is_null()).cloned();

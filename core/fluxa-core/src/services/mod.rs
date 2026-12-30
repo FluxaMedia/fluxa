@@ -204,12 +204,16 @@ pub(crate) fn provider_auth_callback_json(args_json: &str) -> Option<String> {
         return None;
     }
     let provider = url.path().trim_matches('/').to_owned();
+    let fragment = url.fragment().unwrap_or_default().as_bytes();
     let query = |name: &str| {
         url.query_pairs()
+            .chain(url::form_urlencoded::parse(fragment))
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.into_owned())
     };
-    let code = query("code").filter(|code| !code.is_empty());
+    let code = query("code")
+        .or_else(|| query("access_token"))
+        .filter(|code| !code.is_empty());
     serde_json::to_string(&json!({
         "provider": provider,
         "code": code,
@@ -271,6 +275,15 @@ fn watched_map(items: &Value) -> Value {
 pub(crate) fn provider_calendar_plan_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
     (registry::provider(str_field(&args, "provider"))?.calendar_plan?)(args_json)
+}
+
+pub(crate) fn provider_calendar_follow_up_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let requests = match str_field(&args, "provider") {
+        "anilist" => anilist::anilist_calendar_follow_up(&args),
+        _ => Vec::new(),
+    };
+    serde_json::to_string(&requests).ok()
 }
 
 pub(crate) fn provider_library_snapshot_json(args_json: &str) -> Option<String> {

@@ -1,11 +1,11 @@
 use super::*;
 
 pub(crate) struct HostAssets<'a> {
-    pub(super) background: Option<(egui::TextureId, [u32; 2])>,
-    pub(super) brand_mark: Option<egui::TextureId>,
-    pub(super) brand_colors: Option<[egui::Color32; 2]>,
-    pub(super) app_icons: &'a [(String, egui::TextureHandle)],
-    pub(super) ambient_glow: egui::TextureId,
+    pub(super) background: Option<(fluxa_ui::gfx::TextureId, [u32; 2])>,
+    pub(super) brand_mark: Option<fluxa_ui::gfx::TextureId>,
+    pub(super) brand_colors: Option<[fluxa_geom::Color32; 2]>,
+    pub(super) app_icons: &'a [(String, fluxa_ui::gfx::TextureHandle)],
+    pub(super) ambient_glow: fluxa_ui::gfx::TextureId,
     pub(crate) artwork: &'a mut ArtworkLoader,
     pub(super) icons: &'a SvgIconRegistry,
     pub(super) profile_name: Option<&'a str>,
@@ -14,11 +14,11 @@ pub(crate) struct HostAssets<'a> {
     pub(super) playback_unavailable: Option<&'a str>,
     pub(super) mirror: bool,
     pub(super) launch: &'a mut super::launch::LaunchClip,
-    pub(super) context: egui::Context,
+    pub(super) context: fluxa_ui::gfx::Context,
 }
 
 impl HomeAssets for HostAssets<'_> {
-    fn background_image(&self) -> Option<(egui::TextureId, [u32; 2])> {
+    fn background_image(&self) -> Option<(fluxa_ui::gfx::TextureId, [u32; 2])> {
         self.background
     }
     fn active_profile_name(&self) -> Option<&str> {
@@ -27,26 +27,26 @@ impl HomeAssets for HostAssets<'_> {
     fn playback_unavailable(&self) -> Option<&str> {
         self.playback_unavailable
     }
-    fn launch_frame(&mut self, elapsed: f32) -> Option<egui::TextureId> {
+    fn launch_frame(&mut self, elapsed: f32) -> Option<fluxa_ui::gfx::TextureId> {
         fluxa_ui::capture::mark_dirty();
         self.launch.frame(&self.context, elapsed)
     }
     fn release_launch(&mut self) {
         self.launch.release();
     }
-    fn brand_mark(&self) -> Option<egui::TextureId> {
+    fn brand_mark(&self) -> Option<fluxa_ui::gfx::TextureId> {
         self.brand_mark
     }
-    fn brand_colors(&self) -> Option<[egui::Color32; 2]> {
+    fn brand_colors(&self) -> Option<[fluxa_geom::Color32; 2]> {
         self.brand_colors
     }
-    fn app_icon(&self, id: &str) -> Option<egui::TextureId> {
+    fn app_icon(&self, id: &str) -> Option<fluxa_ui::gfx::TextureId> {
         self.app_icons
             .iter()
             .find(|(icon, _)| icon == id)
             .map(|(_, texture)| texture.id())
     }
-    fn ambient_glow(&self) -> Option<egui::TextureId> {
+    fn ambient_glow(&self) -> Option<fluxa_ui::gfx::TextureId> {
         Some(self.ambient_glow)
     }
     fn custom_background_url(&self) -> Option<&str> {
@@ -55,14 +55,17 @@ impl HomeAssets for HostAssets<'_> {
     fn active_profile_avatar_url(&self) -> Option<&str> {
         self.profile_avatar_url
     }
-    fn texture(&mut self, url: Option<&str>) -> Option<egui::TextureId> {
+    fn texture(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
         fluxa_ui::capture::mark_dirty();
         self.artwork.texture(url)
+    }
+    fn keep_texture(&mut self, texture: fluxa_ui::gfx::TextureId) -> bool {
+        self.artwork.mark_used(texture)
     }
     fn has_native_emoji(&self) -> bool {
         crate::EMOJI_RASTERIZER.get().is_some()
     }
-    fn emoji(&mut self, cluster: &str) -> Option<egui::TextureId> {
+    fn emoji(&mut self, cluster: &str) -> Option<fluxa_ui::gfx::TextureId> {
         fluxa_ui::capture::mark_dirty();
         self.artwork.emoji(cluster)
     }
@@ -71,7 +74,7 @@ impl HomeAssets for HostAssets<'_> {
         url: Option<&str>,
         target_size: [u32; 2],
         priority: ArtworkPriority,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<fluxa_ui::gfx::TextureId> {
         let texture = self
             .artwork
             .texture_for_priority(url, target_size, fetch_priority(priority));
@@ -119,14 +122,23 @@ impl HomeAssets for HostAssets<'_> {
         self.artwork
             .prefetch_animated_for_priority(url, target_size);
     }
+    fn frosted_texture(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
+        self.artwork.frosted(url)
+    }
+    fn wash_texture(&mut self, url: Option<&str>, seconds: f32) -> Option<fluxa_ui::gfx::TextureId> {
+        self.artwork.wash(url, seconds)
+    }
     fn artwork_tones(&self, url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         self.artwork.tones(url)
     }
-    fn artwork_focus(&self, url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {
+    fn artwork_focus(&self, url: Option<&str>) -> Option<std::sync::Arc<fluxa_artwork::Framing>> {
         self.artwork.focus(url)
     }
     fn texture_size(&self, url: Option<&str>) -> Option<[u32; 2]> {
         self.artwork.size(url)
+    }
+    fn texture_opaque(&self, url: Option<&str>) -> bool {
+        self.artwork.opaque(url)
     }
     fn dom_images(&self) -> bool {
         crate::images::dom_images::enabled()
@@ -134,14 +146,14 @@ impl HomeAssets for HostAssets<'_> {
     fn artwork_failed(&self, url: Option<&str>, target_size: [u32; 2]) -> bool {
         url.is_some_and(|url| self.artwork.failed(url, target_size))
     }
-    fn cached_texture(&self, url: Option<&str>) -> Option<egui::TextureId> {
+    fn cached_texture(&self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
         let texture = self.artwork.cached_texture(url);
         if url.is_some() {
             fluxa_ui::capture::note_texture(url, None, texture);
         }
         texture
     }
-    fn icon(&self, name: &str) -> Option<egui::TextureId> {
+    fn icon(&self, name: &str) -> Option<fluxa_ui::gfx::TextureId> {
         let name = match (self.mirror, name) {
             (true, "ArrowLeft") => "ArrowRight",
             (true, "ArrowRight") => "ArrowLeft",
@@ -150,24 +162,24 @@ impl HomeAssets for HostAssets<'_> {
         };
         self.icons.texture(name)
     }
-    fn logo(&self, name: &str) -> Option<(egui::TextureId, egui::Vec2)> {
+    fn logo(&self, name: &str) -> Option<(fluxa_ui::gfx::TextureId, fluxa_geom::Vec2)> {
         let texture = self.icons.textures.get(name)?;
         let [width, height] = texture.size();
-        Some((texture.id(), egui::vec2(width as f32 / height as f32, 1.0)))
+        Some((texture.id(), fluxa_geom::vec2(width as f32 / height as f32, 1.0)))
     }
 }
 
 pub(crate) struct SvgIconRegistry {
-    icons: HashMap<&'static str, egui::TextureId>,
-    pub(super) textures: HashMap<&'static str, egui::TextureHandle>,
+    icons: HashMap<&'static str, fluxa_ui::gfx::TextureId>,
+    pub(super) textures: HashMap<&'static str, fluxa_ui::gfx::TextureHandle>,
 }
 
 impl SvgIconRegistry {
     pub(crate) fn new(
-        context: &egui::Context,
+        context: &fluxa_ui::gfx::Context,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        renderer: &mut EguiWgpuBackend,
+        renderer: &mut Textures,
     ) -> Self {
         let mut icons = HashMap::new();
         for (name, svg) in ICONS {
@@ -188,34 +200,33 @@ impl SvgIconRegistry {
                 host_log(format!("failed to rasterize shared SVG logo {name}"));
                 continue;
             };
-            let image = egui::ColorImage::from_rgba_premultiplied(
+            let image = fluxa_ui::gfx::ColorImage::from_rgba_premultiplied(
                 [image.width() as usize, image.height() as usize],
                 image.as_raw(),
             );
             let texture = context.load_texture(
-                format!("fluxa-shared-svg-logo-{name}"),
                 image,
-                egui::TextureOptions::LINEAR,
+                fluxa_ui::gfx::TextureOptions::LINEAR,
             );
             textures.insert(*name, texture);
         }
         Self { icons, textures }
     }
 
-    pub(crate) fn texture(&self, name: &str) -> Option<egui::TextureId> {
+    pub(crate) fn texture(&self, name: &str) -> Option<fluxa_ui::gfx::TextureId> {
         self.icons
             .get(name)
             .copied()
-            .or_else(|| self.textures.get(name).map(egui::TextureHandle::id))
+            .or_else(|| self.textures.get(name).map(fluxa_ui::gfx::TextureHandle::id))
     }
 }
 
 pub(super) fn upload_mipmapped(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    renderer: &mut EguiWgpuBackend,
+    renderer: &mut Textures,
     image: image::RgbaImage,
-) -> egui::TextureId {
+) -> fluxa_ui::gfx::TextureId {
     let mut levels = vec![image];
     while levels
         .last()
@@ -271,26 +282,14 @@ pub(super) fn upload_mipmapped(
         );
     }
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    renderer.register_mipmapped_texture(device, &view)
+    renderer.register_mipmapped(device, &view)
 }
 
 pub(crate) const BRAND_MARK_BYTES: &[u8] = include_bytes!("../../../assets/fluxa.png");
 
-pub(super) fn glass_style(callback: &egui::epaint::PaintCallback) -> Option<GlassStyle> {
-    let glass = callback.callback.downcast_ref::<fluxa_ui::Glass>()?;
-    Some(GlassStyle {
-        radius: glass.radius,
-        tint: glass.tint,
-        refraction: glass.refraction,
-        bevel: glass.bevel,
-        rim: glass.rim,
-        frost: glass.frost,
-    })
-}
-
-pub(super) fn hex_color(hex: &str) -> egui::Color32 {
+pub(super) fn hex_color(hex: &str) -> fluxa_geom::Color32 {
     let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0xFFFFFF);
-    egui::Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+    fluxa_geom::Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
 }
 
 pub(super) fn artwork_expected(url: Option<&str>) -> bool {

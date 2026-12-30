@@ -9,7 +9,7 @@ pub(in super::super) const STREAM_BADGES_SETTINGS: [SettingsRow; 9] = [
         "Badge theme",
         "streamBadgeTheme",
         &[
-            "vivid", "classic", "soft", "neon", "gold", "sunset", "cinema",
+            "glass", "soft", "neon", "gold", "sunset", "cinema",
         ],
     ),
     row(
@@ -26,7 +26,7 @@ pub(in super::super) const STREAM_BADGES_SETTINGS: [SettingsRow; 9] = [
     row("Text formatter", "streamFormatterEnabled", &[]),
 ];
 
-pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
+pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 55] = [
     row(
         "Card corners",
         "cardCornerPreset",
@@ -47,11 +47,17 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
         &["0", "0.5", "1", "2", "3", "5"],
     ),
     row("Poster lift", "posterLift", &[]),
+    row("Expanded posters", "expandedPosters", &[]),
+    row(
+        "Expand delay",
+        "expandedPostersDelay",
+        &["0", "1", "2", "3"],
+    ),
     row("Poster overlays", "posterOverlaysEnabled", &[]),
     row(
         "Overlay preset",
         "posterPreset",
-        &["custom", "clean", "classic", "cinema"],
+        &["custom", "clean", "classic", "cinema", "tinted", "medal"],
     ),
     row(
         "Badge size",
@@ -80,7 +86,52 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
     row(
         "Score weighting",
         "posterWeights",
-        &["balanced", "critics", "audience"],
+        &["balanced", "critics", "audience", "custom"],
+    ),
+    row(
+        "Imdb weight",
+        "posterWeightImdb",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Tomatoes weight",
+        "posterWeightTomatoes",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Letterboxd weight",
+        "posterWeightLetterboxd",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Metacritic weight",
+        "posterWeightMetacritic",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Trakt weight",
+        "posterWeightTrakt",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Popcorn weight",
+        "posterWeightPopcorn",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Tmdb weight",
+        "posterWeightTmdb",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Rogerebert weight",
+        "posterWeightRogerebert",
+        &["0", "10", "20", "30", "40", "50"],
+    ),
+    row(
+        "Myanimelist weight",
+        "posterWeightMyanimelist",
+        &["0", "10", "20", "30", "40", "50"],
     ),
     row("Rating logos", "posterRatingBadges", &["0", "1", "2", "3"]),
     row(
@@ -90,6 +141,7 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
             "bar",
             "band",
             "clean",
+            "divider",
             "number",
             "minimal",
             "frosted",
@@ -121,7 +173,6 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
     row("Watched badge", "posterWatchedBadge", &[]),
     row("Progress bar", "posterProgressBar", &[]),
     row("Library badge", "posterSavedBadge", &[]),
-    row("Trending sash", "posterTrendingBadge", &[]),
     row("Band style", "posterBandStyle", &["light", "dark"]),
     row("Release date disc", "posterReleaseDisc", &[]),
     row(
@@ -139,25 +190,17 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
     ),
     row("Age rating", "posterAgeRating", &[]),
     row("Quality badges", "posterQualityBadges", &[]),
-    row("Award sash", "posterAwardBadge", &[]),
     row(
         "Sash style",
         "posterSashStyle",
         &["diagonal", "notch", "chip", "edge"],
     ),
+    row("Sash side", "posterSashSide", &["auto", "left", "right"]),
     row(
         "Notch style",
         "posterNotchStyle",
         &["frosted", "black", "silver", "gold", "tinted"],
     ),
-    row(
-        "Sash priority",
-        "posterSashPriority",
-        &["status_first", "awards_first", "trending_first"],
-    ),
-    row("Ended and cancelled", "posterLifecycleSash", &[]),
-    row("Foreign language", "posterForeignSash", &[]),
-    row("Must see", "posterMustSeeSash", &[]),
     row("Top numbers", "posterTopNumbers", &[]),
     row(
         "Numbered rows",
@@ -189,41 +232,29 @@ pub(in super::super) const POSTERS_SETTINGS: [SettingsRow; 51] = [
         "posterTopNumbersPosition",
         &["beside", "overlay"],
     ),
-    row("Expanded posters", "expandedPosters", &[]),
-    row(
-        "Expand delay",
-        "expandedPostersDelay",
-        &["0", "1", "2", "3"],
-    ),
 ];
 
 pub(in super::super) const POSTERS_GROUPS: [(usize, &str); 7] = [
     (8, "settings.group.cards"),
-    (8, "settings.group.poster_overlays"),
-    (7, "settings.group.poster_rating"),
-    (13, "settings.group.poster_badges"),
-    (6, "settings.group.poster_sashes"),
-    (7, "settings.group.poster_top_numbers"),
     (2, "settings.group.expanded_posters"),
+    (8, "settings.group.poster_overlays"),
+    (16, "settings.group.poster_rating"),
+    (11, "settings.group.poster_badges"),
+    (3, "settings.group.poster_sashes"),
+    (7, "settings.group.poster_top_numbers"),
 ];
 
-pub(in super::super) const PREVIEWS_SETTINGS: [SettingsRow; 4] = [
-    row("Keyframes only", "trickplayKeyframesOnly", &[]),
+pub(in super::super) const PREVIEWS_SETTINGS: [SettingsRow; 2] = [
+    row("Seek thumbnails", "seekThumbnailEnabled", &[]),
     row(
         "Generation mode",
         "trickplayMode",
         &["async", "pregenerate"],
     ),
-    row(
-        "Frame interval",
-        "trickplayInterval",
-        &["5", "10", "20", "30", "60"],
-    ),
-    row("Preview sheet", "trickplaySheet", &[]),
 ];
+
+pub(in super::super) const PREVIEWS_GROUPS: [(usize, &str); 1] =
+    [(2, "settings.group.seek_previews")];
 
 pub(in super::super) const BADGES_GROUPS: [(usize, &str); 1] =
     [(9, "settings.group.badges_general")];
-
-pub(in super::super) const PREVIEWS_GROUPS: [(usize, &str); 1] =
-    [(4, "settings.group.seek_previews")];

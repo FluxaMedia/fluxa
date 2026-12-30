@@ -6,7 +6,9 @@ pub(crate) fn edit_text(
     edit: impl FnOnce(&mut String),
 ) -> bool {
     if crate::skins::is_field(node) {
-        return crate::skins::edit_field(node, edit);
+        let edited = crate::skins::edit_field(node, edit);
+        crate::controls::input::sync_skin_search(state);
+        return edited;
     }
     let route = state.route;
     let text = match node {
@@ -31,6 +33,9 @@ pub(crate) fn edit_text(
         }
         fluxa_ui::NODE_REPORT_TITLE if route == Route::Settings => &mut state.settings.report_title,
         fluxa_ui::NODE_REPORT_BODY if route == Route::Settings => &mut state.settings.report_body,
+        _ if route == Route::Settings && fluxa_ui::usenet_input(node).is_some() => {
+            &mut state.settings.usenet.fields[fluxa_ui::usenet_input(node).unwrap_or_default()]
+        }
         _ if route == Route::Settings && fluxa_ui::server_input(node).is_some() => {
             &mut state.settings.server_fields[fluxa_ui::server_input(node).unwrap_or_default()]
         }
@@ -108,6 +113,9 @@ pub(crate) fn node_text(state: &RendererState, node: u64) -> Option<String> {
         fluxa_ui::NODE_REPORT_BODY if route == Route::Settings => {
             state.settings.report_body.clone()
         }
+        _ if route == Route::Settings && fluxa_ui::usenet_input(node).is_some() => {
+            state.settings.usenet.fields[fluxa_ui::usenet_input(node)?].clone()
+        }
         _ if route == Route::Settings && fluxa_ui::server_input(node).is_some() => {
             state.settings.server_fields[fluxa_ui::server_input(node)?].clone()
         }
@@ -127,6 +135,64 @@ pub(crate) fn node_text(state: &RendererState, node: u64) -> Option<String> {
     })
 }
 
+pub(crate) fn edited_field(state: &RendererState) -> Option<String> {
+    state
+        .access
+        .field
+        .as_ref()
+        .and_then(|field| field.mounted_node)
+        .or_else(|| state.ui.focused())
+        .and_then(crate::skins::field_name)
+}
+
+pub(crate) fn commit_typed_fields(state: &mut RendererState) {
+    if state.welcome.is_some() {
+        return;
+    }
+    let editing = edited_field(state);
+    for (index, field) in fluxa_ui::POSTER_FIELDS.iter().enumerate() {
+        if field.kind == fluxa_ui::FieldKind::Action {
+            continue;
+        }
+        if editing.as_deref() == Some(field.key) {
+            if crate::skins::field_value(field.key).is_none() {
+                let current = if field.key == fluxa_ui::STYLE_CODE {
+                    state.settings.style_code.as_str()
+                } else {
+                    state.settings.str_value(field.key).unwrap_or("")
+                };
+                crate::skins::set_field(field.key, current.to_owned());
+            }
+            continue;
+        }
+        let Some(typed) = crate::skins::field_value(field.key) else {
+            continue;
+        };
+        crate::skins::take_field(field.key);
+        crate::skins::touch();
+        let value = typed.trim().to_owned();
+        state.settings.poster_fields[index].clone_from(&value);
+        if field.kind == fluxa_ui::FieldKind::Setup {
+            if !value.is_empty() {
+                import_setup(state, field.key, &value);
+            }
+        } else if state.settings.str_value(field.key).unwrap_or("") != value {
+            save_field(state, field.key, value);
+        }
+    }
+}
+
+fn save_field(state: &mut RendererState, key: &str, value: String) {
+    if let Some(values) = state.settings.values.as_object_mut() {
+        values.insert(key.to_owned(), Value::String(value.clone()));
+    }
+    state
+        .pending_native_actions
+        .push(NativeAction::CoreCommand {
+            command: json!({"type":"settingsChanged", "key":key, "value":value}),
+        });
+}
+
 pub(super) fn save_left_fields(state: &mut RendererState) {
     let focused = state.ui.focused();
     for (index, field) in fluxa_ui::POSTER_FIELDS.iter().enumerate() {
@@ -134,7 +200,14 @@ pub(super) fn save_left_fields(state: &mut RendererState) {
         match field.kind {
             fluxa_ui::FieldKind::Action => continue,
             fluxa_ui::FieldKind::Setup => {
-                let current = fluxa_ui::setup_export(field.key, &state.settings.values);
+                let current = if field.key == fluxa_ui::STYLE_CODE {
+                    state.settings.style_code.clone()
+                } else {
+                    fluxa_ui::setup_export(field.key, &state.settings.values)
+                };
+                if current.is_empty() {
+                    continue;
+                }
                 if focused != Some(field.input) && !value.is_empty() && value != current {
                     import_setup(state, field.key, &value);
                 }
@@ -147,14 +220,7 @@ pub(super) fn save_left_fields(state: &mut RendererState) {
         {
             continue;
         }
-        if let Some(values) = state.settings.values.as_object_mut() {
-            values.insert(field.key.to_owned(), Value::String(value.clone()));
-        }
-        state
-            .pending_native_actions
-            .push(NativeAction::CoreCommand {
-                command: json!({"type":"settingsChanged", "key":field.key, "value":value}),
-            });
+        save_field(state, field.key, value);
     }
 }
 

@@ -7,11 +7,31 @@ enum Profile {
     Clip,
 }
 
+#[derive(Clone, Copy)]
+struct NativeOutput<'a> {
+    #[cfg_attr(not(any(target_os = "android", target_vendor = "apple")), allow(dead_code))]
+    surface: Option<usize>,
+    options: &'a [(&'a str, &'a str)],
+}
+
+const HANDHELD_OPTIONS: &[(&str, &str)] = &[
+    ("keep-open", "yes"),
+    ("cache-secs", "60"),
+    ("demuxer-max-bytes", "96MiB"),
+    ("demuxer-lavf-o", "allowed_extensions=ALL"),
+    ("network-timeout", "15"),
+    ("sub-auto", "fuzzy"),
+    ("sub-ass", "yes"),
+    ("sub-ass-override", "scale"),
+    ("audio-display", "no"),
+    ("thumbnail-width", "320"),
+];
+
 impl MpvClientHandle {
     fn new_internal(
         profile: Profile,
         scripts: &[PathBuf],
-        apple_layer: Option<(usize, String)>,
+        native: Option<NativeOutput<'_>>,
         disable_ytdl: bool,
         overrides: &[(&str, &str)],
     ) -> Result<(Self, MpvRenderState), String> {
@@ -32,7 +52,6 @@ impl MpvClientHandle {
             skip_end_error: false,
             pending_unpause: false,
             hold_unpause: false,
-            pending_seek_seconds: None,
             replacing: Replacing::Started,
             current_url: None,
             static_properties: HashMap::new(),
@@ -48,6 +67,7 @@ impl MpvClientHandle {
             failed: None,
             audio_policy: Mutex::new(MpvAudioPolicyState::default()),
             next_async_command_id: AtomicU64::new(2000),
+            native_surface: native.is_some(),
         };
         let render = MpvRenderState {
             api: api.clone(),
@@ -110,14 +130,7 @@ impl MpvClientHandle {
             if disable_ytdl && let Err(error) = client.set_option("ytdl", "no") {
                 log::warn!("set_option(ytdl, no) failed (mpv build without lua?): {error}");
             }
-            if let Some((layer, shaders)) = apple_layer {
-                client.set_option("vo", "apple_native")?;
-                client.set_option("ao", "avfoundation,coreaudio")?;
-                client.set_option("wid", &layer.to_string())?;
-                if !shaders.is_empty() {
-                    client.set_option("profile", &shaders)?;
-                }
-            } else {
+            if native.is_none() {
                 client.set_option("vo", "libmpv")?;
             }
             client.set_option("idle", "yes")?;
@@ -145,11 +158,7 @@ impl MpvClientHandle {
 
             client.set_option("video-sync", "audio")?;
 
-            // Start playback immediately without waiting for the cache to fill.
-            // cache-pause-initial=yes (default in many MPV builds) causes MPV to pause
-            // at the beginning until demuxer-readahead-secs worth of data is buffered,
-            // which looks like a frozen seekbar with no video or audio.
-            client.set_option("cache-pause-initial", "no")?;
+            client.set_option("cache-pause-initial", "yes")?;
 
             // Network stream buffering (important for HLS/DASH/torrent)
             client.set_option("cache", "yes")?;
@@ -173,6 +182,9 @@ impl MpvClientHandle {
 
         for (name, value) in overrides {
             client.set_option(name, value)?;
+        }
+        if let Some(native) = native {
+            client.configure_native(native)?;
         }
 
         let init_result = unsafe { (client.api.mpv_initialize)(client.handle) };
@@ -268,18 +280,49 @@ impl MpvClientHandle {
         Self::new_internal(Profile::Player, &scripts, None, false, &[])
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn new_with_apple_layer(
-        layer: usize,
-        profile: &str,
+    #[cfg(any(target_os = "android", target_vendor = "apple"))]
+    pub fn new_native(
+        surface: Option<usize>,
+        options: &[(&str, &str)],
     ) -> Result<(Self, MpvRenderState), String> {
-        Self::new_internal(
-            Profile::Player,
-            &[],
-            Some((layer, profile.to_owned())),
-            false,
-            &[],
-        )
+        let native = NativeOutput { surface, options };
+        Self::new_internal(Profile::Player, &[], Some(native), true, &[])
+    }
+
+    fn configure_native(&self, native: NativeOutput<'_>) -> Result<(), String> {
+        if cfg!(target_os = "android") {
+            self.set_option("vo", "mediacodec_embed")?;
+            self.set_option("hwdec", "mediacodec")?;
+            self.set_option("ao", "audiotrack")?;
+        } else {
+            self.set_option("vo", "apple_native")?;
+            self.set_option("hwdec", "videotoolbox")?;
+            let audio = if cfg!(target_os = "macos") {
+                "avfoundation,coreaudio"
+            } else {
+                "audiounit"
+            };
+            self.set_option("ao", audio)?;
+        }
+        if let Some(surface) = native.surface {
+            self.attach_surface(surface)?;
+        }
+        let handheld = cfg!(not(target_os = "macos"));
+        for (name, value) in HANDHELD_OPTIONS.iter().filter(|_| handheld).chain(native.options) {
+            if let Err(error) = self.set_option(name, value) {
+                log::warn!("mpv preference skipped: {error}");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn attach_surface(&self, surface: usize) -> Result<(), String> {
+        self.set_option("wid", &(surface as isize as i64).to_string())
+    }
+
+    pub fn detach_surface(&self) -> Result<(), String> {
+        self.set_option("vo", "null")?;
+        self.set_option("wid", "0")
     }
 
     pub fn new_embedded(options: &[(&str, &str)]) -> Result<(Self, MpvRenderState), String> {
@@ -298,7 +341,7 @@ impl MpvClientHandle {
         Ok((client, render))
     }
 
-    pub fn load(&mut self, url: &str, start_at: Option<u64>) -> Result<(), String> {
+    pub fn load(&mut self, url: &str, start_at: Option<f64>) -> Result<(), String> {
         self.frame_state.loaded.store(false, Ordering::Release);
         let is_new_item = self.current_url.as_deref() != Some(url);
         self.current_url = Some(url.to_string());
@@ -318,13 +361,12 @@ impl MpvClientHandle {
             .first_frame_presented
             .store(false, Ordering::Release);
         self.pending_unpause = true;
-        self.pending_seek_seconds = start_at.filter(|&s| s > 0).map(|s| s as f64);
-        self.frame_state
-            .pending_seek_active
-            .store(self.pending_seek_seconds.is_some(), Ordering::Release);
-        self.frame_state
-            .waiting_for_seek_restart
-            .store(false, Ordering::Release);
+        self.frame_state.forget_video();
+        let start = start_at
+            .filter(|seconds| *seconds > 0.0)
+            .map_or_else(|| "none".to_owned(), |seconds| format!("{seconds:.3}"));
+        // In its turn before the file: `set_option` waits for mpv, and could overtake.
+        self.command_args(&["set", "start", &start])?;
         self.frame_state
             .frame_ready_to_restore_audio
             .store(false, Ordering::Release);
@@ -370,17 +412,40 @@ impl MpvClientHandle {
         let position = self
             .get_string_property("time-pos")
             .and_then(|value| value.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .map(|value| value as u64);
+            .filter(|value| value.is_finite() && *value > 0.0);
         self.set_option("hwdec", "videotoolbox-copy")?;
         self.load(&url, position)
     }
 
     pub fn load_thumbnail(&mut self, url: &str) -> Result<(), String> {
         self.frame_state.loaded.store(false, Ordering::Release);
+        self.frame_state.forget_video();
         self.command(&["loadfile", url, "replace"])?;
         self.frame_state.loaded.store(true, Ordering::Release);
         Ok(())
+    }
+
+    pub fn video_visible(&self) -> bool {
+        if self.frame_state.video_rolling.load(Ordering::Acquire) {
+            return true;
+        }
+        if !self.frame_state.video_started.load(Ordering::Acquire)
+            || self.observed("paused-for-cache").as_deref() == Some("yes")
+        {
+            return false;
+        }
+        let (has_video_track, track_list_ready) = self.track_list_status();
+        let shown = if self.native_surface {
+            self.observed("vo-configured").as_deref() == Some("yes")
+        } else {
+            self.frame_state.video_shown.load(Ordering::Acquire)
+        };
+        let visible = shown
+            || (track_list_ready && !has_video_track);
+        self.frame_state
+            .video_rolling
+            .store(visible, Ordering::Release);
+        visible
     }
 
     pub fn first_frame_presented(&self) -> bool {
@@ -400,15 +465,7 @@ impl MpvClientHandle {
         if command == "cycle pause" || command.starts_with("set pause ") {
             self.pending_unpause = false;
         }
-        if command.starts_with("seek ") || command.starts_with("set time-pos ") {
-            self.pending_seek_seconds = None;
-            self.frame_state
-                .pending_seek_active
-                .store(false, Ordering::Release);
-            self.frame_state
-                .waiting_for_seek_restart
-                .store(false, Ordering::Release);
-        }
+        if command.starts_with("seek ") || command.starts_with("set time-pos ") {}
         self.command_string(command)
     }
 

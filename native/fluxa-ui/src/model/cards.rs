@@ -67,6 +67,9 @@ pub(crate) fn core_home_card_with_raw(
             .unwrap_or_else(|| "Untitled".to_owned()),
         subtitle: first_value_string(item, &["episodeLabel", "lastEpisodeName", "releaseLabel"])
             .or_else(|| value_display(item, "year"))
+            .or_else(|| {
+                value_display(item, "releaseInfo").filter(|_| matches!(kind, HomeRowKind::Continue))
+            })
             .unwrap_or_default(),
         progress,
         artwork_url: if matches!(kind, HomeRowKind::Continue) {

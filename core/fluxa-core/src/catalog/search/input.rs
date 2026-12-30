@@ -24,6 +24,12 @@ pub(crate) fn search_input_action(query: &str) -> Option<Value> {
     }
 }
 
+pub fn searches_while_typing(query: &str, has_submit: bool) -> bool {
+    let needed = if has_submit { 3 } else { 2 };
+    let typed = query.trim().chars().count();
+    typed == 0 || typed >= needed
+}
+
 fn web_link(link: &str, url: &url::Url) -> Option<Value> {
     let host = url.host_str()?.trim_start_matches("www.");
     let segments: Vec<&str> = url
@@ -87,6 +93,13 @@ mod tests {
         assert!(search_input_action("the matrix").is_none());
         assert!(search_input_action("tt12").is_none());
         assert!(search_input_action("matrix").is_none());
+    }
+
+    #[test]
+    fn short_text_waits_for_submit_and_clearing_does_not() {
+        assert!(!searches_while_typing("up ", true));
+        assert!(searches_while_typing("up", false));
+        assert!(searches_while_typing(" ", true));
     }
 
     #[test]

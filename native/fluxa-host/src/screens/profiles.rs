@@ -79,6 +79,10 @@ fn entry(profile: &Value) -> ProfileEntry {
     }
 }
 
+pub(crate) fn entries(storage: &Storage) -> Vec<ProfileEntry> {
+    visible_profiles(storage).iter().map(entry).collect()
+}
+
 const HIDDEN_FLAG: &str = "hiddenByAccount";
 
 pub(crate) fn is_locked(profile: &Value) -> bool {
@@ -219,6 +223,11 @@ pub(crate) fn back(state: &mut RendererState) -> bool {
     };
     let leaving_settings = model.mode == ProfilesMode::Settings;
     let went_back = model.back();
+    if !went_back && model.mode == ProfilesMode::Select && model.dismissable {
+        state.profiles = None;
+        crate::reset_ui(state);
+        return true;
+    }
     if went_back && leaving_settings {
         handle(state, ProfilesRequest::SaveBackground);
     }
@@ -548,6 +557,7 @@ pub(crate) fn clear_typed_settings(state: &mut RendererState) {
     let settings = &mut state.settings;
     settings.poster_fields = Default::default();
     settings.server_fields = Default::default();
+    settings.usenet = Default::default();
     settings.badge_fields = Default::default();
     settings.collection_fields = Default::default();
     settings.addon_url.clear();
@@ -558,7 +568,7 @@ pub(crate) fn clear_typed_settings(state: &mut RendererState) {
 }
 
 pub(crate) fn activate(state: &mut RendererState, storage: &Storage, id: &str) {
-    write(storage, "active_profile_id", &json!(id));
+    storage.write_json_later("active_profile_id", json!(id));
     if stored_profiles(storage)
         .iter()
         .find(|profile| profile.get("id").and_then(Value::as_str) == Some(id))

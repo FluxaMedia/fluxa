@@ -168,7 +168,7 @@ pub(super) fn options(all: &[Track], track_type: &str) -> Vec<PlayerTrackOption>
                 .or(external_filename)
                 .or(track.lang.clone())
                 .unwrap_or(fallback),
-            selected: track.selected,
+            selected: track.selected && track.place != Some(1),
             lang: track.lang.clone(),
             source,
             external: track.external,

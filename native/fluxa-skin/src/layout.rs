@@ -2,7 +2,7 @@ use crate::contract::{contract, extension_action};
 use crate::expr::{Expr, Template};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_DEPTH: usize = 24;
 
@@ -48,6 +48,7 @@ pub struct Node {
     #[serde(rename = "type")]
     pub kind: String,
     pub when: Option<String>,
+    pub key: Option<String>,
     pub include: Option<String>,
     pub with: BTreeMap<String, String>,
     pub each: Option<String>,
@@ -78,6 +79,20 @@ pub struct Node {
     pub align: Option<Align>,
     pub justify: Option<Justify>,
     pub children: Vec<Node>,
+}
+
+impl Node {
+    pub(crate) fn rename_include(&mut self, from: &str, to: &str) {
+        if self.include.as_deref() == Some(from) {
+            self.include = Some(to.to_owned());
+        }
+        for child in &mut self.children {
+            child.rename_include(from, to);
+        }
+        if let Some(template) = self.template.as_mut().map(std::sync::Arc::make_mut) {
+            template.rename_include(from, to);
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -134,9 +149,13 @@ impl Size {
     }
 }
 
-const SHARED_PROPS: [&str; 41] = [
+const SHARED_PROPS: [&str; 48] = [
+    "scene",
+    "wash",
+    "surface",
     "axis",
     "within",
+    "reveal",
     "group",
     "follow",
     "selected",
@@ -155,6 +174,8 @@ const SHARED_PROPS: [&str; 41] = [
     "position",
     "popover",
     "modal",
+    "flyFrom",
+    "flight",
     "hover",
     "float",
     "expand",
@@ -163,6 +184,7 @@ const SHARED_PROPS: [&str; 41] = [
     "overlayCard",
     "rank",
     "expandOff",
+    "hoverOff",
     "expandedOnly",
     "posterOnly",
     "fallback",
@@ -188,7 +210,7 @@ pub(crate) fn is_container(kind: &str) -> bool {
 
 pub fn validate_node(
     node: &Node,
-    includes: &BTreeMap<String, Node>,
+    includes: &BTreeSet<&str>,
     path: &str,
     problems: &mut Vec<String>,
 ) {
@@ -197,7 +219,7 @@ pub fn validate_node(
 
 fn check(
     node: &Node,
-    includes: &BTreeMap<String, Node>,
+    includes: &BTreeSet<&str>,
     path: &str,
     depth: usize,
     problems: &mut Vec<String>,
@@ -268,7 +290,7 @@ fn check(
     }
 
     if let Some(name) = &node.include {
-        if !includes.contains_key(name) {
+        if !includes.contains(name.as_str()) {
             bad(format!("unknown include {name:?}"));
         }
         return;
@@ -344,7 +366,7 @@ mod tests {
     fn problems(value: Value) -> Vec<String> {
         let node: Node = serde_json::from_value(value).unwrap();
         let mut found = Vec::new();
-        validate_node(&node, &BTreeMap::new(), "screen", &mut found);
+        validate_node(&node, &BTreeSet::new(), "screen", &mut found);
         found
     }
 
@@ -430,7 +452,7 @@ mod size_tests {
     fn unknown_units_are_reported() {
         let node: Node = serde_json::from_str(r#"{"type":"stack","height":"tall"}"#).unwrap();
         let mut problems = Vec::new();
-        validate_node(&node, &BTreeMap::new(), "home", &mut problems);
+        validate_node(&node, &BTreeSet::new(), "home", &mut problems);
         assert_eq!(problems.len(), 1);
     }
 }

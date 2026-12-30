@@ -19,6 +19,7 @@ pub(super) enum Metric {
     IconButton,
     ControlHeight,
     Gutter,
+    GutterStart,
     SynopsisSize,
     LabelSize,
     ContinueHeight,
@@ -52,10 +53,6 @@ pub(super) fn inherited_font_size() -> f32 {
 }
 
 impl Length {
-    pub(super) fn px(self) -> f32 {
-        self.at(root_font_size())
-    }
-
     /// Resolve against `em`, the font size that `em` units refer to here.
     pub(super) fn at(self, em: f32) -> f32 {
         match self {
@@ -70,6 +67,7 @@ impl Length {
                 Metric::IconButton => crate::vars::px("icon-button-size"),
                 Metric::ControlHeight => crate::vars::px("screen-control-height"),
                 Metric::Gutter => crate::vars::px("gutter"),
+                Metric::GutterStart => crate::geometry::metrics::gutter_start(),
                 Metric::SynopsisSize => hero_synopsis_size(),
                 Metric::LabelSize => {
                     crate::vars::px("nav-label-size") + crate::geometry::dp::Dp::D2.px()
@@ -110,6 +108,7 @@ impl Length {
                 "icon-button" => return Some(Length::Metric(Metric::IconButton)),
                 "control-height" => return Some(Length::Metric(Metric::ControlHeight)),
                 "gutter" => return Some(Length::Metric(Metric::Gutter)),
+                "gutter-start" => return Some(Length::Metric(Metric::GutterStart)),
                 "synopsis-size" => return Some(Length::Metric(Metric::SynopsisSize)),
                 "label-size" => return Some(Length::Metric(Metric::LabelSize)),
                 "continue-height" => return Some(Length::Metric(Metric::ContinueHeight)),

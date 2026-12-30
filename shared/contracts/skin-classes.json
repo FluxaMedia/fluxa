@@ -1535,6 +1535,20 @@
       "since": 1
     },
     {
+      "name": "page-wash",
+      "element": "column",
+      "meaning": "Full-screen background colored by the focused title's artwork",
+      "stability": "stable",
+      "since": 1
+    },
+    {
+      "name": "washed",
+      "element": "stack",
+      "meaning": "Pinned hero drawn over the artwork-colored background",
+      "stability": "stable",
+      "since": 1
+    },
+    {
       "name": "scrim-side",
       "element": "column",
       "meaning": "Gradient fading to the side edge of an image",
@@ -2198,25 +2212,25 @@
       "name": "only-desktop",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "only-desktop-tv",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "only-mobile",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "only-tv",
       "since": 1,
       "removedIn": 2,
-      "replacement": "@media rules in style.css"
+      "replacement": "@media rules in the skin stylesheet"
     },
     {
       "name": "side-item-active",

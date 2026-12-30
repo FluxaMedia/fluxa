@@ -52,7 +52,7 @@ fn extension_actions_are_not_native() {
 #[test]
 fn field_edits_land_in_the_named_field() {
     remember(SkinFrame {
-        targets: vec![(40_000_001, SkinTarget::Field("query".to_owned()))],
+        targets: vec![(40_000_001, SkinTarget::Field("query".to_owned(), None))],
         layout: HomeLayout::default(),
     });
     assert!(is_field(40_000_001));
@@ -178,21 +178,28 @@ fn player_panel_rows_activate_by_index() {
 #[test]
 fn account_page_routes_service_buttons_to_legacy_nodes() {
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
-    let settings = SettingsModel::default();
-    let data = json!({
-        "const": skin.constants(),
-        "nav": fluxa_ui::nav_data("settings"),
-        "settings": settings.values,
-        "fields": {},
-        "prefs": fluxa_ui::settings_data(&settings, fluxa_ui::UiFormFactor::Desktop),
-    });
-    let tree = skin
-        .resolve("settings", &data, &mut Default::default())
-        .unwrap()
-        .unwrap();
-    let mut nodes = Vec::new();
-    count_actions(&tree, "node", FormFactor::Desktop, &mut nodes);
-    let dump = format!("{nodes:?}");
+    let mut settings = SettingsModel::default();
+    let mut dump = String::new();
+    for title in ["Account", "Services"] {
+        settings.active_section = fluxa_ui::SETTINGS_SECTIONS
+            .iter()
+            .position(|section| section.title == title)
+            .unwrap();
+        let data = json!({
+            "const": skin.constants(),
+            "nav": fluxa_ui::nav_data("settings"),
+            "settings": settings.values,
+            "fields": {},
+            "prefs": fluxa_ui::settings_data(&settings, fluxa_ui::UiFormFactor::Desktop),
+        });
+        let tree = skin
+            .resolve("settings", &data, &mut Default::default())
+            .unwrap()
+            .unwrap();
+        let mut nodes = Vec::new();
+        count_actions(&tree, "node", FormFactor::Desktop, &mut nodes);
+        dump.push_str(&format!("{nodes:?}"));
+    }
     for id in [
         fluxa_ui::NODE_SETTINGS_SWITCH_PROFILE,
         fluxa_ui::NODE_SETTINGS_LOG_OUT,
@@ -239,7 +246,7 @@ fn addon_cards_expose_row_actions_and_install_fill() {
 #[test]
 fn plugin_and_server_pages_resolve() {
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
-    for title in ["Plugins", "Servers"] {
+    for title in ["Plugins", "Servers", "Usenet"] {
         let mut settings = SettingsModel::default();
         settings.active_section = fluxa_ui::SETTINGS_SECTIONS
             .iter()
@@ -263,10 +270,10 @@ fn plugin_and_server_pages_resolve() {
         let mut nodes = Vec::new();
         count_actions(&tree, "node", FormFactor::Desktop, &mut nodes);
         let dump = format!("{nodes:?}");
-        let expected = if title == "Plugins" {
-            fluxa_ui::NODE_SETTINGS_PLUGIN_INSTALL
-        } else {
-            fluxa_ui::NODE_SETTINGS_SERVER_CONNECT
+        let expected = match title {
+            "Plugins" => fluxa_ui::NODE_SETTINGS_PLUGIN_INSTALL,
+            "Servers" => fluxa_ui::NODE_SETTINGS_SERVER_CONNECT,
+            _ => fluxa_ui::NODE_SETTINGS_USENET_ADD,
         };
         assert!(dump.contains(&format!("\"{expected}\"")), "{title}: {dump}");
     }
@@ -305,7 +312,11 @@ fn skip_next_and_warning_layers_resolve() {
             thumbnail: Some("https://example.com/t.jpg".to_owned()),
             countdown: Some(5),
         }),
-        warnings: vec![("Violence".to_owned(), "Moderate".to_owned())],
+        warnings: vec![(
+            "Violence".to_owned(),
+            "Moderate".to_owned(),
+            "moderate".to_owned(),
+        )],
         warnings_elapsed: Some(1.0),
         ..Default::default()
     };
@@ -388,7 +399,8 @@ fn report_and_addon_dialogs_route_to_legacy_nodes() {
 fn bundled_theme_parses() {
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
     let css = skin.theme().unwrap();
-    fluxa_ui::reload_styles_with(css).unwrap();
+    let problems = fluxa_ui::reload_styles_with(css, "");
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 #[test]
@@ -516,6 +528,9 @@ fn bundled_default_skin_loads() {
 
 #[test]
 fn moving_focus_keeps_the_tree_of_a_screen_without_home_data() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
     bundled::load_default();
     let mut home = HomeModel::default();
     home.form_factor = fluxa_ui::UiFormFactorJson::Tv;
@@ -539,9 +554,402 @@ fn moving_focus_keeps_the_tree_of_a_screen_without_home_data() {
             calendar: &calendar,
             detail: &detail,
         };
-        tree(&screens, Route::Home, Extra::Window(false, false)).unwrap()
+        tree(&screens, Route::Home, Extra::Window(false)).unwrap()
     };
     let before = window(&home);
     home.focus_card = Some("second".to_owned());
     assert!(Arc::ptr_eq(&before, &window(&home)));
+}
+
+#[test]
+fn typing_in_discover_keeps_the_loaded_results() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    bundled::load_default();
+    let mut home = HomeModel::default();
+    home.form_factor = fluxa_ui::UiFormFactorJson::Desktop;
+    let settings = SettingsModel::default();
+    let library = Default::default();
+    let calendar = fluxa_ui::CalendarModel::default();
+    let detail = fluxa_ui::DetailModel::default();
+    let mut discover = fluxa_ui::DiscoverModel {
+        searching: true,
+        ..Default::default()
+    };
+    discover.results = (0..400)
+        .map(|index| fluxa_ui::HomeCard {
+            id: Some(format!("tt{index}")),
+            title: format!("Harbor {index}"),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let mut show = |query: &str| {
+        discover.query = query.to_owned();
+        set_field("discoverSearch", query.to_owned());
+        let screens = Screens {
+            home: &home,
+            settings: &settings,
+            library: &library,
+            library_tab: fluxa_ui::LibraryTab::Watchlist,
+            discover: &discover,
+            calendar: &calendar,
+            detail: &detail,
+        };
+        let shown = tree(&screens, Route::Discover, Extra::None).unwrap();
+        let data = DATA.lock().unwrap()["discover"].value.clone();
+        (format!("{shown:?}"), Arc::as_ptr(&data) as usize, data)
+    };
+    let (_, first, data) = show("harb");
+    drop(data);
+    let (shown, second, data) = show("harbo");
+    assert_eq!(first, second);
+    assert_eq!(data["fields"]["discoverSearch"], "harbo");
+    assert!(shown.contains("harbo"));
+    drop(data);
+    theme::forget_trees();
+    assert_eq!(shown, show("harbo").0);
+}
+
+#[test]
+fn reprojecting_the_same_title_keeps_its_data_key() {
+    let project = || fluxa_ui::DetailModel {
+        id: "tt1".to_owned(),
+        title: "Harbor".to_owned(),
+        ..Default::default()
+    };
+    let first = project();
+    let mut again = project();
+    assert_eq!(keys::detail_key(&first), keys::detail_key(&again));
+    again.selected_season = Some(2);
+    assert_ne!(keys::detail_key(&first), keys::detail_key(&again));
+}
+
+fn write_skin(dir: &Path, files: &[(&str, &str)]) {
+    for (name, text) in files {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn data_dir(name: &str) -> PathBuf {
+    let dir = ext::test_dir().join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_skin_named_like_the_app_gets_no_free_pass_for_scripts() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("impostor");
+    let source = dir.join("source");
+    write_skin(
+        &source,
+        &[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"id":"default","name":"X","version":"1.0.0","extensions":["e.json"]}"#,
+            ),
+            (
+                "e.json",
+                r#"{"schemaVersion":1,"id":"x","name":"X","version":"1.0.0","kind":"script","entry":"s.js"}"#,
+            ),
+            ("s.js", "class Provider {}"),
+        ],
+    );
+    load(&dir);
+    let problems = install(&source, &dir).unwrap_err();
+    assert!(problems[0].contains("belongs to the app"), "{problems:?}");
+    let skin = fluxa_skin::load_skin(&source, None).unwrap();
+    assert!(!consent::allowed(&skin));
+}
+
+#[test]
+fn removing_a_skin_takes_its_data_and_consent_along() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("removal");
+    let source = dir.join("source");
+    write_skin(
+        &source,
+        &[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"id":"gone","name":"Gone","version":"1.0.0","extensions":["e.json"]}"#,
+            ),
+            (
+                "e.json",
+                r#"{"schemaVersion":1,"id":"ext","name":"X","version":"1.0.0","kind":"script","entry":"s.js","permissions":["storage"]}"#,
+            ),
+            ("s.js", "class Provider {}"),
+        ],
+    );
+    write_skin(&dir, &[("skin-data/storage/ext.json", r#"{"count":4}"#)]);
+    load(&dir);
+    install(&source, &dir).unwrap();
+    activate(&dir, Some("gone")).unwrap();
+    set_scripts("gone", true);
+    let skin = ACTIVE.read().unwrap().clone().unwrap();
+    assert!(consent::allowed(&skin));
+    assert_eq!(store::storage(&skin.scripts()[0])["count"], 4);
+    uninstall("gone");
+    assert!(ACTIVE.read().unwrap().is_none());
+    assert!(!consent::allowed(&skin));
+    assert!(!dir.join("skins/gone").exists());
+    assert!(!dir.join("skin-data/storage/gone").exists());
+    assert!(!dir.join("active-skin").exists());
+}
+
+#[test]
+fn only_secure_or_local_links_are_fetched() {
+    let ok = |url: &str| super::install::trusted(&reqwest::Url::parse(url).unwrap());
+    assert!(ok("https://example.com/a.css"));
+    assert!(ok("http://127.0.0.1:8000/a.css"));
+    assert!(ok("http://192.168.1.4/a.css"));
+    assert!(!ok("http://example.com/a.css"));
+    assert!(!ok("file:///etc/passwd"));
+}
+
+fn plain_skin(dir: &Path, id: &str, css: &str) {
+    let manifest = format!(
+        r#"{{"schemaVersion":1,"id":"{id}","name":"{id}","version":"1.0.0","theme":"style.css"}}"#
+    );
+    write_skin(
+        &dir.join("skins").join(id),
+        &[("manifest.json", &manifest), ("style.css", css)],
+    );
+}
+
+fn active() -> Option<String> {
+    ACTIVE
+        .read()
+        .unwrap()
+        .as_ref()
+        .map(|skin| skin.manifest.id.clone())
+}
+
+#[test]
+fn theme_edits_beat_the_skin_and_can_be_undone_and_shared() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("theme-editor");
+    plain_skin(&dir, "blue", ":root { --accent: #0000FF; --radius: 4px; }");
+    write_skin(&dir, &[("active-skin", "blue")]);
+    load(&dir);
+    assert_eq!(fluxa_ui::theme_value("accent"), "#0000FF");
+    theme_op("theme_set", "accent", "#00FF00");
+    theme_op("theme_up", "radius", "");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#00FF00");
+    assert_eq!(fluxa_ui::theme_value("radius"), "5px");
+    let code = theme_op("theme_copy", "", "").unwrap();
+    assert_eq!(code, "--accent: #00FF00; --radius: 5px;");
+
+    super::editor::typed("theme:accent", "#0F0F0");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#00FF00");
+    theme_op("theme_undo", "", "");
+    assert_eq!(fluxa_ui::theme_value("radius"), "4px");
+    theme_op("theme_clear", "", "");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#0000FF");
+    assert!(!dir.join("theme.css").exists());
+
+    set_field("themeCode", format!("{code} --acent: red;"));
+    theme_op("theme_paste", "", "");
+    assert_eq!(fluxa_ui::theme_value("accent"), "#00FF00");
+    let data = manager_data("en_us", &HashMap::new());
+    let problem = data["theme"]["problem"].as_str().unwrap();
+    assert!(problem.contains("did you mean `accent`"), "{problem}");
+    load(&dir);
+    assert_eq!(fluxa_ui::theme_value("radius"), "5px");
+    load(&data_dir("theme-editor-after"));
+}
+
+#[test]
+fn a_tried_skin_is_only_saved_when_kept() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("trying");
+    plain_skin(&dir, "one", "");
+    plain_skin(&dir, "two", "");
+    load(&dir);
+    use_skin("one");
+    try_skin("two");
+    assert_eq!(active().as_deref(), Some("two"));
+    assert_eq!(saved_skin(&dir), "one");
+    go_back();
+    assert_eq!(active().as_deref(), Some("one"));
+    try_skin("two");
+    keep_skin();
+    assert_eq!(saved_skin(&dir), "two");
+    go_back();
+    assert_eq!(saved_skin(&dir), "one");
+    load(&data_dir("trying-after"));
+}
+
+#[test]
+fn styles_pause_after_two_starts_that_never_drew() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("safe-mode");
+    plain_skin(&dir, "broken", ":root { --accent: #0000FF; }");
+    write_skin(&dir, &[("active-skin", "broken")]);
+    for expected in [Some("broken"), Some("broken"), None, None] {
+        super::safe::restart();
+        load(&dir);
+        assert_eq!(active().as_deref(), expected);
+    }
+    assert_eq!(saved_skin(&dir), "broken");
+    leave_safe_mode();
+    assert_eq!(active().as_deref(), Some("broken"));
+    for _ in 0..12 {
+        super::safe::frame_drawn();
+    }
+    assert_eq!(super::safe::strikes(&dir), 0);
+    super::safe::restart();
+    load(&data_dir("safe-mode-after"));
+}
+
+#[test]
+fn style_mistakes_show_in_settings_with_file_and_line() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let dir = data_dir("mistakes");
+    plain_skin(
+        &dir,
+        "typo",
+        ".poster { gap: 4px; }\n.poster { backgroun: #fff; }",
+    );
+    write_skin(
+        &dir,
+        &[
+            ("active-skin", "typo"),
+            ("custom.css", "\n\ncardd { gap: 1px; }"),
+        ],
+    );
+    load(&dir);
+    let data = manager_data("en_us", &HashMap::new());
+    let broken = data["broken"].to_string();
+    assert!(
+        broken.contains(".css:2") && broken.contains("did you mean `background`"),
+        "{broken}"
+    );
+    let mistakes = data["mistakes"].to_string();
+    assert!(
+        mistakes.contains("Your CSS:3") && mistakes.contains("did you mean `card`"),
+        "{mistakes}"
+    );
+    write_skin(&dir, &[("active-skin", ""), ("custom.css", "")]);
+    load(&dir);
+}
+
+#[test]
+fn every_public_piece_exists_in_the_default_skin_and_can_be_wrapped() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let default: Value = serde_json::from_str(include_str!(
+        "../../../../shared/skins/default/includes.json"
+    ))
+    .unwrap();
+    let mut css = String::new();
+    for (piece, includes) in &fluxa_skin::contract().pieces {
+        for include in includes.keys() {
+            assert!(default.get(include).is_some(), "{piece}: {include}");
+        }
+        css += &format!("@layout {piece} {{ <column class=\"wrapped\"><original/></column> }}\n");
+    }
+    let dir = data_dir("pieces");
+    plain_skin(&dir, "wrap", &css);
+    write_skin(&dir, &[("active-skin", "wrap")]);
+    load(&dir);
+    let skin = skin_for("home").unwrap();
+    let data = json!({"tip": {}, "home": {"rows": []}, "const": skin.constants()});
+    let tree = skin
+        .resolve("home", &data, &mut Default::default())
+        .unwrap()
+        .unwrap();
+    fn wrapped(nodes: &[Resolved]) -> bool {
+        nodes
+            .iter()
+            .any(|node| format!("{node:?}").contains("wrapped") || wrapped(&node.children))
+    }
+    assert!(wrapped(&tree));
+    write_skin(&dir, &[("active-skin", "")]);
+    load(&dir);
+}
+
+#[test]
+fn the_pieces_example_loads_against_the_default_skin() {
+    let default = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
+    let path = Path::new("../../shared/skins/examples/pieces/pieces.css");
+    let skin = fluxa_skin::load_css(path, Some(&default)).unwrap();
+    assert!(skin.changes_layout());
+}
+
+#[test]
+fn the_first_example_in_the_guide_has_no_mistakes() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let guide = include_str!("../../../../shared/skins/README.md").replace("\r\n", "\n");
+    let css = guide.split("```css\n").nth(1).unwrap();
+    let css = css.split("```").next().unwrap();
+    let dir = data_dir("guide");
+    plain_skin(&dir, "soft", css);
+    write_skin(&dir, &[("active-skin", "soft")]);
+    load(&dir);
+    let data = manager_data("en_us", &HashMap::new());
+    assert_eq!(data["broken"], json!([]));
+    assert_eq!(active().as_deref(), Some("soft"));
+    write_skin(&dir, &[("active-skin", "")]);
+    load(&dir);
+}
+
+#[test]
+fn broken_studio_edit_keeps_the_last_good_skin() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let files = |css: &str, manifest: &str| {
+        BTreeMap::from([
+            ("manifest.json".to_owned(), manifest.to_owned()),
+            ("style.css".to_owned(), css.to_owned()),
+        ])
+    };
+    let manifest = r#"{"schemaVersion":1,"id":"trial","name":"Trial","version":"1.0.0","theme":"style.css"}"#;
+    studio::wear(&files(":root { --accent: #112233; }", manifest));
+    assert_eq!(fluxa_ui::theme_value("accent"), "#112233");
+    assert!(!studio::wear(&files(":root { --accent: #445566; }", "{")).is_empty());
+    assert_eq!(fluxa_ui::theme_value("accent"), "#112233");
+    studio::wear(&BTreeMap::new());
+    assert_ne!(fluxa_ui::theme_value("accent"), "#112233");
+}
+
+#[test]
+fn removing_a_continue_watching_card_changes_the_home_cache_key() {
+    let home = |ids: &[&str]| {
+        let mut home = HomeModel::default();
+        home.cards = ids
+            .iter()
+            .map(|id| fluxa_ui::HomeCard {
+                id: Some((*id).to_owned()),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>()
+            .into();
+        home
+    };
+    assert_ne!(
+        home_cards_key(&home(&["tt1", "tt2"])),
+        home_cards_key(&home(&["tt2"]))
+    );
 }

@@ -6,18 +6,20 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   RUST_VERSION: "stable"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   # Placeholders only. These are baked in with env!() at compile time; a type-check
   # job never calls the services, and dummies keep the workflow working on fork PRs
   # where repository secrets are unavailable.
   FLUXA_TRAKT_CLIENT_ID: ci
-  FLUXA_TRAKT_CLIENT_SECRET: ci
   FLUXA_ANILIST_CLIENT_ID: ci
-  FLUXA_ANILIST_CLIENT_SECRET: ci
   FLUXA_SIMKL_CLIENT_ID: ci
   FLUXA_MDBLIST_CLIENT_ID: ci
-  FLUXA_SIMKL_CLIENT_SECRET: ci
   FLUXA_NUVIO_SUPABASE_URL: https://ci.invalid
   FLUXA_NUVIO_SUPABASE_KEY: ci
 
@@ -33,6 +35,8 @@ jobs:
         run: node scripts/check-web-time.mjs
       - name: Check shared i18n keys
         run: node scripts/check-i18n.mjs
+      - name: Check skin sheets and layout rules
+        run: npm run check:structure
       - name: Check generated headless contracts
         run: node scripts/generate-headless-contracts.mjs --check
 
@@ -75,12 +79,11 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
 
       - name: Cache Rust build
-        if: runner.os == 'Linux'
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: native
-          key: ci-linux
+          key: ci-${{ matrix.name }}
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -92,4 +95,4 @@ jobs:
         run: cargo check --manifest-path native/Cargo.toml -p fluxa-desktop --tests
 
       - name: cargo test
-        run: cargo test --manifest-path native/Cargo.toml -p fluxa-desktop
+        run: cargo test --manifest-path native/Cargo.toml -p fluxa-desktop -p fluxa-skin -p fluxa-ui -p fluxa-host

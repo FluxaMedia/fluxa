@@ -45,6 +45,10 @@ pub(crate) fn complete(
                         .get("completed")
                         .cloned()
                         .unwrap_or_else(|| serde_json::json!([]));
+                    engine.state.library.progress = library_result
+                        .get("progress")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({}));
                     engine.state.library.error = Value::Null;
                 } else {
                     engine.state.library.error = normalize_error(result.error.clone());
@@ -65,9 +69,7 @@ pub(crate) fn complete(
                     {
                         detail::set_is_in_watchlist(engine, value);
                     }
-                    if let Some(value) = engine.state.library.last_write.get("liked").cloned() {
-                        engine.state.library.liked = value;
-                    }
+                    apply_written_lists(&mut engine.state.library);
                     if let Some(value) = engine
                         .state
                         .library
@@ -101,11 +103,13 @@ pub(crate) fn complete(
                 if result.status.is_ok() {
                     detail::clear_saved_playback(engine);
                     engine.state.library.last_write_error = Value::Null;
-                    // Remove the dropped item from home.continueWatching so stale state
-                    // doesn't reappear when the user navigates back to the home screen.
                     if let Some(dropped_id) = result.value.get("droppedId").and_then(Value::as_str)
                     {
                         home::remove_from_continue_watching(engine, dropped_id);
+                        if engine.state.library.saved_playback_progress["meta"]["id"] == dropped_id
+                        {
+                            engine.state.library.saved_playback_progress = Value::Null;
+                        }
                     }
                 } else {
                     engine.state.library.last_write_error = normalize_error(result.error.clone());
@@ -146,6 +150,20 @@ pub(crate) fn complete(
         _ => {}
     }
     vec![]
+}
+
+fn apply_written_lists(library: &mut LibraryState) {
+    for (key, list) in [
+        ("watchlist", &mut library.watchlist),
+        ("liked", &mut library.liked),
+        ("completed", &mut library.completed),
+        ("dropped", &mut library.dropped),
+        ("watched", &mut library.watched),
+    ] {
+        if let Some(value) = library.last_write.get(key) {
+            *list = value.clone();
+        }
+    }
 }
 
 fn watchlist_event(engine: &mut HeadlessEngine) -> Vec<EffectEnvelope> {

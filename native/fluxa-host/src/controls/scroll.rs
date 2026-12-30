@@ -4,6 +4,7 @@ use crate::*;
 pub(crate) enum ScrollKey {
     Screen(Route),
     Row(Route, usize),
+    Pane(Route, usize),
     Chips,
     Strip(&'static str),
 }
@@ -11,7 +12,7 @@ pub(crate) enum ScrollKey {
 impl ScrollKey {
     pub(crate) fn axis(self) -> usize {
         match self {
-            Self::Screen(_) => 1,
+            Self::Screen(_) | Self::Pane(..) => 1,
             _ => 0,
         }
     }
@@ -20,6 +21,7 @@ impl ScrollKey {
         match self {
             Self::Screen(_) => fluxa_ui::ScrollId::Screen,
             Self::Row(_, row) => fluxa_ui::ScrollId::Row(row),
+            Self::Pane(_, pane) => fluxa_ui::ScrollId::Pane(pane),
             Self::Chips => fluxa_ui::ScrollId::Chips,
             Self::Strip(name) => fluxa_ui::ScrollId::Strip(name),
         }
@@ -38,6 +40,21 @@ impl ScrollStore {
 
     fn get(&self, key: ScrollKey) -> f32 {
         self.offsets.get(&key).copied().unwrap_or(0.0)
+    }
+
+    fn panes(&self, route: Route) -> Vec<f32> {
+        let len = self
+            .offsets
+            .keys()
+            .filter_map(|key| match key {
+                ScrollKey::Pane(owner, pane) if *owner == route => Some(pane + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        (0..len)
+            .map(|pane| self.get(ScrollKey::Pane(route, pane)))
+            .collect()
     }
 
     fn rows(&self, route: Route) -> Vec<f32> {
@@ -62,11 +79,13 @@ impl RendererState {
     }
 
     pub(crate) fn scroll_set(&mut self, key: ScrollKey, value: f32) {
+        self.home.glide_scroll = false;
         self.scroll.offsets.insert(key, value);
         self.scroll_mirror(key, value);
     }
 
     pub(crate) fn scroll_reset(&mut self, key: ScrollKey) {
+        self.home.glide_scroll = false;
         self.scroll.offsets.remove(&key);
         self.scroll_mirror(key, 0.0);
     }
@@ -84,6 +103,30 @@ impl RendererState {
         }
     }
 
+    pub(crate) fn scroll_reset_panes(&mut self, route: Route) {
+        self.scroll
+            .offsets
+            .retain(|key, _| !matches!(key, ScrollKey::Pane(owner, _) if *owner == route));
+    }
+
+    pub(crate) fn scroll_clamp_panes(&mut self) -> bool {
+        if self.touch_start.is_some() || self.active_scroll.is_some() {
+            return false;
+        }
+        let (route, regions) = &self.scroll_regions;
+        let mut clamped = false;
+        for region in regions {
+            if let fluxa_ui::ScrollId::Pane(pane) = region.id
+                && let Some(offset) = self.scroll.offsets.get_mut(&ScrollKey::Pane(*route, pane))
+                && *offset > region.max
+            {
+                *offset = region.max;
+                clamped = true;
+            }
+        }
+        clamped
+    }
+
     pub(crate) fn scroll_reset_screens(&mut self) {
         let keys: Vec<_> = self
             .scroll
@@ -99,8 +142,9 @@ impl RendererState {
 
     pub(crate) fn scroll_sync_models(&mut self) {
         self.home.scroll_offset = self.scroll.get(ScrollKey::Screen(Route::Home));
-        self.home.row_scroll_offsets = self.scroll.rows(Route::Home);
+        self.home.row_scroll_offsets = self.scroll.rows(active_route(self));
         self.folder.row_scroll_offsets = self.scroll.rows(Route::Folder);
+        self.home.pane_scroll_offsets = self.scroll.panes(active_route(self));
         for row in 0..self.detail.row_scroll_offsets.len() {
             self.detail.row_scroll_offsets[row] =
                 self.scroll.get(ScrollKey::Row(Route::Detail, row));
@@ -118,7 +162,7 @@ impl RendererState {
         for (key, value) in &self.scroll.offsets {
             if let ScrollKey::Strip(name) = key {
                 fluxa_ui::set_strip_offset(
-                    fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                    &gpu.ui,
                     name,
                     *value,
                 );
@@ -127,11 +171,13 @@ impl RendererState {
     }
 
     fn scroll_mirror(&mut self, key: ScrollKey, value: f32) {
+        if let ScrollKey::Row(route, row) = key
+            && route == active_route(self)
+        {
+            mirror_row(&mut self.home.row_scroll_offsets, row, value);
+        }
         match key {
             ScrollKey::Screen(Route::Home) => self.home.scroll_offset = value,
-            ScrollKey::Row(Route::Home, row) => {
-                mirror_row(&mut self.home.row_scroll_offsets, row, value)
-            }
             ScrollKey::Row(Route::Folder, row) => {
                 mirror_row(&mut self.folder.row_scroll_offsets, row, value)
             }

@@ -9,12 +9,12 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, egui};
+use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase, CursorIcon as HostCursor};
 use fluxa_renderer::platform::GraphicsBackend;
 use gilrs::{Axis, Button, EventType, Gilrs};
 use winit::{
     application::ApplicationHandler,
-    event::{ElementState, Ime, MouseScrollDelta, WindowEvent},
+    event::{ElementState, Ime, MouseScrollDelta, Touch, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
     window::{CursorIcon, Fullscreen, Icon, Window, WindowId},
@@ -31,9 +31,18 @@ mod emoji;
 mod mpris;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod mpv;
+mod notify;
+#[cfg(target_os = "macos")]
+mod now_playing;
+#[cfg(target_os = "windows")]
+mod smtc;
 use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
+#[cfg(target_os = "linux")]
+mod urgency;
+#[cfg(target_os = "linux")]
+mod wayland_hdr;
 
 #[cfg(target_os = "macos")]
 const BACKENDS: &[GraphicsBackend] = &[GraphicsBackend::Vulkan, GraphicsBackend::Metal];
@@ -184,18 +193,22 @@ const ACCESS_INTERVAL: Duration = Duration::from_millis(200);
 const GAMEPAD_POLL: Duration = Duration::from_millis(50);
 const STARVED_FRAME_POLL: Duration = Duration::from_millis(100);
 const STARVED_AFTER: Duration = Duration::from_millis(400);
+const FALLBACK_REFRESH: Duration = Duration::from_nanos(16_666_667);
 const FIRST_FRAME_GRACE: Duration = Duration::from_millis(1500);
 
-struct AccessEvent(accesskit_winit::Event);
+enum LoopEvent {
+    Access(accesskit_winit::Event),
+    Presentable,
+}
 
-impl From<accesskit_winit::Event> for AccessEvent {
+impl From<accesskit_winit::Event> for LoopEvent {
     fn from(event: accesskit_winit::Event) -> Self {
-        Self(event)
+        Self::Access(event)
     }
 }
 
 struct App {
-    proxy: EventLoopProxy<AccessEvent>,
+    proxy: EventLoopProxy<LoopEvent>,
     access: Option<accesskit_winit::Adapter>,
     access_tree: Option<fluxa_host::AccessTree>,
     access_at: Instant,
@@ -203,6 +216,12 @@ struct App {
     window: Option<Arc<Window>>,
     redraw_asked: Arc<AtomicBool>,
     redraw_pending: Option<Instant>,
+    rendered_at: Option<Instant>,
+    wayland: bool,
+    refresh: Option<Duration>,
+    redraw_held: bool,
+    drawn_ahead: bool,
+    awaiting_present: Arc<AtomicBool>,
     gamepad: Option<Gilrs>,
     axis_dirs: [i8; 2],
     right_stick_y: f32,
@@ -211,8 +230,9 @@ struct App {
     ime_allowed: bool,
     clipboard: Option<arboard::Clipboard>,
     modifiers: ModifiersState,
-    cursor: egui::CursorIcon,
+    cursor: HostCursor,
     pointer: [f32; 2],
+    finger: Option<u64>,
     wheel: WheelSmoother,
     shown: bool,
     opened_at: Instant,
@@ -221,7 +241,33 @@ struct App {
 }
 
 impl App {
-    fn new(proxy: EventLoopProxy<AccessEvent>) -> Self {
+    fn draw(&mut self) {
+        let Some(host) = self.host.clone() else {
+            return;
+        };
+        self.redraw_pending = None;
+        if (cfg!(target_os = "linux") || self.refresh.is_none())
+            && let Some(window) = self.window.as_ref()
+        {
+            self.refresh = refresh_interval(window);
+        }
+        if let Some((x, y)) = self.wheel.step() {
+            host.wheel(x, y);
+        }
+        self.rendered_at = Some(Instant::now());
+        host.render();
+        self.show_window_once(host.gpu_ready());
+        self.after_frame();
+    }
+
+    fn confirmation_late_at(&self) -> Option<Instant> {
+        if !self.wayland || self.drawn_ahead {
+            return None;
+        }
+        Some(self.rendered_at? + self.refresh?)
+    }
+
+    fn new(proxy: EventLoopProxy<LoopEvent>) -> Self {
         Self {
             proxy,
             access: None,
@@ -231,6 +277,12 @@ impl App {
             window: None,
             redraw_asked: Arc::default(),
             redraw_pending: None,
+            rendered_at: None,
+            wayland: false,
+            refresh: None,
+            redraw_held: false,
+            drawn_ahead: false,
+            awaiting_present: Arc::default(),
             gamepad: Gilrs::new().ok(),
             axis_dirs: [0; 2],
             right_stick_y: 0.0,
@@ -239,8 +291,9 @@ impl App {
             ime_allowed: false,
             clipboard: arboard::Clipboard::new().ok(),
             modifiers: ModifiersState::empty(),
-            cursor: egui::CursorIcon::Default,
+            cursor: HostCursor::Default,
             pointer: [0.0, 0.0],
+            finger: None,
             wheel: WheelSmoother::default(),
             shown: false,
             opened_at: Instant::now(),
@@ -348,19 +401,57 @@ impl App {
                     .as_mut()
                     .and_then(|clipboard| clipboard.get_text().ok())
                 {
-                    host.egui_paste(&text);
+                    host.type_text(&text);
                 }
             }
-            "c" => host.egui_event(egui::Event::Copy),
-            "x" => host.egui_event(egui::Event::Cut),
+            "a" => {
+                host.ime_edit(7, "", 0, 0);
+            }
+            "c" | "x" => {
+                let selected = host.ime_text(2, 0);
+                if !selected.is_empty()
+                    && let Some(clipboard) = self.clipboard.as_mut()
+                {
+                    let _ = clipboard.set_text(selected);
+                }
+                if text.eq_ignore_ascii_case("x") {
+                    host.backspace();
+                }
+            }
             _ => return false,
         }
         true
     }
 
+    fn touch(&mut self, host: &FluxaHost, touch: Touch) {
+        let scale = self.scale();
+        let (x, y) = (touch.location.x as f32 / scale, touch.location.y as f32 / scale);
+        if touch.phase == TouchPhase::Started && self.finger.is_none() {
+            self.finger = Some(touch.id);
+            host.mouse_left();
+            host.pointer(PointerPhase::Down, x, y);
+            return;
+        }
+        if self.finger != Some(touch.id) {
+            return;
+        }
+        match touch.phase {
+            TouchPhase::Started => {}
+            TouchPhase::Moved => host.pointer(PointerPhase::Move, x, y),
+            TouchPhase::Ended => {
+                self.finger = None;
+                host.pointer(PointerPhase::Up, x, y);
+            }
+            TouchPhase::Cancelled => {
+                self.finger = None;
+                host.pointer_cancelled(x, y);
+            }
+        }
+    }
+
     fn key(&mut self, host: &FluxaHost, key: &WinitKey, text: Option<&str>, pressed: bool) {
-        let egui_key = egui_key(key);
-        let navigating = host.egui_navigates()
+        let input_key = input_key(key);
+        let navigating = host.ui_navigates()
             && matches!(
                 key,
                 WinitKey::Named(
@@ -373,25 +464,46 @@ impl App {
                         | NamedKey::ArrowRight
                 )
             );
-        if host.wants_keyboard() || navigating {
+        if host.text_input_focused() && host.ime_field_json().is_some() {
+            if !pressed {
+                return;
+            }
+            if self.edit_chord(host, key) {
+                return;
+            }
+            let held = self.modifiers.control_key() || self.modifiers.super_key();
+            if let Some(input_key) = input_key
+                && !held
+                && host.edit_key(input_key, self.modifiers.shift_key())
+            {
+                return;
+            }
+            if let Some(text) = text.filter(|text| !text.chars().any(char::is_control))
+                && !held
+            {
+                host.type_text(text);
+                return;
+            }
+        }
+        if navigating {
             if pressed && self.edit_chord(host, key) {
                 return;
             }
-            if let Some(egui_key) = egui_key {
-                host.egui_key(egui_key, pressed);
+            if let Some(input_key) = input_key {
+                host.input_key(input_key, pressed);
             }
             if pressed
                 && let Some(text) = text.filter(|text| !text.chars().any(char::is_control))
                 && !self.modifiers.control_key()
                 && !self.modifiers.super_key()
             {
-                host.egui_text(text);
+                host.input_text(text);
             }
             return;
         }
         if !pressed {
-            if let Some(egui_key) = egui_key {
-                host.egui_key(egui_key, false);
+            if let Some(input_key) = input_key {
+                host.input_key(input_key, false);
             }
             return;
         }
@@ -474,11 +586,11 @@ impl App {
         if cursor != self.cursor {
             self.cursor = cursor;
             window.set_cursor(match cursor {
-                egui::CursorIcon::PointingHand => CursorIcon::Pointer,
-                egui::CursorIcon::Text => CursorIcon::Text,
+                HostCursor::PointingHand => CursorIcon::Pointer,
+                HostCursor::Text => CursorIcon::Text,
                 _ => CursorIcon::Default,
             });
-            window.set_cursor_visible(cursor != egui::CursorIcon::None);
+            window.set_cursor_visible(cursor != HostCursor::None && !self.cursor_hidden);
         }
     }
 }
@@ -509,7 +621,7 @@ unsafe impl Send for SurfaceHandles {}
 #[cfg(not(target_os = "macos"))]
 unsafe impl Sync for SurfaceHandles {}
 
-impl ApplicationHandler<AccessEvent> for App {
+impl ApplicationHandler<LoopEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -556,29 +668,60 @@ impl ApplicationHandler<AccessEvent> for App {
             emoji::warm_up();
             fluxa_host::set_emoji_rasterizer(emoji::rasterize);
         }
+        fluxa_host::set_notifier(notify::deliver, false);
         host.set_form_factor("desktop");
         host.set_platform(std::env::consts::OS);
         host.set_image_picker(Box::new(pick_image));
         host.set_folder_picker(Box::new(pick_folder));
+        host.set_font_picker(Arc::new(|| {
+            Ok(pick_font()?.map(|path| fluxa_host::PickedFont {
+                path,
+                temporary: false,
+            }))
+        }));
         let notified = window.clone();
-        host.set_pre_present(Box::new(move || notified.pre_present_notify()));
+        host.set_pre_present(std::sync::Arc::new(move || notified.pre_present_notify()));
+        let proxy = self.proxy.clone();
+        let awaiting = self.awaiting_present.clone();
+        host.on_presentable(Arc::new(move || {
+            if awaiting.swap(false, Ordering::AcqRel) {
+                let _ = proxy.send_event(LoopEvent::Presentable);
+            }
+        }));
         #[cfg(target_os = "linux")]
         mpris::start(host.clone());
+        #[cfg(target_os = "windows")]
+        smtc::start(host.clone(), window.clone());
+        #[cfg(target_os = "macos")]
+        now_playing::start(host.clone(), window.clone());
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let window = window.clone();
             let asked = self.redraw_asked.clone();
-            host.set_video_backend(Box::new(mpv::MpvBackend::new(Arc::new(move || {
+            let wake: fluxa_host::Wake = Arc::new(move || {
                 asked.store(true, Ordering::Relaxed);
                 window.request_redraw();
-            }))));
+            });
+            host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(
+                mpv::MpvBackend::new(wake.clone()),
+                Some(wake),
+            )));
         }
         #[cfg(target_os = "macos")]
         {
             self.video_layer = apple_video::VideoLayer::attach(&window);
             match self.video_layer.as_ref() {
-                Some(layer) => host
-                    .set_video_backend(Box::new(apple_video::AppleBackend::new(layer.pointer()))),
+                Some(layer) => {
+                    let stage = fluxa_host::NativeStage::default();
+                    stage.attach_surface(layer.pointer(), 0, 0);
+                    let video = fluxa_host::NativeVideo::new(stage).with_media_listener(Box::new(
+                        |plan| match plan {
+                            Some(plan) => now_playing::publish(plan),
+                            None => now_playing::clear(),
+                        },
+                    ));
+                    host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(video, None)));
+                }
                 None => eprintln!("[fluxa-desktop] could not attach the video layer"),
             }
         }
@@ -624,6 +767,19 @@ impl ApplicationHandler<AccessEvent> for App {
                 })
             }
         };
+        #[cfg(target_os = "linux")]
+        {
+            use winit::raw_window_handle::{
+                HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
+            };
+            if let (Ok(display), Ok(handle)) = (window.display_handle(), window.window_handle())
+                && let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) =
+                    (display.as_raw(), handle.as_raw())
+            {
+                self.wayland = true;
+                wayland_hdr::watch(display.display, handle.surface);
+            }
+        }
         host.surface_created(surface, size.width, size.height);
         match data_dir {
             Some(directory) => {
@@ -637,14 +793,18 @@ impl ApplicationHandler<AccessEvent> for App {
         window.request_redraw();
         deeplink::attach(window.clone());
         self.host = Some(host);
+        self.refresh = refresh_interval(&window);
         self.window = Some(window);
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AccessEvent) {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: LoopEvent) {
         let Some(host) = self.host.as_ref() else {
             return;
         };
-        match event.0.window_event {
+        let LoopEvent::Access(event) = event else {
+            return;
+        };
+        match event.window_event {
             accesskit_winit::WindowEvent::InitialTreeRequested => {
                 self.access_tree = None;
                 self.push_access(true);
@@ -660,11 +820,25 @@ impl ApplicationHandler<AccessEvent> for App {
         }
     }
 
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(window) = self.window.as_ref() {
+            window.set_visible(false);
+        }
+        if let Some(host) = self.host.as_ref() {
+            host.close_video();
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_gamepad();
         let (Some(host), Some(window)) = (self.host.as_ref(), self.window.as_ref()) else {
             return;
         };
+        if let Some(error) = host.take_gpu_failure() {
+            report_gpu_failure(&error);
+            event_loop.exit();
+            return;
+        }
         if host.take_exit_request() {
             event_loop.exit();
             return;
@@ -689,8 +863,16 @@ impl ApplicationHandler<AccessEvent> for App {
             self.redraw_asked.store(true, Ordering::Relaxed);
             window.request_redraw();
         }
-        let mut wake = host.next_redraw();
+        let mut wake = if self.wheel.active() {
+            Some(Instant::now())
+        } else {
+            host.next_redraw()
+        };
         let now = Instant::now();
+        if let Some(rendered) = self.rendered_at {
+            let earliest = rendered + self.refresh.unwrap_or(FALLBACK_REFRESH) / 2;
+            wake = wake.map(|at| at.max(earliest));
+        }
         if host.waiting_to_exit() {
             let check = now + Duration::from_secs(1);
             wake = Some(wake.map_or(check, |at| at.min(check)));
@@ -699,15 +881,33 @@ impl ApplicationHandler<AccessEvent> for App {
             let grace = self.opened_at + FIRST_FRAME_GRACE;
             wake = Some(wake.map_or(grace, |at| at.min(grace)));
         }
+        let mut confirmation_late = None;
         if wake.is_some_and(|at| at <= now) {
-            self.redraw_asked.store(true, Ordering::Relaxed);
-            window.request_redraw();
+            self.awaiting_present.store(true, Ordering::Release);
+            if host.presentable() {
+                self.awaiting_present.store(false, Ordering::Release);
+                self.redraw_asked.store(true, Ordering::Relaxed);
+                window.request_redraw();
+                if let Some(late) = self.confirmation_late_at() {
+                    if self.redraw_held && late <= now {
+                        self.drawn_ahead = true;
+                        self.draw();
+                        event_loop.set_control_flow(ControlFlow::Poll);
+                        return;
+                    }
+                    confirmation_late = Some(late);
+                }
+                self.redraw_held = true;
+            }
             let since = *self.redraw_pending.get_or_insert(now);
             if now.duration_since(since) >= STARVED_AFTER {
                 host.pump_artwork();
                 wake = Some(now + STARVED_FRAME_POLL);
             } else {
                 wake = Some(since + STARVED_AFTER);
+            }
+            if let Some(late) = confirmation_late {
+                wake = wake.map(|at| at.min(late));
             }
         }
         if self.gamepad.is_some() {
@@ -728,6 +928,11 @@ impl ApplicationHandler<AccessEvent> for App {
         if !matches!(event, WindowEvent::RedrawRequested) {
             host.invalidate();
         }
+        if let WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::Focused(_) = event
+            && let Some(window) = self.window.as_ref()
+        {
+            self.refresh = refresh_interval(window);
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if host.request_close() {
@@ -742,33 +947,24 @@ impl ApplicationHandler<AccessEvent> for App {
                 host.set_window_focused(focused);
             }
             WindowEvent::Resized(size) => host.surface_changed(size.width, size.height),
-            #[cfg(target_os = "macos")]
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                host.set_density(scale_factor as f32);
+                #[cfg(target_os = "macos")]
                 if let Some(layer) = self.video_layer.as_ref() {
                     layer.set_scale(scale_factor);
                 }
             }
             WindowEvent::RedrawRequested => {
-                self.redraw_pending = None;
+                self.drawn_ahead = false;
+                self.redraw_held = false;
                 if !self.redraw_asked.swap(false, Ordering::Relaxed) {
                     host.expose();
                 }
-                if let Some((x, y)) = self.wheel.step() {
-                    host.wheel(x, y);
-                }
-                host.render();
-                if self.wheel.active()
-                    && let Some(window) = self.window.as_ref()
-                {
-                    self.redraw_asked.store(true, Ordering::Relaxed);
-                    window.request_redraw();
-                }
-                self.show_window_once(host.gpu_ready());
-                self.after_frame();
+                self.draw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
-                host.set_modifiers(egui::Modifiers {
+                host.set_modifiers(fluxa_input::Modifiers {
                     alt: self.modifiers.alt_key(),
                     ctrl: self.modifiers.control_key(),
                     shift: self.modifiers.shift_key(),
@@ -780,12 +976,14 @@ impl ApplicationHandler<AccessEvent> for App {
                     },
                 });
             }
+            WindowEvent::Touch(touch) => self.touch(&host, touch),
+            WindowEvent::CursorMoved { .. } if self.finger.is_some() => {}
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = [position.x as f32 / scale, position.y as f32 / scale];
                 host.mouse_moved(self.pointer[0], self.pointer[1]);
                 if self.cursor_hidden {
                     if let Some(window) = self.window.as_ref() {
-                        window.set_cursor_visible(true);
+                        window.set_cursor_visible(self.cursor != HostCursor::None);
                     }
                     self.cursor_hidden = false;
                 }
@@ -821,12 +1019,11 @@ impl ApplicationHandler<AccessEvent> for App {
                     host.wheel(-(delta.x as f32 / scale), -(delta.y as f32 / scale));
                 }
             },
+            WindowEvent::Ime(Ime::Preedit(text, _)) => {
+                host.ime_edit(1, &text, 1, 0);
+            }
             WindowEvent::Ime(Ime::Commit(text)) => {
-                if host.wants_keyboard() {
-                    host.egui_text(&text);
-                } else {
-                    host.text_input(&text);
-                }
+                host.type_text(&text);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state == ElementState::Pressed
@@ -962,24 +1159,24 @@ fn media_command(key: &WinitKey) -> Option<&'static str> {
     })
 }
 
-fn egui_key(key: &WinitKey) -> Option<egui::Key> {
+fn input_key(key: &WinitKey) -> Option<fluxa_input::Key> {
     match key {
         WinitKey::Named(named) => match named {
-            NamedKey::ArrowUp => Some(egui::Key::ArrowUp),
-            NamedKey::ArrowDown => Some(egui::Key::ArrowDown),
-            NamedKey::ArrowLeft => Some(egui::Key::ArrowLeft),
-            NamedKey::ArrowRight => Some(egui::Key::ArrowRight),
-            NamedKey::Enter => Some(egui::Key::Enter),
-            NamedKey::Escape => Some(egui::Key::Escape),
-            NamedKey::Tab => Some(egui::Key::Tab),
-            NamedKey::Backspace => Some(egui::Key::Backspace),
-            NamedKey::Delete => Some(egui::Key::Delete),
-            NamedKey::Home => Some(egui::Key::Home),
-            NamedKey::End => Some(egui::Key::End),
-            NamedKey::Space => Some(egui::Key::Space),
+            NamedKey::ArrowUp => Some(fluxa_input::Key::ArrowUp),
+            NamedKey::ArrowDown => Some(fluxa_input::Key::ArrowDown),
+            NamedKey::ArrowLeft => Some(fluxa_input::Key::ArrowLeft),
+            NamedKey::ArrowRight => Some(fluxa_input::Key::ArrowRight),
+            NamedKey::Enter => Some(fluxa_input::Key::Enter),
+            NamedKey::Escape => Some(fluxa_input::Key::Escape),
+            NamedKey::Tab => Some(fluxa_input::Key::Tab),
+            NamedKey::Backspace => Some(fluxa_input::Key::Backspace),
+            NamedKey::Delete => Some(fluxa_input::Key::Delete),
+            NamedKey::Home => Some(fluxa_input::Key::Home),
+            NamedKey::End => Some(fluxa_input::Key::End),
+            NamedKey::Space => Some(fluxa_input::Key::Space),
             _ => None,
         },
-        WinitKey::Character(text) => egui::Key::from_name(text),
+        WinitKey::Character(text) => fluxa_input::Key::from_name(text),
         _ => None,
     }
 }
@@ -1079,9 +1276,14 @@ unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
 #[global_allocator]
 static ALLOCATOR: CountingAlloc = CountingAlloc;
 
+#[cfg(not(feature = "alloc-stats"))]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> Result<(), winit::error::EventLoopError> {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     limit_malloc_arenas();
+    fluxa_host::prime_ui();
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(cf_solver::ARG)
         && let Some(url) = args.next()
@@ -1113,9 +1315,22 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             || sentry::capture_message(&error.message, sentry::Level::Error),
         );
     });
-    let event_loop = EventLoop::<AccessEvent>::with_user_event().build()?;
+    #[cfg(target_os = "linux")]
+    urgency::raise_ui_thread();
+    let event_loop = EventLoop::<LoopEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     event_loop.run_app(&mut App::new(proxy))
+}
+
+fn refresh_interval(window: &Window) -> Option<Duration> {
+    let refresh = match window.current_monitor() {
+        Some(monitor) => monitor.refresh_rate_millihertz(),
+        None => window
+            .available_monitors()
+            .filter_map(|monitor| monitor.refresh_rate_millihertz())
+            .max(),
+    }?;
+    (refresh > 0).then(|| Duration::from_secs_f64(1000.0 / f64::from(refresh)))
 }
 
 fn pick_folder() -> Option<std::path::PathBuf> {
@@ -1146,6 +1361,27 @@ fn pick_folder() -> Option<std::path::PathBuf> {
     (!path.is_empty()).then(|| path.into())
 }
 
+fn report_gpu_failure(error: &str) {
+    let hint = if cfg!(target_os = "linux") {
+        "Fluxa could not start the graphics stack.\n\nInstall a Vulkan driver (for example vulkan-radeon, vulkan-intel or nvidia-utils) and Mesa (mesa), then start Fluxa again."
+    } else {
+        "Fluxa could not start the graphics stack.\n\nUpdate your graphics drivers and start Fluxa again."
+    };
+    eprintln!("[fluxa-desktop] {hint}\n{error}");
+    #[cfg(target_os = "linux")]
+    {
+        let text = format!("{hint}\n\n{error}");
+        let _ = std::process::Command::new("zenity")
+            .args(["--error", "--title=Fluxa", "--no-markup", "--text", &text])
+            .status()
+            .or_else(|_| {
+                std::process::Command::new("kdialog")
+                    .args(["--error", &text, "--title", "Fluxa"])
+                    .status()
+            });
+    }
+}
+
 fn pick_image() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     let output = std::process::Command::new("osascript")
@@ -1170,4 +1406,54 @@ fn pick_image() -> Option<std::path::PathBuf> {
     let path = String::from_utf8(output.stdout).ok()?;
     let path = path.trim();
     (!path.is_empty()).then(|| path.into())
+}
+
+fn pick_font() -> Result<Option<std::path::PathBuf>, String> {
+    #[cfg(target_os = "macos")]
+    let output = std::process::Command::new("osascript")
+        .args(["-e", "POSIX path of (choose file of type {\"public.font\"})"])
+        .output();
+    #[cfg(target_os = "windows")]
+    let output = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("powershell")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args([
+                "-NoProfile",
+                "-STA",
+                "-Command",
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'TTF, OTF, TTC|*.ttf;*.otf;*.ttc'; $o = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}; if ($d.ShowDialog($o) -eq 'OK') { $d.FileName }",
+            ])
+            .output()
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let output = std::process::Command::new("zenity")
+        .args([
+            "--file-selection",
+            "--file-filter=TTF, OTF, TTC | *.ttf *.otf *.ttc *.TTF *.OTF *.TTC",
+        ])
+        .output()
+        .or_else(|_| {
+            std::process::Command::new("kdialog")
+                .args([
+                    "--getopenfilename",
+                    ".",
+                    "*.ttf *.otf *.ttc *.TTF *.OTF *.TTC",
+                ])
+                .output()
+        });
+    let output = output.map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let cancelled = if cfg!(target_os = "macos") {
+            reason.contains("-128")
+        } else {
+            output.status.code() == Some(1) && !reason.contains("display")
+        };
+        return if cancelled { Ok(None) } else { Err(reason) };
+    }
+    let path = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
+    let path = path.trim_end_matches(['\r', '\n']);
+    Ok((!path.is_empty()).then(|| path.into()))
 }

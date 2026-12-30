@@ -157,18 +157,7 @@ impl EffectExecutor {
         prefs: &Value,
         source: Option<&str>,
     ) -> Result<Value, String> {
-        let nuvio_connected = profile
-            .get("nuvioAccessToken")
-            .and_then(Value::as_str)
-            .is_some_and(|token| !token.is_empty());
-        let requested = source
-            .or_else(|| prefs.get("continueWatchingSource")?.as_str())
-            .unwrap_or("local");
-        let provider = core_value(
-            "continueWatchingSourcePlan",
-            json!({"source": requested, "nuvioConnected": nuvio_connected, "profile": profile}),
-        )
-        .and_then(|plan| plan.get("provider")?.as_str().map(ToOwned::to_owned));
+        let provider = continue_watching_provider(profile, prefs, source);
         match provider.as_deref() {
             Some("nuvio") => {
                 let snapshot = self
@@ -195,6 +184,7 @@ impl EffectExecutor {
                 let items = snapshot
                     .and_then(|snapshot| snapshot.get("continueWatching").cloned())
                     .unwrap_or_else(|| json!([]));
+                let items = self.without_dismissed(other, profile_id, items);
                 let items = if other == "simkl" {
                     self.enrich_simkl_items(profile.clone(), items).await
                 } else {
@@ -453,6 +443,8 @@ impl EffectExecutor {
                     .collect::<Vec<_>>();
                 json!({
                     "watchlist": updated.get("watchlist").cloned().unwrap_or_else(|| json!([])),
+                    "completed": updated.get("completed").cloned().unwrap_or_else(|| json!([])),
+                    "watched": updated.get("watched").cloned().unwrap_or_else(|| json!({})),
                     "localWatchedVideoIds": local_watched_video_ids,
                 })
             }
@@ -498,6 +490,73 @@ impl EffectExecutor {
             self.storage.write_json(&key, updated)?;
         }
         Ok(plan.get("entry").cloned().unwrap_or(Value::Null))
+    }
+
+    pub(super) async fn clear_playback_progress(
+        &self,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        let content_id = payload
+            .pointer("/meta/id")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "progress removal is missing the title id".to_owned())?;
+        let profile_id = self.active_profile_id(
+            payload
+                .get("profile")
+                .filter(|profile| profile.is_object()),
+        )?;
+        let profile = self.stored_profile(&profile_id);
+        let prefs = self
+            .storage
+            .read_json(&Storage::prefs_key(&profile_id))?
+            .unwrap_or_else(|| json!({}));
+        if let Some(provider) = continue_watching_provider(&profile, &prefs, None)
+            .filter(|provider| providers::is_provider(provider))
+        {
+            self.remove_provider_continue_watching(&provider, &profile_id, &profile, content_id)
+                .await
+                .inspect_err(|error| {
+                    crate::report!(
+                        "[fluxa-native] {provider} continue watching removal failed: {error}"
+                    )
+                })?;
+        }
+        if self.nuvio_session(&profile).await.ok().flatten().is_some() {
+            let key = account::account_source(&profile, "progress")
+                .get("snapshotKey")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            let mut snapshot = match &key {
+                Some(key) => self.storage.read_json(key)?.unwrap_or(Value::Null),
+                None => Value::Null,
+            };
+            let rows = snapshot.get("items").cloned().unwrap_or_else(|| json!([]));
+            self.push_nuvio_write(
+                &profile,
+                &json!({"kind": "removeProgress", "contentId": content_id, "rows": rows}),
+            )
+            .await?;
+            if let Some(key) = key
+                && let Some(items) = snapshot.get_mut("items").and_then(Value::as_array_mut)
+            {
+                items.retain(|row| {
+                    row.get("content_id").and_then(Value::as_str) != Some(content_id)
+                });
+                snapshot["checkedAt"] = json!(0);
+                self.storage.write_json(&key, &snapshot)?;
+            }
+            self.expire_nuvio_snapshot(&profile, "progress");
+        }
+        let key = Storage::library_key(&profile_id);
+        let library = self.storage.read_json(&key)?.unwrap_or_else(|| json!({}));
+        let plan = core_value(
+            "clearProgressPlan",
+            json!({"library": library, "contentId": content_id}),
+        )
+        .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
+        self.storage.write_json(&key, &plan["library"])?;
+        Ok(json!({"droppedId": content_id}))
     }
 
     pub(super) async fn read_playback_progress(&self, payload: &Value) -> Result<Value, String> {
@@ -1074,4 +1133,23 @@ mod card_basics_tests {
         assert_eq!(items[0]["logo"], "https://example.com/own.png");
         assert_eq!(missing, [("tt2".to_owned(), "series".to_owned())]);
     }
+}
+
+fn continue_watching_provider(
+    profile: &Value,
+    prefs: &Value,
+    source: Option<&str>,
+) -> Option<String> {
+    let nuvio_connected = profile
+        .get("nuvioAccessToken")
+        .and_then(Value::as_str)
+        .is_some_and(|token| !token.is_empty());
+    let requested = source
+        .or_else(|| prefs.get("continueWatchingSource")?.as_str())
+        .unwrap_or("local");
+    core_value(
+        "continueWatchingSourcePlan",
+        json!({"source": requested, "nuvioConnected": nuvio_connected, "profile": profile}),
+    )
+    .and_then(|plan| plan.get("provider")?.as_str().map(ToOwned::to_owned))
 }

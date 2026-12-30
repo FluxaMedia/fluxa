@@ -77,7 +77,7 @@ pub(crate) fn dispatch_estimate(
         sync.delay_seconds = alignment.delay_seconds;
         sync.scale = alignment.scale;
         sync.confidence = Some(alignment.confidence);
-        sync.retimed_cues = if alignment.scale == 1.0 {
+        sync.retimed_cues = if alignment.scale == 1.0 && alignment.segments.len() == 1 {
             Vec::new()
         } else {
             retime(&parse_subtitle_cues_with_text(&subtitle_text), &alignment)

@@ -46,7 +46,7 @@ pub(crate) fn required(storage: &Storage) -> bool {
 }
 
 pub(crate) fn choose_offline(storage: &Storage) {
-    profiles::write(storage, OFFLINE_KEY, &json!(true));
+    storage.write_json_later(OFFLINE_KEY, json!(true));
 }
 
 pub(crate) fn signed_in(profile: &Value) -> bool {
@@ -67,15 +67,31 @@ pub(crate) fn open(state: &mut RendererState) {
     state.welcome_flow = Some(Flow::default());
 }
 
+pub(crate) fn back(state: &mut RendererState) {
+    let Some(storage) = state.session.as_ref().map(|session| session.storage()) else {
+        return;
+    };
+    if required(storage) {
+        return;
+    }
+    state.welcome = None;
+    state.welcome_flow = None;
+    crate::reset_ui(state);
+}
+
 pub(crate) fn log_out(state: &mut RendererState) {
     let Some(session) = state.session.as_ref() else {
         return;
     };
+    if !signed_in(&session.active_profile()) {
+        open(state);
+        return;
+    }
     let storage = session.storage().clone();
-    let local = profiles::stored_profiles(&storage)
+    let (remote, local): (Vec<_>, Vec<_>) = profiles::stored_profiles(&storage)
         .into_iter()
-        .filter(|profile| !signed_in(profile))
-        .collect::<Vec<_>>();
+        .partition(signed_in);
+    session.executor().nuvio_sign_out(remote);
     profiles::write(&storage, "profiles", &Value::Array(local));
     profiles::hide_local_profiles(&storage, false);
     profiles::write(&storage, "profile_picker_settings", &Value::Null);

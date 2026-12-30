@@ -3,7 +3,6 @@ pub(crate) mod calendar;
 pub(crate) mod detail;
 pub(crate) mod discover;
 pub(crate) mod folder;
-pub(crate) mod gallery;
 pub(crate) mod guide;
 pub(crate) mod home;
 pub(crate) mod home_category;

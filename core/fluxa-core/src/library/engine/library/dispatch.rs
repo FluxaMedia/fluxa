@@ -121,6 +121,9 @@ pub(crate) fn dispatch_clear_progress(
     profile: Option<Value>,
     meta: Value,
 ) -> Vec<EffectEnvelope> {
+    if let Some(id) = meta.get("id").and_then(Value::as_str) {
+        home::remove_from_continue_watching(engine, id);
+    }
     let generation = engine.bump_generation(GenerationKey::Library);
     vec![engine.effect(
         EffectKind::ClearPlaybackProgress,

@@ -1,16 +1,20 @@
 use crate::Snapshot;
 use fluxa_effects::now_ms;
-use std::collections::HashSet;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use fluxa_core::player::theme_prints;
 use fluxa_ui::{ChapterSpan, NextEpisodeCard, SegmentSpan, SkipCard, SkipKind};
 use serde_json::{Map, Value, json};
 use web_time::Instant;
 
-use super::{PlayerSession, TrackSelection, VideoBackend, VideoCommand, VideoTrack};
+use super::{PlayerSession, TrackSelection, VideoBackend, VideoCommand, VideoTrack, themes};
+use crate::state::actions::preferences;
 use crate::{SessionHandle, core_value, host_log, profile_language};
 
+const MAX_LISTEN_BYTES: f64 = 500_000_000.0;
+const NEARBY_WAIT: Duration = Duration::from_secs(60);
 const PLAN_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -18,6 +22,7 @@ pub(super) struct Overlay {
     plan: Value,
     planned_at: Option<Instant>,
     prefs: Option<Value>,
+    saved: Arc<Value>,
     segments: Vec<Value>,
     lookup: Option<Lookup>,
     next_episode: Option<Value>,
@@ -29,13 +34,17 @@ pub(super) struct Overlay {
     addon_subtitles_request: Option<Receiver<Option<Value>>>,
     addon_subtitles_started: bool,
     pub(super) addon_subtitles: Vec<Value>,
-    pub(super) addon_loaded: HashSet<usize>,
+    pub(super) addon_loaded: Vec<usize>,
     dismissed: Vec<String>,
     tracks_applied: bool,
     last_scrobble: Option<String>,
     last_saved_at_ms: i64,
     last_paused: Option<bool>,
     last_position: Option<(f64, Instant)>,
+    themes: Vec<Value>,
+    heard: Vec<String>,
+    listening: Option<Receiver<Option<Value>>>,
+    nearby_urls: Arc<OnceLock<Vec<String>>>,
 }
 
 struct Lookup {
@@ -80,6 +89,17 @@ impl Overlay {
 
     pub(super) fn seek_seconds(&self) -> Option<f64> {
         self.prefs.as_ref()?["seekSeconds"].as_f64()
+    }
+
+    fn start_speed(&self) -> Option<f64> {
+        self.prefs.as_ref()?["playbackSpeed"].as_f64()
+    }
+
+    pub(super) fn hold_speed(&self) -> Option<f64> {
+        let prefs = self.prefs.as_ref()?;
+        (prefs["holdToSpeedEnabled"] == true)
+            .then(|| prefs["holdSpeed"].as_f64())
+            .flatten()
     }
 
     pub(super) fn next_video(&self) -> Option<&Value> {
@@ -162,7 +182,7 @@ impl Overlay {
     pub(super) fn next_card(&self) -> Option<NextEpisodeCard> {
         let next = self.plan.get("next").filter(|next| !next.is_null())?;
         let label = match (next["season"].as_i64(), next["episode"].as_i64()) {
-            (Some(season), Some(episode)) => format!("S{season}:E{episode}"),
+            (Some(season), Some(episode)) => fluxa_ui::episode_code(season, episode, ":"),
             (None, Some(episode)) => format!("E{episode}"),
             _ => String::new(),
         };
@@ -212,7 +232,7 @@ fn without_nulls(value: Value) -> Value {
     }
 }
 
-fn current_video<'a>(meta: &'a Value, snapshot: &Snapshot) -> Option<&'a Value> {
+pub(super) fn current_video<'a>(meta: &'a Value, snapshot: &Snapshot) -> Option<&'a Value> {
     let id = snapshot.pointer("/player/currentVideoId")?.as_str()?;
     meta.get("videos")?
         .as_array()?
@@ -289,8 +309,10 @@ fn advance_lookup(player: &mut PlayerSession, session: &SessionHandle, snapshot:
             });
             return;
         };
-        let mut providers = snapshot
-            .pointer("/profile/active/segmentProviders")
+        let mut providers = player
+            .overlay
+            .saved
+            .get("segmentProviders")
             .cloned()
             .unwrap_or_else(|| json!({}));
         let prefs = player.overlay.prefs.as_ref();
@@ -301,6 +323,9 @@ fn advance_lookup(player: &mut PlayerSession, session: &SessionHandle, snapshot:
             && let Some(client_id) = client_id
         {
             providers["animeSkipClientId"] = json!(client_id);
+        }
+        if prefs.is_some_and(|prefs| prefs["useChapterSkip"] == false) {
+            providers["chapters"] = json!(false);
         }
         player.overlay.lookup = Some(Lookup {
             ctx,
@@ -484,6 +509,11 @@ fn refresh_plan(player: &mut PlayerSession) {
             "prefs": overlay.prefs,
             "dismissed": overlay.dismissed,
             "nextDismissed": overlay.next_dismissed,
+            "anime": overlay
+                .lookup
+                .as_ref()
+                .is_some_and(|lookup| lookup.ctx["anime"] == true),
+            "themes": overlay.themes,
         }),
     );
     let overlay = &mut player.overlay;
@@ -495,6 +525,109 @@ fn refresh_plan(player: &mut PlayerSession) {
         (false, Some(_)) => overlay.next_shown_at = None,
         _ => {}
     }
+}
+
+fn heavy(stream: Option<&Value>, duration: f64, length: f64) -> bool {
+    let size = stream
+        .and_then(|stream| stream.pointer("/behaviorHints/videoSize"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    size / duration.max(1.0) * length > MAX_LISTEN_BYTES
+}
+
+fn nearby(
+    player: &PlayerSession,
+    session: &SessionHandle,
+    season: i64,
+    episode: i64,
+) -> Option<themes::Nearby> {
+    let overlay = &player.overlay;
+    if overlay.prefs.as_ref()?["compareNearbyEpisode"] != true {
+        return None;
+    }
+    let videos = player.meta.get("videos")?.as_array()?;
+    let (episode, id) =
+        theme_prints::nearby_episode(overlay.next_episode.as_ref(), videos, season, episode)?;
+    let mut meta = player.meta.clone();
+    meta["lastVideoId"] = json!(id);
+    let executor = session.executor();
+    let duration = player.status.duration;
+    Some(themes::Nearby {
+        episode,
+        urls: overlay.nearby_urls.clone(),
+        ask: Box::new(move || {
+            executor
+                .nearby_sources(meta, duration)
+                .recv_timeout(NEARBY_WAIT)
+                .unwrap_or_default()
+        }),
+    })
+}
+
+fn listen_for_themes(player: &mut PlayerSession, session: &SessionHandle, snapshot: &Snapshot) {
+    if let Some(receiver) = player.overlay.listening.as_ref() {
+        match receiver.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Ok(theme) => player.overlay.themes.extend(theme),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+        }
+        player.overlay.listening = None;
+        player.overlay.planned_at = None;
+        return;
+    }
+    let overlay = &player.overlay;
+    let Some(lookup) = overlay.lookup.as_ref().filter(|lookup| lookup.done) else {
+        return;
+    };
+    let Some(url) = player
+        .loaded_url
+        .as_deref()
+        .filter(|url| !on_this_device(url))
+    else {
+        return;
+    };
+    let part = overlay.plan["listen"].as_array().and_then(|parts| {
+        parts.iter().find_map(|part| {
+            let kind = part["type"].as_str()?;
+            (!overlay.heard.iter().any(|heard| heard == kind)).then_some(themes::Part {
+                kind: kind.to_owned(),
+                start: part["startMs"].as_f64()? / 1000.0,
+                length: part["lengthMs"].as_f64()? / 1000.0,
+            })
+        })
+    });
+    let ctx = &lookup.ctx;
+    let show = ctx["imdbId"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| ctx["tmdbId"].as_i64().map(|id| id.to_string()));
+    let (Some(part), Some(show), Some(season), Some(episode)) =
+        (part, show, ctx["season"].as_i64(), ctx["episode"].as_i64())
+    else {
+        return;
+    };
+    let duration = player.status.duration;
+    let kind = part.kind.clone();
+    let listening = if heavy(current_stream(player, snapshot), duration, part.length) {
+        None
+    } else {
+        let episode = themes::Episode {
+            show,
+            season,
+            episode,
+            duration,
+        };
+        let nearby = nearby(player, session, season, episode.episode);
+        themes::listen(url, episode, part, nearby)
+    };
+    player.overlay.heard.push(kind);
+    player.overlay.listening = listening;
+}
+
+fn on_this_device(url: &str) -> bool {
+    ["http://127.0.0.1", "http://localhost", "http://[::1]"]
+        .iter()
+        .any(|host| url.starts_with(host))
 }
 
 fn tick_scrobble(player: &mut PlayerSession, session: &SessionHandle, snapshot: &Snapshot) {
@@ -509,8 +642,8 @@ fn tick_scrobble(player: &mut PlayerSession, session: &SessionHandle, snapshot: 
             "nowMs": now,
             "lastSavedAtMs": player.overlay.last_saved_at_ms,
             "lastScrobble": player.overlay.last_scrobble,
-            "watchedAtPercent": snapshot.pointer("/profile/active/scrobbleWatchedPercent"),
-            "speed": player.speed,
+            "watchedAtPercent": player.overlay.saved.get("scrobbleWatchedPercent"),
+            "speed": player.rate(),
             "lastPaused": player.overlay.last_paused,
             "lastPositionMs": player.overlay.last_position.map(|(position, _)| (position * 1000.0) as i64),
             "elapsedMs": player.overlay.last_position.map_or(0, |(_, at)| at.elapsed().as_millis() as i64),
@@ -537,10 +670,21 @@ pub(super) fn tick(
     video: &mut dyn VideoBackend,
     snapshot: &Snapshot,
 ) -> bool {
-    let profile = snapshot.pointer("/profile/active").unwrap_or(&Value::Null);
     if player.overlay.prefs.is_none() {
+        let saved = preferences(snapshot);
         player.overlay.prefs =
-            core_value("playbackPreferencesPlan", profile.clone()).map(without_nulls);
+            core_value("playbackPreferencesPlan", saved.clone()).map(without_nulls);
+        player.overlay.saved = Arc::new(saved);
+        let shared = snapshot
+            .pointer("/watchTogether/roomCode")
+            .is_some_and(|room| !room.is_null());
+        if !shared && let Some(speed) = player.overlay.start_speed() {
+            player.speed = speed;
+        }
+    }
+    if !player.overlay.tracks_applied && player.loaded_url.is_some() && video.track_count() > 0 {
+        let saved = player.overlay.saved.clone();
+        apply_tracks(player, video, &saved);
     }
     if !player.status.has_frame {
         return false;
@@ -564,15 +708,28 @@ pub(super) fn tick(
     if wants_segments {
         advance_lookup(player, session, snapshot);
     }
-    if !player.overlay.tracks_applied {
-        apply_tracks(player, video, profile);
-    }
-    load_addon_subtitles(player, session, video, snapshot, profile);
+    let saved = player.overlay.saved.clone();
+    load_addon_subtitles(player, session, video, snapshot, &saved);
     tick_scrobble(player, session, snapshot);
     refresh_plan(player);
+    listen_for_themes(player, session, snapshot);
     prefetch_next_streams(player, session, snapshot);
     auto_skip(player, video);
     player.overlay.countdown_done()
+}
+
+fn subtitle_hints(snapshot: &Snapshot) -> String {
+    snapshot
+        .pointer("/player/currentStreamIndex")
+        .and_then(Value::as_u64)
+        .and_then(|index| {
+            snapshot
+                .pointer("/player/currentStreams")?
+                .get(index as usize)
+        })
+        .and_then(|stream| core_value("playbackPreparePlan", json!({"stream": stream})))
+        .and_then(|plan| Some(plan.get("subtitleExtraArgs")?.as_str()?.to_owned()))
+        .unwrap_or_default()
 }
 
 fn load_addon_subtitles(
@@ -591,8 +748,11 @@ fn load_addon_subtitles(
             .and_then(Value::as_str);
         let content_type = player.meta.get("type").and_then(Value::as_str);
         if let (Some(id), Some(content_type)) = (id, content_type) {
-            overlay.addon_subtitles_request =
-                Some(session.fetch_addon_subtitles(content_type.to_owned(), id.to_owned()));
+            overlay.addon_subtitles_request = Some(session.fetch_addon_subtitles(
+                content_type.to_owned(),
+                id.to_owned(),
+                subtitle_hints(snapshot),
+            ));
         }
         return;
     }
@@ -671,7 +831,9 @@ pub(super) fn load_addon_subtitle(
         args.push(lang.to_owned());
     }
     video.command(VideoCommand::Mpv(args));
-    player.overlay.addon_loaded.insert(index);
+    if !player.overlay.addon_loaded.contains(&index) {
+        player.overlay.addon_loaded.push(index);
+    }
 }
 
 fn prefetch_next_streams(player: &mut PlayerSession, session: &SessionHandle, snapshot: &Snapshot) {
@@ -761,7 +923,7 @@ pub(super) fn finish(
             "timePos": player.status.position,
             "duration": player.status.duration,
             "playbackStarted": true,
-            "prefs": snapshot.pointer("/profile/active"),
+            "prefs": preferences(snapshot),
             "scrobbleTraktPause": true,
         }),
     );

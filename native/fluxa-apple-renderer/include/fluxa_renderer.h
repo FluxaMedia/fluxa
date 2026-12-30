@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct FluxaRenderer FluxaRenderer;
@@ -36,8 +37,10 @@ void fluxa_renderer_push_action(const FluxaRenderer *renderer, const char *json)
 bool fluxa_renderer_back(const FluxaRenderer *renderer);
 int32_t fluxa_renderer_pip_state(const FluxaRenderer *renderer);
 bool fluxa_renderer_take_launch_sound(void);
-char *fluxa_renderer_poll_video(void);
-void fluxa_renderer_video_status(double position, double duration, bool paused, bool has_frame, float buffering, const char *error);
+void fluxa_video_attach(void *layer, const char *config_dir);
+char *fluxa_video_report(void);
+void fluxa_video_reset_volume(void);
+void fluxa_renderer_set_external_display(const FluxaRenderer *renderer, bool active);
 void fluxa_renderer_destroy(FluxaRenderer *renderer);
 void fluxa_renderer_string_free(char *value);
 
@@ -57,10 +60,18 @@ char *fluxa_renderer_accessibility_tree(const FluxaRenderer *renderer);
 char *fluxa_renderer_poll_actions(const FluxaRenderer *renderer);
 char *fluxa_renderer_take_app_icon(const FluxaRenderer *renderer);
 char *fluxa_renderer_take_open_url(const FluxaRenderer *renderer);
+char *fluxa_renderer_take_external_play(const FluxaRenderer *renderer);
+void fluxa_renderer_external_finished(const FluxaRenderer *renderer, double position);
+void fluxa_renderer_external_failed(const FluxaRenderer *renderer);
+void fluxa_renderer_offer_fonts(const FluxaRenderer *renderer);
+bool fluxa_renderer_take_font_request(const FluxaRenderer *renderer);
+void fluxa_renderer_font_picked(const FluxaRenderer *renderer, const char *path);
 
 void fluxa_renderer_scroll(const FluxaRenderer *renderer, float delta_y);
 void fluxa_renderer_pointer(const FluxaRenderer *renderer, uint32_t phase, float x, float y);
 void fluxa_renderer_key_down(const FluxaRenderer *renderer, uint32_t key);
+void fluxa_renderer_confirm_key(const FluxaRenderer *renderer, bool pressed);
+void fluxa_renderer_cancel_confirm(const FluxaRenderer *renderer);
 void fluxa_renderer_text_input(const FluxaRenderer *renderer, const char *text);
 int64_t fluxa_renderer_focused_node(const FluxaRenderer *renderer);
 void fluxa_renderer_focus_node(const FluxaRenderer *renderer, uint64_t node);

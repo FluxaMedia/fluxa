@@ -16,12 +16,12 @@ pub(super) struct ClientFetcher(pub(super) Client);
 const ANIDB_GAP: Duration = Duration::from_secs(2);
 const DEBRID_POLLS: usize = 36;
 
-static ANIDB_NEXT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+static ANIDB_NEXT: std::sync::Mutex<Option<web_time::Instant>> = std::sync::Mutex::new(None);
 
 async fn anidb_turn() {
     let wait = {
         let mut next = ANIDB_NEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let now = std::time::Instant::now();
+        let now = web_time::Instant::now();
         let slot = next.filter(|at| *at > now).unwrap_or(now);
         *next = Some(slot + ANIDB_GAP);
         slot - now

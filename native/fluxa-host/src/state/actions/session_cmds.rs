@@ -1,11 +1,23 @@
 use super::*;
 
-pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option<Vec<Value>> {
+pub(crate) fn session_commands(
+    action: &NativeAction,
+    profile: &Value,
+    saved: &Value,
+) -> Option<Vec<Value>> {
     let commands = match action {
-        NativeAction::CoreCommand { command } => vec![command.clone()],
+        NativeAction::CoreCommand { command } => {
+            if command["type"] == "clearPlaybackProgressRequested"
+                && let Some(id) = command.pointer("/meta/id").and_then(Value::as_str)
+            {
+                fluxa_ui::crumble(id);
+            }
+            vec![command.clone()]
+        }
         NativeAction::LoadMore { .. } => Vec::new(),
         NativeAction::Folder { .. }
         | NativeAction::DetailModal { .. }
+        | NativeAction::Browse { .. }
         | NativeAction::OpenDetailPage => {
             return None;
         }
@@ -22,7 +34,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
                 json!({
                     "type": "refreshContinueWatchingRequested",
                     "profile": profile,
-                    "language": profile_language(profile),
+                    "language": profile_language(saved),
                     "source": "navigation",
                 }),
             ],
@@ -78,7 +90,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
                 "type": "detailLoadRequested",
                 "id": id,
                 "contentType": item_type,
-                "language": profile_language(profile),
+                "language": profile_language(saved),
                 "profile": profile,
                 "preview": match action {
                     NativeAction::Detail { preview, .. } => preview.clone(),
@@ -89,11 +101,14 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
                 "type": "detailSecondaryRequested",
                 "id": id,
                 "contentType": item_type,
-                "language": profile_language(profile),
+                "language": profile_language(saved),
                 "profile": profile,
             }),
         ],
         NativeAction::ToggleWatchlist { item } => {
+            if let Some(id) = item.get("id").and_then(Value::as_str) {
+                fluxa_ui::crumble(id);
+            }
             vec![json!({"type": "toggleWatchlistRequested", "item": item, "profile": profile})]
         }
         NativeAction::ToggleFavorite { item } => {
@@ -116,7 +131,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
         }
         NativeAction::StartPlayback { item } => {
             vec![crate::playback::player::direct_playback_command(
-                item, profile,
+                item, profile, saved,
             )]
         }
         NativeAction::PlayTrailer { .. }
@@ -124,6 +139,7 @@ pub(crate) fn session_commands(action: &NativeAction, profile: &Value) -> Option
         | NativeAction::AccountToggle { .. }
         | NativeAction::LogOut
         | NativeAction::MediaServer { .. }
+        | NativeAction::Usenet { .. }
         | NativeAction::MediaCommand { .. }
         | NativeAction::OpenFile { .. }
         | NativeAction::OauthCallback { .. }

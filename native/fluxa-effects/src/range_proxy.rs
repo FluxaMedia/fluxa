@@ -2,7 +2,8 @@ use crate::executor::BundledRoots;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 const CHUNK: u64 = 8 * 1024 * 1024;
 

@@ -2,7 +2,8 @@
   "type": "fixed",
   "props": {
     "x": "{tip.x}",
-    "y": "{tip.y}"
+    "y": "{tip.y}",
+    "above": "{tip.above}"
   },
   "children": [
     {

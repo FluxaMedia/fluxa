@@ -33,7 +33,7 @@ fn hdr10_plus_replaces_plain_hdr() {
 #[test]
 fn behavior_hint_size_wins_over_text() {
     let found = labels("1080p 2.1 GB", Some(3_221_225_472));
-    assert!(found.contains(&"3.00 GB".to_owned()));
+    assert!(found.contains(&"3.22 GB".to_owned()));
     assert!(!found.contains(&"2.1 GB".to_owned()));
 }
 
@@ -105,13 +105,16 @@ fn custom_badge_needs_name_and_valid_regex() {
 #[test]
 fn theme_colours_built_in_badges() {
     let options = Options {
-        theme: Theme::Classic,
+        theme: Theme::from_name("classic"),
         ..Options::default()
     };
-    let plain = parse("2160p HDR", None, options, &Rules::default());
-    assert!(plain.iter().all(|badge| badge.look.fill.is_none()));
-    let vivid = parse("2160p HDR", None, Options::default(), &Rules::default());
-    assert!(vivid.iter().all(|badge| badge.look.fill.is_some()));
+    let glass = parse("2160p HDR", None, options, &Rules::default());
+    assert!(glass.iter().all(|badge| badge.look.glass));
+    let sunset = Theme::from_name("sunset");
+    assert_ne!(
+        sunset.look(BadgeKind::Hdr),
+        Theme::default().look(BadgeKind::Hdr)
+    );
 }
 
 fn playing_labels(text: &str, playing: &Playing) -> Vec<String> {

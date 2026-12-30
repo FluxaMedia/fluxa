@@ -14,6 +14,10 @@ pub(crate) fn form_factor(requested: &str) -> String {
     setting("FLUXA_PREVIEW_FORM").unwrap_or_else(|| requested.to_owned())
 }
 
+pub(crate) fn platform() -> Option<fluxa_ui::UiPlatform> {
+    fluxa_ui::UiPlatform::parse(&setting("FLUXA_PREVIEW_PLATFORM")?)
+}
+
 pub(crate) fn fixture_snapshot(live: &crate::Snapshot) -> Option<crate::Snapshot> {
     static SNAPSHOT: std::sync::OnceLock<Option<serde_json::Value>> = std::sync::OnceLock::new();
     let fixture = SNAPSHOT
@@ -146,6 +150,21 @@ pub(crate) fn update() -> Option<(fluxa_ui::UpdateState, bool)> {
     })
 }
 
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+pub(crate) fn whats_new() -> Option<fluxa_updater::WhatsNew> {
+    (setting("FLUXA_PREVIEW_UPDATE")? == "whatsnew").then(|| {
+        fluxa_updater::summarize(
+            "1.8.0",
+            "- feat: show what changed after an update\n- fix(tv): keep focus on the sources screen\n- fix(sync): remove entries from Continue Watching\n- perf: open the home screen sooner",
+        )
+    })
+}
+
 pub(crate) fn guide_fixture() -> Option<(i64, serde_json::Value)> {
     if setting("FLUXA_PREVIEW").as_deref() != Some("live") {
         return None;
@@ -253,12 +272,6 @@ pub(crate) fn guide_fixture() -> Option<(i64, serde_json::Value)> {
     Some((NOW, guide))
 }
 
-pub(crate) fn gallery() -> Option<String> {
-    let target = setting("FLUXA_PREVIEW")?;
-    let scene = target.strip_prefix("gallery")?;
-    Some(scene.trim_start_matches('/').to_owned())
-}
-
 pub(crate) fn seed_profiles(storage: &fluxa_effects::Storage) {
     let Some(target) = setting("FLUXA_PREVIEW") else {
         return;
@@ -337,6 +350,15 @@ pub(crate) fn play_demo(state: &mut RendererState) {
     }
 }
 
+const PEOPLE: [(&str, &str); 6] = [
+    ("Mira Vale", "First Actor"),
+    ("Tomas Reed", "Second Actor"),
+    ("Captain Anouk", "Third Actor"),
+    ("Lena Hart", "Fourth Actor"),
+    ("Oskar Finn", "Fifth Actor"),
+    ("The Archivist", "Sixth Actor"),
+];
+
 pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
     let Some(scene) = player_scene() else {
         return;
@@ -367,7 +389,8 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
         kind: fluxa_ui::SkipKind::Intro,
     }];
     model.title = "Beyond the Lighthouse".to_owned();
-    model.background = Some("https://image.tmdb.org/t/p/w1280/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg".to_owned());
+    model.background =
+        Some("https://image.tmdb.org/t/p/w1280/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg".to_owned());
     model.season_episode = Some((1, 3));
     model.episode_title = Some("Low Pressure".to_owned());
     model.synopsis = Some("The crew follows a faint signal across the ridge, and every answer they find raises a harder question about who sent it and why they were meant to listen.".to_owned());
@@ -380,6 +403,10 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
     model.has_previous = true;
     model.has_episodes = true;
     match scene.as_str() {
+        "external" => {
+            model.external = true;
+            model.status = None;
+        }
         "sources" => {
             model.passthrough = false;
             model.sources = Some(std::sync::Arc::new(sample_sources()));
@@ -527,6 +554,27 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
             model.show_pause_info = true;
             model.description =
                 Some("Fixture description for the pause overlay used in visual tests.".to_owned());
+            model.people = PEOPLE
+                .iter()
+                .map(|(role, name)| fluxa_ui::DetailCastMember {
+                    name: (*name).to_owned(),
+                    role: Some((*role).to_owned()),
+                    photo: None,
+                })
+                .collect();
+        }
+        "speakers" => {
+            model.speakers = PEOPLE
+                .iter()
+                .take(4)
+                .enumerate()
+                .map(|(index, (name, actor))| fluxa_ui::PlayerSpeaker {
+                    name: (*name).to_owned(),
+                    actor: Some((*actor).to_owned()),
+                    photo: None,
+                    speaking: index == 0,
+                })
+                .collect();
         }
         "stats" => {
             let rows = |items: &[(&str, &str)]| {
@@ -616,10 +664,6 @@ pub(crate) fn watch_demo() -> bool {
     setting("FLUXA_PREVIEW_WATCH").is_some()
 }
 
-pub(crate) fn outlines() -> bool {
-    setting("FLUXA_PREVIEW_OUTLINE").is_some()
-}
-
 static NEXT_CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
 
 pub(crate) fn next_check() -> Option<Instant> {
@@ -648,11 +692,13 @@ fn changed_file(
 pub(crate) fn reload_tokens() {
     static STYLES: std::sync::Mutex<Option<std::time::SystemTime>> = std::sync::Mutex::new(None);
     if let Some(path) = changed_file("FLUXA_PREVIEW_STYLES", &STYLES) {
-        let loaded = std::fs::read_to_string(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|json| fluxa_ui::reload_styles(&json));
-        if let Err(error) = loaded {
-            host_log(format!("styles not reloaded: {error}"));
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                for problem in fluxa_ui::reload_styles(&text) {
+                    host_log(format!("{problem}"));
+                }
+            }
+            Err(error) => host_log(format!("styles not reloaded: {error}")),
         }
     }
 }
@@ -664,7 +710,6 @@ pub(crate) fn enter_offline_profile(state: &mut RendererState) {
         return;
     };
     if target == "profiles"
-        || target.starts_with("gallery")
         || state.session.is_none()
         || (state.welcome.is_none() && state.profiles.is_none())
         || DONE.swap(true, Ordering::Relaxed)
@@ -798,6 +843,9 @@ pub(crate) fn start(state: &mut RendererState) {
 }
 
 pub(crate) fn queue_route(state: &mut RendererState) {
+    let inset = |name| setting(name).and_then(|value| value.parse::<f32>().ok()).unwrap_or(0.0);
+    state.safe_bottom = inset("FLUXA_PREVIEW_SAFE_BOTTOM");
+    state.keyboard_inset = inset("FLUXA_PREVIEW_KEYBOARD");
     let Some(target) = setting("FLUXA_PREVIEW") else {
         return;
     };

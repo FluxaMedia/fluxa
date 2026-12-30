@@ -21,6 +21,7 @@ pub(crate) fn changed() -> Option<web_time::Instant> {
 pub(crate) fn begin_frame(idle: bool) {
     use std::sync::atomic::Ordering::Relaxed;
     WAKE.store(false, Relaxed);
+    super::safe::frame_drawn();
     let idle = idle && !DIRTY.swap(false, Relaxed);
     if idle {
         let frames = IDLE_FRAMES.fetch_add(1, Relaxed) + 1;
@@ -87,7 +88,9 @@ pub(crate) fn tree(
         Extra::Search(_) => "search",
         Extra::Toast(_) | Extra::PlayerToast(_) => "toast",
         Extra::Tip(_) => "tip",
+        Extra::Inspector(_) => "inspector",
         Extra::Update(_) => "update",
+        Extra::WhatsNew(_) => "whatsnew",
         Extra::Window(..) => "window",
         Extra::Trailer(_) => "trailer",
         Extra::Mini(_) => "mini",
@@ -128,16 +131,34 @@ pub(crate) fn tree(
         .map(|mut fields| fields.snapshot())
         .unwrap_or_default();
     let mut nav = fluxa_ui::nav_data(match route {
-        Route::Calendar => "library",
         Route::Detail => "home",
+        Route::Library if library.downloads_open => "downloads",
         _ => screen,
     });
 
-    let behavior = settings
-        .values
-        .get("navSidebarMode")
-        .and_then(Value::as_str)
-        .unwrap_or("hover");
+    let overlay = nav["sidebarOverlay"] == true;
+    nav["sidebarStyle"] = json!(match (overlay, fluxa_ui::nav_hot()) {
+        (false, _) => "",
+        (true, true) => "transparent-sidebar",
+        (true, false) => "transparent-sidebar resting",
+    });
+    let behavior = if overlay {
+        "collapsed"
+    } else {
+        settings
+            .values
+            .get("navSidebarMode")
+            .and_then(Value::as_str)
+            .unwrap_or("hover")
+    };
+    let behavior = if behavior == "hover"
+        && fluxa_ui::nav_hot()
+        && home.form_factor != UiFormFactorJson::Mobile
+    {
+        "expanded"
+    } else {
+        behavior
+    };
     let current = page.as_deref().and_then(|page| page.strip_prefix("page."));
     nav["pages"] = json!(
         ACTIVE
@@ -186,7 +207,7 @@ pub(crate) fn tree(
             discover.results.last().and_then(|card| card.id.as_deref()),
             discover.next_page.as_ref().map(json_key),
             discover.generation,
-            &discover.query,
+            discover.searching,
             &discover.content_type,
             &discover.selected_catalog_key,
             &discover.selected_extra_value,
@@ -201,15 +222,19 @@ pub(crate) fn tree(
         hasher.finish()
     } else if route == Route::Settings {
         json_key(&prefs)
+    } else if route == Route::Detail {
+        detail_key(detail)
+    } else if route == Route::Calendar {
+        calendar_key(calendar)
     } else {
-        json_key(&screen_data())
+        0
     };
     let screen_key = {
         let mut hasher = fluxa_ui::FastHasher::default();
         (screen_key, Arc::as_ptr(&library.personal) as usize).hash(&mut hasher);
         hasher.finish()
     };
-    let extra_data = match extra {
+    let build_extra = || match extra {
         Extra::Profiles(model) => fluxa_ui::profiles_data(model, home.form_factor.into()),
         Extra::Player(model) => {
             fluxa_ui::player_data_for(model, matches!(home.form_factor, UiFormFactorJson::Mobile))
@@ -231,35 +256,58 @@ pub(crate) fn tree(
         }),
         Extra::Watch(model) => fluxa_ui::watch_data(model),
         Extra::Update(version) => json!({"version": version}),
-        Extra::Trailer(state) => state.clone(),
-        Extra::Window(full, trailer) => json!({
-            "icon": if full { "CornersIn" } else { "CornersOut" },
-            "trailer": trailer,
-        }),
+        Extra::Trailer(data) | Extra::Inspector(data) | Extra::WhatsNew(data) => (*data).clone(),
+        Extra::Window(full) => json!({"icon": if full { "CornersIn" } else { "CornersOut" }}),
         Extra::Tip(tip) => json!({
             "text": tip.text,
             "x": tip.rect.center().x,
             "y": tip.rect.bottom() + 8.0,
+            "above": tip.rect.top() - 8.0,
         }),
         Extra::None => Value::Null,
     };
-    ext::start(&skin);
+    let (extra_key, built) = match extra {
+        Extra::Modal => (detail_key(detail), None),
+        Extra::Folder(model, tab) => (folder_key(model, tab), None),
+        _ => {
+            let data = build_extra();
+            (json_key(&data), Some(data))
+        }
+    };
+    if let Some(active) = ACTIVE.read().ok().and_then(|slot| slot.clone()) {
+        ext::start(&active);
+    }
     let content = fingerprint(
         screen,
         &skin,
         home,
         settings,
-        fields_key,
-        &nav,
-        &(hero_key(home), screen_key, json_key(&extra_data)),
+        nav["rail"] == true,
+        &(hero_key(home), screen_key, extra_key),
         ext::version(),
     );
-    let base = if home.hero_pinned() && skin.reads(screen, "home") {
+    let base = {
         let mut hasher = fluxa_ui::FastHasher::default();
-        (content, &home.focus_card).hash(&mut hasher);
+        content.hash(&mut hasher);
+        if skin.reads(screen, "home") {
+            (
+                trailer_item(home),
+                home.trailer_sound,
+                home.hero_pinned().then_some(home.hero_source()),
+                home.hero_open,
+            )
+                .hash(&mut hasher);
+        }
+        if skin.reads(screen, "nav") {
+            json_key(&nav).hash(&mut hasher);
+        }
+        if skin.reads(screen, "fields") {
+            fields_key.hash(&mut hasher);
+        }
+        if route == Route::Discover && skin.reads(screen, "discover") {
+            discover.query.hash(&mut hasher);
+        }
         hasher.finish()
-    } else {
-        content
     };
     let key = tree_key(base, &windows);
     if let Ok(cache) = CACHE.lock()
@@ -278,6 +326,7 @@ pub(crate) fn tree(
         .unwrap_or("en")
         .to_owned();
     let mut previous_base = None;
+    let mut patched = Vec::new();
     let cached = DATA.lock().ok().and_then(|mut cache| {
         let entry = cache.get_mut(screen)?;
         if entry.content != content {
@@ -285,10 +334,25 @@ pub(crate) fn tree(
         }
         if entry.base != base {
             let data = Arc::get_mut(&mut entry.value)?;
-            if data["home"]["pinned"] != true {
-                return None;
+            if data["home"].is_object() {
+                patched.extend(patch(data, "home", live_home(home)));
             }
-            data["home"]["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
+            patched.extend(patch(data, "nav", entries(&nav)));
+            let typed = json!(*fields);
+            if let Some(kept) = data["fields"].as_object_mut() {
+                kept.retain(|name, _| {
+                    let keep = typed.get(name).is_some();
+                    if !keep {
+                        patched.push(slot_path("fields", name));
+                    }
+                    keep
+                });
+            }
+            patched.extend(patch(data, "fields", entries(&typed)));
+            if data["discover"].is_object() {
+                let query = json!(discover.query);
+                patched.extend(patch(data, "discover", vec![("query", query)]));
+            }
             previous_base = Some(entry.base);
             entry.base = base;
         }
@@ -298,11 +362,13 @@ pub(crate) fn tree(
         && let Ok(mut caches) = RESOLVE.lock()
         && let Some((cache, _)) = caches.get_mut(screen)
     {
-        cache.update_data_path(previous, base, "home.focusHero");
+        let paths: Vec<_> = patched.iter().map(String::as_str).collect();
+        cache.update_data_paths(previous, base, &paths);
     }
     let data = match cached {
         Some(data) => data,
         None => {
+            let extra_data = built.unwrap_or_else(build_extra);
             let active = match route {
                 Route::Calendar => 1,
                 Route::Library if library.downloads_open => 2,
@@ -325,8 +391,16 @@ pub(crate) fn tree(
             })
             .collect();
             fluxa_ui::set_top_numbers(settings.top_numbers());
+            let mut rows_id = RowsKey::default();
             let home_data = if skin.reads(screen, "home") {
-                home_value(home, settings, library, screen == "home")?
+                let rows = if skin.reads(screen, "home.rows") {
+                    let landscape = settings.poster_landscape();
+                    rows_id = rows_identity(home, &library.personal, landscape);
+                    home_rows(screen, home, &library.personal, landscape, rows_id)?
+                } else {
+                    json!([])
+                };
+                home_value(home, library, screen == "home", rows)?
             } else {
                 Value::Null
             };
@@ -345,7 +419,9 @@ pub(crate) fn tree(
                 "search": if matches!(extra, Extra::Search(_)) { extra_data.clone() } else { Value::Null },
                 "toast": if matches!(extra, Extra::Toast(_) | Extra::PlayerToast(_)) { extra_data.clone() } else { Value::Null },
                 "tip": if matches!(extra, Extra::Tip(_)) { extra_data.clone() } else { Value::Null },
+                "inspector": if matches!(extra, Extra::Inspector(_)) { extra_data.clone() } else { Value::Null },
                 "update": if matches!(extra, Extra::Update(_)) { extra_data.clone() } else { Value::Null },
+                "whatsnew": if matches!(extra, Extra::WhatsNew(_)) { extra_data.clone() } else { Value::Null },
                 "window": if matches!(extra, Extra::Window(..)) { extra_data.clone() } else { Value::Null },
                 "trailer": if matches!(extra, Extra::Trailer(_)) { extra_data.clone() } else { Value::Null },
                 "mini": if matches!(extra, Extra::Mini(_)) { extra_data.clone() } else { Value::Null },
@@ -384,7 +460,14 @@ pub(crate) fn tree(
                     library,
                 ),
                 Some("discover") => {
-                    decorate_list(&mut data["discover"]["results"], &discover.results, library)
+                    decorate_list(&mut data["discover"]["results"], &discover.results, library);
+                    let sections = data["discover"]["sections"].as_array_mut();
+                    for (section, source) in
+                        sections.into_iter().flatten().zip(&discover.sections)
+                    {
+                        let cards = &discover.results[source.start..source.start + source.len];
+                        decorate_list(&mut section["cards"], cards, library);
+                    }
                 }
                 _ => {}
             }
@@ -400,6 +483,23 @@ pub(crate) fn tree(
                     decorate_list(&mut row["cards"], &source.cards, library);
                 }
             }
+            match slot {
+                Some("library") => {
+                    fluxa_ui::publish_screen_cards(screen, &[library.cards(library_tab)])
+                }
+                Some("discover") => fluxa_ui::publish_screen_cards(screen, &[&discover.results]),
+                Some("detail") => {
+                    fluxa_ui::publish_screen_cards(screen, &[&detail.similar, &detail.franchise])
+                }
+                _ => {}
+            }
+            if let Extra::Folder(model, tab) = extra {
+                let tab = tab.min(model.tabs.len().saturating_sub(1));
+                let rows = model.home_rows();
+                let mut lists = vec![model.cards(tab)];
+                lists.extend(rows.iter().map(|row| &row.cards[..]));
+                fluxa_ui::publish_screen_cards(screen, &lists);
+            }
             let data = Arc::new(data);
             if let Ok(mut cache) = DATA.lock()
                 && let Some(old) = cache.insert(
@@ -407,6 +507,7 @@ pub(crate) fn tree(
                     ScreenData {
                         content,
                         base,
+                        rows: rows_id,
                         value: data.clone(),
                     },
                 )
@@ -419,38 +520,191 @@ pub(crate) fn tree(
     resolve_screen(&skin, screen, home, settings, &data, base, windows, stamp)
 }
 
-fn home_value(
+pub(super) type RowsKey = (usize, u64, usize, bool, u64);
+
+struct Prepared {
+    key: RowsKey,
+    _personal: Arc<fluxa_ui::PersonalIndex>,
+    rows: Value,
+    cards: fluxa_ui::CardIndex,
+}
+
+static PREPARED: Mutex<Vec<Prepared>> = Mutex::new(Vec::new());
+
+const PREPARED_KEPT: usize = 2;
+
+fn rows_identity(
     home: &HomeModel,
-    settings: &SettingsModel,
-    library: &fluxa_ui::LibraryModel,
-    expandable: bool,
+    personal: &Arc<fluxa_ui::PersonalIndex>,
+    landscape: bool,
+) -> RowsKey {
+    (
+        home.rows.as_ptr() as usize,
+        home_cards_key(home),
+        Arc::as_ptr(personal) as usize,
+        landscape,
+        fluxa_ui::top_numbers_key(),
+    )
+}
+
+fn build_rows(
+    home: &HomeModel,
+    personal: &fluxa_ui::PersonalIndex,
+    landscape: bool,
 ) -> Option<Value> {
-    let mut home_data = serde_json::to_value(home).ok()?;
-    home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
-    home_data["pinned"] = json!(home.hero_pinned());
-    if home.hero_pinned() {
-        home_data["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
-    }
-    home_data["addonsPage"] = json!(fluxa_ui::addons_page());
-    let landscape = settings.poster_landscape();
-    for (row_index, (row, data)) in home
-        .rows
-        .iter()
-        .zip(home_data["rows"].as_array_mut()?)
-        .enumerate()
-    {
+    let mut rows = serde_json::to_value(&*home.rows).ok()?;
+    for (row_index, (row, data)) in home.rows.iter().zip(rows.as_array_mut()?).enumerate() {
         for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
             card["homeRow"] = json!(row_index + 1);
             card["homeColumn"] = json!(index);
+            card["folder"] = json!(if row.kind == fluxa_ui::HomeRowKind::Collection {
+                "true"
+            } else {
+                ""
+            });
             if landscape && row.kind != fluxa_ui::HomeRowKind::Collection {
                 card["shape"] = json!("landscape");
             }
             if let Some(rank) = fluxa_ui::poster_rank(&row.title, row.kind, index) {
                 card["rank"] = json!(rank);
             }
-            decorate(card, &row.cards[index], library);
+            decorate(card, &row.cards[index], personal);
+            fluxa_skin::sign(card);
+        }
+        fluxa_skin::sign(data);
+    }
+    Some(rows)
+}
+
+fn index_home(home: &HomeModel) -> fluxa_ui::CardIndex {
+    fluxa_ui::index_cards(
+        std::iter::once(&home.cards).chain(home.rows.iter().map(|row| &row.cards)),
+    )
+}
+
+pub(crate) fn prepare_home(
+    home: &HomeModel,
+    personal: &Arc<fluxa_ui::PersonalIndex>,
+    landscape: bool,
+) {
+    slides_digest(home);
+    let key = rows_identity(home, personal, landscape);
+    let Some(rows) = build_rows(home, personal, landscape) else {
+        return;
+    };
+    let cards = index_home(home);
+    if let Ok(mut prepared) = PREPARED.lock() {
+        prepared.push(Prepared {
+            key,
+            _personal: personal.clone(),
+            rows,
+            cards,
+        });
+        if prepared.len() > PREPARED_KEPT {
+            crate::state::sync::retire(prepared.remove(0).rows);
         }
     }
+}
+
+fn same_rows(a: RowsKey, b: RowsKey) -> bool {
+    (a.0, a.1, a.3, a.4) == (b.0, b.1, b.3, b.4)
+}
+
+fn redecorate(rows: &mut Value, home: &HomeModel, personal: &fluxa_ui::PersonalIndex) {
+    for (row, data) in home
+        .rows
+        .iter()
+        .zip(rows.as_array_mut().into_iter().flatten())
+    {
+        let mut changed = false;
+        for (card, source) in data["cards"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .zip(row.cards.iter())
+        {
+            if decorate_personal(card, source, personal) {
+                fluxa_skin::sign(card);
+                changed = true;
+            }
+        }
+        if changed {
+            fluxa_skin::sign(data);
+        }
+    }
+}
+
+fn home_rows(
+    screen: &str,
+    home: &HomeModel,
+    personal: &Arc<fluxa_ui::PersonalIndex>,
+    landscape: bool,
+    key: RowsKey,
+) -> Option<Value> {
+    let ready = PREPARED.lock().ok().and_then(|mut prepared| {
+        let at = prepared
+            .iter()
+            .position(|entry| entry.key == key)
+            .or_else(|| prepared.iter().position(|entry| same_rows(entry.key, key)))?;
+        Some(prepared.remove(at))
+    });
+    if let Some(mut ready) = ready {
+        if ready.key != key {
+            redecorate(&mut ready.rows, home, personal);
+        }
+        crate::state::sync::retire(fluxa_ui::publish_cards(ready.cards));
+        return Some(ready.rows);
+    }
+    let old = DATA.lock().ok().and_then(|mut cache| {
+        cache
+            .get(screen)
+            .filter(|entry| same_rows(entry.rows, key))?;
+        cache.remove(screen)
+    });
+    if let Some(mut old) = old {
+        let kept = old.rows;
+        let rows = Arc::get_mut(&mut old.value)
+            .and_then(|data| data.get_mut("home")?.get_mut("rows").map(Value::take));
+        crate::state::sync::retire(old);
+        if let Some(mut rows) = rows.filter(Value::is_array) {
+            if kept != key {
+                redecorate(&mut rows, home, personal);
+            }
+            return Some(rows);
+        }
+    }
+    let rows = build_rows(home, personal, landscape)?;
+    crate::state::sync::retire(fluxa_ui::publish_cards(index_home(home)));
+    Some(rows)
+}
+
+fn home_value(
+    home: &HomeModel,
+    library: &fluxa_ui::LibraryModel,
+    expandable: bool,
+    rows: Value,
+) -> Option<Value> {
+    let mut home_data = serde_json::to_value(home).ok()?;
+    home_data["heroSlides"] = fluxa_ui::hero_slides_data(home);
+    for (hero, slide) in home
+        .hero_slides
+        .iter()
+        .zip(home_data["heroSlides"].as_array_mut()?)
+    {
+        let saved = hero
+            .item_id
+            .as_deref()
+            .and_then(|id| library.personal.get(id))
+            .is_some_and(|personal| personal.saved);
+        slide["saved"] = json!(saved);
+    }
+    home_data["pinned"] = json!(home.hero_pinned());
+    if home.hero_pinned() {
+        home_data["focusHero"] = fluxa_ui::focus_hero_data(home).unwrap_or_default();
+    }
+    home_data["heroOpen"] = json!(hero_open_class(home));
+    home_data["addonsPage"] = json!(fluxa_ui::addons_page());
+    home_data["rows"] = rows;
     for (index, (source, card)) in home
         .cards
         .iter()
@@ -459,7 +713,8 @@ fn home_value(
     {
         card["homeRow"] = json!(0);
         card["homeColumn"] = json!(index);
-        decorate(card, source, library);
+        card["folder"] = json!("");
+        decorate(card, source, &library.personal);
     }
     home_data["categories"] = json!(
         home.categories
@@ -471,6 +726,8 @@ fn home_value(
             }))
             .collect::<Vec<_>>()
     );
+    home_data["trailerItem"] = json!(trailer_item(home));
+    home_data["soundIcon"] = json!(sound_icon(home));
     home_data["lift"] = json!(if home.poster_lift { "true" } else { "" });
     let expand = home.expanded_posters && expandable;
     home_data["hoverDelay"] = if home.poster_hover_preview && !expand {
@@ -483,12 +740,68 @@ fn home_value(
     } else {
         json!("")
     };
-    fluxa_ui::register_cards(
-        home.cards
-            .iter()
-            .chain(home.rows.iter().flat_map(|row| row.cards.iter())),
-    );
     Some(home_data)
+}
+
+fn hero_open_class(home: &HomeModel) -> &'static str {
+    if home.hero_open { "grown" } else { "" }
+}
+
+fn trailer_item(home: &HomeModel) -> &str {
+    home.trailer
+        .as_ref()
+        .filter(|trailer| trailer.texture.is_some() && !trailer.finished)
+        .map_or("", |trailer| trailer.item_id.as_str())
+}
+
+fn sound_icon(home: &HomeModel) -> &'static str {
+    if home.trailer_sound {
+        "Volume"
+    } else {
+        "VolumeMuted"
+    }
+}
+
+fn live_home(home: &HomeModel) -> Vec<(&'static str, Value)> {
+    let mut live = vec![
+        ("trailerItem", json!(trailer_item(home))),
+        ("soundIcon", json!(sound_icon(home))),
+        ("trailer_sound", json!(home.trailer_sound)),
+        ("heroOpen", json!(hero_open_class(home))),
+    ];
+    if home.hero_pinned() {
+        let hero = fluxa_ui::focus_hero_data(home).unwrap_or_default();
+        live.push(("focusHero", hero));
+    }
+    live
+}
+
+fn entries(value: &Value) -> Vec<(&str, Value)> {
+    value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| (name.as_str(), value.clone()))
+        .collect()
+}
+
+fn slot_path(slot: &str, name: &str) -> String {
+    if name.contains(['.', '[']) {
+        slot.to_owned()
+    } else {
+        format!("{slot}.{name}")
+    }
+}
+
+fn patch(data: &mut Value, slot: &str, values: Vec<(&str, Value)>) -> Vec<String> {
+    let mut changed = Vec::new();
+    for (name, value) in values {
+        if data[slot].get(name) != Some(&value) {
+            data[slot][name] = value;
+            changed.push(slot_path(slot, name));
+        }
+    }
+    changed
 }
 
 fn tree_key(base: u64, windows: &fluxa_skin::Windows) -> u64 {
@@ -608,10 +921,16 @@ pub(super) fn prefs_data(
         .get(settings.active_section)
         .is_some_and(|section| section.title == "Theme")
     {
-        data["skins"] = manager_data(settings.language());
+        data["skins"] = manager_data(settings.language(), fields);
     }
-    if let Some(inputs) = data["inputs"].as_array_mut() {
-        for input in inputs {
+    if fluxa_ui::SETTINGS_SECTIONS
+        .get(settings.active_section)
+        .is_some_and(|section| section.title == "Posters")
+    {
+        data["preview"] = json!(fluxa_ui::preview_cards(3, settings.poster_landscape()));
+    }
+    for list in ["leadInputs", "inputs"] {
+        for input in data[list].as_array_mut().into_iter().flatten() {
             let typed = input["key"].as_str().and_then(|key| fields.get(key));
             if let Some(typed) = typed {
                 input["value"] = json!(typed);

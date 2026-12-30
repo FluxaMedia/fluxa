@@ -1,10 +1,11 @@
-use super::{Query, css, math};
+use super::{Query, css, math, names};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
-const SHEET: &str = include_str!("../../../../../shared/skins/default/style.css");
+const SHEET: &str = super::DEFAULT_SHEET;
 
 struct Layer {
+    personal: bool,
     queries: Vec<Query>,
     vars: Vec<(String, String)>,
 }
@@ -21,57 +22,61 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 struct Resolved {
     generation: u64,
     key: Option<crate::geometry::metrics::MetricsKey>,
-    values: Arc<HashMap<String, String, crate::util::fast::Build>>,
+    values: Arc<Values>,
 }
 
 static RESOLVED: Mutex<Option<Resolved>> = Mutex::new(None);
 
-fn build(texts: &[&str]) -> Result<Table, String> {
+fn build(texts: &[&str], personal: &str) -> Result<Table, String> {
     let mut table = Table::default();
-    for (key, vars) in super::defaults::layers() {
-        let queries = match key {
-            Some(key) => vec![Query::parse(&format!("@{key}"))?],
-            None => Vec::new(),
-        };
-        table.layers.push(Layer { queries, vars });
-    }
-    for text in texts {
-        for (keys, vars) in css::root_layers(text)? {
+    let texts = texts.iter().map(|text| (false, *text));
+    for (personal, text) in texts.chain([(true, personal)]) {
+        for (keys, vars) in css::root_layers(&names::modernize(text)) {
             let queries = keys
                 .iter()
                 .map(|key| Query::parse(&format!("@{key}")))
                 .collect::<Result<Vec<_>, _>>()?;
-            table.layers.push(Layer { queries, vars });
+            table.layers.push(Layer {
+                personal,
+                queries,
+                vars,
+            });
         }
     }
     Ok(table)
 }
 
-pub(crate) fn load(extra: &str) -> Result<(), String> {
-    let table = if extra.trim() == SHEET.trim() {
-        build(&[SHEET])?
-    } else {
-        build(&[SHEET, extra])?
+pub(crate) fn load(texts: &[&str], personal: &str) {
+    let texts: Vec<&str> = std::iter::once(SHEET)
+        .chain(
+            texts
+                .iter()
+                .copied()
+                .filter(|text| text.trim() != SHEET.trim()),
+        )
+        .collect();
+    let table = match build(&texts, personal) {
+        Ok(table) => table,
+        Err(_) => return,
     };
     if let Ok(mut slot) = TABLE.write() {
         *slot = Some(Arc::new(table));
     }
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    Ok(())
 }
 
 fn table() -> Arc<Table> {
     if let Some(table) = TABLE.read().ok().and_then(|slot| slot.clone()) {
         return table;
     }
-    let table = Arc::new(build(&[SHEET]).expect("bundled fluxa.css"));
+    let table = Arc::new(build(&[SHEET], "").expect("bundled sheet"));
     if let Ok(mut slot) = TABLE.write() {
         *slot = Some(table.clone());
     }
     table
 }
 
-fn resolved() -> Arc<HashMap<String, String, crate::util::fast::Build>> {
+fn resolved() -> Arc<Values> {
     let generation = GENERATION.load(std::sync::atomic::Ordering::Relaxed);
     let key = crate::geometry::metrics::active_key();
     let mut slot = RESOLVED
@@ -84,16 +89,22 @@ fn resolved() -> Arc<HashMap<String, String, crate::util::fast::Build>> {
         return hit.values.clone();
     }
     let table = table();
-    let mut values: HashMap<String, String, crate::util::fast::Build> = Default::default();
-    for layer in &table.layers {
-        if layer.queries.is_empty() || layer.queries.iter().any(Query::matches) {
-            for (name, value) in &layer.vars {
-                values.insert(name.clone(), value.clone());
+    let mut values: Values = Default::default();
+    for personal in [false, true] {
+        if personal {
+            for (name, value) in fluxa_theme::user::active_vars() {
+                values.insert(names::current(&name).to_owned(), value);
             }
         }
-    }
-    for (name, value) in fluxa_theme::user::active_vars() {
-        values.insert(name, value);
+        for layer in table
+            .layers
+            .iter()
+            .filter(|layer| layer.personal == personal)
+        {
+            if layer.queries.is_empty() || layer.queries.iter().any(Query::matches) {
+                values.extend(layer.vars.iter().cloned());
+            }
+        }
     }
     let values = Arc::new(expand_references(values));
     *slot = Some(Resolved {
@@ -104,30 +115,40 @@ fn resolved() -> Arc<HashMap<String, String, crate::util::fast::Build>> {
     values
 }
 
-fn expand_references(
-    mut values: HashMap<String, String, crate::util::fast::Build>,
-) -> HashMap<String, String, crate::util::fast::Build> {
-    for _ in 0..4 {
-        let snapshot = values.clone();
-        let mut changed = false;
-        for value in values.values_mut() {
-            let Some(start) = value.find("var(--") else {
-                continue;
-            };
-            let Some(end) = value[start..].find(')') else {
-                continue;
-            };
-            let name = &value[start + 6..start + end];
-            if let Some(found) = snapshot.get(name) {
-                value.replace_range(start..start + end + 1, found);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+type Values = HashMap<String, String, crate::util::fast::Build>;
+
+fn expand_references(values: Values) -> Values {
     values
+        .iter()
+        .map(|(name, value)| {
+            if !value.contains("var(--") && !value.contains("calc(") {
+                return (name.clone(), value.clone());
+            }
+            let plain = css::substitute(value, &|used| values.get(used).cloned())
+                .and_then(|text| css::calc(&text, true))
+                .unwrap_or_else(|_| value.clone());
+            (name.clone(), plain)
+        })
+        .collect()
+}
+
+pub(crate) fn is_builtin(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            build(&[SHEET], "")
+                .map(|table| {
+                    table
+                        .layers
+                        .into_iter()
+                        .flat_map(|layer| layer.vars)
+                        .map(|(name, _)| name)
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .contains(name)
 }
 
 pub(crate) fn generation() -> u64 {
@@ -136,17 +157,10 @@ pub(crate) fn generation() -> u64 {
 
 pub(crate) fn color(name: &str) -> Option<crate::gfx::Color32> {
     let values = resolved();
-    let value = values.get(name)?;
-    if value.trim().starts_with("color-mix(") {
-        return super::parse_paint(value.trim()).map(|paint| super::resolve_paint(&paint));
+    match super::parse_paint(values.get(name)?.trim())? {
+        super::Paint::Named(..) => None,
+        paint => Some(super::resolve_paint(&paint)),
     }
-    let color = fluxa_theme::theme::parse_hex_color(name, value.trim()).ok()?;
-    Some(crate::gfx::Color32::from_rgba_unmultiplied(
-        (color.r * 255.0).round() as u8,
-        (color.g * 255.0).round() as u8,
-        (color.b * 255.0).round() as u8,
-        (color.a * 255.0).round() as u8,
-    ))
 }
 
 pub(crate) fn paint(name: &str) -> crate::gfx::Color32 {
@@ -162,16 +176,18 @@ pub(crate) fn px(name: &str) -> f32 {
     let value = values.get(name);
     debug_assert!(value.is_some(), "missing metric --{name}");
     value
-        .and_then(|value| value.trim().trim_end_matches("px").parse::<f32>().ok())
+        .and_then(|value| {
+            let value = value.trim();
+            match value.strip_suffix("rem") {
+                Some(rem) => Some(rem.parse::<f32>().ok()? * px("root-font-size")),
+                None => value.trim_end_matches("px").parse::<f32>().ok(),
+            }
+        })
         .unwrap_or(0.0)
 }
 
 pub(crate) fn byte(name: &str) -> u8 {
     px(name).round().clamp(0.0, 255.0) as u8
-}
-
-pub(crate) fn signed(name: &str) -> i8 {
-    px(name).round().clamp(-128.0, 127.0) as i8
 }
 
 pub(crate) fn scaled(name: &str, basis: f32) -> f32 {
@@ -213,9 +229,13 @@ mod tests {
 
     #[test]
     fn root_font_size_is_a_root_layer_and_html_is_an_alias() {
-        let table = build(&[
-            ":root { font-size: 18px; }\n@media (size: compact) { html { font-size: 12px; } }",
-        ])
+        let table = build(
+            &[
+                super::SHEET,
+                ":root { font-size: 18px; }\n@media (size: compact) { html { font-size: 12px; } }",
+            ],
+            "",
+        )
         .expect("table");
         let sizes: Vec<_> = table
             .layers
@@ -238,7 +258,7 @@ mod tests {
 
     #[test]
     fn skin_declarations_override_engine_defaults() {
-        let table = build(&[":root { --button-border: 30px; }"]).expect("table");
+        let table = build(&[super::SHEET, ":root { --button-border: 30px; }"], "").expect("table");
         let last = |name: &str| {
             table
                 .layers

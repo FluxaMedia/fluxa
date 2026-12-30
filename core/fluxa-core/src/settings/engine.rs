@@ -76,6 +76,26 @@ pub(crate) fn has_token(profile: &Value, field: &str) -> bool {
         .is_some_and(|token| !token.trim().is_empty())
 }
 
+pub(crate) fn connected_sources_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let profile = args.get("profile")?;
+    let mut prefs = args.get("prefs")?.clone();
+    let nuvio = has_token(profile, "nuvioAccessToken");
+    let fallback = if nuvio { "nuvio" } else { "local" };
+    let values = prefs.as_object_mut()?;
+    for key in SOURCE_KEYS {
+        let source = values.get(key).and_then(Value::as_str);
+        let unusable = nuvio && source.is_none_or(|source| source == "local")
+            || source
+                .and_then(source_token_field)
+                .is_some_and(|field| !has_token(profile, field));
+        if unusable {
+            values.insert(key.to_owned(), Value::String(fallback.to_owned()));
+        }
+    }
+    serde_json::to_string(&prefs).ok()
+}
+
 pub(crate) fn reset_disconnected_sources(
     engine: &mut HeadlessEngine,
     profile: &Value,
@@ -124,4 +144,22 @@ pub(crate) fn complete(
         }
     }
     vec![]
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn a_disconnected_tracker_falls_back_to_the_nuvio_login() {
+        let prefs: Value = serde_json::from_str(
+            &connected_sources_json(
+                r#"{"profile":{"nuvioAccessToken":"t"},"prefs":{"integrationLibrarySource":"simkl"}}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(prefs["integrationLibrarySource"], "nuvio");
+        assert_eq!(prefs["continueWatchingSource"], "nuvio");
+    }
 }

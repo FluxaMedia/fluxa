@@ -6,6 +6,9 @@ pub(crate) fn route_player_policy(method: &str, args_json: &str) -> Outcome {
         "anime4kProfile" => opt_json(crate::player::playback::policy::anime4k_profile_json(
             args_json,
         )),
+        "playbackHealth" => opt_json(crate::player::playback::policy::playback_health_json(
+            args_json,
+        )),
         "playerEpisodes" => opt_json(crate::player::playback::policy::player_episodes_json(
             args_json,
         )),
@@ -21,12 +24,17 @@ pub(crate) fn route_player_policy(method: &str, args_json: &str) -> Outcome {
         "subtitleLiftPlan" => opt_json(crate::player::playback::policy::subtitle_lift_plan_json(
             args_json,
         )),
+        "subtitleStyleControls" => {
+            opt_json(crate::player::playback::policy::subtitle_style_controls_json(args_json))
+        }
         "subtitleStylePlan" => opt_json(crate::player::playback::policy::subtitle_style_plan_json(
             args_json,
         )),
         "videoConfigPlan" => opt_json(crate::player::playback::policy::video_config_plan_json(
             args_json,
         )),
+        "thumbnailCacheFile" => opt_json(crate::player::thumbnail_cache::file_json(args_json)),
+        "thumbnailCachePrune" => opt_json(crate::player::thumbnail_cache::prune_json(args_json)),
         "trickplayPickSource" => opt_json(crate::player::trickplay::pick_source_json(args_json)),
         "trickplayServerManifest" => opt_json(crate::player::trickplay::server_manifest_url_json(
             args_json,

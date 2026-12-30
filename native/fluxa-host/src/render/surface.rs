@@ -47,6 +47,7 @@ impl FluxaHost {
                 Ok(gpu) => state.gpu = Some(gpu),
                 Err(error) => {
                     host_log(format!("GPU surface init failed: {error}"));
+                    state.gpu_failure = Some(error.clone());
                     #[cfg(not(target_arch = "wasm32"))]
                     fluxa_crash::capture(
                         "GPU init failed on every backend",
@@ -67,6 +68,12 @@ impl FluxaHost {
             state.size = size;
             state.pending_resize = Some(size);
         });
+    }
+
+    pub fn set_density(&self, density: f32) {
+        if density.is_finite() && density > 0.0 {
+            self.with_state(|state| state.density = density);
+        }
     }
 
     pub fn surface_destroyed(&self) {
@@ -90,9 +97,8 @@ impl FluxaHost {
     pub fn pump_artwork(&self) {
         self.peek(|state| {
             if let Some(gpu) = state.gpu.as_mut() {
-                let context = gpu.egui_context.clone();
                 for _ in 0..32 {
-                    if !gpu.artwork.ingest(&context) {
+                    if !gpu.ingest_artwork() {
                         break;
                     }
                 }

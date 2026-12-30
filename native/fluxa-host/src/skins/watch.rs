@@ -11,6 +11,14 @@ pub(super) fn dev_folder() -> Option<String> {
         .filter(|path| !path.is_empty())
 }
 
+fn watched_folder(path: &Path) -> &Path {
+    if path.is_file() {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    }
+}
+
 pub(super) fn folder_stamp(dir: &Path) -> (std::time::SystemTime, u64) {
     let mut newest = std::time::UNIX_EPOCH;
     let mut count = 0;
@@ -36,8 +44,14 @@ pub(super) fn folder_stamp(dir: &Path) -> (std::time::SystemTime, u64) {
     (newest, count)
 }
 
+pub(super) fn is_package(path: &Path) -> bool {
+    path.join("manifest.json").is_file()
+        || path.join("skin.json").is_file()
+        || (path.is_file() && path.extension().is_some_and(|ext| ext == "css"))
+}
+
 pub(crate) fn watching() -> bool {
-    dev_folder().is_some_and(|path| Path::new(&path).join("manifest.json").is_file())
+    dev_folder().is_some_and(|path| is_package(Path::new(&path)))
 }
 
 pub(crate) fn next_watch() -> Option<web_time::Instant> {
@@ -59,7 +73,7 @@ pub(crate) fn poll_dev() {
     if watch.is_some_and(|(at, ..)| now < at + WATCH_INTERVAL) {
         return;
     }
-    let (newest, count) = folder_stamp(Path::new(&path));
+    let (newest, count) = folder_stamp(watched_folder(Path::new(&path)));
     let changed = watch.is_some_and(|(_, seen, seen_count)| (seen, seen_count) != (newest, count));
     *watch = Some((now, newest, count));
     drop(watch);
@@ -74,12 +88,5 @@ pub(crate) fn poll_dev() {
         return;
     };
     load(&data_dir);
-    if let Ok(mut cache) = CACHE.lock() {
-        cache.clear();
-    }
-    if let Ok(mut data) = DATA.lock() {
-        data.clear();
-    }
-    touch();
     crate::host_log(format!("skin reloaded from {path}"));
 }

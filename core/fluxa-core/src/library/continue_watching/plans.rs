@@ -105,27 +105,32 @@ pub(crate) fn format_episode_line_json(
             .map(|(_, episode)| episode)
     });
 
+    if let Some(show) = last_video_id
+        .and_then(crate::catalog::identity::anime_episode)
+        .and_then(|(show, _)| show.rsplit_once(':'))
+        && season.is_some_and(|season| season.to_string() == show.1)
+    {
+        season = None;
+    }
+
     if !anime
         && (season.is_none() || episode.is_none())
         && let Some(id) = last_video_id.filter(|id| !id.is_empty())
+        && let Some((_, s, e)) = crate::parse_episode_locator(id)
+        && s > 0
+        && e > 0
     {
-        let mut parts = id.rsplitn(3, ':');
-        if let (Some(episode_part), Some(season_part), Some(_)) =
-            (parts.next(), parts.next(), parts.next())
-            && let (Ok(s), Ok(e)) = (season_part.parse::<i64>(), episode_part.parse::<i64>())
-            && s > 0
-            && e > 0
-        {
-            if season.is_none() {
-                season = Some(s);
-            }
-            if episode.is_none() {
-                episode = Some(e);
-            }
+        let (s, e) = (i64::from(s), i64::from(e));
+        if season.is_none() {
+            season = Some(s);
+        }
+        if episode.is_none() {
+            episode = Some(e);
         }
     }
 
     let code = match (season, episode) {
+        (Some(0), Some(e)) => format!("E{e}"),
         (Some(s), Some(e)) => format!("S{s}:E{e}"),
         (None, Some(e)) if anime => format!("E{e}"),
         _ => String::new(),

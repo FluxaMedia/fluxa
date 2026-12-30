@@ -489,6 +489,37 @@ impl EffectExecutor {
         let _ = self.storage.write_json("profiles", &profiles);
     }
 
+    pub fn nuvio_sign_out(&self, profiles: Vec<Value>) -> std::sync::mpsc::Receiver<()> {
+        let executor = self.clone();
+        super::detached(async move {
+            let mut ended = std::collections::HashSet::new();
+            for profile in profiles {
+                let account = profile["nuvioRefreshToken"].as_str().unwrap_or_default();
+                if !ended.insert(account.to_owned()) {
+                    continue;
+                }
+                let Ok(Some(session)) = executor.nuvio_session(&profile).await else {
+                    continue;
+                };
+                let _ = executor.flush_nuvio_writes(&session, &profile).await;
+                let result = session
+                    .client
+                    .post(format!(
+                        "{}/auth/v1/logout?scope=local",
+                        session.base_url.trim_end_matches('/')
+                    ))
+                    .header("apikey", session.api_key)
+                    .bearer_auth(&session.token)
+                    .send()
+                    .await
+                    .and_then(reqwest::Response::error_for_status);
+                if let Err(error) = result {
+                    crate::report!("[fluxa-native] Nuvio sign out failed: {error}");
+                }
+            }
+        })
+    }
+
     pub fn nuvio_delete_profile(
         &self,
         profile: Value,

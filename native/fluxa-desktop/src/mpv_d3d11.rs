@@ -193,6 +193,25 @@ impl Bridge {
         })
     }
 
+    pub fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        size: [u32; 2],
+        hdr: bool,
+    ) -> Result<Vec<wgpu::TextureView>, String> {
+        let hal = raw_dx12(device)?;
+        let d12 = hal.raw_device();
+        let mut textures = Vec::with_capacity(self.textures.len());
+        let mut views = Vec::with_capacity(self.textures.len());
+        for _ in 0..self.textures.len() {
+            let (texture, view) = shared_texture(device, d12, &self.device, size, hdr)?;
+            textures.push(texture);
+            views.push(view);
+        }
+        self.textures = textures;
+        Ok(views)
+    }
+
     /// The `ID3D11Device*` mpv's render context is created on.
     pub fn device_ptr(&self) -> *mut c_void {
         self.device.as_raw()

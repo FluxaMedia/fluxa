@@ -18,48 +18,41 @@ pub(crate) fn provider_calendar_items_json(args_json: &str) -> Option<String> {
             .ok()?
             .as_second();
         let end = start + i64::from(first.days_in_month()) * 86_400;
-        let pages = ["releasing", "finished"].into_iter().filter_map(|key| {
-            args.pointer(&format!("/anilist/{key}/data/Page/media"))
-                .and_then(Value::as_array)
-        });
-        for media in pages.flatten() {
-            let Some(media_id) = media.get("id").and_then(Value::as_i64) else {
+        let airing = args
+            .pointer("/anilist/airing/data/Page/airingSchedules")
+            .and_then(Value::as_array);
+        for node in airing.into_iter().flatten() {
+            let (Some(media_id), Some(episode), Some(airing_at)) = (
+                node.pointer("/media/id").and_then(Value::as_i64),
+                node.get("episode").and_then(Value::as_i64),
+                node.get("airingAt").and_then(Value::as_i64),
+            ) else {
+                continue;
+            };
+            if airing_at < start || airing_at >= end {
+                continue;
+            }
+            let Ok(aired) = Timestamp::from_second(airing_at) else {
                 continue;
             };
             let content_id = format!("anilist:{media_id}");
-            let title = media
-                .pointer("/title/english")
-                .or_else(|| media.pointer("/title/romaji"));
-            let poster = media.pointer("/coverImage/large");
-            let nodes = media
-                .pointer("/airingSchedule/nodes")
-                .and_then(Value::as_array);
-            for node in nodes.into_iter().flatten() {
-                let (Some(episode), Some(airing_at)) = (
-                    node.get("episode").and_then(Value::as_i64),
-                    node.get("airingAt").and_then(Value::as_i64),
-                ) else {
-                    continue;
-                };
-                if airing_at < start || airing_at >= end {
-                    continue;
-                }
-                let Ok(aired) = Timestamp::from_second(airing_at) else {
-                    continue;
-                };
-                let date_iso = aired.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string();
-                items.push(json!({
-                    "id": format!("{content_id}:{episode}"),
-                    "title": title,
-                    "episodeNumber": episode,
-                    "dateIso": date_iso,
-                    "contentId": content_id,
-                    "seriesId": content_id,
-                    "metaType": "series",
-                    "poster": poster,
-                    "seriesPoster": poster,
-                }));
-            }
+            let title = node
+                .pointer("/media/title/english")
+                .filter(|title| title.is_string())
+                .or_else(|| node.pointer("/media/title/romaji"));
+            let poster = node.pointer("/media/coverImage/large");
+            let date_iso = aired.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string();
+            items.push(json!({
+                "id": format!("{content_id}:{episode}"),
+                "title": title,
+                "episodeNumber": episode,
+                "dateIso": date_iso,
+                "contentId": content_id,
+                "seriesId": content_id,
+                "metaType": "series",
+                "poster": poster,
+                "seriesPoster": poster,
+            }));
         }
         return serde_json::to_string(&items).ok();
     }

@@ -1,8 +1,10 @@
 mod install;
 mod rollback;
 mod swap;
+mod whats_new;
 
 pub use install::{Applied, SYSTEM_WIDE_INSTALL};
+pub use whats_new::{WhatsNew, dismiss_whats_new, summarize, whats_new};
 
 use fluxa_core::update;
 use serde::{Deserialize, Serialize};
@@ -212,6 +214,9 @@ impl Updater {
         let Status::Ready { version } = self.status() else {
             return Err("no update is ready".to_owned());
         };
+        if let Some(release) = self.release.lock().ok().and_then(|release| release.clone()) {
+            whats_new::remember(&self.data_dir, &version, &release.notes);
+        }
         if self.swap.is_some() {
             swap::apply(&self.data_dir, &self.dir.join("staged"), &version)?;
             let _ = fs::remove_dir_all(&self.dir);

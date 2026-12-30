@@ -17,6 +17,13 @@ pub struct VideoStatus {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct VoiceActivity {
+    pub start: f64,
+    pub frame_seconds: f64,
+    pub probabilities: Vec<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct SpeechEnergy {
     pub start: f64,
     pub frame_seconds: f64,
@@ -38,12 +45,19 @@ pub struct ThumbnailPlan {
     pub sheet: bool,
     pub keyframes: bool,
     pub hold: bool,
+    pub cache: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct ThumbnailProgress {
     pub done: usize,
     pub count: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ExtractedSubtitle {
+    pub text: String,
+    pub dialogue: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -105,6 +119,7 @@ pub trait VideoBackend: Send {
         self.load(instance, device, url);
     }
     fn place_preview(&mut self, _rect: Option<[f32; 4]>) {}
+    fn display_aspect(&mut self, _aspect: f32) {}
 
     fn preview_needs_render(&self) -> bool {
         true
@@ -138,6 +153,9 @@ pub trait VideoBackend: Send {
     fn tracks_version(&self) -> u64 {
         0
     }
+    fn track_count(&mut self) -> usize {
+        0
+    }
     fn analyze_audio(
         &mut self,
         _url: &str,
@@ -146,16 +164,28 @@ pub trait VideoBackend: Send {
     ) -> Option<Receiver<Option<SpeechEnergy>>> {
         None
     }
+
+    fn analyze_voice(
+        &mut self,
+        _url: &str,
+        _start: f64,
+        _length: f64,
+    ) -> Option<Receiver<Option<VoiceActivity>>> {
+        None
+    }
     fn extract_subtitle(
         &mut self,
         _url: &str,
         _track: &str,
         _start: f64,
         _length: f64,
-    ) -> Option<Receiver<Option<String>>> {
+    ) -> Option<Receiver<Option<ExtractedSubtitle>>> {
         None
     }
     fn thumbnails(&mut self, _plan: &ThumbnailPlan) {}
+    fn starts_at(&self) -> bool {
+        false
+    }
     fn start_at(&mut self, _seconds: f64) -> bool {
         false
     }
@@ -180,5 +210,8 @@ pub trait VideoBackend: Send {
     }
     fn subtitle(&mut self) -> Option<String> {
         None
+    }
+    fn dialogue(&mut self) -> Vec<String> {
+        Vec::new()
     }
 }

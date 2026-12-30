@@ -1,11 +1,10 @@
 {
   "previewWidth": 320,
   "previewPadding": 12,
-  "previewArt": 160,
+  "previewArt": 190,
   "previewGap": 8,
-  "menuWidth": 280,
+  "menuWidth": 360,
   "menuPadding": 6,
-  "panelWidth": 340,
   "modalWidth": 960,
   "watchWidth": 460,
   "formWidth": 480

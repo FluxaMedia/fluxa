@@ -175,14 +175,16 @@ fn anilist_calendar_keeps_only_episodes_airing_in_the_month() {
     let outside = in_month + 90 * 86_400;
     scenario.world.on("graphql.anilist.co", "POST", "/", move |request| {
         let query = request.json()["query"].as_str().unwrap_or("").to_owned();
-        if query.contains("RELEASING") {
-            super::support::Reply::json(200, json!({"data": {"Page": {"media": [{
-                "id": 7, "title": {"romaji": "Nana", "english": "Seven"}, "coverImage": {"large": "https://cdn.example/7.jpg"},
-                "airingSchedule": {"nodes": [{"airingAt": in_month, "episode": 3}, {"airingAt": outside, "episode": 4}]}
-            }]}}}))
+        let body = if query.contains("airingSchedules") {
+            let node = |at: i64, episode: i64| json!({"airingAt": at, "episode": episode, "media": {
+                "id": 7, "title": {"romaji": "Nana", "english": "Seven"}, "coverImage": {"large": "https://cdn.example/7.jpg"}}});
+            json!({"data": {"Page": {"airingSchedules": [node(in_month, 3), node(outside, 4)]}}})
+        } else if query.contains("RELEASING") {
+            json!({"data": {"Page": {"media": [{"id": 7}]}}})
         } else {
-            super::support::Reply::json(200, json!({"data": {"Page": {"media": []}}}))
-        }
+            json!({"data": {"Page": {"media": []}}})
+        };
+        super::support::Reply::json(200, body)
     });
     let profile = json!({"id": "p1", "name": "Me", "anilistAccessToken": "h.eyJzdWIiOiI0MiJ9.s", "integrationLibrarySource": "anilist"});
     let app = scenario.app_with_profile(profile.clone());

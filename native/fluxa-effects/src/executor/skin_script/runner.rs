@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn declared_host_feeds_cells_to_the_skin() {
         let port = serve(r#"{"days":[1,2,3]}"#);
-        let begun = std::time::Instant::now();
+        let begun = web_time::Instant::now();
         let value = run_skin_script(
             &script(port),
             "calendar",

@@ -124,7 +124,11 @@ fn account(settings: &SettingsModel, language: &str) -> Vec<Value> {
             }),
         ],
     );
-    let services = group(
+    vec![profile]
+}
+
+fn services(settings: &SettingsModel, language: &str) -> Vec<Value> {
+    let accounts = group(
         localized("settings.group.account_services", language),
         ACCOUNT_SERVICES
             .iter()
@@ -139,7 +143,7 @@ fn account(settings: &SettingsModel, language: &str) -> Vec<Value> {
             .map(|(label_key, key)| choice_row(settings, label_key, key, language))
             .collect(),
     );
-    vec![profile, services, sync]
+    vec![accounts, sync]
 }
 
 fn speed_text(state: &SpeedState, need: Option<f64>, language: &str) -> String {
@@ -251,6 +255,7 @@ fn about(settings: &SettingsModel, language: &str) -> Vec<Value> {
 pub(super) fn page_blocks(settings: &SettingsModel, title: &str, language: &str) -> Vec<Value> {
     match title {
         "Account" => account(settings, language),
+        "Services" => services(settings, language),
         "About" => about(settings, language),
         "Network" => network(settings, language),
         "Badges" => {
@@ -283,6 +288,7 @@ pub(super) fn page_blocks(settings: &SettingsModel, title: &str, language: &str)
         )],
         "Home" => group_blocks(settings, hero::groups(settings, language)),
         "Ambient Mode" => group_blocks(settings, ambient::groups(settings, language)),
+        "Posters" => group_blocks(settings, sash_order::groups(settings, language)),
         "Details" => group_blocks(settings, detail_sections::groups(settings, language)),
         "Collections" => group_blocks(settings, collections::groups(settings, language)),
         "Shortcuts" => shortcuts(settings, language),
@@ -290,6 +296,7 @@ pub(super) fn page_blocks(settings: &SettingsModel, title: &str, language: &str)
         "Add-ons" => super::addons::addons_blocks(settings, language),
         "Plugins" => super::addons::plugins_blocks(settings, language),
         "Servers" => super::addons::servers_blocks(settings, language),
+        "Usenet" => super::usenet::usenet_blocks(settings, language),
         "Streamkit Addons" => super::addons::streamkit_blocks(settings, language),
         _ => Vec::new(),
     }

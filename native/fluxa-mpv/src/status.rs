@@ -54,8 +54,7 @@ impl MpvClientHandle {
         let position = self
             .observed("time-pos")
             .and_then(|value| value.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value >= 0.0)
-            .map(|value| value.round() as u64);
+            .filter(|value| value.is_finite() && *value >= 0.0);
         {
             let mut policy = self.audio_policy.lock().unwrap();
             policy.fallback_attempted = true;
@@ -161,8 +160,7 @@ impl MpvClientHandle {
                                 let position = self
                                     .observed("time-pos")
                                     .and_then(|value| value.parse::<f64>().ok())
-                                    .filter(|value| value.is_finite() && *value >= 0.0)
-                                    .map(|value| value.round() as u64);
+                                    .filter(|value| value.is_finite() && *value >= 0.0);
                                 log::warn!("mpv: the TV refused the audio format; reopening with less");
                                 self.skip_end_error = true;
                                 if let Err(error) = self.load(&url, position) {
@@ -264,19 +262,6 @@ impl MpvClientHandle {
                 }
                 MPV_EVENT_GET_PROPERTY_REPLY if !event.data.is_null() => {
                     let property = unsafe { &*(event.data as *const MpvEventProperty) };
-                    let said_yes = || {
-                        event.error >= 0
-                            && property.format == MPV_FORMAT_STRING
-                            && unsafe { (property.data as *const *const c_char).as_ref() }
-                                .is_some_and(|text| cstr_or(*text, "") == "yes")
-                    };
-                    if match event.reply_userdata {
-                        SEEKABLE_REPLY_ID => !said_yes(),
-                        PARTIALLY_SEEKABLE_REPLY_ID => said_yes(),
-                        _ => false,
-                    } {
-                        self.start_without_resume("this source cannot jump");
-                    }
                     // Only the answer to the last choice: an earlier one does not know
                     // of the choices still on their way.
                     let choice = self.choices.load(Ordering::Relaxed);
@@ -329,9 +314,6 @@ impl MpvClientHandle {
                             eof: false,
                             error: Some(self.api.error_string(event.error)),
                         }),
-                        Some(Asked::Resume) if event.error < 0 => {
-                            self.start_without_resume(&self.api.error_string(event.error));
-                        }
                         Some(Asked::Command(name)) if event.error < 0 => log::warn!(
                             "mpv command failed: {name}: {}",
                             self.api.error_string(event.error)
@@ -342,38 +324,10 @@ impl MpvClientHandle {
                 // Of the file being replaced: it must not use up the resume point.
                 MPV_EVENT_PLAYBACK_RESTART if self.replacing != Replacing::Started => {}
                 MPV_EVENT_PLAYBACK_RESTART => {
-                    if let Some(secs) = self.pending_seek_seconds.take() {
-                        self.frame_state
-                            .pending_seek_active
-                            .store(false, Ordering::Release);
-                        self.frame_state
-                            .waiting_for_seek_restart
-                            .store(true, Ordering::Release);
-                        self.frame_state
-                            .frame_ready_to_restore_audio
-                            .store(false, Ordering::Release);
-                        let to = format!("{secs:.3}");
-                        match self.send(&["seek", &to, "absolute+exact"], Asked::Resume) {
-                            // mpv calls a jump in a source without one a success, and
-                            // then no restart follows it.
-                            Ok(()) => {
-                                self.ask(SEEKABLE_REPLY_ID, "seekable");
-                                self.ask(PARTIALLY_SEEKABLE_REPLY_ID, "partially-seekable");
-                            }
-                            Err(error) => self.start_without_resume(&error),
-                        }
-                    } else if self
-                        .frame_state
-                        .waiting_for_seek_restart
-                        .load(Ordering::Acquire)
-                    {
-                        self.frame_state
-                            .waiting_for_seek_restart
-                            .store(false, Ordering::Release);
-                        self.frame_state
-                            .frame_ready_to_restore_audio
-                            .store(false, Ordering::Release);
-                    }
+                    events.push(PlayerEvent::PlaybackRestart);
+                    self.frame_state
+                        .video_started
+                        .store(true, Ordering::Release);
                     self.unpause_when_ready();
                 }
                 _ => {}
@@ -386,15 +340,10 @@ impl MpvClientHandle {
     fn restore_audio_only(&mut self) {
         #[cfg(target_os = "windows")]
         {
-            if self.pending_seek_seconds.is_some()
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire)
-                || !self
-                    .frame_state
-                    .muted_until_first_frame
-                    .load(Ordering::Acquire)
+            if !self
+                .frame_state
+                .muted_until_first_frame
+                .load(Ordering::Acquire)
             {
                 return;
             }
@@ -427,23 +376,9 @@ impl MpvClientHandle {
     pub(super) fn unpause_when_ready(&mut self) {
         if self.pending_unpause
             && !self.hold_unpause
-            && !self
-                .frame_state
-                .waiting_for_seek_restart
-                .load(Ordering::Acquire)
         {
             self.pending_unpause = false;
             let _ = self.command_args(&["set", "pause", "no"]);
-        }
-    }
-
-    /// The jump to the resume point will not happen: plays from where the file is,
-    /// instead of waiting paused for a restart that never comes.
-    fn start_without_resume(&mut self, reason: &str) {
-        let waiting = &self.frame_state.waiting_for_seek_restart;
-        if waiting.swap(false, Ordering::AcqRel) {
-            log::warn!("mpv: not resumed: {reason}");
-            self.unpause_when_ready();
         }
     }
 
@@ -522,11 +457,6 @@ impl MpvClientHandle {
                 .load(Ordering::Acquire),
             has_video_track,
             track_list_ready,
-            resuming: self.pending_seek_seconds.is_some()
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire),
         }
     }
 
@@ -542,10 +472,10 @@ impl MpvClientHandle {
     }
 
     pub(super) fn ask_as(&self, id: u64, name: &str, format: c_int) -> bool {
-        let (Some(ask), Ok(name)) = (self.api.mpv_get_property_async, CString::new(name)) else {
+        let Ok(name) = CString::new(name) else {
             return false;
         };
-        unsafe { ask(self.handle, id, name.as_ptr(), format) >= 0 }
+        unsafe { (self.api.mpv_get_property_async)(self.handle, id, name.as_ptr(), format) >= 0 }
     }
 
     /// Asks mpv for the log's numbers without waiting; the answers arrive with
@@ -565,7 +495,7 @@ impl MpvClientHandle {
                 self.diagnostics.remove(name);
             }
         }
-        self.ask_for(DIAGNOSTIC_PROPERTIES.len());
+        self.ask_for(DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES);
     }
 
     fn ask_for(&self, count: usize) {
@@ -577,6 +507,28 @@ impl MpvClientHandle {
     /// The last answer to `ask_stats`.
     pub fn answer(&self, name: &str) -> Option<String> {
         self.diagnostic(name).map(str::to_owned)
+    }
+
+    /// The subtitle lines as mpv last told them, and asks for the next ones.
+    pub fn dialogue(&self) -> Option<String> {
+        let from = DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES;
+        let names = &DIAGNOSTIC_PROPERTIES[from..];
+        for (index, name) in names.iter().enumerate() {
+            self.ask(DIAGNOSTIC_REPLY_BASE + (from + index) as u64, name);
+        }
+        names
+            .iter()
+            .filter_map(|name| self.answer(name))
+            .find(|text| !text.is_empty())
+    }
+
+    /// The second subtitle track as mpv last reported it; does not wait.
+    pub fn secondary_subtitle(&self) -> Option<String> {
+        self.observed("secondary-sid")
+    }
+
+    pub fn track_count(&self) -> usize {
+        self.tracks.lock().unwrap().len()
     }
 
     /// The last answer to `ask_diagnostics`.
@@ -666,11 +618,6 @@ impl MpvClientHandle {
                 .load(Ordering::Acquire),
             has_video_track,
             track_list_ready,
-            resuming: self.pending_seek_seconds.is_some()
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire),
         }
     }
 

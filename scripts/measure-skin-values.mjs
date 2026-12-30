@@ -1,8 +1,8 @@
-import fs from "node:fs";
 import path from "node:path";
+import { readSheet } from "./skin-sheet.mjs";
 
 const skin = path.resolve(process.argv[2] ?? "shared/skins/default");
-const css = fs.readFileSync(path.join(skin, "style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = readSheet(skin);
 const watched = ["gap", "padding", "margin", "border-radius", "font-size"];
 
 const tokens = {};

@@ -1,5 +1,6 @@
 use super::*;
 use crate::Snapshot;
+use crate::state::actions::preferences;
 
 pub(crate) fn media_command(state: &mut RendererState, name: &str, value: f64) {
     if name == "fitStep" {
@@ -86,28 +87,54 @@ pub(super) fn start_next(state: &mut RendererState, any: bool) {
 }
 
 pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<Value> {
-    let failing = player.loaded_url.clone()?;
-    let failed = !player.status.has_frame
-        && (player.error.is_some() || player.status.error.is_some())
+    let unopened = source_error(player, snapshot);
+    let failing = match (&player.loaded_url, unopened) {
+        (Some(url), _) => url.clone(),
+        (None, Some(_)) => snapshot
+            .pointer("/player/currentUrl")
+            .and_then(Value::as_str)?
+            .to_owned(),
+        (None, None) => return None,
+    };
+    let status = &player.status;
+    let broken = fluxa_effects::usenet::failure(&failing)
+        .filter(|_| !status.has_frame || status.stalled || status.ended || status.error.is_some());
+    let failed = (unopened.is_some()
+        || broken.is_some()
+        || (!status.has_frame && (player.error.is_some() || status.error.is_some())))
         && player.failed_url.as_deref() != Some(failing.as_str());
-    let enabled = snapshot
-        .pointer("/profile/active/autoRetryNextSource")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let code = broken
+        .or(unopened)
+        .map(str::to_owned)
+        .or_else(|| player.error.clone())
+        .or_else(|| status.error.clone());
     let streams = snapshot
         .pointer("/player/currentStreams")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
-    if !failed || !enabled || streams < 2 {
+    if !failed || streams < 2 || preferences(snapshot)["autoRetryNextSource"] == false {
         return None;
+    }
+    if status.has_frame && status.position > 1.0 {
+        player.resume_at = Some(status.position);
     }
     player.failed_url = Some(failing);
     Some(json!({
         "type": "playerPlaybackFailed",
-        "errorCode": player.error.clone().or_else(|| player.status.error.clone()),
+        "errorCode": code,
         "title": player.title(),
         "failover": true,
     }))
+}
+
+pub(super) fn source_error<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -> Option<&'a str> {
+    snapshot
+        .pointer("/player/playerError")
+        .and_then(Value::as_str)
+        .filter(|code| {
+            player.loaded_url.is_none()
+                && (code.starts_with("usenet_") || *code == stream_policy::P2P_DISABLED)
+        })
 }
 
 pub(super) fn load_resolved(
@@ -117,6 +144,8 @@ pub(super) fn load_resolved(
     settings: &SettingsModel,
     session: Option<&SessionHandle>,
     snapshot: &Snapshot,
+    fonts: &crate::system::subtitle_fonts::State,
+    sent_style: &mut SentStyle,
 ) {
     if player.loaded_url.is_none()
         && let Some(url) = snapshot
@@ -132,9 +161,21 @@ pub(super) fn load_resolved(
             player.panel = Some(Panel::Cast);
             return;
         }
+        if player.external.is_none()
+            && player.trailer.is_none()
+            && !player.local
+            && (player.send_outside
+                || (player.meta.get("playHere").is_none()
+                    && crate::playback::external::preferred(settings)))
+        {
+            handoff::queue(player, snapshot, url);
+            return;
+        }
         match (video.as_mut(), gpu.as_mut()) {
             (Some(video), Some(gpu)) => {
-                let trickplay = trickplay::from_snapshot(snapshot);
+                let trickplay = seek_previews::wanted(settings)
+                    .then(|| trickplay::from_snapshot(snapshot))
+                    .flatten();
                 let previews = player.seek_previews.get_or_insert_with(|| {
                     seek_previews::SeekPreviews::begin(
                         settings,
@@ -155,6 +196,16 @@ pub(super) fn load_resolved(
                         .unwrap_or("?")
                 ));
                 video.configure(&settings.values);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(session) = session {
+                    crate::playback::mpv::keep_index_in(
+                        session.storage().dir().join("stream-index"),
+                    );
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                previews.keep_in(session.and_then(|session| {
+                    thumbnail_cache::file(session, snapshot, &player.meta, url)
+                }));
                 video.thumbnails(&previews.initial_plan(url));
                 #[cfg(not(target_arch = "wasm32"))]
                 fluxa_effects::set_stream_headers(
@@ -164,10 +215,8 @@ pub(super) fn load_resolved(
                     ),
                 );
                 gpu.set_hdr_wanted(true);
-                if let Some(at) = player.resume_at.filter(|at| *at > 0.0)
-                    && video.start_at(at)
-                {
-                    player.resume_at = None;
+                if let Some(at) = player.resume_at.filter(|at| *at > 0.0) {
+                    video.start_at(at);
                 }
                 let mut languages: Vec<String> =
                     menu::remembered_audio(&player.meta, settings).into_iter().collect();
@@ -183,8 +232,10 @@ pub(super) fn load_resolved(
                 video.command(VideoCommand::Shaders(shader_chain(settings)));
                 video.command(VideoCommand::Motion(motion_profile(settings)));
                 video.command(VideoCommand::Fit(video_fit(settings).to_owned()));
-                apply_subtitle_style(video.as_mut(), &settings.values);
+                sent_style.send_again();
+                apply_subtitle_style(video.as_mut(), &settings.values, fonts, sent_style);
                 player.loaded_url = Some(url.to_owned());
+                player.load_started = Some(Instant::now());
                 previews.loaded();
                 player.trickplay = trickplay;
             }

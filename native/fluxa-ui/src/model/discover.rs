@@ -14,6 +14,7 @@ pub struct DiscoverModel {
     pub language: String,
     pub query: String,
     pub recent_searches: Vec<String>,
+    pub searching: bool,
     pub content_type: String,
     pub content_types: Vec<String>,
     pub selected_catalog_key: String,
@@ -74,8 +75,10 @@ pub fn discover_model_from_core_snapshot(snapshot: &impl crate::Root) -> Discove
                 Some("series") => Some("settings.addon_type.series"),
                 _ => None,
             };
-            if let Some(key) = kind_key {
-                title = format!("{title} · {}", crate::localized(key, &language));
+            if let Some(label) = kind_key.map(|key| crate::localized(key, &language))
+                && !title.to_lowercase().contains(&label.to_lowercase())
+            {
+                title = format!("{title} · {label}");
             }
             model.sections.push(DiscoverSection {
                 title,
@@ -99,6 +102,7 @@ pub fn discover_model_from_core_snapshot(snapshot: &impl crate::Root) -> Discove
             .unwrap_or(0)
             | 1 << 63;
         model.query = query;
+        model.searching = true;
     }
     model
 }
@@ -242,6 +246,7 @@ pub(crate) fn discover_catalog_model(snapshot: &impl crate::Root) -> DiscoverMod
             .unwrap_or_default()
             .to_owned(),
         recent_searches: Vec::new(),
+        searching: false,
         catalogs,
         results: discover
             .get("results")

@@ -9,16 +9,22 @@ description = "Platform-neutral host for the Fluxa renderer: screen state, input
 gl-video = ["dep:glow", "dep:khronos-egl", "dep:libloading", "wgpu/gles"]
 
 [dependencies]
+base64 = "0.22"
 glow = { version = "0.17", optional = true }
 khronos-egl = { version = "6", features = ["dynamic"], optional = true }
 libloading = { version = "0.9", optional = true }
 raw-window-handle = "0.6"
-egui = "0.37"
+earshot = "2.0.0"
+epaint_default_fonts = "0.37"
 fluxa-artwork = { path = "../fluxa-artwork" }
 fluxa_aggmeta = { path = "../../core/fluxa-core/fluxa-aggmeta" }
 fluxa-effects = { path = "../fluxa-effects", default-features = false }
 fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
 fluxa-ui = { path = "../fluxa-ui" }
+fluxa-geom = { path = "../fluxa-geom" }
+fluxa-input = { path = "../fluxa-input" }
+fluxa-scene = { path = "../fluxa-scene" }
+fluxa-text = { path = "../fluxa-text" }
 fluxa-theme = { path = "../fluxa-theme" }
 fluxa-skin = { path = "../fluxa-skin" }
 qrcode = { version = "0.14", default-features = false }
@@ -26,10 +32,12 @@ image = { version = "0.25.10", default-features = false, features = ["gif", "jpe
 image-webp = "0.2.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+skrifa = "0.44"
 web-time = "1"
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 clru = "0.6.3"
 bytemuck = "1"
+futures = "0.3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 fluxa-crash = { path = "../fluxa-crash" }
@@ -47,6 +55,7 @@ wasm-bindgen-futures = "0.4"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 discord-rich-presence = "1"
+rusty-chromaprint = "0.3"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", target_os = "android"))'.dependencies]
 fluxa-updater = { path = "../fluxa-updater" }

@@ -1,5 +1,70 @@
 use super::*;
 
+const MAX_PAGES: u64 = 20;
+
+pub(super) fn next_page(
+    url: &str,
+    page: u64,
+    last: &Value,
+    headers: &PageHeaders,
+) -> Option<String> {
+    let mut url = reqwest::Url::parse(url).ok()?;
+    let (key, value) = if headers.page_count.is_some_and(|count| page <= count) {
+        ("page", page.to_string())
+    } else if let Some(cursor) = last
+        .pointer("/pagination/next_cursor")
+        .or_else(|| last.get("next_cursor"))
+        .and_then(Value::as_str)
+        .or(headers.next_cursor.as_deref())
+        .filter(|cursor| !cursor.is_empty())
+    {
+        ("cursor", cursor.to_owned())
+    } else if last.get("has_more").and_then(Value::as_bool) == Some(true) {
+        let limit = last.get("limit").and_then(Value::as_u64)?;
+        ("offset", (limit * (page - 1)).to_string())
+    } else {
+        return None;
+    };
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(name, _)| name != key)
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    url.query_pairs_mut()
+        .clear()
+        .extend_pairs(kept)
+        .append_pair(key, &value);
+    Some(url.into())
+}
+
+pub(super) fn next_chunk(plan: &Value, page: u64, last: &Value) -> Option<Value> {
+    let more = |path: &str| last.pointer(path) == Some(&Value::Bool(true));
+    let variable = if more("/data/MediaListCollection/hasNextChunk") {
+        "/body/variables/chunk"
+    } else if more("/data/Page/pageInfo/hasNextPage") {
+        "/body/variables/page"
+    } else {
+        return None;
+    };
+    let mut request = plan.clone();
+    *request.pointer_mut(variable)? = json!(page);
+    Some(request)
+}
+
+pub(super) fn append_page(body: &mut Value, page: &Value) {
+    match (body, page) {
+        (Value::Array(items), Value::Array(more)) => items.extend(more.iter().cloned()),
+        (Value::Object(body), Value::Object(page)) => {
+            for (key, more) in page {
+                if let Some(value) = body.get_mut(key) {
+                    append_page(value, more);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 impl EffectExecutor {
     pub(super) fn provider_cache_key(provider: &str, profile_id: &str) -> String {
         format!("provider_library_{provider}_{}", sanitize_key(profile_id))
@@ -42,12 +107,16 @@ impl EffectExecutor {
         if provider == "simkl" {
             return self.read_simkl_library(profile_id, credentials).await;
         }
-        let requests = core_value("providerLibraryRequests", credentials)
+        let requests = core_value("providerLibraryRequests", credentials.clone())
             .and_then(|requests| requests.as_array().cloned())
             .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
         let responses = if provider == "trakt" {
-            match self.read_trakt_library(&requests).await {
-                Ok(responses) => responses,
+            match self
+                .read_trakt_library(profile_id, &credentials, &requests)
+                .await
+            {
+                Ok(Value::Object(responses)) => responses,
+                Ok(_) => Map::new(),
                 Err(error) => {
                     crate::report!("[fluxa-native] trakt library sync failed: {error}");
                     return self
@@ -62,7 +131,7 @@ impl EffectExecutor {
                 async move {
                     (
                         str_field(request, "key").to_owned(),
-                        send(client, request).await,
+                        Self::provider_get_all(client, request, provider).await,
                     )
                 }
             }))
@@ -71,10 +140,9 @@ impl EffectExecutor {
             let mut failures = Vec::new();
             for (key, result) in results {
                 match result {
-                    Ok((status, body)) if (200..300).contains(&status) => {
+                    Ok(body) => {
                         responses.insert(key, body);
                     }
-                    Ok((status, _)) => failures.push(format!("{key}: {status}")),
                     Err(error) => failures.push(format!("{key}: {error}")),
                 }
             }
@@ -102,11 +170,44 @@ impl EffectExecutor {
         plan: &Value,
         name: &str,
     ) -> Result<Value, String> {
+        Self::provider_page(client, plan, name)
+            .await
+            .map(|(body, _)| body)
+    }
+
+    pub(super) async fn provider_get_all(
+        client: &Client,
+        plan: &Value,
+        name: &str,
+    ) -> Result<Value, String> {
+        let (mut body, mut headers) = Self::provider_page(client, plan, name).await?;
+        let mut last = body.clone();
+        for page in 2..=MAX_PAGES {
+            let request = next_chunk(plan, page, &last).or_else(|| {
+                let next = next_page(str_field(plan, "url"), page, &last, &headers)?;
+                let mut request = plan.clone();
+                request["url"] = json!(next);
+                Some(request)
+            });
+            let Some(request) = request else {
+                break;
+            };
+            (last, headers) = Self::provider_page(client, &request, name).await?;
+            append_page(&mut body, &last);
+        }
+        Ok(body)
+    }
+
+    async fn provider_page(
+        client: &Client,
+        plan: &Value,
+        name: &str,
+    ) -> Result<(Value, PageHeaders), String> {
         let mut delay = 1;
         for attempt in 0..4 {
-            let (status, body) = send(client, plan).await?;
+            let (status, body, headers) = send_paged(client, plan).await?;
             match status {
-                200..=299 => return Ok(body),
+                200..=299 => return Ok((body, headers)),
                 401 => return Err(format!("{name} access was revoked, sign in again")),
                 429 | 500 | 502 | 503 | 504 if attempt < 3 => {
                     #[cfg(not(target_arch = "wasm32"))]
@@ -132,7 +233,7 @@ impl EffectExecutor {
         credentials["year"] = json!(year);
         credentials["month"] = json!(month);
         credentials["provider"] = json!(provider);
-        let Some(plan) = core_value("providerCalendarPlan", credentials) else {
+        let Some(plan) = core_value("providerCalendarPlan", credentials.clone()) else {
             return json!([]);
         };
         let cache_key = format!(
@@ -149,20 +250,37 @@ impl EffectExecutor {
             .filter(|_| fresh);
         if responses.is_none() {
             let mut fetched = Map::new();
+            let mut expected = 0;
+            let mut complete = true;
             if let Ok(client) = http_client() {
-                for request in plan.as_array().into_iter().flatten() {
-                    match Self::provider_get(&client, request, provider).await {
-                        Ok(body) => {
-                            fetched.insert(str_field(request, "key").to_owned(), body);
+                let mut pending = plan.as_array().cloned().unwrap_or_default();
+                let mut followed = false;
+                while !pending.is_empty() {
+                    for request in std::mem::take(&mut pending) {
+                        match Self::provider_get_all(&client, &request, provider).await {
+                            Ok(body) => {
+                                fetched.insert(str_field(&request, "key").to_owned(), body);
+                                expected += 1;
+                            }
+                            Err(error) => {
+                                complete = false;
+                                crate::report!(
+                                    "[fluxa-native] {provider} calendar failed: {error}"
+                                );
+                            }
                         }
-                        Err(error) => {
-                            crate::report!("[fluxa-native] {provider} calendar failed: {error}");
-                            break;
-                        }
+                    }
+                    if complete && !followed {
+                        let mut args = credentials.clone();
+                        args["responses"] = Value::Object(fetched.clone());
+                        pending = core_value("providerCalendarFollowUp", args)
+                            .and_then(|requests| requests.as_array().cloned())
+                            .unwrap_or_default();
+                        followed = true;
                     }
                 }
             }
-            responses = if fetched.len() == plan.as_array().map_or(0, Vec::len) {
+            responses = if complete && expected > 0 {
                 let fetched = Value::Object(fetched);
                 let _ = self.storage.write_json(
                     &cache_key,
@@ -203,8 +321,19 @@ impl EffectExecutor {
         let rewatch =
             provider == "simkl" && command.get("rewatch").and_then(Value::as_bool) == Some(true);
         let mut command = command.clone();
+        if matches!(provider, "trakt" | "mdblist") {
+            self.use_imdb_ids(&mut command).await?;
+        }
         if provider == "trakt" {
             self.remap_trakt_episodes(&args, &mut command).await;
+        }
+        if provider == "mdblist"
+            && str_field(&command, "type") == "markWatched"
+            && let Some(video_ids) = self
+                .remap_mdblist_video_ids(&args, &command["videoIds"], &command["addonEpisodes"])
+                .await
+        {
+            command["videoIds"] = video_ids;
         }
         if rewatch {
             self.ensure_simkl_rewatch(profile, &args).await?;
@@ -212,15 +341,34 @@ impl EffectExecutor {
                 .pinned_rewatch_id(str_field(profile, "id"), str_field(&command, "seriesId"))
                 .map_or(Value::Null, |id| json!(id));
         }
+        let client = http_client()?;
+        if provider == "anilist"
+            && matches!(
+                str_field(&command, "type"),
+                "toggleWatchlist" | "markWatched"
+            )
+        {
+            return self.anilist_write_change(&client, args, &command).await;
+        }
         args["command"] = command.clone();
-        let Some(requests) = core_value("providerWriteRequests", args) else {
+        let requests = if provider == "simkl"
+            && str_field(&command, "type") == "toggleWatchlist"
+            && command["remove"] == true
+        {
+            Some(Self::simkl_watchlist_removal(&client, args, &command["item"]).await?)
+        } else {
+            core_value("providerWriteRequests", args)
+        };
+        let Some(requests) = requests else {
             return Ok(());
         };
-        let client = http_client()?;
         for request in requests.as_array().into_iter().flatten() {
             let (status, body) = send(&client, request).await?;
             if !(200..300).contains(&status) {
                 return Err(format!("{provider} rejected the change ({status}): {body}"));
+            }
+            if unknown_titles(&body) {
+                return Err(format!("{provider} could not find this title"));
             }
             if rewatch && let Some(id) = find_key(&body, "rewatch_id").and_then(Value::as_i64) {
                 self.pin_rewatch_id(

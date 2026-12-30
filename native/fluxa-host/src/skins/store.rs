@@ -1,67 +1,107 @@
 use super::*;
+use fluxa_skin::Script;
 use serde_json::Map;
 
 pub(super) const LIMIT: usize = 64 * 1024;
 
-static CACHE: LazyLock<Mutex<HashMap<String, Map<String, Value>>>> =
-    LazyLock::new(Default::default);
+type Stores = HashMap<String, Map<String, Value>>;
 
-fn path(kind: &str, id: &str) -> Option<PathBuf> {
-    let dir = MANAGER.lock().ok()?.data_dir.clone()?;
-    Some(dir.join("skin-data").join(kind).join(format!("{id}.json")))
+static CACHE: LazyLock<Mutex<Stores>> = LazyLock::new(Default::default);
+
+fn root() -> Option<PathBuf> {
+    Some(MANAGER.lock().ok()?.data_dir.clone()?.join("skin-data"))
 }
 
-fn load(kind: &str, id: &str) -> Map<String, Value> {
-    let key = format!("{kind}/{id}");
-    if let Some(found) = CACHE.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
-        return found;
-    }
-    let read: Map<String, Value> = path(kind, id)
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    if let Ok(mut cache) = CACHE.lock() {
-        cache.insert(key, read.clone());
-    }
-    read
+fn stores() -> std::sync::MutexGuard<'static, Stores> {
+    CACHE.lock().unwrap_or_else(|held| held.into_inner())
 }
 
-fn save(kind: &str, id: &str, map: Map<String, Value>) {
-    if let Some(file) = path(kind, id) {
-        if let Some(parent) = file.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(raw) = serde_json::to_string(&map) {
-            let _ = std::fs::write(file, raw);
-        }
-    }
-    if let Ok(mut cache) = CACHE.lock() {
-        cache.insert(format!("{kind}/{id}"), map);
-    }
+fn key(kind: &str, script: &Script) -> String {
+    format!("{kind}/{}/{}", script.skin, script.extension.id)
 }
 
-pub(super) fn storage(id: &str) -> Map<String, Value> {
-    load("storage", id)
+fn load<'a>(stores: &'a mut Stores, key: &str) -> &'a mut Map<String, Value> {
+    stores.entry(key.to_owned()).or_insert_with(|| {
+        root()
+            .and_then(|root| std::fs::read_to_string(root.join(format!("{key}.json"))).ok())
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    })
 }
 
-pub(super) fn apply(id: &str, stored: Map<String, Value>, removed: &[String]) -> bool {
+fn save(key: &str, map: &Map<String, Value>) {
+    let Some(file) = root().map(|root| root.join(format!("{key}.json"))) else {
+        return;
+    };
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(file, Value::Object(map.clone()).to_string());
+}
+
+pub(super) fn storage(script: &Script) -> Map<String, Value> {
+    load(&mut stores(), &key("storage", script)).clone()
+}
+
+pub(super) fn apply(script: &Script, stored: Map<String, Value>, removed: &[String]) -> bool {
     if stored.is_empty() && removed.is_empty() {
         return true;
     }
-    let mut map = load("storage", id);
-    for key in removed {
-        map.remove(key);
-    }
-    map.extend(stored);
-    if serde_json::to_string(&map).is_ok_and(|raw| raw.len() > LIMIT) {
+    let key = key("storage", script);
+    let mut stores = stores();
+    let map = load(&mut stores, &key);
+    let mut next = map.clone();
+    next.retain(|name, _| !removed.contains(name));
+    next.extend(stored);
+    if Value::Object(next.clone()).to_string().len() > LIMIT {
         return false;
     }
-    save("storage", id, map);
+    *map = next;
+    save(&key, map);
     true
 }
 
-pub(super) fn settings(extension: &fluxa_skin::Extension) -> Value {
-    let saved = load("settings", &extension.id);
+pub(super) fn forget_skin(id: &str) {
+    if let Some(root) = root() {
+        for kind in ["storage", "settings"] {
+            let _ = std::fs::remove_dir_all(root.join(kind).join(id));
+        }
+    }
+    stores().retain(|key, _| key.split('/').nth(1) != Some(id));
+}
+
+pub(super) fn adopt(skins: &[Skin]) {
+    let Some(root) = root() else {
+        return;
+    };
+    let scripts: Vec<&Script> = skins.iter().flat_map(|skin| skin.scripts()).collect();
+    for script in &scripts {
+        let id = &script.extension.id;
+        if scripts
+            .iter()
+            .filter(|other| other.extension.id == *id)
+            .count()
+            != 1
+        {
+            continue;
+        }
+        for kind in ["storage", "settings"] {
+            let old = root.join(kind).join(format!("{id}.json"));
+            let new = root.join(format!("{}.json", key(kind, script)));
+            if !old.is_file() || new.exists() {
+                continue;
+            }
+            if let Some(parent) = new.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::rename(old, new);
+        }
+    }
+}
+
+pub(super) fn settings(script: &Script) -> Value {
+    let extension = &script.extension;
+    let saved = load(&mut stores(), &key("settings", script)).clone();
     let mut values = Map::new();
     for setting in &extension.settings {
         let value = saved
@@ -74,25 +114,22 @@ pub(super) fn settings(extension: &fluxa_skin::Extension) -> Value {
     Value::Object(values)
 }
 
-pub(super) fn set_setting(extension: &fluxa_skin::Extension, key: &str, value: Value) -> bool {
-    let Some(setting) = extension.settings.iter().find(|setting| setting.key == key) else {
+pub(super) fn set_setting(script: &Script, name: &str, value: Value) -> bool {
+    let Some(setting) = script
+        .extension
+        .settings
+        .iter()
+        .find(|setting| setting.key == name)
+    else {
         return false;
     };
     if !setting.accepts(&value) {
         return false;
     }
-    let mut saved = load("settings", &extension.id);
-    saved.insert(key.to_owned(), value);
-    save("settings", &extension.id, saved);
+    let key = key("settings", script);
+    let mut stores = stores();
+    let saved = load(&mut stores, &key);
+    saved.insert(name.to_owned(), value);
+    save(&key, saved);
     true
-}
-
-#[cfg(test)]
-pub(super) fn forget(id: &str) {
-    if let Some(file) = path("storage", id) {
-        let _ = std::fs::remove_file(file);
-    }
-    if let Ok(mut cache) = CACHE.lock() {
-        cache.remove(&format!("storage/{id}"));
-    }
 }

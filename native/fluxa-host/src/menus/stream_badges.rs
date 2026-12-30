@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
-use egui::Color32;
+use fluxa_geom::Color32;
 use fluxa_core::player::stream_badges::{
     self as engine, BadgeKind, Filter, Options, Playing, Rules, Theme,
 };
@@ -237,6 +237,7 @@ fn convert(badge: engine::StreamBadge) -> SourceBadge {
         text: badge.look.text.map(color),
         border: badge.look.border.map(color),
         outline: badge.look.outline,
+        glass: badge.look.glass,
         image: badge.image_url,
         essential: matches!(
             badge.kind,
@@ -572,6 +573,7 @@ fn preview(state: &RendererState) -> SourceBadge {
         outline: state.settings.badge_outline,
         image: Some(fields[6].trim().to_owned()).filter(|url| !url.is_empty()),
         essential: false,
+        glass: false,
     }
 }
 

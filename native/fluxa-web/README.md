@@ -6,6 +6,8 @@ The renderer compiled to wasm for the browser. `www/` is the static shell.
 scripts/build-web.sh dist-web/site      # static site, ready for GitHub Pages
 ```
 
+The build needs Emscripten (`emcc` on `PATH`) for the ASS renderer.
+
 Pushes to master that touch `native`, `core` or `shared` deploy the site through `.github/workflows/pages.yml`.
 
 Query parameters:
@@ -13,3 +15,7 @@ Query parameters:
 - `proxy=<base url>` routes artwork, HLS manifests and subtitles through a server exposing `/proxy?url=`.
 
 Playback uses the page's `<video>` element behind the transparent canvas. HLS goes through the browser pipeline when it can and through hls.js otherwise.
+
+ASS and SSA subtitles from addons are drawn by [betterass](https://github.com/KhooLy/betterass), compiled to wasm by `scripts/build-betterass-web.sh`. It runs on one thread in a worker (`www/ass_worker.js`) and draws on a canvas between the video and the UI. Text falls back to the fonts the site ships, so scripts without embedded CJK fonts miss those letters. If the renderer cannot start, the browser shows the same lines as plain text.
+
+Subtitle sync reads the video a second time from the page, so it only works when the video host sends CORS headers.

@@ -4,31 +4,39 @@ pub struct ArtworkFetcher {
     pub(super) client: reqwest::Client,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) runtime: tokio::runtime::Runtime,
-    pub(super) decode_slots: Arc<Semaphore>,
-    pub(super) hero_decode_slots: Arc<Semaphore>,
-    pub(super) animation_decode_slots: Arc<Semaphore>,
-    pub(super) prefetch_decode_slots: Arc<Semaphore>,
-    pub(super) read_slots: Arc<Semaphore>,
+    pub(super) download_slots: Gate,
+    pub(super) decode_slots: Gate,
+    pub(super) hero_decode_slots: Gate,
+    pub(super) animation_decode_slots: Gate,
+    pub(super) prefetch_decode_slots: Gate,
+    pub(super) read_slots: Gate,
     pub(super) sender: Sender<(
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<Framing>, std::sync::Arc<[u8]>), String>,
     )>,
     pub(super) receiver: Receiver<(
         String,
         [u32; 2],
         bool,
-        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<[f32]>), String>,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<Framing>, std::sync::Arc<[u8]>), String>,
+    )>,
+    pub(super) landed: std::collections::VecDeque<(
+        String,
+        [u32; 2],
+        bool,
+        Result<(PreparedImage, f32, [[u8; 3]; 2], std::sync::Arc<Framing>, std::sync::Arc<[u8]>), String>,
     )>,
     /// Covers both queued and active work, so repeated immediate-mode draws
     /// coalesce into one fetch instead of filling the queue with duplicates.
-    pub(super) pending: HashSet<String>,
+    pub(super) pending: HashMap<String, Arc<Ticket>>,
     pub(super) in_flight: HashSet<String>,
     pub(super) in_flight_prefetch: HashSet<String>,
     pub(super) queued: Vec<QueuedArtwork>,
     pub(super) next_sequence: u64,
     pub(super) epoch: u64,
+    backdrop: Option<([u32; 2], String)>,
     pub(super) failed: HashMap<String, Instant>,
     pub(super) cache_dir: Option<PathBuf>,
 }
@@ -75,19 +83,22 @@ impl ArtworkFetcher {
             client,
             #[cfg(not(target_arch = "wasm32"))]
             runtime,
-            decode_slots: Arc::new(Semaphore::new(decode_concurrency)),
-            hero_decode_slots: Arc::new(Semaphore::new(1)),
-            animation_decode_slots: Arc::new(Semaphore::new(MAX_ANIMATION_DECODE_IN_FLIGHT)),
-            prefetch_decode_slots: Arc::new(Semaphore::new(MAX_PREFETCH_DECODE_IN_FLIGHT)),
-            read_slots: Arc::new(Semaphore::new(MAX_CACHE_READS_IN_FLIGHT)),
+            download_slots: Gate::new(MAX_DOWNLOADS_IN_FLIGHT),
+            decode_slots: Gate::new(decode_concurrency),
+            hero_decode_slots: Gate::new(2),
+            animation_decode_slots: Gate::new(MAX_ANIMATION_DECODE_IN_FLIGHT),
+            prefetch_decode_slots: Gate::new(MAX_PREFETCH_DECODE_IN_FLIGHT),
+            read_slots: Gate::new(MAX_CACHE_READS_IN_FLIGHT),
             sender,
             receiver,
-            pending: HashSet::new(),
+            landed: Default::default(),
+            pending: HashMap::new(),
             in_flight: HashSet::new(),
             in_flight_prefetch: HashSet::new(),
             queued: Vec::new(),
             next_sequence: 0,
             epoch: 0,
+            backdrop: None,
             failed: HashMap::new(),
             cache_dir,
         }
@@ -119,6 +130,23 @@ impl ArtworkFetcher {
         self.request_mode(source_url, target_size, Priority::Prefetch, true)
     }
 
+    fn pass_over_backdrop(&mut self, key: &str, size: [u32; 2]) {
+        let Some((previous_size, previous)) = self.backdrop.replace((size, key.to_owned())) else {
+            return;
+        };
+        if previous == key || previous_size != size {
+            return;
+        }
+        self.queued.retain(|queued| queued.key != previous);
+        if self.in_flight.contains(&previous) {
+            if let Some(ticket) = self.pending.get(&previous) {
+                ticket.pass_over();
+            }
+        } else {
+            self.pending.remove(&previous);
+        }
+    }
+
     pub(super) fn request_mode(
         &mut self,
         source_url: Option<&str>,
@@ -142,8 +170,12 @@ impl ArtworkFetcher {
             return Some(raster_key);
         }
         self.failed.remove(&key);
+        if priority == Priority::Hero && !animated {
+            self.pass_over_backdrop(&key, target_size);
+        }
 
-        if self.pending.contains(&key) {
+        if let Some(ticket) = self.pending.get(&key) {
+            ticket.refresh(priority_rank(priority), self.epoch, self.next_sequence);
             if priority != Priority::Prefetch {
                 self.in_flight_prefetch.remove(&key);
             }
@@ -158,7 +190,9 @@ impl ArtworkFetcher {
             return Some(key);
         }
 
-        self.pending.insert(key.clone());
+        let ticket = Arc::new(Ticket::default());
+        ticket.refresh(priority_rank(priority), self.epoch, self.next_sequence);
+        self.pending.insert(key.clone(), ticket);
         let result_key = key.clone();
         let request = QueuedArtwork {
             key,
@@ -183,17 +217,19 @@ impl ArtworkFetcher {
             self.in_flight_prefetch.insert(request.key.clone());
         }
         self.in_flight.insert(request.key.clone());
+        let ticket = self.pending.get(&request.key).cloned().unwrap_or_default();
+        let download_slots = self.download_slots.clone();
         let sender = self.sender.clone();
         let client = self.client.clone();
         let cache_dir = self.cache_dir.clone();
-        let decode_slots = Arc::clone(if request.priority == Priority::Hero {
-            &self.hero_decode_slots
+        let decode_slots = if request.priority == Priority::Hero {
+            self.hero_decode_slots.clone()
         } else {
-            &self.decode_slots
-        });
-        let animation_decode_slots = Arc::clone(&self.animation_decode_slots);
-        let prefetch_decode_slots = Arc::clone(&self.prefetch_decode_slots);
-        let read_slots = Arc::clone(&self.read_slots);
+            self.decode_slots.clone()
+        };
+        let animation_decode_slots = self.animation_decode_slots.clone();
+        let prefetch_decode_slots = self.prefetch_decode_slots.clone();
+        let read_slots = self.read_slots.clone();
         let key_for_task = request.key;
         let source_url = request.source_url;
         let target_size = request.target_size;
@@ -209,7 +245,8 @@ impl ArtworkFetcher {
                     cache_path,
                     &source_url,
                     target_size,
-                    priority,
+                    &ticket,
+                    download_slots,
                     decode_slots,
                     animation_decode_slots,
                     prefetch_decode_slots,
@@ -222,7 +259,9 @@ impl ArtworkFetcher {
                     &source_url,
                     target_size,
                     priority,
+                    &ticket,
                     read_slots,
+                    download_slots,
                     decode_slots,
                     animation_decode_slots,
                     prefetch_decode_slots,
@@ -232,15 +271,17 @@ impl ArtworkFetcher {
             let result = result.map(|mut prepared| {
                 if let Some(cooked) = &prepared.cooked {
                     let (tones, focus) = (cooked.tones, cooked.focus.clone());
-                    return (prepared, 0.0, tones, focus);
+                    let frost = cooked.frost.clone();
+                    return (prepared, 0.0, tones, focus, frost);
                 }
                 if prepared.animation.is_none() && !prepared.warm_only {
                     trim_transparent_margins(&mut prepared.image);
                 }
                 let ratio = transparent_ratio(&prepared.image);
                 let tones = edge_tones(&prepared.image);
-                let focus: std::sync::Arc<[f32]> = column_profile(&prepared.image).into();
-                (prepared, ratio, tones, focus)
+                let focus = Arc::new(Framing::of(&prepared.image));
+                let frost = frost(&prepared.image);
+                (prepared, ratio, tones, focus, frost)
             });
             let _ = sender.send((source_url, target_size, animated, result));
         });
@@ -248,22 +289,31 @@ impl ArtworkFetcher {
 
     pub fn poll(&mut self, limit: usize) -> Vec<PreparedArtwork> {
         self.epoch = self.epoch.wrapping_add(1);
+        while let Ok(landed) = self.receiver.try_recv() {
+            self.landed.push_back(landed);
+        }
         let mut ready = Vec::new();
-        for _ in 0..limit {
-            let Ok((source_url, target_size, animated, result)) = self.receiver.try_recv() else {
-                break;
-            };
+        let mut shown = 0;
+        for (source_url, target_size, animated, result) in std::mem::take(&mut self.landed) {
             let raster_key = request_key(&source_url, target_size);
             let key = if animated {
                 format!("{raster_key}#animated")
             } else {
                 raster_key
             };
+            let prefetch = self.in_flight_prefetch.contains(&key);
+            if !prefetch {
+                if shown >= limit {
+                    self.landed.push_back((source_url, target_size, animated, result));
+                    continue;
+                }
+                shown += 1;
+            }
             self.pending.remove(&key);
             self.in_flight.remove(&key);
             self.in_flight_prefetch.remove(&key);
             match result {
-                Ok((image, transparent_ratio, tones, focus)) => {
+                Ok((image, transparent_ratio, tones, focus, frost)) => {
                     self.failed.remove(&key);
                     if image.warm_only {
                         continue;
@@ -277,8 +327,15 @@ impl ArtworkFetcher {
                         transparent_ratio,
                         tones,
                         focus,
+                        frost,
                         animation_requested: animated,
+                        prefetch,
                     });
+                }
+                Err(error) if error == crate::PASSED_OVER => {
+                    if self.backdrop.as_ref().is_some_and(|(_, wanted)| *wanted == key) {
+                        self.request_mode(Some(&source_url), target_size, Priority::Hero, false);
+                    }
                 }
                 Err(error) => {
                     self.failed.insert(key, Instant::now());
@@ -371,11 +428,10 @@ pub(super) fn next_queued_index(queued: &[QueuedArtwork]) -> Option<usize> {
         .iter()
         .enumerate()
         .max_by_key(|(_, item)| {
-            let foreground = item.priority != Priority::Prefetch;
             (
                 priority_rank(item.priority),
                 item.animated,
-                if foreground { item.epoch } else { 0 },
+                item.epoch,
                 Reverse(item.sequence),
             )
         })

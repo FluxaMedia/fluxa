@@ -10,10 +10,11 @@ use serde_json::Value;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
 
+use crate::playback::audio::{mpv_options, video_plan};
 use crate::playback::mpv::{self, MpvSession};
 use crate::{
-    PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend,
-    VideoCommand, VideoStatus, VideoTrack,
+    ExtractedSubtitle, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
+    VideoBackend, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const OPTIONS: [(&str, &str); 9] = [
@@ -68,11 +69,7 @@ pub fn prepare_config(directory: &Path, system_fonts: &[&str]) {
         let copied = system_fonts
             .iter()
             .any(|font| std::fs::copy(font, &target).is_ok());
-        let bundled = egui::FontDefinitions::default();
-        if !copied
-            && let Some(font) = bundled.font_data.get("Ubuntu-Light")
-            && let Err(error) = std::fs::write(&target, (*font.font).as_ref())
-        {
+        if !copied && let Err(error) = std::fs::write(&target, epaint_default_fonts::UBUNTU_LIGHT) {
             eprintln!("fluxa: no subtitle font: {error}");
         }
     }
@@ -280,8 +277,10 @@ impl Player {
         size: [u32; 2],
         url: &str,
         extra: &[(&str, &str)],
+        start_at: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
+        audio: &[(String, String)],
         threaded: bool,
     ) -> Result<Self, String> {
         let options: Vec<(&str, &str)> = OPTIONS
@@ -307,8 +306,9 @@ impl Player {
             Some(render) => Some(Self::target(device, size, render)?),
             None => None,
         };
+        client.apply_options(audio)?;
         client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
-        let mut session = MpvSession::prepare(client, url, None, preview, plan)?;
+        let mut session = MpvSession::prepare(client, url, start_at, preview, plan)?;
         // The drawing thread is still making its context: see draw.
         if thread.is_none() {
             session.start()?;
@@ -478,7 +478,10 @@ pub struct GlVideo {
     plane: bool,
     plan: ThumbnailPlan,
     rect: Option<[f32; 4]>,
-    start: Option<String>,
+    start: Option<f64>,
+    device_audio: fn() -> Value,
+    /// mpv's sound options for this TV and the settings, for the next video.
+    audio: Vec<(String, String)>,
     audio_languages: String,
     /// mpv's subtitle options from the settings, for the next video.
     subtitles: Vec<(&'static str, String)>,
@@ -595,8 +598,15 @@ impl GlVideo {
             speed: 1.0,
             rect: None,
             start: None,
+            device_audio: || Value::Null,
+            audio: Vec::new(),
             audio_languages: String::new(),
         }
+    }
+
+    pub fn audio_output(mut self, output: fn() -> Value) -> Self {
+        self.device_audio = output;
+        self
     }
 
     pub fn on_plane(mut self) -> Self {
@@ -604,7 +614,14 @@ impl GlVideo {
         self
     }
 
-    fn open(&mut self, device: &wgpu::Device, url: &str, extra: &[(&str, &str)], preview: bool) {
+    fn open(
+        &mut self,
+        device: &wgpu::Device,
+        url: &str,
+        extra: &[(&str, &str)],
+        start_at: Option<f64>,
+        preview: bool,
+    ) {
         self.close();
         self.reap();
         self.error = None;
@@ -619,8 +636,10 @@ impl GlVideo {
             self.size,
             url,
             extra,
+            start_at,
             preview,
             &self.plan,
+            &self.audio,
             self.threaded && !preview,
         ) {
             Ok(player) => {
@@ -838,7 +857,6 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         // Without it the decoder never asks for the TV's buffers. "auto" leaves other videos
         // in ordinary memory where mapped memory is slow to read.
         ("vd-lavc-dr", if direct { "yes" } else if zero_copy { "auto" } else { "no" }.to_owned()),
-        ("audio-channels", if surround { "auto" } else { "stereo" }.to_owned()),
         // The second plane shows each picture at its time by itself, so mpv may
         // let go of one 20 ms early. The next is then drawn that much sooner;
         // until its own time mpv held it, never more than 42 ms ahead at 24 fps.
@@ -874,8 +892,27 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
     options
 }
 
+/// Of the plan only what is about the sound: the buffers are this file's, made for
+/// a TV with little memory. "Stereo" in "TV audio" stays stereo on every output.
+fn sound_options(settings: &Value, output: &Value, tv: bool) -> Vec<(String, String)> {
+    let stereo = tv && settings.get("tvAudio").and_then(Value::as_str) == Some("stereo");
+    let output = if stereo {
+        serde_json::json!({ "maxChannels": 2 })
+    } else {
+        output.clone()
+    };
+    let Some(plan) = video_plan(settings, &output) else {
+        return Vec::new();
+    };
+    mpv_options(&plan)
+        .into_iter()
+        .filter(|(name, _)| !tv || name.starts_with("audio-") || name == "af")
+        .collect()
+}
+
 impl VideoBackend for GlVideo {
     fn configure(&mut self, settings: &Value) {
+        self.audio = sound_options(settings, &(self.device_audio)(), self.plane);
         if self.plane {
             set_hi10p(settings);
             set_subtitle_engine(settings);
@@ -891,15 +928,13 @@ impl VideoBackend for GlVideo {
         let start = self.start.take();
         let subtitles = self.subtitles.clone();
         let languages = std::mem::take(&mut self.audio_languages);
-        let extra: Vec<(&str, &str)> = start
-            .as_deref()
-            .map(|at| ("start", at))
+        let extra: Vec<(&str, &str)> = (!languages.is_empty())
+            .then_some(("alang", languages.as_str()))
             .into_iter()
-            .chain((!languages.is_empty()).then_some(("alang", languages.as_str())))
             .chain(subtitles.iter().map(|(k, v)| (*k, v.as_str())))
             .chain(more_behind().then_some(("demuxer-max-back-bytes", "90MiB")))
             .collect();
-        self.open(device, url, &extra, false);
+        self.open(device, url, &extra, start, false);
     }
 
     fn audio_languages(&mut self, languages: Vec<String>) {
@@ -907,10 +942,11 @@ impl VideoBackend for GlVideo {
     }
 
     fn start_at(&mut self, seconds: f64) -> bool {
-        if !self.plane {
-            return false;
-        }
-        self.start = Some(format!("{seconds:.3}"));
+        self.start = Some(seconds);
+        true
+    }
+
+    fn starts_at(&self) -> bool {
         true
     }
 
@@ -919,7 +955,7 @@ impl VideoBackend for GlVideo {
     }
 
     fn load_preview(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
-        self.open(device, url, &PREVIEW_OPTIONS, true);
+        self.open(device, url, &PREVIEW_OPTIONS, None, true);
     }
 
     fn place_preview(&mut self, rect: Option<[f32; 4]>) {
@@ -1054,6 +1090,38 @@ impl VideoBackend for GlVideo {
         self.playing
             .store(status.duration > 0.0 && !status.paused, Ordering::Relaxed);
         status
+    }
+
+    fn track_count(&mut self) -> usize {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.track_count())
+    }
+
+    fn dialogue(&mut self) -> Vec<String> {
+        self.player
+            .as_ref()
+            .map(|player| player.session.dialogue())
+            .unwrap_or_default()
+    }
+
+    fn analyze_voice(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<VoiceActivity>>> {
+        Some(mpv::analyze_voice(url, start, length))
+    }
+
+    fn extract_subtitle(
+        &mut self,
+        url: &str,
+        track: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<ExtractedSubtitle>>> {
+        Some(mpv::extract_subtitle(url, track, start, length))
     }
 
     fn tracks(&mut self) -> Vec<VideoTrack> {

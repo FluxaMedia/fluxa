@@ -33,6 +33,7 @@ calendarCandidatePlan
 calendarVisibilityPlan
 calendarContentPlan
 desktopCalendarReadPlan
+episodeReleaseNotices
 calendarItemMatchesMonth
 calendarItemsFromMeta
 calendarNotificationContent
@@ -253,6 +254,7 @@ streamDiscoveryPlan
 streamMatchesEpisode
 streamPlaybackInfo
 streamSubtitlesResult
+subtitleStyleControls
 subtitleStylePlan
 subtitleCueList
 subtitleSyncApply

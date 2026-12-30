@@ -36,6 +36,12 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    let low = c * 12.92;
+    let high = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+    return select(high, low, c <= vec3<f32>(0.0031308));
+}
+
 fn bt709_to_bt2020(c: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(
         dot(vec3<f32>(0.6274, 0.3293, 0.0433), c),
@@ -66,11 +72,13 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let ui_encoded = params.values.w > 0.5;
 
     var pixel = textureLoad(ui, vec2<i32>(position.xy), 0);
-    var ui_linear = pixel.rgb;
-    if (ui_encoded) {
-        ui_linear = srgb_to_linear(ui_linear);
+    var ui_gamma = pixel.rgb;
+    if (!ui_encoded) {
+        ui_gamma = linear_to_srgb(ui_gamma);
     }
-    let ui_nits = bt709_to_bt2020(ui_linear) * white;
+    let cover = max(pixel.a, 0.001);
+    let straight = srgb_to_linear(ui_gamma / cover);
+    let ui_wide = linear_to_srgb(bt709_to_bt2020(straight)) * cover;
 
     var behind = vec3<f32>(0.0);
     let inside = all(position.xy >= params.video_rect.xy)
@@ -83,7 +91,8 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let peak = max(behind.r, max(behind.g, behind.b));
     let capped = behind * min(1.0, white / max(peak, 0.001));
     let backdrop = mix(behind, capped, pixel.a);
-    let nits = ui_nits + backdrop * (1.0 - pixel.a);
+    let mixed = ui_wide + linear_to_srgb(backdrop / white) * (1.0 - pixel.a);
+    let nits = srgb_to_linear(mixed) * white;
     if (scrgb) {
         return vec4<f32>(bt2020_to_bt709(nits) / 80.0, 1.0);
     }

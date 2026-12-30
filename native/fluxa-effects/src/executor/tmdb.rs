@@ -2,32 +2,23 @@ use super::*;
 use futures::stream::StreamExt;
 
 const LOGO_LOOKUPS: usize = 4;
+pub(super) const MORE_LIKE_THIS: [&str; 2] = ["recommendations", "similar"];
 
 impl EffectExecutor {
     pub fn fetch_json(&self, url: String) -> std::sync::mpsc::Receiver<Option<Value>> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        let task = async move {
-            let response = async {
-                Client::builder()
-                    .bundled_roots()
-                    .native_timeout(Duration::from_secs(10))
-                    .build()?
-                    .get(&url)
-                    .header("User-Agent", "Fluxa")
-                    .send()
-                    .await?
-                    .error_for_status()?
-                    .json::<Value>()
-                    .await
-            }
-            .await;
-            let _ = sender.send(response.ok());
-        };
-        #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(task);
-        #[cfg(not(target_arch = "wasm32"))]
-        super::runtime().spawn(task);
+        request_json(url, move |value| {
+            let _ = sender.send(value);
+        });
         receiver
+    }
+
+    pub fn json(&self, url: String) -> impl Future<Output = Option<Value>> + Send + 'static {
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        request_json(url, move |value| {
+            let _ = sender.send(value);
+        });
+        async move { receiver.await.ok().flatten() }
     }
 
     pub fn fetch_bytes(&self, url: String) -> std::sync::mpsc::Receiver<Option<Vec<u8>>> {
@@ -183,7 +174,6 @@ impl EffectExecutor {
         item: Value,
         api_key: String,
         language: String,
-        endpoints: Vec<&'static str>,
     ) -> std::sync::mpsc::Receiver<Vec<Value>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let task = async move {
@@ -192,7 +182,7 @@ impl EffectExecutor {
                 .native_timeout(Duration::from_secs(10))
                 .build()
             {
-                Ok(client) => tmdb_similar(&client, &item, &api_key, &language, &endpoints)
+                Ok(client) => tmdb_similar(&client, &item, &api_key, &language, &MORE_LIKE_THIS)
                     .await
                     .unwrap_or_default(),
                 Err(_) => Vec::new(),
@@ -278,6 +268,33 @@ impl EffectExecutor {
                     *tmdb,
                     imdb.as_deref(),
                 )
+            }))
+            .await
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+    }
+
+    pub fn fetch_cinema_releases(
+        &self,
+        api_key: String,
+        titles: Vec<(String, Option<u64>, Option<String>)>,
+    ) -> std::sync::mpsc::Receiver<Vec<Value>> {
+        detached(async move {
+            let Ok(client) = Client::builder()
+                .bundled_roots()
+                .native_timeout(Duration::from_secs(10))
+                .build()
+            else {
+                return Vec::new();
+            };
+            let today = web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
+                .map(|elapsed| (elapsed.as_secs() / 86_400) as i64)
+                .unwrap_or(0);
+            futures::future::join_all(titles.iter().map(|(key, tmdb, imdb)| {
+                cinema_release(&client, &api_key, key, *tmdb, imdb.as_deref(), today)
             }))
             .await
             .into_iter()
@@ -573,6 +590,20 @@ async fn certification(
     (!rating.is_empty()).then(|| json!({"key": key, "certification": rating}))
 }
 
+async fn cinema_release(
+    client: &Client,
+    api_key: &str,
+    key: &str,
+    tmdb: Option<u64>,
+    imdb: Option<&str>,
+    today: i64,
+) -> Option<Value> {
+    let id = resolve_tmdb_id(client, api_key, "movie", tmdb, imdb).await?;
+    let url = format!("https://api.themoviedb.org/3/movie/{id}/release_dates?api_key={api_key}");
+    let body = fetch_json(client, &url).await.ok()?;
+    fluxa_core::poster_release::in_cinemas(&body, today).then(|| json!({"key": key}))
+}
+
 async fn textless_art(
     client: &Client,
     api_key: &str,
@@ -646,6 +677,9 @@ pub(super) async fn tmdb_trailers(
     api_key: &str,
     language: &str,
 ) -> Option<Value> {
+    if api_key.trim().is_empty() {
+        return None;
+    }
     let request = |extra: Value| {
         let mut args = json!({
             "contentType": item.get("type"),
@@ -738,4 +772,28 @@ pub(super) async fn youtube_request(payload: &Value) -> Result<Value, String> {
     let status = response.status().as_u16();
     let body = response.text().await.map_err(|error| error.to_string())?;
     Ok(json!({"statusCode": status, "body": body}))
+}
+
+fn request_json(url: String, done: impl FnOnce(Option<Value>) + Send + 'static) {
+    let task = async move {
+        let response = async {
+            Client::builder()
+                .bundled_roots()
+                .native_timeout(Duration::from_secs(10))
+                .build()?
+                .get(&url)
+                .header("User-Agent", "Fluxa")
+                .send()
+                .await?
+                .error_for_status()?
+                .json::<Value>()
+                .await
+        }
+        .await;
+        done(response.ok());
+    };
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(task);
+    #[cfg(not(target_arch = "wasm32"))]
+    super::runtime().spawn(task);
 }

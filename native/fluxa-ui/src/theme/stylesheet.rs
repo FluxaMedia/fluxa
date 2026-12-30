@@ -5,24 +5,44 @@ use paint::*;
 mod apply;
 use apply::*;
 mod blend;
-use blend::*;
 mod cascade;
 #[cfg(test)]
 use cascade::*;
-pub(crate) use cascade::{base_read, base_with, color, resolve, resolve_with};
+pub(crate) use cascade::{applied, base_with, color, leave, resolve, resolve_with};
+pub(crate) use blend::mix;
 
 use crate::*;
 use serde_json::Value;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 mod css;
-mod defaults;
 pub(crate) mod math;
+mod names;
 mod parse;
 mod scoped;
 pub(crate) mod vars;
+pub use names::{ThemePart, ThemeToken, TokenKind, read_theme, theme_code};
 
-const DEFAULT_SHEET: &str = include_str!("../../../../shared/skins/default/style.css");
+pub const DEFAULT_SHEET: &str = concat!(
+    include_str!("../../../../shared/skins/default/styles/metrics.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/tokens.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/base.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/components.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/screens.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/player.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/desktop.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/phone.css"),
+    "\n",
+    include_str!("../../../../shared/skins/default/styles/tv.css"),
+    "\n",
+);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Style {
@@ -36,6 +56,7 @@ pub(crate) struct Style {
     pub padding: f32,
     pub gap: f32,
     pub opacity: f32,
+    pub min_width: Option<f32>,
     pub max_width: Option<f32>,
     pub font_size: Option<f32>,
     pub direction: Option<Direction>,
@@ -63,6 +84,7 @@ pub(crate) struct Style {
     pub magnify: f32,
     pub reach: f32,
     pub justify: Option<Justify>,
+    pub text_center: bool,
     pub place: Option<Place>,
     pub grow: Option<f32>,
     pub hidden: bool,
@@ -76,7 +98,14 @@ pub(crate) struct Style {
     pub gap_set: Option<f32>,
     pub vars: u32,
     pub rotate: f32,
+    pub translate: [f32; 4],
+    pub transition: f32,
+    pub easing: crate::theme::motion::Ease,
+    pub arrival: f32,
+    pub reflow: f32,
+    pub exit: u32,
     pub clip: Option<Clip>,
+    pub clips_children: bool,
 }
 
 pub(crate) const MAX_CLIP_POINTS: usize = 8;
@@ -148,6 +177,7 @@ impl Style {
             padding: 0.0,
             gap: 0.0,
             opacity: 1.0,
+            min_width: None,
             max_width: None,
             font_size: None,
             direction: None,
@@ -175,6 +205,7 @@ impl Style {
             magnify: 0.0,
             reach: 1.0,
             justify: None,
+            text_center: false,
             place: None,
             grow: None,
             hidden: false,
@@ -188,7 +219,14 @@ impl Style {
             gap_set: None,
             vars: 0,
             rotate: 0.0,
+            translate: [0.0; 4],
+            transition: 0.0,
+            easing: crate::theme::motion::Ease::Token,
+            arrival: 0.0,
+            reflow: 0.0,
+            exit: 0,
             clip: None,
+            clips_children: false,
         }
     }
 }
@@ -222,6 +260,19 @@ pub(crate) struct State {
     pub passive: bool,
 }
 
+impl State {
+    fn is(self, name: &str) -> bool {
+        match name {
+            "hover" => self.hovered,
+            "pressed" => self.pressed,
+            "focused" => self.focused,
+            "selected" => self.selected,
+            "disabled" => !self.enabled,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Paint {
     Rgba(Color32),
@@ -242,6 +293,7 @@ struct Patch {
     padding: Option<Length>,
     gap: Option<Length>,
     opacity: Option<f32>,
+    min_width: Option<Length>,
     max_width: Option<Length>,
     font_size: Option<Length>,
     direction: Option<Direction>,
@@ -268,6 +320,7 @@ struct Patch {
     magnify: Option<f32>,
     reach: Option<f32>,
     justify: Option<Justify>,
+    text_center: Option<bool>,
     place: Option<Place>,
     grow: Option<f32>,
     hidden: Option<bool>,
@@ -277,10 +330,14 @@ struct Patch {
     fill_space: Option<bool>,
     order: Option<i32>,
     padding_box: Option<[Length; 4]>,
+    padding_sides: [Option<Length>; 4],
     vars: u32,
+    deferred: Vec<(String, String)>,
     auto_states: Option<bool>,
     rotate: Option<f32>,
+    translate: Option<[f32; 4]>,
     clip: Option<Clip>,
+    clips_children: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -312,6 +369,7 @@ struct Layer {
 enum Query {
     Platform(String),
     Form(String),
+    Os(String),
     Input(String),
     Theme(String),
     Window(String),
@@ -319,6 +377,7 @@ enum Query {
     MaxWidth(f32),
     MinHeight(f32),
     MaxHeight(f32),
+    All(Vec<Query>),
 }
 
 impl Query {
@@ -327,6 +386,7 @@ impl Query {
         match self {
             Query::Platform(name) => metrics.platform == name,
             Query::Form(name) => metrics.form == name,
+            Query::Os(name) => metrics.os == name,
             Query::Input(name) => crate::geometry::metrics::input() == name,
             Query::Theme(id) => fluxa_theme::theme::selected_theme_id() == *id,
             Query::Window(name) => metrics.window_class == name,
@@ -334,49 +394,104 @@ impl Query {
             Query::MaxWidth(width) => metrics.width <= *width,
             Query::MinHeight(height) => metrics.height >= *height,
             Query::MaxHeight(height) => metrics.height <= *height,
+            Query::All(queries) => queries.iter().all(Query::matches),
         }
     }
 }
 
-struct Selector {
-    ancestors: Vec<String>,
-    name: String,
-    modifiers: Vec<String>,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StyleOrigin {
+    #[default]
+    App,
+    Skin,
+    User,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Variant {
-    ancestors: Vec<String>,
-    modifiers: Vec<String>,
-    /// Set for a descendant rule written inside an `@media` block.
-    query: Option<Query>,
-    layer: Layer,
+pub struct StyleProblem {
+    pub origin: StyleOrigin,
+    pub line: usize,
+    pub message: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Easing {
-    Linear,
-    Out,
+impl std::fmt::Display for StyleProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sheet = match self.origin {
+            StyleOrigin::App => "app style",
+            StyleOrigin::Skin => "skin style",
+            StyleOrigin::User => "custom CSS",
+        };
+        write!(f, "{sheet}, line {}: {}", self.line, self.message)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Rank {
+    important: bool,
+    origin: StyleOrigin,
+    weight: u32,
+    order: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Source {
+    line: usize,
+    state: Option<&'static str>,
+    selector: String,
+    declared: Arc<[(String, String)]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppliedRule {
+    pub origin: StyleOrigin,
+    pub line: usize,
+    pub selector: String,
+    pub declared: Arc<[(String, String)]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Block {
+    ancestors: Vec<css::Ancestor>,
+    modifiers: Vec<String>,
+    query: Option<Query>,
+    rank: Rank,
+    source: Source,
+    layer: Layer,
+    transition: Option<String>,
+    easing: Option<crate::theme::motion::Ease>,
+    animation: Option<Animation>,
+    exit: Option<Animation>,
+    arrival: Option<String>,
+    reflow: Option<String>,
+}
+
+impl Block {
+    fn unconditional(&self) -> bool {
+        self.ancestors.is_empty() && self.modifiers.is_empty() && self.query.is_none()
+    }
+
+    fn stateful(&self) -> bool {
+        self.ancestors
+            .iter()
+            .any(|ancestor| ancestor.state.is_some())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 struct Animation {
     name: String,
     duration: f32,
-    easing: Easing,
+    pace: Option<String>,
+    delay: f32,
+    easing: crate::theme::motion::Ease,
     infinite: bool,
     alternate: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Rule {
-    layer: Layer,
     extends: Option<String>,
-    transition: Option<String>,
-    easing: Option<String>,
-    animation: Option<Animation>,
-    media: Vec<(Query, Layer)>,
-    variants: Vec<Variant>,
+    blocks: Vec<Block>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -403,10 +518,18 @@ pub(crate) fn sheet() -> Arc<Sheet> {
     parsed
 }
 
-pub fn reload_styles(text: &str) -> Result<(), String> {
-    vars::load(text)?;
-    let (parsed, motion, curve) = Sheet::parse_with_motion(text)?;
-    crate::theme::motion::set_styled(motion);
+fn install(sources: &[(StyleOrigin, &str)]) -> Vec<StyleProblem> {
+    let texts = |own: bool| {
+        sources
+            .iter()
+            .filter(|(origin, _)| (*origin == StyleOrigin::User) == own)
+            .map(|(_, text)| *text)
+            .collect::<Vec<_>>()
+    };
+    vars::load(&texts(false), &texts(true).join("\n"));
+    let (parsed, motion, problems) = Sheet::read(sources);
+    let (paces, curve) = pacing(&motion);
+    crate::theme::motion::set_styled(paces);
     if let Some(points) = curve {
         crate::theme::motion::set_curve(points);
     }
@@ -414,55 +537,138 @@ pub fn reload_styles(text: &str) -> Result<(), String> {
         *slot = Some(Arc::new(parsed));
         GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    Ok(())
+    problems
+}
+
+pub fn reload_styles(text: &str) -> Vec<StyleProblem> {
+    install(&[(StyleOrigin::App, text)])
+}
+
+type Motion = serde_json::Map<String, Value>;
+
+fn pacing(motion: &Motion) -> ([Option<f32>; 3], Option<[f32; 4]>) {
+    let seconds = |name: &str| {
+        let text = motion.get(name)?.as_str()?.trim();
+        match text.strip_suffix("ms") {
+            Some(ms) => ms.trim().parse::<f32>().ok().map(|ms| ms / 1000.0),
+            None => text.trim_end_matches('s').trim().parse::<f32>().ok(),
+        }
+    };
+    let curve = motion
+        .get("curve")
+        .and_then(Value::as_str)
+        .and_then(|text| {
+            let points: Vec<f32> = text
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|part| !part.is_empty())
+                .filter_map(|part| part.parse().ok())
+                .collect();
+            <[f32; 4]>::try_from(points).ok()
+        });
+    ([seconds("fast"), seconds("normal"), seconds("slow")], curve)
 }
 
 impl Sheet {
     pub(crate) fn parse(text: &str) -> Result<Self, String> {
-        Self::parse_inner(text, false).map(|(sheet, ..)| sheet)
+        let (sheet, _, problems) = Self::read(&[(StyleOrigin::App, text)]);
+        match problems.into_iter().next() {
+            Some(problem) => Err(problem.message),
+            None => Ok(sheet),
+        }
     }
 
+    #[cfg(test)]
     pub(crate) fn parse_with_motion(
         text: &str,
     ) -> Result<(Self, [Option<f32>; 3], Option<[f32; 4]>), String> {
-        Self::parse_inner(text, true)
+        let (sheet, motion, _) = Self::read(&[(StyleOrigin::App, text)]);
+        let (paces, curve) = pacing(&motion);
+        Ok((sheet, paces, curve))
     }
 
-    fn parse_inner(
-        text: &str,
-        lenient: bool,
-    ) -> Result<(Self, [Option<f32>; 3], Option<[f32; 4]>), String> {
-        let mut root: Value = if text.trim_start().starts_with('{') {
-            serde_json::from_str(text).map_err(|error| error.to_string())?
-        } else {
-            css::to_value(text)?
-        };
-        let motion = root.as_object_mut().and_then(|map| map.remove("@motion"));
-        let sheet = parse::sheet_from_value(&root, lenient)?;
-        let seconds = |name: &str| {
-            let text = motion.as_ref()?.get(name)?.as_str()?.trim();
-            match text.strip_suffix("ms") {
-                Some(ms) => ms.trim().parse::<f32>().ok().map(|ms| ms / 1000.0),
-                None => text.trim_end_matches('s').trim().parse::<f32>().ok(),
+    fn read(sources: &[(StyleOrigin, &str)]) -> (Self, Motion, Vec<StyleProblem>) {
+        let sources: Vec<(StyleOrigin, String)> = sources
+            .iter()
+            .map(|(origin, text)| (*origin, names::modernize(text)))
+            .collect();
+        let mut sheet = Sheet::default();
+        let mut motion = Motion::new();
+        let mut found = Vec::new();
+        let sheets: Vec<&str> = sources
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .filter(|text| !is_json(text))
+            .collect();
+        let variables = css::Variables::collect(&sheets);
+        let mut order = 0;
+        for (origin, text) in &sources {
+            let breaks: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+            let line_of = |at: usize| breaks.partition_point(|line| *line < at) + 1;
+            let mut report = |at: usize, message: String| {
+                found.push(StyleProblem {
+                    origin: *origin,
+                    line: line_of(at),
+                    message,
+                });
+            };
+            if is_json(text) {
+                let mut problems = Vec::new();
+                match serde_json::from_str::<Value>(text) {
+                    Ok(mut root) => {
+                        if let Some(Value::Object(paces)) =
+                            root.as_object_mut().and_then(|root| root.remove("@motion"))
+                        {
+                            motion.extend(paces);
+                        }
+                        sheet.add_json(&root, &mut problems);
+                    }
+                    Err(error) => problems.push(error.to_string()),
+                }
+                problems.into_iter().for_each(|problem| report(0, problem));
+                continue;
             }
-        };
-        let curve = motion
-            .as_ref()
-            .and_then(|map| map.get("curve")?.as_str())
-            .and_then(|text| {
-                let points: Vec<f32> = text
-                    .split(|c: char| c.is_whitespace() || c == ',')
-                    .filter(|part| !part.is_empty())
-                    .filter_map(|part| part.parse().ok())
-                    .collect();
-                <[f32; 4]>::try_from(points).ok()
-            });
-        Ok((
-            sheet,
-            [seconds("fast"), seconds("normal"), seconds("slow")],
-            curve,
-        ))
+            let parsed = css::parse(text, &variables, *origin != StyleOrigin::App);
+            motion.extend(parsed.motion);
+            for (at, problem) in parsed.problems {
+                report(at, problem);
+            }
+            for (name, frames, at) in parsed.keyframes {
+                match parse::keyframes(&name, &frames) {
+                    Ok(frames) => {
+                        sheet.keyframes.insert(name, frames);
+                    }
+                    Err(error) => report(at, error),
+                }
+            }
+            for entry in parsed.entries {
+                order += 1;
+                let rank = Rank {
+                    important: entry.important,
+                    origin: *origin,
+                    weight: 0,
+                    order,
+                };
+                let query = entry.query.as_deref().map(Query::parse).transpose();
+                let source = Source {
+                    line: line_of(entry.at),
+                    selector: entry.text,
+                    state: entry.state,
+                    declared: entry.declared,
+                };
+                let added = query
+                    .and_then(|query| sheet.add(entry.selector, query, rank, &entry.value, source));
+                if let Err(error) = added {
+                    report(entry.at, error);
+                }
+            }
+        }
+        found.sort_by_key(|problem| (problem.origin, problem.line));
+        (sheet, motion, found)
     }
+}
+
+fn is_json(text: &str) -> bool {
+    text.trim_start().starts_with('{')
 }
 
 #[derive(Clone, Debug)]
@@ -473,6 +679,7 @@ pub(crate) struct Frame {
     pub font_size: Option<f32>,
     pub weight: Option<f32>,
     pub vars: u32,
+    pub head: bool,
 }
 
 impl Frame {
@@ -480,10 +687,18 @@ impl Frame {
         Self {
             name,
             states,
+            head: true,
             text: None,
             font_size: None,
             weight: None,
             vars: 0,
+        }
+    }
+
+    pub(crate) fn beside(self) -> Self {
+        Self {
+            head: false,
+            ..self
         }
     }
 
@@ -511,9 +726,14 @@ impl Scope {
             frame.weight.map(f32::to_bits),
             frame.vars,
             frame.states,
+            frame.head,
         ));
         Self { frame, signature }
     }
+}
+
+pub(crate) fn chain_signature(parent: u64, frame: &Frame) -> u64 {
+    Scope::new(parent, frame.clone()).signature
 }
 
 fn scope_signature() -> u64 {
@@ -547,24 +767,6 @@ fn inherit(style: &mut Style) {
     });
 }
 
-fn in_scope(name: &str) -> bool {
-    SCOPES.with(|stack| {
-        stack
-            .borrow()
-            .iter()
-            .any(|scope| *scope.frame.name == *name)
-    })
-}
-
-fn in_scope_with(name: &str, flag: u8) -> bool {
-    SCOPES.with(|stack| {
-        stack
-            .borrow()
-            .iter()
-            .any(|scope| *scope.frame.name == *name && scope.frame.states & flag != 0)
-    })
-}
-
 pub(crate) fn within<R>(frames: &[Frame], body: impl FnOnce() -> R) -> R {
     SCOPES.with(|stack| {
         let mut stack = stack.borrow_mut();
@@ -592,32 +794,53 @@ fn ancestor_flag(state: &str) -> u8 {
     }
 }
 
-fn ancestors_match(variant: &Variant, stateful: bool) -> bool {
-    let has_state = variant.ancestors.iter().any(|name| name.contains(':'));
-    if has_state != stateful {
-        return false;
+fn within_reach(ancestors: &[css::Ancestor], live: bool) -> bool {
+    fn climb(ancestors: &[css::Ancestor], stack: &[Scope], live: bool) -> bool {
+        let Some((wanted, rest)) = ancestors.split_last() else {
+            return true;
+        };
+        let mut above = stack;
+        while !above.is_empty() {
+            let start = above
+                .iter()
+                .rposition(|scope| scope.frame.head)
+                .unwrap_or(0);
+            let element = &above[start..];
+            above = &above[..start];
+            let fits = wanted
+                .classes
+                .iter()
+                .all(|class| element.iter().any(|scope| *scope.frame.name == **class))
+                && (!live
+                    || wanted
+                        .state
+                        .is_none_or(|state| element[0].frame.states & ancestor_flag(state) != 0));
+            if fits && climb(rest, above, live) {
+                return true;
+            }
+            if wanted.child {
+                return false;
+            }
+        }
+        false
     }
-    variant
-        .ancestors
-        .iter()
-        .all(|ancestor| match ancestor.split_once(':') {
-            Some((name, _)) => in_scope(name),
-            None => in_scope(ancestor),
-        })
+    ancestors.is_empty() || SCOPES.with(|stack| climb(ancestors, &stack.borrow(), live))
 }
 
-fn ancestors_active(variant: &Variant) -> bool {
-    variant
-        .ancestors
-        .iter()
-        .all(|ancestor| match ancestor.split_once(':') {
-            Some((name, state)) => in_scope_with(name, ancestor_flag(state)),
-            None => in_scope(ancestor),
-        })
+fn ancestors_match(block: &Block, stateful: bool) -> bool {
+    block.stateful() == stateful && within_reach(&block.ancestors, false)
+}
+
+fn ancestors_active(block: &Block) -> bool {
+    within_reach(&block.ancestors, true)
+}
+
+fn motion_scale() -> f32 {
+    vars::px("motion").clamp(0.0, 4.0)
 }
 
 fn seconds(name: Option<&str>) -> f32 {
-    match name {
+    let written = match name {
         Some("fast") => crate::theme::motion::fast(),
         Some("normal") => crate::theme::motion::normal(),
         Some("slow") => crate::theme::motion::slow(),
@@ -626,7 +849,8 @@ fn seconds(name: Option<&str>) -> f32 {
             None => other.trim_end_matches('s').parse().unwrap_or(0.0),
         },
         None => crate::theme::motion::fast(),
-    }
+    };
+    written * motion_scale()
 }
 
 pub(crate) fn look(context: &crate::gfx::Context, rule: &str) -> Style {
@@ -667,7 +891,6 @@ const ALIASES: &[(&str, &str)] = &[
     ("action-secondary", "btn-secondary"),
     ("menu-title", "hero-meta"),
     ("slide", "grow"),
-    ("sources-list", "grow"),
     ("search-fill", "grow"),
     ("modal-scroll", "grow"),
     ("center", "fill-space"),
@@ -693,54 +916,67 @@ fn canonical(name: &str) -> &str {
         .map_or(name, |(_, canonical)| canonical)
 }
 
+pub(crate) fn reveals(rule: &str, modifiers: &[&str]) -> bool {
+    thread_local! {
+        static REVEALS: std::cell::RefCell<Memo<bool>> = Default::default();
+    }
+    memoized(&REVEALS, rule, modifiers, |sheet| {
+        cascade::stateful(sheet, rule, modifiers)
+            .iter()
+            .any(|block| block.layer.base.opacity.is_some_and(|opacity| opacity > 0.0))
+    })
+}
+
+pub(crate) fn places() -> std::collections::HashSet<String> {
+    sheet()
+        .rules
+        .values()
+        .flat_map(|rule| &rule.blocks)
+        .flat_map(|block| &block.modifiers)
+        .map(|wanted| wanted.trim_start_matches('!'))
+        .filter(|wanted| wanted.ends_with("-child") || wanted.starts_with("nth-child("))
+        .map(str::to_owned)
+        .collect()
+}
+
 pub(crate) fn has_rule(rule: &str) -> bool {
     sheet().rules.contains_key(canonical(rule))
 }
 
-pub fn reload_styles_with(extra: &str) -> Result<(), String> {
-    if extra.trim() == DEFAULT_SHEET.trim() {
-        return reload_styles(DEFAULT_SHEET);
-    }
-    reload_styles(&format!("{DEFAULT_SHEET}\n{extra}"))
+pub fn reload_styles_with(skin: &str, user: &str) -> Vec<StyleProblem> {
+    install(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (StyleOrigin::Skin, skin),
+        (StyleOrigin::User, user),
+    ])
+}
+
+pub fn theme_tokens() -> &'static [ThemeToken] {
+    &names::registry().tokens
+}
+
+pub fn theme_parts() -> &'static [ThemePart] {
+    &names::registry().parts
+}
+
+pub(crate) fn part_at(name: &str, modifiers: &[&str], state: State) -> Option<&'static str> {
+    names::registry().part_at(name, modifiers, state)
+}
+
+pub(crate) fn is_tag(name: &str) -> bool {
+    names::registry().is_tag(name)
+}
+
+pub fn theme_value(token: &str) -> String {
+    vars::raw(token).unwrap_or_default()
+}
+
+pub fn own_rules(css: &str) -> String {
+    css::without(css, DEFAULT_SHEET)
 }
 
 pub(crate) fn base(rule: &str) -> Style {
     base_with(rule, &[])
-}
-
-pub(crate) fn uses_order() -> bool {
-    static CACHE: Mutex<(u64, bool)> = Mutex::new((0, false));
-    let generation = generation();
-    let mut cache = CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if cache.0 != generation {
-        let sheet = sheet();
-        let declared = |layer: &Layer| layer.base.order.is_some();
-        let used = sheet.rules.values().any(|rule| {
-            declared(&rule.layer) || rule.media.iter().any(|(_, layer)| declared(layer))
-        });
-        *cache = (generation, used);
-    }
-    cache.1
-}
-
-pub(crate) fn uses_position() -> bool {
-    static CACHE: Mutex<(u64, bool)> = Mutex::new((0, false));
-    let generation = generation();
-    let mut cache = CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if cache.0 != generation {
-        let positional = |name: &String| name.contains("-child");
-        let used = sheet().rules.values().any(|rule| {
-            rule.variants.iter().any(|variant| {
-                variant.modifiers.iter().any(positional) || variant.ancestors.iter().any(positional)
-            })
-        });
-        *cache = (generation, used);
-    }
-    cache.1
 }
 
 pub(crate) fn hero_synopsis_size() -> f32 {

@@ -29,8 +29,20 @@ pub(crate) fn complete(
                         .is_some()
                         && filters.get("catalogId").and_then(Value::as_str).is_some();
                     let result_count = engine.state.discover.results.as_array().map_or(0, Vec::len);
+                    let pageable = engine
+                        .state
+                        .discover
+                        .catalogs
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|catalog| catalog.get("key") == filters.get("catalogKey"))
+                        .and_then(|catalog| catalog.get("supportsSkip"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true);
                     engine.state.discover.paging.next_skip = result_count as i32;
-                    engine.state.discover.paging.has_more = has_source && result_count > 0;
+                    engine.state.discover.paging.has_more =
+                        has_source && pageable && result_count > 0;
                 } else {
                     engine.state.discover.error = normalize_error(result.error.clone());
                 }
@@ -148,10 +160,18 @@ pub(crate) fn complete(
                 engine.state.discover.paging.items = items.clone();
                 engine.state.discover.paging.error = Value::Null;
                 let page_items = items.as_array().cloned().unwrap_or_default();
-                let appended = page_items.clone();
-                let discover = &mut engine.state.discover;
-                if let Some(results) = discover.results.as_array_mut() {
-                    results.extend(page_items.iter().cloned());
+                let mut appended = Vec::new();
+                if let Some(results) = engine.state.discover.results.as_array_mut() {
+                    let key = |item: &Value| format!("{}:{}", item["type"], item["id"]);
+                    let mut known: std::collections::HashSet<String> =
+                        results.iter().map(key).collect();
+                    appended.extend(
+                        page_items
+                            .iter()
+                            .filter(|item| known.insert(key(item)))
+                            .cloned(),
+                    );
+                    results.extend(appended.iter().cloned());
                 }
                 let filters = &engine.state.discover.filters;
                 let content_type = engine.state.discover.content_type.clone();
@@ -185,7 +205,8 @@ pub(crate) fn complete(
                     .paging
                     .requested_skip
                     .saturating_add(page_items.len() as i32);
-                engine.state.discover.paging.has_more = !page_items.is_empty();
+                engine.state.discover.paging.has_more =
+                    !engine.state.discover.last_page_appended.is_empty();
             } else {
                 engine.state.discover.paging.error = normalize_error(result.error.clone());
             }

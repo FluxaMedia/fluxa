@@ -1,12 +1,15 @@
 {
   "type": "stack",
+  "props": {
+    "scene": "player"
+  },
   "class": "player",
   "children": [
     {
       "type": "stack",
       "when": "player.loadingMounted",
       "props": {
-        "selected": "player.loading"
+        "selected": "{player.loading}"
       },
       "children": [
         {
@@ -87,6 +90,73 @@
               "props": {
                 "lines": 3
               }
+            },
+            {
+              "type": "row",
+              "class": "btn primary",
+              "when": "player.error && player.openExternally",
+              "action": {
+                "name": "player",
+                "args": {
+                  "op": "external"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "{player.openExternallyLabel}"
+                }
+              ]
+            }
+          ],
+          "class": "fill-space centered splash"
+        }
+      ],
+      "class": "fullscreen fill-space"
+    },
+    {
+      "type": "stack",
+      "when": "player.external && !player.buffering && !player.error",
+      "children": [
+        {
+          "type": "image",
+          "src": "{player.background}",
+          "props": {
+            "fit": "cover"
+          }
+        },
+        {
+          "type": "column",
+          "class": "player-loading-scrim fill-space"
+        },
+        {
+          "type": "column",
+          "children": [
+            {
+              "type": "column",
+              "class": "player-loading-mark still",
+              "children": [
+                {
+                  "include": "title_logo",
+                  "with": {
+                    "logo": "player.logo",
+                    "title": "player.title",
+                    "reveal": "player.logoReveal"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "tag": "h4",
+              "text": "{player.episodeTitle}",
+              "when": "player.episodeTitle"
+            },
+            {
+              "type": "text",
+              "text": "{player.externalLabel}",
+              "style": "body",
+              "class": "player-loading-status"
             }
           ],
           "class": "fill-space centered splash"
@@ -175,10 +245,22 @@
     },
     {
       "type": "column",
+      "class": "fullscreen layer bottom cue-layer",
+      "when": "player.cueSkin && player.cue != \"\"",
+      "children": [
+        {
+          "type": "text",
+          "class": "cue",
+          "text": "{player.cue}"
+        }
+      ]
+    },
+    {
+      "type": "column",
       "class": "overlay-fade scrim-top fullscreen fill-space",
       "when": "player.mounted",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       }
     },
     {
@@ -186,7 +268,7 @@
       "class": "overlay-fade scrim-bottom fullscreen fill-space",
       "when": "player.mounted",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       }
     },
     {
@@ -229,13 +311,22 @@
               "when": "player.changeSource"
             },
             {
+              "include": "player_button",
+              "with": {
+                "icon": "\"PictureInPicture\"",
+                "op": "\"minimize\""
+              },
+              "when": "player.minimizable"
+            },
+            {
               "type": "row",
-              "class": "icon-btn no-tv",
+              "class": "icon-btn no-tv {player.buttons.cast.tone}",
               "children": [
                 {
                   "type": "icon",
                   "props": {
-                    "name": "Cast"
+                    "name": "Cast",
+                    "fill": "{player.buttons.cast.on}"
                   }
                 }
               ],
@@ -249,12 +340,13 @@
             },
             {
               "type": "row",
-              "class": "icon-btn",
+              "class": "icon-btn {player.buttons.watch.tone}",
               "children": [
                 {
                   "type": "icon",
                   "props": {
-                    "name": "Users"
+                    "name": "WatchParty",
+                    "fill": "{player.buttons.watch.on}"
                   }
                 }
               ],
@@ -265,15 +357,21 @@
                   "op": "watch"
                 }
               }
+            },
+            {
+              "type": "text",
+              "class": "button-note",
+              "text": "{player.partyLabel}",
+              "when": "player.partyLabel"
             }
           ]
         }
       ],
       "when": "player.mounted && !player.trailer",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       },
-      "class": "overlay-fade fullscreen layer"
+      "class": "overlay-fade fullscreen layer {player.aside}"
     },
     {
       "type": "column",
@@ -397,12 +495,60 @@
               "when": "player.hasNext"
             },
             {
-              "include": "player_button",
-              "with": {
-                "icon": "player.muteIcon",
-                "op": "\"mute\""
-              },
-              "when": "player.volume"
+              "type": "row",
+              "class": "volume {player.volumeClass}",
+              "when": "player.volume",
+              "children": [
+                {
+                  "include": "player_button",
+                  "with": {
+                    "icon": "player.muteIcon",
+                    "op": "\"mute\"",
+                    "state": "player.buttons.mute"
+                  }
+                },
+                {
+                  "type": "stack",
+                  "class": "volume-slider",
+                  "action": {
+                    "name": "player",
+                    "args": {
+                      "op": "volume"
+                    }
+                  },
+                  "props": {
+                    "drag": "volume",
+                    "position": "{player.volumeLevel}",
+                    "max": "{player.volumeMax}"
+                  },
+                  "children": [
+                    {
+                      "type": "column",
+                      "class": "fill-space rail",
+                      "children": [
+                        {
+                          "type": "stack",
+                          "tag": "span",
+                          "class": "bar",
+                          "children": [
+                            {
+                              "type": "column",
+                              "class": "slider-track fill-space"
+                            },
+                            {
+                              "type": "column",
+                              "class": "volume-fill fill-space",
+                              "props": {
+                                "span": "{player.volumeRatio}"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             },
             {
               "type": "spacer",
@@ -412,7 +558,8 @@
               "include": "player_button",
               "with": {
                 "icon": "\"AudioSubtitles\"",
-                "op": "\"tracks\""
+                "op": "\"tracks\"",
+                "state": "player.buttons.tracks"
               },
               "when": "player.audioSubtitles"
             },
@@ -420,23 +567,40 @@
               "include": "player_button",
               "with": {
                 "icon": "\"Gauge\"",
-                "op": "\"speed\""
+                "op": "\"speed\"",
+                "state": "player.buttons.speed"
               },
               "when": "player.speed"
+            },
+            {
+              "type": "text",
+              "class": "button-note",
+              "text": "{player.speedLabel}",
+              "when": "player.speed && player.speedLabel"
             },
             {
               "include": "player_button",
               "with": {
                 "icon": "\"Queue\"",
-                "op": "\"episodes\""
+                "op": "\"episodes\"",
+                "state": "player.buttons.episodes"
               },
               "when": "player.hasEpisodes"
             },
             {
               "include": "player_button",
               "with": {
+                "icon": "\"Info\"",
+                "op": "\"info\"",
+                "state": "player.buttons.info"
+              }
+            },
+            {
+              "include": "player_button",
+              "with": {
                 "icon": "\"Settings\"",
-                "op": "\"settings\""
+                "op": "\"settings\"",
+                "state": "player.buttons.settings"
               },
               "when": "player.settings"
             },
@@ -454,9 +618,9 @@
       ],
       "when": "player.mounted && player.hasVideo && !player.trailer",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       },
-      "class": "overlay-fade fullscreen layer bottom"
+      "class": "overlay-fade fullscreen layer bottom {player.aside}"
     },
     {
       "type": "column",
@@ -484,8 +648,10 @@
               "include": "player_button",
               "with": {
                 "icon": "player.muteIcon",
-                "op": "\"mute\""
-              }
+                "op": "\"mute\"",
+                "state": "player.buttons.mute"
+              },
+              "class": "desktop-only"
             },
             {
               "include": "player_button",
@@ -498,7 +664,8 @@
               "include": "player_button",
               "with": {
                 "icon": "\"AudioSubtitles\"",
-                "op": "\"tracks\""
+                "op": "\"tracks\"",
+                "state": "player.buttons.tracks"
               },
               "when": "player.audioSubtitles"
             }
@@ -507,7 +674,7 @@
       ],
       "when": "player.trailer && player.mounted && player.hasVideo",
       "props": {
-        "selected": "player.visible"
+        "selected": "{player.visible}"
       },
       "class": "overlay-fade fullscreen layer bottom-center"
     },
@@ -515,10 +682,13 @@
       "type": "column",
       "class": "fullscreen fill-space",
       "when": "player.panel",
+      "props": {
+        "modal": true
+      },
       "action": {
         "name": "player",
         "args": {
-          "op": "panel_close"
+          "op": "panel_dismiss"
         }
       }
     },
@@ -528,9 +698,9 @@
       "children": [
         {
           "type": "column",
-          "class": "popover player-panel panel-list",
+          "class": "popover player-panel panel-list {player.panel.sizeClass}",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -550,6 +720,24 @@
                   "tag": "h4",
                   "text": "{player.panel.title}",
                   "class": "grow"
+                },
+                {
+                  "type": "row",
+                  "tag": "button",
+                  "when": "player.panel.reset",
+                  "action": {
+                    "name": "player_row",
+                    "args": {
+                      "index": "{player.panel.reset.index}"
+                    }
+                  },
+                  "children": [
+                    {
+                      "type": "text",
+                      "tag": "span",
+                      "text": "{player.panel.reset.label}"
+                    }
+                  ]
                 },
                 {
                   "include": "player_button",
@@ -600,7 +788,6 @@
                   "template": {
                     "type": "column",
                     "tag": "section",
-                    "width": "{const.panelWidth}",
                     "children": [
                       {
                         "type": "row",
@@ -686,7 +873,7 @@
           ]
         }
       ],
-      "class": "fullscreen layer bottom-right panel-layer sheet-on-mobile"
+      "class": "fullscreen layer bottom-right panel-layer sheet-on-mobile {player.panel.sizeClass}"
     },
     {
       "type": "row",
@@ -696,7 +883,7 @@
           "type": "column",
           "class": "popover player-panel panel-form sync-panel",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -864,8 +1051,7 @@
                         "when": "item.selected",
                         "props": {
                           "name": "Check",
-                          "size": 18,
-                          "fill": "true"
+                          "size": 18
                         }
                       }
                     ]
@@ -914,8 +1100,7 @@
                         "when": "item.selected",
                         "props": {
                           "name": "Check",
-                          "size": 18,
-                          "fill": "true"
+                          "size": 18
                         }
                       }
                     ]
@@ -937,7 +1122,7 @@
           "type": "column",
           "class": "popover player-panel panel-sheet",
           "props": {
-            "modal": true
+            "surface": true
           },
           "children": [
             {
@@ -983,7 +1168,8 @@
                     "children": [
                       {
                         "type": "text",
-                        "text": "{chip.label}"
+                        "text": "{chip.label}",
+                        "class": "chip-label"
                       }
                     ]
                   }
@@ -1004,6 +1190,7 @@
           "type": "column",
           "class": "popover player-panel panel-form panel-width watch-panel",
           "props": {
+            "surface": true,
             "modal": true
           },
           "children": [
@@ -1015,6 +1202,7 @@
               "children": [
                 {
                   "include": "watch_body",
+                  "class": "watch-inner",
                   "with": {
                     "w": "player.watch"
                   }
@@ -1032,7 +1220,7 @@
         {
           "type": "row",
           "tag": "button",
-          "when": "player.skip",
+          "when": "player.skip && !player.panel",
           "action": {
             "name": "player",
             "args": {
@@ -1049,7 +1237,7 @@
         },
         {
           "type": "column",
-          "when": "player.next",
+          "when": "player.next && !player.panel",
           "class": "popover player-panel panel-next panel-width",
           "children": [
             {
@@ -1112,29 +1300,72 @@
           ]
         }
       ],
-      "class": "fullscreen layer bottom-right skip-layer"
+      "class": "fullscreen layer bottom-right skip-layer {player.cardClass}"
+    },
+    {
+      "type": "column",
+      "when": "player.mounted && player.hasVideo && !player.trailer && player.speakersOn",
+      "class": "overlay-fade fullscreen layer top-left speakers-layer",
+      "props": {
+        "selected": "{player.visible}"
+      },
+      "children": [
+        {
+          "type": "column",
+          "class": "speakers",
+          "children": [
+            {
+              "type": "text",
+              "tag": "small",
+              "text": "{player.speakersLabel}"
+            },
+            {
+              "each": "player.speakers",
+              "as": "speaker",
+              "template": {
+                "include": "speaker_row"
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "column",
       "when": "player.warnings",
+      "class": "fullscreen layer warning-layer",
       "children": [
         {
           "type": "column",
-          "class": "warning-box",
+          "class": "warning-list",
           "children": [
             {
               "each": "player.warnings",
               "as": "line",
               "template": {
-                "type": "text",
-                "text": "{line.text}",
-                "style": "meta"
+                "type": "row",
+                "class": "warning-row warning-{line.index}",
+                "children": [
+                  {
+                    "type": "column",
+                    "class": "warning-bar {line.level}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "{line.label}",
+                    "class": "warning-label"
+                  },
+                  {
+                    "type": "text",
+                    "text": "{line.severity}",
+                    "class": "warning-level"
+                  }
+                ]
               }
             }
           ]
         }
-      ],
-      "class": "fullscreen layer left"
+      ]
     },
     {
       "type": "stack",
@@ -1183,6 +1414,21 @@
               "props": {
                 "lines": 3
               }
+            },
+            {
+              "type": "row",
+              "when": "player.people",
+              "class": "pause-people",
+              "children": [
+                {
+                  "each": "player.people",
+                  "as": "person",
+                  "limit": 8,
+                  "template": {
+                    "include": "cast_face"
+                  }
+                }
+              ]
             }
           ],
           "class": "fill-space layer bottom-left"
@@ -1207,8 +1453,15 @@
                 "children": [
                   {
                     "type": "text",
+                    "tag": "h4",
                     "text": "{player.stats.summary}",
+                    "when": "column.first"
+                  },
+                  {
+                    "type": "text",
+                    "text": "{player.stats.health}",
                     "style": "meta",
+                    "class": "stats-label",
                     "when": "column.first"
                   },
                   {
@@ -1220,7 +1473,8 @@
                         {
                           "type": "text",
                           "text": "{section.title}",
-                          "style": "meta"
+                          "style": "meta",
+                          "class": "label-strong"
                         },
                         {
                           "each": "section.rows",
@@ -1231,7 +1485,8 @@
                             "children": [
                               {
                                 "type": "text",
-                                "tag": "small",
+                                "style": "meta",
+                                "class": "stats-label",
                                 "text": "{row.label}"
                               },
                               {
@@ -1248,14 +1503,16 @@
                                 "when": "row.arrow",
                                 "props": {
                                   "name": "ArrowRight",
-                                  "size": 14,
-                                  "fill": "true"
+                                  "size": 14
                                 }
                               },
                               {
                                 "type": "text",
                                 "text": "{row.to}",
-                                "style": "meta"
+                                "style": "meta",
+                                "props": {
+                                  "lines": 3
+                                }
                               }
                             ]
                           }
@@ -1270,7 +1527,7 @@
           ]
         }
       ],
-      "class": "fullscreen layer top-right"
+      "class": "fullscreen layer top-right stats-layer"
     },
     {
       "type": "column",

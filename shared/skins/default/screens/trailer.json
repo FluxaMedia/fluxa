@@ -17,6 +17,7 @@
       "children": [
         {
           "type": "video",
+          "class": "fullscreen",
           "props": {
             "source": "expanded"
           }

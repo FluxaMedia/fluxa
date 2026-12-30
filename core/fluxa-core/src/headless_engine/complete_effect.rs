@@ -109,6 +109,7 @@ impl HeadlessEngine {
             | EffectKind::WatchTogetherBroadcast
             | EffectKind::WatchTogetherCommand
             | EffectKind::UpdateCalendarWidget
+            | EffectKind::NotifyDownload
             | EffectKind::NotifyReleasedEpisodes
             | EffectKind::ReplaceExternalContinueWatching
             | EffectKind::ControlOfflineDownload

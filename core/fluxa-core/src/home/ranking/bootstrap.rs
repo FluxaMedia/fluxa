@@ -218,13 +218,17 @@ pub fn home_hero_plan_over<'a>(
         .get("shortenSynopsis")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let youtube_in_app = prefs
+        .get("youtubeTrailersInApp")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let prepare = |item: &Value| {
         let mut item = item.clone();
         let id = item.get("id").and_then(Value::as_str).map(str::to_owned);
         let Some(fields) = item.as_object_mut() else {
             return item;
         };
-        if !has_playable_trailer(fields.get("trailers"))
+        if !has_playable_trailer(fields.get("trailers"), youtube_in_app)
             && let Some(trailers) = id
                 .as_deref()
                 .and_then(|id| fetched_trailers?.get(id))
@@ -268,15 +272,6 @@ pub fn home_hero_plan_over<'a>(
         .get("autoplayTrailer")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let trailer_fetch_enabled = autoplay
-        && prefs
-            .get("tmdbTrailersEnabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(true)
-        && prefs
-            .get("tmdbApiKey")
-            .and_then(Value::as_str)
-            .is_some_and(|value| !value.trim().is_empty());
     let targets = |fetched: HashSet<&str>, missing: &dyn Fn(&Value) -> bool| {
         let mut seen = HashSet::new();
         billboard
@@ -289,9 +284,9 @@ pub fn home_hero_plan_over<'a>(
             .cloned()
             .collect::<Vec<_>>()
     };
-    let trailer_targets = if trailer_fetch_enabled {
+    let trailer_targets = if autoplay {
         targets(str_set(request.get("fetchedIds")), &|item| {
-            !has_playable_trailer(item.get("trailers"))
+            !has_playable_trailer(item.get("trailers"), youtube_in_app)
         })
     } else {
         Vec::new()
@@ -332,13 +327,11 @@ fn non_empty(item: &Value, key: &str) -> bool {
         .is_some_and(|value| !value.is_empty())
 }
 
-fn has_playable_trailer(trailers: Option<&Value>) -> bool {
+fn has_playable_trailer(trailers: Option<&Value>, youtube_in_app: bool) -> bool {
     trailers.and_then(Value::as_array).is_some_and(|trailers| {
         trailers.iter().any(|trailer| {
-            trailer
-                .get("url")
-                .and_then(Value::as_str)
-                .is_some_and(|url| url.contains("youtube.com") || url.contains("youtu.be"))
+            non_empty(trailer, "url")
+                && (youtube_in_app || !crate::headless_engine::helpers::is_youtube_trailer(trailer))
         })
     })
 }

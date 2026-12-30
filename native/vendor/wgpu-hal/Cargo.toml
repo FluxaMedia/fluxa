@@ -84,6 +84,7 @@ dx12 = [
 ]
 fragile-send-sync-non-atomic-wasm = ["wgpu-types/fragile-send-sync-non-atomic-wasm"]
 gles = [
+    "dep:libc",
     "dep:arrayvec",
     "dep:bytemuck",
     "dep:glow",

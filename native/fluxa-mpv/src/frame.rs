@@ -111,6 +111,7 @@ impl MpvRenderState {
             },
         ];
 
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -168,6 +169,7 @@ impl MpvRenderState {
                 data: ptr::null_mut(),
             },
         ];
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -218,6 +220,7 @@ impl MpvRenderState {
                 data: ptr::null_mut(),
             },
         ];
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -293,6 +296,7 @@ impl MpvRenderState {
                 data: ptr::null_mut(),
             },
         ];
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -357,7 +361,7 @@ impl MpvRenderState {
         if self.render_context.is_null() {
             return None;
         }
-        let get_info = self.api.mpv_render_context_get_info?;
+        let get_info = self.api.mpv_render_context_get_info;
         let mut time = 0i64;
         let param = MpvRenderParam {
             param_type: MPV_RENDER_PARAM_FLUXA_DRAWN_TIME,
@@ -371,7 +375,7 @@ impl MpvRenderState {
 
     /// Now, on mpv's clock and on ours. Asked again if something came in between.
     fn both_clocks(&self) -> Option<(i64, std::time::Instant)> {
-        let mpv_now = self.api.mpv_get_time_ns?;
+        let mpv_now = self.api.mpv_get_time_ns;
         let mut best: Option<(std::time::Duration, i64, std::time::Instant)> = None;
         let mut first = None;
         for _ in 0..8 {
@@ -423,7 +427,7 @@ impl MpvRenderState {
         if self.render_context.is_null() {
             return None;
         }
-        let get_info = self.api.mpv_render_context_get_info?;
+        let get_info = self.api.mpv_render_context_get_info;
         #[repr(C)]
         struct FrameInfo {
             flags: u64,
@@ -441,7 +445,7 @@ impl MpvRenderState {
     }
 
     fn next_frame_wait(&self) -> Option<(i64, u64)> {
-        let now_ns = self.api.mpv_get_time_ns?;
+        let now_ns = self.api.mpv_get_time_ns;
         let (target_time, flags) = self.frame_info()?;
         // PRESENT (1), not REDRAW (2) or REPEAT (4): a new timed frame.
         if flags & 1 == 0 || flags & 6 != 0 || target_time <= 0 {
@@ -455,6 +459,25 @@ impl MpvRenderState {
             .then_some((wait, flags))
     }
 
+    fn note_frame(&self) {
+        let mut info = MpvRenderFrameInfo {
+            flags: 0,
+            target_time: 0,
+        };
+        let param = MpvRenderParam {
+            param_type: MPV_RENDER_PARAM_NEXT_FRAME_INFO,
+            data: (&mut info as *mut MpvRenderFrameInfo).cast(),
+        };
+        let result = unsafe { (self.api.mpv_render_context_get_info)(self.render_context, param) };
+        let redraw = info.flags & MPV_RENDER_FRAME_INFO_REDRAW != 0;
+        if result >= 0
+            && info.flags & MPV_RENDER_FRAME_INFO_PRESENT != 0
+            && (!redraw || self.frame_state.video_started.load(Ordering::Acquire))
+        {
+            self.frame_state.video_shown.store(true, Ordering::Release);
+        }
+    }
+
     pub fn report_swap(&mut self) {
         if self.render_context.is_null() {
             return;
@@ -466,11 +489,6 @@ impl MpvRenderState {
             .frame_state
             .frame_ready_to_restore_audio
             .load(Ordering::Acquire)
-            && !self.frame_state.pending_seek_active.load(Ordering::Acquire)
-            && !self
-                .frame_state
-                .waiting_for_seek_restart
-                .load(Ordering::Acquire)
         {
             self.frame_state
                 .first_frame_presented
@@ -506,11 +524,6 @@ impl MpvRenderState {
                 .frame_state
                 .frame_ready_to_restore_audio
                 .load(Ordering::Acquire)
-                || self.frame_state.pending_seek_active.load(Ordering::Acquire)
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire)
             {
                 return;
             }

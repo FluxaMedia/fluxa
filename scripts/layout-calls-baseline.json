@@ -1,12 +1,6 @@
 {
-  "input/navigation.rs": 1,
-  "navbar.rs": 2,
-  "screens/player/loading.rs": 1,
-  "screens/player/overlay.rs": 1,
-  "widgets/components/cards.rs": 3,
-  "widgets/components/detail_modal.rs": 2,
-  "widgets/components/ticket.rs": 1,
-  "widgets/kit/grid.rs": 1,
-  "widgets/poster_overlay.rs": 1,
-  "widgets/sidebar.rs": 1
+  "skin/mounted/art.rs": 1,
+  "skin/mounted/draw.rs": 1,
+  "skin/mounted/paint.rs": 2,
+  "widgets/poster_overlay.rs": 1
 }

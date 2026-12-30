@@ -78,8 +78,41 @@ impl Expr {
         })
     }
 
-    pub(crate) fn uses_percent(&self) -> bool {
-        self.any(&|expr| matches!(expr, Expr::Percent(_)))
+    pub(crate) fn single_unit(&self) -> Option<String> {
+        let (value, unit) = self.linear()?;
+        matches!(unit, "rem" | "%" | "vw" | "vh").then(|| format!("{}{unit}", value as f32))
+    }
+
+    fn linear(&self) -> Option<(f64, &'static str)> {
+        Some(match self {
+            Expr::Num(value) => (*value, ""),
+            Expr::Px(value) => (*value, "px"),
+            Expr::Rem(value) => (*value, "rem"),
+            Expr::Percent(value) => (*value, "%"),
+            Expr::Vw(value) => (*value, "vw"),
+            Expr::Vh(value) => (*value, "vh"),
+            Expr::Neg(inner) => {
+                let (value, unit) = inner.linear()?;
+                (-value, unit)
+            }
+            Expr::Add(a, b) | Expr::Sub(a, b) => {
+                let ((a, unit), (b, other)) = (a.linear()?, b.linear()?);
+                if unit != other {
+                    return None;
+                }
+                let sum = matches!(self, Expr::Add(..));
+                (if sum { a + b } else { a - b }, unit)
+            }
+            Expr::Mul(a, b) => match (a.linear()?, b.linear()?) {
+                ((a, unit), (b, "")) | ((b, ""), (a, unit)) => (a * b, unit),
+                _ => return None,
+            },
+            Expr::Div(a, b) => match (a.linear()?, b.linear()?) {
+                ((a, unit), (b, "")) => (a / b, unit),
+                _ => return None,
+            },
+            _ => return None,
+        })
     }
 
     fn any(&self, found: &dyn Fn(&Expr) -> bool) -> bool {
@@ -331,14 +364,6 @@ mod tests {
         assert_eq!(eval("calc(50% + 1px)", bare), None);
         assert_eq!(eval("calc(10vw)", bare), None);
         assert_eq!(eval("calc(1rem + 1px)", bare), Some(17.0));
-    }
-
-    #[test]
-    fn static_expressions_need_no_context() {
-        assert!(!Expr::parse("calc(2px * 3)").unwrap().needs_env());
-        assert!(Expr::parse("calc(2rem * 3)").unwrap().needs_env());
-        assert!(Expr::parse("min(100%, 3px)").unwrap().uses_percent());
-        assert!(!Expr::parse("min(100vw, 3px)").unwrap().uses_percent());
     }
 
     #[test]

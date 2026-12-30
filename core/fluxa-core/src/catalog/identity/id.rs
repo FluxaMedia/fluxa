@@ -7,6 +7,9 @@ use super::helpers::{TMDB_ID_PREFIX, imdb_regex};
     reason = "length checks guard all split-part indexing"
 )]
 pub fn parse_episode_locator(raw: &str) -> Option<(String, i32, i32)> {
+    if let Some((show, episode)) = anime_episode(raw) {
+        return Some((show.to_string(), 1, episode));
+    }
     let parts = raw
         .split(':')
         .filter(|part| !part.is_empty())
@@ -24,16 +27,26 @@ pub fn parse_episode_locator(raw: &str) -> Option<(String, i32, i32)> {
         return Some((String::new(), season, episode));
     }
 
-    let parts = raw
-        .split([':', '/', '-', '_'])
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>();
-    if parts.len() >= 3 {
-        let season = parts[parts.len() - 2].parse::<i32>().ok()?;
-        let episode = parts[parts.len() - 1].parse::<i32>().ok()?;
-        return Some((parts[..parts.len() - 2].join(":"), season, episode));
-    }
     None
+}
+
+/// `kitsu:45951:4` is episode 4 of the show `kitsu:45951`, not season 45951.
+pub(crate) fn anime_episode(id: &str) -> Option<(&str, i32)> {
+    let (show, episode) = id.rsplit_once(':')?;
+    let (namespace, number) = show.split_once(':')?;
+    if !matches!(namespace, "kitsu" | "mal" | "anilist" | "anidb") || number.contains(':') {
+        return None;
+    }
+    Some((show, episode.parse().ok()?))
+}
+
+pub fn first_episode_id(show: &str) -> String {
+    let episode = format!("{show}:1");
+    if anime_episode(&episode).is_some() {
+        episode
+    } else {
+        format!("{show}:1:1")
+    }
 }
 
 // Scans `text` for every SxxExx-style code (case-insensitive), yielding each

@@ -2,6 +2,13 @@ use super::*;
 
 pub(super) fn parse_paint(text: &str) -> Option<Paint> {
     if let Some(hex) = text.strip_prefix('#') {
+        let doubled: String;
+        let hex = if matches!(hex.len(), 3 | 4) {
+            doubled = hex.chars().flat_map(|digit| [digit; 2]).collect();
+            &doubled
+        } else {
+            hex
+        };
         let value = u32::from_str_radix(hex, 16).ok()?;
         return match hex.len() {
             6 => Some(Paint::Rgba(Color32::from_rgb(
@@ -60,6 +67,36 @@ pub(super) fn parse_paint(text: &str) -> Option<Paint> {
         None => (text, 1.0),
     };
     Some(Paint::Named(name.to_owned(), factor))
+}
+
+const NAMED: &[&str] = &[
+    "accent",
+    "accent.foreground",
+    "background",
+    "danger",
+    "surface.raised",
+    "text.muted",
+    "text.primary",
+    "text.secondary",
+    "theme.border",
+    "theme.button.border",
+    "theme.button.primary",
+    "theme.button.primary.text",
+    "theme.input.background",
+    "theme.input.border",
+    "theme.input.border.focus",
+    "theme.settings.description",
+    "theme.settings.description.compact",
+    "theme.surface",
+    "theme.toggle.knob.on",
+];
+
+pub(super) fn known_paint(paint: &Paint) -> bool {
+    match paint {
+        Paint::Named(name, _) => NAMED.contains(&name.as_str()),
+        Paint::Mix(first, _, second) => known_paint(first) && known_paint(second),
+        _ => true,
+    }
 }
 
 pub(super) fn split_commas(text: &str) -> Vec<&str> {

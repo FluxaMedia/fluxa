@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use fluxa_host::gl_video::{self, GlVideo};
-use fluxa_host::{FluxaHost, KeyInput, MouseButton, NativeSurface};
+use fluxa_host::{FluxaHost, KeyInput, MouseButton, NativeSurface, ThreadedVideo};
 use fluxa_renderer::platform::GraphicsBackend;
 use fluxa_webos::capabilities;
 use fluxa_webos::crash;
@@ -51,7 +51,6 @@ fn key(host: &FluxaHost, remote: Remote) {
         Remote::Down => host.key_down(KeyInput::Key(Key::Down)),
         Remote::Left => host.key_down(KeyInput::Key(Key::Left)),
         Remote::Right => host.key_down(KeyInput::Key(Key::Right)),
-        Remote::Ok => host.key_down(KeyInput::Key(Key::Enter)),
         Remote::Back => host.key_down(KeyInput::Key(Key::Back)),
         Remote::Backspace => host.key_down(KeyInput::Backspace),
         Remote::Play => media("play"),
@@ -60,7 +59,8 @@ fn key(host: &FluxaHost, remote: Remote) {
         Remote::FastForward => media("fastForward"),
         Remote::Rewind => media("rewind"),
         Remote::Stop => media("stop"),
-        Remote::PageUp
+        Remote::Ok
+        | Remote::PageUp
         | Remote::Exit
         | Remote::PageDown
         | Remote::PointerHidden
@@ -158,7 +158,7 @@ fn main() {
     let (width, height) = sdl.size();
     let video = GlVideo::new([width, height], video_options()).blocked(jail::refusal());
     let playing = video.playing();
-    host.set_video_backend(Box::new(video));
+    host.set_video_backend(Box::new(ThreadedVideo::new(video, None)));
     if let Err(error) = host.start_session(data) {
         eprintln!("session: {error}");
     }
@@ -186,7 +186,12 @@ fn main() {
                 }
                 Event::Restored => grace.restored(),
                 Event::Key(raw) => {
-                    if let Some(remote) = map(&raw).filter(|remote| {
+                    let remote = map(&raw);
+                    if remote == Some(Remote::Ok) {
+                        if !raw.repeat {
+                            host.confirm_key(raw.pressed);
+                        }
+                    } else if let Some(remote) = remote.filter(|remote| {
                         raw.pressed && repeats.accept(*remote, raw.repeat, Instant::now())
                     }) {
                         if remote == Remote::Exit {

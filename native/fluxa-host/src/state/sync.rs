@@ -19,6 +19,17 @@ fn apply_route(state: &mut RendererState, snapshot: &Snapshot) {
     ));
     state.active_scroll = None;
     state.scroll_motion.stop();
+    if route == Route::Detail {
+        state.detail_origin = state
+            .restore_search
+            .as_ref()
+            .map_or(state.route, |back| back.origin);
+    } else {
+        state.restore_search = None;
+    }
+    if !matches!(route, Route::Detail | Route::Discover) {
+        state.search_returns.clear();
+    }
     state.route = route;
 }
 
@@ -46,12 +57,16 @@ pub(crate) fn request_projection(state: &mut RendererState) {
         library_download_group: state.library_download_group.clone(),
         hero_trailers: state.trailers.inputs(),
         hero_page: state.hero_page,
+        personal: state.library.personal.clone(),
+        landscape: state.settings.poster_landscape(),
         generations: state.core_generations.clone(),
     });
 }
 
 pub(crate) fn playback_blocked(state: &RendererState) -> bool {
-    !state.stream_providers && state.settings.media_servers.is_empty()
+    !state.stream_providers
+        && state.settings.media_servers.is_empty()
+        && !crate::screens::usenet::can_search(state)
 }
 
 pub(crate) fn show_notice(state: &mut RendererState, key: &str) {
@@ -157,12 +172,16 @@ fn apply_home(state: &mut RendererState, projection: crate::state::projection::H
     fluxa_effects::flow(|| format!("home projection applied revision {}", projection.revision));
     let platform = state.home.platform;
     let focus_driven = state.home.focus_driven;
+    let glide_scroll = state.home.glide_scroll;
     let focus_card = state.home.focus_card.take();
+    let hero_card = state.home.hero_card.take();
     let top_inset = state.home.top_inset;
     retire(std::mem::replace(&mut state.home, projection.home));
     state.home.platform = platform;
     state.home.focus_driven = focus_driven;
+    state.home.glide_scroll = glide_scroll;
     state.home.focus_card = focus_card;
+    state.home.hero_card = hero_card;
     state.home.top_inset = top_inset;
     state.scroll_sync_models();
     apply_notice(state);
@@ -249,6 +268,7 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     let poster_fields = std::mem::take(&mut state.settings.poster_fields);
     let server_fields = std::mem::take(&mut state.settings.server_fields);
     let server_kind = state.settings.server_kind;
+    let usenet = std::mem::take(&mut state.settings.usenet);
     let badge_fields = std::mem::take(&mut state.settings.badge_fields);
     let collection_fields = std::mem::take(&mut state.settings.collection_fields);
     let collections = std::mem::take(&mut state.settings.collections);
@@ -269,6 +289,8 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     let tracker_names = std::mem::take(&mut state.settings.tracker_names);
     let mdblist_lists = std::mem::take(&mut state.settings.mdblist_lists);
     let account_auth = state.settings.account_auth.take();
+    let shortcuts = std::mem::take(&mut state.settings.shortcuts);
+    let shortcut_overrides = crate::controls::shortcuts::overrides(state);
     let update = std::mem::take(&mut state.settings.update);
     retire(std::mem::replace(&mut state.settings, projection.settings));
     state.settings.playback_summary = playback_summary;
@@ -295,6 +317,7 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     state.settings.search = search;
     state.settings.server_fields = server_fields;
     state.settings.server_kind = server_kind;
+    state.settings.usenet = usenet;
     state.settings.badge_fields = badge_fields;
     state.settings.collection_fields = collection_fields;
     state.settings.collections = collections;
@@ -303,9 +326,10 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     state.settings.badge_outline = badge_outline;
     state.settings.badge_status = badge_status;
     state.settings.formatter_status = formatter_status;
-    crate::controls::shortcuts::refresh(state);
+    crate::controls::shortcuts::carry(state, shortcuts, &shortcut_overrides);
     crate::screens::recent_searches::refresh(state);
     crate::screens::accounts::refresh_servers_if_stale(state);
+    crate::screens::usenet::refresh_if_stale(state);
     for ((field, typed), meta) in state
         .settings
         .poster_fields

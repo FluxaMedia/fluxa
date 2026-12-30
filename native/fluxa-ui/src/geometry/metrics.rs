@@ -2,7 +2,7 @@ use crate::*;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct MetricsKey {
     epoch: u64,
     generation: u64,
@@ -12,15 +12,27 @@ pub(crate) struct MetricsKey {
     tv: bool,
     mobile: bool,
     landscape: bool,
+    os: &'static str,
+    input: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct View {
     pub platform: &'static str,
+    pub os: &'static str,
     pub form: &'static str,
     pub window_class: &'static str,
     pub width: f32,
     pub height: f32,
+    pub rail: bool,
+}
+
+fn os_name(platform: UiPlatform) -> &'static str {
+    match platform {
+        UiPlatform::Android => "android",
+        UiPlatform::Ios => "ios",
+        _ => "",
+    }
 }
 
 impl View {
@@ -33,6 +45,7 @@ impl View {
             } else {
                 "desktop"
             },
+            os: os_name(viewport.platform),
             form: match viewport.form_factor {
                 UiFormFactor::Mobile => "mobile",
                 UiFormFactor::Desktop => "desktop",
@@ -45,6 +58,7 @@ impl View {
             },
             width: viewport.width,
             height: viewport.height,
+            rail: viewport.side_inset > 0.0,
         }
     }
 
@@ -82,8 +96,36 @@ pub(crate) struct Theme {
 
 const CONTINUE_CARD_SCALE: f32 = 1.05;
 
+#[cfg(not(test))]
 static VIEW: RwLock<Option<(MetricsKey, View)>> = RwLock::new(None);
+#[cfg(not(test))]
 static THEME: RwLock<Option<(MetricsKey, Theme)>> = RwLock::new(None);
+
+#[cfg(test)]
+thread_local! {
+    static VIEW: RwLock<Option<(MetricsKey, View)>> = const { RwLock::new(None) };
+    static THEME: RwLock<Option<(MetricsKey, Theme)>> = const { RwLock::new(None) };
+}
+
+#[cfg(not(test))]
+fn on<T, R>(slot: &'static T, body: impl FnOnce(&T) -> R) -> R {
+    body(slot)
+}
+
+#[cfg(test)]
+fn on<T, R>(slot: &'static std::thread::LocalKey<T>, body: impl FnOnce(&T) -> R) -> R {
+    slot.with(body)
+}
+
+fn read<T: Copy>(slot: &RwLock<Option<(MetricsKey, T)>>) -> Option<(MetricsKey, T)> {
+    slot.read().ok().and_then(|slot| *slot)
+}
+
+fn write<T>(slot: &RwLock<Option<(MetricsKey, T)>>, value: Option<(MetricsKey, T)>) {
+    if let Ok(mut slot) = slot.write() {
+        *slot = value;
+    }
+}
 
 static BUTTON_HEIGHT: AtomicU32 = AtomicU32::new(0x4230_0000);
 static ICON_BUTTON: AtomicU32 = AtomicU32::new(0x4220_0000);
@@ -123,34 +165,38 @@ pub(crate) fn input() -> &'static str {
 }
 
 pub(crate) fn view() -> View {
-    VIEW.read()
-        .ok()
-        .and_then(|slot| slot.map(|(_, view)| view))
+    on(&VIEW, read)
+        .map(|(_, view)| view)
         .unwrap_or_else(|| View::of(Viewport::new(1280, 800, UiFormFactor::Desktop)))
 }
 
+pub(crate) fn gutter_start() -> f32 {
+    let gutter = crate::vars::px("gutter");
+    if view().rail {
+        gutter.min(crate::vars::px("navigation-rail-content-gap"))
+    } else {
+        gutter
+    }
+}
+
 pub(crate) fn active_key() -> Option<MetricsKey> {
-    VIEW.read().ok().and_then(|slot| slot.map(|(key, _)| key))
+    on(&VIEW, read).map(|(key, _)| key)
 }
 
 pub(crate) fn theme() -> Theme {
-    if let Some((_, theme)) = THEME.read().ok().and_then(|slot| *slot) {
+    if let Some((_, theme)) = on(&THEME, read) {
         return theme;
     }
     enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
-    THEME
-        .read()
-        .ok()
-        .and_then(|slot| slot.map(|(_, theme)| theme))
+    on(&THEME, read)
+        .map(|(_, theme)| theme)
         .expect("theme is built on first use")
 }
 
 #[cfg(test)]
 pub(crate) fn reset() {
-    if let (Ok(mut view), Ok(mut theme)) = (VIEW.write(), THEME.write()) {
-        *view = None;
-        *theme = None;
-    }
+    on(&VIEW, |slot| write(slot, None));
+    on(&THEME, |slot| write(slot, None));
     enter(Viewport::new(1280, 800, UiFormFactor::Desktop));
 }
 
@@ -164,24 +210,18 @@ pub(crate) fn enter(viewport: Viewport) {
         tv: viewport.is_tv(),
         mobile: viewport.form_factor == UiFormFactor::Mobile,
         landscape: crate::widgets::poster_overlay::landscape(),
+        os: os_name(viewport.platform),
+        input: INPUT.load(Ordering::Relaxed),
     };
     if active_key() != Some(key) {
-        if let Ok(mut slot) = VIEW.write() {
-            *slot = Some((key, View::of(viewport)));
-        }
+        on(&VIEW, |slot| write(slot, Some((key, View::of(viewport)))));
     }
-    let built = THEME
-        .read()
-        .ok()
-        .is_some_and(|slot| slot.is_some_and(|(built, _)| built == key));
-    if built {
+    if on(&THEME, read).is_some_and(|(built, _)| built == key) {
         return;
     }
     let theme = build(viewport);
     publish(&theme);
-    if let Ok(mut slot) = THEME.write() {
-        *slot = Some((key, theme));
-    }
+    on(&THEME, |slot| write(slot, Some((key, theme))));
 }
 
 fn color(name: &str, fallback: Color32) -> Color32 {
@@ -189,22 +229,22 @@ fn color(name: &str, fallback: Color32) -> Color32 {
 }
 
 fn build(viewport: Viewport) -> Theme {
-    let background = color("color-background", Color32::from_rgb(7, 7, 9));
-    let surface = color("color-surface", Color32::from_rgb(20, 20, 22));
-    let surface_raised = color("color-surface-raised", Color32::from_rgb(28, 28, 31));
-    let border = color("color-border", Color32::from_white_alpha(20));
-    let text_primary = color("color-text-primary", Color32::WHITE);
+    let background = color("background", Color32::from_rgb(7, 7, 9));
+    let surface = color("surface", Color32::from_rgb(20, 20, 22));
+    let surface_raised = color("surface-raised", Color32::from_rgb(29, 29, 29));
+    let border = color("border", Color32::from_white_alpha(20));
+    let text_primary = color("text", Color32::WHITE);
     let mut theme = Theme {
         background,
         surface,
         surface_raised,
         border,
-        danger: color("color-error", Color32::from_rgb(255, 107, 107)),
+        danger: color("danger", Color32::from_rgb(255, 107, 107)),
         text_primary,
-        text_secondary: color("color-text-secondary", Color32::from_rgb(184, 184, 190)),
-        text_muted: color("color-text-muted", Color32::from_rgb(138, 138, 145)),
-        accent: color("color-accent", Color32::WHITE),
-        accent_foreground: color("color-accent-foreground", Color32::WHITE),
+        text_secondary: color("text-soft", Color32::from_rgb(186, 186, 186)),
+        text_muted: color("text-muted", Color32::from_rgb(140, 140, 140)),
+        accent: color("accent", Color32::WHITE),
+        accent_foreground: color("accent-text", Color32::WHITE),
         button_primary: color("color-button-primary", text_primary),
         button_primary_text: color("color-button-primary-text", background),
         input_background: color("color-input-background", surface_raised),
@@ -213,7 +253,7 @@ fn build(viewport: Viewport) -> Theme {
         space: [2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 48]
             .map(|step| crate::vars::px(&format!("step-{step}"))),
         radius: [
-            crate::vars::px("radius-md"),
+            crate::vars::px("control-corner"),
             crate::vars::px("radius-sheet"),
         ],
         icon: [
@@ -357,9 +397,4 @@ pub fn navigation_label_size() -> f32 {
 
 pub fn navigation_icon_size() -> f32 {
     crate::vars::px("navigation-icon")
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    INPUT.load(Ordering::Relaxed).hash(hasher);
 }

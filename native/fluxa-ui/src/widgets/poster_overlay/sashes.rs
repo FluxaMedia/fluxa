@@ -15,6 +15,9 @@ pub(super) enum SashKind {
     Status(PosterStatus),
     Foreign,
     MustSee,
+    Watchlist,
+    TrueStory,
+    Cult,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +35,23 @@ impl SashStyle {
             Some("chip") => SashStyle::Chip,
             Some("edge") => SashStyle::Edge,
             _ => SashStyle::Diagonal,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SashSide {
+    Auto,
+    Left,
+    Right,
+}
+
+impl SashSide {
+    pub(super) fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("left") => SashSide::Left,
+            Some("right") => SashSide::Right,
+            _ => SashSide::Auto,
         }
     }
 }
@@ -58,34 +78,64 @@ impl NotchLook {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SashPriority {
-    StatusFirst,
-    AwardsFirst,
-    TrendingFirst,
+pub enum SashType {
+    Status,
+    Trending,
+    Awards,
+    Watchlist,
+    MustSee,
+    TrueStory,
+    Cult,
+    Foreign,
+    Lifecycle,
 }
 
-impl SashPriority {
-    pub(super) fn parse(value: Option<&str>) -> Self {
-        match value {
-            Some("awards_first") => SashPriority::AwardsFirst,
-            Some("trending_first") => SashPriority::TrendingFirst,
-            _ => SashPriority::StatusFirst,
+impl SashType {
+    pub const ALL: [SashType; 9] = [
+        SashType::Status,
+        SashType::Trending,
+        SashType::Awards,
+        SashType::Watchlist,
+        SashType::MustSee,
+        SashType::TrueStory,
+        SashType::Cult,
+        SashType::Foreign,
+        SashType::Lifecycle,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SashType::Status => "status",
+            SashType::Trending => "trending",
+            SashType::Awards => "awards",
+            SashType::Watchlist => "watchlist",
+            SashType::MustSee => "must_see",
+            SashType::TrueStory => "true_story",
+            SashType::Cult => "cult",
+            SashType::Foreign => "foreign",
+            SashType::Lifecycle => "lifecycle",
         }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|sash| sash.key() == key)
+    }
+
+    pub fn title_key(self) -> String {
+        format!("settings.sash.{}", self.key())
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SashSources {
-    pub awards: bool,
-    pub trending: bool,
-    pub lifecycle: bool,
-    pub foreign: bool,
-    pub must_see: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SashRow {
+    pub sash: SashType,
+    pub enabled: bool,
 }
 
-pub(crate) fn label_keys() -> [(&'static str, &'static str); 33] {
+pub(crate) fn label_keys() -> [(&'static str, &'static str); 36] {
     [
         ("upcoming", "poster.badge.upcoming"),
+        ("in_cinemas", "poster.badge.in_cinemas"),
         ("new_season", "poster.badge.new_season"),
         ("new_episode", "poster.badge.new_episode"),
         ("new_release", "poster.badge.new_release"),
@@ -106,6 +156,8 @@ pub(crate) fn label_keys() -> [(&'static str, &'static str); 33] {
         ("foreign", "poster.badge.foreign"),
         ("must_see", "poster.badge.must_see"),
         ("watchlist", "poster.badge.watchlist"),
+        ("true_story", "poster.badge.true_story"),
+        ("cult", "poster.badge.cult"),
         ("month1", "poster.month.1"),
         ("month2", "poster.month.2"),
         ("month3", "poster.month.3"),
@@ -136,6 +188,9 @@ impl SashKind {
             SashKind::Status(status) => status.slug(),
             SashKind::Foreign => "foreign",
             SashKind::MustSee => "must_see",
+            SashKind::Watchlist => "watchlist",
+            SashKind::TrueStory => "true_story",
+            SashKind::Cult => "cult",
         }
     }
 
@@ -156,6 +211,18 @@ impl SashKind {
                 crate::vars::paint("sash-foreign-fill"),
                 crate::vars::paint("sash-foreign-text"),
             ),
+            SashKind::Watchlist => (
+                crate::vars::paint("sash-watchlist-fill"),
+                crate::vars::paint("sash-watchlist-text"),
+            ),
+            SashKind::TrueStory => (
+                crate::vars::paint("sash-true-story-fill"),
+                crate::vars::paint("sash-true-story-text"),
+            ),
+            SashKind::Cult => (
+                crate::vars::paint("sash-cult-fill"),
+                crate::vars::paint("sash-cult-text"),
+            ),
             SashKind::MustSee => (
                 crate::vars::paint("sash-must-see-fill"),
                 crate::vars::paint("sash-must-see-text"),
@@ -169,74 +236,50 @@ pub(super) fn pick(
     facts: &PosterFacts,
     graded: Option<&Graded>,
     trending: Option<u32>,
+    saved: bool,
 ) -> Option<SashKind> {
-    let sources = overlays.sources;
-    let mut awards = Vec::new();
-    if sources.awards {
-        if let Some(won) = graded.and_then(|graded| graded.oscar) {
-            awards.push(SashKind::Award(Award::Oscar, won));
-        }
-        for (award, won) in graded.map(|graded| graded.awards.as_slice()).unwrap_or(&[]) {
-            let kind = SashKind::Award(*award, *won);
-            if !awards.contains(&kind) {
-                awards.push(kind);
-            }
-        }
-        awards.sort_by_key(|kind| match kind {
-            SashKind::Award(_, won) => !won,
-            _ => true,
-        });
-    }
-    let trending = trending
-        .filter(|_| sources.trending)
-        .map(SashKind::Trending);
-    let status = overlays
-        .status
-        .filter(|placement| *placement == Placement::Sash)
-        .and(facts.status)
-        .map(
-            |status| match (status, graded.is_some_and(|graded| graded.is_ended())) {
-                (PosterStatus::NewEpisode, true) => PosterStatus::Finale,
-                (status, _) => status,
-            },
-        )
-        .map(SashKind::Status);
-    let lifecycle = sources
-        .lifecycle
-        .then(|| graded.and_then(|graded| graded.lifecycle(facts)))
-        .flatten()
-        .map(SashKind::Status);
-    let foreign = (sources.foreign
-        && graded.is_some_and(|graded| graded.is_foreign(&overlays.language)))
-    .then_some(SashKind::Foreign);
-    let must_see = (sources.must_see
-        && graded.is_some_and(|graded| {
-            graded
-                .rating("metacritic")
-                .is_some_and(|score| score >= 81.0)
-        }))
-    .then_some(SashKind::MustSee);
+    overlays.sashes.iter().find_map(|sash| match sash {
+        SashType::Status => status(overlays, facts, graded),
+        SashType::Trending => trending.map(SashKind::Trending),
+        SashType::Awards => best_award(graded?),
+        SashType::Watchlist => saved.then_some(SashKind::Watchlist),
+        SashType::MustSee => graded
+            .and_then(|graded| graded.rating("metacritic"))
+            .filter(|score| *score >= 81.0)
+            .map(|_| SashKind::MustSee),
+        SashType::TrueStory => graded?.true_story.then_some(SashKind::TrueStory),
+        SashType::Cult => graded?.cult.then_some(SashKind::Cult),
+        SashType::Foreign => graded?
+            .is_foreign(&overlays.language)
+            .then_some(SashKind::Foreign),
+        SashType::Lifecycle => graded?.lifecycle(facts).map(SashKind::Status),
+    })
+}
 
-    let mut order: Vec<Option<SashKind>> = Vec::new();
-    match overlays.priority {
-        SashPriority::StatusFirst => {
-            order.push(status);
-            order.push(trending);
-            order.extend(awards.into_iter().map(Some));
-        }
-        SashPriority::AwardsFirst => {
-            order.extend(awards.into_iter().map(Some));
-            order.push(trending);
-            order.push(status);
-        }
-        SashPriority::TrendingFirst => {
-            order.push(trending);
-            order.extend(awards.into_iter().map(Some));
-            order.push(status);
-        }
-    }
-    order.extend([must_see, foreign, lifecycle]);
-    order.into_iter().flatten().next()
+fn status(
+    overlays: &PosterOverlays,
+    facts: &PosterFacts,
+    graded: Option<&Graded>,
+) -> Option<SashKind> {
+    overlays
+        .status
+        .filter(|placement| *placement == Placement::Sash)?;
+    Some(SashKind::Status(
+        match (facts.status?, graded.is_some_and(Graded::is_ended)) {
+            (PosterStatus::NewEpisode, true) => PosterStatus::Finale,
+            (status, _) => status,
+        },
+    ))
+}
+
+fn best_award(graded: &Graded) -> Option<SashKind> {
+    graded
+        .oscar
+        .map(|won| (Award::Oscar, won))
+        .into_iter()
+        .chain(graded.awards.iter().copied())
+        .min_by_key(|(_, won)| !won)
+        .map(|(award, won)| SashKind::Award(award, won))
 }
 
 impl Graded {
@@ -282,6 +325,7 @@ impl Graded {
 }
 
 struct Look {
+    frost: Option<TextureId>,
     fill: Color32,
     border: Option<Color32>,
     text: Color32,
@@ -291,96 +335,132 @@ fn look(kind: NotchLook, tint: Option<[u8; 3]>, accent: Color32) -> Look {
     let black = crate::vars::paint("sash-black");
     match kind {
         NotchLook::Frosted => Look {
+            frost: None,
             fill: crate::vars::paint("sash-frosted-fill"),
             border: Some(crate::vars::paint("sash-frosted-border")),
             text: Color32::WHITE,
         },
         NotchLook::Black => Look {
+            frost: None,
             fill: black,
             border: None,
             text: Color32::WHITE,
         },
         NotchLook::Silver => Look {
+            frost: None,
             fill: black,
             border: Some(crate::vars::paint("sash-silver-border")),
             text: crate::vars::paint("sash-silver-text"),
         },
         NotchLook::Gold => Look {
+            frost: None,
             fill: black,
             border: Some(crate::vars::paint("sash-gold-border")),
             text: crate::vars::paint("sash-gold-text"),
         },
         NotchLook::Tinted => {
             let [r, g, b] = tint.unwrap_or([accent.r(), accent.g(), accent.b()]);
-            let dim = |c: u8| (c as f32 * 0.45) as u8;
             Look {
-                fill: Color32::from_rgba_unmultiplied(dim(r), dim(g), dim(b), 238),
-                border: Some(Color32::from_rgba_unmultiplied(r, g, b, 150)),
-                text: Color32::WHITE,
+                frost: None,
+                fill: Color32::from_rgb(r, g, b),
+                border: None,
+                text: crate::vars::paint("meta-light-ink"),
             }
         }
     }
 }
 
+impl SashSide {
+    fn slide(self, body: Rect, within: Rect, inset: f32) -> Rect {
+        let x = match self {
+            SashSide::Auto => return body,
+            SashSide::Left => within.left() + inset,
+            SashSide::Right => within.right() - inset - body.width(),
+        };
+        body.translate(Vec2::new(x - body.left(), 0.0))
+    }
+}
+
 pub(super) fn draw(
-    painter: &Painter,
+    canvas: &mut Canvas,
     rect: Rect,
     overlays: &PosterOverlays,
     kind: SashKind,
     tint: Option<[u8; 3]>,
+    frost: Option<TextureId>,
 ) -> Option<Rect> {
     let label = kind.label(overlays);
     match overlays.sash_style {
         SashStyle::Diagonal => {
-            sash(painter, rect, kind.colors(), &label);
+            let colors = match tint.filter(|_| overlays.notch_look == NotchLook::Tinted) {
+                Some([r, g, b]) => {
+                    let dim = |c: u8| (c as f32 * 0.45) as u8;
+                    (
+                        Color32::from_rgb(dim(r), dim(g), dim(b)),
+                        Color32::from_rgb(r, g, b),
+                    )
+                }
+                None => kind.colors(),
+            };
+            sash(
+                canvas,
+                rect,
+                colors,
+                &label,
+                overlays.sash_side == SashSide::Left,
+            );
             None
         }
-        style => {
-            let look = look(overlays.notch_look, tint, kind.colors().1);
-            Some(tab(painter, rect, &label, &look, style, overlays.scale))
+        _ => {
+            let mut look = look(overlays.notch_look, tint, kind.colors().1);
+            if overlays.notch_look == NotchLook::Frosted && frost.is_some() {
+                look.frost = frost;
+                look.fill = crate::vars::paint("sash-frost-tint");
+            }
+            Some(tab(canvas, rect, &label, &look, overlays))
         }
     }
 }
 
-fn tab_shadow(height: f32) -> crate::gfx::Shadow {
-    crate::gfx::Shadow {
-        offset: [0, (height * 0.12) as i8],
-        blur: (height * 0.55) as u8,
-        spread: 0,
-        color: crate::vars::paint("sash-shadow"),
+fn plate(canvas: &mut Canvas, art: Rect, body: Rect, radii: [f32; 4], look: &Look) {
+    if let Some(texture) = look.frost {
+        canvas.frosted(texture, art, body, radii);
+    }
+    canvas.fill_corners(body, radii, look.fill);
+    if let Some(border) = look.border {
+        canvas.stroke(body, radii, stroke::hairline().max(1.0), border);
     }
 }
 
 fn tab(
-    painter: &Painter,
+    canvas: &mut Canvas,
     rect: Rect,
     label: &str,
     look: &Look,
-    style: SashStyle,
-    scale: f32,
+    overlays: &PosterOverlays,
 ) -> Rect {
-    let size = crate::vars::scaled("poster-sizes-sash", rect.width()) * scale;
-    let galley = painter.layout_no_wrap(
-        label.to_owned(),
-        crate::render::fonts::bold(size),
-        look.text,
-    );
+    let (style, side) = (overlays.sash_style, overlays.sash_side);
+    let size = crate::vars::scaled("poster-sizes-sash", rect.width()) * overlays.scale;
+    let mut text = canvas.bold(label, size);
     let max = rect.width() * if style == SashStyle::Edge { 0.8 } else { 0.78 };
-    let text_width = galley.size().x.min(max - size * 1.6);
+    let text_width = text.size().x.min(max - size * 1.6);
     let height = size * 2.1;
-    let width = text_width + size * 1.6;
-    let stroke = look.border.map_or(Stroke::NONE, |color| {
-        Stroke::new(stroke::hairline().max(1.0), color)
-    });
-    let galley = if galley.size().x > text_width {
-        painter.layout(
-            label.to_owned(),
-            crate::render::fonts::bold(size),
-            look.text,
-            text_width,
-        )
+    let solid = overlays.notch_look == NotchLook::Tinted && style == SashStyle::Notch;
+    let width = if solid {
+        (text_width + size * 1.6).max(rect.width() * 0.5)
     } else {
-        galley
+        text_width + size * 1.6
+    };
+    if text.size().x > text_width {
+        text = canvas.bold_within(label, size, text_width);
+    }
+    let round = height * 0.5;
+    let shadow = |canvas: &mut Canvas, body: Rect| {
+        canvas.fill(
+            body.translate(Vec2::new(0.0, height * 0.12)),
+            round,
+            crate::vars::paint("sash-shadow"),
+        );
     };
     match style {
         SashStyle::Notch => {
@@ -390,17 +470,16 @@ fn tab(
                 Vec2::new(width, height),
                 0.0,
             );
-            let round = (height * 0.5) as u8;
-            let corners = crate::gfx::CornerRadius {
-                nw: 0,
-                ne: 0,
-                sw: round,
-                se: round,
-            };
-            crate::render::draw::paint_shadow(painter, body, round, tab_shadow(height));
-            painter.rect_filled(body, corners, look.fill);
-            painter.rect_stroke(body, corners, stroke, crate::gfx::StrokeKind::Inside);
-            painter.galley(body.center() - galley.size() * 0.5, galley, look.text);
+            let body = side.slide(body, rect, round);
+            let corner = if solid { round * 0.5 } else { round };
+            let radii = [0.0, 0.0, corner, corner];
+            canvas.fill_corners(
+                body.translate(Vec2::new(0.0, height * 0.12)),
+                radii,
+                crate::vars::paint("sash-shadow"),
+            );
+            plate(canvas, rect, body, radii, look);
+            canvas.centered(&text, body.center(), look.text);
             body
         }
         SashStyle::Chip => {
@@ -411,35 +490,38 @@ fn tab(
                 Vec2::new(width, height),
                 inset,
             );
-            let round = (height * 0.5) as u8;
-            crate::render::draw::paint_shadow(painter, body, round, tab_shadow(height));
-            painter.rect_filled(body, round, look.fill);
-            painter.rect_stroke(body, round, stroke, crate::gfx::StrokeKind::Inside);
-            painter.galley(body.center() - galley.size() * 0.5, galley, look.text);
+            let body = side.slide(body, rect, inset);
+            shadow(canvas, body);
+            plate(canvas, rect, body, [round; 4], look);
+            canvas.centered(&text, body.center(), look.text);
             body
         }
         _ => {
+            let right = side == SashSide::Right;
             let body = crate::geometry::flex::anchored(
                 rect,
-                crate::gfx::Align2::LEFT_CENTER,
+                if right {
+                    crate::gfx::Align2::RIGHT_CENTER
+                } else {
+                    crate::gfx::Align2::LEFT_CENTER
+                },
                 Vec2::new(height, width),
                 0.0,
             );
-            let center = body.center();
-            let round = (height * 0.5) as u8;
-            let corners = crate::gfx::CornerRadius {
-                nw: 0,
-                sw: 0,
-                ne: round,
-                se: round,
+            let radii = if right {
+                [round, 0.0, 0.0, round]
+            } else {
+                [0.0, round, round, 0.0]
             };
-            painter.rect_filled(body, corners, look.fill);
-            painter.rect_stroke(body, corners, stroke, crate::gfx::StrokeKind::Inside);
-            let pos = center - galley.size() * 0.5;
-            painter.add(
-                TextShape::new(pos, galley, look.text)
-                    .with_angle_and_anchor(-std::f32::consts::FRAC_PI_2, Align2::CENTER_CENTER),
-            );
+            plate(canvas, rect, body, radii, look);
+            let turn = if right {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                -std::f32::consts::FRAC_PI_2
+            };
+            canvas.turned(body.center(), turn, |canvas| {
+                canvas.centered(&text, body.center(), look.text);
+            });
             body
         }
     }

@@ -241,7 +241,7 @@ impl EffectExecutor {
                     "p_party_id": party,
                     "p_device_id": self.device_id()?,
                     "p_body": text,
-                    "p_client_id": format!("{}-{}", now_ms(), text.len()),
+                    "p_client_id": payload["clientId"],
                 });
                 rpc(&link, "watch_party_send_message", body).await?;
                 Ok(Value::Null)
@@ -418,6 +418,30 @@ impl EffectExecutor {
         Ok(Value::Null)
     }
 
+    fn load_chat(&self, party: String) {
+        let executor = self.clone();
+        let _ = socket::spawn(async move {
+            let Ok(link) = executor.party_link(&party).await else {
+                return;
+            };
+            let Ok(device) = executor.device_id() else {
+                return;
+            };
+            let body = json!({"p_party_id": party, "p_device_id": device});
+            let Ok(history) = rpc(&link, "watch_party_list_messages", body).await else {
+                return;
+            };
+            for message in history["messages"].as_array().into_iter().flatten() {
+                executor.watch.emit(json!({
+                    "type": "watchTogetherMessageReceived",
+                    "event": "chat",
+                    "payload": message,
+                    "nowMs": now_ms(),
+                }));
+            }
+        });
+    }
+
     fn sample_clock(&self, link: Link) {
         let executor = self.clone();
         let _ = socket::spawn(async move {
@@ -548,6 +572,7 @@ impl EffectExecutor {
                                 return Err(format!("join rejected: {}", payload["response"]));
                             }
                             subscribed = true;
+                            self.load_chat(party.to_owned());
                             self.watch.emit(json!({
                                 "type": "watchTogetherConnectionChanged",
                                 "connected": true,

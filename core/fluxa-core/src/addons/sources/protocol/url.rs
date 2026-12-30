@@ -71,13 +71,18 @@ pub(crate) fn normalize_manifest_url(raw: &str) -> String {
         format!("https://{trimmed}")
     };
 
-    if with_scheme.to_ascii_lowercase().ends_with("manifest.json") {
+    let (path, query) = split_query(&with_scheme);
+    if path.to_ascii_lowercase().ends_with("manifest.json") {
         with_scheme
-    } else if with_scheme.ends_with('/') {
-        format!("{with_scheme}manifest.json")
+    } else if path.ends_with('/') {
+        format!("{path}manifest.json{query}")
     } else {
-        format!("{with_scheme}/manifest.json")
+        format!("{path}/manifest.json{query}")
     }
+}
+
+fn split_query(url: &str) -> (&str, &str) {
+    url.split_at(url.find('?').unwrap_or(url.len()))
 }
 
 pub(crate) fn identity(raw: &str) -> String {
@@ -115,9 +120,10 @@ pub(crate) fn manifest_fetch_plan_json(raw: &str) -> Option<String> {
 
 pub(crate) fn base_url(raw: &str) -> String {
     let normalized = normalize_manifest_url(raw);
-    let without_manifest = match normalized.to_ascii_lowercase().rfind("manifest.json") {
-        Some(index) => normalized[..index].to_string(),
-        None => normalized,
+    let path = split_query(&normalized).0;
+    let without_manifest = match path.to_ascii_lowercase().rfind("manifest.json") {
+        Some(index) => path[..index].to_string(),
+        None => path.to_string(),
     };
     let mut base = if without_manifest.ends_with('/') {
         without_manifest
@@ -180,7 +186,7 @@ pub(crate) fn build_resource_url(
                         .as_str()
                         .map(str::to_owned)
                         .unwrap_or_else(|| value.to_string());
-                    if text.trim().is_empty() {
+                    if text.trim().is_empty() || (key == "skip" && text == "0") {
                         None
                     } else {
                         Some(format!(
@@ -196,12 +202,14 @@ pub(crate) fn build_resource_url(
         .filter(|value| !value.is_empty())
         .map(|value| format!("/{value}"))
         .unwrap_or_default();
+    let manifest_url = normalize_manifest_url(raw);
     format!(
-        "{}{}/{}/{}{}.json",
+        "{}{}/{}/{}{}.json{}",
         base_url(raw),
         resource,
         encode_path_segment(content_type),
         encode_path_segment(id),
-        extra_path
+        extra_path,
+        split_query(&manifest_url).1
     )
 }

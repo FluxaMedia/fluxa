@@ -1,12 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 use web_time::Instant;
 
 use std::sync::mpsc::{Receiver, channel};
 
+use crate::playback::voice;
 use crate::{
-    PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, TrackSelection,
-    VideoCommand, VideoStatus, VideoTrack,
+    ExtractedSubtitle, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
+    TrackSelection, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const THUMBNAIL_WIDTH: &str = "320";
@@ -86,7 +88,12 @@ pub fn select_tracks(
         client.select_track("aid", audio)?;
     }
     match (&selection.subtitle, selection.subtitles_off) {
-        (Some(subtitle), _) => client.select_track("sid", subtitle)?,
+        (Some(subtitle), _) => {
+            if client.secondary_subtitle().as_ref() == Some(subtitle) {
+                client.select_track("secondary-sid", "no")?;
+            }
+            client.select_track("sid", subtitle)?
+        }
         (None, true) => client.select_track("sid", "no")?,
         (None, false) => {}
     }
@@ -118,10 +125,11 @@ pub fn enable_thumbnails(
         .clone()
         .filter(|source| source != url)
         .unwrap_or_else(|| thumbnail_url(url));
-    if source != url {
-        if set("thumbnail-url", &source).is_err() {
-            return false;
-        }
+    let external = if source != url { source.as_str() } else { "" };
+    if set("thumbnail-url", external).is_err() {
+        return false;
+    }
+    if !external.is_empty() {
         let headers = plan
             .headers
             .iter()
@@ -145,6 +153,10 @@ pub fn enable_thumbnails(
             Some(if plan.sheet { "yes" } else { "no" }.to_owned()),
         ),
         ("thumbnail-delay", Some("0".to_owned())),
+        (
+            "thumbnail-cache",
+            Some(plan.cache.clone().unwrap_or_default()),
+        ),
     ];
     for (name, value) in tuning {
         if let Some(value) = value {
@@ -264,7 +276,7 @@ pub fn status(
         paused: status.pause.as_deref() == Some("yes"),
         muted: status.mute.as_deref() == Some("yes"),
         volume: number(status.volume.as_deref()).unwrap_or(100.0),
-        has_frame,
+        has_frame: has_frame && client.video_visible(),
         error,
         chapters: chapters.list().to_vec(),
         buffering: buffering(&position),
@@ -291,6 +303,7 @@ pub fn stats(client: &mut fluxa_mpv::MpvClientHandle) -> PlaybackStats {
     let number = |value: &Option<String>| value.as_deref().and_then(|v| v.parse::<f64>().ok());
     let count = |value: &Option<String>| number(value).map(|v| v as u64);
     let text = |value: &Option<String>| value.clone().filter(|v| !v.is_empty());
+    let size = |name: &str| client.answer(name)?.parse::<u32>().ok();
     PlaybackStats {
         container: text(&status.file_format),
         video_codec: text(&status.video_codec),
@@ -322,6 +335,11 @@ pub fn stats(client: &mut fluxa_mpv::MpvClientHandle) -> PlaybackStats {
             .answer("current-tracks/video/decoder")
             .filter(|name| !name.is_empty()),
         audio: node("audio-status").map(serde_json::Value::Object),
+        output_width: size("osd-width"),
+        output_height: size("osd-height"),
+        shaders: client
+            .answer("glsl-shaders")
+            .map(|list| !list.trim_matches(['[', ']', '"', ' ']).is_empty()),
     }
 }
 
@@ -339,22 +357,92 @@ pub fn analyze_audio(url: &str, start: f64, length: f64) -> Receiver<Option<Spee
     receiver
 }
 
+pub fn analyze_voice(url: &str, start: f64, length: f64) -> Receiver<Option<VoiceActivity>> {
+    let url = url.to_owned();
+    in_background(move || {
+        let samples = fluxa_mpv::record(&url, start, length)?;
+        Some(voice::detect(start, 1.0, &samples))
+    })
+}
+
+pub fn extract_subtitle(
+    url: &str,
+    track: &str,
+    start: f64,
+    length: f64,
+) -> Receiver<Option<ExtractedSubtitle>> {
+    let (url, track) = (url.to_owned(), track.to_owned());
+    in_background(move || {
+        let lines = fluxa_mpv::subtitle_lines(&url, &track, start, length)?;
+        if lines.is_empty() {
+            return None;
+        }
+        let (timed, dialogue): (Vec<_>, Vec<_>) = lines
+            .into_iter()
+            .map(|line| ((line.start, line.end, line.text), line.ass))
+            .unzip();
+        Some(ExtractedSubtitle {
+            text: voice::timed_text(&timed),
+            dialogue: dialogue.into_iter().flatten().collect(),
+        })
+    })
+}
+
+fn in_background<T: Send + 'static>(
+    work: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Receiver<Option<T>> {
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver
+}
+
+fn competes_with_startup(url: &str, plan: &ThumbnailPlan) -> bool {
+    plan.enabled && !plan.hold && plan.url.as_deref().is_none_or(|source| source == url)
+}
+
 pub struct MpvSession {
     /// Where to start, until mpv is given the file.
-    unopened: Option<Option<u64>>,
+    unopened: Option<Option<f64>>,
     client: fluxa_mpv::MpvClientHandle,
     url: String,
     preview: bool,
     plan: ThumbnailPlan,
     chapters: Chapters,
     seek_preview: SeekPreview,
+    restarted: bool,
+    thumbnails_wait: bool,
+}
+
+const KEPT_INDEXES: usize = 64;
+static INDEX_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn keep_index_in(dir: PathBuf) {
+    if INDEX_DIR.set(dir.clone()).is_ok() {
+        std::thread::spawn(move || prune_indexes(&dir, KEPT_INDEXES));
+    }
+}
+
+fn prune_indexes(dir: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(keep) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 impl MpvSession {
     pub fn open(
         client: fluxa_mpv::MpvClientHandle,
         url: &str,
-        start_at: Option<u64>,
+        start_at: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
     ) -> Result<Self, String> {
@@ -369,17 +457,25 @@ impl MpvSession {
     pub fn prepare(
         mut client: fluxa_mpv::MpvClientHandle,
         url: &str,
-        start_at: Option<u64>,
+        start_at: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
     ) -> Result<Self, String> {
-        if !preview {
+        let thumbnails_wait = !preview && competes_with_startup(url, plan);
+        if thumbnails_wait {
+            let _ = client.set_option("thumbnails", "no");
+        } else if !preview {
             let active = enable_thumbnails(&client, url, plan, false);
             client.hold_start(plan.hold && active);
             if active && plan.url.as_deref().is_some_and(|source| source != url) {
                 let _ = client.reload_thumbnails();
             }
         }
+        let index = INDEX_DIR.get().filter(|_| !preview);
+        let _ = client.set_option(
+            "curl-index-cache",
+            &index.map_or_else(Default::default, |dir| dir.to_string_lossy()),
+        );
         Ok(Self {
             client,
             url: url.to_owned(),
@@ -388,6 +484,8 @@ impl MpvSession {
             plan: plan.clone(),
             chapters: Chapters::default(),
             seek_preview: SeekPreview::default(),
+            restarted: false,
+            thumbnails_wait,
         })
     }
 
@@ -420,6 +518,7 @@ impl MpvSession {
                     return Err(error);
                 }
                 fluxa_mpv::PlayerEvent::FileLoaded => loaded = true,
+                fluxa_mpv::PlayerEvent::PlaybackRestart => self.restarted = true,
                 _ => {}
             }
         }
@@ -427,8 +526,16 @@ impl MpvSession {
         Ok(loaded)
     }
 
+    pub fn take_restart(&mut self) -> bool {
+        std::mem::take(&mut self.restarted)
+    }
+
     pub fn command(&self, request: VideoCommand) -> Result<(), String> {
         command(&self.client, request)
+    }
+
+    pub fn track_count(&self) -> usize {
+        self.client.track_count()
     }
 
     pub fn tracks(&self) -> Vec<VideoTrack> {
@@ -436,7 +543,17 @@ impl MpvSession {
     }
 
     pub fn status(&mut self, has_frame: bool, error: Option<String>) -> VideoStatus {
-        status(&mut self.client, has_frame, &self.chapters, error)
+        let status = status(&mut self.client, has_frame, &self.chapters, error);
+        if self.thumbnails_wait && status.has_frame && !status.stalled {
+            self.thumbnails_wait = false;
+            enable_thumbnails(&self.client, &self.url, &self.plan, true);
+            let _ = self.client.reload_thumbnails();
+        }
+        status
+    }
+
+    pub fn dialogue(&self) -> Vec<String> {
+        self.client.dialogue().into_iter().collect()
     }
 
     pub fn tracks_version(&self) -> u64 {
@@ -452,7 +569,8 @@ impl MpvSession {
             return;
         }
         self.plan = plan.clone();
-        if self.preview {
+        self.thumbnails_wait &= competes_with_startup(&self.url, plan);
+        if self.preview || self.thumbnails_wait {
             return;
         }
         enable_thumbnails(&self.client, &self.url, plan, true);

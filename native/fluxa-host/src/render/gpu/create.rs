@@ -33,6 +33,7 @@ impl Gpu {
         artwork_cache_dir: Option<PathBuf>,
         opener: Option<DeviceOpener>,
     ) -> Result<Self, String> {
+        welcome::start_shaper();
         host_log(format!(
             "GPU init start: surface={}x{}, density={density:.2}",
             size[0], size[1]
@@ -170,7 +171,7 @@ impl Gpu {
             label: Some("fluxa-host-device"),
             required_features,
             required_limits,
-            memory_hints: wgpu::MemoryHints::Performance,
+            memory_hints: fluxa_renderer::SMALL_BLOCKS,
             trace: wgpu::Trace::Off,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
         };
@@ -202,7 +203,8 @@ impl Gpu {
             .then(|| crate::playback::hdr::pick_hdr_output(&capabilities))
             .flatten();
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (capabilities.usages & wgpu::TextureUsages::COPY_DST),
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: size[0].max(1),
@@ -215,8 +217,8 @@ impl Gpu {
             } else {
                 wgpu::PresentMode::Fifo
             },
-            alpha_mode: surface_alpha_mode(&capabilities.alpha_modes),
-            view_formats: vec![],
+            alpha_mode: surface_alpha_mode(adapter.get_info().backend, &capabilities.alpha_modes),
+            view_formats: super::surface::view_formats(format),
             desired_maximum_frame_latency: 3,
         };
         surface.configure(&device, &config);
@@ -229,66 +231,33 @@ impl Gpu {
             config.present_mode,
             capabilities.present_modes
         ));
-        let background = {
-            let [r, g, b, a] = fluxa_ui::background().to_srgba_unmultiplied();
-            Some(fluxa_theme::Color::rgba(
-                f32::from(r) / 255.0,
-                f32::from(g) / 255.0,
-                f32::from(b) / 255.0,
-                f32::from(a) / 255.0,
-            ))
-        };
-        let clear = background
-            .ok_or(())
-            .map(|color| wgpu::Color {
-                r: f64::from(color.r),
-                g: f64::from(color.g),
-                b: f64::from(color.b),
-                a: f64::from(color.a),
-            })
-            .unwrap_or(wgpu::Color {
-                r: 0.0235,
-                g: 0.0235,
-                b: 0.0235,
-                a: 1.0,
-            });
-        let egui_context = egui::Context::default();
-        egui_context.set_fonts(fluxa_ui::fonts::definitions());
-        fluxa_ui::gfx::Context::from_backend(&egui_context).silence_layout_debug();
+        let ui = fluxa_ui::gfx::Context::default();
         let brand_mark = image::load_from_memory(BRAND_MARK_BYTES).ok().map(|image| {
             let image = image.to_rgba8();
-            egui_context.load_texture(
-                "fluxa-brand-mark",
-                egui::ColorImage::from_rgba_unmultiplied(
+            ui.load_texture(
+                fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(
                     [image.width() as usize, image.height() as usize],
                     image.as_raw(),
                 ),
-                egui::TextureOptions::LINEAR,
+                fluxa_ui::gfx::TextureOptions::LINEAR,
             )
         });
         let ambient_glow = {
             let image = fluxa_renderer::ambient_glow();
-            egui_context.load_texture(
-                "fluxa-ambient-glow",
-                egui::ColorImage::from_rgba_unmultiplied(
+            ui.load_texture(
+                fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(
                     [image.width() as usize, image.height() as usize],
                     image.as_raw(),
                 ),
-                egui::TextureOptions::LINEAR,
+                fluxa_ui::gfx::TextureOptions::LINEAR,
             )
         };
         host_log(format!("HDR output available: {}", hdr_output.is_some()));
-        let mut egui_renderer = EguiWgpuBackend::new(&device, format);
-        host_log("egui renderer created");
-        // The TV's colours for video: compiled when the first one opened, this held
-        // the UI for 70 to 340 ms.
-        if crate::images::dom_images::plane() {
-            egui_renderer.prepare_look(&device);
-            host_log("TV colours prepared");
-        }
-        let icons = SvgIconRegistry::new(&egui_context, &device, &queue, &mut egui_renderer);
+        let mut textures = Textures::new(&device);
+        host_log("texture store created");
+        let icons = SvgIconRegistry::new(&ui, &device, &queue, &mut textures);
         fluxa_ui::set_rating_logos(
-            fluxa_ui::gfx::Context::from_backend(&egui_context),
+            &ui,
             [
                 "imdb",
                 "mdblist",
@@ -305,7 +274,7 @@ impl Gpu {
                 Some((
                     name,
                     texture.id(),
-                    egui::vec2(width as f32 / height as f32, 1.0),
+                    fluxa_geom::vec2(width as f32 / height as f32, 1.0),
                 ))
             })
             .collect(),
@@ -314,33 +283,39 @@ impl Gpu {
             "Shared SVG icons uploaded: {}",
             icons.textures.len()
         ));
-        let egui_renderer = SharedBackend::new(egui_renderer);
+        let textures = SharedTextures::new(textures);
         let mut artwork = ArtworkLoader::new(artwork_cache_dir);
         artwork.uploader = Some(crate::images::texture::Uploader {
             device: device.clone(),
             queue: queue.clone(),
-            renderer: egui_renderer.clone(),
+            renderer: textures.clone(),
         });
+        let shaper = welcome::take_shaper();
+        let mounted_welcome = welcome::MountedWelcome::new(
+            &device,
+            &queue,
+            config.format.remove_srgb_suffix(),
+            textures.lock().layout(),
+            shaper.clone(),
+        );
+        let presenter = presenter::Presenter::new(&device, &queue);
         Ok(Self {
             instance: instance,
             _surface: native_surface.clone(),
             adapter,
+            presenter,
             surface: Some(Arc::new(surface)),
             device,
             queue,
             config,
-            clear_color: clear,
-            egui_context,
-            egui_renderer,
+            ui,
+            textures,
             look: 0,
-            presenter: None,
-            presented: None,
-            under_modal: None,
-            launch_warmed: false,
-            launch_drawn_at: None,
-            modifiers: egui::Modifiers::default(),
+            mounted_welcome: Some(mounted_welcome),
+            shaper,
+            modifiers: Default::default(),
             icons,
-            launch_clip: Default::default(),
+            launch_clip: launch::LaunchClip::started(),
             theme_background: None,
             theme_epoch: u64::MAX,
             theme_assets_key: 0,

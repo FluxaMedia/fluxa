@@ -1,0 +1,1339 @@
+{
+ "navigation": {
+  "route": "home",
+  "params": null
+ },
+ "home": {
+  "isLoading": false,
+  "billboard": {
+   "id": "demo-1",
+   "type": "movie",
+   "name": "Big Buck Bunny",
+   "poster": "studio/frame1.jpg",
+   "background": "studio/frame1.jpg",
+   "year": 2008,
+   "releaseInfo": "2008",
+   "runtime": "10 min",
+   "genres": [
+    "Animation",
+    "Comedy"
+   ],
+   "description": "A gentle giant wakes up on a sunny morning and finds three bullies in his part of the forest.",
+   "imdbRating": "6.5"
+  },
+  "heroItems": [
+   {
+    "id": "demo-1",
+    "type": "movie",
+    "name": "Big Buck Bunny",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": 2008,
+    "releaseInfo": "2008",
+    "runtime": "10 min",
+    "genres": [
+     "Animation",
+     "Comedy"
+    ],
+    "description": "A gentle giant wakes up on a sunny morning and finds three bullies in his part of the forest.",
+    "imdbRating": "6.5"
+   },
+   {
+    "id": "demo-2",
+    "type": "movie",
+    "name": "The Clearing",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": 2024,
+    "releaseInfo": "2024",
+    "runtime": "1h 32min",
+    "genres": [
+     "Family"
+    ],
+    "description": "Every animal in the valley wants the same patch of sun."
+   }
+  ],
+  "continueWatching": [
+   {
+    "id": "c1",
+    "type": "series",
+    "name": "Forest Days",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "lastEpisodeName": "The First Apple",
+    "resumeProgressPercent": 62,
+    "lastEpisodeSeason": 1,
+    "lastEpisodeNumber": 3,
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Animation"
+    ]
+   },
+   {
+    "id": "c2",
+    "type": "movie",
+    "name": "Big Buck Bunny",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "resumeProgressPercent": 35,
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "85 min"
+   },
+   {
+    "id": "c3",
+    "type": "series",
+    "name": "Little Paws",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "lastEpisodeName": "Hide and Seek",
+    "resumeProgressPercent": 80,
+    "lastEpisodeSeason": 2,
+    "lastEpisodeNumber": 1,
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Family",
+     "Adventure"
+    ]
+   },
+   {
+    "id": "c4",
+    "type": "series",
+    "name": "Garden Watch",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "lastEpisodeName": "Rain",
+    "resumeProgressPercent": 15,
+    "lastEpisodeSeason": 1,
+    "lastEpisodeNumber": 6,
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Animation"
+    ]
+   },
+   {
+    "id": "c5",
+    "type": "movie",
+    "name": "Under the Oak",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "resumeProgressPercent": 48,
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "88 min"
+   }
+  ],
+  "categories": [
+   {
+    "name": "Popular",
+    "type": "movie",
+    "items": [
+     {
+      "id": "movie-0-0",
+      "type": "movie",
+      "name": "Big Buck Bunny",
+      "poster": "studio/frame1.jpg",
+      "background": "studio/frame1.jpg",
+      "year": "2016",
+      "releaseInfo": "2016",
+      "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ],
+      "runtime": "89 min"
+     },
+     {
+      "id": "movie-0-1",
+      "type": "movie",
+      "name": "Morning Light",
+      "poster": "studio/frame3.jpg",
+      "background": "studio/frame3.jpg",
+      "year": "2017",
+      "releaseInfo": "2017",
+      "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+      "genres": [
+       "Animation"
+      ],
+      "runtime": "90 min"
+     },
+     {
+      "id": "movie-0-2",
+      "type": "movie",
+      "name": "The Clearing",
+      "poster": "studio/frame5.jpg",
+      "background": "studio/frame5.jpg",
+      "year": "2018",
+      "releaseInfo": "2018",
+      "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ],
+      "runtime": "91 min"
+     },
+     {
+      "id": "movie-0-3",
+      "type": "movie",
+      "name": "Tall Grass",
+      "poster": "studio/frame6.jpg",
+      "background": "studio/frame6.jpg",
+      "year": "2019",
+      "releaseInfo": "2019",
+      "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ],
+      "runtime": "92 min"
+     },
+     {
+      "id": "movie-0-4",
+      "type": "movie",
+      "name": "Three Bullies",
+      "poster": "studio/frame8.jpg",
+      "background": "studio/frame8.jpg",
+      "year": "2020",
+      "releaseInfo": "2020",
+      "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+      "genres": [
+       "Animation"
+      ],
+      "runtime": "93 min"
+     },
+     {
+      "id": "movie-0-5",
+      "type": "movie",
+      "name": "Butterfly Day",
+      "poster": "studio/frame1.jpg",
+      "background": "studio/frame1.jpg",
+      "year": "2021",
+      "releaseInfo": "2021",
+      "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ],
+      "runtime": "94 min"
+     },
+     {
+      "id": "movie-0-6",
+      "type": "movie",
+      "name": "The Orchard",
+      "poster": "studio/frame3.jpg",
+      "background": "studio/frame3.jpg",
+      "year": "2022",
+      "releaseInfo": "2022",
+      "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ],
+      "runtime": "95 min"
+     },
+     {
+      "id": "movie-0-7",
+      "type": "movie",
+      "name": "Under the Oak",
+      "poster": "studio/frame5.jpg",
+      "background": "studio/frame5.jpg",
+      "year": "2023",
+      "releaseInfo": "2023",
+      "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+      "genres": [
+       "Animation"
+      ],
+      "runtime": "96 min"
+     },
+     {
+      "id": "movie-0-8",
+      "type": "movie",
+      "name": "Quiet Burrow",
+      "poster": "studio/frame6.jpg",
+      "background": "studio/frame6.jpg",
+      "year": "2024",
+      "releaseInfo": "2024",
+      "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ],
+      "runtime": "97 min"
+     }
+    ]
+   },
+   {
+    "name": "Popular",
+    "type": "series",
+    "items": [
+     {
+      "id": "series-2-0",
+      "type": "series",
+      "name": "Forest Days",
+      "poster": "studio/frame5.jpg",
+      "background": "studio/frame5.jpg",
+      "year": "2016",
+      "releaseInfo": "2016",
+      "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ]
+     },
+     {
+      "id": "series-2-1",
+      "type": "series",
+      "name": "Little Paws",
+      "poster": "studio/frame6.jpg",
+      "background": "studio/frame6.jpg",
+      "year": "2017",
+      "releaseInfo": "2017",
+      "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+      "genres": [
+       "Animation"
+      ]
+     },
+     {
+      "id": "series-2-2",
+      "type": "series",
+      "name": "Garden Watch",
+      "poster": "studio/frame8.jpg",
+      "background": "studio/frame8.jpg",
+      "year": "2018",
+      "releaseInfo": "2018",
+      "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ]
+     },
+     {
+      "id": "series-2-3",
+      "type": "series",
+      "name": "The Burrow",
+      "poster": "studio/frame1.jpg",
+      "background": "studio/frame1.jpg",
+      "year": "2019",
+      "releaseInfo": "2019",
+      "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ]
+     },
+     {
+      "id": "series-2-4",
+      "type": "series",
+      "name": "Wild Meadow",
+      "poster": "studio/frame3.jpg",
+      "background": "studio/frame3.jpg",
+      "year": "2020",
+      "releaseInfo": "2020",
+      "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+      "genres": [
+       "Animation"
+      ]
+     },
+     {
+      "id": "series-2-5",
+      "type": "series",
+      "name": "Field Notes",
+      "poster": "studio/frame5.jpg",
+      "background": "studio/frame5.jpg",
+      "year": "2021",
+      "releaseInfo": "2021",
+      "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ]
+     },
+     {
+      "id": "series-2-6",
+      "type": "series",
+      "name": "Autumn Trail",
+      "poster": "studio/frame6.jpg",
+      "background": "studio/frame6.jpg",
+      "year": "2022",
+      "releaseInfo": "2022",
+      "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ]
+     },
+     {
+      "id": "series-2-7",
+      "type": "series",
+      "name": "Seed and Stone",
+      "poster": "studio/frame8.jpg",
+      "background": "studio/frame8.jpg",
+      "year": "2023",
+      "releaseInfo": "2023",
+      "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+      "genres": [
+       "Animation"
+      ]
+     },
+     {
+      "id": "series-2-8",
+      "type": "series",
+      "name": "Long Summer",
+      "poster": "studio/frame1.jpg",
+      "background": "studio/frame1.jpg",
+      "year": "2024",
+      "releaseInfo": "2024",
+      "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "New this week",
+    "type": "movie",
+    "items": [
+     {
+      "id": "movie-3-0",
+      "type": "movie",
+      "name": "Quiet Burrow",
+      "poster": "studio/frame6.jpg",
+      "background": "studio/frame6.jpg",
+      "year": "2016",
+      "releaseInfo": "2016",
+      "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ],
+      "runtime": "107 min"
+     },
+     {
+      "id": "movie-3-1",
+      "type": "movie",
+      "name": "Under the Oak",
+      "poster": "studio/frame8.jpg",
+      "background": "studio/frame8.jpg",
+      "year": "2017",
+      "releaseInfo": "2017",
+      "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+      "genres": [
+       "Animation"
+      ],
+      "runtime": "108 min"
+     },
+     {
+      "id": "movie-3-2",
+      "type": "movie",
+      "name": "The Orchard",
+      "poster": "studio/frame1.jpg",
+      "background": "studio/frame1.jpg",
+      "year": "2018",
+      "releaseInfo": "2018",
+      "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ],
+      "runtime": "109 min"
+     },
+     {
+      "id": "movie-3-3",
+      "type": "movie",
+      "name": "Butterfly Day",
+      "poster": "studio/frame3.jpg",
+      "background": "studio/frame3.jpg",
+      "year": "2019",
+      "releaseInfo": "2019",
+      "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ],
+      "runtime": "110 min"
+     },
+     {
+      "id": "movie-3-4",
+      "type": "movie",
+      "name": "Three Bullies",
+      "poster": "studio/frame5.jpg",
+      "background": "studio/frame5.jpg",
+      "year": "2020",
+      "releaseInfo": "2020",
+      "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+      "genres": [
+       "Animation"
+      ],
+      "runtime": "111 min"
+     },
+     {
+      "id": "movie-3-5",
+      "type": "movie",
+      "name": "Tall Grass",
+      "poster": "studio/frame6.jpg",
+      "background": "studio/frame6.jpg",
+      "year": "2021",
+      "releaseInfo": "2021",
+      "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ],
+      "runtime": "112 min"
+     },
+     {
+      "id": "movie-3-6",
+      "type": "movie",
+      "name": "The Clearing",
+      "poster": "studio/frame8.jpg",
+      "background": "studio/frame8.jpg",
+      "year": "2022",
+      "releaseInfo": "2022",
+      "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+      "genres": [
+       "Family",
+       "Adventure"
+      ],
+      "runtime": "113 min"
+     },
+     {
+      "id": "movie-3-7",
+      "type": "movie",
+      "name": "Morning Light",
+      "poster": "studio/frame1.jpg",
+      "background": "studio/frame1.jpg",
+      "year": "2023",
+      "releaseInfo": "2023",
+      "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+      "genres": [
+       "Animation"
+      ],
+      "runtime": "114 min"
+     },
+     {
+      "id": "movie-3-8",
+      "type": "movie",
+      "name": "Big Buck Bunny",
+      "poster": "studio/frame3.jpg",
+      "background": "studio/frame3.jpg",
+      "year": "2024",
+      "releaseInfo": "2024",
+      "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+      "genres": [
+       "Comedy",
+       "Family"
+      ],
+      "runtime": "115 min"
+     }
+    ]
+   }
+  ]
+ },
+ "library": {
+  "isLoading": false,
+  "watchlist": [
+   {
+    "id": "movie-1-0",
+    "type": "movie",
+    "name": "Big Buck Bunny",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2016",
+    "releaseInfo": "2016",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "116 min"
+   },
+   {
+    "id": "movie-1-1",
+    "type": "movie",
+    "name": "Morning Light",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2017",
+    "releaseInfo": "2017",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "117 min"
+   },
+   {
+    "id": "movie-1-2",
+    "type": "movie",
+    "name": "The Clearing",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2018",
+    "releaseInfo": "2018",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "118 min"
+   },
+   {
+    "id": "movie-1-3",
+    "type": "movie",
+    "name": "Tall Grass",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2019",
+    "releaseInfo": "2019",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "119 min"
+   },
+   {
+    "id": "movie-1-4",
+    "type": "movie",
+    "name": "Three Bullies",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": "2020",
+    "releaseInfo": "2020",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "80 min"
+   },
+   {
+    "id": "movie-1-5",
+    "type": "movie",
+    "name": "Butterfly Day",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2021",
+    "releaseInfo": "2021",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "81 min"
+   },
+   {
+    "id": "movie-1-6",
+    "type": "movie",
+    "name": "The Orchard",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2022",
+    "releaseInfo": "2022",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "82 min"
+   },
+   {
+    "id": "movie-1-7",
+    "type": "movie",
+    "name": "Under the Oak",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2023",
+    "releaseInfo": "2023",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "83 min"
+   },
+   {
+    "id": "movie-1-8",
+    "type": "movie",
+    "name": "Quiet Burrow",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2024",
+    "releaseInfo": "2024",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "84 min"
+   }
+  ],
+  "continueWatching": [
+   {
+    "id": "c1",
+    "type": "series",
+    "name": "Forest Days",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "lastEpisodeName": "The First Apple",
+    "resumeProgressPercent": 62,
+    "lastEpisodeSeason": 1,
+    "lastEpisodeNumber": 3,
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Family",
+     "Adventure"
+    ]
+   },
+   {
+    "id": "c2",
+    "type": "movie",
+    "name": "Big Buck Bunny",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "resumeProgressPercent": 35,
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "86 min"
+   },
+   {
+    "id": "c3",
+    "type": "series",
+    "name": "Little Paws",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "lastEpisodeName": "Hide and Seek",
+    "resumeProgressPercent": 80,
+    "lastEpisodeSeason": 2,
+    "lastEpisodeNumber": 1,
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Comedy",
+     "Family"
+    ]
+   },
+   {
+    "id": "c4",
+    "type": "series",
+    "name": "Garden Watch",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "lastEpisodeName": "Rain",
+    "resumeProgressPercent": 15,
+    "lastEpisodeSeason": 1,
+    "lastEpisodeNumber": 6,
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Family",
+     "Adventure"
+    ]
+   },
+   {
+    "id": "c5",
+    "type": "movie",
+    "name": "Under the Oak",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "resumeProgressPercent": 48,
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "releaseInfo": "2024",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "89 min"
+   }
+  ],
+  "completed": [
+   {
+    "id": "series-3-0",
+    "type": "series",
+    "name": "Forest Days",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2016",
+    "releaseInfo": "2016",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ]
+   },
+   {
+    "id": "series-3-1",
+    "type": "series",
+    "name": "Little Paws",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2017",
+    "releaseInfo": "2017",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ]
+   },
+   {
+    "id": "series-3-2",
+    "type": "series",
+    "name": "Garden Watch",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": "2018",
+    "releaseInfo": "2018",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Animation"
+    ]
+   },
+   {
+    "id": "series-3-3",
+    "type": "series",
+    "name": "The Burrow",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2019",
+    "releaseInfo": "2019",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ]
+   },
+   {
+    "id": "series-3-4",
+    "type": "series",
+    "name": "Wild Meadow",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2020",
+    "releaseInfo": "2020",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ]
+   },
+   {
+    "id": "series-3-5",
+    "type": "series",
+    "name": "Field Notes",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2021",
+    "releaseInfo": "2021",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Animation"
+    ]
+   },
+   {
+    "id": "series-3-6",
+    "type": "series",
+    "name": "Autumn Trail",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2022",
+    "releaseInfo": "2022",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ]
+   },
+   {
+    "id": "series-3-7",
+    "type": "series",
+    "name": "Seed and Stone",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": "2023",
+    "releaseInfo": "2023",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ]
+   },
+   {
+    "id": "series-3-8",
+    "type": "series",
+    "name": "Long Summer",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2024",
+    "releaseInfo": "2024",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Animation"
+    ]
+   }
+  ],
+  "dropped": [],
+  "liked": []
+ },
+ "discover": {
+  "contentType": "movie",
+  "catalogs": [
+   {
+    "key": "popular",
+    "label": "Popular"
+   },
+   {
+    "key": "new",
+    "label": "New"
+   }
+  ],
+  "results": [
+   {
+    "id": "movie-2-0",
+    "type": "movie",
+    "name": "Big Buck Bunny",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2016",
+    "releaseInfo": "2016",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "99 min"
+   },
+   {
+    "id": "movie-2-1",
+    "type": "movie",
+    "name": "Morning Light",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2017",
+    "releaseInfo": "2017",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "100 min"
+   },
+   {
+    "id": "movie-2-2",
+    "type": "movie",
+    "name": "The Clearing",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2018",
+    "releaseInfo": "2018",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "101 min"
+   },
+   {
+    "id": "movie-2-3",
+    "type": "movie",
+    "name": "Tall Grass",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": "2019",
+    "releaseInfo": "2019",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "102 min"
+   },
+   {
+    "id": "movie-2-4",
+    "type": "movie",
+    "name": "Three Bullies",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2020",
+    "releaseInfo": "2020",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "103 min"
+   },
+   {
+    "id": "movie-2-5",
+    "type": "movie",
+    "name": "Butterfly Day",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2021",
+    "releaseInfo": "2021",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "104 min"
+   },
+   {
+    "id": "movie-2-6",
+    "type": "movie",
+    "name": "The Orchard",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2022",
+    "releaseInfo": "2022",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "105 min"
+   },
+   {
+    "id": "movie-2-7",
+    "type": "movie",
+    "name": "Under the Oak",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2023",
+    "releaseInfo": "2023",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "106 min"
+   },
+   {
+    "id": "movie-2-8",
+    "type": "movie",
+    "name": "Quiet Burrow",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": "2024",
+    "releaseInfo": "2024",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "107 min"
+   },
+   {
+    "id": "movie-2-9",
+    "type": "movie",
+    "name": "Forest Days",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2025",
+    "releaseInfo": "2025",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "108 min"
+   },
+   {
+    "id": "movie-2-10",
+    "type": "movie",
+    "name": "Little Paws",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2026",
+    "releaseInfo": "2026",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "109 min"
+   },
+   {
+    "id": "movie-2-11",
+    "type": "movie",
+    "name": "Garden Watch",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2027",
+    "releaseInfo": "2027",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "110 min"
+   },
+   {
+    "id": "movie-2-12",
+    "type": "movie",
+    "name": "The Burrow",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2028",
+    "releaseInfo": "2028",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "111 min"
+   },
+   {
+    "id": "movie-2-13",
+    "type": "movie",
+    "name": "Wild Meadow",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": "2029",
+    "releaseInfo": "2029",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "112 min"
+   },
+   {
+    "id": "movie-2-14",
+    "type": "movie",
+    "name": "Field Notes",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2030",
+    "releaseInfo": "2030",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "113 min"
+   },
+   {
+    "id": "movie-2-15",
+    "type": "movie",
+    "name": "Autumn Trail",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2031",
+    "releaseInfo": "2031",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "114 min"
+   },
+   {
+    "id": "movie-2-16",
+    "type": "movie",
+    "name": "Seed and Stone",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2032",
+    "releaseInfo": "2032",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "115 min"
+   },
+   {
+    "id": "movie-2-17",
+    "type": "movie",
+    "name": "Long Summer",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2033",
+    "releaseInfo": "2033",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "116 min"
+   }
+  ],
+  "isLoading": false,
+  "catalogsLoading": false
+ },
+ "detail": {
+  "id": "demo-1",
+  "contentType": "movie",
+  "isLoading": false,
+  "isInWatchlist": false,
+  "meta": {
+   "id": "demo-1",
+   "type": "movie",
+   "name": "Big Buck Bunny",
+   "poster": "studio/frame1.jpg",
+   "background": "studio/frame1.jpg",
+   "year": 2008,
+   "releaseInfo": "2008",
+   "runtime": "10 min",
+   "genres": [
+    "Animation",
+    "Comedy"
+   ],
+   "description": "A gentle giant wakes up on a sunny morning and finds three bullies in his part of the forest.",
+   "imdbRating": "6.5"
+  },
+  "similarItems": [
+   {
+    "id": "movie-1-0",
+    "type": "movie",
+    "name": "Morning Light",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2016",
+    "releaseInfo": "2016",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "118 min"
+   },
+   {
+    "id": "movie-1-1",
+    "type": "movie",
+    "name": "The Clearing",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2017",
+    "releaseInfo": "2017",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "119 min"
+   },
+   {
+    "id": "movie-1-2",
+    "type": "movie",
+    "name": "Tall Grass",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2018",
+    "releaseInfo": "2018",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "80 min"
+   },
+   {
+    "id": "movie-1-3",
+    "type": "movie",
+    "name": "Three Bullies",
+    "poster": "studio/frame8.jpg",
+    "background": "studio/frame8.jpg",
+    "year": "2019",
+    "releaseInfo": "2019",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "81 min"
+   },
+   {
+    "id": "movie-1-4",
+    "type": "movie",
+    "name": "Butterfly Day",
+    "poster": "studio/frame1.jpg",
+    "background": "studio/frame1.jpg",
+    "year": "2020",
+    "releaseInfo": "2020",
+    "description": "A quiet season in the forest, told by the creatures who live closest to the ground.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "82 min"
+   },
+   {
+    "id": "movie-1-5",
+    "type": "movie",
+    "name": "The Orchard",
+    "poster": "studio/frame3.jpg",
+    "background": "studio/frame3.jpg",
+    "year": "2021",
+    "releaseInfo": "2021",
+    "description": "Three troublemakers pick the wrong day to bother the largest rabbit in the meadow.",
+    "genres": [
+     "Comedy",
+     "Family"
+    ],
+    "runtime": "83 min"
+   },
+   {
+    "id": "movie-1-6",
+    "type": "movie",
+    "name": "Under the Oak",
+    "poster": "studio/frame5.jpg",
+    "background": "studio/frame5.jpg",
+    "year": "2022",
+    "releaseInfo": "2022",
+    "description": "One long afternoon, a river to cross and a butterfly that refuses to wait.",
+    "genres": [
+     "Family",
+     "Adventure"
+    ],
+    "runtime": "84 min"
+   },
+   {
+    "id": "movie-1-7",
+    "type": "movie",
+    "name": "Quiet Burrow",
+    "poster": "studio/frame6.jpg",
+    "background": "studio/frame6.jpg",
+    "year": "2023",
+    "releaseInfo": "2023",
+    "description": "Every animal in the valley wants the same patch of sun, and only one of them is willing to share it.",
+    "genres": [
+     "Animation"
+    ],
+    "runtime": "85 min"
+   }
+  ]
+ },
+ "settings": {
+  "values": {},
+  "lastWriteError": null
+ },
+ "addons": {
+  "installed": [
+   {
+    "transportUrl": "https://example.com/manifest.json",
+    "enabled": true,
+    "manifest": {
+     "id": "example",
+     "name": "Example",
+     "version": "1.0.0",
+     "types": [
+      "movie",
+      "series"
+     ],
+     "resources": [
+      "stream"
+     ],
+     "catalogs": []
+    }
+   }
+  ],
+  "installing": null,
+  "error": null
+ }
+}

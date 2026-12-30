@@ -354,6 +354,17 @@ mod tests {
         }
     }
     #[test]
+    fn scrim_over_white_video_is_as_dark_as_in_sdr() {
+        let code = (PQ_203_NITS * 1023.0).round() as u32;
+        let video = code | (code << 10) | (code << 20) | (3 << 30);
+        let pixels = run(HdrEncoding::Scrgb, [0, 0, 0, 217, 0, 0, 0, 217], video);
+        if pixels[0][0].is_nan() {
+            return;
+        }
+        close(pixels[0][0], 0.05, 0.02);
+    }
+
+    #[test]
     fn translucent_ui_keeps_bright_video_from_washing_it_out() {
         let code = (0.7518 * 1023.0_f32).round() as u32;
         let video = code | (code << 10) | (code << 20) | (3 << 30);
@@ -361,6 +372,6 @@ mod tests {
         if pixels[0][0].is_nan() {
             return;
         }
-        close(pixels[0][0], 3.74, 0.25);
+        close(pixels[0][0], 1.55, 0.2);
     }
 }

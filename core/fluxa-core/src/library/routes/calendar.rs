@@ -8,6 +8,9 @@ pub(crate) fn route_calendar(method: &str, args_json: &str) -> Outcome {
         "addonReleaseItems" => opt_json(crate::library::calendar::addon_release_items_json(
             args_json,
         )),
+        "episodeReleaseNotices" => opt_json(
+            crate::library::calendar::episode_release_notices_json(args_json),
+        ),
         _ => Err(unknown_method()),
     }
 }

@@ -92,7 +92,7 @@ pub(crate) fn apply(model: &mut HomeModel, enabled: bool) {
     model.rows.retain(|row| {
         row.kind == crate::HomeRowKind::Collection || row_type(row) == active.catalog_type()
     });
-    model.cards.clear();
+    model.cards = Default::default();
     model.index_resumes();
     let slides: Vec<_> = model
         .rows
@@ -116,8 +116,3 @@ pub(crate) fn apply(model: &mut HomeModel, enabled: bool) {
 }
 
 const HERO_SLIDES: usize = 5;
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    ACTIVE.load(Ordering::Relaxed).hash(hasher);
-}

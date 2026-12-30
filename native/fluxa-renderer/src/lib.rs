@@ -11,19 +11,20 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-pub mod egui_wgpu_backend;
-pub mod flatten;
-pub mod glass;
 pub mod hdr_compose;
-pub mod hole;
 mod mipmaps;
-pub mod mirror;
 pub mod platform;
+pub mod present;
 pub mod queue_gate;
-pub mod style;
+pub mod scene;
 pub mod svg_icons;
+pub mod textures;
 pub mod ui;
 pub use fluxa_theme::{Color, theme};
+
+pub const SMALL_BLOCKS: wgpu::MemoryHints = wgpu::MemoryHints::Manual {
+    suballocated_device_memory_block_size: 8 << 20..16 << 20,
+};
 
 const QUAD_VERTICES: &[f32] = &[0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
 
@@ -401,7 +402,7 @@ impl WgpuRenderer {
                 label: Some("fluxa-native-renderer-device"),
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::Performance,
+                memory_hints: SMALL_BLOCKS,
                 trace: wgpu::Trace::Off,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
             })

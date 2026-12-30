@@ -29,6 +29,7 @@ pub(crate) struct LibraryState {
     dropped: Value,
     on_hold: Value,
     completed: Value,
+    progress: Value,
     last_command: Value,
     last_write: Value,
     last_write_error: Value,

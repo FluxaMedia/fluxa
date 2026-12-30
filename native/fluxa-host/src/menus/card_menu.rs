@@ -51,10 +51,12 @@ enum Target {
     Mark {
         title: String,
         entries: Vec<MarkEntry>,
+        focus: Option<Focus>,
     },
     Card {
         card: HomeCard,
         entries: Vec<Entry>,
+        origin: Option<[f32; 4]>,
     },
     Setting(&'static fluxa_ui::SettingsRow),
     Source {
@@ -69,6 +71,10 @@ enum Target {
         entries: Vec<crate::menus::stream_menu::Entry>,
     },
     Choice(fluxa_ui::ChoiceRequest),
+    Profiles {
+        entries: Vec<fluxa_ui::ProfileEntry>,
+        active: String,
+    },
     CastDevices {
         then: Then,
         count: usize,
@@ -85,15 +91,21 @@ impl Target {
             Target::QuitDownloads => 2,
             Target::Stream { entries, .. } => entries.len(),
             Target::Choice(request) => request.options.len(),
+            Target::Profiles { entries, .. } => entries.len(),
             Target::CastDevices { count, .. } => (*count).max(1),
         }
     }
 }
 
+struct Focus {
+    episode: Value,
+    origin: Option<[f32; 4]>,
+}
+
 pub(crate) struct CardMenu {
     target: Target,
-    selected: Option<usize>,
-    anchor: Pos2,
+    pub(crate) selected: Option<usize>,
+    pub(crate) anchor: Pos2,
     /// The row that opened the menu: focus goes back to it when the menu
     /// closes, instead of to the top of the page.
     back: Option<u64>,
@@ -105,6 +117,8 @@ pub(crate) struct MenuView {
     pub(crate) selected: Option<usize>,
     pub(crate) anchor: Pos2,
     pub(crate) card: Option<HomeCard>,
+    pub(crate) origin: Option<[f32; 4]>,
+    pub(crate) episode: Option<Value>,
 }
 
 fn skin_card(state: &RendererState, node: u64) -> Option<HomeCard> {
@@ -149,6 +163,9 @@ fn card_for_node(state: &RendererState, node: u64) -> Option<HomeCard> {
 pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool) -> bool {
     if state.profiles.is_some() || state.welcome.is_some() {
         return false;
+    }
+    if crate::skins::skin_action(node).is_some_and(|action| action.args.contains_key("hold")) {
+        return open_profiles(state, anchor, keyboard);
     }
     if state.player_full() {
         return open_stream(state, node, anchor, keyboard);
@@ -202,8 +219,14 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
     if card.progress > 0.0 || personal.is_some_and(|personal| personal.progress > 0.0) {
         entries.push(Entry::ClearProgress);
     }
+    card.want_logo();
+    let origin = node_bounds(state, node);
     state.card_menu = Some(CardMenu {
-        target: Target::Card { card, entries },
+        target: Target::Card {
+            card,
+            entries,
+            origin,
+        },
         selected: keyboard.then_some(0),
         anchor,
         back: None,
@@ -211,7 +234,108 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
     true
 }
 
-fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool) -> bool {
+fn open_profiles(state: &mut RendererState, anchor: Pos2, keyboard: bool) -> bool {
+    let Some(session) = state.session.as_ref() else {
+        return false;
+    };
+    let entries = crate::screens::profiles::entries(session.storage());
+    let active = session
+        .active_profile()
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    state.card_menu = Some(CardMenu {
+        target: Target::Profiles { entries, active },
+        selected: keyboard.then_some(0),
+        anchor,
+        back: None,
+    });
+    true
+}
+
+pub(crate) fn hold(state: &mut RendererState, pressed: bool, position: Pos2) {
+    state.hold = (pressed && state.card_menu.is_none()).then(|| (Instant::now(), position));
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Confirm {
+    Held(Instant),
+    Click,
+    Menu,
+}
+
+pub(crate) fn next_redraw(state: &RendererState) -> Option<Instant> {
+    let pointer = state.hold.map(|(since, _)| since);
+    let confirm = match state.confirm_hold {
+        Some(Confirm::Held(since)) => Some(since),
+        _ => None,
+    };
+    pointer
+        .into_iter()
+        .chain(confirm)
+        .min()
+        .map(|since| since + LONG_PRESS)
+}
+
+fn tick_confirm(state: &mut RendererState) {
+    let Some(Confirm::Held(since)) = state.confirm_hold else {
+        return;
+    };
+    if since.elapsed() < LONG_PRESS {
+        return;
+    }
+    let opened = crate::playback::player::hold_from_remote(state)
+        || state.card_menu.is_none() && open_from_focus(state);
+    state.confirm_hold = Some(if opened {
+        Confirm::Menu
+    } else {
+        Confirm::Click
+    });
+}
+
+fn tick_hold(state: &mut RendererState) {
+    let Some((since, position)) = state.hold else {
+        return;
+    };
+    if state
+        .mouse_position
+        .is_some_and(|at| (at - position).length() > 8.0)
+    {
+        state.hold = None;
+        return;
+    }
+    if since.elapsed() < LONG_PRESS {
+        return;
+    }
+    state.hold = None;
+    if open_at(state, position) {
+        crate::controls::input::mouse_pan(state, PointerPhase::Up, position);
+        state.hold_opened = true;
+        state.input_events.push(fluxa_input::Event::PointerGone);
+    }
+}
+
+fn node_bounds(state: &RendererState, node: u64) -> Option<[f32; 4]> {
+    let bounds = state.ui.node(node)?.bounds;
+    Some([bounds.x, bounds.y, bounds.width, bounds.height])
+}
+
+fn episode_focus(state: &RendererState, node: u64, index: usize) -> Option<Focus> {
+    let index = index.to_string();
+    let episode = fluxa_ui::detail_data(&state.detail)["episodes"]
+        .as_array()?
+        .iter()
+        .find(|episode| episode["index"] == index.as_str())?
+        .clone();
+    Some(Focus {
+        episode,
+        origin: node_bounds(state, node),
+    })
+}
+
+fn open_mark(state: &mut RendererState, raw: u64, anchor: Pos2, keyboard: bool) -> bool {
+    let node = crate::skins::canonical(raw);
     let detail = &state.detail;
     if !detail.is_series() && node != fluxa_ui::NODE_DETAIL_PLAY {
         return false;
@@ -240,7 +364,7 @@ fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool)
             ids(&|other| other.season > 0 && (other.season, other.number) <= (season, number));
         let mut entries = vec![MarkEntry {
             icon: if episode.watched {
-                "EyeOff"
+                "CircleCheckFill"
             } else {
                 "CircleCheck"
             },
@@ -289,7 +413,11 @@ fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool)
         let in_season = ids(&|episode| episode.season == season);
         let through = ids(&|episode| episode.season > 0 && episode.season <= season);
         let mut entries = vec![MarkEntry {
-            icon: if all_watched { "EyeOff" } else { "CircleCheck" },
+            icon: if all_watched {
+                "CircleCheckFill"
+            } else {
+                "CircleCheck"
+            },
             label: if all_watched {
                 "detail.mark_season_unwatched"
             } else {
@@ -337,8 +465,16 @@ fn open_mark(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool)
     {
         return false;
     }
+    let focus = node
+        .checked_sub(fluxa_ui::NODE_DETAIL_EPISODE_BASE)
+        .filter(|index| *index < 1000)
+        .and_then(|index| episode_focus(state, raw, index as usize));
     state.card_menu = Some(CardMenu {
-        target: Target::Mark { title, entries },
+        target: Target::Mark {
+            title,
+            entries,
+            focus,
+        },
         selected: keyboard.then_some(0),
         anchor,
         back: None,
@@ -359,7 +495,11 @@ fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: boo
     else {
         return false;
     };
-    let entries = crate::menus::stream_menu::entries(&stream);
+    let mut entries =
+        crate::menus::stream_menu::entries(&stream, state.settings.bool_value("p2pEnabled"));
+    if !fluxa_ui::external_player_applies(crate::controls::input::logical_viewport(state)) {
+        entries.retain(|entry| *entry != crate::menus::stream_menu::Entry::External);
+    }
     if entries.is_empty() {
         return false;
     }
@@ -399,21 +539,28 @@ fn start_cast(state: &mut RendererState, then: Then, device: crate::playback::ca
         Then::Stream(stream) => crate::menus::stream_menu::cast_to(state, &stream, device),
         Then::Card(card) => {
             state.cast_next = Some(device);
-            state
-                .pending_native_actions
-                .push(play_action(card.raw.cloned(), card));
+            let resume = card.id.as_deref().and_then(|id| state.home.resume_for(id));
+            let action = play_action(&card, resume);
+            state.pending_native_actions.push(action);
             crate::state::sync::show_notice(state, "sources.play_on_tv_preparing");
         }
     }
 }
 
-fn play_action(raw: Value, card: HomeCard) -> NativeAction {
-    let id = card.id.unwrap_or_default();
-    let item_type = card.item_type.unwrap_or_default();
-    if raw.get("lastVideoId").is_some() {
-        NativeAction::StartPlayback { item: raw }
-    } else {
-        NativeAction::Play { id, item_type }
+fn play_action(card: &HomeCard, resume: Option<&HomeCard>) -> NativeAction {
+    if card.raw.get("lastVideoId").is_some() {
+        return NativeAction::StartPlayback {
+            item: card.raw.cloned(),
+        };
+    }
+    let id = card.id.clone().unwrap_or_default();
+    let item_type = card.item_type.clone().unwrap_or_default();
+    if card.upcoming || resume.is_some_and(|card| card.upcoming) {
+        return NativeAction::Play { id, item_type };
+    }
+    let first = crate::state::actions::series_start(&id, &item_type);
+    NativeAction::StartPlayback {
+        item: crate::state::actions::playback_target(&card.raw, resume, None, first),
     }
 }
 
@@ -501,6 +648,15 @@ pub(crate) fn open_choice(state: &mut RendererState, request: fluxa_ui::ChoiceRe
     });
 }
 
+pub(crate) fn drop_under(state: &mut RendererState, node: u64) {
+    let Some(bounds) = state.ui.node(node).map(|node| node.bounds) else {
+        return;
+    };
+    if let Some(menu) = state.card_menu.as_mut() {
+        menu.anchor = Pos2::new(bounds.x, bounds.y + bounds.height + 4.0);
+    }
+}
+
 pub(crate) fn open_quit_downloads(state: &mut RendererState) {
     state.card_menu = Some(CardMenu {
         target: Target::QuitDownloads,
@@ -520,9 +676,40 @@ pub(crate) fn quit_downloads_open(state: &RendererState) -> bool {
 pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
     let menu = state.card_menu.as_ref()?;
     let language = state.settings.language();
+    let mut origin = None;
     let (card, entries) = match &menu.target {
-        Target::Card { card, entries } => (card, entries),
-        Target::Mark { title, entries } => {
+        Target::Profiles { entries, active } => {
+            return Some(MenuView {
+                title: String::new(),
+                items: entries
+                    .iter()
+                    .map(|profile| ActionMenuItem {
+                        icon: if profile.id == *active { "Check" } else { "" },
+                        label: profile.name.clone(),
+                        app_icon: None,
+                        avatar: Some(profile.avatar_url.clone().unwrap_or_default()),
+                    })
+                    .collect(),
+                selected: menu.selected,
+                anchor: menu.anchor,
+                card: None,
+                origin: None,
+                episode: None,
+            });
+        }
+        Target::Card {
+            card,
+            entries,
+            origin: from,
+        } => {
+            origin = *from;
+            (card, entries)
+        }
+        Target::Mark {
+            title,
+            entries,
+            focus,
+        } => {
             let language = state.settings.language();
             return Some(MenuView {
                 title: title.clone(),
@@ -532,11 +719,14 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         icon: entry.icon,
                         label: localized(entry.label, language),
                         app_icon: None,
+                        avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: focus.as_ref().and_then(|focus| focus.origin),
+                episode: focus.as_ref().map(|focus| focus.episode.clone()),
             });
         }
         Target::Setting(row) => {
@@ -554,11 +744,14 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         },
                         label: fluxa_ui::option_label(row.key, option, language),
                         app_icon: (row.key == fluxa_ui::APP_ICON_KEY).then_some(*option),
+                        avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
+                episode: None,
             });
         }
         Target::Choice(request) => {
@@ -575,11 +768,14 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         },
                         label: label.clone(),
                         app_icon: None,
+                        avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
+                episode: None,
             });
         }
         Target::QuitDownloads => {
@@ -590,16 +786,20 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         icon: "Downloads",
                         label: localized("downloads.quit_keep", language),
                         app_icon: None,
+                        avatar: None,
                     },
                     ActionMenuItem {
                         icon: "Close",
                         label: localized("downloads.quit_stop", language),
                         app_icon: None,
+                        avatar: None,
                     },
                 ],
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
+                episode: None,
             });
         }
         Target::Stream {
@@ -615,12 +815,15 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                             icon,
                             label,
                             app_icon: None,
+                            avatar: None,
                         }
                     })
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
+                episode: None,
             });
         }
         Target::CastDevices { then, .. } => {
@@ -632,6 +835,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                     icon: "Cast",
                     label: format!("{name} · {protocol}"),
                     app_icon: None,
+                    avatar: None,
                 })
                 .collect();
             if items.is_empty() {
@@ -644,6 +848,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                     icon: "",
                     label: localized(key, language),
                     app_icon: None,
+                    avatar: None,
                 });
             }
             let title = match then {
@@ -656,6 +861,8 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
+                episode: None,
             });
         }
         Target::Source { key, title, .. } => {
@@ -668,11 +875,14 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                         icon: if value == current { "Check" } else { "" },
                         label,
                         app_icon: None,
+                        avatar: None,
                     })
                     .collect(),
                 selected: menu.selected,
                 anchor: menu.anchor,
                 card: None,
+                origin: None,
+                episode: None,
             });
         }
     };
@@ -686,9 +896,9 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 Entry::PlayManual => ("List", "home.play_manually"),
                 Entry::PlayOnTv => ("Cast", "sources.play_on_tv"),
                 Entry::Details => ("Info", "menu.details"),
-                Entry::Watchlist { saved: true } => ("Check", "menu.remove_watchlist"),
-                Entry::Watchlist { saved: false } => ("Plus", "menu.add_watchlist"),
-                Entry::Watched { watched: true } => ("EyeOff", "menu.mark_unwatched"),
+                Entry::Watchlist { saved: true } => ("BookmarkFill", "menu.remove_watchlist"),
+                Entry::Watchlist { saved: false } => ("Bookmark", "menu.add_watchlist"),
+                Entry::Watched { watched: true } => ("CircleCheckFill", "menu.mark_unwatched"),
                 Entry::Watched { watched: false } => ("CircleCheck", "menu.mark_watched"),
                 Entry::EpisodeWatched => ("CircleCheck", "menu.mark_watched"),
                 Entry::Rewatch => ("Refresh", "menu.rewatch"),
@@ -698,6 +908,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 icon,
                 label: localized(key, language),
                 app_icon: None,
+                avatar: None,
             }
         })
         .collect();
@@ -707,6 +918,8 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
         selected: menu.selected,
         anchor: menu.anchor,
         card: Some(card.clone()),
+        origin,
+        episode: None,
     })
 }
 
@@ -716,7 +929,21 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
     };
     refocus(state, menu.back);
     let (card, entries) = match menu.target {
-        Target::Card { card, entries } => (card, entries),
+        Target::Profiles { entries, active } => {
+            if let Some(profile) = entries
+                .into_iter()
+                .nth(index)
+                .filter(|profile| profile.id != active)
+            {
+                crate::screens::profiles::open(state);
+                crate::screens::profiles::handle(
+                    state,
+                    fluxa_ui::ProfilesRequest::Select(profile.id),
+                );
+            }
+            return;
+        }
+        Target::Card { card, entries, .. } => (card, entries),
         Target::Mark { entries, .. } => {
             if let Some(entry) = entries.into_iter().nth(index) {
                 if let Some(item) = entry.play {
@@ -763,6 +990,10 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
         }
         Target::Setting(row) => {
             if let Some(option) = row.choices().get(index) {
+                if *option == fluxa_ui::SUBTITLE_FONT_REMOVE {
+                    crate::system::subtitle_fonts::ask_which_to_remove(state, menu.anchor);
+                    return;
+                }
                 state
                     .pending_native_actions
                     .push(NativeAction::SettingsChange {
@@ -863,12 +1094,8 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
                 crate::state::actions::series_start(&id, &item_type),
             )),
         },
-        Entry::Play | Entry::Rewatch if card.raw.get("lastVideoId").is_some() => {
-            NativeAction::StartPlayback {
-                item: card.raw.cloned(),
-            }
-        }
-        Entry::Play | Entry::Rewatch => NativeAction::Play { id, item_type },
+        Entry::Play => play_action(&card, state.home.resume_for(&id)),
+        Entry::Rewatch => play_action(&card, None),
         Entry::Details => NativeAction::Detail {
             id,
             item_type,
@@ -1016,6 +1243,9 @@ pub(crate) fn open_at(state: &mut RendererState, position: Pos2) -> bool {
 }
 
 pub(crate) fn tick(state: &mut RendererState) {
+    tick_hold(state);
+    tick_confirm(state);
+    crate::playback::player::tick_speed_hold(state);
     state.cast_scan.poll();
     if let Some(menu) = state.card_menu.as_mut()
         && let Target::CastDevices { count, .. } = &mut menu.target
@@ -1030,7 +1260,7 @@ pub(crate) fn tick(state: &mut RendererState) {
     }
     state.touch_down_at = None;
     if open_at(state, Pos2::new(start[0], start[1])) {
-        state.touch_menu_opened = true;
+        state.pointer_slid = true;
         fluxa_ui::buzz(fluxa_ui::Haptic::LongPress);
     }
 }
@@ -1046,6 +1276,25 @@ mod tests {
             profile: json!({"nuvioAccessToken": "token"}),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn play_skips_detail_unless_the_title_is_not_out_yet() {
+        let mut card = HomeCard {
+            id: Some("tt1655610".to_owned()),
+            item_type: Some("series".to_owned()),
+            raw: json!({"id": "tt1655610", "type": "series"}).into(),
+            ..HomeCard::default()
+        };
+        let NativeAction::StartPlayback { item } = play_action(&card, None) else {
+            panic!("play opened something else");
+        };
+        assert_eq!(item["lastVideoId"], "tt1655610:1:1");
+        card.upcoming = true;
+        assert!(matches!(
+            play_action(&card, None),
+            NativeAction::Play { .. }
+        ));
     }
 
     #[test]

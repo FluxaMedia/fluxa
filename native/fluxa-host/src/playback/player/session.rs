@@ -2,26 +2,29 @@ use super::*;
 use crate::Snapshot;
 
 pub(crate) struct PlayerSession {
+    pub(crate) external: Option<handoff::Handoff>,
+    pub(crate) external_supported: bool,
+    pub(crate) send_outside: bool,
     pub(crate) stale: Option<Value>,
     pub(super) stale_until: Instant,
     pub(super) snapshot_logo: Option<String>,
-    pub(super) logo_requested: bool,
+    pub(super) meta_requested: bool,
+    pub(super) people: Vec<fluxa_ui::DetailCastMember>,
+    pub(super) speakers: speakers::Speakers,
     pub(super) meta: Value,
     pub(super) local: bool,
     pub(super) started: bool,
     pub(super) loaded_url: Option<String>,
     pub(super) failed_url: Option<String>,
     pub(crate) cast_target: Option<crate::playback::cast::Device>,
-    pub(crate) texture: Option<egui::TextureId>,
-    /// Earlier pictures, freed once no queued frame can name them.
-    pub(crate) retired_textures: Vec<egui::TextureId>,
+    pub(crate) texture: Option<fluxa_ui::gfx::TextureId>,
     pub(crate) had_frame: bool,
     pub(super) last_activity: Instant,
     overlay_seen: std::cell::Cell<Instant>,
     loading_seen: std::cell::Cell<Instant>,
     pub(crate) locked: bool,
     pub(super) style: Value,
-    pub(super) style_hidden: bool,
+    pub(super) font_problem: Option<&'static str>,
     pub(super) sub_pos: Option<String>,
     pub(super) sync: subtitle_sync::SyncState,
     pub(super) external_audio: external_audio::ExternalAudio,
@@ -30,6 +33,7 @@ pub(crate) struct PlayerSession {
     pub(super) torrent_rx: Option<Receiver<Value>>,
     pub(super) torrent_status: Option<Value>,
     pub(super) error: Option<String>,
+    pub(super) audio_warned: Option<String>,
     pub(crate) status: VideoStatus,
     pub(super) language: String,
     pub(super) description: Option<String>,
@@ -41,10 +45,10 @@ pub(crate) struct PlayerSession {
     pub(super) pending_addons: Vec<String>,
     pub(super) warnings_rx: Option<Receiver<Option<Value>>>,
     pub(super) warnings_requested: bool,
-    pub(super) warnings: Vec<(String, String)>,
+    pub(super) warnings: Vec<(String, String, String)>,
     pub(super) warnings_clock: Option<f32>,
     pub(super) last_pump: Instant,
-    pub(super) thumbnail: Option<(f64, egui::TextureHandle)>,
+    pub(super) thumbnail: Option<(f64, fluxa_ui::gfx::TextureHandle)>,
     pub(super) thumbnail_requested: Option<(f64, Instant)>,
     pub(super) filmstrip: filmstrip::Filmstrip,
     pub(super) trickplay: Option<trickplay::Trickplay>,
@@ -76,9 +80,6 @@ pub(crate) struct PlayerSession {
     pub(super) opened_ms: u128,
     pub(super) feed_version: u64,
     pub(super) stream_parts: std::collections::BTreeMap<usize, Vec<Value>>,
-    /// Add-ons in the order they answered, so a slow one lands below the list
-    /// and never moves another source under the button being pressed.
-    pub(super) stream_order: Vec<usize>,
     pub(super) streams_requested: bool,
     pub(super) streams_done: bool,
     pub(super) chosen: Option<usize>,
@@ -89,7 +90,8 @@ pub(crate) struct PlayerSession {
     pub(super) seek_run: Option<(f64, Instant)>,
     pub(super) media_sent: Option<(Instant, String, f64)>,
     pub(super) brightness: f32,
-    pub(super) speed_held: bool,
+    pub(super) speed_press: Option<(Instant, fluxa_ui::gfx::Pos2)>,
+    pub(super) held_speed: Option<f64>,
     pub(crate) speed: f64,
     pub(super) tracks: Vec<VideoTrack>,
     pub(super) tracks_version: u64,
@@ -100,8 +102,10 @@ pub(crate) struct PlayerSession {
     pub(super) sleep: usize,
     pub(super) sleep_at: Option<Instant>,
     pub(super) tracks_restored: bool,
+    pub(super) shown_applied: bool,
     pub(super) recovery: recover::Recovery,
     pub(super) resume_at: Option<f64>,
+    pub(super) load_started: Option<Instant>,
     pub(super) start_paused: bool,
     pub(crate) anime4k: bool,
     pub(crate) upscaling: String,
@@ -112,6 +116,9 @@ pub(crate) struct PlayerSession {
     pub(super) stats: Vec<fluxa_ui::StatsSection>,
     pub(super) stats_at: Option<Instant>,
     pub(super) last_stats: Option<PlaybackStats>,
+    pub(super) stats_health: String,
+    pub(super) drops_mark: Option<(Instant, u64)>,
+    pub(super) summary_session: super::stats::Session,
     pub(super) playing_badges: Vec<fluxa_ui::SourceBadge>,
     pub(crate) minimized: bool,
 }
@@ -119,7 +126,33 @@ pub(crate) struct PlayerSession {
 pub(super) enum Panel {
     Submit(submit::Submit),
     Cast,
+    External,
     Menu(menu::Menu),
+}
+
+impl Panel {
+    fn button(&self) -> Option<&'static str> {
+        use menu::Menu;
+        Some(match self {
+            Self::Cast => "cast",
+            Self::Menu(Menu::Tracks | Menu::Style | Menu::Sync | Menu::SyncCues) => "tracks",
+            Self::Menu(Menu::Speed) => "speed",
+            Self::Menu(Menu::Episodes) => "episodes",
+            Self::Menu(Menu::Settings | Menu::UpscalingModes) => "settings",
+            Self::Menu(Menu::Chapters) | Self::Submit(_) | Self::External => return None,
+        })
+    }
+}
+
+const SLOW_CONNECT: Duration = Duration::from_secs(4);
+
+fn connect_stage(opened: bool, resuming: bool, slow: bool) -> &'static str {
+    match (opened, resuming, slow) {
+        (true, true, _) => "player.status_resuming",
+        (true, false, _) => "player.status_first_frame",
+        (false, _, true) => "player.status_waiting_source",
+        (false, _, false) => "player.status_connecting_source",
+    }
 }
 
 impl PlayerSession {
@@ -128,6 +161,19 @@ impl PlayerSession {
         player.trailer = Some(trailer::TrailerPlay::new(urls));
         player.started = true;
         player
+    }
+
+    pub(crate) fn open_outside(&mut self, index: usize) {
+        self.send_outside = true;
+        self.chosen = Some(index);
+        self.sources = None;
+    }
+
+    pub(super) fn external_url(&self) -> Option<&str> {
+        self.loaded_url
+            .as_deref()
+            .or(self.failed_url.as_deref())
+            .filter(|url| url.starts_with("http") && self.trailer.is_none() && !self.local)
     }
 
     pub(super) fn model_logo_from_meta(&self) -> Option<&str> {
@@ -150,10 +196,15 @@ impl PlayerSession {
 
     pub(crate) fn new(meta: Value) -> Self {
         Self {
+            external: None,
+            external_supported: false,
+            send_outside: false,
             stale: None,
             stale_until: Instant::now() + STALE_GRACE,
             snapshot_logo: None,
-            logo_requested: false,
+            meta_requested: false,
+            people: Vec::new(),
+            speakers: speakers::Speakers::default(),
             meta,
             local: false,
             started: false,
@@ -161,14 +212,13 @@ impl PlayerSession {
             failed_url: None,
             cast_target: None,
             texture: None,
-            retired_textures: Vec::new(),
             had_frame: false,
             last_activity: Instant::now(),
             overlay_seen: std::cell::Cell::new(Instant::now()),
             loading_seen: std::cell::Cell::new(Instant::now()),
             locked: false,
             style: Value::Null,
-            style_hidden: false,
+            font_problem: None,
             sub_pos: None,
             sync: subtitle_sync::SyncState::default(),
             external_audio: external_audio::ExternalAudio::default(),
@@ -212,7 +262,6 @@ impl PlayerSession {
                 .map_or(0, |elapsed| elapsed.as_millis()),
             feed_version: 0,
             stream_parts: std::collections::BTreeMap::new(),
-            stream_order: Vec::new(),
             streams_requested: false,
             streams_done: false,
             chosen: None,
@@ -232,7 +281,8 @@ impl PlayerSession {
             seek_run: None,
             media_sent: None,
             brightness: 1.0,
-            speed_held: false,
+            speed_press: None,
+            held_speed: None,
             speed: 1.0,
             tracks: Vec::new(),
             tracks_version: 0,
@@ -243,8 +293,10 @@ impl PlayerSession {
             sleep: 0,
             sleep_at: None,
             tracks_restored: false,
+            shown_applied: false,
             recovery: recover::Recovery::new(),
             resume_at: None,
+            load_started: None,
             start_paused: false,
             anime4k: false,
             upscaling: String::new(),
@@ -255,6 +307,10 @@ impl PlayerSession {
             stats: Vec::new(),
             stats_at: None,
             last_stats: None,
+            stats_health: String::new(),
+            drops_mark: None,
+            summary_session: Default::default(),
+            audio_warned: None,
             playing_badges: Vec::new(),
             minimized: false,
         }
@@ -324,6 +380,18 @@ impl PlayerSession {
         !self.status.has_frame
             || self.panel.is_some()
             || self.last_activity.elapsed() < CONTROLS_TIMEOUT
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        self.error.is_some() || self.status.error.is_some()
+    }
+
+    pub(crate) fn panel_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
+    pub(super) fn rate(&self) -> f64 {
+        self.held_speed.unwrap_or(self.speed)
     }
 
     pub(super) fn hide(&mut self) {
@@ -439,10 +507,10 @@ impl PlayerSession {
                 let season = parts.next()?.parse::<i64>().ok()?;
                 Some((season, episode))
             });
-        match (numbers, self.episode_title.as_deref()) {
-            (Some((season, episode)), Some(title)) => Some(format!("S{season}:E{episode} {title}")),
-            (Some((season, episode)), None) => Some(format!("S{season}:E{episode}")),
-            (None, title) => title.map(ToOwned::to_owned),
+        let code = numbers.map(|(season, episode)| fluxa_ui::episode_code(season, episode, ":"));
+        match (code, self.episode_title.as_deref()) {
+            (Some(code), Some(title)) => Some(format!("{code} {title}")),
+            (code, title) => code.or_else(|| title.map(ToOwned::to_owned)),
         }
     }
 
@@ -475,14 +543,21 @@ impl PlayerSession {
     }
 
     pub(crate) fn pick_manually(&mut self, snapshot: Option<&Snapshot>) {
-        let profile = snapshot.and_then(|snapshot| snapshot.pointer("/profile/active"));
+        let saved = snapshot.map(crate::state::actions::preferences);
+        let profile = saved.as_ref();
+        let unless_saved = self
+            .meta
+            .as_object_mut()
+            .and_then(|meta| meta.remove("pickUnlessSaved"))
+            .is_some();
         self.manual = self.meta.get("pickSource").is_some()
-            || (profile
-                .and_then(|profile| profile.get("streamSourceSelectionMode"))
-                .and_then(Value::as_str)
-                .unwrap_or("manual")
-                == "manual"
-                && !stream_policy::resumes_saved_stream(&self.meta, profile));
+            || (!stream_policy::resumes_saved_stream(&self.meta, profile)
+                && (unless_saved
+                    || profile
+                        .and_then(|profile| profile.get("streamSourceSelectionMode"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("manual")
+                        == "manual"));
         self.resume_at = self
             .meta
             .get("timeOffset")
@@ -504,12 +579,18 @@ impl PlayerSession {
     }
 
     pub(super) fn listed_streams(&self) -> Vec<Value> {
-        self.stream_order
-            .iter()
-            .filter_map(|part| self.stream_parts.get(part))
+        let mut streams: Vec<Value> = self
+            .stream_parts
+            .values()
             .flatten()
             .cloned()
-            .collect()
+            .collect();
+        if let Some(source) = self.meta.get("partySource").and_then(|source| {
+            serde_json::from_value::<fluxa_core::player::party::PartySource>(source.clone()).ok()
+        }) {
+            streams.sort_by_key(|stream| !source.matches(stream));
+        }
+        streams
     }
 
     pub(super) fn poll_streams(&mut self, session: &fluxa_effects::SessionHandle) {
@@ -522,11 +603,6 @@ impl PlayerSession {
         };
         self.feed_version = feed.version;
         self.stream_parts = feed.parts;
-        for (part, streams) in &self.stream_parts {
-            if !streams.is_empty() && !self.stream_order.contains(part) {
-                self.stream_order.push(*part);
-            }
-        }
         self.streams_done = feed.done;
         let listed = self.listed_streams();
         self.pending_addons = self.pending_for(&listed);
@@ -583,11 +659,18 @@ impl PlayerSession {
                 None => label,
             };
         }
-        match self.status.buffering {
-            Some(fraction) => text("player.status_buffering_percent")
-                .replace("%s", &((fraction * 100.0).round() as u32).to_string()),
-            None => text("player.status_connecting_source"),
+        if let Some(fraction) = self.status.buffering.filter(|fraction| *fraction > 0.0) {
+            return text("player.status_buffering_percent")
+                .replace("%s", &((fraction * 100.0).round() as u32).to_string());
         }
+        let slow = self
+            .load_started
+            .is_some_and(|since| since.elapsed() >= SLOW_CONNECT);
+        text(connect_stage(
+            self.status.duration > 0.0,
+            self.resume_at.is_some_and(|at| at > 0.0),
+            slow,
+        ))
     }
 
     pub(super) fn torrent_unresponsive(&self) -> bool {
@@ -641,7 +724,13 @@ impl PlayerSession {
             .is_some_and(|p| p.holding().is_some());
         let waiting = self.status.stalled && self.recovery.stalled_for() >= BUFFERING_SHOWN_AFTER;
         let showing = self.had_frame && (self.texture.is_some() || self.passthrough);
-        let status = if showing && (holding || !waiting) {
+        let status = if self
+            .external
+            .as_ref()
+            .is_some_and(handoff::Handoff::takes_over)
+        {
+            Some((String::new(), String::new()))
+        } else if showing && (holding || !waiting) {
             None
         } else if self.torrent_link.is_some() {
             Some(self.torrent_lines())
@@ -664,8 +753,25 @@ impl PlayerSession {
             paused: self.status.paused,
             muted: self.status.muted,
             volume: self.status.volume,
+            volume_max: 100.0,
+            lit: fluxa_ui::PlayerLit {
+                subtitles: self
+                    .tracks
+                    .iter()
+                    .any(|track| track.subtitle && track.selected),
+                casting: self.cast.casting(),
+                stats: self.stats_visible,
+            },
+            open: self.panel.as_ref().and_then(Panel::button),
+            speed: self.speed,
+            party: 0,
             boost: false,
-            stats: self.stats.clone(),
+            stats: if self.panel.is_some() {
+                Vec::new()
+            } else {
+                self.stats.clone()
+            },
+            stats_health: self.stats_health.clone(),
             controls_visible: self.controls_visible(),
             overlay_mounted: false,
             loading_mounted: false,
@@ -687,6 +793,8 @@ impl PlayerSession {
             season_episode: self.season_episode,
             synopsis: self.synopsis.clone(),
             description: self.description.clone(),
+            people: self.people.clone(),
+            speakers: self.speakers.shown.clone(),
             chapters: self.status.chapters.clone(),
             buffered: self.status.buffered,
             chapter_spans: self.overlay.chapter_spans(),
@@ -697,7 +805,10 @@ impl PlayerSession {
                 }
                 _ => None,
             },
-            skip: self.overlay.skip_card(self.status.position),
+            skip: self
+                .overlay
+                .skip_card(self.status.position)
+                .filter(|_| self.had_frame),
             next_episode: self.overlay.next_card(),
             thumbnail: self
                 .thumbnail
@@ -737,12 +848,14 @@ impl PlayerSession {
             } else {
                 Vec::new()
             },
+            addon_order: self.stream_addons.clone(),
             source_filter: self.source_filter.clone(),
             source_chips_offset: self.source_chips_offset,
             toast: self.toast_model(),
             panel: self.panel.as_ref().map(|panel| match panel {
                 Panel::Submit(submit) => submit.model(&self.language),
                 Panel::Cast => self.cast.model(&self.language),
+                Panel::External => handoff::model(&self.language),
                 Panel::Menu(menu) => menu::model(self, *menu),
             }),
             has_next: self.overlay.upcoming().is_some(),
@@ -751,8 +864,12 @@ impl PlayerSession {
             minimized: self.minimized,
             minimizable: false,
             pip: false,
+            external: false,
             has_episodes: menu::has_episodes(self),
             can_change_source: !self.local && self.trailer.is_none(),
+            can_open_externally: self.external_supported
+                && self.external_url().is_some()
+                && (self.error.is_some() || self.status.error.is_some()),
             can_watch: self.watch_content().is_some(),
             dim: 1.0 - self.brightness,
             options: fluxa_ui::PlayerOptions::default(),

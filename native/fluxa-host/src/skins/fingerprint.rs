@@ -30,22 +30,37 @@ pub(super) fn json_key(value: &Value) -> u64 {
     hasher.finish()
 }
 
-fn rows_key(rows: &[fluxa_ui::HomeRow]) -> u64 {
+pub(super) fn rows_key(rows: &[fluxa_ui::HomeRow]) -> u64 {
     let mut hasher = fluxa_ui::FastHasher::default();
     for row in rows {
         (&row.id, &row.title, row.cards.len()).hash(&mut hasher);
-        for card in row.cards.iter().take(FINGERPRINT_CARDS) {
-            (
-                &card.id,
-                &card.title,
-                &card.subtitle,
-                &card.artwork_url,
-                card.progress.to_bits(),
-            )
-                .hash(&mut hasher);
-        }
+        hash_cards(row.cards.iter().take(FINGERPRINT_CARDS), &mut hasher);
     }
     hasher.finish()
+}
+
+pub(super) fn home_cards_key(home: &HomeModel) -> u64 {
+    let mut hasher = fluxa_ui::FastHasher::default();
+    home.rows.digest(|rows| rows_key(rows)).hash(&mut hasher);
+    home.cards.len().hash(&mut hasher);
+    hash_cards(home.cards.iter(), &mut hasher);
+    hasher.finish()
+}
+
+fn hash_cards<'a>(
+    cards: impl Iterator<Item = &'a fluxa_ui::HomeCard>,
+    hasher: &mut fluxa_ui::FastHasher,
+) {
+    for card in cards {
+        (
+            &card.id,
+            &card.title,
+            &card.subtitle,
+            &card.artwork_url,
+            card.progress.to_bits(),
+        )
+            .hash(hasher);
+    }
 }
 
 fn slides_key(slides: &[fluxa_ui::HomeHero]) -> u64 {
@@ -67,6 +82,10 @@ fn slides_key(slides: &[fluxa_ui::HomeHero]) -> u64 {
     hasher.finish()
 }
 
+pub(super) fn slides_digest(home: &HomeModel) -> u64 {
+    home.hero_slides.digest(|slides| slides_key(slides))
+}
+
 pub(super) fn hero_key(home: &HomeModel) -> u64 {
     let mut hasher = fluxa_ui::FastHasher::default();
     (
@@ -75,9 +94,7 @@ pub(super) fn hero_key(home: &HomeModel) -> u64 {
         home.hero_slides.len(),
     )
         .hash(&mut hasher);
-    home.hero_slides
-        .digest(|slides| slides_key(slides))
-        .hash(&mut hasher);
+    slides_digest(home).hash(&mut hasher);
     for resume in fluxa_ui::hero_resumes(home)
         .into_iter()
         .take(home.hero_slides.len())
@@ -105,6 +122,7 @@ pub(super) fn manager_fingerprint(hasher: &mut impl Hasher) {
             &manager.allowed,
             &manager.message,
             manager.busy,
+            manager.generation,
         )
             .hash(hasher);
     }
@@ -115,8 +133,7 @@ pub(super) fn fingerprint(
     skin: &Skin,
     home: &HomeModel,
     settings: &SettingsModel,
-    fields: u64,
-    nav: &Value,
+    rail: bool,
     extra: &(u64, u64, u64),
     scripts: u64,
 ) -> u64 {
@@ -139,7 +156,7 @@ pub(super) fn fingerprint(
     home.hero_pinned().hash(&mut hasher);
     extra.hash(&mut hasher);
     scripts.hash(&mut hasher);
-    home.rows.digest(|rows| rows_key(rows)).hash(&mut hasher);
+    home_cards_key(home).hash(&mut hasher);
     settings.values.digest(json_key).hash(&mut hasher);
     (
         settings.active_section,
@@ -147,9 +164,8 @@ pub(super) fn fingerprint(
         settings.page_open,
     )
         .hash(&mut hasher);
-    hash_json(nav, &mut hasher);
+    rail.hash(&mut hasher);
     manager_fingerprint(&mut hasher);
-    fields.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -166,8 +182,10 @@ pub(crate) enum Extra<'a> {
     Toast(&'a str),
     PlayerToast(&'a Value),
     Tip(&'a fluxa_ui::HoverTip),
+    Inspector(&'a Value),
     Update(&'a str),
-    Window(bool, bool),
+    WhatsNew(&'a Value),
+    Window(bool),
     Trailer(&'a Value),
     Mini(&'a fluxa_ui::PlayerModel),
     Watch(&'a fluxa_ui::WatchTogetherModel),

@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) fn route_actions_to_session(state: &mut RendererState) {
+    crate::system::subtitle_fonts::run_choices(state);
     let Some(session) = state.session.as_ref() else {
         start_playback_without_session(state);
         return;
@@ -22,16 +23,20 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
         return;
     }
     let profile = session.active_profile();
+    let saved = preferences(&session.snapshot());
     let mut unhandled = Vec::new();
     let mut detail_loads = Vec::new();
     let mut open_profiles = false;
     let mut log_out = false;
     let mut toggles = Vec::new();
     let mut servers = Vec::new();
+    let mut usenet = Vec::new();
     let mut callbacks = Vec::new();
     let mut files = Vec::new();
     let mut media = Vec::new();
     let mut searched = false;
+    let mut reshown = false;
+    let mut notice = None;
     for action in std::mem::take(&mut state.pending_native_actions) {
         let action = match action {
             NativeAction::OpenLink { url } => {
@@ -43,6 +48,14 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
                 }
             }
             NativeAction::Search { query } => {
+                if state.route == Route::Detail {
+                    state.search_returns.push(crate::SearchReturn {
+                        id: state.detail.id.clone(),
+                        content_type: state.detail.content_type.clone(),
+                        origin: state.detail_origin,
+                        query: query.clone(),
+                    });
+                }
                 let command = json!({
                     "type": "searchRequested",
                     "query": query.trim(),
@@ -53,6 +66,15 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
                 state
                     .pending_native_actions
                     .push(NativeAction::CoreCommand { command });
+                NativeAction::Navigate {
+                    destination: Route::Discover,
+                }
+            }
+            NativeAction::Browse { content_type } => {
+                state.discover.query.clear();
+                state
+                    .pending_native_actions
+                    .push(NativeAction::DiscoverType { content_type });
                 NativeAction::Navigate {
                     destination: Route::Discover,
                 }
@@ -75,9 +97,55 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             servers.push(node);
             continue;
         }
+        if let NativeAction::Usenet { node } = action {
+            usenet.push(node);
+            continue;
+        }
         if let NativeAction::OauthCallback { url } = action {
             callbacks.push(url);
             continue;
+        }
+        if let NativeAction::SettingsSection { index } = action {
+            state.settings.active_section = index.min(fluxa_ui::SETTINGS_SECTIONS.len() - 1);
+            state.settings.section_open = true;
+            state.settings.page_open = true;
+            state.settings.search.clear();
+            crate::skins::set_field("settingsSearch", String::new());
+            state.scroll.reset(ScrollKey::Screen(Route::Settings));
+            crate::skins::close_page();
+            if let Err(error) = session.dispatch(navigation(Route::Settings)) {
+                host_log(format!("core dispatch failed: {error}"));
+            }
+            reshown = true;
+            continue;
+        }
+        if state.route == Route::Settings
+            && matches!(&action, NativeAction::Navigate { destination } if *destination == Route::Settings)
+        {
+            state.settings.section_open = false;
+            state.settings.page_open = false;
+            state.scroll.reset(ScrollKey::Screen(Route::Settings));
+            reshown = true;
+            continue;
+        }
+        if let NativeAction::ToggleWatchlist { item } = &action
+            && let Some(id) = item.get("id").and_then(Value::as_str)
+        {
+            let listed = state
+                .core_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.pointer("/library/watchlist"))
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item.get("id").and_then(Value::as_str) == Some(id))
+                });
+            notice = Some(if listed {
+                "toast.watchlist_removed"
+            } else {
+                "toast.watchlist_added"
+            });
         }
         if matches!(&action, NativeAction::Navigate { destination } if *destination == Route::Profiles)
         {
@@ -85,12 +153,17 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             continue;
         }
         if let NativeAction::PlayTrailer { item, urls } = &action {
+            let playable = state.trailers.playable(urls.clone());
+            if playable.first() != urls.first() {
+                state.open_url = urls.first().cloned();
+                continue;
+            }
             if let Some(video) = state.video.as_mut() {
                 video.stop();
             }
             state.player = Some(crate::playback::player::PlayerSession::trailer(
                 item.clone(),
-                urls,
+                &playable,
             ));
             state.scroll.reset(ScrollKey::Screen(Route::Player));
             state.ui = UiTree::default();
@@ -120,7 +193,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             };
             state.detail_modal = true;
             detail_loads.push((id.clone(), item_type.clone(), preview.clone()));
-            for command in session_commands(&load, &profile)
+            for command in session_commands(&load, &profile, &saved)
                 .unwrap_or_default()
                 .into_iter()
                 .skip(1)
@@ -196,7 +269,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             }
             continue;
         }
-        match session_commands(&action, &profile) {
+        match session_commands(&action, &profile, &saved) {
             Some(commands) => {
                 for command in commands {
                     host_log(format!(
@@ -216,6 +289,12 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     for (id, item_type, preview) in detail_loads {
         crate::screens::detail_modal::begin_load(state, &id, &item_type, &preview);
     }
+    if reshown {
+        reset_ui(state);
+    }
+    if let Some(key) = notice {
+        crate::state::sync::show_notice(state, key);
+    }
     if searched {
         crate::screens::recent_searches::refresh(state);
         reset_ui(state);
@@ -229,6 +308,9 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     }
     for node in servers {
         crate::screens::accounts::media_server(state, node);
+    }
+    for node in usenet {
+        crate::screens::usenet::activate(state, node);
     }
     for url in callbacks {
         crate::screens::accounts::finish_redirect(state, &url);
@@ -253,6 +335,9 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     if open_profiles {
         reset_ui(state);
         crate::screens::profiles::open(state);
+        if let Some(model) = state.profiles.as_mut() {
+            model.dismissable = true;
+        }
     }
     if log_out {
         reset_ui(state);
@@ -266,12 +351,16 @@ pub(crate) fn start_playback_without_session(state: &mut RendererState) {
         .as_ref()
         .and_then(|snapshot| snapshot.pointer("/profile/active").cloned())
         .unwrap_or(Value::Null);
+    let saved = state
+        .core_snapshot
+        .as_ref()
+        .map_or(Value::Null, preferences);
     for index in 0..state.pending_native_actions.len() {
         let NativeAction::StartPlayback { item } = &state.pending_native_actions[index] else {
             continue;
         };
         crate::playback::player::keep_shuffle_for(&mut state.shuffle, item);
-        let command = crate::playback::player::direct_playback_command(item, &profile);
+        let command = crate::playback::player::direct_playback_command(item, &profile, &saved);
         let mut player = crate::playback::player::PlayerSession::new(item.clone())
             .with_logo_hint(known_logo(state, item));
         player.pick_manually(state.core_snapshot.as_ref());

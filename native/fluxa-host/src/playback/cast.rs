@@ -184,6 +184,10 @@ impl Cast {
         self.devices.len()
     }
 
+    pub(crate) fn casting(&self) -> bool {
+        self.active.is_some()
+    }
+
     pub(crate) fn scanning(&self) -> bool {
         self.scan_until.is_some_and(|until| until > Instant::now())
     }

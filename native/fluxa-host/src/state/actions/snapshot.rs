@@ -18,6 +18,25 @@ pub(crate) fn profile_language(profile: &Value) -> String {
         .to_owned()
 }
 
+pub(crate) fn preferences(snapshot: &Snapshot) -> Value {
+    let mut merged = snapshot
+        .pointer("/profile/active")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(saved) = snapshot
+        .pointer("/settings/values")
+        .and_then(Value::as_object)
+    {
+        merged.extend(
+            saved
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
+    }
+    Value::Object(merged)
+}
+
 pub(crate) fn pull_session_snapshot(state: &mut RendererState, timer: &mut FrameTimer) {
     let Some(session) = state.session.as_ref() else {
         return;

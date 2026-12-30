@@ -1,8 +1,8 @@
 use crate::services::*;
 
 pub(crate) const ANILIST_GRAPHQL: &str = "https://graphql.anilist.co";
-pub(crate) const ANILIST_REDIRECT_URI: &str = "fluxa://oauth/anilist";
 pub(crate) const ANILIST_SAVE_MUTATION: &str = "mutation($mediaId:Int,$status:MediaListStatus,$progress:Int){SaveMediaListEntry(mediaId:$mediaId,status:$status,progress:$progress){id}}";
+const ANILIST_DELETE_MUTATION: &str = "mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}";
 pub(crate) const ANILIST_LIST_QUERY: &str = "query($userId:Int,$chunk:Int){MediaListCollection(userId:$userId,type:ANIME,forceSingleCompletedList:true,chunk:$chunk,perChunk:500){hasNextChunk lists{isCustomList entries{status progress updatedAt media{id idMal format episodes nextAiringEpisode{episode airingAt} seasonYear genres title{english romaji native} coverImage{extraLarge large} bannerImage}}}}}";
 
 pub(crate) const ANILIST_VIEWER_QUERY: &str = "query{Viewer{name avatar{large}}}";
@@ -31,10 +31,10 @@ pub(crate) fn anilist_user_id(token: &str) -> Option<i64> {
 }
 
 pub(crate) fn anilist_snapshot(responses: &Value, now_ms: i64) -> Value {
-    let entries: Vec<Value> = ["list_1", "list_2", "list_3"]
+    let entries: Vec<Value> = responses
+        .pointer("/list/data/MediaListCollection/lists")
+        .and_then(Value::as_array)
         .into_iter()
-        .filter_map(|key| responses.pointer(&format!("/{key}/data/MediaListCollection/lists")))
-        .filter_map(Value::as_array)
         .flatten()
         .filter(|list| list.get("isCustomList").and_then(Value::as_bool) != Some(true))
         .filter_map(|list| list.get("entries").and_then(Value::as_array))
@@ -67,38 +67,66 @@ pub(crate) fn anilist_snapshot(responses: &Value, now_ms: i64) -> Value {
     })
 }
 
+fn anilist_paged(args: &Value, key: &str, query: String) -> Value {
+    let mut plan = request(
+        "anilist",
+        args,
+        "POST",
+        ANILIST_GRAPHQL.to_owned(),
+        json!({"query": query, "variables": {"page": 1}}),
+    );
+    plan["key"] = json!(key);
+    plan
+}
+
+fn month_bounds(args: &Value) -> Option<(i64, i64)> {
+    let year = args.get("year")?.as_i64()?;
+    let month = args.get("month")?.as_i64()?;
+    let first = jiff::civil::Date::new(year.try_into().ok()?, month.try_into().ok()?, 1).ok()?;
+    let start = jiff::tz::TimeZone::UTC
+        .to_timestamp(first.at(0, 0, 0, 0))
+        .ok()?
+        .as_second();
+    Some((start, start + i64::from(first.days_in_month()) * 86_400))
+}
+
 pub(crate) fn anilist_calendar_plan_json(args_json: &str) -> Option<String> {
     let args: Value = serde_json::from_str(args_json).ok()?;
     let year = args.get("year")?.as_i64()?;
     let month = args.get("month")?.as_i64()?;
-    let plan = |key: &str, filter: String, schedule: &str| {
+    let plan = |key: &str, filter: String| {
         let query = format!(
-            "query{{Page(perPage:50){{media(type:ANIME,onList:true,{filter}){{id title{{romaji english}} coverImage{{large}} airingSchedule({schedule}perPage:50){{nodes{{airingAt episode}}}}}}}}}}"
+            "query($page:Int){{Page(page:$page,perPage:50){{pageInfo{{hasNextPage}} media(type:ANIME,onList:true,{filter}){{id}}}}}}"
         );
-        let mut plan = request(
-            "anilist",
-            &args,
-            "POST",
-            ANILIST_GRAPHQL.to_owned(),
-            json!({"query": query}),
-        );
-        plan["key"] = json!(key);
-        plan
+        anilist_paged(&args, key, query)
     };
     let month_start = year * 10_000 + month * 100;
     serde_json::to_string(&json!([
-        plan(
-            "releasing",
-            "status:RELEASING".to_owned(),
-            "notYetAired:true,"
-        ),
+        plan("releasing", "status:RELEASING".to_owned()),
         plan(
             "finished",
-            format!("status:FINISHED,endDate_greater:{month_start}"),
-            ""
+            format!("status:FINISHED,endDate_greater:{month_start}")
         ),
     ]))
     .ok()
+}
+
+pub(crate) fn anilist_calendar_follow_up(args: &Value) -> Vec<Value> {
+    let ids: Vec<i64> = ["releasing", "finished"]
+        .iter()
+        .filter_map(|key| args.pointer(&format!("/responses/{key}/data/Page/media")))
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|media| media.get("id")?.as_i64())
+        .collect();
+    let Some((start, end)) = month_bounds(args).filter(|_| !ids.is_empty()) else {
+        return Vec::new();
+    };
+    let after = start - 1;
+    let query = format!(
+        "query($page:Int){{Page(page:$page,perPage:50){{pageInfo{{hasNextPage}} airingSchedules(mediaId_in:{ids:?},airingAt_greater:{after},airingAt_lesser:{end},sort:TIME){{airingAt episode media{{id title{{romaji english}} coverImage{{large}}}}}}}}}}"
+    );
+    vec![anilist_paged(args, "airing", query)]
 }
 
 pub(crate) fn anilist_save(args: &Value, content_id: &str, fields: Value) -> Option<Value> {
@@ -121,21 +149,15 @@ pub(crate) fn anilist_save(args: &Value, content_id: &str, fields: Value) -> Opt
 
 pub(crate) fn anilist_library_requests(args: &Value) -> Option<Vec<Value>> {
     let user_id = anilist_user_id(str_field(args, "token"))?;
-    Some(
-        (1..=3)
-            .map(|chunk| {
-                let mut plan = request(
-                    "anilist",
-                    args,
-                    "POST",
-                    ANILIST_GRAPHQL.to_owned(),
-                    json!({"query": ANILIST_LIST_QUERY, "variables": {"userId": user_id, "chunk": chunk}}),
-                );
-                plan["key"] = json!(format!("list_{chunk}"));
-                plan
-            })
-            .collect(),
-    )
+    let mut plan = request(
+        "anilist",
+        args,
+        "POST",
+        ANILIST_GRAPHQL.to_owned(),
+        json!({"query": ANILIST_LIST_QUERY, "variables": {"userId": user_id, "chunk": 1}}),
+    );
+    plan["key"] = json!("list");
+    Some(vec![plan])
 }
 
 pub(crate) fn anilist_library_snapshot(args: &Value, responses: &Value) -> Value {
@@ -145,42 +167,12 @@ pub(crate) fn anilist_library_snapshot(args: &Value, responses: &Value) -> Value
     )
 }
 
-pub(crate) fn anilist_toggle_watchlist(
-    args: &Value,
-    _item: &Value,
-    id: &str,
-    remove: bool,
-) -> Option<Value> {
-    if remove {
-        return None;
-    }
-    anilist_save(args, id, json!({"status": "PLANNING"}))
-}
-
-pub(crate) fn anilist_mark_watched(args: &Value, change: &WatchedChange) -> Option<Value> {
-    if !change.watched {
-        return None;
-    }
-    let episode = change
-        .video_ids
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter(|id| id.matches(':').count() >= 2)
-        .filter_map(|id| id.rsplit(':').next()?.parse::<i64>().ok())
-        .max();
-    let fields = match episode {
-        Some(episode) => json!({"status": "CURRENT", "progress": episode}),
-        None => json!({"status": "COMPLETED"}),
-    };
-    anilist_save(args, change.series_id, fields)
-}
-
 pub(crate) const ANILIST_ENTRY_QUERY: &str =
-    "query($id:Int){Media(id:$id){episodes mediaListEntry{status progress}}}";
+    "query($id:Int){Media(id:$id){episodes mediaListEntry{id status progress score notes}}}";
 
 struct AnilistEntry {
+    id: Option<i64>,
+    annotated: bool,
     total: i64,
     status: Option<String>,
     progress: i64,
@@ -192,6 +184,13 @@ fn anilist_entry(lookup: &Value) -> AnilistEntry {
         .and_then(|data| data.pointer("/Media/mediaListEntry"))
         .filter(|list| list.is_object());
     AnilistEntry {
+        id: list.and_then(|list| list.get("id")?.as_i64()),
+        annotated: list.is_some_and(|list| {
+            list["score"].as_f64().is_some_and(|score| score > 0.0)
+                || list["notes"]
+                    .as_str()
+                    .is_some_and(|notes| !notes.is_empty())
+        }),
         total: data
             .and_then(|data| data.pointer("/Media/episodes"))
             .and_then(Value::as_i64)
@@ -238,6 +237,45 @@ fn anilist_scrobble_fields(
     }
 }
 
+fn anilist_delete(args: &Value, entry_id: i64) -> Value {
+    request(
+        "anilist",
+        args,
+        "POST",
+        ANILIST_GRAPHQL.to_owned(),
+        json!({"query": ANILIST_DELETE_MUTATION, "variables": {"id": entry_id}}),
+    )
+}
+
+pub(crate) fn anilist_list_change_json(args_json: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(args_json).ok()?;
+    let media = format!("anilist:{}", args.get("mediaId")?.as_i64()?);
+    let entry = anilist_entry(args.get("lookup")?);
+    let episode = args.get("episode").and_then(Value::as_i64);
+    let save = |fields: Value| anilist_save(&args, &media, fields);
+    let status = entry.status.as_deref();
+    let plan = match str_field(&args, "change") {
+        "list" if status != Some("PLANNING") => save(json!({"status": "PLANNING"})),
+        "unlist" if status == Some("PLANNING") && entry.progress > 0 => {
+            save(json!({"status": "CURRENT"}))
+        }
+        "unlist" if status == Some("PLANNING") => Some(anilist_delete(&args, entry.id?)),
+        "watched" => anilist_scrobble_fields("stop", episode, &entry).and_then(save),
+        "unwatched" => match (entry.id, episode) {
+            (Some(_), Some(episode)) if entry.progress >= episode => {
+                save(json!({"status": "CURRENT", "progress": (episode - 1).max(0)}))
+            }
+            (Some(_), None) if entry.annotated => {
+                save(json!({"status": "PLANNING", "progress": 0}))
+            }
+            (Some(id), None) => Some(anilist_delete(&args, id)),
+            _ => None,
+        },
+        _ => None,
+    };
+    serde_json::to_string(&plan).ok()
+}
+
 pub(crate) fn anilist_scrobble(args: &Value, action: &str, _progress: f64) -> Option<Value> {
     let media_id = args.get("mediaId")?.as_i64()?;
     match str_field(args, "stage") {
@@ -262,27 +300,9 @@ pub(crate) fn anilist_auth_request(args: &Value, operation: &str) -> Option<Valu
     if operation != "exchange" {
         return None;
     }
-    Some(request(
-        "anilist",
-        args,
-        "POST",
-        "https://anilist.co/api/v2/oauth/token".to_owned(),
-        json!({
-            "grant_type": "authorization_code",
-            "client_id": str_field(args, "clientId"),
-            "client_secret": str_field(args, "clientSecret"),
-            "redirect_uri": ANILIST_REDIRECT_URI,
-            "code": str_field(args, "code"),
-        }),
-    ))
-}
-
-pub(crate) fn anilist_token_state(status: u16, body: &Value) -> &'static str {
-    if (200..300).contains(&status) && body.get("access_token").is_some() {
-        "success"
-    } else {
-        "error"
-    }
+    let token = str_field(args, "code");
+    anilist_user_id(token)?;
+    Some(json!({"auth": {"accessToken": token}}))
 }
 
 pub(crate) fn anilist_authorize_url(args: &Value) -> Option<String> {
@@ -290,8 +310,7 @@ pub(crate) fn anilist_authorize_url(args: &Value) -> Option<String> {
         "https://anilist.co/api/v2/oauth/authorize",
         [
             ("client_id", str_field(args, "clientId")),
-            ("response_type", "code"),
-            ("redirect_uri", ANILIST_REDIRECT_URI),
+            ("response_type", "token"),
             ("state", str_field(args, "state")),
         ],
     )

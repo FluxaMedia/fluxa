@@ -1,5 +1,8 @@
 {
   "type": "column",
+  "props": {
+    "scene": "folder"
+  },
   "class": "screen discover",
   "children": [
     {
@@ -95,9 +98,13 @@
       "type": "grid",
       "class": "poster-grid",
       "when": "folder.grid",
+      "props": {
+        "more": "{folder.nextPage}"
+      },
       "children": [
         {
           "each": "folder.cards",
+          "limit": 100000,
           "as": "card",
           "template": {
             "include": "card"
@@ -121,6 +128,11 @@
       ]
     },
     {
+      "key": "tab-dock",
+      "include": "tab_dock"
+    },
+    {
+      "key": "nav",
       "type": "fixed",
       "children": [
         {
@@ -132,15 +144,6 @@
           "include": "sidebar",
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }

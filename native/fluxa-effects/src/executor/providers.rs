@@ -1,8 +1,11 @@
 mod auth;
 pub(super) use auth::{client_id, random_hex, token_field};
 mod account;
+mod anime;
+use anime::*;
 mod simkl;
 use simkl::*;
+mod removal;
 mod rewatch;
 use rewatch::*;
 pub use rewatch::{set_simkl_rewatch_intent, simkl_plan_lacks_rewatch};
@@ -20,6 +23,7 @@ use std::time::Duration;
 mod similar;
 
 static PROFILE_SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TOKEN_REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn registry_entry(provider: &str) -> Option<Value> {
     core_value("providerRegistry", json!({}))?
@@ -65,6 +69,17 @@ fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 pub(super) async fn send(client: &Client, plan: &Value) -> Result<(u16, Value), String> {
+    let (status, body, _) = send_paged(client, plan).await?;
+    Ok((status, body))
+}
+
+#[derive(Default)]
+struct PageHeaders {
+    page_count: Option<u64>,
+    next_cursor: Option<String>,
+}
+
+async fn send_paged(client: &Client, plan: &Value) -> Result<(u16, Value, PageHeaders), String> {
     let method = Method::from_bytes(str_field(plan, "method").as_bytes())
         .map_err(|error| error.to_string())?;
     let mut request = client.request(method, str_field(plan, "url"));
@@ -94,12 +109,21 @@ pub(super) async fn send(client: &Client, plan: &Value) -> Result<(u16, Value), 
     }
     let response = request.send().await.map_err(|error| error.to_string())?;
     let status = response.status().as_u16();
+    let header = |name: &str| response.headers().get(name)?.to_str().ok();
+    let headers = PageHeaders {
+        page_count: header("x-pagination-page-count").and_then(|count| count.parse().ok()),
+        next_cursor: header("x-next-cursor").map(str::to_owned),
+    };
     let text = response.text().await.unwrap_or_default();
-    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+    Ok((
+        status,
+        serde_json::from_str(&text).unwrap_or(Value::Null),
+        headers,
+    ))
 }
 
 impl EffectExecutor {
-    fn provider_pref(&self, profile: &Value, key: &str) -> String {
+    pub(super) fn provider_pref(&self, profile: &Value, key: &str) -> String {
         let profile_id = str_field(profile, "id");
         [
             Some(profile.clone()),

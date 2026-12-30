@@ -1,5 +1,5 @@
 use super::*;
-use crate::gfx::{Color32, Id, LayerId, Order, Pos2, Rect, Vec2};
+use crate::gfx::{Color32, Pos2, Rect, Vec2};
 
 const FADE_AT: f32 = 2.8;
 pub const LAUNCH_SECONDS: f32 = FADE_AT + 0.3;
@@ -13,6 +13,12 @@ const BACKDROP: Color32 = Color32::from_rgb(6, 6, 6);
 thread_local! {
     static STARTED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
     static RELEASED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn skip_launch() {
+    let long_ago = Some(-1.0e6);
+    STARTED.with(|started| started.set(long_ago));
+    RELEASED.with(|released| released.set(long_ago));
 }
 
 pub fn launch_elapsed(now: f32, picking: bool, ready: bool) -> f32 {
@@ -47,34 +53,41 @@ pub fn launch_holds(elapsed: f32) -> bool {
     elapsed < FADE_AT
 }
 
-pub fn draw_launch(
-    context: &crate::gfx::Context,
+pub fn launch_nodes(
     viewport: Viewport,
-    assets: &mut impl HomeAssets,
+    frame: Option<crate::gfx::TextureId>,
     elapsed: f32,
-) -> bool {
-    if elapsed >= LAUNCH_SECONDS {
-        assets.release_launch();
-        return false;
-    }
-    let Some(frame) = assets.launch_frame(elapsed) else {
-        return false;
+) -> Vec<(u32, fluxa_scene::Node)> {
+    use fluxa_scene::{Fill, Rgba};
+    let Some(frame) = frame.filter(|_| elapsed < LAUNCH_SECONDS) else {
+        return Vec::new();
     };
-    let painter = context.layer_painter(LayerId::new(Order::Tooltip, Id::new("fluxa-launch")));
+    let layer = 1 << 30;
     let veil = 1.0 - ((elapsed - FADE_AT) / (LAUNCH_SECONDS - FADE_AT)).clamp(0.0, 1.0);
-    let screen = Vec2::new(viewport.width, viewport.height);
-    let mut backdrop = Rect::from_min_max(Pos2::ZERO, screen.to_pos2());
-    backdrop.min.x -= viewport.side_inset;
-    painter.rect_filled(backdrop, 0.0, BACKDROP.gamma_multiply(veil));
-    context.request_repaint();
-
+    let screen = Vec2::new(viewport.width + viewport.side_inset, viewport.height);
+    let backdrop = Rect::from_min_max(Pos2::ZERO, screen.to_pos2());
     let scale = (screen.x / CANVAS.x).min(screen.y / CANVAS.y);
     let canvas = (screen - CANVAS * scale) * 0.5;
-    painter.image(
-        frame,
-        Rect::from_min_size((canvas + CLIP_ORIGIN * scale).to_pos2(), CLIP_SIZE * scale),
-        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        Color32::from_white_alpha((veil * 255.0) as u8),
-    );
-    true
+    vec![
+        (
+            0,
+            crate::skin::scene_quad(
+                layer,
+                backdrop,
+                backdrop,
+                Fill::Solid(crate::skin::rgba(BACKDROP.gamma_multiply(veil))),
+                None,
+            ),
+        ),
+        (
+            1,
+            crate::skin::scene_quad(
+                layer + 1,
+                backdrop,
+                Rect::from_min_size((canvas + CLIP_ORIGIN * scale).to_pos2(), CLIP_SIZE * scale),
+                Fill::Solid(Rgba([255, 255, 255, (veil * 255.0) as u8])),
+                Some((frame, fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0))),
+            ),
+        ),
+    ]
 }

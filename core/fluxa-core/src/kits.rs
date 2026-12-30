@@ -72,6 +72,15 @@ fn metadatakit_catalogs(prefs: &Value) -> Vec<Value> {
     home.chain(search).collect()
 }
 
+pub fn is_virtual(addon: &Value) -> bool {
+    addon["transportUrl"]
+        .as_str()
+        .or_else(|| addon["manifest"]["transportUrl"].as_str())
+        .and_then(|url| url.split("://").nth(1))
+        .and_then(|rest| rest.split('/').next())
+        .is_some_and(|host| host.ends_with(".fluxa.internal"))
+}
+
 pub fn is_kit(addon: &Value) -> bool {
     addon["transportUrl"]
         .as_str()

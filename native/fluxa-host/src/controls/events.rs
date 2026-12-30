@@ -1,12 +1,38 @@
+use crate::menus::card_menu::Confirm;
 use crate::*;
 
 const WHEEL_GAIN: f32 = 1.65;
+
+fn page_locked(state: &RendererState) -> bool {
+    state.card_menu.is_some() || input_layer(state) == InputLayer::DetailModal
+}
+
+fn blur_field_outside(state: &mut RendererState, position: Pos2) {
+    let outside = state
+        .ui
+        .focused()
+        .filter(|node| crate::skins::is_field(*node))
+        .and_then(|node| state.ui.node(node))
+        .is_some_and(|node| {
+            let bounds = node.bounds;
+            position.x < bounds.x
+                || position.y < bounds.y
+                || position.x > bounds.x + bounds.width
+                || position.y > bounds.y + bounds.height
+        });
+    if outside {
+        state.access.field = None;
+        state.focus_hint = None;
+        let actions = state.ui.set_focus(None).into_iter().collect();
+        remember_actions(state, actions);
+    }
+}
 
 impl FluxaHost {
     pub fn scroll(&self, delta_y: f32) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state)
-                || input_layer(state) == InputLayer::DetailModal
+                || page_locked(state)
             {
                 return;
             }
@@ -26,7 +52,9 @@ impl FluxaHost {
         self.wheel(0.0, delta_y);
         self.with_state(|state| {
             crate::controls::input::hide_pointer(state);
-            crate::render::layout::follow_focus(state);
+            if !page_locked(state) {
+                crate::render::layout::follow_focus(state);
+            }
         });
     }
 
@@ -36,7 +64,8 @@ impl FluxaHost {
                 return;
             }
             let position = state.mirror_position(Pos2::new(x, y) * (state.density / state.scale()));
-            state.mouse_position = Some(position);
+            let moved = state.mouse_position.replace(position) != Some(position);
+            crate::playback::player::drag(state, position);
             if mouse_pan(state, PointerPhase::Move, position) {
                 return;
             }
@@ -56,10 +85,12 @@ impl FluxaHost {
                         && position.y >= bounds.y
                         && position.y <= bounds.y + bounds.height
                 });
-            if !over_skip && let Some(player) = state.player.as_mut() {
+            if moved && !over_skip && let Some(player) = state.player.as_mut() {
                 player.touch();
             }
-            state.egui_events.push(egui::Event::PointerMoved(position));
+            state
+                .input_events
+                .push(fluxa_input::Event::PointerMoved(position));
         });
     }
 
@@ -86,12 +117,28 @@ impl FluxaHost {
                 return;
             }
             if matches!(button, MouseButton::Primary) {
+                crate::menus::card_menu::hold(state, pressed, position);
+                if std::mem::take(&mut state.hold_opened) && !pressed {
+                    crate::controls::input::drop_press(state);
+                    return;
+                }
+                let sped_up = crate::playback::player::release(state);
+                if pressed {
+                    crate::playback::player::press(state, position);
+                }
+                if crate::playback::trailer::double_click(state, pressed, position) {
+                    return;
+                }
                 let phase = if pressed {
                     PointerPhase::Down
                 } else {
                     PointerPhase::Up
                 };
                 if mouse_pan(state, phase, position) {
+                    return;
+                }
+                if sped_up {
+                    crate::controls::input::drop_press(state);
                     return;
                 }
             }
@@ -102,12 +149,32 @@ impl FluxaHost {
             {
                 return;
             }
-            state.egui_events.push(egui::Event::PointerButton {
+            if state.welcome.is_some() && matches!(button, MouseButton::Primary) {
+                let position = [position.x, position.y];
+                let event = if pressed {
+                    UiEvent::PointerDown {
+                        position,
+                        button: PointerButton::Primary,
+                    }
+                } else {
+                    UiEvent::PointerUp {
+                        position,
+                        button: PointerButton::Primary,
+                    }
+                };
+                let actions = state.ui.dispatch(event);
+                remember_actions(state, actions);
+                return;
+            }
+            if pressed && matches!(button, MouseButton::Primary) {
+                blur_field_outside(state, position);
+            }
+            state.input_events.push(fluxa_input::Event::PointerButton {
                 pos: position,
                 button: match button {
-                    MouseButton::Primary => egui::PointerButton::Primary,
-                    MouseButton::Secondary => egui::PointerButton::Secondary,
-                    MouseButton::Middle => egui::PointerButton::Middle,
+                    MouseButton::Primary => fluxa_input::PointerButton::Primary,
+                    MouseButton::Secondary => fluxa_input::PointerButton::Secondary,
+                    MouseButton::Middle => fluxa_input::PointerButton::Middle,
                 },
                 pressed,
                 modifiers: state.modifiers,
@@ -118,7 +185,7 @@ impl FluxaHost {
     pub fn mouse_left(&self) {
         self.with_state(|state| {
             state.mouse_position = None;
-            state.egui_events.push(egui::Event::PointerGone);
+            state.input_events.push(fluxa_input::Event::PointerGone);
         });
     }
 
@@ -133,25 +200,21 @@ impl FluxaHost {
             } else {
                 (delta_x, delta_y)
             };
-            state.egui_events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
+            state.input_events.push(fluxa_input::Event::Wheel {
                 delta: Vec2::ZERO,
-                phase: egui::TouchPhase::Start,
-                source: egui::MouseWheelSource::Unknown,
+                phase: fluxa_input::TouchPhase::Start,
                 modifiers: state.modifiers,
             });
-            state.egui_events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
+            state.input_events.push(fluxa_input::Event::Wheel {
                 delta: Vec2::new(-delta_x, -delta_y),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
+                phase: fluxa_input::TouchPhase::Move,
                 modifiers: state.modifiers,
             });
             if crate::screens::unified_search::is_open(state) {
                 crate::screens::unified_search::wheel(state, delta_y);
                 return;
             }
-            if input_layer(state) == InputLayer::DetailModal {
+            if page_locked(state) {
                 return;
             }
             let gain = if state.home.form_factor == UiFormFactorJson::Desktop {
@@ -170,23 +233,32 @@ impl FluxaHost {
                 scroll_write(state, target, offset, logical_viewport(state));
             }
             if delta_y != 0.0 {
-                update_screen_scroll(state, delta_y);
+                let pane = state
+                    .mouse_position
+                    .and_then(|position| pane_target_at(state, [position.x, position.y]));
+                match pane {
+                    Some(target) => {
+                        let max = region_max(state, target.id());
+                        let offset = (state.scroll_get(target) + delta_y).clamp(0.0, max);
+                        state.scroll_set(target, offset);
+                    }
+                    None => update_screen_scroll(state, delta_y),
+                }
             }
         });
     }
 
-    pub fn set_modifiers(&self, modifiers: egui::Modifiers) {
+    pub fn set_modifiers(&self, modifiers: fluxa_input::Modifiers) {
         self.with_state(|state| state.modifiers = modifiers);
     }
 
-    pub fn egui_key(&self, key: egui::Key, pressed: bool) {
+    pub fn input_key(&self, key: fluxa_input::Key, pressed: bool) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
                 return;
             }
-            state.egui_events.push(egui::Event::Key {
+            state.input_events.push(fluxa_input::Event::Key {
                 key,
-                physical_key: None,
                 pressed,
                 repeat: false,
                 modifiers: state.modifiers,
@@ -194,19 +266,27 @@ impl FluxaHost {
         });
     }
 
-    pub fn egui_text(&self, text: &str) {
-        self.with_state(|state| state.egui_events.push(egui::Event::Text(text.to_owned())));
+    pub fn input_text(&self, text: &str) {
+        self.with_state(|state| {
+            state
+                .input_events
+                .push(fluxa_input::Event::Text(text.to_owned()))
+        });
     }
 
-    pub fn egui_paste(&self, text: &str) {
-        self.with_state(|state| state.egui_events.push(egui::Event::Paste(text.to_owned())));
+    pub fn input_paste(&self, text: &str) {
+        self.with_state(|state| {
+            state
+                .input_events
+                .push(fluxa_input::Event::Paste(text.to_owned()))
+        });
     }
 
     pub fn take_copied(&self) -> Option<String> {
         self.peek(|state| state.copied.take()).flatten()
     }
 
-    pub fn egui_event(&self, event: egui::Event) {
+    pub fn input_event(&self, event: fluxa_input::Event) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
                 return;
@@ -218,39 +298,23 @@ impl FluxaHost {
                 return;
             }
             let event = if state.mirrored() {
-                match event {
-                    egui::Event::PointerMoved(pos) => {
-                        egui::Event::PointerMoved(state.mirror_position(pos))
-                    }
-                    egui::Event::PointerButton {
-                        pos,
-                        button,
-                        pressed,
-                        modifiers,
-                    } => egui::Event::PointerButton {
-                        pos: state.mirror_position(pos),
-                        button,
-                        pressed,
-                        modifiers,
-                    },
-                    other => other,
-                }
+                event.mirrored(|pos| state.mirror_position(pos))
             } else {
                 event
             };
-            state.egui_events.push(event)
+            state.input_events.push(event)
         });
     }
 
-    pub fn egui_navigates(&self) -> bool {
-        self.peek(|state| state.welcome.is_some()).unwrap_or(false)
+    pub fn ui_navigates(&self) -> bool {
+        false
     }
 
     pub fn wants_keyboard(&self) -> bool {
         self.peek(|state| state.wants_keyboard).unwrap_or(false)
     }
 
-    pub fn cursor(&self) -> egui::CursorIcon {
+    pub fn cursor(&self) -> fluxa_ui::gfx::CursorIcon {
         self.peek(|state| state.cursor).unwrap_or_default()
     }
 
@@ -278,6 +342,14 @@ impl FluxaHost {
         });
     }
 
+    pub fn pointer_cancelled(&self, x: f32, y: f32) {
+        self.with_state(|state| {
+            state.pointer_slid = true;
+            state.nav_drag = None;
+        });
+        self.pointer(PointerPhase::Up, x, y);
+    }
+
     pub fn key_down(&self, input: KeyInput) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
@@ -303,6 +375,45 @@ impl FluxaHost {
             }
             key_down(state, input)
         });
+    }
+
+    pub fn hold_speed(&self, held: bool) -> bool {
+        self.with_state(|state| {
+            if held {
+                crate::playback::player::hold_from_remote(state)
+            } else {
+                crate::playback::player::release(state)
+            }
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn cancel_confirm(&self) {
+        self.with_state(|state| {
+            state.confirm_hold = None;
+            crate::playback::player::release(state);
+        });
+    }
+
+    pub fn confirm_key(&self, pressed: bool) {
+        let click = self
+            .with_state(|state| {
+                if !pressed {
+                    crate::playback::player::release(state);
+                    return matches!(
+                        state.confirm_hold.take(),
+                        Some(Confirm::Held(_) | Confirm::Click)
+                    );
+                }
+                state
+                    .confirm_hold
+                    .get_or_insert(Confirm::Held(Instant::now()));
+                false
+            })
+            .unwrap_or(false);
+        if click {
+            self.key_down(KeyInput::Key(Key::Enter));
+        }
     }
 
     pub fn shortcut(&self, chord: &str, repeat: bool) -> bool {
@@ -336,6 +447,7 @@ impl FluxaHost {
                 || state.welcome.is_some()
                 || state.route != Route::Home
                 || crate::skins::page_open()
+                || fluxa_ui::inspecting()
         })
         .unwrap_or(false)
     }
@@ -343,6 +455,9 @@ impl FluxaHost {
     pub fn back(&self) -> bool {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {
+                return true;
+            }
+            if crate::skins::close_inspector() {
                 return true;
             }
             if crate::screens::unified_search::is_open(state) {
@@ -363,6 +478,8 @@ impl FluxaHost {
             if !state.player_full()
                 && state.profiles.is_none()
                 && state.welcome.is_none()
+                && state.card_menu.is_none()
+                && state.settings.update.whats_new.is_null()
                 && state.route == Route::Home
             {
                 return false;
@@ -379,13 +496,12 @@ impl FluxaHost {
 
     pub fn text_toolbar(&self) -> Option<[f32; 6]> {
         self.peek(|state| {
-            let inset = logical_viewport(state).side_inset;
             let field = state.access.field.as_ref()?;
             let anchor = field.toolbar?;
             Some([
-                anchor.min.x + inset,
+                anchor.min.x,
                 anchor.min.y,
-                anchor.max.x + inset,
+                anchor.max.x,
                 anchor.max.y,
                 f32::from(u8::from(field.selection[0] != field.selection[1])),
                 f32::from(u8::from(field.kind.secret())),
@@ -397,9 +513,7 @@ impl FluxaHost {
     pub fn dismiss_text_toolbar(&self) {
         self.peek(|state| {
             if let Some(gpu) = state.gpu.as_ref() {
-                fluxa_ui::dismiss_text_toolbar(fluxa_ui::gfx::Context::from_backend(
-                    &gpu.egui_context,
-                ));
+                fluxa_ui::dismiss_text_toolbar(&gpu.ui);
             }
         });
     }
@@ -417,19 +531,15 @@ impl FluxaHost {
     }
 
     pub fn caret_bounds(&self) -> Option<[f32; 4]> {
-        self.peek(|state| {
-            let inset = logical_viewport(state).side_inset;
-            state.access.caret.map(|[x, y, w, h]| [x + inset, y, w, h])
-        })
-        .flatten()
+        self.peek(|state| state.access.caret.map(|[x, y, w, h]| [x, y, w, h]))
+            .flatten()
     }
 
     pub fn focused_bounds(&self) -> Option<[f32; 4]> {
         self.peek(|state| {
-            let inset = logical_viewport(state).side_inset;
             if let Some(field) = &state.access.field {
                 return Some([
-                    field.rect.min.x + inset,
+                    field.rect.min.x,
                     field.rect.min.y,
                     field.rect.width(),
                     field.rect.height(),
@@ -437,7 +547,7 @@ impl FluxaHost {
             }
             let node = state.ui.node(state.ui.focused()?)?;
             Some([
-                node.bounds.x + inset,
+                node.bounds.x,
                 node.bounds.y,
                 node.bounds.width,
                 node.bounds.height,

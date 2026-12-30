@@ -100,5 +100,14 @@ pub(super) fn stats_data(player: &PlayerModel, mobile: bool) -> serde_json::Valu
             serde_json::json!({"first": at == 0, "sections": sections})
         })
         .collect();
-    serde_json::json!({"summary": t("player.playback_summary"), "columns": columns})
+    let health = if player.stats_health.is_empty() {
+        String::new()
+    } else {
+        t(&format!("player.health_{}", player.stats_health))
+    };
+    serde_json::json!({
+        "summary": t("player.playback_summary"),
+        "health": health,
+        "columns": columns,
+    })
 }

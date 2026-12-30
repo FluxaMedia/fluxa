@@ -34,6 +34,21 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         .first()
         .map(|(_, episode)| (episode.season, episode.number, Some(episode.title.as_str())));
     let play_label = crate::play_label(language, detail.resume.as_ref(), first.filter(|_| series));
+    let resume_ratio = detail.resume.as_ref().map_or(0.0, |card| {
+        let number = |key: &str| card.raw.get(key).and_then(serde_json::Value::as_f64);
+        match (number("timeOffset"), number("duration")) {
+            (Some(offset), Some(duration)) if offset > 0.0 && duration > offset => {
+                offset / duration
+            }
+            _ => 0.0,
+        }
+    });
+    let resume_left = detail
+        .resume
+        .as_ref()
+        .filter(|_| resume_ratio > 0.0)
+        .map(|card| crate::model::continue_detail(&card.raw, language, false).0)
+        .unwrap_or_default();
     let seasons: Vec<_> = detail
         .seasons()
         .into_iter()
@@ -47,6 +62,24 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
                     t("format.season_number").replacen("%s", &season.to_string(), 1)
                 },
                 "selected": season == selected,
+                "poster": detail
+                    .season_posters
+                    .iter()
+                    .find(|(number, _)| *number == season)
+                    .map(|(_, url)| url)
+                    .or(detail.poster_url.as_ref()),
+            })
+        })
+        .collect();
+    let posters = detail.season_selector_mode() == crate::SeasonSelector::Posters;
+    let season_styles: Vec<_> = [("chips", "detail.season_style_pill", !posters), ("posters", "detail.season_style_poster", posters)]
+        .into_iter()
+        .map(|(value, label, selected)| {
+            serde_json::json!({
+                "value": value,
+                "label": t(label),
+                "selected": selected,
+                "class": if selected { "chip-active" } else { "chip" },
             })
         })
         .collect();
@@ -57,7 +90,7 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
             let view = detail.episode_view(episode);
             serde_json::json!({
                 "index": index.to_string(),
-                "label": format!("S{}E{}", episode.season, episode.number),
+                "label": crate::episode_code(episode.season, episode.number, ""),
                 "title": view.title,
                 "overview": view.overview.unwrap_or_default(),
                 "thumb": if view.hide_still { None } else { episode.thumbnail.clone() },
@@ -126,6 +159,12 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         .iter()
         .map(|(label, value)| serde_json::json!({"label": label, "value": value}))
         .collect();
+    let director_label = t("detail.director");
+    let director = detail
+        .show_info
+        .iter()
+        .find(|(label, _)| *label == director_label)
+        .map(|(label, names)| format!("{label} {names}"));
     let shown = |section: DetailSection| {
         detail.section_order().contains(&section) && detail.has_content(section)
     };
@@ -137,14 +176,33 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "logo": detail.logo_url,
         "backdrop": detail.background_url,
         "trailerUrls": detail.trailers,
+        "trailerPlaying": detail.trailer.is_some(),
         "poster": detail.poster_url,
         "meta": detail.meta_line,
         "facts": detail.facts.join("  ·  "),
+        "director": director,
+        "directorPhoto": detail
+            .crew
+            .iter()
+            .filter(|person| person.role.as_deref() == Some(director_label.as_str()))
+            .find_map(|person| person.photo.as_ref()),
         "genres": detail.genres.join("  ·  "),
+        "star": detail.ratings.first().map(|(_, value)| format!("★ {value}")),
+        "line": detail
+            .facts
+            .iter()
+            .cloned()
+            .chain(Some(detail.genres.join(" · ")).filter(|genres| !genres.is_empty()))
+            .collect::<Vec<_>>()
+            .join("   "),
         "infoLines": detail.info_lines,
         "description": detail.description,
         "playLabel": play_label,
-        "watchlistIcon": if detail.in_watchlist { "Check" } else { "Plus" },
+        "playProgress": resume_ratio,
+        "playLeft": resume_left,
+        "watched": !series && detail.watched,
+        "watchlistIcon": if detail.in_watchlist { "BookmarkFill" } else { "Bookmark" },
+        "inWatchlist": detail.in_watchlist,
         "completed": detail.completed,
         "dropped": detail.dropped,
         "favorite": detail.favorite,
@@ -153,6 +211,9 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "series": series,
         "shuffle": detail.episodes.len() > 1,
         "seasons": seasons,
+        "seasonPosterMode": posters,
+        "hasSeasonPosters": !detail.season_posters.is_empty(),
+        "seasonStyles": season_styles,
         "multiSeason": detail.seasons().len() > 1,
         "episodes": episodes,
         "cast": people(

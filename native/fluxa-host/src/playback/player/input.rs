@@ -76,6 +76,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
         }
         fluxa_ui::NODE_PLAYER_INFO => toggle_stats(state),
         fluxa_ui::NODE_PLAYER_CHANGE_SOURCE => pump::pick_another_source(state),
+        fluxa_ui::NODE_PLAYER_EXTERNAL => handoff::start(state),
         fluxa_ui::NODE_PLAYER_TRACKS => open_menu(state, menu::Menu::Tracks),
         fluxa_ui::NODE_PLAYER_SPEED => open_menu(state, menu::Menu::Speed),
         fluxa_ui::NODE_PLAYER_EPISODES => open_menu(state, menu::Menu::Episodes),
@@ -84,10 +85,8 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
         fluxa_ui::NODE_PLAYER_ANIME4K => toggle_upscaling(state),
         fluxa_ui::NODE_PLAYER_NEXT => start_next(state, true),
         fluxa_ui::NODE_PLAYER_PREVIOUS => menu::previous(state),
-        fluxa_ui::NODE_PLAYER_PANEL_CLOSE => {
-            if let Some(player) = state.player.as_mut() {
-                player.panel = None;
-            }
+        fluxa_ui::NODE_PLAYER_PANEL_CLOSE | fluxa_ui::NODE_PLAYER_PANEL_DISMISS => {
+            dismiss_panel(state);
         }
         node if (fluxa_ui::NODE_PLAYER_PANEL_ROW_BASE
             ..fluxa_ui::NODE_PLAYER_PANEL_ROW_BASE + fluxa_ui::PLAYER_PANEL_ROW_LIMIT as u64)
@@ -100,7 +99,15 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
                 .and_then(|player| player.panel.as_ref())
             {
                 Some(Panel::Cast) => casting::activate_row(state, row),
-                Some(Panel::Menu(kind)) => menu::activate_row(state, *kind, row),
+                Some(Panel::External) => handoff::activate_row(state, row),
+                Some(Panel::Menu(kind)) => {
+                    let kind = *kind;
+                    let before = menu::page(state);
+                    menu::activate_row(state, kind, row);
+                    if menu::page(state) != before {
+                        state.scroll_reset_panes(Route::Player);
+                    }
+                }
                 _ => submit::activate_row(state, row),
             }
         }
@@ -191,24 +198,13 @@ pub(crate) fn gesture(state: &mut RendererState, gesture: fluxa_ui::PlayerGestur
             set_volume(state, volume);
         }
         fluxa_ui::PlayerGesture::VolumeSet(percent) => set_volume(state, f64::from(percent)),
+        fluxa_ui::PlayerGesture::VolumeSlide(percent) => slide_volume(state, f64::from(percent)),
         fluxa_ui::PlayerGesture::Brightness(delta) => {
             player.brightness = (player.brightness + delta).clamp(MIN_BRIGHTNESS, 1.0);
             let level = f64::from(player.brightness);
             player.toast("brightness", level);
         }
     }
-}
-
-pub(crate) fn speed_hold(state: &mut RendererState, held: bool) {
-    let Some(player) = state.player.as_mut() else {
-        return;
-    };
-    if player.speed_held == held {
-        return;
-    }
-    player.speed_held = held;
-    let rate = if held { FAST_SPEED } else { player.speed };
-    command(state, VideoCommand::SetSpeed(rate));
 }
 
 pub(crate) fn step_speed(state: &mut RendererState, delta: f64) {
@@ -284,11 +280,20 @@ pub(crate) fn key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutco
             .player
             .as_ref()
             .is_some_and(|player| player.panel.is_some());
-        if paneled {
-            if let Some(player) = state.player.as_mut()
-                && !menu::back(player)
-            {
-                player.panel = None;
+        if handed_off(state) {
+            close(state);
+        } else if paneled {
+            if let Some(player) = state.player.as_mut() {
+                if !menu::back(player) {
+                    player.panel = None;
+                }
+                player.touch();
+            }
+            state.scroll_reset_panes(Route::Player);
+        } else if state.watch_panel {
+            crate::screens::watch_together::handle(state, fluxa_ui::WatchTogetherRequest::Close);
+            if let Some(player) = state.player.as_mut() {
+                player.touch();
             }
         } else if recommending {
             dismiss_recommendations(state);
@@ -301,7 +306,7 @@ pub(crate) fn key(state: &mut RendererState, input: crate::KeyInput) -> KeyOutco
         }
         return KeyOutcome::Handled;
     }
-    if recommending {
+    if recommending || state.watch_panel {
         return KeyOutcome::Focus;
     }
     if tv {
@@ -408,8 +413,10 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
     if ok && !visible {
         if let Some(node) = player.overlay.card_node() {
             activate(state, node);
-            return KeyOutcome::Handled;
+        } else {
+            command(state, VideoCommand::TogglePause);
         }
+        return KeyOutcome::Handled;
     }
     if visible && !on_seek && !on_layer {
         player.touch();
@@ -466,7 +473,7 @@ fn open_menu(state: &mut RendererState, kind: menu::Menu) {
     menu::open(state, kind);
 }
 
-fn volume_max(state: &RendererState) -> f64 {
+pub(crate) fn volume_max(state: &RendererState) -> f64 {
     if state.settings.bool_value("playerAudioBoost") {
         200.0
     } else {
@@ -480,9 +487,32 @@ pub(crate) fn set_volume(state: &mut RendererState, volume: f64) {
     let Some(player) = state.player.as_mut() else {
         return;
     };
+    player.toast("volume", volume);
+    send_volume(state, volume);
+}
+
+fn slide_volume(state: &mut RendererState, volume: f64) {
+    let volume = volume.round();
+    let Some(player) = state.player.as_mut() else {
+        return;
+    };
+    player.touch();
+    let muted = std::mem::take(&mut player.status.muted);
+    if muted && let Some(video) = state.video.as_mut() {
+        video.command(VideoCommand::ToggleMute);
+    }
+    if muted || volume != player.status.volume {
+        send_volume(state, volume);
+    }
+}
+
+fn send_volume(state: &mut RendererState, volume: f64) {
+    let max = volume_max(state);
+    let Some(player) = state.player.as_mut() else {
+        return;
+    };
     player.status.volume = volume;
     player.set_volume_pin(volume);
-    player.toast("volume", volume);
     if let Some(video) = state.video.as_mut() {
         video.command(VideoCommand::Mpv(vec![
             "set".to_owned(),
@@ -545,6 +575,24 @@ pub(super) fn download_source(state: &mut RendererState, index: usize) {
         .cloned();
     crate::system::downloads::request(state, meta, stream, video);
     crate::state::sync::show_notice(state, "downloads.queued");
+}
+
+fn handed_off(state: &RendererState) -> bool {
+    state.player.as_ref().is_some_and(|player| {
+        player
+            .external
+            .as_ref()
+            .is_some_and(handoff::Handoff::takes_over)
+    })
+}
+
+fn dismiss_panel(state: &mut RendererState) {
+    if handed_off(state) {
+        close(state);
+    } else if let Some(player) = state.player.as_mut() {
+        player.panel = None;
+        player.touch();
+    }
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use super::delta_state::progress_key;
 use serde_json::{Value, json};
 
 pub(crate) fn write_requests_json(args_json: &str) -> Option<String> {
@@ -27,6 +28,25 @@ pub(crate) fn write_requests_json(args_json: &str) -> Option<String> {
             }
         }
         Some("watched") => watched_requests(action, &profile, now)?,
+        Some("replace") => vec![json!({"rpc": action.get("rpc")?, "body": action.get("body")?})],
+        Some("removeProgress") => {
+            let content_id = action.get("contentId")?.as_str()?;
+            let mut keys: Vec<String> = action
+                .get("rows")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|row| row.get("content_id").and_then(Value::as_str) == Some(content_id))
+                .filter_map(progress_key)
+                .collect();
+            if keys.is_empty() {
+                keys.push(content_id.to_owned());
+            }
+            vec![json!({"rpc": "sync_delete_watch_progress", "body": {
+                "p_profile_id": profile,
+                "p_keys": keys,
+            }})]
+        }
         Some("progress") => {
             let ms = |field: &str| {
                 (action.get(field).and_then(Value::as_f64).unwrap_or(0.0) * 1000.0).round() as i64
@@ -34,6 +54,11 @@ pub(crate) fn write_requests_json(args_json: &str) -> Option<String> {
             vec![
                 json!({"rpc": "sync_push_watch_progress", "body": {"p_profile_id": profile, "p_entries": [{
                     "content_id": action.get("contentId"),
+                    "progress_key": progress_key(&json!({
+                        "content_id": action.get("contentId"),
+                        "season": action.get("season"),
+                        "episode": action.get("episode"),
+                    })),
                     "content_type": action.get("contentType"),
                     "video_id": action.get("videoId"),
                     "season": action.get("season"),

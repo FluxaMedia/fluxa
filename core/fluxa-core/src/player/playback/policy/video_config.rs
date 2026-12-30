@@ -1,6 +1,7 @@
-use crate::profile::prefs::safe_audio_processing_mode;
-use serde_json::{Value, json};
+use crate::profile::prefs::{int, safe_audio_processing_mode, safe_player_buffer_cache_mb};
+use serde_json::{Map, Value, json};
 
+const DEFAULT_FORWARD_BUFFER_SECS: i64 = 60;
 const ROUTE_OWNED_OPTIONS: [&str; 3] = ["audio-spdif", "audio-channels", "af"];
 
 fn audio_filter(mode: &str) -> &'static str {
@@ -13,6 +14,82 @@ fn audio_filter(mode: &str) -> &'static str {
         }
         _ => "",
     }
+}
+
+const BITSTREAMS: [&str; 5] = ["truehd", "dts-hd", "eac3", "ac3", "dts"];
+
+struct AudioOutput {
+    spdif: String,
+    channels: &'static str,
+    filter: String,
+}
+
+fn audio_output(settings: &Value, mode: &str) -> AudioOutput {
+    let device = &settings["audioOutput"];
+    let accepts = |codec: &str| {
+        device["passthrough"]
+            .as_array()
+            .is_some_and(|codecs| codecs.iter().any(|value| value == codec))
+    };
+    let max_channels = device["maxChannels"].as_u64().filter(|count| *count > 0);
+    let encode = device["ac3Encode"] == true
+        && max_channels.is_some_and(|count| count <= 2)
+        && accepts("ac3");
+    let channels = match max_channels {
+        _ if encode => "5.1,stereo",
+        Some(8..) => "7.1,5.1,stereo",
+        Some(6..) => "5.1,stereo",
+        Some(_) => "stereo",
+        None => "auto-safe",
+    };
+    let spdif = BITSTREAMS
+        .into_iter()
+        .filter(|codec| accepts(codec) && (mode == "reference" || encode && *codec == "ac3"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let filter = [audio_filter(mode), if encode { "lavcac3enc" } else { "" }]
+        .into_iter()
+        .filter(|filter| !filter.is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
+    AudioOutput {
+        spdif,
+        channels,
+        filter,
+    }
+}
+
+const UNKNOWN_MEMORY_LIMIT_MB: i64 = 2000;
+
+fn buffer_options(settings: &Value) -> Map<String, Value> {
+    let limit = settings["deviceMemoryMb"]
+        .as_i64()
+        .map_or(UNKNOWN_MEMORY_LIMIT_MB, |total| (total / 8).max(64));
+    let forward = int(settings, "playerForwardBufferSeconds").map(|secs| secs.clamp(10, 600));
+    let back = int(settings, "playerBackBufferSeconds").map(|secs| secs.clamp(0, 300));
+    let chosen = int(settings, "playerBufferCacheMb");
+    let cache = match chosen {
+        Some(..0) => limit,
+        chosen => i64::from(safe_player_buffer_cache_mb(chosen.map(|mb| mb as i32))).min(limit),
+    };
+    let mut options = Map::new();
+    let mut set = |name: &str, value: String| options.insert(name.to_owned(), value.into());
+    if let Some(secs) = forward {
+        set("cache-secs", secs.to_string());
+    }
+    if chosen.is_some() {
+        set("demuxer-max-bytes", format!("{cache}MiB"));
+    }
+    if let Some(secs) = back {
+        let ahead = forward.unwrap_or(DEFAULT_FORWARD_BUFFER_SECS);
+        let kept = (cache * secs / ahead).min(cache / 2);
+        set("demuxer-max-back-bytes", format!("{kept}MiB"));
+        set(
+            "demuxer-donate-buffer",
+            if secs == 0 { "no" } else { "yes" }.to_owned(),
+        );
+    }
+    options
 }
 
 fn custom_options(text: &str) -> String {
@@ -45,10 +122,22 @@ pub(crate) fn video_config_plan_json(input: &str) -> Option<String> {
         value => value,
     };
     let mode = safe_audio_processing_mode(Some(text("audioProcessingMode")));
+    let audio = audio_output(&settings, mode);
+    let buffer = buffer_options(&settings);
+    let mpv_options = buffer
+        .iter()
+        .filter_map(|(name, value)| Some(format!("{name}={}", value.as_str()?)))
+        .chain([custom_options(text("mpvCustomOptions"))])
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
     Some(
         json!({
-            "mpvOptions": custom_options(text("mpvCustomOptions")),
-            "audioFilter": audio_filter(mode),
+            "mpvOptions": mpv_options,
+            "bufferOptions": buffer,
+            "audioFilter": audio.filter,
+            "audioSpdif": audio.spdif,
+            "audioChannels": audio.channels,
             "passthrough": mode == "reference",
             "dolbyVisionMode": or("dolbyVisionMode", "auto").replace('_', "-"),
             "dolbyVisionTonemap": or("dolbyVisionTonemap", "auto"),
@@ -89,6 +178,71 @@ mod tests {
         let unknown = plan(json!({"audioProcessingMode": "bogus"}));
         assert_eq!(unknown["audioFilter"], "");
         assert_eq!(unknown["passthrough"], true);
+    }
+
+    #[test]
+    fn surround_sink_keeps_lossless_bitstreams() {
+        let plan = plan(json!({
+            "audioOutput": {"passthrough": ["ac3", "truehd"], "maxChannels": 8, "ac3Encode": true}
+        }));
+        assert_eq!(plan["audioSpdif"], "truehd,ac3");
+        assert_eq!(plan["audioChannels"], "7.1,5.1,stereo");
+        assert_eq!(plan["audioFilter"], "");
+    }
+
+    #[test]
+    fn stereo_only_link_encodes_surround_as_dolby_digital() {
+        let plan = plan(json!({
+            "audioProcessingMode": "night",
+            "audioOutput": {"passthrough": ["ac3", "eac3"], "maxChannels": 2, "ac3Encode": true}
+        }));
+        assert_eq!(plan["audioSpdif"], "ac3");
+        assert_eq!(plan["audioChannels"], "5.1,stereo");
+        assert!(
+            plan["audioFilter"]
+                .as_str()
+                .unwrap()
+                .ends_with(",lavcac3enc")
+        );
+    }
+
+    #[test]
+    fn untouched_buffers_keep_each_player_default() {
+        let plan = plan(json!({"deviceMemoryMb": 8000}));
+        assert_eq!(plan["bufferOptions"], json!({}));
+        assert_eq!(plan["mpvOptions"], "");
+    }
+
+    #[test]
+    fn chosen_buffers_split_the_cache_by_seconds() {
+        let plan = plan(json!({
+            "playerBufferCacheMb": "500",
+            "playerForwardBufferSeconds": "120",
+            "playerBackBufferSeconds": "30",
+            "deviceMemoryMb": 16000,
+        }));
+        assert_eq!(plan["bufferOptions"]["cache-secs"], "120");
+        assert_eq!(plan["bufferOptions"]["demuxer-max-bytes"], "500MiB");
+        assert_eq!(plan["bufferOptions"]["demuxer-max-back-bytes"], "125MiB");
+        assert!(
+            plan["mpvOptions"]
+                .as_str()
+                .unwrap()
+                .contains("cache-secs=120")
+        );
+    }
+
+    #[test]
+    fn unlimited_cache_stays_within_a_television_memory() {
+        let plan = plan(json!({"playerBufferCacheMb": "-1", "deviceMemoryMb": 1700}));
+        assert_eq!(plan["bufferOptions"]["demuxer-max-bytes"], "212MiB");
+    }
+
+    #[test]
+    fn unknown_output_is_left_to_the_player() {
+        let plan = plan(json!({}));
+        assert_eq!(plan["audioSpdif"], "");
+        assert_eq!(plan["audioChannels"], "auto-safe");
     }
 
     #[test]

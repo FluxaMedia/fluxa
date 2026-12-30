@@ -45,46 +45,6 @@ fn remember_source(state: &mut RendererState, player: &PlayerSession) {
 
 pub(crate) const INTERRUPTED_KEY: &str = "interrupted_playback";
 
-/// Writes the interrupted-playback marker away from the drawing thread. A write
-/// opens the database, encrypts and waits for the storage (`synchronous = FULL`);
-/// on a TV that froze the picture for 40 to 270 ms at every 30 s progress save.
-/// One queue for saves and clears keeps their order, so a save can never land
-/// after the clear of a closed video.
-fn write_marker(session: &SessionHandle, value: Value) {
-    let storage = session.storage().clone();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        type Write = (fluxa_effects::Storage, Value);
-        static QUEUE: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Write>>> =
-            std::sync::OnceLock::new();
-        let queue = QUEUE.get_or_init(|| {
-            let (sender, receiver) = std::sync::mpsc::channel::<Write>();
-            std::thread::Builder::new()
-                .name("fluxa-marker".to_owned())
-                .spawn(move || {
-                    while let Ok((storage, value)) = receiver.recv() {
-                        store_marker(&storage, &value);
-                    }
-                })
-                .ok()
-                .map(|_| sender)
-        });
-        if let Some(queue) = queue {
-            if let Err(std::sync::mpsc::SendError((storage, value))) = queue.send((storage, value)) {
-                store_marker(&storage, &value);
-            }
-            return;
-        }
-    }
-    store_marker(&storage, &value);
-}
-
-fn store_marker(storage: &fluxa_effects::Storage, value: &Value) {
-    if let Err(error) = storage.write_json(INTERRUPTED_KEY, value) {
-        host_log(format!("interrupted playback write failed: {error}"));
-    }
-}
-
 pub(crate) fn close(state: &mut RendererState) {
     let Some(player) = state.player.take() else {
         return;
@@ -113,17 +73,21 @@ pub(crate) fn close(state: &mut RendererState) {
         if let Some(link) = player.torrent_link.clone() {
             session.deactivate_torrent(link);
         }
-        write_marker(session, Value::Null);
+        session.storage().write_json_later(INTERRUPTED_KEY, Value::Null);
+    }
+    if player.external.is_none() {
+        fluxa_effects::usenet::stop();
+    }
+    if state.watch_panel {
+        crate::screens::watch_together::handle(state, fluxa_ui::WatchTogetherRequest::Close);
     }
     if let Some(video) = state.video.as_mut() {
         video.stop();
     }
     if let Some(gpu) = state.gpu.as_mut() {
-        let mut renderer = gpu.egui_renderer.lock();
-        for texture in player.texture.iter().chain(&player.retired_textures) {
-            renderer.free_texture(texture);
+        if let Some(texture) = player.texture {
+            gpu.textures.lock().free(texture);
         }
-        drop(renderer);
         gpu.set_hdr_wanted(false);
     }
     crate::reset_ui(state);
@@ -170,7 +134,7 @@ pub(crate) fn restore_interrupted(state: &mut RendererState) {
                 .push(NativeAction::StartPlayback { item });
         }
         Resume::Drop => {
-            write_marker(session, Value::Null);
+            session.storage().write_json_later(INTERRUPTED_KEY, Value::Null);
         }
         Resume::Keep => {}
     }
@@ -215,7 +179,7 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
         stream,
     );
     if let Some(marker) = marker {
-        write_marker(session, marker);
+        session.storage().write_json_later(INTERRUPTED_KEY, marker);
     }
     let command = json!({
         "type": "savePlaybackProgressRequested",

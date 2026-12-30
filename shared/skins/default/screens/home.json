@@ -3,6 +3,24 @@
   "class": "screen",
   "children": [
     {
+      "type": "fixed",
+      "props": {
+        "x": 0,
+        "y": 0,
+        "beneath": "true"
+      },
+      "when": "home.focusHero.wash",
+      "children": [
+        {
+          "type": "column",
+          "class": "page-wash",
+          "props": {
+            "wash": "{home.focusHero.wash}"
+          }
+        }
+      ]
+    },
+    {
       "type": "column",
       "class": "hero-skeleton",
       "when": "len(home.heroSlides) == 0 && home.isLoading"
@@ -43,11 +61,12 @@
     },
     {
       "type": "column",
-      "class": "hero-space {home.heroClass}",
+      "class": "hero-space {home.heroClass} {home.heroOpen}",
       "when": "home.pinned"
     },
     {
       "type": "pager",
+      "class": "hero-pager",
       "props": {
         "interval": 8
       },
@@ -65,7 +84,7 @@
     {
       "type": "column",
       "tag": "section",
-      "class": "feed",
+      "class": "feed home-feed {home.heroClass}",
       "when": "len(home.rows) == 0",
       "children": [
         {
@@ -102,7 +121,7 @@
     {
       "type": "column",
       "tag": "section",
-      "class": "feed",
+      "class": "feed home-feed {home.heroClass}",
       "children": [
         {
           "include": "skeleton_shelf",
@@ -140,6 +159,11 @@
       ]
     },
     {
+      "key": "tab-dock",
+      "include": "tab_dock"
+    },
+    {
+      "key": "nav",
       "type": "fixed",
       "props": {
         "overlay": "{home.pinned}"
@@ -152,19 +176,16 @@
         },
         {
           "include": "sidebar",
+          "with": {
+            "wash": "home.focusHero.wash"
+          },
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }
-  ]
+  ],
+  "props": {
+    "scene": "home"
+  }
 }

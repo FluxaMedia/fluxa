@@ -86,6 +86,13 @@ pub struct App {
 }
 
 impl App {
+    pub fn store(&self, key: &str, value: Value) {
+        Storage::open(self.dir.clone())
+            .expect("storage")
+            .write_json(key, &value)
+            .expect("write");
+    }
+
     pub fn dispatch(&self, action: Value) -> &Self {
         self.session.dispatch(action).expect("dispatch");
         self.settle();

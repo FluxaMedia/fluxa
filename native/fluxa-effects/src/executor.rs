@@ -1,4 +1,5 @@
 use crate::storage::{Storage, sanitize_key};
+use fluxa_core::player::stream_policy::P2P_DISABLED;
 use reqwest::{Client, ClientBuilder};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -10,6 +11,7 @@ mod addons;
 mod catalog;
 #[cfg(not(target_arch = "wasm32"))]
 mod downloads;
+mod enrich;
 mod fluxa_account;
 mod home;
 mod http;
@@ -17,6 +19,7 @@ mod http_cache;
 mod kits;
 mod library;
 mod mediaserver;
+mod notices;
 mod nuvio_settings;
 mod pipeline;
 mod plugin_repos;
@@ -34,9 +37,12 @@ mod trickplay;
 mod watch_together;
 mod welcome;
 
+pub use account::follows_primary;
 use account::*;
 use addons::*;
 use catalog::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use downloads::free_bytes;
 pub use mediaserver::{media_servers, remove_media_server};
 pub use nuvio_settings::NuvioSettingsPull;
 #[cfg(not(target_arch = "wasm32"))]
@@ -103,8 +109,10 @@ pub struct EffectExecutor {
     feed: std::sync::Arc<std::sync::Mutex<streams::StreamFeed>>,
     prefetched: std::sync::Arc<std::sync::Mutex<streams::PrefetchCache>>,
     metas: std::sync::Arc<std::sync::Mutex<addons::MetaCache>>,
+    tmdb_responses: std::sync::Arc<std::sync::Mutex<addons::MetaCache>>,
     watch: std::sync::Arc<watch_together::WatchTogether>,
     recent_library: std::sync::Arc<library::RecentLibrary>,
+    unsaved_settings: std::sync::Arc<std::sync::Mutex<Vec<(String, Value)>>>,
     #[cfg(not(target_arch = "wasm32"))]
     downloads: std::sync::Arc<downloads::Downloads>,
 }
@@ -130,8 +138,10 @@ impl EffectExecutor {
             feed: Default::default(),
             prefetched: Default::default(),
             metas: Default::default(),
+            tmdb_responses: Default::default(),
             watch: Default::default(),
             recent_library: Default::default(),
+            unsaved_settings: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             downloads: Default::default(),
         }
@@ -163,7 +173,45 @@ impl EffectExecutor {
         self.storage.read_json(&Storage::prefs_key(profile_id))
     }
 
-    pub fn spawn(&self, effect: Value, sender: Sender<EffectCompletion>) {
+    fn queue_setting(&self, payload: &Value) -> Result<(), String> {
+        let key = payload
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "settings write is missing key".to_owned())?;
+        let value = payload.get("value").cloned().unwrap_or(Value::Null);
+        self.unsaved_settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((key.to_owned(), value));
+        Ok(())
+    }
+
+    fn save_settings(&self, profile_id: &str) -> Result<Value, String> {
+        let mut unsaved = self
+            .unsaved_settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut settings = self
+            .profile_prefs(profile_id)?
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        if unsaved.is_empty() {
+            return Ok(settings);
+        }
+        for (key, value) in unsaved.iter() {
+            settings[key.as_str()] = value.clone();
+        }
+        self.storage
+            .write_json(&Storage::prefs_key(profile_id), &settings)?;
+        unsaved.clear();
+        Ok(settings)
+    }
+
+    pub fn spawn(&self, mut effect: Value, sender: Sender<EffectCompletion>) {
+        if effect["type"] == "writeSettings" && self.queue_setting(&effect["payload"]).is_ok() {
+            effect["payload"]["queued"] = json!(true);
+        }
         let executor = self.clone();
         let task = async move {
             let effect_id = effect
@@ -205,7 +253,7 @@ impl EffectExecutor {
                     effect_type,
                     status: "error",
                     value: Value::Null,
-                    error: json!({"code": "native_effect_error", "message": message}),
+                    error: effect_error(message),
                 },
             };
             let _ = sender.send(completion);
@@ -293,15 +341,13 @@ impl EffectExecutor {
                     .ok_or_else(|| "Something went wrong. Please try again.".to_owned())
             }
             fluxa_core::runtime::EffectKind::FetchMetaDetail => {
-                Ok(json!({"meta": self.fetch_meta_detail(&payload).await?}))
+                Ok(json!({"meta": self.enriched_meta_detail(&payload).await?}))
             }
             fluxa_core::runtime::EffectKind::FetchDetailRatings => {
                 let profile = payload.get("profile").cloned().unwrap_or(Value::Null);
                 let content_type = payload["contentType"].as_str().unwrap_or_default();
                 let id = payload["id"].as_str().unwrap_or_default();
-                Ok(self
-                    .fetch_mdblist_ratings(&profile, content_type, id)
-                    .await)
+                Ok(self.fetch_mdblist_ratings(&profile, content_type, id).await)
             }
             fluxa_core::runtime::EffectKind::FetchMetaTrailers => {
                 self.fetch_meta_trailers(&payload).await
@@ -323,6 +369,15 @@ impl EffectExecutor {
                 self.prefetch_next_episode_streams(&payload).await
             }
             fluxa_core::runtime::EffectKind::StartTorrentStream => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(nzb) = payload
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .and_then(|url| url.strip_prefix("nzb:"))
+                {
+                    return self.start_usenet_stream(nzb, &payload).await;
+                }
+                crate::usenet::stop();
                 match self.debrid_playback(&payload).await {
                     Some(result) => result,
                     None => self.start_torrent_stream(&payload),
@@ -344,7 +399,15 @@ impl EffectExecutor {
             fluxa_core::runtime::EffectKind::ReadCalendarMonth => {
                 self.read_calendar_month(&payload).await
             }
+            fluxa_core::runtime::EffectKind::NotifyDownload => self.notify_download(&payload),
+            fluxa_core::runtime::EffectKind::NotifyReleasedEpisodes => {
+                self.refresh_release_notices().await;
+                Ok(Value::Null)
+            }
             fluxa_core::runtime::EffectKind::WriteSettings => self.write_settings(&payload).await,
+            fluxa_core::runtime::EffectKind::ClearPlaybackProgress => {
+                self.clear_playback_progress(&payload).await
+            }
             fluxa_core::runtime::EffectKind::WritePlaybackProgress => {
                 self.write_playback_progress(&payload).await
             }
@@ -362,6 +425,23 @@ impl EffectExecutor {
                 "effect {effect_type} has no native implementation yet"
             )),
         }
+    }
+
+    fn usenet_config(&self) -> crate::usenet::Config {
+        let profile = self
+            .storage
+            .read_json("active_profile_id")
+            .ok()
+            .flatten()
+            .and_then(|value| value.as_str().map(ToOwned::to_owned))
+            .unwrap_or_else(|| "guest".to_owned());
+        crate::usenet::load(&self.storage, &profile)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn start_usenet_stream(&self, nzb: &str, payload: &Value) -> Result<Value, String> {
+        let url = crate::usenet::start(self.usenet_config(), nzb).await?;
+        Ok(json!({"url": url, "stream": payload.get("stream").cloned().unwrap_or(Value::Null)}))
     }
 
     async fn read_calendar_month(&self, payload: &Value) -> Result<Value, String> {
@@ -438,23 +518,22 @@ impl EffectExecutor {
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .ok_or_else(|| "settings write is missing key".to_owned())?;
-        let value = payload.get("value").cloned().unwrap_or(Value::Null);
+        if payload["queued"] != true {
+            self.queue_setting(payload)?;
+        }
         let active_id = self
             .current_profile_id()?
             .unwrap_or_else(|| "guest".to_owned());
-        let mut settings = self.profile_prefs(&active_id)?.unwrap_or_else(|| json!({}));
-        if !settings.is_object() {
-            settings = json!({});
-        }
-        settings
-            .as_object_mut()
-            .expect("settings was normalized to an object")
-            .insert(key.to_owned(), value);
-        self.storage
-            .write_json(&Storage::prefs_key(&active_id), &settings)?;
+        let settings = self.save_settings(&active_id)?;
         if key == "libraryCollections" {
             self.push_nuvio_collections(&active_id, &settings["libraryCollections"])
                 .await;
+        }
+        if key == "p2pEnabled" {
+            self.apply_p2p_setting();
+        }
+        if key == "notificationsEnabled" {
+            self.apply_notifications_setting()?;
         }
         Ok(settings)
     }
@@ -632,6 +711,16 @@ pub fn core_value(method: &str, args: Value) -> Option<Value> {
         .ok()
 }
 
+fn effect_error(message: String) -> Value {
+    let usenet = message.starts_with("usenet_") && message != "usenet_superseded";
+    let code = if usenet || message == P2P_DISABLED {
+        message.as_str()
+    } else {
+        "native_effect_error"
+    };
+    json!({"code": code, "message": message})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -668,6 +757,37 @@ mod tests {
         )
         .unwrap_or_else(|| panic!("Core should produce catalog options; normalized={addons:#}"));
         assert_eq!(catalogs.as_array().map_or(0, Vec::len), 1);
+    }
+
+    #[test]
+    fn p2p_sources_are_refused_once_p2p_is_turned_off() {
+        let directory = temporary_directory();
+        let storage = Storage::open(directory.clone()).expect("open storage");
+        storage
+            .write_json(&Storage::prefs_key("guest"), &json!({"p2pEnabled": false}))
+            .expect("write preferences");
+        let executor = EffectExecutor::new(storage);
+        let stream = json!({"infoHash": "0123456789abcdef0123456789abcdef01234567"});
+        let effect = json!({
+            "type": "startTorrentStream",
+            "payload": {
+                "stream": stream,
+                "url": "stremio://torrent/0123456789abcdef0123456789abcdef01234567",
+            }
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("create runtime");
+        assert_eq!(
+            runtime.block_on(executor.execute(&effect)),
+            Err(P2P_DISABLED.to_owned())
+        );
+        assert_eq!(
+            executor.torrent_http_url(&stream, "Example"),
+            Err(P2P_DISABLED.to_owned())
+        );
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
@@ -957,6 +1077,34 @@ mod tests {
     }
 
     #[test]
+    fn settings_changed_together_are_all_saved_in_order() {
+        let directory = temporary_directory();
+        let storage = Storage::open(directory.clone()).expect("open storage");
+        let executor = EffectExecutor::bound_to(storage.clone(), "mine");
+        let (sender, done) = std::sync::mpsc::channel();
+        let write = |key: String, value: usize| {
+            executor.spawn(
+                json!({"type": "writeSettings", "payload": {"key": key, "value": value}}),
+                sender.clone(),
+            );
+        };
+        for index in 0..20 {
+            write(format!("key{index}"), index);
+            write("size".to_owned(), index);
+        }
+        for _ in 0..40 {
+            assert_eq!(done.recv().expect("completion").status, "ok");
+        }
+        let saved = storage
+            .read_json(&Storage::prefs_key("mine"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved["size"], 19);
+        assert!((0..20).all(|index| saved[format!("key{index}")] == index));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
     fn unsupported_provider_write_is_not_stored_locally() {
         let directory = temporary_directory();
         let storage = Storage::open(directory.clone()).expect("open storage");
@@ -1094,5 +1242,18 @@ mod tests {
             .expect("detail without configured providers should complete empty");
         assert_eq!(detail["meta"], Value::Null);
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn source_failures_the_player_explains_keep_their_code() {
+        assert_eq!(effect_error(P2P_DISABLED.to_owned())["code"], P2P_DISABLED);
+        assert_eq!(
+            effect_error("usenet_missing".to_owned())["code"],
+            "usenet_missing"
+        );
+        assert_eq!(
+            effect_error("usenet_superseded".to_owned())["code"],
+            "native_effect_error"
+        );
     }
 }

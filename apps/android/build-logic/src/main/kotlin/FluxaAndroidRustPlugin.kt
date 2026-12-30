@@ -25,12 +25,9 @@ class FluxaAndroidRustPlugin : Plugin<Project> {
             "FLUXA_SYNC_KEY",
             "FLUXA_SENTRY_DSN",
             "FLUXA_TRAKT_CLIENT_ID",
-            "FLUXA_TRAKT_CLIENT_SECRET",
             "FLUXA_SIMKL_CLIENT_ID",
-            "FLUXA_SIMKL_CLIENT_SECRET",
             "FLUXA_MDBLIST_CLIENT_ID",
             "FLUXA_ANILIST_CLIENT_ID",
-            "FLUXA_ANILIST_CLIENT_SECRET",
         )
         val bakedDigest = providers.provider {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -52,8 +49,8 @@ class FluxaAndroidRustPlugin : Plugin<Project> {
             gradle.startParameter.taskNames.any {
                 it.contains("release", ignoreCase = true) || it.contains("benchmark", ignoreCase = true)
             }
-        val profile = if (releaseBuild) "release" else "debug"
-        val cargoProfileArgs = if (releaseBuild) listOf("--release") else emptyList()
+        val profile = if (releaseBuild) "android" else "debug"
+        val cargoProfileArgs = if (releaseBuild) listOf("--profile", profile) else emptyList()
         val allAbis = targets.map { it.abi }
         val requestedAbis = providers.gradleProperty("fluxaRustAbis").orNull?.trim()
         val selectedAbis = when {

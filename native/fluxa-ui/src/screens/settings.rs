@@ -3,6 +3,11 @@ use crate::*;
 mod about;
 mod account;
 mod addons;
+mod usenet;
+pub use usenet::{
+    UsenetIndexerRow, UsenetModel, UsenetProviderAction, UsenetProviderRow, usenet_field_key,
+    usenet_field_label, usenet_indexer_action, usenet_input, usenet_provider_action,
+};
 mod ambient;
 mod badges;
 mod blocks;
@@ -11,12 +16,14 @@ mod compact;
 mod detail_sections;
 mod extended;
 mod fields;
+mod fonts;
 mod hero;
 mod model;
 mod page;
 mod poster_fields;
 mod report;
 mod row;
+mod sash_order;
 mod sections;
 mod summary;
 mod watch_party;
@@ -30,6 +37,7 @@ pub use addons::{
 pub use badges::{badge_input, badge_input_label};
 pub use collections::{collection_input, collection_input_label, collection_view_modes};
 pub use fields::*;
+pub use fonts::*;
 pub use model::*;
 pub use poster_fields::*;
 pub use report::*;
@@ -45,13 +53,18 @@ fn section_icon(title: &'static str, category: &'static str) -> &'static str {
         "Ambient Mode" => "Sparkles",
         "Details" => "Info",
         "Subtitles" => "AudioSubtitles",
-        "Player" => "PlayFilled",
+        "Services" => "Users",
+        "Continue Watching" => "Playback",
+        "Basics" => "Playback",
+        "Sources" => "List",
+        "Video and Audio" => "Film",
+        "Player" => "Playback",
         "Previews" => "Film",
         "Streamkit" => "Streamkit",
         "Metadatakit" => "Metadatakit",
         "Metadatakit Catalogs" => "List",
         "Badges" => "Flag",
-        "Watch Party" => "Users",
+        "Watch Party" => "WatchParty",
         "Collections" => "LayoutGrid",
         "Add-ons" => "Plugins",
         "Plugins" => "Zap",
@@ -63,7 +76,7 @@ fn section_icon(title: &'static str, category: &'static str) -> &'static str {
 
 fn category_group(category: &str) -> &'static str {
     match category {
-        "Account" | "Appearance" | "Playback" | "Watch Party" => "general",
+        "General" | "Account" | "Appearance" | "Playback" => "general",
         "Content" | "Downloads" => "library",
         "Streamkit" | "Metadatakit" => "sources",
         _ => "app",
@@ -100,7 +113,10 @@ fn row_forms(key: &str) -> Forms {
         | "discordRichPresenceEnabled"
         | "playerShowSettings"
         | "playerShowVolume"
-        | "playerShowFullscreen" => DESKTOP,
+        | "playerShowFullscreen"
+        | "compareNearbyEpisode" => DESKTOP,
+        "notificationsEnabled" => MOBILE.and(DESKTOP),
+        "transparentSidebar" | "growHeroOnTrailer" | "heroColorBackground" => TV,
         "navLayout"
         | "navSidebarMode"
         | "homeCategoryBar"
@@ -155,17 +171,26 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         | "tvColors" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
-        "automaticUpdates" => matches!(
+        "preferredPlayer" | "externalPlayer" => external_player_applies(viewport),
+        "automaticUpdates" | "notificationsEnabled" => matches!(
             viewport.platform,
             UiPlatform::Android | UiPlatform::Windows | UiPlatform::Macos | UiPlatform::Linux
         ),
+        SUBTITLE_FONT_KEY => subtitle_fonts_available(),
         _ => true,
     }
 }
 
+pub fn external_player_applies(viewport: Viewport) -> bool {
+    !matches!(
+        (viewport.platform, viewport.is_tv()),
+        (UiPlatform::Webos, _) | (UiPlatform::Linux, true)
+    )
+}
+
 pub fn section_applies(title: &str, viewport: Viewport) -> bool {
     match title {
-        "Shortcuts" => !(viewport.is_compact() || viewport.is_tv()),
+        "Shortcuts" => viewport.form_factor == UiFormFactor::Desktop,
         _ => true,
     }
 }
@@ -289,17 +314,50 @@ fn tmdb_ready(settings: &SettingsModel) -> bool {
         .is_some_and(|key| !key.trim().is_empty())
 }
 
+const BAKED_BY_POSTER_SERVICE: [&str; 3] =
+    ["posterTextless", "posterFadeTint", "posterFadeStrength"];
+
+const DRAWN_OVER_ANY_POSTER: [&str; 6] = [
+    "posterOverlaysEnabled",
+    "posterBadgeSize",
+    "posterWatchedBadge",
+    "posterProgressBar",
+    "posterSavedBadge",
+    "posterQualityBadges",
+];
+
+fn replaced_by_poster_url(key: &str) -> bool {
+    BAKED_BY_POSTER_SERVICE.contains(&key)
+        || sections::POSTERS_SETTINGS[10..]
+            .iter()
+            .any(|row| row.key == key && !DRAWN_OVER_ANY_POSTER.contains(&key))
+            && !key.starts_with("posterTopNumbers")
+}
+
 fn row_enabled(key: &str, settings: &SettingsModel) -> bool {
+    let external = settings
+        .str_value("posterUrlTemplate")
+        .is_some_and(|template| !template.trim().is_empty());
+    if external && replaced_by_poster_url(key) {
+        return false;
+    }
     match key {
         "reuseLastStreamTtlHours" => settings.bool_value("reuseLastStream"),
         "posterHoverPreviewDelay" => settings.bool_value("posterHoverPreview"),
-        "homeCategoryBar" => {
+        "heroColorBackground" => {
+            settings.bool_value("showHeroSection") && settings.bool_value("followFocusHero")
+        }
+        _ if key.starts_with("posterWeight") && key != "posterWeights" => {
+            settings.str_value("posterWeights") == Some("custom")
+        }
+        "transparentSidebar" | "homeCategoryBar" => {
             settings
                 .value("navLayout")
                 .and_then(serde_json::Value::as_str)
-                == Some("sidebar")
+                != Some("topbar")
         }
-        "trickplayMode" | "trickplayInterval" => !settings.bool_value("trickplayKeyframesOnly"),
+        "tmdbEnrichmentEnabled" => true,
+        _ if key.starts_with("tmdb") => settings.bool_value("tmdbEnrichmentEnabled"),
         "homeSeasonPostersOnHero" => {
             settings
                 .value("homeHeroArtwork")
@@ -448,9 +506,31 @@ pub fn subtitle_style_rows(language: &str) -> Vec<(&'static str, String, &'stati
         .collect()
 }
 
+pub fn subtitle_style_defaults() -> Vec<(&'static str, &'static serde_json::Value)> {
+    SUBTITLES_SETTINGS[6..]
+        .iter()
+        .filter_map(|row| Some((row.key, crate::setting_default(row.key)?)))
+        .collect()
+}
+
 pub fn option_label(key: &str, value: &str, language: &str) -> String {
     let named = match (key, value) {
         (_, "off") => Some("settings.off"),
+        ("preferredPlayer", "mpv") => return "Fluxa".to_owned(),
+        ("preferredPlayer", "external") => Some("common.external_player"),
+        ("tmdbLanguage" | "metadatakitLanguage", tag) if tag != "auto" => {
+            let code = tag.split('-').next().unwrap_or(tag);
+            return localized_or(&format!("settings.option.{code}"), tag, language);
+        }
+        ("externalPlayer", "auto") => Some("settings.auto"),
+        ("externalPlayer", "mpv") => return "mpv".to_owned(),
+        ("externalPlayer", "vlc") => return "VLC".to_owned(),
+        ("externalPlayer", "iina") => return "IINA".to_owned(),
+        ("externalPlayer", "potplayer") => return "PotPlayer".to_owned(),
+        ("externalPlayer", "mpc-hc") => return "MPC-HC".to_owned(),
+        ("externalPlayer", "mxplayer") => return "MX Player".to_owned(),
+        ("externalPlayer", "justplayer") => return "Just Player".to_owned(),
+        ("externalPlayer", "infuse") => return "Infuse".to_owned(),
         ("themeId", _) => match fluxa_theme::user::pack_name(value) {
             Some(name) => return name,
             None if fluxa_theme::theme::is_builtin(value) => {
@@ -458,6 +538,12 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             }
             None => None,
         },
+        (SUBTITLE_FONT_KEY, SUBTITLE_FONT_ADD) => Some("settings.upload_custom_font"),
+        (SUBTITLE_FONT_KEY, SUBTITLE_FONT_REMOVE) => Some("settings.subtitle_font_remove"),
+        (SUBTITLE_FONT_KEY, name) if subtitle_font_names().contains(&name) => {
+            return name.to_owned();
+        }
+        (SUBTITLE_FONT_KEY, _) => Some("settings.subtitle_font_default"),
         ("animeUpscalingMode", "auto") => Some("settings.auto"),
         ("animeUpscalingQuality", _) => Some(match value {
             "anime4k_s" => "settings.anime4k_s",
@@ -515,8 +601,8 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
         | "autoPlayCountdownSecs"
         | "playerForwardBufferSeconds"
         | "playerBackBufferSeconds"
-        | "posterHoverPreviewDelay"
-        | "trickplayInterval" => format!("{value}s"),
+        | "seekSeconds"
+        | "posterHoverPreviewDelay" => format!("{value}s"),
         "reuseLastStreamTtlHours" => match value.parse::<u32>() {
             Ok(hours) if hours >= 24 => format!("{}d", hours / 24),
             _ => format!("{value}h"),
@@ -577,6 +663,7 @@ pub fn settings_row_label(setting: &SettingsRow, language: &str) -> String {
         "playerBufferCacheMb" => "settings.buffer_cache",
         "playerForwardBufferSeconds" => "settings.forward_buffer",
         "playerBackBufferSeconds" => "settings.back_buffer",
+        SUBTITLE_FONT_KEY => "settings.subtitle_font",
         "subtitleColor" => "settings.subtitle_text",
         "subtitleBackgroundColor" => "settings.subtitle_background",
         "subtitleBackgroundOpacity" => "auto.background_transparency",
@@ -585,47 +672,34 @@ pub fn settings_row_label(setting: &SettingsRow, language: &str) -> String {
         "tmdbCollectionInfoEnabled" => "settings.tmdb_enrich_collection",
         "tmdbEnrichCastCrewEnabled" => "settings.tmdb_enrich_cast_crew",
         "tmdbEnrichNetworkEnabled" => "settings.tmdb_enrich_network",
-        "tmdbEnrichOriginTitlesEnabled" => "settings.tmdb_enrich_origin_titles",
-        "tmdbEnrichStatusScheduleEnabled" => "settings.tmdb_enrich_status_schedule",
-        "tmdbEpisodeImagesEnabled" => "settings.tmdb_enrich_episode_stills",
         "tmdbEnrichArtworkEnabled" => "settings.tmdb_enrich_artwork",
-        "tmdbLogosBackdropsEnabled" => "settings.tmdb_logos_backdrops",
-        "tmdbCastImagesEnabled" => "settings.tmdb_cast_images",
-        "tmdbEnrichDescriptionEnabled" => "settings.tmdb_enrich_description",
-        "tmdbEnrichGenresKeywordsEnabled" => "settings.tmdb_enrich_genres_keywords",
-        "tmdbEnrichWatchProvidersEnabled" => "settings.tmdb_enrich_watch_providers",
-        "tmdbRatingsEnabled" => "settings.tmdb_ratings",
+        "tmdbEnrichmentEnabled" => "settings.tmdb_enrichment_enabled",
+        "tmdbEpisodesEnabled" => "settings.tmdb_episodes",
+        "tmdbSeasonPostersEnabled" => "settings.tmdb_season_posters",
+        "tmdbBasicInfoEnabled" => "settings.tmdb_basic_info",
+        "tmdbDetailsEnabled" => "settings.tmdb_details",
+        "tmdbProductionsEnabled" => "settings.tmdb_productions",
         "tmdbTrailersEnabled" => "settings.tmdb_trailers",
         "tmdbRecommendationsEnabled" => "settings.tmdb_recommendations",
-        "tmdbSimilarResultsEnabled" => "settings.tmdb_similar_results",
         "traktCommentsEnabled" => "settings.trakt_comments",
         _ => "",
     };
-    if !legacy_key.is_empty() {
-        let translated = localized(legacy_key, language);
-        if translated != legacy_key {
-            return translated;
-        }
-    }
-
     let mut snake_case = String::with_capacity(setting.key.len() + 8);
     for character in setting.key.chars() {
         if character.is_ascii_uppercase() {
             snake_case.push('_');
-            snake_case.push(character.to_ascii_lowercase());
-        } else {
-            snake_case.push(character);
         }
+        snake_case.push(character.to_ascii_lowercase());
     }
-    let legacy_key = format!("settings.{snake_case}");
-    let translated = localized(&legacy_key, language);
-    if translated != legacy_key {
-        translated
-    } else {
-        // Some newer Core preferences have no legacy web translation yet.
-        // Show the row's human-readable source label instead of leaking an i18n key.
-        setting.label.to_owned()
-    }
+    [
+        legacy_key.to_owned(),
+        format!("settings.{snake_case}"),
+        format!("settings.{}", setting.key),
+    ]
+    .into_iter()
+    .filter(|key| !key.is_empty())
+    .find_map(|key| Some(localized(&key, language)).filter(|text| *text != key))
+    .unwrap_or_else(|| setting.label.to_owned())
 }
 
 pub fn dialog_data(settings: &SettingsModel) -> serde_json::Value {
@@ -697,25 +771,13 @@ mod setup_tests {
             values: serde_json::json!({"autoPlayCountdownSecs": "7"}).into(),
             active_section: SETTINGS_SECTIONS
                 .iter()
-                .position(|section| section.title == "Playback")
+                .position(|section| section.title == "Basics")
                 .unwrap(),
             page_open: true,
             ..Default::default()
         };
         let data = settings_data(&settings, UiFormFactor::Desktop);
-        assert!(data.to_string().contains(r#"{"label":"7","value":"7"}"#));
-    }
-
-    #[test]
-    fn disconnected_sync_source_shows_the_connected_one() {
-        let settings = SettingsModel {
-            values: serde_json::json!({"continueWatchingSource": "simkl"}).into(),
-            profile: serde_json::json!({"nuvioAccessToken": "t"}),
-            ..Default::default()
-        };
-        let (_, current, label) = account_source_state(&settings, "continueWatchingSource");
-        assert_eq!(current, "nuvio");
-        assert!(!label.is_empty());
+        assert!(data.to_string().contains(r#"{"label":"7s","value":"7"}"#));
     }
 }
 
@@ -792,7 +854,10 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                                 current.map_or(raw, |current| range.format(current)),
                                 labels
                                     .into_iter()
-                                    .map(|text| serde_json::json!({"value": text, "label": text}))
+                                    .map(|text| {
+                                        let label = option_label(row.key, &text, language);
+                                        serde_json::json!({"value": text, "label": label})
+                                    })
                                     .collect(),
                             )
                         } else {
@@ -862,7 +927,10 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
         "TMDB" => vec![1],
         "MDBList" => vec![2],
         "Skip Segments" => vec![3, 4, 5],
-        "Posters" => vec![0],
+        "Posters" => vec![
+            0,
+            poster_field(NODE_SETTINGS_POSTER_STYLE).unwrap_or_default(),
+        ],
         "Previews" => vec![6, 7],
         title => field_slots(settings, title)
             .iter()
@@ -872,16 +940,19 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
     let inputs: Vec<_> = field_indices
         .into_iter()
         .map(|index| &POSTER_FIELDS[index])
-        .filter(|field| field.kind == FieldKind::Text)
+        .filter(|field| field.kind == FieldKind::Text || field.key == STYLE_CODE)
         .map(|field| {
             serde_json::json!({
                 "key": field.key,
                 "label": localized(field.label, language),
                 "help": localized(field.help, language),
                 "placeholder": localized(field.hint, language),
-                "value": settings.str_value(field.key).unwrap_or(""),
+                "value": if field.kind == FieldKind::Setup {
+                    settings.style_code.clone()
+                } else {
+                    settings.str_value(field.key).unwrap_or("").to_owned()
+                },
                 "kind": if field.key.ends_with("ApiKey") { "password" } else { "text" },
-                "save": localized("auto.save", language),
             })
         })
         .collect();
@@ -917,9 +988,15 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
     } else {
         Vec::new()
     };
+    let (lead_inputs, inputs) = if section.title == "Posters" {
+        (inputs, Vec::new())
+    } else {
+        (Vec::new(), inputs)
+    };
     serde_json::json!({
         "lists": lists,
         "lead": lead,
+        "leadInputs": lead_inputs,
         "blocks": blocks,
         "inputs": inputs,
         "categories": categories,

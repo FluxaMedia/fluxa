@@ -2,6 +2,7 @@ use super::helpers::tmdb_image_url;
 use serde_json::{Value, json};
 
 mod enrichment;
+pub(crate) use enrichment::tmdb_enrichment_json;
 mod full_meta;
 
 pub(crate) fn tmdb_item_content_type(

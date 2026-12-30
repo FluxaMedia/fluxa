@@ -30,6 +30,12 @@ impl Storage {
             .map_err(|error| error.to_string())
     }
 
+    pub fn write_json_later(&self, key: &str, value: Value) {
+        if let Err(error) = self.write_json(key, &value) {
+            crate::log!("[fluxa-storage] write {key} failed: {error}");
+        }
+    }
+
     pub fn write_json(&self, key: &str, value: &Value) -> Result<(), String> {
         local_storage()?
             .set_item(&self.item_key(key), &value.to_string())

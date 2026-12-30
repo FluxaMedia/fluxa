@@ -79,6 +79,7 @@ pub enum PinFailure {
 
 #[derive(Clone, Debug, Default)]
 pub struct ProfilesModel {
+    pub dismissable: bool,
     pub can_sign_in: bool,
     pub profiles: Vec<ProfileEntry>,
     pub primary_id: Option<String>,
@@ -172,7 +173,7 @@ impl ProfilesModel {
             return true;
         }
         match self.mode {
-            ProfilesMode::Select => false,
+            ProfilesMode::Select => std::mem::take(&mut self.manage),
             ProfilesMode::Avatars => {
                 self.mode = ProfilesMode::Form;
                 true

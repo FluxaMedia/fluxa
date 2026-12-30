@@ -8,7 +8,7 @@ mod downloads;
 mod folder;
 mod home_snapshot;
 mod library;
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HoverTip {
     pub rect: Rect,
     pub text: String,
@@ -79,7 +79,7 @@ pub struct AnimatedTexture {
     pub image_size: [u32; 2],
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
     pub width: f32,
     pub height: f32,
@@ -93,11 +93,10 @@ pub struct Viewport {
     /// Vertical content offset supplied by the platform input adapter.
     /// Headers and navigation remain fixed while the screen body scrolls.
     pub scroll_y: f32,
+    pub keyboard: f32,
     pub nav_lead: f32,
     pub side_inset: f32,
 }
-
-const RAIL_GAP: f32 = 16.0;
 
 impl Viewport {
     pub fn new(width: u32, height: u32, form_factor: UiFormFactor) -> Self {
@@ -113,6 +112,7 @@ impl Viewport {
             safe_left: Self::min_safe(form_factor).left,
             safe_right: Self::min_safe(form_factor).right,
             scroll_y: 0.0,
+            keyboard: 0.0,
             nav_lead: 0.0,
         }
     }
@@ -148,7 +148,8 @@ impl Viewport {
     pub(crate) fn safe_area(&self) -> crate::geometry::flex::Insets {
         crate::geometry::flex::Insets {
             left: if self.side_inset > 0.0 {
-                self.safe_left.min(RAIL_GAP)
+                self.safe_left
+                    .min(crate::vars::px("navigation-rail-content-gap"))
             } else {
                 self.safe_left
             },
@@ -165,6 +166,12 @@ impl Viewport {
         } else {
             floor
         };
+        self
+    }
+
+    pub fn with_keyboard(mut self, inset: f32) -> Self {
+        self.keyboard = inset.clamp(0.0, self.height);
+        self.height -= self.keyboard;
         self
     }
 
@@ -247,9 +254,10 @@ pub struct HomeModel {
     pub show_hero_section: bool,
     #[serde(rename = "gifAutoplayEnabled")]
     pub gif_autoplay_enabled: bool,
-    pub cards: Vec<HomeCard>,
+    pub cards: std::sync::Arc<[HomeCard]>,
     #[serde(skip)]
     pub resume_ids: std::sync::Arc<std::collections::HashMap<String, usize>>,
+    #[serde(skip_serializing)]
     pub rows: crate::Memo<Vec<HomeRow>>,
     #[serde(rename = "formFactor")]
     pub form_factor: UiFormFactorJson,
@@ -269,16 +277,24 @@ pub struct HomeModel {
     pub active_category: crate::HomeCategory,
     #[serde(skip)]
     pub row_scroll_offsets: Vec<f32>,
+    pub pane_scroll_offsets: Vec<f32>,
     #[serde(skip)]
     pub trailer: Option<HeroTrailer>,
     #[serde(skip)]
     pub poster_trailer: Option<HeroTrailer>,
+    pub trailer_sound: bool,
     #[serde(skip)]
     pub follow_focus_hero: bool,
+    pub hero_color_background: bool,
+    #[serde(skip)]
+    pub hero_open: bool,
     #[serde(skip)]
     pub focus_driven: bool,
     #[serde(skip)]
+    pub glide_scroll: bool,
+    #[serde(skip)]
     pub focus_card: Option<String>,
+    pub hero_card: Option<String>,
     #[serde(skip)]
     pub expanded_posters: bool,
     #[serde(skip)]
@@ -349,7 +365,8 @@ impl Default for HomeModel {
                     progress: 0.43,
                     ..Default::default()
                 },
-            ],
+            ]
+            .into(),
             ..Self::default_empty()
         }
     }
@@ -390,7 +407,7 @@ impl HomeModel {
             show_hero_section: true,
             gif_autoplay_enabled: true,
             resume_ids: Default::default(),
-            cards: Vec::new(),
+            cards: Default::default(),
             rows: Vec::new().into(),
             form_factor: UiFormFactorJson::Desktop,
             platform: UiPlatform::default(),
@@ -401,11 +418,17 @@ impl HomeModel {
             categories: Vec::new(),
             active_category: crate::HomeCategory::Home,
             row_scroll_offsets: Vec::new(),
+            pane_scroll_offsets: Vec::new(),
             trailer: None,
             poster_trailer: None,
+            trailer_sound: false,
             follow_focus_hero: false,
+            hero_color_background: false,
+            hero_open: false,
             focus_driven: false,
+            glide_scroll: false,
             focus_card: None,
+            hero_card: None,
             expanded_posters: false,
             expanded_posters_delay: 1.0,
             poster_hover_preview: true,
@@ -444,7 +467,7 @@ pub struct HomeRow {
     pub title: String,
     #[serde(rename = "typeLabel")]
     pub type_label: Option<String>,
-    pub cards: Vec<HomeCard>,
+    pub cards: std::sync::Arc<[HomeCard]>,
     pub kind: HomeRowKind,
     #[serde(rename = "canLoadMore")]
     pub can_load_more: bool,
@@ -584,6 +607,10 @@ pub struct HomeCard {
 }
 
 impl HomeCard {
+
+}
+
+impl HomeCard {
     pub(crate) fn is_landscape(&self) -> bool {
         crate::widgets::poster_overlay::landscape() && self.row_kind != HomeRowKind::Collection
     }
@@ -621,6 +648,22 @@ pub(crate) fn first_episode(meta: &serde_json::Value) -> Option<(i64, i64, Strin
     Some((first.season, first.number, first.title.clone()))
 }
 
+pub fn episode_code(season: i64, number: i64, between: &str) -> String {
+    match season {
+        0 => format!("E{number}"),
+        _ => format!("S{season}{between}E{number}"),
+    }
+}
+
+pub fn numbered_episode(language: &str, season: i64, number: i64) -> String {
+    if season == 0 {
+        return format!("{}{number}", localized("format.episode_abbrev", language));
+    }
+    localized("player.next_episode_number_format", language)
+        .replacen("%s", &season.to_string(), 1)
+        .replacen("%s", &number.to_string(), 1)
+}
+
 pub fn play_label(
     language: &str,
     resume: Option<&HomeCard>,
@@ -645,10 +688,14 @@ pub fn play_label(
     let Some((season, number, name)) = resumed.or(episode) else {
         return action;
     };
-    let label = localized("format.play_episode", language)
-        .replacen("%s", &action, 1)
-        .replacen("%s", &season.to_string(), 1)
-        .replacen("%s", &number.to_string(), 1);
+    let label = if season == 0 {
+        format!("{action}: {}", numbered_episode(language, season, number))
+    } else {
+        localized("format.play_episode", language)
+            .replacen("%s", &action, 1)
+            .replacen("%s", &season.to_string(), 1)
+            .replacen("%s", &number.to_string(), 1)
+    };
     match name.map(str::trim).filter(|name| !name.is_empty()) {
         Some(name) => format!("{label}: {name}"),
         None => label,
@@ -798,6 +845,9 @@ pub fn downloads_data(library: &LibraryModel) -> serde_json::Value {
             .map(|(_, group)| group.rows.iter().map(row_json).collect::<Vec<_>>())
             .unwrap_or_default(),
         "speed": format!("{}/s", format_bytes(summary.speed_bps as u64)),
+        "used": summary.location.as_ref().map(|info| {
+            1.0 - info.free_bytes as f64 / info.total_bytes.max(1) as f64
+        }),
         "location": summary.location.as_ref().map(|info| {
             localized("downloads.free_of", language)
                 .replacen("%s", &format_bytes(info.free_bytes), 1)
@@ -838,6 +888,17 @@ pub fn discover_data(discover: &DiscoverModel) -> serde_json::Value {
         "contentTypes": discover.content_types,
         "types": types,
         "results": discover.results,
+        "searching": discover.searching,
+        "sections": discover
+            .sections
+            .iter()
+            .map(|section| {
+                serde_json::json!({
+                    "title": section.title,
+                    "cards": discover.results[section.start..section.start + section.len],
+                })
+            })
+            .collect::<Vec<_>>(),
         "nextPage": discover.next_page,
         "typeOptions": options(&filters.types),
         "catalogOptions": options(&filters.catalogs),
@@ -862,18 +923,31 @@ pub fn hero_resumes(home: &HomeModel) -> Vec<Option<&HomeCard>> {
 
 pub fn hero_slides_data(home: &HomeModel) -> serde_json::Value {
     let resumes = hero_resumes(home);
-    let slides = home
-        .hero_slides
-        .iter()
-        .zip(resumes)
-        .map(|(hero, resume)| slide_data(home, hero, resume));
+    let count = home.hero_slides.len();
+    let slides = home.hero_slides.iter().zip(resumes).enumerate().map(|(index, (hero, resume))| {
+        let mut slide = slide_data(home, hero, resume);
+        let dots: Vec<_> = (0..count)
+            .map(|dot| serde_json::json!({ "active": dot == index }))
+            .collect();
+        slide["dots"] = dots.into();
+        slide
+    });
     serde_json::Value::Array(slides.collect())
 }
+
+pub(crate) const NO_ARTWORK: &str = "none";
 
 pub fn focus_hero_data(home: &HomeModel) -> Option<serde_json::Value> {
     let hero = home.focus_hero()?;
     let resume = hero.item_id.as_deref().and_then(|id| home.resume_for(id));
-    Some(slide_data(home, &hero, resume))
+    let mut slide = slide_data(home, &hero, resume);
+    slide["wash"] = if home.hero_washed() {
+        hero.background_url.as_deref().unwrap_or(NO_ARTWORK).into()
+    } else {
+        "".into()
+    };
+    slide["washed"] = if home.hero_washed() { "washed" } else { "" }.into();
+    Some(slide)
 }
 
 fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> serde_json::Value {
@@ -898,14 +972,40 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
             .collect();
     if let Some(fields) = slide.as_object_mut() {
         fields.insert("playLabel".into(), label.into());
+        let poster = crate::model::cards::first_value_string(&hero.raw, &["poster", "posterUrl"]);
+        fields.insert("posterUrl".into(), poster.unwrap_or_default().into());
         fields.insert("blocked".into(), home.playback_unavailable.is_some().into());
         fields.insert(
             "progress".into(),
             resume.map_or(0.0, |card| card.progress).into(),
         );
+        let star = ratings
+            .first()
+            .and_then(|rating| rating["value"].as_str())
+            .map(|value| format!("★ {value}"));
+        fields.insert("star".into(), star.unwrap_or_default().into());
         fields.insert("ratings".into(), ratings.into());
+        fields.insert(
+            "resumeLine".into(),
+            resume.map(resume_line).unwrap_or_default().into(),
+        );
+        let trailing = home.trailing(hero.item_id.as_deref());
+        fields.insert("trailing".into(), if trailing { "trailing" } else { "" }.into());
     }
     slide
+}
+
+fn resume_line(card: &HomeCard) -> String {
+    let episode = resume_episode(card).map(|(season, number)| episode_code(season, number, " "));
+    let name = card.raw.get("lastEpisodeName").and_then(|name| name.as_str());
+    episode
+        .as_deref()
+        .into_iter()
+        .chain(name)
+        .chain(Some(card.detail.as_str()))
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 impl HomeModel {
@@ -917,14 +1017,56 @@ impl HomeModel {
             && (!self.cards.is_empty() || !self.rows.is_empty())
     }
 
+    pub fn hero_washed(&self) -> bool {
+        self.hero_color_background && self.form_factor == UiFormFactorJson::Tv && self.hero_pinned()
+    }
+
+    pub fn hero_source(&self) -> Option<&String> {
+        self.hero_card.as_ref().or(self.focus_card.as_ref())
+    }
+
+    pub fn trailing(&self, item: Option<&str>) -> bool {
+        self.trailer.as_ref().is_some_and(|trailer| {
+            !trailer.finished && trailer.texture.is_some() && item == Some(trailer.item_id.as_str())
+        })
+    }
+
+    pub fn backdrops_around_focus(&self, reach: usize) -> Vec<String> {
+        let Some(focus) = self.hero_source() else {
+            return Vec::new();
+        };
+        let lines: Vec<&[HomeCard]> = std::iter::once(&*self.cards)
+            .chain(self.rows.iter().map(|row| &row.cards[..]))
+            .filter(|cards| !cards.is_empty())
+            .collect();
+        let Some((line, column)) = lines.iter().enumerate().find_map(|(line, cards)| {
+            let column = cards.iter().position(|card| card.id.as_ref() == Some(focus))?;
+            Some((line, column))
+        }) else {
+            return Vec::new();
+        };
+        let across = (1..=reach)
+            .flat_map(|step| [column.checked_add(step), column.checked_sub(step)])
+            .flatten()
+            .filter_map(|column| lines[line].get(column));
+        let down = [line.checked_add(1), line.checked_sub(1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|line| lines.get(line))
+            .flat_map(|cards| cards.iter().take(reach));
+        across
+            .chain(down)
+            .filter_map(|card| card.backdrop_url.clone().or_else(|| card.artwork_url.clone()))
+            .collect()
+    }
+
     pub fn focus_hero(&self) -> Option<HomeHero> {
         let mut cards = self
             .cards
             .iter()
             .chain(self.rows.iter().flat_map(|row| row.cards.iter()));
         let card = self
-            .focus_card
-            .as_ref()
+            .hero_source()
             .and_then(|id| cards.find(|card| card.id.as_ref() == Some(id)))
             .or_else(|| self.card_at(0))
             .filter(|card| card.id.is_some())?;
@@ -941,10 +1083,25 @@ impl HomeModel {
             .backdrop_url
             .clone()
             .or_else(|| card.artwork_url.clone());
-        hero.logo_url.clone_from(&card.logo_url);
+        crate::widgets::card_logos::want(card);
+        hero.logo_url = crate::widgets::card_logos::logo_of(card);
         hero.item_id.clone_from(&card.id);
         hero.item_type.clone_from(&card.item_type);
         Some(hero)
+    }
+}
+
+impl HomeHero {
+    pub fn preview(&self) -> serde_json::Value {
+        let mut preview = self.raw.clone();
+        if let Some(fields) = preview.as_object_mut() {
+            for (key, shown) in [("background", &self.background_url), ("logo", &self.logo_url)] {
+                if let Some(url) = shown {
+                    fields.insert(key.to_owned(), url.as_str().into());
+                }
+            }
+        }
+        preview
     }
 }
 

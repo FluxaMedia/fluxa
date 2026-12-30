@@ -92,15 +92,15 @@ pub(crate) fn trakt_library_requests(args: &Value) -> Option<Vec<Value>> {
     ));
     requests.push(get(
         "progress",
-        format!("{TRAKT_API}/sync/progress/watched?extended=full,images&limit=1000"),
+        format!("{TRAKT_API}/sync/progress/watched?extended=full,images&page=1&limit=250"),
     ));
     requests.push(get(
         "history",
-        format!("{TRAKT_API}/sync/history/episodes?page=1&limit=100"),
+        format!("{TRAKT_API}/sync/history/episodes?page=1&limit=250"),
     ));
     requests.push(get(
         "hidden_dropped",
-        format!("{TRAKT_API}/users/hidden/dropped?type=show&extended=full,images&limit=1000"),
+        format!("{TRAKT_API}/users/hidden/dropped?type=show&extended=full,images&page=1&limit=250"),
     ));
     requests.push(get(
         "playback",
@@ -231,13 +231,16 @@ pub(crate) fn trakt_auth_request(args: &Value, operation: &str) -> Option<Value>
 }
 
 pub(crate) fn trakt_authorize_url(args: &Value) -> Option<String> {
+    let challenge = crate::services::auth::oauth::pkce_challenge(str_field(args, "codeVerifier"))?;
     let url = url::Url::parse_with_params(
-        "https://trakt.tv/oauth/authorize",
+        "https://auth.trakt.tv/oauth/authorize",
         [
             ("response_type", "code"),
             ("client_id", str_field(args, "clientId")),
             ("redirect_uri", TRAKT_REDIRECT_URI),
             ("state", str_field(args, "state")),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
         ],
     )
     .ok()?;
@@ -324,11 +327,14 @@ pub(crate) fn trakt_write(args: &Value, command: &Value) -> Option<Vec<Value>> {
         command, "seriesId",
     ))?)
     .ok()?;
-    let id = ids.as_object()?.values().next().map(|value| {
-        value
-            .as_str()
-            .map_or_else(|| value.to_string(), str::to_owned)
-    })?;
+    let id = ["imdb", "slug", "trakt"]
+        .iter()
+        .find_map(|key| ids.get(*key))
+        .map(|value| {
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned)
+        })?;
     Some(vec![request(
         "trakt",
         args,

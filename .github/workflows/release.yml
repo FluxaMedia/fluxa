@@ -92,11 +92,8 @@ jobs:
         working-directory: apps/android
         env:
           FLUXA_TRAKT_CLIENT_ID: ${{ secrets.FLUXA_TRAKT_CLIENT_ID }}
-          FLUXA_TRAKT_CLIENT_SECRET: ${{ secrets.FLUXA_TRAKT_CLIENT_SECRET }}
           FLUXA_SIMKL_CLIENT_ID: ${{ secrets.FLUXA_SIMKL_CLIENT_ID }}
-          FLUXA_SIMKL_CLIENT_SECRET: ${{ secrets.FLUXA_SIMKL_CLIENT_SECRET }}
           FLUXA_ANILIST_CLIENT_ID: ${{ secrets.FLUXA_ANILIST_CLIENT_ID }}
-          FLUXA_ANILIST_CLIENT_SECRET: ${{ secrets.FLUXA_ANILIST_CLIENT_SECRET }}
           FLUXA_MDBLIST_CLIENT_ID: ${{ secrets.FLUXA_MDBLIST_CLIENT_ID }}
           FLUXA_NUVIO_SUPABASE_URL: ${{ secrets.FLUXA_NUVIO_SUPABASE_URL }}
           FLUXA_NUVIO_SUPABASE_KEY: ${{ secrets.FLUXA_NUVIO_SUPABASE_KEY }}
@@ -169,11 +166,8 @@ jobs:
           FLUXA_RELEASE_KEY_ALIAS: ${{ secrets.FLUXA_RELEASE_KEY_ALIAS }}
           FLUXA_RELEASE_KEY_PASSWORD: ${{ secrets.FLUXA_RELEASE_KEY_PASSWORD }}
           FLUXA_TRAKT_CLIENT_ID: ${{ secrets.FLUXA_TRAKT_CLIENT_ID }}
-          FLUXA_TRAKT_CLIENT_SECRET: ${{ secrets.FLUXA_TRAKT_CLIENT_SECRET }}
           FLUXA_SIMKL_CLIENT_ID: ${{ secrets.FLUXA_SIMKL_CLIENT_ID }}
-          FLUXA_SIMKL_CLIENT_SECRET: ${{ secrets.FLUXA_SIMKL_CLIENT_SECRET }}
           FLUXA_ANILIST_CLIENT_ID: ${{ secrets.FLUXA_ANILIST_CLIENT_ID }}
-          FLUXA_ANILIST_CLIENT_SECRET: ${{ secrets.FLUXA_ANILIST_CLIENT_SECRET }}
           FLUXA_MDBLIST_CLIENT_ID: ${{ secrets.FLUXA_MDBLIST_CLIENT_ID }}
           FLUXA_NUVIO_SUPABASE_URL: ${{ secrets.FLUXA_NUVIO_SUPABASE_URL }}
           FLUXA_NUVIO_SUPABASE_KEY: ${{ secrets.FLUXA_NUVIO_SUPABASE_KEY }}
@@ -212,11 +206,8 @@ jobs:
     env:
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       FLUXA_TRAKT_CLIENT_ID: ${{ secrets.FLUXA_TRAKT_CLIENT_ID }}
-      FLUXA_TRAKT_CLIENT_SECRET: ${{ secrets.FLUXA_TRAKT_CLIENT_SECRET }}
       FLUXA_SIMKL_CLIENT_ID: ${{ secrets.FLUXA_SIMKL_CLIENT_ID }}
-      FLUXA_SIMKL_CLIENT_SECRET: ${{ secrets.FLUXA_SIMKL_CLIENT_SECRET }}
       FLUXA_ANILIST_CLIENT_ID: ${{ secrets.FLUXA_ANILIST_CLIENT_ID }}
-      FLUXA_ANILIST_CLIENT_SECRET: ${{ secrets.FLUXA_ANILIST_CLIENT_SECRET }}
       FLUXA_MDBLIST_CLIENT_ID: ${{ secrets.FLUXA_MDBLIST_CLIENT_ID }}
       FLUXA_NUVIO_SUPABASE_URL: ${{ secrets.FLUXA_NUVIO_SUPABASE_URL }}
       FLUXA_NUVIO_SUPABASE_KEY: ${{ secrets.FLUXA_NUVIO_SUPABASE_KEY }}
@@ -232,8 +223,6 @@ jobs:
             os: ubuntu-24.04
           - name: windows-x86_64
             os: windows-latest
-          - name: macos-arm64
-            os: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -260,10 +249,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libudev-dev librsvg2-bin rpm desktop-file-utils libwebkit2gtk-4.1-dev libgtk-3-dev
-
-      - name: Install macOS packaging tools
-        if: runner.os == 'macOS'
-        run: brew install librsvg
 
       - name: Install Windows packaging tools
         if: runner.os == 'Windows'
@@ -300,36 +285,18 @@ jobs:
           path: dist/fluxa-*
 
   apple:
-    name: apple (${{ matrix.name }})
     runs-on: macos-latest
     env:
       FLUXA_TRAKT_CLIENT_ID: ${{ secrets.FLUXA_TRAKT_CLIENT_ID }}
-      FLUXA_TRAKT_CLIENT_SECRET: ${{ secrets.FLUXA_TRAKT_CLIENT_SECRET }}
       FLUXA_SIMKL_CLIENT_ID: ${{ secrets.FLUXA_SIMKL_CLIENT_ID }}
-      FLUXA_SIMKL_CLIENT_SECRET: ${{ secrets.FLUXA_SIMKL_CLIENT_SECRET }}
       FLUXA_ANILIST_CLIENT_ID: ${{ secrets.FLUXA_ANILIST_CLIENT_ID }}
-      FLUXA_ANILIST_CLIENT_SECRET: ${{ secrets.FLUXA_ANILIST_CLIENT_SECRET }}
       FLUXA_MDBLIST_CLIENT_ID: ${{ secrets.FLUXA_MDBLIST_CLIENT_ID }}
       FLUXA_NUVIO_SUPABASE_URL: ${{ secrets.FLUXA_NUVIO_SUPABASE_URL }}
       FLUXA_NUVIO_SUPABASE_KEY: ${{ secrets.FLUXA_NUVIO_SUPABASE_KEY }}
       FLUXA_SYNC_URL: ${{ secrets.FLUXA_SYNC_URL }}
       FLUXA_SYNC_KEY: ${{ secrets.FLUXA_SYNC_KEY }}
       FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: ios
-            scheme: FluxaIos
-            sdk: iphoneos
-            destination: generic/platform=iOS
-            rust_target: aarch64-apple-ios
-          - name: tvos
-            scheme: FluxaTvos
-            sdk: appletvos
-            destination: generic/platform=tvOS
-            rust_target: aarch64-apple-tvos
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
         with:
@@ -339,37 +306,84 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios
-
       - name: Set up nightly Rust for tvOS
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.TVOS_NIGHTLY }}
           components: rust-src
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios,x86_64-apple-darwin
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
           save-if: false
-          key: release-apple-${{ matrix.name }}-${{ hashFiles('native/Cargo.toml') }}
+          key: release-apple-${{ hashFiles('native/Cargo.toml') }}
+
+      - name: Install macOS packaging tools
+        run: brew install librsvg
 
       - name: Stamp version
         run: node scripts/set-version.mjs "$RELEASE_TAG"
 
+      - name: Fetch libmpv for macOS
+        run: native/fluxa-mpv/fetch-libmpv.sh
+
+      - name: Package macOS
+        run: scripts/package-desktop.sh "$RELEASE_TAG"
+
+      - name: Upload macOS debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: fluxamedia
+          SENTRY_PROJECT: rust
+        run: npx --yes @sentry/cli@2 debug-files upload native/target/release/fluxa-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-arm64
+          path: dist/fluxa-*
+
+      - name: Fetch libmpv for Intel macOS
+        env:
+          FLUXA_LIBMPV_ARCH: x86_64
+        run: |
+          rm -rf native/fluxa-mpv/lib
+          native/fluxa-mpv/fetch-libmpv.sh
+
+      - name: Package Intel macOS
+        env:
+          FLUXA_DESKTOP_TARGET: x86_64-apple-darwin
+        run: scripts/package-desktop.sh "$RELEASE_TAG"
+
+      - name: Upload Intel macOS debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: fluxamedia
+          SENTRY_PROJECT: rust
+        run: npx --yes @sentry/cli@2 debug-files upload native/target/x86_64-apple-darwin/release/fluxa-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-x86_64
+          path: dist/fluxa-*
+
       - name: Build Rust renderer
         env:
           CONFIGURATION: Release
-          FLUXA_APPLE_TARGETS: ${{ matrix.rust_target }}
+          FLUXA_APPLE_TARGETS: aarch64-apple-ios aarch64-apple-tvos
           FLUXA_IOS_TOOLCHAIN: ${{ env.RUST_VERSION }}
           FLUXA_TVOS_TOOLCHAIN: ${{ env.TVOS_NIGHTLY }}
         run: apps/apple/scripts/build-rust-core-xcframework.sh
 
-      - name: Fetch libmpv
+      - name: Fetch libmpv for iOS and tvOS
         run: apps/apple/scripts/fetch-libmpv.sh
 
       - name: Set up XcodeGen
@@ -379,16 +393,16 @@ jobs:
         working-directory: apps/apple
         run: xcodegen generate
 
-      - name: Build unsigned app
+      - name: Build unsigned iOS app
         env:
           FLUXA_SKIP_RUST_CORE_BUILD: "1"
         working-directory: apps/apple
         run: >-
           xcodebuild
           -project FluxaApple.xcodeproj
-          -scheme ${{ matrix.scheme }}
-          -sdk ${{ matrix.sdk }}
-          -destination '${{ matrix.destination }}'
+          -scheme FluxaIos
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
           -configuration Release
           -derivedDataPath build
           MARKETING_VERSION="${RELEASE_TAG#v}"
@@ -396,20 +410,50 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
           build
 
-      - name: Package unsigned ipa
+      - name: Package unsigned iOS ipa
         run: |
-          app="$(find apps/apple/build/Build/Products -maxdepth 2 -name '*.app' | head -n 1)"
-          mkdir -p out/Payload
-          cp -R "$app" out/Payload/
-          (cd out && zip -qry "fluxa-${RELEASE_TAG#v}-${{ matrix.name }}-unsigned.ipa" Payload)
-          rm -rf out/Payload
+          app="$(find apps/apple/build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
+          mkdir -p out/ios/Payload
+          cp -R "$app" out/ios/Payload/
+          (cd out/ios && zip -qry "fluxa-${RELEASE_TAG#v}-ios-unsigned.ipa" Payload)
+          rm -rf out/ios/Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: apple-${{ matrix.name }}
-          path: out/*.ipa
+          name: apple-ios
+          path: out/ios/*.ipa
 
-  webos-native:
+      - name: Build unsigned tvOS app
+        env:
+          FLUXA_SKIP_RUST_CORE_BUILD: "1"
+        working-directory: apps/apple
+        run: >-
+          xcodebuild
+          -project FluxaApple.xcodeproj
+          -scheme FluxaTvos
+          -sdk appletvos
+          -destination 'generic/platform=tvOS'
+          -configuration Release
+          -derivedDataPath build
+          MARKETING_VERSION="${RELEASE_TAG#v}"
+          CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}"
+          CODE_SIGNING_ALLOWED=NO
+          build
+
+      - name: Package unsigned tvOS ipa
+        run: |
+          app="$(find apps/apple/build/Build/Products/Release-appletvos -maxdepth 1 -name '*.app' | head -n 1)"
+          mkdir -p out/tvos/Payload
+          cp -R "$app" out/tvos/Payload/
+          (cd out/tvos && zip -qry "fluxa-${RELEASE_TAG#v}-tvos-unsigned.ipa" Payload)
+          rm -rf out/tvos/Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-tvos
+          path: out/tvos/*.ipa
+
+  webos:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -436,31 +480,15 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-webos-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
 
-      - name: Check out the mpv fork
-        uses: actions/checkout@v7
-        with:
-          repository: KhooLy/mpv
-          ref: integrated
-          path: mpv-fork
-
-      - name: Resolve libmpv revision
-        id: mpv
+      - name: Fetch libmpv
         run: |
-          libass=$(git ls-remote --exit-code https://github.com/KhooLy/libass.git refs/heads/integrated)
-          echo "sha=$(git -C mpv-fork rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "libass=${libass%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore libmpv
-        id: libmpv
-        uses: actions/cache/restore@v4
-        with:
-          path: mpv-fork/webos-build/out
-          key: webos-libmpv-2026.08-${{ steps.mpv.outputs.sha }}-${{ steps.mpv.outputs.libass }}
+          curl -fsSL -o libmpv.zip https://github.com/KhooLy/mpv/releases/latest/download/libmpv-webos.zip
+          unzip -q libmpv.zip -d libmpv-webos
 
       - name: Install webOS SDK
         run: |
@@ -468,29 +496,25 @@ jobs:
           curl -fsSL "$SDK_URL" | tar -xz --strip-components=1 -C "$WEBOS_SDK"
           "$WEBOS_SDK/relocate-sdk.sh"
 
-      - name: Install cargo-c
-        if: steps.libmpv.outputs.cache-hit != 'true'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-c
-
-      - name: Build libmpv
-        if: steps.libmpv.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config
-          mpv-fork/ci/webos/build.sh
-
       - name: Stamp version
         run: node scripts/set-version.mjs "$RELEASE_TAG"
 
       - name: Package ipk
         env:
+          FLUXA_TRAKT_CLIENT_ID: ${{ secrets.FLUXA_TRAKT_CLIENT_ID }}
+          FLUXA_SIMKL_CLIENT_ID: ${{ secrets.FLUXA_SIMKL_CLIENT_ID }}
+          FLUXA_ANILIST_CLIENT_ID: ${{ secrets.FLUXA_ANILIST_CLIENT_ID }}
+          FLUXA_MDBLIST_CLIENT_ID: ${{ secrets.FLUXA_MDBLIST_CLIENT_ID }}
+          FLUXA_NUVIO_SUPABASE_URL: ${{ secrets.FLUXA_NUVIO_SUPABASE_URL }}
+          FLUXA_NUVIO_SUPABASE_KEY: ${{ secrets.FLUXA_NUVIO_SUPABASE_KEY }}
+          FLUXA_SYNC_URL: ${{ secrets.FLUXA_SYNC_URL }}
+          FLUXA_SYNC_KEY: ${{ secrets.FLUXA_SYNC_KEY }}
           FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
-          FLUXA_WEBOS_LIBMPV: ${{ github.workspace }}/mpv-fork/webos-build/out/libmpv.so
+          FLUXA_WEBOS_LIBMPV: ${{ github.workspace }}/libmpv-webos/libmpv.so
         run: |
           ./scripts/package-webos-native.sh "$RELEASE_TAG"
           mkdir -p out
-          cp dist-web/fluxa-*-webos-native.ipk out/
+          cp dist-web/fluxa-*-webos.ipk out/
 
       - name: Verify ipk against webOS firmware
         continue-on-error: true
@@ -499,15 +523,89 @@ jobs:
           curl -fsSL -o ipk-verify.deb "$base/webosbrew-toolbox-ipk-verify_0.9.0-1_amd64.deb"
           curl -fsSL -o fw-symbols.deb "$base/webosbrew-toolbox-fw-symbols_0.9.0-1_amd64.deb"
           sudo dpkg -i fw-symbols.deb ipk-verify.deb
-          ./scripts/verify-webos.sh out/fluxa-*-webos-native.ipk ">=4.0"
+          ./scripts/verify-webos.sh out/fluxa-*-webos.ipk ">=4.0"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: webos-native
+          name: webos
           path: out/*.ipk
 
+  tizen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      WEBOS_TOOLCHAIN: ${{ github.workspace }}/.webos-toolchain
+      WEBOS_SDK: ${{ github.workspace }}/.webos-toolchain/sdk
+      SDK_URL: https://github.com/openlgtv/buildroot-nc4/releases/download/2026.08-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: armv7-unknown-linux-gnueabi
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          save-if: false
+          key: release-tizen-${{ hashFiles('native/Cargo.toml') }}
+
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
+
+      - name: Fetch libmpv
+        run: |
+          curl -fsSL -o libmpv.zip https://github.com/KhooLy/mpv/releases/latest/download/libmpv-tizen.zip
+          unzip -q libmpv.zip -d libmpv-tizen
+
+      - name: Install webOS SDK
+        run: |
+          mkdir -p "$WEBOS_SDK"
+          curl -fsSL "$SDK_URL" | tar -xz --strip-components=1 -C "$WEBOS_SDK"
+          "$WEBOS_SDK/relocate-sdk.sh"
+
+      - name: Stamp version
+        run: node scripts/set-version.mjs "$RELEASE_TAG"
+
+      - name: Package tpk
+        env:
+          FLUXA_TRAKT_CLIENT_ID: ${{ secrets.FLUXA_TRAKT_CLIENT_ID }}
+          FLUXA_SIMKL_CLIENT_ID: ${{ secrets.FLUXA_SIMKL_CLIENT_ID }}
+          FLUXA_ANILIST_CLIENT_ID: ${{ secrets.FLUXA_ANILIST_CLIENT_ID }}
+          FLUXA_MDBLIST_CLIENT_ID: ${{ secrets.FLUXA_MDBLIST_CLIENT_ID }}
+          FLUXA_NUVIO_SUPABASE_URL: ${{ secrets.FLUXA_NUVIO_SUPABASE_URL }}
+          FLUXA_NUVIO_SUPABASE_KEY: ${{ secrets.FLUXA_NUVIO_SUPABASE_KEY }}
+          FLUXA_SYNC_URL: ${{ secrets.FLUXA_SYNC_URL }}
+          FLUXA_SYNC_KEY: ${{ secrets.FLUXA_SYNC_KEY }}
+          FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
+          TIZEN_LIBMPV: ${{ github.workspace }}/libmpv-tizen/libmpv.so
+        run: |
+          ./scripts/package-tizen-native.sh "$RELEASE_TAG"
+          version="${RELEASE_TAG#v}"
+          mkdir -p out
+          cp "dist-web/fluxa-$version-tizen-armv7.tpk" "dist-web/fluxa-$version-tizen-armv7.tar.gz" out/
+          echo "tizen-armv7=fluxa-$version-tizen-armv7.tar.gz" > "out/fluxa-$version-tizen.updatekeys"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tizen
+          path: out/*
+
   publish:
-    needs: [notes, android, desktop, apple, webos-native]
+    needs: [notes, android, desktop, apple, webos, tizen]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -520,7 +618,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{notes,desktop-*,apple-*,webos-native,android-mobile,android-tv}"
+          pattern: "{notes,desktop-*,apple-*,webos,tizen,android-mobile,android-tv}"
           path: artifacts
 
       - name: Gather release files
@@ -546,7 +644,7 @@ jobs:
             --out release/latest.json \
             "${keys[@]}"
 
-      - name: Build SideStore source
+      - name: Build store source
         run: |
           ipa="$(ls release/fluxa-*-ios-unsigned.ipa)"
           unzip -p "$ipa" 'Payload/*.app/Info.plist' > ios-info.plist
@@ -559,7 +657,7 @@ jobs:
             --build "$build" \
             --min-os "$min_os" \
             --notes artifacts/notes/notes.md \
-            --out sidestore.json
+            --out store.json
           rm ios-info.plist
 
       - name: Create release
@@ -578,16 +676,16 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           path: default-branch
 
-      - name: Commit SideStore source
+      - name: Commit store source
         continue-on-error: true
         run: |
-          cp sidestore.json default-branch/sidestore.json
+          cp store.json default-branch/store.json
           cd default-branch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sidestore.json
+          git add store.json
           git diff --cached --quiet && exit 0
-          git commit -m "chore(release): update the SideStore source for $RELEASE_TAG"
+          git commit -m "chore(release): update the store source for $RELEASE_TAG"
           git pull --rebase
           git push
 

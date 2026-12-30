@@ -3,6 +3,7 @@ import FluxaRendererFFI
 import GameController
 import QuartzCore
 import UIKit
+import UniformTypeIdentifiers
 
 @MainActor
 final class FluxaNativeRendererView: UIView, UIKeyInput {
@@ -20,6 +21,9 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
     private var accessNodes: [FluxaAccessNode] = []
     private var accessFocused: UInt64?
+    #if os(tvOS)
+    private var exitPresses = Set<UIPress>()
+    #endif
     private var accessSignature = ""
     private var accessTicks = 0
     private var launchSound: AVAudioPlayer?
@@ -41,6 +45,9 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         video.onMediaCommand = { [weak self] command, value in
             self?.pushAction("{\"type\":\"mediaCommand\",\"command\":\"\(command)\",\"value\":\(value)}")
         }
+        #if os(iOS)
+        fluxa_renderer_offer_fonts(renderer)
+        #endif
         installIndirectInput()
         observeControllers()
         observeAppActivity()
@@ -58,6 +65,16 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
 
     func startSession(dataDir: String) {
         fluxa_renderer_start_session(renderer, dataDir)
+    }
+
+    func externalReturned(_ url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        guard let seconds = items?.first(where: { $0.name == "position" })?.value.flatMap(Double.init) else { return }
+        fluxa_renderer_external_finished(renderer, seconds)
+    }
+
+    func setExternalDisplay(_ active: Bool) {
+        fluxa_renderer_set_external_display(renderer, active)
     }
 
     func pushAction(_ json: String) {
@@ -126,10 +143,66 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         if let icon = take(fluxa_renderer_take_app_icon(renderer)) {
             applyAppIcon(icon)
         }
+        if let request = take(fluxa_renderer_take_external_play(renderer)) {
+            openExternal(request)
+        }
         if let link = take(fluxa_renderer_take_open_url(renderer)), let url = URL(string: link) {
             #if os(iOS)
             UIApplication.shared.open(url)
             #endif
+        }
+        #if os(iOS)
+        if fluxa_renderer_take_font_request(renderer) {
+            pickFont()
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private func pickFont() {
+        guard let presenter = window?.rootViewController else {
+            fluxa_renderer_font_picked(renderer, nil)
+            return
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.font], asCopy: true)
+        picker.delegate = self
+        presenter.present(picker, animated: true)
+    }
+    #endif
+
+    private func openExternal(_ request: String) {
+        guard let data = request.data(using: .utf8),
+              let launch = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let video = launch["url"] as? String else { return }
+        let app = launch["app"] as? String ?? "auto"
+        let title = launch["title"] as? String ?? ""
+        let seconds = (launch["positionMs"] as? Int ?? 0) / 1000
+        let subtitle = (launch["subtitles"] as? [String])?.first
+
+        var infuse = URLComponents(string: "infuse://x-callback-url/play")
+        infuse?.queryItems = [URLQueryItem(name: "url", value: video), URLQueryItem(name: "filename", value: title)]
+        infuse?.queryItems?.append(URLQueryItem(name: "x-success", value: "fluxa://external-return"))
+        if seconds > 0 { infuse?.queryItems?.append(URLQueryItem(name: "position", value: String(seconds))) }
+        if let subtitle { infuse?.queryItems?.append(URLQueryItem(name: "sub", value: subtitle)) }
+        var vlc = URLComponents(string: "vlc-x-callback://x-callback-url/stream")
+        vlc?.queryItems = [URLQueryItem(name: "url", value: video)]
+
+        let links: [URL?]
+        switch app {
+        case "infuse": links = [infuse?.url]
+        case "vlc": links = [vlc?.url]
+        default: links = [infuse?.url, vlc?.url]
+        }
+        open(links.compactMap { $0 })
+    }
+
+    private func open(_ links: [URL]) {
+        guard let link = links.first else {
+            fluxa_renderer_external_failed(renderer)
+            return
+        }
+        UIApplication.shared.open(link, options: [:]) { [weak self] opened in
+            if !opened { self?.open(Array(links.dropFirst())) }
         }
     }
 
@@ -187,6 +260,13 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         scroll.allowedTouchTypes = []
         addGestureRecognizer(scroll)
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
+        #else
+        for direction: UISwipeGestureRecognizer.Direction in [.up, .down, .left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+            swipe.direction = direction
+            swipe.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+            addGestureRecognizer(swipe)
+        }
         #endif
     }
 
@@ -336,16 +416,63 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        var handled = false
+        var unhandled = Set<UIPress>()
         for press in presses {
-            guard let code = keyCode(for: press) else { continue }
-            key(code)
-            handled = true
+            #if os(tvOS)
+            if press.type == .select {
+                fluxa_renderer_confirm_key(renderer, true)
+                continue
+            }
+            if press.type == .menu {
+                if !back() {
+                    exitPresses.insert(press)
+                    unhandled.insert(press)
+                }
+                continue
+            }
+            #endif
+            if let code = keyCode(for: press) {
+                key(code)
+            } else {
+                unhandled.insert(press)
+            }
         }
-        if !handled {
-            super.pressesBegan(presses, with: event)
+        if !unhandled.isEmpty {
+            super.pressesBegan(unhandled, with: event)
         }
     }
+
+    #if os(tvOS)
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var unhandled = Set<UIPress>()
+        for press in presses {
+            if press.type == .select {
+                fluxa_renderer_confirm_key(renderer, false)
+            } else if press.type != .menu || exitPresses.remove(press) != nil {
+                unhandled.insert(press)
+            }
+        }
+        if !unhandled.isEmpty {
+            super.pressesEnded(unhandled, with: event)
+        }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        fluxa_renderer_cancel_confirm(renderer)
+        exitPresses.subtract(presses)
+        super.pressesCancelled(presses, with: event)
+    }
+
+    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        switch gesture.direction {
+        case .up: key(FLUXA_GAMEPAD_DPAD_UP)
+        case .down: key(FLUXA_GAMEPAD_DPAD_DOWN)
+        case .left: key(FLUXA_GAMEPAD_DPAD_LEFT)
+        case .right: key(FLUXA_GAMEPAD_DPAD_RIGHT)
+        default: break
+        }
+    }
+    #endif
 
     private func keyCode(for press: UIPress) -> UInt32? {
         switch press.type {
@@ -469,3 +596,15 @@ final class FluxaAccessElement: UIAccessibilityElement {
         MainActor.assumeIsolated { owner.seek(by: -10, from: node) }
     }
 }
+
+#if os(iOS)
+extension FluxaNativeRendererView: UIDocumentPickerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        fluxa_renderer_font_picked(renderer, urls.first?.path)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        fluxa_renderer_font_picked(renderer, nil)
+    }
+}
+#endif

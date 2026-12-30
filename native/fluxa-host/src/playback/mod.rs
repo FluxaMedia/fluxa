@@ -1,3 +1,5 @@
+pub(crate) mod external;
+pub mod audio;
 pub(crate) mod bridge_video;
 pub(crate) mod cast;
 #[cfg(feature = "gl-video")]
@@ -11,6 +13,11 @@ mod tbm_probe;
 pub mod hdr;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mpv;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod native_video;
 pub(crate) mod player;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod threaded;
 pub(crate) mod trailer;
 pub mod tv_look;
+pub(crate) mod voice;

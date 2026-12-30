@@ -1,5 +1,8 @@
 {
   "type": "column",
+  "props": {
+    "scene": "calendar"
+  },
   "class": "screen library",
   "children": [
     {
@@ -189,6 +192,11 @@
       ]
     },
     {
+      "key": "tab-dock",
+      "include": "tab_dock"
+    },
+    {
+      "key": "nav",
       "type": "fixed",
       "children": [
         {
@@ -200,15 +208,6 @@
           "include": "sidebar",
           "class": "wide-only",
           "when": "nav.rail"
-        },
-        {
-          "type": "column",
-          "children": [
-            {
-              "include": "navbar"
-            }
-          ],
-          "class": "compact-only nav-dock"
         }
       ]
     }

@@ -1,6 +1,52 @@
 use super::*;
 
+fn settled(name: &str, raw: &str) -> Option<std::rc::Rc<Patch>> {
+    type Known = std::collections::HashMap<
+        (String, String),
+        Option<std::rc::Rc<Patch>>,
+        crate::util::fast::Build,
+    >;
+    thread_local! {
+        static KNOWN: std::cell::RefCell<Known> = Default::default();
+    }
+    let lookup = |name: &str| scoped::lookup(name).or_else(|| crate::vars::raw(name));
+    let key = (name.to_owned(), css::substitute(raw, &lookup).ok()?);
+    KNOWN.with(|known| {
+        if let Some(found) = known.borrow().get(&key) {
+            return found.clone();
+        }
+        let patch = css::late(name, &key.1)
+            .and_then(|props| parse::parse_patch(name, &Value::Object(props)))
+            .ok()
+            .map(std::rc::Rc::new);
+        let mut known = known.borrow_mut();
+        if known.len() > 4096 {
+            known.clear();
+        }
+        known.insert(key, patch.clone());
+        patch
+    })
+}
+
 pub(super) fn apply(style: &mut Style, patch: &Patch) {
+    for (name, raw) in &patch.deferred {
+        if name == "font-size"
+            && let Some(patch) = settled(name, raw)
+        {
+            apply(style, &patch);
+        }
+    }
+    apply_known(style, patch);
+    for (name, raw) in &patch.deferred {
+        if name != "font-size"
+            && let Some(patch) = settled(name, raw)
+        {
+            apply(style, &patch);
+        }
+    }
+}
+
+fn apply_known(style: &mut Style, patch: &Patch) {
     if let Some(size) = patch.font_size {
         style.font_size = Some(size.at(inherited_font_size()));
     }
@@ -132,12 +178,20 @@ pub(super) fn apply(style: &mut Style, patch: &Patch) {
     if let Some(sides) = patch.padding_box {
         style.padding_box = Some(sides.map(|length| length.at(em)));
     }
+    for (side, length) in patch.padding_sides.iter().enumerate() {
+        if let Some(length) = length {
+            style.padding_box.get_or_insert([style.padding; 4])[side] = length.at(em);
+        }
+    }
     if let Some(gap) = patch.gap {
         style.gap = gap.at(em);
         style.gap_set = Some(style.gap);
     }
     if let Some(opacity) = patch.opacity {
         style.opacity = opacity;
+    }
+    if let Some(width) = patch.min_width {
+        style.min_width = Some(width.at(em));
     }
     if let Some(width) = patch.max_width {
         style.max_width = Some(width.at(em));
@@ -147,6 +201,9 @@ pub(super) fn apply(style: &mut Style, patch: &Patch) {
     }
     if let Some(align) = patch.align {
         style.align = Some(align);
+    }
+    if let Some(center) = patch.text_center {
+        style.text_center = center;
     }
     if let Some(justify) = patch.justify {
         style.justify = Some(justify);
@@ -181,7 +238,13 @@ pub(super) fn apply(style: &mut Style, patch: &Patch) {
     if let Some(rotate) = patch.rotate {
         style.rotate = rotate;
     }
+    if let Some(offset) = patch.translate {
+        style.translate = offset;
+    }
     if let Some(clip) = patch.clip {
         style.clip = Some(clip);
+    }
+    if let Some(clips) = patch.clips_children {
+        style.clips_children = clips;
     }
 }

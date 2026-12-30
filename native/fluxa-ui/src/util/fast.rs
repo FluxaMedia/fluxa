@@ -18,6 +18,18 @@ impl Hasher for Fx {
         self.0 = hash;
     }
 
+    fn write_u8(&mut self, value: u8) {
+        self.write_u64(u64::from(value));
+    }
+
+    fn write_u16(&mut self, value: u16) {
+        self.write_u64(u64::from(value));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.write_u64(u64::from(value));
+    }
+
     fn write_u64(&mut self, value: u64) {
         self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(SEED);
     }
@@ -31,7 +43,7 @@ impl Hasher for Fx {
     }
 }
 
-pub(crate) type Build = BuildHasherDefault<Fx>;
+pub type Build = BuildHasherDefault<Fx>;
 
 pub(crate) fn hash(value: impl Hash) -> u64 {
     let mut hasher = Fx::default();

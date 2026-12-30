@@ -233,13 +233,12 @@ pub fn invalid_expressions(prefs: &Value) -> Vec<String> {
 }
 
 fn episode_ids(id: &str) -> (Option<u32>, Option<u32>) {
-    let mut parts = id.rsplit(':');
-    let episode = parts.next().and_then(|part| part.parse().ok());
-    let season = parts.next().and_then(|part| part.parse().ok());
-    match (season, episode) {
-        (Some(season), Some(episode)) => (Some(season), Some(episode)),
-        _ => (None, None),
+    if crate::catalog::identity::anime_episode(id).is_some() {
+        return (None, None);
     }
+    crate::parse_episode_locator(id).map_or((None, None), |(_, season, episode)| {
+        (u32::try_from(season).ok(), u32::try_from(episode).ok())
+    })
 }
 
 pub fn request_context(kind: &str, id: &str, meta: Option<&Meta>) -> RequestContext {
@@ -362,6 +361,7 @@ pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -
     let output = pipeline.run(context, parsed);
     let format = formatting(prefs);
     let user = UserLists::default();
+    let usenet = prefs.get("usenetReady").and_then(Value::as_bool) == Some(true);
     let kit_name = prefs
         .get("streamkitName")
         .and_then(Value::as_str)
@@ -372,7 +372,7 @@ pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -
         .into_iter()
         .filter_map(|stream| {
             let mut value = normalize_stream(stream.original.clone()?, &stream.addon.name);
-            if is_unsupported_source(&value) {
+            if is_unsupported_source(&value, usenet) {
                 return None;
             }
             if let Some(name) = kit_name {

@@ -4,7 +4,8 @@ use std::sync::OnceLock;
 
 const MANIFEST: &str = include_str!("../../../../settings/settings-manifest.json");
 const SYNCED_CATEGORIES: [&str; 5] = ["appearance", "general", "playback", "subtitles", "account"];
-const CREDENTIALS: [(&str, &str, &str); 3] = [
+const CREDENTIALS: [(&str, &str, &str); 4] = [
+    ("tmdb", "api_key", "tmdbApiKey"),
     ("mdblist", "api_key", "mdblistApiKey"),
     ("introdb", "api_key", "introDbApiKey"),
     ("animeskip", "client_id", "animeSkipClientId"),

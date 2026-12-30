@@ -5,37 +5,34 @@ pub(super) const TRAKT_SEASONS_TTL: i64 = 24 * 60 * 60;
 impl EffectExecutor {
     pub(super) async fn read_trakt_library(
         &self,
+        profile_id: &str,
+        credentials: &Value,
         requests: &[Value],
-    ) -> Result<Map<String, Value>, String> {
+    ) -> Result<Value, String> {
+        let failed = || "Something went wrong. Please try again.".to_owned();
         let client = http_client()?;
+        let state_key = format!("trakt_sync_{}", sanitize_key(profile_id));
+        let state = self.storage.read_json(&state_key).ok().flatten();
+        let request =
+            core_value("traktActivitiesRequest", credentials.clone()).ok_or_else(failed)?;
+        let activities = Self::provider_get(&client, &request, "Trakt").await?;
+        let plan = core_value(
+            "traktSyncPlan",
+            json!({"state": state, "activities": activities, "requests": requests, "nowSeconds": unix_seconds()}),
+        )
+        .ok_or_else(failed)?;
         let mut responses = Map::new();
-        for request in requests {
-            let key = str_field(request, "key").to_owned();
-            let body = if key == "history" {
-                Self::trakt_history(&client, request).await?
-            } else {
-                Self::provider_get(&client, request, "Trakt").await?
-            };
-            responses.insert(key, body);
+        for request in plan["requests"].as_array().into_iter().flatten() {
+            let body = Self::provider_get_all(&client, request, "Trakt").await?;
+            responses.insert(str_field(request, "key").to_owned(), body);
         }
-        Ok(responses)
-    }
-
-    pub(super) async fn trakt_history(client: &Client, request: &Value) -> Result<Value, String> {
-        let mut items = Vec::new();
-        for page in 1..=20 {
-            let mut request = request.clone();
-            let url = str_field(&request, "url").replace("page=1", &format!("page={page}"));
-            request["url"] = json!(url);
-            let body = Self::provider_get(client, &request, "Trakt").await?;
-            let batch = body.as_array().cloned().unwrap_or_default();
-            let last = batch.len() < 100;
-            items.extend(batch);
-            if last {
-                break;
-            }
-        }
-        Ok(Value::Array(items))
+        let mut applied = core_value(
+            "traktSyncApply",
+            json!({"state": state, "full": plan["full"], "activities": activities, "responses": responses, "nowSeconds": unix_seconds()}),
+        )
+        .ok_or_else(failed)?;
+        let _ = self.storage.write_json(&state_key, &applied);
+        Ok(applied["responses"].take())
     }
 
     pub(in super::super) async fn trakt_seasons_for_detail(

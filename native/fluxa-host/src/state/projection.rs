@@ -24,6 +24,8 @@ pub(crate) struct Request {
     pub library_download_group: Option<String>,
     pub hero_trailers: Arc<Value>,
     pub hero_page: u64,
+    pub personal: Arc<fluxa_ui::PersonalIndex>,
+    pub landscape: bool,
     pub generations: Option<Arc<fluxa_effects::SliceGenerations>>,
 }
 
@@ -274,6 +276,7 @@ fn project_home(
         hero_plan.as_ref().and_then(|plan| plan.get("slides")),
     );
     home_memo.0 = key;
+    crate::skins::prepare_home(&home, &request.personal, request.landscape);
     Some(HomeProjection {
         revision: request.revision,
         home,
@@ -357,6 +360,12 @@ fn project_light(
         stream_providers: provider_cache.has_stream_providers(&request.snapshot),
         live_tv: provider_cache.has_guide(&request.snapshot),
     };
+    crate::skins::prepare_light(
+        &projection.detail,
+        &projection.calendar,
+        &projection.folder,
+        &projection.settings,
+    );
     projection
 }
 
@@ -379,6 +388,9 @@ fn newest(requests: &std::sync::mpsc::Receiver<Request>) -> Option<Request> {
     }
     Some(request)
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+const HOME_BURST: std::time::Duration = std::time::Duration::from_millis(200);
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Projector {
@@ -413,10 +425,22 @@ impl Projector {
             .spawn(move || {
                 let mut hero_cache = HeroCache::default();
                 let mut home_memo = HomeMemo::default();
-                while let Some(request) = newest(&home_rx) {
+                let mut partial_sent: Option<web_time::Instant> = None;
+                while let Some(mut request) = newest(&home_rx) {
+                    if let Some(sent) = partial_sent {
+                        std::thread::sleep(HOME_BURST.saturating_sub(sent.elapsed()));
+                        while let Ok(newer) = home_rx.try_recv() {
+                            request = newer;
+                        }
+                    }
                     let revision = request.revision;
                     let part = match project_home(&request, &mut hero_cache, &mut home_memo) {
-                        Some(home) => Part::Home(Box::new(home)),
+                        Some(projected) => {
+                            partial_sent = (projected.home.is_loading
+                                || projected.home.pending_feeds > 0)
+                                .then(web_time::Instant::now);
+                            Part::Home(Box::new(projected))
+                        }
                         None => Part::HomeUnchanged(revision),
                     };
                     if result_tx.send(part).is_err() {
@@ -552,6 +576,8 @@ mod tests {
             library_download_group: None,
             hero_trailers: Arc::new(json!({})),
             hero_page: 0,
+            personal: Arc::default(),
+            landscape: false,
             generations: Some(Arc::new(
                 generations
                     .iter()

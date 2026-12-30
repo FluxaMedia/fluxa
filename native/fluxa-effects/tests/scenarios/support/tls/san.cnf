@@ -33,3 +33,4 @@ DNS.22 = addon2.test
 DNS.23 = cdn.example
 DNS.24 = debrid.example
 DNS.25 = addon.example
+DNS.26 = auth.trakt.tv

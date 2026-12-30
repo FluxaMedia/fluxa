@@ -1,5 +1,22 @@
 use super::*;
 
+pub(crate) fn managed_by_primary(action: &Value, profile: &Value) -> bool {
+    let flag = match action["type"].as_str() {
+        Some(
+            "addonInstallRequested"
+            | "addonRemoveRequested"
+            | "addonMoveRequested"
+            | "addonToggleRequested"
+            | "addonRenameRequested",
+        ) => "usesPrimaryAddons",
+        Some("pluginRepositoryAddRequested" | "pluginRepositoryRemoveRequested") => {
+            "usesPrimaryPlugins"
+        }
+        _ => return false,
+    };
+    fluxa_effects::follows_primary(profile, flag)
+}
+
 pub(crate) fn settings_action_json(node: u64, settings: &SettingsModel) -> Option<Value> {
     if node == fluxa_ui::NODE_SETTINGS_ADDON_INSTALL {
         let url = settings.addon_url.trim();
@@ -72,8 +89,8 @@ pub(crate) fn settings_action_json(node: u64, settings: &SettingsModel) -> Optio
         return Some(json!({"type":"streamkitAddonRemoveRequested", "transportUrl":url}));
     }
     if node == fluxa_ui::NODE_SETTINGS_METADATAKIT_CLEAR_CACHE {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let stamp = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_millis());
         return Some(
             json!({"type":"settingsChanged", "key":"metadatakitCacheEpoch", "value":stamp.to_string()}),

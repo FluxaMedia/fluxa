@@ -27,16 +27,13 @@ class MainActivity : Activity() {
     private lateinit var host: NativeVideoHost
     private val gson = Gson()
     private var pipState = 0
+    private var stopped = false
+    private var leftPip = false
+    private var pickingFont = false
 
     private val pipToggle = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             host.renderer.pushAction(gson.toJson(mapOf("type" to "mediaCommand", "command" to "toggle", "value" to 0)))
-        }
-    }
-
-    private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            host.renderer.pushAction(gson.toJson(mapOf("type" to "mediaCommand", "command" to "pause", "value" to 0)))
         }
     }
 
@@ -56,6 +53,11 @@ class MainActivity : Activity() {
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
+        if (!com.fluxa.app.BuildConfig.IS_TV) {
+            com.fluxa.app.ui.rust.NativeNotices.listener = { json ->
+                if (Notices.handle(applicationContext, json)) runOnUiThread { Notices.askPermission(this) }
+            }
+        }
         host = NativeVideoHost(this)
         com.fluxa.app.ui.rust.CloudflareSolver.start(this)
         host.onPlayingChanged = ::setPlaying
@@ -69,10 +71,10 @@ class MainActivity : Activity() {
         host.renderer.onOpenUrl = { url ->
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
         }
-        host.renderer.onExternalPlay = { url ->
-            val view = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*")
-            runCatching { startActivity(Intent.createChooser(view, null)) }
+        host.renderer.onExternalPlay = { request ->
+            if (!ExternalPlayer.open(this, request)) host.renderer.externalFailed()
         }
+        if (FontPicker.available(this)) host.renderer.onFontRequest = ::pickFont
         host.renderer.onInstallApk = { path -> ApkInstaller.install(this, path) }
         host.renderer.onNativeAction = { Log.i("FluxaNativeRenderer", "Unhandled native actions: $it") }
         host.renderer.dispatchCoreCommand(
@@ -86,7 +88,6 @@ class MainActivity : Activity() {
             val filter = IntentFilter(PIP_TOGGLE)
             ContextCompat.registerReceiver(this, pipToggle, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
-        ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContentView(host)
         host.renderer.requestFocus()
 
@@ -106,13 +107,50 @@ class MainActivity : Activity() {
         handleIntent(intent)
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FontPicker.REQUEST) {
+            pickingFont = false
+            takeFont(data?.data.takeIf { resultCode == RESULT_OK })
+            return
+        }
+        if (requestCode != ExternalPlayer.REQUEST) return
+        val position = ExternalPlayer.result(data) ?: return
+        host.renderer.externalFinished(position.positionMs, position.durationMs)
+    }
+
+    private fun pickFont() {
+        pickingFont = true
+        runCatching { FontPicker.open(this) }.onFailure {
+            pickingFont = false
+            host.renderer.fontPickFailed(it.toString())
+        }
+    }
+
+    private fun takeFont(uri: Uri?) {
+        if (uri == null) {
+            host.renderer.fontPicked(null)
+            return
+        }
+        val context = applicationContext
+        Thread {
+            val copy = runCatching { FontPicker.copy(context, uri) }
+            runOnUiThread {
+                copy.onSuccess(host.renderer::fontPicked)
+                    .onFailure { host.renderer.fontPickFailed(it.toString()) }
+            }
+        }.start()
+    }
+
     override fun onResume() {
         super.onResume()
+        leftPip = false
         ApkInstaller.resume(this)
     }
 
     override fun onDestroy() {
-        unregisterReceiver(screenOff)
         if (Build.VERSION.SDK_INT >= 26 && !com.fluxa.app.BuildConfig.IS_TV) unregisterReceiver(pipToggle)
         super.onDestroy()
     }
@@ -145,7 +183,7 @@ class MainActivity : Activity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipState == 0) return
+        if (pipState == 0 || pickingFont) return
         val params = pipParams() ?: return
         enterPictureInPictureMode(params)
     }
@@ -153,10 +191,20 @@ class MainActivity : Activity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         host.onPictureInPictureChanged(isInPictureInPictureMode)
+        if (isInPictureInPictureMode) return
+        leftPip = true
+        if (stopped) host.pause()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        stopped = false
     }
 
     override fun onStop() {
         super.onStop()
+        stopped = true
+        if (leftPip) host.pause() else if (!isChangingConfigurations) host.pauseUnlessBackground()
         if (!com.fluxa.app.BuildConfig.IS_TV) return
         val feed = host.renderer.launcherFeed() ?: return
         val context = applicationContext
@@ -185,6 +233,11 @@ class MainActivity : Activity() {
         val query = intent.getStringExtra(android.app.SearchManager.QUERY) ?: intent.getStringExtra("query")
         if (query != null && intent.action in searchActions) {
             host.renderer.pushAction(gson.toJson(mapOf("type" to "search", "query" to query)))
+        }
+        intent.getStringExtra(Notices.SERIES)?.let { id ->
+            intent.removeExtra(Notices.SERIES)
+            host.renderer.pushAction(gson.toJson(mapOf("type" to "detail", "id" to id, "itemType" to "series")))
+            return
         }
         val data = intent.data
         if (intent.action == Intent.ACTION_VIEW && (data?.scheme == "content" || data?.scheme == "file")) {

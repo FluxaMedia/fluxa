@@ -5,7 +5,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+use web_time::{Instant, SystemTime};
+use web_time::UNIX_EPOCH;
 
 const SOLVE_TIMEOUT: Duration = Duration::from_secs(18);
 const STORE_KEY: &str = "cf_clearance";

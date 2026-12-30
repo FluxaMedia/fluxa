@@ -6,30 +6,51 @@ const MIPMAPPED_ARTWORK_SIDE: usize = 256;
 use super::texture::{ArtworkTexture, Pixels, Uploader};
 use fluxa_artwork::total_memory_kb;
 
-fn artwork_options(image: &egui::ColorImage, animated: bool) -> egui::TextureOptions {
+fn artwork_options(image: &fluxa_ui::gfx::ColorImage, animated: bool) -> fluxa_ui::gfx::TextureOptions {
     if animated || image.size[0].max(image.size[1]) > MIPMAPPED_ARTWORK_SIDE {
-        return egui::TextureOptions::LINEAR;
+        return fluxa_ui::gfx::TextureOptions::LINEAR;
     }
-    egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear))
+    fluxa_ui::gfx::TextureOptions::MIPMAPPED
 }
 // Android uses the same initial-document prefetch contract as desktop. This
 // is still bounded, but avoids evicting visible cards while the remaining
 // shelves finish decoding.
-const MAX_CONVERTING: usize = 8;
-const UPLOAD_BYTES: usize = 8 * 1024 * 1024;
-const LOW_MEMORY_UPLOAD_BYTES: usize = 3 * 1024 * 1024 / 2;
+const MAX_WAITING_UPLOADS: usize = 8;
+const UPLOAD_BYTES: usize = 2 * 1024 * 1024;
+const LOW_MEMORY_UPLOAD_BYTES: usize = 384 * 1024;
+const LONGEST_HOLD: Duration = Duration::from_millis(600);
 const MIN_ARTWORK_TEXTURES: usize = 128;
 const MAX_ARTWORK_TEXTURES: usize = 1024;
 const MIN_DECODED_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 384 * 1024 * 1024;
 const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
+const MIN_REEL_BYTES: usize = 32 * 1024 * 1024;
+const MAX_REEL_BYTES: usize = 192 * 1024 * 1024;
+const TILES_TOGETHER: Duration = Duration::from_millis(8);
 const LOW_MEMORY_TEXTURE_SHARE: u64 = 10;
 const LOW_MEMORY_DECODED_SHARE: u64 = 7;
 
-fn color_image(size: [usize; 2], raw: Vec<u8>) -> egui::ColorImage {
+fn pixels(prepared: &mut fluxa_artwork::PreparedArtwork) -> (Pixels, u32, u32) {
+    let packed = prepared.packed.take();
+    let (width, height) = packed.as_ref().map_or_else(
+        || (prepared.image.width(), prepared.image.height()),
+        |packed| (packed.width, packed.height),
+    );
+    let raw = std::mem::replace(&mut prepared.image, image::RgbaImage::new(0, 0)).into_raw();
+    let image = match packed {
+        Some(packed) => Pixels::Packed(packed),
+        None => Pixels::Color(Arc::new(color_image(
+            [width as usize, height as usize],
+            raw,
+        ))),
+    };
+    (image, width, height)
+}
+
+fn color_image(size: [usize; 2], raw: Vec<u8>) -> fluxa_ui::gfx::ColorImage {
     let pixels =
         bytemuck::try_cast_vec(raw).unwrap_or_else(|(_, raw)| bytemuck::cast_slice(&raw).to_vec());
-    egui::ColorImage::new(size, pixels)
+    fluxa_ui::gfx::ColorImage::new(size, pixels)
 }
 
 fn decoded_budget(total_kb: Option<u64>) -> usize {
@@ -62,12 +83,8 @@ impl clru::WeightScale<String, Pixels> for ImageWeight {
     }
 }
 
-type DecodedCache = clru::CLruCache<
-    String,
-    Pixels,
-    std::collections::hash_map::RandomState,
-    ImageWeight,
->;
+type DecodedCache =
+    clru::CLruCache<String, Pixels, std::collections::hash_map::RandomState, ImageWeight>;
 
 struct ConvertedArtwork {
     source_url: String,
@@ -79,17 +96,23 @@ struct ConvertedArtwork {
     image: Pixels,
     transparent_ratio: f32,
     tones: [[u8; 3]; 2],
-    focus: std::sync::Arc<[f32]>,
+    focus: std::sync::Arc<fluxa_artwork::Framing>,
+    frost: std::sync::Arc<[u8]>,
+}
+
+#[derive(Clone, Copy)]
+struct TextureUse {
+    last: u64,
+    frame: Option<u64>,
 }
 
 pub(crate) struct ArtworkLoader {
-    converted_tx: std::sync::mpsc::Sender<ConvertedArtwork>,
-    converted_rx: std::sync::mpsc::Receiver<ConvertedArtwork>,
-    converting: Arc<std::sync::atomic::AtomicUsize>,
+    converted: std::collections::VecDeque<ConvertedArtwork>,
+    held_since: Option<Instant>,
     pub(crate) fetcher: ArtworkFetcher,
     textures: HashMap<String, ArtworkTexture>,
     pub(crate) uploader: Option<Uploader>,
-    emoji: HashMap<String, Option<egui::TextureHandle>>,
+    emoji: HashMap<String, Option<fluxa_ui::gfx::TextureHandle>>,
     emoji_pending: Vec<String>,
     animations: HashMap<String, ArtworkAnimation>,
     animation_checked: HashSet<String>,
@@ -97,15 +120,17 @@ pub(crate) struct ArtworkLoader {
     animation_slots: HashSet<String>,
     animation_inflight: HashSet<String>,
     latest_keys: HashMap<String, String>,
-    texture_last_used: HashMap<String, u64>,
-    texture_frame: HashMap<String, u64>,
-    prefetch_keys: HashSet<String>,
+    uses: HashMap<fluxa_ui::gfx::TextureId, TextureUse, fluxa_ui::FastBuild>,
     decoded: DecodedCache,
-    context: Option<egui::Context>,
+    backdrop: Option<(String, String, [u32; 2])>,
+    context: Option<fluxa_ui::gfx::Context>,
     frame: u64,
     transparent_pixel_ratio: HashMap<String, f32>,
     pub(crate) tones: HashMap<String, [[u8; 3]; 2]>,
-    focus: HashMap<String, std::sync::Arc<[f32]>>,
+    focus: HashMap<String, std::sync::Arc<fluxa_artwork::Framing>>,
+    frost: HashMap<String, std::sync::Arc<[u8]>>,
+    frosted: HashMap<String, fluxa_ui::gfx::TextureHandle>,
+    wash: Option<super::wash::Wash>,
     access_counter: u64,
     disabled: bool,
 }
@@ -115,12 +140,91 @@ pub(crate) struct ArtworkAnimation {
     target_size: [u32; 2],
     size: [u32; 2],
     stream: Option<AnimationStream>,
+    reel: Reel,
 }
 
 struct AnimationStream {
-    frames: std::sync::mpsc::Receiver<fluxa_artwork::stream::StreamFrame>,
-    held: Option<fluxa_artwork::stream::StreamFrame>,
+    frames: std::sync::mpsc::Receiver<AnimationFrame>,
     next_frame_at: Instant,
+}
+
+struct AnimationFrame {
+    image: Arc<fluxa_ui::gfx::ColorImage>,
+    duration: Duration,
+    restarted: bool,
+}
+
+#[derive(Default)]
+struct Reel {
+    frames: Vec<AnimationFrame>,
+    bytes: usize,
+    state: ReelState,
+}
+
+#[derive(Default, Clone, Copy, PartialEq)]
+enum ReelState {
+    #[default]
+    Recording,
+    Playing(usize),
+    TooLong,
+}
+
+impl Reel {
+    fn blank(source: &fluxa_artwork::stream::MediaSource) -> Self {
+        Self {
+            state: match source {
+                fluxa_artwork::stream::MediaSource::Bytes(_) => ReelState::Recording,
+                fluxa_artwork::stream::MediaSource::Video(_) => ReelState::TooLong,
+            },
+            ..Default::default()
+        }
+    }
+
+    fn complete(&self) -> bool {
+        matches!(self.state, ReelState::Playing(_))
+    }
+
+    fn keep(&mut self, frame: &AnimationFrame, free: usize) {
+        if self.state != ReelState::Recording {
+            return;
+        }
+        if frame.restarted {
+            self.state = ReelState::Playing(1 % self.frames.len().max(1));
+            return;
+        }
+        let bytes = frame.image.pixels.len() * 4;
+        if bytes > free {
+            *self = Self {
+                state: ReelState::TooLong,
+                ..Default::default()
+            };
+            return;
+        }
+        self.bytes += bytes;
+        self.frames.push(AnimationFrame {
+            image: frame.image.clone(),
+            ..*frame
+        });
+    }
+
+    fn play(&mut self) -> Option<AnimationFrame> {
+        let ReelState::Playing(at) = &mut self.state else {
+            return None;
+        };
+        let frame = &self.frames[*at];
+        *at = (*at + 1) % self.frames.len();
+        Some(AnimationFrame {
+            image: frame.image.clone(),
+            ..*frame
+        })
+    }
+}
+
+fn reel_budget(total_kb: Option<u64>) -> usize {
+    if fluxa_artwork::low_memory() {
+        return 0;
+    }
+    total_kb.map_or(MIN_REEL_BYTES, |kb| (kb * 1024 / 128) as usize).clamp(MIN_REEL_BYTES, MAX_REEL_BYTES)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -158,6 +262,13 @@ impl fluxa_artwork::stream::FrameDecoder for VideoClip {
 }
 
 impl AnimationStream {
+    fn recorded() -> Self {
+        Self {
+            frames: std::sync::mpsc::sync_channel(0).1,
+            next_frame_at: Instant::now(),
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn spawn(source: fluxa_artwork::stream::MediaSource, target_size: [u32; 2]) -> Self {
         let (sender, frames) = std::sync::mpsc::sync_channel(2);
@@ -177,6 +288,12 @@ impl AnimationStream {
                     return;
                 };
                 while let Ok(frame) = stream.next_frame() {
+                    let size = [frame.image.width() as usize, frame.image.height() as usize];
+                    let frame = AnimationFrame {
+                        image: Arc::new(color_image(size, frame.image.into_raw())),
+                        duration: frame.duration,
+                        restarted: stream.restarted(),
+                    };
                     if sender.send(frame).is_err() {
                         break;
                     }
@@ -184,7 +301,6 @@ impl AnimationStream {
             });
         Self {
             frames,
-            held: None,
             next_frame_at: Instant::now(),
         }
     }
@@ -194,7 +310,6 @@ impl AnimationStream {
         let (_, frames) = std::sync::mpsc::sync_channel(1);
         Self {
             frames,
-            held: None,
             next_frame_at: Instant::now(),
         }
     }
@@ -206,7 +321,6 @@ impl ArtworkLoader {
         let workers = std::thread::available_parallelism()
             .map_or(2, |cores| cores.get() / 2)
             .clamp(2, 4);
-        let (converted_tx, converted_rx) = std::sync::mpsc::channel();
         Self {
             fetcher: ArtworkFetcher::new(cache_dir, workers),
             textures: HashMap::new(),
@@ -215,16 +329,14 @@ impl ArtworkLoader {
             emoji_pending: Vec::new(),
             animations: HashMap::new(),
             animation_checked: HashSet::new(),
-            converted_tx,
-            converted_rx,
-            converting: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            converted: std::collections::VecDeque::new(),
+            held_since: None,
             active_animations: HashSet::new(),
             animation_slots: HashSet::new(),
             animation_inflight: HashSet::new(),
             latest_keys: HashMap::new(),
-            texture_last_used: HashMap::new(),
-            texture_frame: HashMap::new(),
-            prefetch_keys: HashSet::new(),
+            uses: HashMap::default(),
+            backdrop: None,
             decoded: DecodedCache::with_config(
                 clru::CLruCacheConfig::new(
                     std::num::NonZeroUsize::new(if low_memory {
@@ -241,12 +353,15 @@ impl ArtworkLoader {
             transparent_pixel_ratio: HashMap::new(),
             tones: HashMap::new(),
             focus: HashMap::new(),
+            frost: HashMap::new(),
+            frosted: HashMap::new(),
+            wash: None,
             access_counter: 0,
             disabled: std::env::var_os("FLUXA_NATIVE_DISABLE_ARTWORK").is_some(),
         }
     }
 
-    pub(crate) fn emoji(&mut self, cluster: &str) -> Option<egui::TextureId> {
+    pub(crate) fn emoji(&mut self, cluster: &str) -> Option<fluxa_ui::gfx::TextureId> {
         match self.emoji.get(cluster) {
             Some(texture) => texture.as_ref().map(|texture| texture.id()),
             None => {
@@ -258,7 +373,7 @@ impl ArtworkLoader {
         }
     }
 
-    fn rasterize_emoji(&mut self, context: &egui::Context) {
+    fn rasterize_emoji(&mut self, context: &fluxa_ui::gfx::Context) {
         let Some(rasterize) = crate::EMOJI_RASTERIZER.get() else {
             return;
         };
@@ -268,92 +383,122 @@ impl ArtworkLoader {
         }
         for cluster in pending {
             let texture = rasterize(&cluster, 96).map(|(width, height, rgba)| {
-                let image = egui::ColorImage::from_rgba_unmultiplied(
+                let image = fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(
                     [width as usize, height as usize],
                     &rgba,
                 );
                 context.load_texture(
-                    format!("emoji:{cluster}"),
                     image,
-                    egui::TextureOptions::LINEAR,
+                    fluxa_ui::gfx::TextureOptions::LINEAR,
                 )
             });
             self.emoji.insert(cluster, texture);
         }
     }
 
-    pub(crate) fn poll(&mut self, context: &egui::Context) {
+    pub(crate) fn poll(&mut self, context: &fluxa_ui::gfx::Context, gate: impl FnOnce()) {
         self.context.get_or_insert_with(|| context.clone());
         self.rasterize_emoji(context);
-        self.ingest(context);
+        self.ingest(context, gate);
         self.advance_animations(context);
+        if let Some(wash) = &mut self.wash {
+            wash.advance(context);
+        }
     }
 
-    pub(crate) fn ingest(&mut self, context: &egui::Context) -> bool {
-        let budget = if fluxa_artwork::low_memory() {
+    pub(crate) fn hold_uploads(&mut self, moving: bool) {
+        self.held_since = moving.then(|| self.held_since.unwrap_or_else(Instant::now));
+    }
+
+    fn uploads_held(&mut self) -> bool {
+        let Some(since) = self.held_since else {
+            return false;
+        };
+        if since.elapsed() < LONGEST_HOLD {
+            return true;
+        }
+        self.held_since = Some(Instant::now());
+        false
+    }
+
+    fn is_backdrop(&self, key: &str) -> bool {
+        self.backdrop.as_ref().is_some_and(|(wanted, ..)| wanted == key)
+    }
+
+    pub(crate) fn backdrop_loading(&self) -> bool {
+        self.backdrop.as_ref().is_some_and(|(key, url, size)| {
+            !self.textures.contains_key(key) && !self.failed(url, *size)
+        })
+    }
+
+    fn keep(&mut self, mut prepared: fluxa_artwork::PreparedArtwork) {
+        let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
+        let (image, ..) = pixels(&mut prepared);
+        self.transparent_pixel_ratio
+            .insert(key.clone(), prepared.transparent_ratio);
+        self.tones.insert(key.clone(), prepared.tones);
+        self.focus.insert(key.clone(), prepared.focus);
+        self.frost.insert(key.clone(), prepared.frost);
+        let _ = self.decoded.put_with_weight(key, image);
+    }
+
+    pub(crate) fn ingest(&mut self, context: &fluxa_ui::gfx::Context, gate: impl FnOnce()) -> bool {
+        let budget = if self.uploads_held() {
+            0
+        } else if fluxa_artwork::low_memory() {
             LOW_MEMORY_UPLOAD_BYTES
         } else {
             UPLOAD_BYTES
         };
-        let room = MAX_CONVERTING
-            .saturating_sub(self.converting.load(std::sync::atomic::Ordering::Relaxed));
+        let room = MAX_WAITING_UPLOADS.saturating_sub(self.converted.len());
         for mut prepared in self.fetcher.poll(room) {
+            if prepared.prefetch && prepared.animation_source.is_none() {
+                self.keep(prepared);
+                continue;
+            }
             let animation_source = prepared.animation_source.take();
-            let packed = prepared.packed.take();
-            let (width, height) = packed.as_ref().map_or_else(
-                || (prepared.image.width(), prepared.image.height()),
-                |packed| (packed.width, packed.height),
-            );
-            let raw =
-                std::mem::replace(&mut prepared.image, image::RgbaImage::new(0, 0)).into_raw();
-            let sender = self.converted_tx.clone();
-            self.converting
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let job = move || {
-                fluxa_artwork::lower_thread_priority();
-                let image = match packed {
-                    Some(packed) => Pixels::Packed(packed),
-                    None => Pixels::Color(Arc::new(color_image(
-                        [width as usize, height as usize],
-                        raw,
-                    ))),
-                };
-                let _ = sender.send(ConvertedArtwork {
-                    source_url: prepared.source_url,
-                    target_size: prepared.target_size,
-                    animation_requested: prepared.animation_requested,
-                    animation_source,
-                    width,
-                    height,
-                    image,
-                    transparent_ratio: prepared.transparent_ratio,
-                    tones: prepared.tones,
-                    focus: prepared.focus,
-                });
+            let (image, width, height) = pixels(&mut prepared);
+            let key = fluxa_artwork::request_key(&prepared.source_url, prepared.target_size);
+            let slot = if self.is_backdrop(&key) {
+                0
+            } else {
+                self.converted.len()
             };
-            #[cfg(not(target_arch = "wasm32"))]
-            let _ = std::thread::Builder::new()
-                .name("fluxa-convert".into())
-                .spawn(job);
-            #[cfg(target_arch = "wasm32")]
-            job();
+            self.converted.insert(slot, ConvertedArtwork {
+                source_url: prepared.source_url,
+                target_size: prepared.target_size,
+                animation_requested: prepared.animation_requested,
+                animation_source,
+                width,
+                height,
+                image,
+                transparent_ratio: prepared.transparent_ratio,
+                tones: prepared.tones,
+                focus: prepared.focus,
+                frost: prepared.frost,
+            });
         }
         let mut ready = Vec::new();
         let mut uploading = 0;
-        while uploading < budget {
-            let Ok(converted) = self.converted_rx.try_recv() else {
+        while let Some(next) = self.converted.front() {
+            let backdrop = self.is_backdrop(&fluxa_artwork::request_key(
+                &next.source_url,
+                next.target_size,
+            ));
+            if uploading >= budget && !backdrop {
+                break;
+            }
+            let Some(converted) = self.converted.pop_front() else {
                 break;
             };
-            let key = fluxa_artwork::request_key(&converted.source_url, converted.target_size);
-            if converted.animation_requested || !self.prefetch_keys.contains(&key) {
-                uploading += converted.image.bytes();
-            }
+            uploading += converted.image.bytes();
             ready.push(converted);
         }
         let arrived = !ready.is_empty();
+        if arrived {
+            gate();
+        }
         for converted in ready {
-            self.converting
-                .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
             let url = converted.source_url;
             let target_size = converted.target_size;
             let animation_requested = converted.animation_requested;
@@ -386,18 +531,16 @@ impl ArtworkLoader {
             let transparent_ratio = converted.transparent_ratio;
             let tones = converted.tones;
             let focus = converted.focus;
+            let frost = converted.frost;
             let image = converted.image;
             if !animated {
                 self.transparent_pixel_ratio
                     .insert(key.clone(), transparent_ratio);
                 self.tones.insert(key.clone(), tones);
                 self.focus.insert(key.clone(), focus);
-                let prefetched = self.prefetch_keys.remove(&key);
-                if prefetched || !fluxa_artwork::low_memory() {
+                self.frost.insert(key.clone(), frost);
+                if !fluxa_artwork::low_memory() {
                     let _ = self.decoded.put_with_weight(key.clone(), image.clone());
-                }
-                if prefetched {
-                    continue;
                 }
             }
             let Some(texture) = self.create_texture(context, &key, image, animated) else {
@@ -409,8 +552,10 @@ impl ArtworkLoader {
                 self.animation_checked.insert(key.clone());
             }
             self.access_counter = self.access_counter.wrapping_add(1);
-            self.texture_last_used
-                .insert(key.clone(), self.access_counter);
+            if let Some(replaced) = self.textures.get(&key) {
+                self.uses.remove(&replaced.id());
+            }
+            self.uses.insert(texture.id(), TextureUse { last: self.access_counter, frame: None });
             self.textures.insert(key.clone(), texture);
             if let Some(source) = converted.animation_source {
                 if fluxa_artwork::low_memory() {
@@ -421,13 +566,10 @@ impl ArtworkLoader {
                         .cloned()
                         .collect::<Vec<_>>();
                     for other in stale {
-                        self.textures.remove(&other);
-                        self.texture_last_used.remove(&other);
-                        self.texture_frame.remove(&other);
-                        self.animations.remove(&other);
-                        self.animation_checked.remove(&other);
+                        self.evict(&other);
                     }
                 }
+                let reel = Reel::blank(&source);
                 self.animations.insert(
                     key,
                     ArtworkAnimation {
@@ -435,26 +577,15 @@ impl ArtworkLoader {
                         target_size,
                         size: [width, height],
                         stream: None,
+                        reel,
                     },
                 );
             }
             while self.over_texture_budget() {
-                let frame = self.frame;
-                let texture_frame = &self.texture_frame;
-                let Some(oldest) = self
-                    .texture_last_used
-                    .iter()
-                    .filter(|(key, _)| texture_frame.get(*key).is_none_or(|used| used + 1 < frame))
-                    .min_by_key(|(_, last_used)| *last_used)
-                    .map(|(key, _)| key.clone())
-                else {
+                let Some(oldest) = self.oldest_idle(|_| true) else {
                     break;
                 };
-                self.textures.remove(&oldest);
-                self.texture_last_used.remove(&oldest);
-                self.texture_frame.remove(&oldest);
-                self.animations.remove(&oldest);
-                self.animation_checked.remove(&oldest);
+                self.evict(&oldest);
             }
             self.evict_idle_animations();
             let (static_bytes, animation_bytes) = self.resident_bytes();
@@ -472,14 +603,18 @@ impl ArtworkLoader {
         arrived
     }
 
-    fn advance_animations(&mut self, context: &egui::Context) {
+    fn advance_animations(&mut self, context: &fluxa_ui::gfx::Context) {
         let now = Instant::now();
         let active = std::mem::take(&mut self.active_animations);
         for (key, animation) in &mut self.animations {
             if !active.contains(key) {
                 animation.stream = None;
+                if !animation.reel.complete() {
+                    animation.reel = Reel::blank(&animation.source);
+                }
             }
         }
+        let mut free = self.free_reel_bytes(&active);
         let mut next_frame_in = None;
         for key in &active {
             let Some(animation) = self.animations.get_mut(key) else {
@@ -488,11 +623,10 @@ impl ArtworkLoader {
             let Some(stream) = animation.stream.as_mut() else {
                 continue;
             };
-            if now >= stream.next_frame_at {
-                if stream.held.is_none() {
-                    stream.held = stream.frames.try_recv().ok();
-                }
-                if let Some(frame) = stream.held.take() {
+            if now + TILES_TOGETHER >= stream.next_frame_at {
+                let recorded = animation.reel.play();
+                let replayed = recorded.is_some();
+                if let Some(frame) = recorded.or_else(|| stream.frames.try_recv().ok()) {
                     let behind = now.saturating_duration_since(stream.next_frame_at);
                     let base = if behind > frame.duration * 2 {
                         now
@@ -500,17 +634,18 @@ impl ArtworkLoader {
                         stream.next_frame_at
                     };
                     stream.next_frame_at = base + frame.duration;
-                    if let Some(ArtworkTexture::Managed(texture)) = self.textures.get_mut(key) {
-                        let (width, height) = (frame.image.width(), frame.image.height());
-                        animation.size = [width, height];
-                        let image =
-                            color_image([width as usize, height as usize], frame.image.into_raw());
-                        texture.set(
-                            egui::ImageData::Color(Arc::new(image)),
-                            egui::TextureOptions::LINEAR,
-                        );
+                    if !replayed {
+                        let before = animation.reel.bytes;
+                        animation.reel.keep(&frame, free);
+                        free = (free + before).saturating_sub(animation.reel.bytes);
+                        if animation.reel.complete() {
+                            stream.frames = AnimationStream::recorded().frames;
+                        }
                     }
-                    context.request_repaint();
+                    if let Some(ArtworkTexture::Managed(texture)) = self.textures.get_mut(key) {
+                        animation.size = frame.image.size.map(|side| side as u32);
+                        texture.set(frame.image, fluxa_ui::gfx::TextureOptions::LINEAR);
+                    }
                 }
             }
             let wait = if now >= stream.next_frame_at {
@@ -524,6 +659,31 @@ impl ArtworkLoader {
         if let Some(wait) = next_frame_in {
             context.request_repaint_after(wait.max(Duration::from_millis(1)));
         }
+    }
+
+    fn free_reel_bytes(&mut self, active: &HashSet<String>) -> usize {
+        let budget = reel_budget(total_memory_kb());
+        let mut held = self.animations.values().map(|animation| animation.reel.bytes).sum::<usize>();
+        while held + budget / 8 > budget {
+            let used = |key: &String| {
+                let texture = self.textures.get(key)?;
+                self.uses.get(&texture.id()).map(|used| used.last)
+            };
+            let Some(idle) = self
+                .animations
+                .iter()
+                .filter(|(key, animation)| !active.contains(*key) && !animation.reel.frames.is_empty())
+                .min_by_key(|(key, _)| used(key))
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(animation) = self.animations.get_mut(&idle) {
+                held -= animation.reel.bytes;
+                animation.reel = Reel::blank(&animation.source);
+            }
+        }
+        budget.saturating_sub(held)
     }
 
     pub(crate) fn resident_bytes(&self) -> (usize, usize) {
@@ -547,6 +707,36 @@ impl ArtworkLoader {
         self.resident_bytes().0 as u64 > budget
     }
 
+    fn oldest_idle(&self, wanted: impl Fn(&String) -> bool) -> Option<String> {
+        self.textures
+            .iter()
+            .filter(|(key, _)| wanted(key))
+            .map(|(key, texture)| (key, self.uses.get(&texture.id())))
+            .filter(|(_, used)| {
+                used.and_then(|used| used.frame)
+                    .is_none_or(|frame| frame + 1 < self.frame)
+            })
+            .min_by_key(|(_, used)| used.map_or(0, |used| used.last))
+            .map(|(key, _)| key.clone())
+    }
+
+    fn evict(&mut self, key: &str) {
+        if let Some(texture) = self.textures.remove(key) {
+            self.uses.remove(&texture.id());
+        }
+        self.animations.remove(key);
+        self.animation_checked.remove(key);
+    }
+
+    pub(crate) fn mark_used(&mut self, id: fluxa_ui::gfx::TextureId) -> bool {
+        let Some(used) = self.uses.get_mut(&id) else {
+            return false;
+        };
+        self.access_counter = self.access_counter.wrapping_add(1);
+        *used = TextureUse { last: self.access_counter, frame: Some(self.frame) };
+        true
+    }
+
     fn evict_idle_animations(&mut self) {
         let budget = if fluxa_artwork::low_memory() {
             MAX_IDLE_ANIMATION_BYTES / 4
@@ -554,32 +744,17 @@ impl ArtworkLoader {
             MAX_IDLE_ANIMATION_BYTES
         };
         while self.resident_bytes().1 > budget {
-            let frame = self.frame;
-            let Some(oldest) = self
-                .animations
-                .keys()
-                .filter(|key| {
-                    !self.active_animations.contains(*key)
-                        && self
-                            .texture_frame
-                            .get(*key)
-                            .is_none_or(|used| used + 1 < frame)
-                })
-                .min_by_key(|key| self.texture_last_used.get(*key).copied().unwrap_or(0))
-                .cloned()
-            else {
+            let Some(oldest) = self.oldest_idle(|key| {
+                self.animations.contains_key(key) && !self.active_animations.contains(key)
+            }) else {
                 break;
             };
-            self.textures.remove(&oldest);
-            self.texture_last_used.remove(&oldest);
-            self.texture_frame.remove(&oldest);
-            self.animations.remove(&oldest);
-            self.animation_checked.remove(&oldest);
+            self.evict(&oldest);
         }
     }
 
     pub(crate) fn converting(&self) -> bool {
-        self.converting.load(std::sync::atomic::Ordering::Relaxed) > 0
+        !self.converted.is_empty()
     }
 
     pub(crate) fn next_animation_frame(&self) -> Option<Instant> {
@@ -626,24 +801,23 @@ impl ArtworkLoader {
             self.animation_slots.insert(key.clone());
         }
         self.access_counter = self.access_counter.wrapping_add(1);
-        if self.textures.contains_key(&key) {
-            self.texture_last_used
-                .insert(key.clone(), self.access_counter);
-            self.texture_frame.insert(key.clone(), self.frame);
+        if let Some(texture) = self.textures.get(&key) {
+            self.uses.insert(texture.id(), TextureUse { last: self.access_counter, frame: Some(self.frame) });
         }
         if let Some(animation) = self.animations.get_mut(&key) {
             if animation.stream.is_none() {
-                animation.stream = Some(AnimationStream::spawn(
-                    animation.source.clone(),
-                    animation.target_size,
-                ));
+                animation.stream = Some(if animation.reel.complete() {
+                    AnimationStream::recorded()
+                } else {
+                    AnimationStream::spawn(animation.source.clone(), animation.target_size)
+                });
             }
             let size = animation.size;
             let texture = self.textures.get(&key)?;
             self.active_animations.insert(key.clone());
             return Some(AnimatedTexture {
                 texture: texture.id(),
-                uv: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                uv: fluxa_geom::Rect::from_min_max(fluxa_geom::pos2(0.0, 0.0), fluxa_geom::pos2(1.0, 1.0)),
                 image_size: size,
             });
         }
@@ -680,7 +854,7 @@ impl ArtworkLoader {
         let texture = self.texture_for_priority(Some(&source_url), target_size, priority)?;
         Some(AnimatedTexture {
             texture,
-            uv: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            uv: fluxa_geom::Rect::from_min_max(fluxa_geom::pos2(0.0, 0.0), fluxa_geom::pos2(1.0, 1.0)),
             image_size: self.size(Some(&source_url))?,
         })
     }
@@ -718,24 +892,22 @@ impl ArtworkLoader {
 
     fn upload(
         &mut self,
-        context: &egui::Context,
+        context: &fluxa_ui::gfx::Context,
         url: String,
         key: String,
         image: Pixels,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<fluxa_ui::gfx::TextureId> {
         let texture = self.create_texture(context, &key, image, false)?;
         let id = texture.id();
         self.latest_keys.insert(url, key.clone());
-        self.texture_last_used
-            .insert(key.clone(), self.access_counter);
-        self.texture_frame.insert(key.clone(), self.frame);
+        self.uses.insert(id, TextureUse { last: self.access_counter, frame: Some(self.frame) });
         self.textures.insert(key, texture);
         Some(id)
     }
 
     fn create_texture(
         &self,
-        context: &egui::Context,
+        context: &fluxa_ui::gfx::Context,
         key: &str,
         image: Pixels,
         animated: bool,
@@ -744,8 +916,7 @@ impl ArtworkLoader {
             Pixels::Color(image) => {
                 let options = artwork_options(&image, animated);
                 Some(ArtworkTexture::Managed(context.load_texture(
-                    format!("fluxa-native-artwork-{key}"),
-                    egui::ImageData::Color(image),
+                    image,
                     options,
                 )))
             }
@@ -756,7 +927,7 @@ impl ArtworkLoader {
         }
     }
 
-    pub(crate) fn texture(&mut self, url: Option<&str>) -> Option<egui::TextureId> {
+    pub(crate) fn texture(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
         self.texture_for_priority(url, [MAX_ARTWORK_SIDE; 2], ArtworkFetchPriority::Visible)
     }
 
@@ -765,7 +936,7 @@ impl ArtworkLoader {
         url: Option<&str>,
         target_size: [u32; 2],
         priority: ArtworkFetchPriority,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<fluxa_ui::gfx::TextureId> {
         if self.disabled {
             return None;
         }
@@ -778,31 +949,28 @@ impl ArtworkLoader {
         self.access_counter = self.access_counter.wrapping_add(1);
         if let Some(texture) = self.textures.get(&key) {
             if priority != ArtworkFetchPriority::Prefetch {
-                let id = texture.id();
-                match self.texture_last_used.get_mut(&key) {
-                    Some(used) => *used = self.access_counter,
-                    None => {
-                        self.texture_last_used
-                            .insert(key.clone(), self.access_counter);
-                    }
-                }
-                match self.texture_frame.get_mut(&key) {
-                    Some(frame) => *frame = self.frame,
-                    None => {
-                        self.texture_frame.insert(key, self.frame);
-                    }
-                }
-                return Some(id);
+                self.uses.insert(texture.id(), TextureUse { last: self.access_counter, frame: Some(self.frame) });
             }
             return Some(texture.id());
+        }
+        if priority == ArtworkFetchPriority::Hero {
+            self.backdrop = Some((key.clone(), url.clone(), target_size));
+        }
+        if let Some(at) = self
+            .converted
+            .iter()
+            .position(|waiting| waiting.target_size == target_size && waiting.source_url == url)
+        {
+            if priority == ArtworkFetchPriority::Hero {
+                self.converted.swap(0, at);
+            }
+            return None;
         }
         if priority == ArtworkFetchPriority::Prefetch {
             if self.decoded.contains(&key) {
                 return None;
             }
-            self.prefetch_keys.insert(key);
         } else {
-            self.prefetch_keys.remove(&key);
             if let Some(context) = self.context.clone()
                 && let Some(image) = if fluxa_artwork::low_memory() {
                     self.decoded.pop(&key)
@@ -835,6 +1003,14 @@ impl ArtworkLoader {
             .map(|texture| texture.size().map(|side| side as u32))
     }
 
+    pub(crate) fn opaque(&self, url: Option<&str>) -> bool {
+        url.and_then(fluxa_artwork::normalize_url)
+            .and_then(|url| self.latest_keys.get(&url))
+            .filter(|key| self.textures.contains_key(*key))
+            .and_then(|key| self.transparent_pixel_ratio.get(key))
+            .is_some_and(|ratio| *ratio <= 0.0)
+    }
+
     pub(crate) fn tones(&self, url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         let url = fluxa_artwork::normalize_url(url?)?;
         self.latest_keys
@@ -843,7 +1019,49 @@ impl ArtworkLoader {
             .copied()
     }
 
-    pub(crate) fn focus(&self, url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {
+    pub(crate) fn frosted(&mut self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
+        let url = fluxa_artwork::normalize_url(url?)?;
+        let key = self.latest_keys.get(&url)?;
+        if let Some(texture) = self.frosted.get(key) {
+            return Some(texture.id());
+        }
+        let pixels = self.frost.get(key)?;
+        let [width, height] = fluxa_artwork::FROST_SIZE.map(|side| side as usize);
+        let image = fluxa_ui::gfx::ColorImage::from_rgba_premultiplied([width, height], pixels);
+        let texture = self.context.as_ref()?.load_texture(image, fluxa_ui::gfx::TextureOptions::LINEAR);
+        let id = texture.id();
+        self.frosted.insert(key.clone(), texture);
+        Some(id)
+    }
+
+    pub(crate) fn wash(&mut self, url: Option<&str>, seconds: f32) -> Option<fluxa_ui::gfx::TextureId> {
+        let key = url
+            .and_then(fluxa_artwork::normalize_url)
+            .and_then(|url| self.latest_keys.get(&url))
+            .cloned();
+        let waiting = url.is_some() && key.as_ref().is_none_or(|key| !self.frost.contains_key(key));
+        if let Some(wash) = &self.wash
+            && (waiting || wash.shows(key.as_ref()))
+        {
+            return Some(wash.id());
+        }
+        let key = key.filter(|_| !waiting);
+        let pixels = match key.as_ref().and_then(|key| self.frost.get(key)) {
+            Some(frost) => fluxa_artwork::wash(frost),
+            None => fluxa_artwork::neutral_wash(),
+        };
+        let context = self.context.clone()?;
+        match &mut self.wash {
+            Some(wash) => {
+                wash.turn(key, pixels, seconds);
+                context.request_repaint();
+            }
+            None => self.wash = Some(super::wash::Wash::new(&context, key, pixels)),
+        }
+        self.wash.as_ref().map(super::wash::Wash::id)
+    }
+
+    pub(crate) fn focus(&self, url: Option<&str>) -> Option<std::sync::Arc<fluxa_artwork::Framing>> {
         let url = fluxa_artwork::normalize_url(url?)?;
         self.latest_keys
             .get(&url)
@@ -851,7 +1069,7 @@ impl ArtworkLoader {
             .cloned()
     }
 
-    pub(crate) fn cached_texture(&self, url: Option<&str>) -> Option<egui::TextureId> {
+    pub(crate) fn cached_texture(&self, url: Option<&str>) -> Option<fluxa_ui::gfx::TextureId> {
         let url = fluxa_artwork::normalize_url(url?)?;
         self.latest_keys
             .get(&url)
@@ -881,6 +1099,39 @@ mod tests {
         std::fs::write(path, bytes).unwrap();
     }
 
+    fn reel_frame(shade: u8, restarted: bool) -> super::AnimationFrame {
+        super::AnimationFrame {
+            image: std::sync::Arc::new(super::color_image([1, 1], vec![shade, 0, 0, 255])),
+            duration: std::time::Duration::from_millis(40),
+            restarted,
+        }
+    }
+
+    #[test]
+    fn recorded_loop_carries_on_where_the_decoder_stopped() {
+        let mut reel = super::Reel::default();
+        for shade in [1, 2, 3] {
+            reel.keep(&reel_frame(shade, false), 1024);
+        }
+        assert!(reel.play().is_none());
+        reel.keep(&reel_frame(1, true), 1024);
+        let shown = (0..5)
+            .map(|_| reel.play().unwrap().image.pixels[0][0])
+            .collect::<Vec<_>>();
+        assert_eq!(shown, [2, 3, 1, 2, 3]);
+        assert_eq!(reel.bytes, 12);
+    }
+
+    #[test]
+    fn loop_over_the_budget_keeps_streaming() {
+        let mut reel = super::Reel::default();
+        reel.keep(&reel_frame(1, false), 4);
+        reel.keep(&reel_frame(2, false), 0);
+        reel.keep(&reel_frame(1, true), 1024);
+        assert!(!reel.complete());
+        assert_eq!(reel.bytes, 0);
+    }
+
     #[test]
     fn animated_background_streams_into_one_texture() {
         let directory = std::env::temp_dir().join(format!("fluxa-media-{}", std::process::id()));
@@ -889,14 +1140,14 @@ mod tests {
         write_gif(&path);
         let url = path.to_string_lossy().into_owned();
 
-        let context = egui::Context::default();
+        let context = fluxa_ui::gfx::Context::default();
         let mut loader = ArtworkLoader::new(None);
         let started = Instant::now();
         let mut first = None;
         let mut last = None;
         let mut advanced = 0;
         while started.elapsed() < Duration::from_secs(5) && advanced < 4 {
-            loader.poll(&context);
+            loader.poll(&context, || {});
             loader.begin_frame();
             if let Some(media) =
                 loader.media_texture_for_priority(Some(&url), [64, 64], ArtworkFetchPriority::Hero)
@@ -926,12 +1177,12 @@ mod tests {
             .unwrap();
         let url = path.to_string_lossy().into_owned();
 
-        let context = egui::Context::default();
+        let context = fluxa_ui::gfx::Context::default();
         let mut loader = ArtworkLoader::new(None);
         let started = Instant::now();
         let mut media = None;
         while started.elapsed() < Duration::from_secs(5) && media.is_none() {
-            loader.poll(&context);
+            loader.poll(&context, || {});
             loader.begin_frame();
             media =
                 loader.media_texture_for_priority(Some(&url), [64, 64], ArtworkFetchPriority::Hero);
@@ -966,14 +1217,14 @@ mod tests {
         }
         let url = path.to_string_lossy().into_owned();
 
-        let context = egui::Context::default();
+        let context = fluxa_ui::gfx::Context::default();
         let mut loader = ArtworkLoader::new(None);
         let started = Instant::now();
         let mut sized = None;
         let mut advanced = 0;
         let mut last = None;
         while started.elapsed() < Duration::from_secs(20) && advanced < 6 {
-            loader.poll(&context);
+            loader.poll(&context, || {});
             loader.begin_frame();
             if let Some(media) =
                 loader.media_texture_for_priority(Some(&url), [64, 64], ArtworkFetchPriority::Hero)

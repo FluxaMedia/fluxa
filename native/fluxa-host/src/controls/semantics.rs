@@ -92,12 +92,15 @@ fn language(state: &RendererState) -> String {
 }
 
 fn player_label(state: &RendererState, id: u64) -> Option<String> {
+    let id = crate::skins::canonical(id);
     let session = state.player.as_ref()?;
     let model = session.model();
     let lang = language(state);
     let text = |key: &str| fluxa_ui::localized(key, &lang);
     Some(match id {
-        fluxa_ui::NODE_PLAYER_CLOSE | fluxa_ui::NODE_PLAYER_PANEL_CLOSE => text("player.close"),
+        fluxa_ui::NODE_PLAYER_CLOSE
+        | fluxa_ui::NODE_PLAYER_PANEL_CLOSE
+        | fluxa_ui::NODE_PLAYER_PANEL_DISMISS => text("player.close"),
         fluxa_ui::NODE_PLAYER_MINIMIZE => text("player.minimize"),
         fluxa_ui::NODE_PLAYER_EXPAND => text("player.expand"),
         fluxa_ui::NODE_PLAYER_TOGGLE => text(if model.paused {
@@ -113,6 +116,7 @@ fn player_label(state: &RendererState, id: u64) -> Option<String> {
         } else {
             "player.mute"
         }),
+        fluxa_ui::NODE_PLAYER_VOLUME => text("player.volume"),
         fluxa_ui::NODE_PLAYER_FULLSCREEN => text("player.fullscreen"),
         fluxa_ui::NODE_PLAYER_WATCH => text("watch.title"),
         fluxa_ui::NODE_PLAYER_SKIP => text("player.skip"),
@@ -122,8 +126,9 @@ fn player_label(state: &RendererState, id: u64) -> Option<String> {
         } else {
             "player.lock_controls"
         }),
-        fluxa_ui::NODE_PLAYER_INFO => text("player.stats_for_nerds"),
+        fluxa_ui::NODE_PLAYER_INFO => text("player.playback_summary"),
         fluxa_ui::NODE_PLAYER_CHANGE_SOURCE => text("player.change_source"),
+        fluxa_ui::NODE_PLAYER_EXTERNAL => text("common.external_player"),
         fluxa_ui::NODE_PLAYER_SETTINGS => text("player.settings"),
         fluxa_ui::NODE_PLAYER_TRACKS => text("player.audio_and_subtitles"),
         fluxa_ui::NODE_PLAYER_SPEED => text("player.speed"),
@@ -168,7 +173,7 @@ fn describe(
     if state.player.is_some() {
         if let Some(name) = player_label(state, id) {
             let model = state.player.as_ref().map(|player| player.model());
-            return match (id, model) {
+            return match (crate::skins::canonical(id), model) {
                 (fluxa_ui::NODE_PLAYER_SEEK, Some(model)) => {
                     let duration = model.duration.max(0.0);
                     let now = model
@@ -188,6 +193,14 @@ fn describe(
                         Some([0.0, duration, now]),
                     )
                 }
+                (fluxa_ui::NODE_PLAYER_VOLUME, Some(model)) => (
+                    Role::Slider,
+                    name,
+                    Some(format!("{:.0}%", model.volume)),
+                    None,
+                    false,
+                    Some([0.0, 100.0, model.volume]),
+                ),
                 (fluxa_ui::NODE_PLAYER_MUTE, Some(model)) => {
                     (Role::Switch, name, None, Some(model.muted), false, None)
                 }
@@ -307,14 +320,9 @@ pub(crate) fn activate_click(state: &mut RendererState, node: u64) -> bool {
         return false;
     };
     let target = state.access.clicks[index].id;
-    state.egui_events.push(egui::Event::AccessKitActionRequest(
-        egui::accesskit::ActionRequest {
-            action: egui::accesskit::Action::Click,
-            target_tree: egui::accesskit::TreeId::ROOT,
-            target_node: egui::accesskit::NodeId(target),
-            data: None,
-        },
-    ));
+    state
+        .input_events
+        .push(fluxa_input::Event::Activate(target));
     state.redraw_at = Some(Instant::now());
     true
 }
@@ -517,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn egui_click_targets_become_buttons_and_activate() {
+    fn click_targets_become_buttons_and_activate() {
         let host = FluxaHost::new(1.0, None);
         host.set_form_factor("desktop");
         host.surface_changed(1280, 800);

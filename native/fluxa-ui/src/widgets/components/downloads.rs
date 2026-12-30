@@ -1,6 +1,4 @@
-use crate::Space;
-use crate::geometry::dp::Dp;
-use crate::{DownloadGroup, DownloadRow, DownloadStatus, format_bytes, format_duration, localized};
+use crate::{DownloadRow, DownloadStatus, format_bytes, format_duration, localized};
 
 pub(crate) fn status_label(row: &DownloadRow, language: &str) -> String {
     match row.status {

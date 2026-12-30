@@ -22,17 +22,16 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
             })
         })
         .collect();
-    let columns = if form == UiFormFactor::Mobile {
-        2
-    } else {
-        (model.profiles.len() + usize::from(model.manage || empty)).clamp(1, 6)
-    };
+    let tiles = model.profiles.len() + usize::from(model.manage || empty);
+    let columns = tiles.clamp(1, if form == UiFormFactor::Mobile { 2 } else { 6 });
     let packs: Vec<_> = {
         let selected = model.draft.avatar_url.as_deref();
         let mut index = 0;
         model
-            .all_packs()
-            .into_iter()
+            .catalog
+            .iter()
+            .chain(model.picker.avatar_packs.iter())
+            .filter(|_| model.mode == ProfilesMode::Avatars)
             .map(|pack| {
                 let items: Vec<_> = pack
                     .avatars
@@ -71,6 +70,13 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
         .confirm_delete
         .as_deref()
         .and_then(|id| model.profile(id));
+    let avatar_size = if form == UiFormFactor::Mobile {
+        120
+    } else if crate::widgets::sidebar::is_tv() {
+        125
+    } else {
+        156
+    };
     serde_json::json!({
         "isSelect": model.mode == ProfilesMode::Select,
         "isForm": model.mode == ProfilesMode::Form,
@@ -125,7 +131,14 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
         "empty": empty,
         "items": items,
         "columns": columns,
-        "gridWidth": columns * 160,
+        "gridWidth": columns * (avatar_size + 36),
+        "avatarSize": avatar_size,
+        "iconSize": match avatar_size {
+            156 => 99,
+            125 => 70,
+            _ => 56,
+        },
+        "iconWidth": if avatar_size == 156 { 920 } else { 700 },
         "addIndex": model.profiles.len().to_string(),
         "showAdd": model.manage || empty,
         "addLabel": t("profiles.add_profile"),

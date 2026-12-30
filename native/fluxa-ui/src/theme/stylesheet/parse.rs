@@ -1,73 +1,125 @@
+use super::css::{Ancestor, CLASS_WEIGHT, Selector};
 use super::*;
+use crate::theme::motion::Ease;
 
-pub(super) fn sheet_from_value(root: &Value, lenient: bool) -> Result<Sheet, String> {
-    let object = root.as_object().ok_or("style sheet must be an object")?;
-    let mut sheet = Sheet::default();
-    for (key, value) in object {
-        if let Err(error) = add_entry(&mut sheet, key, value) {
-            if !lenient {
-                return Err(error);
-            }
-            eprintln!("style rule skipped: {error}");
+impl Sheet {
+    pub(super) fn add(
+        &mut self,
+        selector: Selector,
+        query: Option<Query>,
+        rank: Rank,
+        value: &Value,
+        source: Source,
+    ) -> Result<(), String> {
+        let Selector {
+            ancestors,
+            name,
+            modifiers,
+            weight,
+        } = selector;
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        };
+        let motion = |key: &str| {
+            text(key)
+                .map(|spec| Animation::parse(&name, &spec))
+                .transpose()
+        };
+        let block = Block {
+            query,
+            rank: Rank { weight, ..rank },
+            source,
+            layer: layer_from(&name, value)?,
+            transition: text("transition"),
+            easing: text("easing")
+                .map(|spec| Ease::parse(&spec).ok_or_else(|| format!("{name}.easing: unknown {spec}")))
+                .transpose()?,
+            animation: motion("animation")?,
+            exit: motion("exit")?,
+            arrival: text("arrival"),
+            reflow: text("reflow"),
+            ancestors,
+            modifiers,
+        };
+        let rule = self.rules.entry(name).or_default();
+        if block.unconditional()
+            && let Some(parent) = text("extends")
+        {
+            rule.extends = Some(parent);
         }
+        rule.blocks.push(block);
+        Ok(())
     }
-    for rule in sheet.rules.values_mut() {
-        rule.variants.sort_by_key(|variant| {
-            (
-                variant.ancestors.len() + variant.modifiers.len(),
-                variant.query.is_some(),
-            )
-        });
-    }
-    Ok(sheet)
-}
 
-fn add_entry(sheet: &mut Sheet, key: &str, value: &Value) -> Result<(), String> {
-    if let Some(name) = key.strip_prefix("@keyframes ") {
-        sheet
-            .keyframes
-            .insert(name.trim().to_owned(), keyframes(name, value)?);
-    } else if key.starts_with('@') {
-        let query = Query::parse(key)?;
-        let rules = value
-            .as_object()
-            .ok_or_else(|| format!("{key}: expected an object of rules"))?;
-        for (selector, layer) in rules {
-            let target = Selector::parse(selector)?;
-            let layer = layer_from(selector, layer)?;
-            let rule = sheet.rules.entry(target.name).or_default();
-            if target.ancestors.is_empty() && target.modifiers.is_empty() {
-                rule.media.push((query.clone(), layer));
-            } else {
-                rule.variants.push(Variant {
-                    ancestors: target.ancestors,
-                    modifiers: target.modifiers,
-                    query: Some(query.clone()),
-                    layer,
-                });
+    pub(super) fn add_json(&mut self, root: &Value, problems: &mut Vec<String>) {
+        let Some(object) = root.as_object() else {
+            problems.push("style sheet must be an object".to_owned());
+            return;
+        };
+        let mut order = 0;
+        for (key, value) in object {
+            if let Some(name) = key.strip_prefix("@keyframes ") {
+                match keyframes(name, value) {
+                    Ok(frames) => {
+                        self.keyframes.insert(name.trim().to_owned(), frames);
+                    }
+                    Err(error) => problems.push(error),
+                }
+                continue;
+            }
+            let nested = key.starts_with('@').then(|| Query::parse(key)).transpose();
+            let query = match nested {
+                Ok(query) => query,
+                Err(error) => {
+                    problems.push(error);
+                    continue;
+                }
+            };
+            let single = serde_json::Map::from_iter([(key.clone(), value.clone())]);
+            let rules = match (&query, value.as_object()) {
+                (Some(_), Some(rules)) => rules,
+                (Some(_), None) => {
+                    problems.push(format!("{key}: expected an object of rules"));
+                    continue;
+                }
+                (None, _) => &single,
+            };
+            for (selector, value) in rules {
+                let inner = value
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(key, _)| key.starts_with('@'))
+                    .map(|(key, value)| (Some(key), value));
+                for (key, value) in std::iter::once((None, value)).chain(inner) {
+                    order += 1;
+                    let rank = Rank {
+                        order,
+                        ..Rank::default()
+                    };
+                    let added = Selector::from_key(selector).and_then(|target| {
+                        let query =
+                            key.map_or(Ok(query.clone()), |key| Query::parse(key).map(Some))?;
+                        let source = Source {
+                            selector: selector.clone(),
+                            ..Source::default()
+                        };
+                        self.add(target, query, rank, value, source)
+                    });
+                    if let Err(error) = added {
+                        problems.push(error);
+                    }
+                }
             }
         }
-    } else {
-        let target = Selector::parse(key)?;
-        let layer = layer_from(key, value)?;
-        let rule = sheet.rules.entry(target.name.clone()).or_default();
-        if target.ancestors.is_empty() && target.modifiers.is_empty() {
-            rule.layer = layer;
-            rule_options(rule, key, value)?;
-        } else {
-            rule.variants.push(Variant {
-                ancestors: target.ancestors,
-                modifiers: target.modifiers,
-                query: None,
-                layer,
-            });
-        }
     }
-    Ok(())
 }
 
 impl Selector {
-    fn parse(text: &str) -> Result<Self, String> {
+    fn from_key(text: &str) -> Result<Self, String> {
         let mut parts: Vec<&str> = text.split_whitespace().collect();
         let last = parts.pop().ok_or("empty selector")?;
         let (name, modifiers) = match last.split_once('[') {
@@ -85,20 +137,126 @@ impl Selector {
             "chip.selected" => ("chip", vec!["selected".to_owned()]),
             other => (super::canonical(other), modifiers),
         };
+        let ancestors: Vec<Ancestor> = parts
+            .into_iter()
+            .map(|part| {
+                let (class, state) = match part.split_once(':') {
+                    Some((class, state)) => (class, css::known_state(state)),
+                    None => (part, None),
+                };
+                Ancestor {
+                    classes: vec![super::canonical(class).to_owned()],
+                    state,
+                    child: false,
+                }
+            })
+            .collect();
+        let weight = (ancestors.len() + modifiers.len() + 1) as u32 * CLASS_WEIGHT;
         Ok(Self {
-            ancestors: parts
-                .into_iter()
-                .map(|part| super::canonical(part).to_owned())
-                .collect(),
+            ancestors,
             name: name.to_owned(),
             modifiers,
+            weight,
         })
     }
+}
+
+const PROPERTIES: &[&str] = &[
+    "align",
+    "animation",
+    "arrival",
+    "reflow",
+    "aspect",
+    "backdrop",
+    "bleed",
+    "border",
+    "column-width",
+    "columns",
+    "direction",
+    "display",
+    "easing",
+    "exit",
+    "extends",
+    "fill",
+    "flex-fill",
+    "font-size",
+    "gap",
+    "gradient",
+    "height",
+    "inset",
+    "justify",
+    "margin",
+    "max-width",
+    "min-width",
+    "opacity",
+    "order",
+    "outline",
+    "overflow",
+    "overlap",
+    "padding",
+    "padding-bottom",
+    "padding-left",
+    "padding-right",
+    "padding-top",
+    "place",
+    "radius",
+    "scale",
+    "shadow",
+    "states",
+    "stroke",
+    "text",
+    "text-align",
+    "transition",
+    "translate",
+    "width",
+];
+
+pub(super) fn property_names() -> impl Iterator<Item = &'static str> {
+    PROPERTIES.iter().copied().chain([
+        "background",
+        "color",
+        "border-radius",
+        "border-color",
+        "border-width",
+        "flex-direction",
+        "flex-grow",
+        "align-items",
+        "justify-content",
+        "box-shadow",
+        "aspect-ratio",
+        "font-weight",
+        "backdrop-filter",
+        "transform",
+        "clip-path",
+    ])
+}
+
+pub(super) fn is_property(name: &str) -> bool {
+    PROPERTIES.contains(&name)
+}
+
+pub(super) fn check(props: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let value = Value::Object(props.clone());
+    parse_patch("", &value).map_err(|error| error.trim_start_matches('.').to_owned())?;
+    for spec in ["animation", "exit"]
+        .iter()
+        .filter_map(|key| value.get(*key).and_then(Value::as_str))
+    {
+        Animation::parse("", spec)?;
+    }
+    Ok(())
 }
 
 impl Query {
     pub(super) fn parse(key: &str) -> Result<Self, String> {
         let body = key.trim_start_matches('@');
+        if body.contains('&') {
+            return body
+                .split('&')
+                .map(Query::parse)
+                .collect::<Result<_, _>>()
+                .map(Query::All);
+        }
         if let Some(width) = body.strip_prefix("min-width:") {
             return Ok(Query::MinWidth(number(key, width)?));
         }
@@ -129,6 +287,7 @@ impl Query {
         match body {
             "mobile" | "desktop" | "tv" => Ok(Query::Platform(body.to_owned())),
             "compact" | "medium" | "expanded" => Ok(Query::Window(body.to_owned())),
+            "android" | "ios" => Ok(Query::Os(body.to_owned())),
             _ => Err(format!("{key}: unknown media query")),
         }
     }
@@ -147,7 +306,7 @@ fn number(key: &str, text: &str) -> Result<f32, String> {
         .map_err(|_| format!("{key}: expected a number"))
 }
 
-fn keyframes(name: &str, value: &Value) -> Result<Vec<(f32, Patch)>, String> {
+pub(super) fn keyframes(name: &str, value: &Value) -> Result<Vec<(f32, Patch)>, String> {
     let object = value
         .as_object()
         .ok_or_else(|| format!("@keyframes {name}: expected an object"))?;
@@ -164,48 +323,45 @@ fn keyframes(name: &str, value: &Value) -> Result<Vec<(f32, Patch)>, String> {
     Ok(frames)
 }
 
-fn rule_options(rule: &mut Rule, name: &str, value: &Value) -> Result<(), String> {
-    let text = |key: &str| {
-        value
-            .get(key)
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned)
-    };
-    rule.transition = text("transition");
-    rule.easing = text("easing");
-    rule.extends = text("extends");
-    rule.animation = text("animation")
-        .map(|spec| Animation::parse(name, &spec))
-        .transpose()?;
-    if let Some(object) = value.as_object() {
-        for (key, nested) in object.iter().filter(|(key, _)| key.starts_with('@')) {
-            rule.media
-                .push((Query::parse(key)?, layer_from(name, nested)?));
-        }
-    }
-    Ok(())
-}
-
 impl Animation {
     fn parse(rule: &str, spec: &str) -> Result<Self, String> {
         let mut animation = Animation {
             name: String::new(),
             duration: 1.0,
-            easing: Easing::Linear,
+            pace: None,
+            delay: 0.0,
+            easing: Ease::Token,
             infinite: false,
             alternate: false,
         };
-        for word in spec.split_whitespace() {
-            match word {
+        let mut times = 0;
+        if spec.trim() == "none" {
+            animation.name = "none".to_owned();
+            return Ok(animation);
+        }
+        for word in top_level(spec, ' ') {
+            if let Some(easing) = Ease::parse(&word) {
+                animation.easing = easing;
+                continue;
+            }
+            match word.as_str() {
                 "infinite" => animation.infinite = true,
                 "alternate" => animation.alternate = true,
-                "linear" => animation.easing = Easing::Linear,
-                "ease-out" | "out" => animation.easing = Easing::Out,
+                "fast" | "normal" | "slow" => animation.pace = Some(word),
                 other => {
-                    if let Some(ms) = other.strip_suffix("ms") {
-                        animation.duration = number(rule, ms)? / 1000.0;
+                    let time = if let Some(ms) = other.strip_suffix("ms") {
+                        Some(number(rule, ms)? / 1000.0)
                     } else if let Some(seconds) = other.strip_suffix('s') {
-                        animation.duration = number(rule, seconds)?;
+                        Some(number(rule, seconds)?)
+                    } else {
+                        None
+                    };
+                    if let Some(time) = time {
+                        match times {
+                            0 => animation.duration = time,
+                            _ => animation.delay = time,
+                        }
+                        times += 1;
                     } else if animation.name.is_empty() {
                         animation.name = other.to_owned();
                     } else {
@@ -244,7 +400,11 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
         value
             .get(key)
             .and_then(Value::as_str)
-            .map(|text| parse_paint(text).ok_or_else(|| format!("{rule}.{key}: bad color {text}")))
+            .map(|text| {
+                parse_paint(text)
+                    .filter(known_paint)
+                    .ok_or_else(|| format!("{rule}.{key}: bad color {text}"))
+            })
             .transpose()
     };
     let view = |key: &str, unit: &str| -> Option<f32> {
@@ -302,6 +462,13 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
     };
     Ok(Patch {
         vars: super::scoped::intern(custom),
+        deferred: value
+            .get("deferred")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|pair| Some((pair[0].as_str()?.to_owned(), pair[1].as_str()?.to_owned())))
+            .collect(),
         auto_states: match value.get("states").and_then(Value::as_str) {
             Some("auto") => Some(true),
             Some("none") => Some(false),
@@ -315,10 +482,23 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
         gradient,
         shadow,
         clip,
+        clips_children: match value.get("overflow").and_then(Value::as_str) {
+            Some("hidden") => Some(true),
+            Some("visible") => Some(false),
+            Some(other) => {
+                return Err(format!(
+                    "{rule}.overflow: expected hidden or visible, found {other}"
+                ));
+            }
+            None => None,
+        },
         rotate: value
             .get("rotate")
             .and_then(Value::as_f64)
             .map(|degrees| degrees as f32),
+        translate: value.get("translate").and_then(Value::as_array).map(|parts| {
+            std::array::from_fn(|i| parts.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32)
+        }),
         margin: length("margin")?,
         width: length("width")?,
         width_vw: view("width", "vw"),
@@ -369,6 +549,7 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             .map(|v| v as f32),
         padding: length("padding")?,
         gap: length("gap")?,
+        min_width: length("min-width")?,
         max_width: length("max-width")?,
         font_size: length("font-size")?,
         direction: match value.get("direction").and_then(Value::as_str) {
@@ -395,6 +576,12 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             Some(other) => return Err(format!("{rule}.justify: unknown {other}")),
             None => None,
         },
+        text_center: match value.get("text-align").and_then(Value::as_str) {
+            Some("center") => Some(true),
+            Some("left" | "start") => Some(false),
+            Some(other) => return Err(format!("{rule}.text-align: unknown {other}")),
+            None => None,
+        },
         place: match value.get("place").and_then(Value::as_str) {
             Some(words) => Some(place(rule, words)?),
             None => None,
@@ -415,7 +602,7 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             .and_then(Value::as_str)
             .map(|outline| outline == "none"),
         hidden: match value.get("display").and_then(Value::as_str) {
-            Some("none") => Some(true),
+            Some("none" | "hide") => Some(true),
             Some(_) => Some(false),
             None => None,
         },
@@ -431,6 +618,12 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             Some(_) => return Err(format!("{rule}.padding: expected 1 to 4 values")),
             None => None,
         },
+        padding_sides: [
+            length("padding-top")?,
+            length("padding-right")?,
+            length("padding-bottom")?,
+            length("padding-left")?,
+        ],
         order: value
             .get("order")
             .and_then(Value::as_f64)

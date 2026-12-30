@@ -141,20 +141,20 @@ fn addon_chips(addon: &serde_json::Value, language: &str) -> Vec<String> {
     out
 }
 
-struct Card<'a> {
-    title: &'a str,
-    warning: Option<String>,
-    version: Option<&'a str>,
-    subtitle: &'a str,
-    description: Option<&'a str>,
-    logo: Option<&'a str>,
-    icon: Option<&'static str>,
-    chips: Vec<String>,
-    toggle: Option<(u64, bool)>,
-    group: Option<(u64, bool, String)>,
-    leading: Vec<(u64, &'static str, bool)>,
-    trailing: Vec<(u64, &'static str, bool)>,
-    builtin: Option<(u64, String)>,
+pub(super) struct Card<'a> {
+    pub(super) title: &'a str,
+    pub(super) warning: Option<String>,
+    pub(super) version: Option<&'a str>,
+    pub(super) subtitle: &'a str,
+    pub(super) description: Option<&'a str>,
+    pub(super) logo: Option<&'a str>,
+    pub(super) icon: Option<&'static str>,
+    pub(super) chips: Vec<String>,
+    pub(super) toggle: Option<(u64, bool)>,
+    pub(super) group: Option<(u64, bool, String)>,
+    pub(super) leading: Vec<(u64, &'static str, bool)>,
+    pub(super) trailing: Vec<(u64, &'static str, bool)>,
+    pub(super) builtin: Option<(u64, String)>,
 }
 
 fn addon_card<'a>(
@@ -448,7 +448,7 @@ mod configure_tests {
 }
 
 impl Card<'_> {
-    fn json(&self) -> serde_json::Value {
+    pub(super) fn json(&self) -> serde_json::Value {
         let button = |(node, icon, enabled): &(u64, &str, bool)| serde_json::json!({"node": node.to_string(), "icon": icon, "enabled": enabled});
         serde_json::json!({
             "kind": "card",
@@ -489,7 +489,7 @@ fn form_json(
     })
 }
 
-fn note_json(text: String, danger: bool) -> serde_json::Value {
+pub(super) fn note_json(text: String, danger: bool) -> serde_json::Value {
     serde_json::json!({"kind": "note", "title": text, "danger": danger})
 }
 

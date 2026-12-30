@@ -109,6 +109,9 @@ pub(crate) enum NativeAction {
     MediaServer {
         node: u64,
     },
+    Usenet {
+        node: u64,
+    },
     MediaCommand {
         command: String,
         #[serde(default)]
@@ -126,6 +129,9 @@ pub(crate) enum NativeAction {
     OpenFile {
         uri: String,
         title: String,
+    },
+    Browse {
+        content_type: String,
     },
     DiscoverType {
         content_type: String,

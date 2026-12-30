@@ -1,7 +1,7 @@
 //! Platform-independent interaction model for mouse, touch, keyboard, and TV
 //! remote hosts. It contains no Android, winit, Compose, or web types.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::Rect;
 
@@ -30,6 +30,8 @@ pub struct UiNode {
     pub id: NodeId,
     pub parent: Option<NodeId>,
     pub bounds: Rect,
+    pub clip: Option<Rect>,
+    pub scroller: Option<u64>,
     pub kind: UiNodeKind,
     pub focus: FocusPolicy,
     pub enabled: bool,
@@ -45,6 +47,8 @@ impl UiNode {
             id,
             parent: None,
             bounds,
+            clip: None,
+            scroller: None,
             kind,
             focus: FocusPolicy::None,
             enabled: true,
@@ -167,6 +171,10 @@ pub struct UiTree {
     focused: Option<NodeId>,
     neighbors: HashMap<(NodeId, NavigationDirection), NodeId>,
     dock_entry: Option<NodeId>,
+    dock: HashSet<NodeId>,
+    left_content: Option<NodeId>,
+    entries: HashMap<NodeId, NodeId>,
+    pane: HashSet<NodeId>,
 }
 
 impl Default for UiTree {
@@ -181,13 +189,85 @@ impl Default for UiTree {
             focused: None,
             neighbors: HashMap::new(),
             dock_entry: None,
+            dock: HashSet::new(),
+            left_content: None,
+            entries: HashMap::new(),
+            pane: HashSet::new(),
         }
     }
 }
 
 impl UiTree {
+    /// Reconcile the mounted nodes with a new layout, preserving surviving IDs.
+    pub fn reconcile_layout(&mut self, mut layout: Self) {
+        self.nodes.retain(|id, node| {
+            let Some(next) = layout.nodes.remove(id) else {
+                return false;
+            };
+            node.bounds = next.bounds;
+            node.kind = next.kind;
+            node.focus = next.focus;
+            node.enabled = next.enabled;
+            node.visible = next.visible;
+            node.order = next.order;
+            node.parent = next.parent;
+            if node.label != next.label {
+                node.label = next.label;
+            }
+            if node.children != next.children {
+                node.children = next.children;
+            }
+            true
+        });
+        self.nodes.extend(layout.nodes);
+        self.root = layout.root;
+        self.next_id = self.next_id.max(layout.next_id);
+        self.neighbors = layout.neighbors;
+        self.dock_entry = layout.dock_entry;
+        self.dock = layout.dock;
+        self.set_focus(layout.focused);
+    }
+
     pub fn set_dock_entry(&mut self, id: NodeId) {
         self.dock_entry = Some(id);
+    }
+
+    pub fn set_dock(&mut self, ids: impl IntoIterator<Item = NodeId>) {
+        self.dock = ids.into_iter().collect();
+    }
+
+    pub fn set_entries(&mut self, entries: impl IntoIterator<Item = (NodeId, NodeId)>) {
+        self.entries = entries.into_iter().collect();
+    }
+
+    pub fn set_pane(&mut self, ids: impl IntoIterator<Item = NodeId>) {
+        self.pane = ids.into_iter().collect();
+    }
+
+    pub fn is_docked(&self, id: NodeId) -> bool {
+        self.dock.contains(&id)
+    }
+
+    pub fn has_pane(&self) -> bool {
+        !self.pane.is_empty()
+    }
+
+    pub fn focus_pane(&mut self) -> Option<UiAction> {
+        let current = self.focused?;
+        if self.pane.contains(&current) || self.dock.contains(&current) {
+            return None;
+        }
+        let target = self
+            .pane
+            .iter()
+            .filter_map(|id| self.entries.get(id))
+            .copied()
+            .find(|id| self.is_focusable(*id))?;
+        self.set_focus(Some(target))
+    }
+
+    pub fn carry_dock_return(&mut self, previous: &Self) {
+        self.left_content = previous.left_content;
     }
 
     pub fn set_neighbor(&mut self, from: NodeId, direction: NavigationDirection, to: NodeId) {
@@ -312,6 +392,7 @@ impl UiTree {
         self.nodes
             .values()
             .filter(|node| node.visible && node.enabled && node.bounds.contains(position))
+            .filter(|node| node.clip.is_none_or(|clip| clip.contains(position)))
             .max_by_key(|node| (node.order, node.id))
             .map(|node| node.id)
     }
@@ -430,19 +511,44 @@ impl UiTree {
             NavigationDirection::Left | NavigationDirection::Right
         );
         let in_row = |rect: Rect| rect.bottom() > focused.y && rect.y < focused.bottom();
-        let docked = |rect: Rect| rect.right() <= 0.0;
+        let docked = |id: NodeId| self.dock.contains(&id);
+        let from_dock = docked(current_id);
+        if from_dock
+            && direction == NavigationDirection::Right
+            && let Some(back) = self
+                .left_content
+                .filter(|id| !docked(*id) && self.is_focusable(*id) && allow(*id))
+        {
+            return self.set_focus(Some(back));
+        }
         let stay_in_row = horizontal
-            && !docked(focused)
-            && self.focusable_nodes().iter().any(|node| {
-                node.id != current_id && !docked(node.bounds) && in_row(node.bounds)
-            });
+            && !from_dock
+            && self
+                .focusable_nodes()
+                .iter()
+                .any(|node| node.id != current_id && !docked(node.id) && in_row(node.bounds));
+        let scroller = self.node(current_id)?.scroller.filter(|scroller| {
+            !horizontal
+                && self.focusable_nodes().iter().any(|node| {
+                    node.scroller == Some(*scroller)
+                        && allow(node.id)
+                        && is_candidate(node.bounds, focused, direction)
+                })
+        });
         let mut best: Option<(Rect, NodeId)> = None;
         for node in self.focusable_nodes() {
             if node.id == current_id || !allow(node.id) {
                 continue;
             }
-            let crosses = docked(focused) != docked(node.bounds);
-            if crosses && !horizontal {
+            if scroller.is_some() && node.scroller != scroller {
+                continue;
+            }
+            let crosses = from_dock != docked(node.id);
+            let inward = direction == NavigationDirection::Right;
+            if crosses && (!horizontal || from_dock != inward) {
+                continue;
+            }
+            if !horizontal && self.pane.contains(&current_id) != self.pane.contains(&node.id) {
                 continue;
             }
             if stay_in_row && !crosses && !in_row(node.bounds) {
@@ -457,26 +563,55 @@ impl UiTree {
             }
         }
         if direction == NavigationDirection::Left
-            && !docked(focused)
-            && best.is_some_and(|(rect, _)| docked(rect))
+            && !from_dock
+            && best.is_some_and(|(_, id)| docked(id))
             && let Some(inside) = self
                 .focusable_nodes()
                 .into_iter()
                 .filter(|node| node.id != current_id && allow(node.id))
-                .filter(|node| !docked(node.bounds) && in_row(node.bounds))
+                .filter(|node| !docked(node.id) && in_row(node.bounds))
                 .find(|node| is_candidate(node.bounds, focused, direction))
         {
             best = Some((inside.bounds, inside.id));
         }
-        if !docked(focused)
-            && best.is_some_and(|(rect, _)| docked(rect))
-            && let Some(entry) = self
-                .dock_entry
-                .filter(|id| self.is_focusable(*id) && allow(*id))
+        if direction == NavigationDirection::Right
+            && self.pane.contains(&current_id)
+            && best.is_some_and(|(_, id)| !self.pane.contains(&id))
+            && let Some(first) = self
+                .focusable_nodes()
+                .into_iter()
+                .filter(|node| !self.pane.contains(&node.id) && !docked(node.id) && allow(node.id))
+                .filter(|node| node.bounds.x >= focused.right())
+                .min_by(|a, b| {
+                    (a.bounds.y, a.bounds.x)
+                        .partial_cmp(&(b.bounds.y, b.bounds.x))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
         {
-            return self.set_focus(Some(entry));
+            best = Some((first.bounds, first.id));
         }
-        let (_, id) = best?;
+        let (_, mut id) = best?;
+        if !from_dock && docked(id) {
+            let entry = self
+                .dock_entry
+                .filter(|id| self.is_focusable(*id) && allow(*id));
+            id = entry.unwrap_or(id);
+            self.left_content = Some(current_id);
+        } else if let Some(&chosen) = self.entries.get(&id)
+            && self.entries.get(&current_id) != Some(&chosen)
+            && self.node(id).zip(self.node(chosen)).is_some_and(|(node, chosen)| {
+                let (node, chosen) = (node.bounds, chosen.bounds);
+                if horizontal {
+                    node.x < chosen.right() && chosen.x < node.right()
+                } else {
+                    node.y < chosen.bottom() && chosen.y < node.bottom()
+                }
+            })
+            && self.is_focusable(chosen)
+            && allow(chosen)
+        {
+            id = chosen;
+        }
         self.set_focus(Some(id))
     }
 }
@@ -662,6 +797,26 @@ mod tests {
                 current: Some(second)
             }]
         );
+    }
+
+    #[test]
+    fn up_reaches_a_row_scrolled_out_of_view_before_the_header() {
+        let mut tree = UiTree::default();
+        let button =
+            |id, y| UiNode::new(id, UiNodeKind::Button, Rect::new(0.0, y, 40.0, 40.0)).focusable();
+        let row = |id, y| UiNode {
+            scroller: Some(1),
+            ..button(id, y)
+        };
+        for node in [button(10, 50.0), row(11, -20.0), row(12, 100.0)] {
+            tree.add(tree.root(), node);
+        }
+        tree.set_focus(Some(12));
+        tree.dispatch(UiEvent::KeyDown(Key::Up));
+        assert_eq!(tree.focused(), Some(11));
+        tree.set_focus(Some(11));
+        tree.dispatch(UiEvent::KeyDown(Key::Down));
+        assert_eq!(tree.focused(), Some(12));
     }
 
     #[test]

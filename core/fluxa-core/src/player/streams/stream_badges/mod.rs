@@ -187,10 +187,10 @@ fn text_size(text: &str) -> Option<String> {
 }
 
 fn format_bytes(bytes: i64) -> String {
-    let gb = bytes as f64 / 1_073_741_824.0;
+    let gb = bytes as f64 / 1_000_000_000.0;
     if gb >= 1.0 {
         format!("{gb:.2} GB")
     } else {
-        format!("{:.0} MB", bytes as f64 / 1_048_576.0)
+        format!("{:.0} MB", bytes as f64 / 1_000_000.0)
     }
 }

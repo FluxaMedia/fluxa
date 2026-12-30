@@ -19,7 +19,8 @@ struct Target {
     text: String,
     selection: [usize; 2],
     composing: Option<[usize; 2]>,
-    egui: bool,
+    drawn: bool,
+    mounted: Option<u64>,
 }
 
 fn label(id: u64, kind: InputKind, hint: &str) -> &'static str {
@@ -38,6 +39,13 @@ fn label(id: u64, kind: InputKind, hint: &str) -> &'static str {
 
 fn target(state: &RendererState) -> Option<Target> {
     if let Some(field) = &state.access.field {
+        let mounted = field.mounted_node.filter(|id| {
+            state.welcome.is_some()
+                && state
+                    .ui
+                    .node(*id)
+                    .is_some_and(|node| node.kind == UiNodeKind::Input)
+        });
         return Some(Target {
             id: field.id,
             kind: field.kind,
@@ -46,7 +54,8 @@ fn target(state: &RendererState) -> Option<Target> {
             text: field.text.clone(),
             selection: field.selection,
             composing: field.composing,
-            egui: true,
+            drawn: true,
+            mounted,
         });
     }
     let id = state.ui.focused()?;
@@ -69,7 +78,8 @@ fn target(state: &RendererState) -> Option<Target> {
         text,
         selection: [end, end],
         composing: None,
-        egui: false,
+        drawn: false,
+        mounted: None,
     })
 }
 
@@ -77,7 +87,7 @@ fn adopt(state: &mut RendererState, target: &Target) {
     let mut next = ImeState::new(target.text.clone(), target.selection);
     next.composing = target.composing;
     let session = &mut state.ime;
-    if session.field == target.id && !target.egui && session.state.text == target.text {
+    if session.field == target.id && !target.drawn && session.state.text == target.text {
         next.selection = session.state.selection;
         next.composing = session.state.composing;
     }
@@ -142,7 +152,10 @@ fn edit(state: &mut RendererState, op: ImeOp) -> bool {
     if next == before {
         return true;
     }
-    if target.egui {
+    if let Some(node) = target.mounted {
+        crate::state::actions::edit_text(state, node, |value| value.clone_from(&next.text));
+    }
+    if target.drawn {
         state.field_text = Some(PendingField {
             id: target.id,
             text: next.text,
@@ -183,7 +196,59 @@ fn op(code: u8, text: &str, cursor: i32, b: i32) -> Option<ImeOp> {
     })
 }
 
+pub(crate) fn view(state: &RendererState) -> Option<fluxa_ui::EditView> {
+    let session = &state.ime;
+    (session.field != 0).then(|| fluxa_ui::EditView {
+        node: session.field,
+        selection: session.state.selection,
+        composing: session.state.composing,
+    })
+}
+
 impl FluxaHost {
+    pub fn edit_key(&self, key: fluxa_input::Key, shift: bool) -> bool {
+        use fluxa_input::Key;
+        self.with_state(|state| {
+            let target = target(state)?;
+            if state.ime.field != target.id {
+                adopt(state, &target);
+            }
+            let ime = &state.ime.state;
+            let len = ime.text.chars().count();
+            let low = ime.selection[0].min(ime.selection[1]).min(len);
+            let high = ime.selection[0].max(ime.selection[1]).min(len);
+            let caret = |at: usize| ImeOp::Select { start: at, end: at };
+            let op = match key {
+                Key::Backspace => ImeOp::Backspace,
+                Key::Delete if low != high => ImeOp::Backspace,
+                Key::Delete => ImeOp::DeleteSurroundingChars {
+                    before: 0,
+                    after: 1,
+                },
+                Key::ArrowLeft if shift => ImeOp::Select {
+                    start: low.saturating_sub(1),
+                    end: high,
+                },
+                Key::ArrowLeft if low != high => caret(low),
+                Key::ArrowLeft => caret(low.saturating_sub(1)),
+                Key::ArrowRight if shift => ImeOp::Select {
+                    start: low,
+                    end: (high + 1).min(len),
+                },
+                Key::ArrowRight if low != high => caret(high),
+                Key::ArrowRight => caret((high + 1).min(len)),
+                Key::Home if shift => ImeOp::Select { start: 0, end: high },
+                Key::Home => caret(0),
+                Key::End if shift => ImeOp::Select { start: low, end: len },
+                Key::End => caret(len),
+                _ => return None,
+            };
+            Some(edit(state, op))
+        })
+        .flatten()
+        .unwrap_or(false)
+    }
+
     pub fn ime_field_json(&self) -> Option<String> {
         self.peek(|state| {
             let target = target(state)?;
@@ -269,10 +334,11 @@ mod tests {
         host.surface_changed(1280, 800);
         host.with_state(|state| {
             state.access.field = Some(fluxa_ui::FocusedField {
+                mounted_node: None,
                 id: fluxa_ui::NODE_LIBRARY_SEARCH,
                 kind: InputKind::Search,
                 size: 16.0,
-                rect: egui::Rect::ZERO,
+                rect: fluxa_geom::Rect::ZERO,
                 text: String::new(),
                 hint: "Search".to_owned(),
                 selection: [0, 0],
@@ -284,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_text_and_backspace_edit_an_egui_field() {
+    fn typed_text_and_backspace_edit_a_drawn_field() {
         let host = host_with_focused_search();
         host.type_text("a");
         host.type_text("b");

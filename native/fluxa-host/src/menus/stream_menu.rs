@@ -46,7 +46,7 @@ fn magnet(stream: &Value) -> Option<String> {
     Some(link)
 }
 
-pub(crate) fn entries(stream: &Value) -> Vec<Entry> {
+pub(crate) fn entries(stream: &Value, p2p: bool) -> Vec<Entry> {
     let mut entries = Vec::new();
     if http_url(stream).is_some() {
         entries.push(Entry::PlayOnTv);
@@ -54,8 +54,10 @@ pub(crate) fn entries(stream: &Value) -> Vec<Entry> {
         entries.push(Entry::CopyUrl);
         entries.push(Entry::External);
     } else if magnet(stream).is_some() {
-        entries.push(Entry::PlayOnTv);
-        entries.push(Entry::Download);
+        if p2p {
+            entries.push(Entry::PlayOnTv);
+            entries.push(Entry::Download);
+        }
         entries.push(Entry::CopyMagnet);
         entries.push(Entry::External);
     }
@@ -96,29 +98,12 @@ pub(crate) fn run(state: &mut RendererState, stream: &Value, index: usize, entry
             state.copied = magnet(stream);
             crate::state::sync::show_notice(state, "sources.copied");
         }
-        Entry::External => match http_url(stream) {
-            Some(url) => play_external(state, url, stream),
-            None => resolve_torrent(state, stream),
-        },
+        Entry::External => {
+            if let Some(player) = state.player.as_mut() {
+                player.open_outside(index);
+            }
+        }
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn resolve_torrent(state: &mut RendererState, _stream: &Value) {
-    crate::state::sync::show_notice(state, "toast.external_player_not_found");
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn resolve_torrent(state: &mut RendererState, stream: &Value) {
-    let Some(executor) = state.session.as_ref().map(|session| session.executor()) else {
-        return;
-    };
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let (stream, title) = (stream.clone(), title(stream));
-    std::thread::spawn(move || {
-        let _ = sender.send(executor.torrent_http_url(&stream, &title));
-    });
-    state.external_pending = Some(receiver);
 }
 
 pub(crate) fn cast_to(
@@ -188,65 +173,6 @@ fn tick_cast(state: &mut RendererState) {
 
 pub(crate) fn tick(state: &mut RendererState) {
     tick_cast(state);
-    let Some(receiver) = state.external_pending.as_ref() else {
-        return;
-    };
-    match receiver.try_recv() {
-        Ok(Ok(url)) => {
-            state.external_pending = None;
-            play_external(state, &url, &Value::Null);
-        }
-        Ok(Err(error)) => {
-            state.external_pending = None;
-            host_log(format!("torrent external play failed: {error}"));
-            crate::state::sync::show_notice(state, "toast.external_player_not_found");
-        }
-        Err(std::sync::mpsc::TryRecvError::Empty) => {}
-        Err(std::sync::mpsc::TryRecvError::Disconnected) => state.external_pending = None,
-    }
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn play_external(state: &mut RendererState, url: &str, stream: &Value) {
-    let headers = stream
-        .pointer("/behaviorHints/proxyHeaders/request")
-        .and_then(Value::as_object)
-        .map(|headers| {
-            headers
-                .iter()
-                .filter_map(|(name, value)| Some(format!("{name}: {}", value.as_str()?)))
-                .collect::<Vec<_>>()
-                .join(",")
-        })
-        .filter(|headers| !headers.is_empty());
-    let mut mpv = std::process::Command::new("mpv");
-    mpv.arg(url);
-    if let Some(headers) = headers {
-        mpv.arg(format!("--http-header-fields={headers}"));
-    }
-    let mut vlc = std::process::Command::new("vlc");
-    vlc.arg(url);
-    let started = [mpv, vlc].into_iter().any(|mut command| {
-        command
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|mut child| {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            })
-            .is_ok()
-    });
-    if !started {
-        crate::state::sync::show_notice(state, "toast.external_player_not_found");
-    }
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-fn play_external(state: &mut RendererState, url: &str, _stream: &Value) {
-    state.external_play = Some(url.to_owned());
 }
 
 #[cfg(test)]
@@ -258,7 +184,7 @@ mod tests {
     fn torrent_streams_offer_tv_download_magnet_and_external_player() {
         let stream = json!({"infoHash": "abc123", "title": "Show S01E01\nextra", "sources": ["tracker:udp://t.example:80", "dht:abc"]});
         assert_eq!(
-            entries(&stream),
+            entries(&stream, true),
             vec![
                 Entry::PlayOnTv,
                 Entry::Download,
@@ -270,13 +196,17 @@ mod tests {
             magnet(&stream).unwrap(),
             "magnet:?xt=urn:btih:abc123&dn=Show%20S01E01&tr=udp%3A%2F%2Ft.example%3A80"
         );
+        assert_eq!(
+            entries(&stream, false),
+            vec![Entry::CopyMagnet, Entry::External]
+        );
     }
 
     #[test]
     fn http_streams_offer_tv_download_copy_and_external_player() {
         let stream = json!({"url": "https://cdn.test/a.mkv"});
         assert_eq!(
-            entries(&stream),
+            entries(&stream, true),
             vec![
                 Entry::PlayOnTv,
                 Entry::Download,
@@ -284,6 +214,6 @@ mod tests {
                 Entry::External
             ]
         );
-        assert!(entries(&json!({"externalUrl": "x"})).is_empty());
+        assert!(entries(&json!({"externalUrl": "x"}), true).is_empty());
     }
 }

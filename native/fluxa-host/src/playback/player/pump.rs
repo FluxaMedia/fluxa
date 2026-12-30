@@ -37,6 +37,12 @@ pub(super) fn pick_another_source(state: &mut RendererState) {
 pub(crate) fn pump(state: &mut RendererState) {
     fall_back_to_sources(state);
     input::keep_seek_focus(state);
+    handoff::tick(state);
+    let external_supported =
+        fluxa_ui::external_player_applies(crate::controls::input::logical_viewport(state));
+    if let Some(player) = state.player.as_mut() {
+        player.external_supported = external_supported;
+    }
     if let Some((time, _)) = state
         .player
         .as_mut()
@@ -56,7 +62,6 @@ pub(crate) fn pump(state: &mut RendererState) {
     }
     advance_shuffle(state);
     menu::tick_sleep(state);
-    menu::tick_style(state);
     menu::tick_subtitle_lift(state);
     subtitle_sync::tick(state);
     external_audio::tick(state);
@@ -69,6 +74,9 @@ pub(crate) fn pump(state: &mut RendererState) {
         settings,
         core_snapshot,
         pending_native_actions,
+        notice,
+        subtitle_fonts,
+        sent_style,
         ..
     } = state;
     let Some(player) = player.as_mut() else {
@@ -111,7 +119,16 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
     }
     let Some(session) = session else {
-        load_resolved(player, video, gpu, settings, None, &snapshot);
+        load_resolved(
+            player,
+            video,
+            gpu,
+            settings,
+            None,
+            &snapshot,
+            subtitle_fonts,
+            sent_style,
+        );
         if let Some(video) = video.as_mut() {
             player.status = video.status();
         }
@@ -121,22 +138,35 @@ pub(crate) fn pump(state: &mut RendererState) {
     if player.trailer.is_some() {
         trailer::tick(player, session, video, gpu, &snapshot);
         if let Some(video) = video.as_mut() {
-            player.status = video.status();
+            let mut status = video.status();
+            browser::explain(player, &mut status, &snapshot);
+            player.status = status;
         }
-        player.language =
-            profile_language(snapshot.pointer("/profile/active").unwrap_or(&Value::Null));
+        player.language = profile_language(&crate::state::actions::preferences(&snapshot));
         return;
     }
     poll_torrent(player, session, &snapshot);
-    load_resolved(player, video, gpu, settings, Some(session), &snapshot);
+    load_resolved(
+        player,
+        video,
+        gpu,
+        settings,
+        Some(session),
+        &snapshot,
+        subtitle_fonts,
+        sent_style,
+    );
     if let Some(command) = failover_command(player, &snapshot)
         && session.dispatch(command).is_ok()
     {
         player.error = None;
         player.loaded_url = None;
-        player.started = false;
-    }
-    if player.failed_url.is_some()
+    } else if let Some(code) = source_error(player, &snapshot) {
+        player.error = Some(fluxa_ui::localized(
+            &format!("player.error_{code}"),
+            &player.language,
+        ));
+    } else if player.failed_url.is_some()
         && player.loaded_url.is_none()
         && let Some(error) = snapshot
             .pointer("/player/playerError")
@@ -150,6 +180,9 @@ pub(crate) fn pump(state: &mut RendererState) {
         let mut status = video.status();
         if player.loaded_url.is_none() {
             status = VideoStatus::default();
+        }
+        if let Some(message) = browser::explain(player, &mut status, &snapshot) {
+            *notice = Some((message, Instant::now()));
         }
         log_status_change(&player.status, &status);
         player.had_frame |= status.has_frame;
@@ -167,10 +200,18 @@ pub(crate) fn pump(state: &mut RendererState) {
                 player.tracks = video.tracks();
             }
         }
-        if player.status.has_frame && player.loaded_url.is_some() && !player.tracks_restored {
+        if !player.tracks_restored && player.loaded_url.is_some() && video.track_count() > 0 {
             player.tracks_restored = true;
             menu::restore_tracks(player, video.as_mut(), settings);
-            if let Some(at) = player.resume_at.take() {
+        }
+        if player.status.has_frame && player.loaded_url.is_some() && !player.shown_applied {
+            player.shown_applied = true;
+            if player.speed != 1.0 {
+                video.command(VideoCommand::SetSpeed(player.speed));
+            }
+            if let Some(at) = player.resume_at.take()
+                && !video.starts_at()
+            {
                 video.command(VideoCommand::SeekTo(at));
             }
             if std::mem::take(&mut player.start_paused) {
@@ -181,21 +222,35 @@ pub(crate) fn pump(state: &mut RendererState) {
                 ]));
             }
         }
+        seek_previews::follow_setting(player, settings, &snapshot, Some(session), video.as_mut());
         if let Some(previews) = player.seek_previews.as_mut() {
-            previews.tick(video.as_mut());
-            if let Some(source) = previews.server_source() {
-                player.trickplay = Some(trickplay::from_source(source));
-            }
+            previews.tick(
+                player.loaded_url.as_deref().unwrap_or_default(),
+                video.as_mut(),
+            );
         }
+        seek_previews::follow_server(player, video.as_mut());
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
+        speakers::tick(
+            player,
+            video.as_mut(),
+            settings.bool_value("playerShowSpeakers"),
+        );
+        if matches!(
+            player.panel,
+            Some(Panel::Menu(menu::Menu::Tracks | menu::Menu::Style))
+        ) {
+            player.tracks = video.tracks();
+        }
         refresh_stats(player, video.as_mut(), &snapshot);
         let thumbnail = player
             .trickplay
             .as_mut()
             .and_then(|trickplay| trickplay.poll(session))
-            .or_else(|| video.take_thumbnail());
+            .or_else(|| video.take_thumbnail())
+            .filter(|_| seek_previews::wanted(settings));
         let thumbnail = match (thumbnail, gpu.as_ref()) {
-            (Some(thumbnail), Some(gpu)) => player.filmstrip.accept(thumbnail, &gpu.egui_context),
+            (Some(thumbnail), Some(gpu)) => player.filmstrip.accept(thumbnail, &gpu.ui),
             (thumbnail, _) => thumbnail,
         };
         if let Some(time) = player.filmstrip.next() {
@@ -209,20 +264,18 @@ pub(crate) fn pump(state: &mut RendererState) {
             }
         }
         if let (Some(thumbnail), Some(gpu)) = (thumbnail, gpu.as_ref()) {
-            let image = egui::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
+            let image =
+                fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(thumbnail.size, &thumbnail.rgba);
             match player.thumbnail.as_mut() {
                 Some((time, texture)) => {
-                    texture.set(image, egui::TextureOptions::LINEAR);
+                    texture.set(image, fluxa_ui::gfx::TextureOptions::LINEAR);
                     *time = thumbnail.time;
                 }
                 None => {
                     player.thumbnail = Some((
                         thumbnail.time,
-                        gpu.egui_context.load_texture(
-                            "fluxa-seek-thumbnail",
-                            image,
-                            egui::TextureOptions::LINEAR,
-                        ),
+                        gpu.ui
+                            .load_texture(image, fluxa_ui::gfx::TextureOptions::LINEAR),
                     ))
                 }
             }
@@ -279,10 +332,10 @@ pub(super) fn refresh_display(
     player.stream_addons = stream_addon_names(snapshot);
     player.pending_addons = player.stream_addons.clone();
     seek_logo(player, session, snapshot);
+    seek_people(player, session, snapshot);
     if !player.warnings_requested {
         player.warnings_requested = true;
-        player.language =
-            profile_language(snapshot.pointer("/profile/active").unwrap_or(&Value::Null));
+        player.language = profile_language(&crate::state::actions::preferences(&snapshot));
         player.description = player
             .meta
             .get("description")
@@ -306,7 +359,7 @@ pub(super) fn publish_media(player: &mut PlayerSession, video: &mut Option<Box<d
     let Some(video) = video.as_mut().filter(|_| player.status.has_frame) else {
         return;
     };
-    let speed = if player.speed_held { FAST_SPEED } else { 1.0 };
+    let speed = player.rate();
     let has_next = player.overlay.upcoming().is_some();
     let key = format!(
         "{}|{:?}|{}|{}|{}|{}",
@@ -345,7 +398,15 @@ pub(super) fn publish_media(player: &mut PlayerSession, video: &mut Option<Box<d
         "speed": speed,
         "hasNext": has_next,
     });
-    if let Some(plan) = core_value("playerMediaSessionPlan", input) {
+    if let Some(mut plan) = core_value("playerMediaSessionPlan", input) {
+        let label = |key: &str| fluxa_ui::localized(key, &player.language);
+        plan["labels"] = json!({
+            "channel": label("player.now_playing"),
+            "play": label("player.play"),
+            "pause": label("player.pause"),
+            "back": label("player.seek_back"),
+            "forward": label("player.seek_forward"),
+        });
         video.media_session(&plan);
     }
     player.media_sent = Some((Instant::now(), key, position));

@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use fluxa_renderer::hdr_compose::{HdrCompose, HdrEncoding, HdrFrame};
 
@@ -6,6 +7,18 @@ static REQUESTED: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static PEAK_NITS: AtomicU32 = AtomicU32::new(0);
 static REPORTED: AtomicBool = AtomicBool::new(false);
+static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
+
+type Probe = Box<dyn Fn() -> Option<bool> + Send>;
+
+pub fn set_display_probe(probe: impl Fn() -> Option<bool> + Send + 'static) {
+    *PROBE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(probe));
+}
+
+fn probe_display() -> Option<bool> {
+    let probe = PROBE.lock().unwrap_or_else(PoisonError::into_inner);
+    probe.as_ref().and_then(|probe| probe())
+}
 
 pub fn request(enabled: bool) {
     REQUESTED.store(enabled, Ordering::Release);
@@ -56,7 +69,9 @@ pub(crate) fn pick_hdr_output(capabilities: &wgpu::SurfaceCapabilities) -> Optio
 
 pub(crate) fn display_in_hdr_mode(display: &wgpu::DisplayHdrInfo) -> bool {
     let reported = display.coarse.and_then(|coarse| coarse.high_dynamic_range);
-    reported != Some(false)
+    reported
+        .or_else(probe_display)
+        .unwrap_or(!cfg!(target_os = "linux"))
 }
 
 pub(crate) fn describe_display(display: &wgpu::DisplayHdrInfo) -> String {
@@ -67,30 +82,6 @@ pub(crate) fn describe_display(display: &wgpu::DisplayHdrInfo) -> String {
         luminance.and_then(|l| l.max_nits),
         luminance.and_then(|l| l.sdr_white_nits)
     )
-}
-
-pub(crate) fn lift_video(
-    shapes: &mut [egui::epaint::ClippedShape],
-    scale: f32,
-) -> Option<[f32; 4]> {
-    let mut found = None;
-    for clipped in shapes.iter_mut() {
-        let egui::Shape::Callback(callback) = &clipped.shape else {
-            continue;
-        };
-        if !callback.callback.is::<fluxa_ui::VideoHole>() {
-            continue;
-        }
-        let rect = callback.rect;
-        clipped.shape = egui::Shape::Callback(fluxa_renderer::hole::shape(rect, 0.0));
-        found = Some([
-            rect.min.x * scale,
-            rect.min.y * scale,
-            rect.width() * scale,
-            rect.height() * scale,
-        ]);
-    }
-    found
 }
 
 pub(crate) fn describe(capabilities: &wgpu::SurfaceCapabilities) -> String {
@@ -106,7 +97,7 @@ pub(crate) struct HdrState {
     compose: HdrCompose,
     output: HdrOutput,
     display: String,
-    ui: Option<(wgpu::TextureView, [u32; 2])>,
+    ui: Option<(wgpu::Texture, wgpu::TextureView)>,
     ui_format: wgpu::TextureFormat,
     video: Option<wgpu::TextureView>,
     video_rect: Option<[f32; 4]>,
@@ -193,34 +184,33 @@ impl HdrState {
     pub(crate) fn report_first_video(&self, _adapter: &wgpu::AdapterInfo) {}
 
     pub(crate) fn set_video_rect(&mut self, rect: Option<[f32; 4]>) {
+        self.dirty |= self.video_rect != rect;
         self.video_rect = rect;
     }
 
-    pub(crate) fn ui_target(&mut self, device: &wgpu::Device, size: [u32; 2]) -> wgpu::TextureView {
-        if let Some((view, current)) = &self.ui
-            && *current == size
+    pub(crate) fn ui_target(&mut self, device: &wgpu::Device, size: [u32; 2]) -> wgpu::Texture {
+        if let Some((texture, _)) = &self.ui
+            && [texture.width(), texture.height()] == size
         {
-            return view.clone();
+            return texture.clone();
         }
-        let view = device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("fluxa-hdr-ui"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.ui_format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        self.ui = Some((view.clone(), size));
-        view
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fluxa-hdr-ui"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.ui_format,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.ui = Some((texture.clone(), view));
+        texture
     }
 
     pub(crate) fn compose(
@@ -229,7 +219,7 @@ impl HdrState {
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
     ) -> Option<wgpu::CommandBuffer> {
-        let (ui, _) = self.ui.as_ref()?;
+        let (_, ui) = self.ui.as_ref()?;
         let video = self.video.as_ref().zip(self.video_rect);
         Some(self.compose.compose(
             device,
@@ -289,9 +279,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_display_keeps_hdr_output() {
-        assert!(display_in_hdr_mode(&wgpu::DisplayHdrInfo::default()));
-        assert!(display_in_hdr_mode(&display(None)));
+    fn unknown_display_needs_an_answer_on_linux() {
+        let trusted = !cfg!(target_os = "linux");
+        assert_eq!(display_in_hdr_mode(&wgpu::DisplayHdrInfo::default()), trusted);
+        assert_eq!(display_in_hdr_mode(&display(None)), trusted);
         assert!(display_in_hdr_mode(&display(Some(true))));
     }
 

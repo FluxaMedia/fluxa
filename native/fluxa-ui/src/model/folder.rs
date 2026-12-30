@@ -85,7 +85,7 @@ impl FolderModel {
                     id: Some(tab.category_id.clone()),
                     title: tab.label.clone(),
                     type_label: tab.type_label.clone(),
-                    cards: tab.cards.clone(),
+                    cards: tab.cards.as_slice().into(),
                     kind: HomeRowKind::Poster,
                     can_load_more: tab.next_page.is_some(),
                     catalog_page: page.map(std::sync::Arc::new),
@@ -198,7 +198,7 @@ pub fn folder_model_from_core_snapshot(snapshot: &impl crate::Root) -> FolderMod
                 type_label: None,
                 loading: tabs.iter().all(|tab| tab.loading),
                 error: None,
-                next_page: None,
+                next_page: tabs.iter().rev().find_map(|tab| tab.next_page.clone()),
                 cards: merged,
             },
         );

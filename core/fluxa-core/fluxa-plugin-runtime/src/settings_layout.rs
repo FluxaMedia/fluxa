@@ -2,6 +2,7 @@ use super::host_functions::{
     BASE64_POLYFILL, CHEERIO_POLYFILL, CRYPTO_POLYFILL, TEXT_ENCODER_POLYFILL,
     register_host_functions,
 };
+use super::scraper_exec::{drain, keep_driving};
 use super::{
     PLUGIN_TIMEOUT_SECS, PluginHttpClient, PluginHttpRequest, PluginHttpResponse,
     plugin_memory_limit,
@@ -23,7 +24,7 @@ pub(super) async fn run_settings_layout(code: String, scraper_id: String) -> Str
     qjs_rt
         .set_interrupt_handler(Some(Box::new(move || std::time::Instant::now() > deadline)))
         .await;
-    tokio::task::spawn_local(qjs_rt.drive());
+    keep_driving(&qjs_rt);
     let ctx = match AsyncContext::full(&qjs_rt).await {
         Ok(ctx) => ctx,
         Err(_) => return "[]".to_string(),
@@ -34,7 +35,7 @@ pub(super) async fn run_settings_layout(code: String, scraper_id: String) -> Str
     let dom = DomBridge::new();
     let client: Arc<dyn PluginHttpClient> = Arc::new(NoopHttpClient);
 
-    let eval_result: rquickjs::Result<()> = ctx
+    let eval_result = ctx
         .async_with(async |ctx| {
             register_host_functions(&ctx, &dom, client)?;
 
@@ -117,14 +118,14 @@ pub(super) async fn run_settings_layout(code: String, scraper_id: String) -> Str
                 rquickjs::Error::new_from_js_message("plugin", "js", e.to_string())
             })?;
 
-            Ok(())
+            Ok::<(), rquickjs::Error>(())
         })
         .await;
 
-    if eval_result.is_err() {
+    if !matches!(eval_result, Ok(Ok(()))) {
         return "[]".to_string();
     }
-    qjs_rt.idle().await;
+    drain(&qjs_rt).await;
 
     captured
         .lock()

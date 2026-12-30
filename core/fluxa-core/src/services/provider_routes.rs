@@ -24,10 +24,19 @@ pub(crate) fn route_provider_library(method: &str, args_json: &str) -> Outcome {
         "detailSimilarItems" => opt_json(crate::services::similar::detail_similar_items_json(
             args_json,
         )),
+        "providerCalendarFollowUp" => {
+            opt_json(crate::services::provider_calendar_follow_up_json(args_json))
+        }
         "providerCalendarPlan" => opt_json(crate::services::provider_calendar_plan_json(args_json)),
         "providerWriteRequests" => {
             opt_json(crate::services::provider_write_requests_json(args_json))
         }
+        "anilistListChange" => opt_json(crate::services::anilist::anilist_list_change_json(
+            args_json,
+        )),
+        "animeImdbIds" => opt_json(crate::services::tracking::anime::anime_imdb_ids_json(
+            args_json,
+        )),
         "providerProfile" => opt_json(crate::services::provider_profile_json(args_json)),
         "providerScrobbleRequest" => {
             opt_json(crate::services::provider_scrobble_request_json(args_json))

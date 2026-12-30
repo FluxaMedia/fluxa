@@ -29,6 +29,34 @@ fn centered_subject_stays_centered() {
     assert_eq!(framing_center(&profile, 0.4), 0.5);
 }
 
+fn face(left: f32, right: f32) -> crate::faces::Face {
+    crate::faces::Face { left, right }
+}
+
+#[test]
+fn crop_holds_the_faces_that_fit_together() {
+    let near = [face(0.1, 0.2), face(0.3, 0.4), face(0.8, 0.9)];
+    let center = crate::faces::center_on(&near, 0.36).unwrap();
+    assert!((center - 0.25).abs() < 1e-4);
+}
+
+#[test]
+fn larger_face_wins_when_two_are_far_apart() {
+    let center = crate::faces::center_on(&[face(0.1, 0.2), face(0.7, 0.9)], 0.36).unwrap();
+    assert!((center - 0.8).abs() < 1e-4);
+}
+
+#[test]
+fn face_wider_than_the_crop_is_still_centered() {
+    let center = crate::faces::center_on(&[face(0.3, 0.8)], 0.36).unwrap();
+    assert!((center - 0.55).abs() < 1e-4);
+}
+
+#[test]
+fn flat_artwork_has_no_faces() {
+    assert!(crate::faces::scan(&subject_image(157)).is_empty());
+}
+
 #[test]
 fn transparent_margins_are_cropped_to_content() {
     let mut image = RgbaImage::new(20, 10);
@@ -225,4 +253,52 @@ fn opaque_artwork_is_cached_compressed_and_reads_back() {
     assert_eq!(read.dimensions(), (64, 96));
     assert!(read.get_pixel(10, 10).0[2].abs_diff(160) <= 3);
     let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn freed_slot_goes_to_the_card_still_on_screen() {
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    runtime.block_on(async {
+        let gate = Gate::new(1);
+        let ticket = |rank, seen| {
+            let ticket = std::sync::Arc::new(Ticket::default());
+            ticket.refresh(rank, seen, 0);
+            ticket
+        };
+        let held = gate.acquire(&ticket(1, 1)).await;
+        let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let tasks = [("scrolled-past", 1), ("on-screen", 9)].map(|(name, seen)| {
+            let (gate, order, ticket) = (gate.clone(), order.clone(), ticket(1, seen));
+            tokio::spawn(async move {
+                let _permit = gate.acquire(&ticket).await;
+                order.lock().unwrap().push(name);
+            })
+        });
+        tokio::task::yield_now().await;
+        drop(held);
+        for task in tasks {
+            task.await.unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), ["on-screen", "scrolled-past"]);
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn system_webp_decode_scales_and_premultiplies() {
+    let source = RgbaImage::from_pixel(64, 96, image::Rgba([200, 100, 40, 128]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    source
+        .write_to(&mut bytes, image::ImageFormat::WebP)
+        .unwrap();
+    let image = crate::libwebp::decode(bytes.get_ref(), [32, 48]).unwrap();
+    assert_eq!(image.dimensions(), (32, 48));
+    let pixel = image.get_pixel(16, 24).0;
+    assert!(
+        pixel
+            .iter()
+            .zip([100, 50, 20, 128])
+            .all(|(got, want)| got.abs_diff(want) <= 1),
+        "{pixel:?}"
+    );
 }

@@ -1,4 +1,5 @@
 use base64::{Engine as _, engine::general_purpose};
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
 use libloading::Library;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -13,10 +14,14 @@ mod api;
 mod blocking;
 mod clip;
 mod remux;
-pub use analysis::{SpeechEnergy, analyze_speech};
+pub use analysis::{
+    SpeechEnergy, SubtitleLine, analyze_speech, record, set_scratch_dir, subtitle_lines,
+};
 use api::MpvApi;
 pub use blocking::{ServeMainLoop, serve_main_loop_while_waiting, while_serving};
 use blocking::blocking;
+#[cfg(target_os = "android")]
+pub use api::set_java_vm;
 pub use clip::{ClipFrame, MpvClip};
 pub use remux::{RemuxProgress, remux};
 
@@ -28,9 +33,11 @@ const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
 const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
 const MPV_RENDER_PARAM_ADVANCED_CONTROL: c_int = 10;
-const MPV_RENDER_PARAM_NEXT_FRAME_INFO: c_int = 11;
 const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
 const MPV_RENDER_PARAM_ICC_PROFILE: c_int = 6;
+const MPV_RENDER_PARAM_NEXT_FRAME_INFO: c_int = 11;
+const MPV_RENDER_FRAME_INFO_PRESENT: u64 = 1 << 0;
+const MPV_RENDER_FRAME_INFO_REDRAW: u64 = 1 << 1;
 const MPV_RENDER_PARAM_SW_SIZE: c_int = 17;
 const MPV_RENDER_PARAM_SW_FORMAT: c_int = 18;
 const MPV_RENDER_PARAM_SW_STRIDE: c_int = 19;
@@ -59,9 +66,6 @@ const MPV_END_FILE_REASON_ERROR: c_int = 4;
 const MPV_FORMAT_FLAG: c_int = 3;
 const MPV_FORMAT_STRING: c_int = 1;
 const MPV_FORMAT_INT64: c_int = 4;
-const MPV_FORMAT_DOUBLE: c_int = 5;
-const MPV_FORMAT_NODE: c_int = 6;
-const MPV_FORMAT_NODE_ARRAY: c_int = 7;
 const PAUSE_OBSERVE_ID: u64 = 1001;
 const TRACK_LIST_OBSERVE_ID: u64 = 1099;
 const CHAPTER_LIST_OBSERVE_ID: u64 = 1098;
@@ -70,8 +74,6 @@ const TRACK_LIST_REPLY_BASE: u64 = 1 << 32;
 const STATIC_OBSERVE_BASE: u64 = 1100;
 const DIAGNOSTIC_REPLY_BASE: u64 = 1300;
 const LAST_ERROR_REPLY_ID: u64 = 1400;
-const SEEKABLE_REPLY_ID: u64 = 1401;
-const PARTIALLY_SEEKABLE_REPLY_ID: u64 = 1402;
 /// Read without waiting (see `ask`): the first for the log, the others only for
 /// the player's numbers.
 const DIAGNOSTIC_PROPERTIES: &[&str] = &[
@@ -86,11 +88,20 @@ const DIAGNOSTIC_PROPERTIES: &[&str] = &[
     "dolby-vision-status",
     "current-tracks/video/decoder",
     "audio-status",
+    "osd-width",
+    "osd-height",
+    "glsl-shaders",
+    "secondary-sub-text/ass-full",
+    "sub-text/ass-full",
 ];
+/// At the end of the list: asked for only while the speakers are shown, the text
+/// of a heavy scene is long.
+const DIALOGUE_PROPERTIES: usize = 2;
 const LOG_DIAGNOSTICS: usize = 5;
 
 const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "path",
+    "secondary-sid",
     "media-title",
     "duration",
     "pause",
@@ -177,6 +188,7 @@ pub enum PlayerEvent {
     EndFile { eof: bool, error: Option<String> },
     PauseChanged(bool),
     FileLoaded,
+    PlaybackRestart,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -321,6 +333,7 @@ type MpvRenderContextSetUpdateCallback = unsafe extern "C" fn(
     Option<unsafe extern "C" fn(*mut c_void)>,
     *mut c_void,
 );
+type MpvFreeNodeContents = unsafe extern "C" fn(*mut MpvNode);
 type MpvRenderContextReportSwap = unsafe extern "C" fn(*mut MpvRenderContext);
 type MpvRenderContextGetInfo = unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
 type MpvGetTimeUs = unsafe extern "C" fn(*mut MpvHandle) -> i64;
@@ -331,6 +344,9 @@ type MpvWaitEvent = unsafe extern "C" fn(*mut MpvHandle, f64) -> *mut MpvEvent;
 type MpvRequestLogMessages = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> c_int;
 type MpvObserveProperty = unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
 
+const MPV_FORMAT_DOUBLE: c_int = 5;
+const MPV_FORMAT_NODE: c_int = 6;
+const MPV_FORMAT_NODE_ARRAY: c_int = 7;
 const MPV_FORMAT_NODE_MAP: c_int = 8;
 const MPV_FORMAT_BYTE_ARRAY: c_int = 9;
 
@@ -370,9 +386,10 @@ pub struct MpvFrameState {
     render_update: AtomicBool,
     frames_rendered: AtomicU64,
     first_frame_presented: AtomicBool,
+    video_started: AtomicBool,
+    video_shown: AtomicBool,
+    video_rolling: AtomicBool,
     frame_ready_to_restore_audio: AtomicBool,
-    waiting_for_seek_restart: AtomicBool,
-    pending_seek_active: AtomicBool,
     /// A thread to wake when mpv has a new frame to draw (the video drawing
     /// thread on the TV), besides setting render_update.
     waker: Mutex<Option<std::thread::Thread>>,
@@ -389,9 +406,10 @@ impl MpvFrameState {
             render_update: AtomicBool::new(false),
             frames_rendered: AtomicU64::new(0),
             first_frame_presented: AtomicBool::new(false),
+            video_started: AtomicBool::new(false),
+            video_shown: AtomicBool::new(false),
+            video_rolling: AtomicBool::new(false),
             frame_ready_to_restore_audio: AtomicBool::new(false),
-            waiting_for_seek_restart: AtomicBool::new(false),
-            pending_seek_active: AtomicBool::new(false),
             waker: Mutex::new(None),
             #[cfg(target_os = "windows")]
             muted_until_first_frame: AtomicBool::new(false),
@@ -413,7 +431,6 @@ pub struct MpvClientHandle {
     skip_end_error: bool,
     pending_unpause: bool,
     hold_unpause: bool,
-    pending_seek_seconds: Option<f64>,
     replacing: Replacing,
     current_url: Option<String>,
     static_properties: HashMap<String, Option<String>>,
@@ -432,6 +449,7 @@ pub struct MpvClientHandle {
     failed: Option<FailedFile>,
     audio_policy: Mutex<MpvAudioPolicyState>,
     next_async_command_id: AtomicU64,
+    native_surface: bool,
 }
 
 /// How far mpv is with the file of the last `load`. What it reports before
@@ -447,8 +465,6 @@ enum Asked {
     /// Its name, for the log.
     Command(String),
     Load,
-    /// The jump to where a file is resumed.
-    Resume,
     Thumbnail(f64),
 }
 
@@ -460,6 +476,20 @@ struct FailedFile {
 }
 
 unsafe impl Send for MpvClientHandle {}
+
+#[repr(C)]
+struct MpvRenderFrameInfo {
+    flags: u64,
+    target_time: i64,
+}
+
+impl MpvFrameState {
+    fn forget_video(&self) {
+        self.video_started.store(false, Ordering::Release);
+        self.video_shown.store(false, Ordering::Release);
+        self.video_rolling.store(false, Ordering::Release);
+    }
+}
 
 pub struct MpvRenderState {
     api: Arc<MpvApi>,
@@ -538,7 +568,6 @@ pub struct PlayerStatus {
     pub first_frame_presented: bool,
     pub has_video_track: bool,
     pub track_list_ready: bool,
-    pub resuming: bool,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -578,7 +607,6 @@ pub struct PlayerStaticStatus {
     pub first_frame_presented: bool,
     pub has_video_track: bool,
     pub track_list_ready: bool,
-    pub resuming: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -676,7 +704,6 @@ impl PlayerStatus {
             first_frame_presented: self.first_frame_presented,
             has_video_track: self.has_video_track,
             track_list_ready: self.track_list_ready,
-            resuming: self.resuming,
         }
     }
 
@@ -740,6 +767,7 @@ mod lifecycle;
 mod status;
 mod tracks;
 
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
 fn load_error(error: libloading::Error) -> String {
     error.to_string()
 }
@@ -763,7 +791,10 @@ fn load_library(path: &str) -> Result<Library, String> {
     })
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(
+    target_os = "windows",
+    all(target_vendor = "apple", not(target_os = "macos"))
+)))]
 fn load_library(path: &str) -> Result<Library, String> {
     unsafe { Library::new(path) }.map_err(|error| error.to_string())
 }
@@ -774,6 +805,7 @@ pub fn set_library_dir(directory: PathBuf) {
     let _ = LIBRARY_DIR.set(directory);
 }
 
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
 pub(crate) fn find_libmpv_path() -> String {
     #[cfg(target_os = "windows")]
     let lib_names: &[&str] = &["mpv-2.dll", "libmpv-2.dll", "libmpv.dll"];
@@ -781,7 +813,14 @@ pub(crate) fn find_libmpv_path() -> String {
     let lib_names: &[&str] = &["libmpv.dylib", "libmpv.2.dylib", "libmpv.1.dylib"];
     #[cfg(target_os = "linux")]
     let lib_names: &[&str] = &["libmpv.so.2.5.0", "libmpv.so.2", "libmpv.so"];
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    let lib_names: &[&str] = &["libmpv.so"];
+    #[cfg(not(any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "android"
+    )))]
     let lib_names: &[&str] = &[];
 
     let mut search_dirs: Vec<PathBuf> = LIBRARY_DIR.get().cloned().into_iter().collect();
@@ -861,7 +900,9 @@ pub(crate) fn find_libmpv_path() -> String {
     return "mpv-2.dll".to_string();
     #[cfg(target_os = "macos")]
     return "libmpv.dylib".to_string();
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    return "libmpv.so".to_string();
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
     return "libmpv.so.2".to_string();
 }
 

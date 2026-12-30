@@ -35,15 +35,27 @@
     "mini": "screens/mini.json",
     "detail_modal": "screens/detail_modal.json",
     "update": "screens/update.json",
+    "whatsnew": "screens/whatsnew.json",
     "window": "screens/window.json",
     "trailer": "screens/trailer.json",
     "toast": "screens/toast.json",
     "tip": "screens/tip.json",
+    "inspector": "screens/inspector.json",
     "watch": "screens/watch.json",
     "search": "screens/search.json"
   },
   "includes": [
     "includes.json"
   ],
-  "theme": "style.css"
+  "theme": [
+    "styles/metrics.css",
+    "styles/tokens.css",
+    "styles/base.css",
+    "styles/components.css",
+    "styles/screens.css",
+    "styles/player.css",
+    "styles/desktop.css",
+    "styles/phone.css",
+    "styles/tv.css"
+  ]
 }

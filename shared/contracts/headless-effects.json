@@ -109,6 +109,10 @@
       "value": "loadStreams"
     },
     {
+      "variant": "NotifyDownload",
+      "value": "notifyDownload"
+    },
+    {
       "variant": "NotifyReleasedEpisodes",
       "value": "notifyReleasedEpisodes"
     },

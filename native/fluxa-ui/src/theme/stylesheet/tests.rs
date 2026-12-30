@@ -2,7 +2,7 @@
 fn color_mix_blends_toward_transparent_and_follows_var() {
     let half = parse_paint("color-mix(in srgb, #FFFFFF 50%, transparent)").unwrap();
     assert_eq!(resolve_paint(&half).a(), 128);
-    let linked = parse_paint("var(--color-text-primary)").unwrap();
+    let linked = parse_paint("var(--text)").unwrap();
     assert_eq!(
         resolve_paint(&linked),
         crate::geometry::metrics::text_primary()
@@ -17,8 +17,9 @@ fn standard_css_names_and_selectors_work() {
              .navbar .item:focus { border-color: #ff0000; }",
         )
         .unwrap();
-    let variant = &sheet.rules.get("item").unwrap().variants[0];
-    assert_eq!(variant.ancestors, ["navbar"]);
+    let variant = &sheet.rules["item"].blocks[0];
+    assert_eq!(variant.ancestors[0].classes, ["navbar"]);
+    let blocks = &sheet.rules["item"].blocks;
     let layer = &variant.layer;
     assert_eq!(
         layer.base.fill,
@@ -28,11 +29,179 @@ fn standard_css_names_and_selectors_work() {
     );
     assert_eq!(layer.base.radius, Some(Corner::Pill));
     assert_eq!(layer.base.stroke, Some(1.0));
-    assert!(layer.hover.fill.is_some());
-    assert!(layer.focused.border.is_some());
+    assert!(blocks[1].layer.hover.fill.is_some());
+    assert!(blocks[2].layer.focused.border.is_some());
 }
 
 use super::*;
+
+fn plain_block<'a>(sheet: &'a Sheet, name: &str) -> &'a Block {
+    sheet.rules[name]
+        .blocks
+        .iter()
+        .find(|block| block.unconditional())
+        .expect("plain rule")
+}
+
+fn plain<'a>(sheet: &'a Sheet, name: &str) -> &'a Layer {
+    &plain_block(sheet, name).layer
+}
+
+fn queries(sheet: &Sheet, name: &str) -> Vec<Query> {
+    sheet.rules[name]
+        .blocks
+        .iter()
+        .filter_map(|block| block.query.clone())
+        .collect()
+}
+
+fn read(sources: &[(StyleOrigin, &str)]) -> (Sheet, Vec<StyleProblem>) {
+    let (sheet, _, problems) = Sheet::read(sources);
+    (sheet, problems)
+}
+
+fn gap_in(css: &str, name: &str, modifiers: &[&str]) -> f32 {
+    base_in(&read(&[(StyleOrigin::App, css)]).0, name, modifiers).gap
+}
+
+#[test]
+fn later_rules_win_at_equal_specificity() {
+    let nested = [Frame::plain("z".into(), 0), Frame::plain("a".into(), 0)];
+    within(&nested, || {
+        assert_eq!(
+            gap_in(".z .x { gap: 1px; } .a .x { gap: 2px; }", "x", &[]),
+            2.0
+        );
+        assert_eq!(
+            gap_in(".a .x { gap: 1px; } .z .x { gap: 2px; }", "x", &[]),
+            2.0
+        );
+    });
+    assert_eq!(
+        gap_in(
+            "@media (max-width: 99999px) { .x { gap: 1px; } } @media (max-width: 100000px) { .x { gap: 2px; } }",
+            "x",
+            &[]
+        ),
+        2.0
+    );
+    assert_eq!(
+        gap_in(
+            "@media (min-width: 1px) { .x { gap: 1px; } } .x { gap: 2px; }",
+            "x",
+            &[]
+        ),
+        2.0
+    );
+    assert_eq!(
+        gap_in(".b { gap: 1px; } .a { gap: 2px; }", "a", &["b"]),
+        2.0
+    );
+    assert_eq!(
+        gap_in(".b { gap: 1px; } .a { gap: 2px; }", "b", &["a"]),
+        2.0
+    );
+    assert_eq!(gap_in(".x { gap: 2px; } x { gap: 1px; }", "x", &[]), 2.0);
+}
+
+#[test]
+fn ancestors_must_nest_the_way_the_selector_says() {
+    let css = ".b .c .x { gap: 5px; } .b > .x { padding: 7px; }";
+    let look = |chain: &[&str]| {
+        let frames: Vec<Frame> = chain
+            .iter()
+            .map(|name| Frame::plain((*name).into(), 0))
+            .collect();
+        within(&frames, || {
+            base_in(&read(&[(StyleOrigin::App, css)]).0, "x", &[])
+        })
+    };
+    assert_eq!(look(&["b", "c"]).gap, 5.0);
+    assert_eq!(look(&["c", "b"]).gap, 0.0);
+    assert_eq!(look(&["b", "c"]).padding, 0.0);
+    assert_eq!(look(&["c", "b"]).padding, 7.0);
+    let together = [
+        Frame::plain("b".into(), 0),
+        Frame::plain("c".into(), 0).beside(),
+    ];
+    let sheet = read(&[(StyleOrigin::App, css)]).0;
+    assert_eq!(within(&together, || base_in(&sheet, "x", &[])).gap, 0.0);
+}
+
+#[test]
+fn a_skin_beats_the_app_and_the_user_beats_both() {
+    let app = ".row .deep.x { gap: 1px; } .x { padding: 1px; }";
+    let skin = ".x { gap: 2px; padding: 2px; }";
+    let user = ".x { padding: 3px; }";
+    let (sheet, problems) = read(&[
+        (StyleOrigin::App, app),
+        (StyleOrigin::Skin, skin),
+        (StyleOrigin::User, user),
+    ]);
+    assert!(problems.is_empty());
+    let style = within(&[Frame::plain("row".into(), 0)], || {
+        base_in(&sheet, "x", &["deep"])
+    });
+    assert_eq!((style.gap, style.padding), (2.0, 3.0));
+    let (sheet, _) = read(&[
+        (StyleOrigin::App, ".x { gap: 1px !important; }"),
+        (StyleOrigin::Skin, skin),
+    ]);
+    assert_eq!(base_in(&sheet, "x", &[]).gap, 1.0);
+}
+
+#[test]
+fn a_mistake_costs_only_its_own_declaration() {
+    for (line, bad) in [
+        "@import 'other.css';",
+        ".y { gap: var(--nope); }",
+        ".y::before { gap: 1px; }",
+        ".y:focus-within { gap: 1px; }",
+        "@media (orientation: portrait) { .y { gap: 1px; } }",
+        ".y { gap }",
+        ".y { transform: skew(1deg); }",
+        ".y { background: url('a;b}'); }",
+        ".y { colour: red; }",
+        "}",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let css = format!("{}{bad}\n.x {{ gap: 3px; }}", "\n".repeat(line));
+        let (sheet, problems) = read(&[(StyleOrigin::Skin, &css)]);
+        assert_eq!(base_in(&sheet, "x", &[]).gap, 3.0, "{bad}");
+        assert_eq!(problems.len(), 1, "{bad}: {problems:?}");
+        assert_eq!(problems[0].line, line + 1, "{bad}");
+    }
+    let (sheet, problems) = read(&[(
+        StyleOrigin::Skin,
+        ".x { gap: 3px; colour: red; padding: 4px; }",
+    )]);
+    let style = base_in(&sheet, "x", &[]);
+    assert_eq!((style.gap, style.padding, problems.len()), (3.0, 4.0, 1));
+}
+
+#[test]
+fn variables_follow_the_element_and_fall_back() {
+    let css = ".x { gap: var(--room, 4px); padding: var(--missing, 6px); }\n\
+        .roomy { --room: 9px; }\n@media (min-width: 1px) { :root { --unused: 1px; } }";
+    assert_eq!(gap_in(css, "x", &[]), 4.0);
+    assert_eq!(gap_in(css, "x", &["roomy"]), 9.0);
+    let sheet = read(&[(StyleOrigin::App, css)]).0;
+    let outer = base_in(&sheet, "roomy", &[]);
+    let frame = Frame::plain("roomy".into(), 0).inheriting(&outer);
+    let inside = within(&[frame], || base_in(&sheet, "x", &[]));
+    assert_eq!((inside.gap, inside.padding), (9.0, 6.0));
+}
+
+#[test]
+fn media_conditions_join_with_and() {
+    let css = "@media (min-width: 1px) and (max-width: 2px) { .x { gap: 1px; } }\n\
+        @media (min-width: 1px) and (min-height: 1px) { .x { padding: 2px; } }";
+    let sheet = Sheet::parse(css).expect("parses");
+    let style = base_in(&sheet, "x", &[]);
+    assert_eq!((style.gap, style.padding), (0.0, 2.0));
+}
 
 fn resolved(rule: &str, state: State) -> Style {
     let context = crate::gfx::Context::default();
@@ -52,7 +221,7 @@ fn lengths_accept_space_tokens_and_pixels() {
     let sheet = Sheet::parse(r#"{"a":{"padding":"s12","gap":6,"opacity":0.5,"max-width":300}}"#)
         .expect("parses");
     let mut style = Style::blank();
-    apply(&mut style, &sheet.rules["a"].layer.base);
+    apply(&mut style, &plain(&sheet, "a").base);
     assert_eq!(style.padding, Space::S12.px());
     assert_eq!(style.gap, 6.0);
     assert_eq!(style.opacity, 0.5);
@@ -117,7 +286,17 @@ fn css_text_and_json_describe_the_same_sheet() {
                "card[tight]":{"padding":2}}"##,
     )
     .expect("json");
-    assert_eq!(css, json);
+    assert_eq!(css.keyframes, json.keyframes);
+    for modifiers in [&[][..], &["tight"]] {
+        assert_eq!(
+            base_in(&css, "card", modifiers),
+            base_in(&json, "card", modifiers)
+        );
+        let context = crate::gfx::Context::default();
+        let hot =
+            |sheet| resolve_in(&context, sheet, "card", Id::new("c"), hovered(), modifiers).fill;
+        assert_eq!(hot(&css), hot(&json));
+    }
 }
 
 #[test]
@@ -132,8 +311,8 @@ fn extends_inherits_and_overrides() {
         Sheet::parse(r##"{"a":{"fill":"#ff0000","padding":8},"b":{"extends":"a","padding":12}}"##)
             .expect("parses");
     let mut style = Style::blank();
-    for layer in layers(&sheet, "b", &[]) {
-        apply(&mut style, &layer.base);
+    for block in layers(&sheet, "b", &[]) {
+        apply(&mut style, &block.layer.base);
     }
     assert_eq!(style.fill, Color32::from_rgb(255, 0, 0));
     assert_eq!(style.padding, 12.0);
@@ -147,8 +326,8 @@ fn scope_and_modifier_variants_apply_only_when_active() {
     .expect("parses");
     let padding = |mods: &[&str]| {
         let mut style = Style::blank();
-        for layer in layers(&sheet, "row", mods) {
-            apply(&mut style, &layer.base);
+        for block in layers(&sheet, "row", mods) {
+            apply(&mut style, &block.layer.base);
         }
         (style.padding, style.gap)
     };
@@ -164,8 +343,8 @@ fn scope_and_modifier_variants_apply_only_when_active() {
 fn direction_and_align_parse_from_css() {
     let sheet = Sheet::parse("bar { direction: row; align: center; gap: s8; }").expect("parses");
     let mut style = Style::blank();
-    for layer in layers(&sheet, "bar", &[]) {
-        apply(&mut style, &layer.base);
+    for block in layers(&sheet, "bar", &[]) {
+        apply(&mut style, &block.layer.base);
     }
     assert_eq!(style.direction, Some(Direction::Row));
     assert_eq!(style.align, Some(Alignment::Center));
@@ -178,8 +357,8 @@ fn flex_properties_parse_from_css() {
         )
         .expect("parses");
     let mut style = Style::blank();
-    for layer in layers(&sheet, "bar", &[]) {
-        apply(&mut style, &layer.base);
+    for block in layers(&sheet, "bar", &[]) {
+        apply(&mut style, &block.layer.base);
     }
     assert!(style.hidden);
     assert_eq!(style.justify, Some(Justify::SpaceBetween));
@@ -193,8 +372,8 @@ fn flex_fill_parses_from_css() {
     let sheet = Sheet::parse(".pane { flex-fill: 1; } .rest { flex-fill: 0; }").expect("parses");
     let fill = |name: &str| {
         let mut style = Style::blank();
-        for layer in layers(&sheet, name, &[]) {
-            apply(&mut style, &layer.base);
+        for block in layers(&sheet, name, &[]) {
+            apply(&mut style, &block.layer.base);
         }
         style.fill_space
     };
@@ -252,7 +431,7 @@ fn scoped_custom_properties_resolve_per_element() {
         ".a { --tone: #ff0000; background: var(--tone); }\n\
              .b { --tone: #00ff00; background: var(--tone); }\n\
              .c { background: var(--tone); }\n\
-             .d { --tone: var(--color-accent); background: var(--tone); }",
+             .d { --tone: var(--accent); background: var(--tone); }",
     )
     .expect("parses");
     let fill = |rule| on(rule, &sheet, LIVE, &[]).fill;
@@ -298,7 +477,7 @@ fn same_rule_scoped_properties_merge_across_selectors() {
 
 #[test]
 fn root_properties_keep_resolving_everywhere() {
-    let sheet = Sheet::parse(".a { background: var(--color-accent); }").expect("parses");
+    let sheet = Sheet::parse(".a { background: var(--accent); }").expect("parses");
     assert_eq!(on("a", &sheet, LIVE, &[]).fill, accent());
 }
 
@@ -312,19 +491,19 @@ fn hovered() -> State {
 #[test]
 fn derived_hover_matches_the_declared_hover_of_the_default_skin() {
     let declared = Sheet::parse(
-            ".o { background: var(--color-accent); }\n\
-             .o:hover { background: color-mix(in srgb, var(--color-accent) 85%, transparent); }\n\
-             .e { background: var(--color-error); }\n\
-             .e:hover { background: color-mix(in srgb, var(--color-error) 85%, transparent); }\n\
-             .t { background: color-mix(in srgb, var(--color-text-primary) 10.98%, transparent); }\n\
-             .t:hover { background: color-mix(in srgb, var(--color-text-primary) 18.039%, transparent); }",
-        )
-        .expect("parses");
+        ".o { background: var(--accent); }\n\
+             .o:hover { background: color-mix(in srgb, var(--accent) 85%, transparent); }\n\
+             .e { background: var(--danger); }\n\
+             .e:hover { background: color-mix(in srgb, var(--danger) 85%, transparent); }\n\
+             .t { background: color-mix(in srgb, #FFFFFF 10.98%, transparent); }\n\
+             .t:hover { background: color-mix(in srgb, #FFFFFF 18.039%, transparent); }",
+    )
+    .expect("parses");
     let derived = Sheet::parse(
         ".o, .e, .t { states: auto; }\n\
-             .o { background: var(--color-accent); }\n\
-             .e { background: var(--color-error); }\n\
-             .t { background: color-mix(in srgb, var(--color-text-primary) 10.98%, transparent); }",
+             .o { background: var(--accent); }\n\
+             .e { background: var(--danger); }\n\
+             .t { background: color-mix(in srgb, #FFFFFF 10.98%, transparent); }",
     )
     .expect("parses");
     for rule in ["o", "e", "t"] {
@@ -371,12 +550,11 @@ fn states_stay_off_unless_requested_and_declared_variants_win() {
 fn gradients_keep_color_tokens_live() {
     let sheet = Sheet::parse(
         ".fade { background: linear-gradient(to bottom, \
-             color-mix(in srgb, var(--color-background) 40%, transparent) 0%, \
-             var(--color-surface) 100%); }",
+             color-mix(in srgb, var(--background) 40%, transparent) 0%, \
+             var(--surface) 100%); }",
     )
     .expect("parses");
-    let gradient = sheet.rules["fade"]
-        .layer
+    let gradient = plain(&sheet, "fade")
         .base
         .gradient
         .as_ref()
@@ -389,13 +567,13 @@ fn place_names_corners_without_an_axis() {
     let sheet =
         Sheet::parse(".a { place: bottom right; } .b { place: center; } .c { place: top; }")
             .expect("parses");
-    let a = sheet.rules["a"].layer.base.place.expect("place");
+    let a = plain(&sheet, "a").base.place.expect("place");
     assert_eq!(a.vertical, Some(Alignment::End));
     assert_eq!(a.horizontal, Some(Alignment::End));
-    let b = sheet.rules["b"].layer.base.place.expect("place");
+    let b = plain(&sheet, "b").base.place.expect("place");
     assert_eq!(b.vertical, Some(Alignment::Center));
     assert_eq!(b.horizontal, Some(Alignment::Center));
-    let c = sheet.rules["c"].layer.base.place.expect("place");
+    let c = plain(&sheet, "c").base.place.expect("place");
     assert_eq!(c.vertical, Some(Alignment::Start));
     assert_eq!(c.horizontal, None);
 }
@@ -404,12 +582,11 @@ fn place_names_corners_without_an_axis() {
 fn gradient_held_in_a_token_applies_as_a_gradient() {
     let sheet = Sheet::parse(
         ":root { --fade: linear-gradient(to bottom, \
-             color-mix(in srgb, var(--color-background) 0%, transparent) 0%, \
-             var(--color-surface) 100%); } .fade { background: var(--fade); }",
+             color-mix(in srgb, var(--background) 0%, transparent) 0%, \
+             var(--surface) 100%); } .fade { background: var(--fade); }",
     )
     .expect("parses");
-    let gradient = sheet.rules["fade"]
-        .layer
+    let gradient = plain(&sheet, "fade")
         .base
         .gradient
         .as_ref()
@@ -426,7 +603,7 @@ fn legacy_button_names_resolve_to_the_canonical_rules() {
     .expect("parses");
     assert!(sheet.rules.contains_key("btn-primary"));
     assert!(sheet.rules.contains_key("btn-secondary"));
-    assert_eq!(sheet.rules["chip"].variants[0].modifiers, ["selected"]);
+    assert_eq!(sheet.rules["chip"].blocks[0].modifiers, ["selected"]);
     assert_eq!(canonical("action-primary"), "btn-primary");
     assert_eq!(canonical("button.danger"), "btn-danger");
     assert_eq!(canonical("chip"), "chip");
@@ -443,6 +620,21 @@ fn folded_one_off_classes_still_restyle_the_shared_class() {
 }
 
 #[test]
+fn default_sheet_never_styles_a_folded_class_name() {
+    for (legacy, canonical) in ALIASES
+        .iter()
+        .filter(|(legacy, canonical)| legacy != canonical)
+    {
+        let selector = format!(".{legacy}");
+        let used = DEFAULT_SHEET.match_indices(&selector).any(|(at, _)| {
+            !DEFAULT_SHEET[at + selector.len()..]
+                .starts_with(|next: char| next.is_alphanumeric() || next == '-' || next == '_')
+        });
+        assert!(!used, "{selector} would restyle every .{canonical}");
+    }
+}
+
+#[test]
 fn missing_transition_uses_the_fast_token() {
     assert_eq!(seconds(None), crate::theme::motion::fast());
     assert_eq!(seconds(Some("0s")), 0.0);
@@ -455,8 +647,8 @@ fn kind_defaults_sit_under_the_class() {
             .expect("parses");
     let gap = |modifiers: &[&str]| {
         let mut style = Style::blank();
-        for layer in layers(&sheet, "tight", modifiers) {
-            apply(&mut style, &layer.base);
+        for block in layers(&sheet, "tight", modifiers) {
+            apply(&mut style, &block.layer.base);
         }
         (style.gap, style.padding)
     };
@@ -471,9 +663,8 @@ fn media_queries_follow_the_platform() {
         r#"{"a":{"padding":4},"@tv":{"a":{"padding":40}},"@min-width:100000":{"a":{"gap":9}}}"#,
     )
     .expect("parses");
-    let rule = &sheet.rules["a"];
-    assert_eq!(rule.media.len(), 2);
-    assert!(!rule.media[1].0.matches());
+    assert_eq!(queries(&sheet, "a").len(), 2);
+    assert_eq!(base_in(&sheet, "a", &[]).gap, 0.0);
 }
 
 #[test]
@@ -484,11 +675,7 @@ fn media_lists_tv_height_and_input_parse_from_css() {
              @media (input: touch) { .a { gap: 3px; } }",
     )
     .expect("parses");
-    let queries: Vec<Query> = sheet.rules["a"]
-        .media
-        .iter()
-        .map(|(query, _)| query.clone())
-        .collect();
+    let queries = queries(&sheet, "a");
     assert_eq!(queries.len(), 4);
     for expected in [
         Query::Window("compact".to_owned()),
@@ -504,10 +691,7 @@ fn media_lists_tv_height_and_input_parse_from_css() {
 #[test]
 fn form_media_query_tracks_the_device_not_the_window_width() {
     let sheet = Sheet::parse("@media (form: mobile) { .a { gap: 9px; } }").expect("parses");
-    assert_eq!(
-        sheet.rules["a"].media[0].0,
-        Query::Form("mobile".to_owned())
-    );
+    assert_eq!(queries(&sheet, "a")[0], Query::Form("mobile".to_owned()));
     assert!(Sheet::parse("@media (form: watch) { .a { gap: 1px; } }").is_err());
 }
 
@@ -516,12 +700,12 @@ fn hero_sizes_come_from_the_bundled_sheet() {
     crate::geometry::metrics::reset();
     let sheet = Sheet::parse(DEFAULT_SHEET).expect("parses");
     let mut style = Style::blank();
-    for layer in layers(&sheet, "hero-sizes", &[]) {
-        apply(&mut style, &layer.base);
+    for block in layers(&sheet, "hero-sizes", &[]) {
+        apply(&mut style, &block.layer.base);
     }
     assert_eq!(style.width, Some(980.0));
     assert_eq!(style.scale, 1.65);
-    assert!(sheet.rules["hero-metadata-size"].media.len() >= 3);
+    assert!(queries(&sheet, "hero-metadata-size").len() >= 3);
 }
 
 #[test]
@@ -531,27 +715,26 @@ fn keyframes_interpolate_between_stops() {
                 "a":{"animation":"fade 2s linear infinite"}}"#,
     )
     .expect("parses");
-    let animation = sheet.rules["a"].animation.as_ref().expect("animation");
+    let animation = plain_block(&sheet, "a")
+        .animation
+        .as_ref()
+        .expect("animation");
     assert_eq!(animation.duration, 2.0);
     let context = crate::gfx::Context::default();
     let mut half = None;
-    context
-        .run_ui(
-            crate::gfx::RawInput {
-                time: Some(1.0),
-                ..Default::default()
-            },
-            |_| {
-                half = Some(animate(
-                    &context,
-                    &sheet,
-                    Id::NULL,
-                    animation,
-                    Style::blank(),
-                ))
-            },
-        )
-        .drop_without_applying_deltas();
+    let input = crate::gfx::FrameInput {
+        time: 1.0,
+        ..Default::default()
+    };
+    context.run(input, |context| {
+        half = Some(animate(
+            context,
+            &sheet,
+            Id::new("root"),
+            animation,
+            Style::blank(),
+        ))
+    });
     assert!((half.expect("ran").opacity - 0.5).abs() < 0.01);
 }
 
@@ -562,25 +745,23 @@ fn one_shot_animation_restarts_when_a_node_comes_back() {
                 "a":{"animation":"fade 1s linear"}}"#,
     )
     .expect("parses");
-    let animation = sheet.rules["a"].animation.as_ref().expect("animation");
+    let animation = plain_block(&sheet, "a")
+        .animation
+        .as_ref()
+        .expect("animation");
     let context = crate::gfx::Context::default();
     let id = Id::new("menu");
     let at = |time: f64, draw: bool| {
         let mut opacity = None;
-        context
-            .run_ui(
-                crate::gfx::RawInput {
-                    time: Some(time),
-                    ..Default::default()
-                },
-                |_| {
-                    if draw {
-                        opacity =
-                            Some(animate(&context, &sheet, id, animation, Style::blank()).opacity);
-                    }
-                },
-            )
-            .drop_without_applying_deltas();
+        let input = crate::gfx::FrameInput {
+            time,
+            ..Default::default()
+        };
+        context.run(input, |context| {
+            if draw {
+                opacity = Some(animate(context, &sheet, id, animation, Style::blank()).opacity);
+            }
+        });
         opacity
     };
     assert_eq!(at(30.0, true), Some(0.0));
@@ -604,7 +785,7 @@ fn gradient_shadow_and_calc_parse() {
              transition: opacity 200ms ease-out; }",
     )
     .unwrap();
-    let rule = &sheet.rules["card"];
+    let rule = plain_block(&sheet, "card");
     let mut style = Style::blank();
     apply(&mut style, &rule.layer.base);
     let gradient = style.gradient.expect("gradient");
@@ -616,7 +797,7 @@ fn gradient_shadow_and_calc_parse() {
     assert_eq!(style.padding, 16.0);
     assert_eq!(style.margin, 4.0);
     assert_eq!(rule.transition.as_deref(), Some("200ms"));
-    assert_eq!(rule.easing.as_deref(), Some("out"));
+    assert_eq!(rule.easing, Some(crate::theme::motion::Ease::Out));
 }
 
 #[test]
@@ -631,7 +812,7 @@ fn static_math_functions_fold_in_any_length() {
         )
         .unwrap();
     let mut style = Style::blank();
-    apply(&mut style, &sheet.rules["a"].layer.base);
+    apply(&mut style, &plain(&sheet, "a").base);
     assert_eq!(style.padding, 5.0);
     assert_eq!(style.gap, 7.0);
     assert_eq!(style.margin, 2.0);
@@ -640,7 +821,7 @@ fn static_math_functions_fold_in_any_length() {
 #[test]
 fn compound_classes_become_modifiers() {
     let sheet = Sheet::parse(".item.active { background: #ffffff; }").unwrap();
-    let variant = &sheet.rules["item"].variants[0];
+    let variant = &sheet.rules["item"].blocks[0];
     assert_eq!(variant.modifiers, ["active"]);
 }
 
@@ -672,14 +853,14 @@ fn structural_pseudos_become_modifiers() {
              .glass { backdrop-filter: blur(12px); }",
     )
     .unwrap();
-    let variants = &sheet.rules["cell"].variants;
+    let variants = &sheet.rules["cell"].blocks;
     assert!(
         variants
             .iter()
             .any(|v| v.modifiers == ["nth-child(odd)", "!hot"])
     );
     assert!(variants.iter().any(|v| v.modifiers == ["last-child"]));
-    assert_eq!(sheet.rules["glass"].layer.base.backdrop, Some(12.0));
+    assert_eq!(plain(&sheet, "glass").base.backdrop, Some(12.0));
     assert!(Sheet::parse(".a:bogus { opacity: 1; }").is_err());
 }
 
@@ -687,12 +868,12 @@ fn structural_pseudos_become_modifiers() {
 fn rem_follows_the_root_size_and_em_the_inherited_one() {
     let sheet = Sheet::parse(
         ".a { padding: 1.5rem; gap: .5rem; font-size: 1.25rem; width: 10em; }\n\
-             .b { padding: .5rem 1em; margin: 2rem; max-width: 20.5px; }",
+             .b { padding: .5rem 1em; margin: 2rem; min-width: 2em; max-width: 20.5px; }",
     )
     .unwrap();
     let root = root_font_size();
     let mut a = Style::blank();
-    apply(&mut a, &sheet.rules["a"].layer.base);
+    apply(&mut a, &plain(&sheet, "a").base);
     assert_eq!(a.padding, 1.5 * root);
     assert_eq!(a.gap, 0.5 * root);
     assert_eq!(a.font_size, Some(1.25 * root));
@@ -703,9 +884,10 @@ fn rem_follows_the_root_size_and_em_the_inherited_one() {
         ..Style::blank()
     });
     let mut b = Style::blank();
-    within(&[parent], || apply(&mut b, &sheet.rules["b"].layer.base));
+    within(&[parent], || apply(&mut b, &plain(&sheet, "b").base));
     assert_eq!(b.padding_box, Some([0.5 * root, 20.0, 0.5 * root, 20.0]));
     assert_eq!(b.margin, 2.0 * root);
+    assert_eq!(b.min_width, Some(40.0));
     assert_eq!(b.max_width, Some(20.5));
 }
 
@@ -723,13 +905,12 @@ fn descendant_rules_work_inside_media_blocks() {
     // metrics), the third always does.
     assert_eq!(inside.padding, root);
     assert_eq!(inside.gap, 3.0);
-    // A matching media variant overrides the plain rule of the same weight.
     let sheet = Sheet::parse(
         "@media (min-width: 0) { .bar a { padding: 2rem; } }\n.bar a { padding: 1rem; }",
     )
     .unwrap();
     let inside = within(&frames, || base_in(&sheet, "a", &[]));
-    assert_eq!(inside.padding, 2.0 * root);
+    assert_eq!(inside.padding, root);
 }
 
 #[test]
@@ -811,19 +992,196 @@ fn rotate_and_polygon_clip_parse() {
             ".sash { transform: rotate(45deg); clip-path: polygon(0% 0%, 100% 0%, 100% 70%, 50% 100%, 0% 70%); }",
         )
         .unwrap();
-    let patch = &sheet.rules["sash"].layer.base;
+    let patch = &plain(&sheet, "sash").base;
     assert_eq!(patch.rotate, Some(45.0));
     let clip = patch.clip.expect("clip");
     assert_eq!(clip.len, 5);
     assert_eq!(clip.points[3], (0.5, 1.0));
     assert!(Sheet::parse(".a { clip-path: polygon(0% 0%, 1% 1%); }").is_err());
-    assert!(Sheet::parse(".a { transform: scale(2); }").is_err());
+    assert!(Sheet::parse(".a { transform: skew(2deg); }").is_err());
 }
 
 #[test]
-fn default_skin_stylesheet_parses() {
-    Sheet::parse(include_str!(
-        "../../../../../shared/skins/default/style.css"
-    ))
-    .unwrap();
+fn default_skin_stylesheet_has_no_problems() {
+    let (_, problems) = read(&[(StyleOrigin::App, DEFAULT_SHEET)]);
+    let lines: Vec<String> = problems
+        .iter()
+        .map(|problem| format!("{}: {}", problem.line, problem.message))
+        .collect();
+    assert!(lines.is_empty(), "{}", lines.join("\n"));
+}
+
+#[test]
+fn second_class_keeps_its_animation() {
+    let sheet = Sheet::parse(
+        r#"{"@keyframes fade":{"0%":{"opacity":0.0},"100%":{"opacity":1.0}},
+                "a":{"gap":6},
+                "b":{"animation":"fade 2s linear infinite"}}"#,
+    )
+    .expect("parses");
+    let plan = plan_in(&sheet, "a", &["b"]).expect("plan");
+    assert_eq!(
+        plan.animation.map(|animation| animation.name),
+        Some("fade".to_owned())
+    );
+}
+
+#[test]
+fn delayed_animation_holds_its_first_frame_until_the_delay_passes() {
+    let sheet = Sheet::parse(
+        r#"{"@keyframes fade":{"0%":{"opacity":0.0},"100%":{"opacity":1.0}},
+                "a":{"animation":"fade 1s 2s linear"}}"#,
+    )
+    .expect("parses");
+    let animation = plain_block(&sheet, "a")
+        .animation
+        .as_ref()
+        .expect("animation");
+    let context = crate::gfx::Context::default();
+    let id = Id::new("row");
+    let at = |time: f64| {
+        let mut opacity = 0.0;
+        let input = crate::gfx::FrameInput {
+            time,
+            ..Default::default()
+        };
+        context.run(input, |context| {
+            opacity = animate(context, &sheet, id, animation, Style::blank()).opacity;
+        });
+        opacity
+    };
+    assert_eq!(at(10.0), 0.0);
+    assert_eq!(at(11.5), 0.0);
+    assert!((at(12.5) - 0.5).abs() < 0.01);
+    assert_eq!(at(14.0), 1.0);
+}
+
+#[test]
+fn a_saved_copy_of_the_whole_sheet_shrinks_to_the_edits() {
+    assert_eq!(own_rules(DEFAULT_SHEET), "");
+    let edited = format!("{DEFAULT_SHEET}\n.card {{ gap: 77px; }}");
+    assert_eq!(own_rules(&edited), ".card { gap: 77px; }\n");
+    let own = "/* mine */ .card { gap: 77px; }";
+    assert_eq!(own_rules(own), own);
+}
+
+#[test]
+fn a_part_name_restyles_every_piece_behind_it() {
+    let (sheet, problems) = read(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (
+            StyleOrigin::Skin,
+            "card { opacity: 0.5; } card:hover { scale: 1.3; } sidebar sidebar-item { gap: 33px; }",
+        ),
+    ]);
+    assert_eq!(problems, []);
+    for piece in ["poster", "continue"] {
+        assert_eq!(cascade::base_in(&sheet, piece, &[]).opacity, 0.5);
+        assert!(
+            cascade::layers(&sheet, piece, &[])
+                .iter()
+                .any(|block| block.layer.hover.scale == Some(1.3))
+        );
+    }
+    let sidebar = [Frame::plain("sidebar".into(), 0)];
+    let item = within(&sidebar, || cascade::base_in(&sheet, "rail-item", &[]));
+    assert_eq!(item.gap, 33.0);
+}
+
+#[test]
+fn one_public_variable_reaches_the_scales_built_on_it() {
+    let (sheet, problems) = read(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (
+            StyleOrigin::Skin,
+            ":root { --radius: 20px; --card-text: hide; }",
+        ),
+    ]);
+    assert_eq!(problems, []);
+    let radius = |name: &str| cascade::base_in(&sheet, name, &[]).radius;
+    assert_eq!(radius("poster-art"), Corner::Px(20.0));
+    assert_eq!(radius("menu-sheet"), Corner::Px(32.0));
+    assert!(cascade::base_in(&sheet, "card-title", &[]).hidden);
+}
+
+#[test]
+fn old_variable_names_still_set_the_new_ones() {
+    assert_eq!(
+        names::modernize("--color-accent: #fff; --color-accent-soft: var(--color-text-primary);"),
+        "--accent: #fff; --color-accent-soft: var(--text);"
+    );
+    let layers = css::root_layers(&names::modernize(
+        ":root { --accent: #112233; --color-accent: var(--accent); }",
+    ));
+    assert_eq!(layers[0].1, [("accent".to_owned(), "#112233".to_owned())]);
+}
+
+#[test]
+fn mistakes_name_the_line_and_the_likely_word() {
+    let messages = |css: &str| -> Vec<String> {
+        read(&[(StyleOrigin::App, DEFAULT_SHEET), (StyleOrigin::Skin, css)])
+            .1
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(
+        messages(":root {\n  --accent: orangeish;\n}"),
+        ["skin style, line 2: --accent: expected a color like #FFB45C, got `orangeish`"]
+    );
+    assert_eq!(
+        messages("\ncardd { gap: 1px; }"),
+        ["skin style, line 2: no part named `cardd`; did you mean `card`?"]
+    );
+    assert_eq!(
+        messages(".a { backgroun: #fff; }"),
+        ["skin style, line 1: unknown property backgroun; did you mean `background`?"]
+    );
+    assert_eq!(
+        messages(":root { --radiuss: 4px; }"),
+        ["skin style, line 1: nothing uses --radiuss; did you mean --radius?"]
+    );
+}
+
+#[test]
+fn the_inspector_lists_only_live_rules_with_the_winner_last() {
+    let (sheet, _) = read(&[
+        (StyleOrigin::App, DEFAULT_SHEET),
+        (
+            StyleOrigin::Skin,
+            ".poster { gap: 7px; }\n.poster:hover { gap: 9px; }",
+        ),
+        (StyleOrigin::User, "\n.poster { gap: 8px; }"),
+    ]);
+    let winner = |hovered: bool| {
+        let state = State {
+            hovered,
+            enabled: true,
+            ..State::default()
+        };
+        let rule = cascade::applied_in(&sheet, "poster", &[], state)
+            .pop()
+            .unwrap();
+        (rule.origin, rule.line, rule.selector)
+    };
+    assert_eq!(winner(false), (StyleOrigin::User, 2, ".poster".to_owned()));
+    assert_eq!(
+        winner(true),
+        (StyleOrigin::Skin, 2, ".poster:hover".to_owned())
+    );
+}
+
+#[test]
+fn a_part_is_found_by_its_class_and_by_what_holds_it() {
+    let at = |name: &str, held: &[&str]| {
+        let frames: Vec<Frame> = held
+            .iter()
+            .map(|class| Frame::plain((*class).into(), 0))
+            .collect();
+        within(&frames, || part_at(name, &[], State::default()))
+    };
+    assert_eq!(at("poster", &[]), Some("card"));
+    assert_eq!(at("icon-btn", &[]), Some("icon-button"));
+    assert_eq!(at("icon-btn", &["player"]), Some("player-button"));
+    assert_eq!(at("synopsis-nothing", &[]), None);
 }

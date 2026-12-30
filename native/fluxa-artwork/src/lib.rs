@@ -9,21 +9,31 @@ pub use fetcher::ArtworkFetcher;
 mod decode;
 #[cfg(target_os = "linux")]
 mod turbojpeg;
+#[cfg(target_os = "linux")]
+mod libwebp;
 use decode::*;
 pub use decode::{PlatformDecoder, set_platform_decoder};
 #[cfg(test)]
 use fetcher::*;
 mod blocks;
+mod resample;
 pub use blocks::{BlockFormat, Packed, resident_estimate, set_block_format};
+mod faces;
+pub use faces::look_for_faces;
 mod framing;
 use framing::*;
-pub use framing::{column_profile, framing_center};
+pub use framing::{FROST_SIZE, Framing};
+mod wash;
+pub use wash::{WASH_SIZE, neutral_wash, wash};
 mod cache;
+mod gate;
+use gate::*;
 #[cfg(unix)]
 pub use cache::limit_disk_cache;
 use cache::*;
 
-use image::{ImageReader, RgbaImage, imageops::FilterType};
+use image::{ImageReader, RgbaImage};
+use resample::{Filter, premultiply, resample};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -36,7 +46,6 @@ use std::{
     },
     time::{Duration, SystemTime},
 };
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use web_time::Instant;
 
 pub mod stream;
@@ -96,7 +105,8 @@ pub fn low_memory() -> bool {
 // prepare the initial document before the user scrolls, while still bounding
 // network and decode pressure. Decoding itself remains on the artwork worker
 // runtime, never on the UI thread.
-pub const MAX_IN_FLIGHT: usize = 32;
+pub const MAX_IN_FLIGHT: usize = 256;
+const MAX_DOWNLOADS_IN_FLIGHT: usize = 12;
 // Keep background warming from occupying every network/decode slot before
 // newly visible artwork gets a chance to start.
 const MAX_PREFETCH_IN_FLIGHT: usize = 4;
@@ -113,6 +123,8 @@ pub const MAX_CACHE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub const MAX_CACHE_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const FAILED_REQUEST_RETRY_DELAY: Duration = Duration::from_secs(60);
 
+const PASSED_OVER: &str = "passed over";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Priority {
     Hero,
@@ -123,6 +135,7 @@ pub enum Priority {
 
 #[derive(Clone, Debug)]
 pub struct PreparedArtwork {
+    pub prefetch: bool,
     /// The original normalized source URL. Hosts use this to associate the
     /// decoded raster with their texture registry.
     pub source_url: String,
@@ -133,14 +146,16 @@ pub struct PreparedArtwork {
     pub animation_requested: bool,
     pub transparent_ratio: f32,
     pub tones: [[u8; 3]; 2],
-    pub focus: std::sync::Arc<[f32]>,
+    pub focus: std::sync::Arc<Framing>,
+    pub frost: std::sync::Arc<[u8]>,
 }
 
 #[derive(Clone, Debug)]
 struct Cooked {
     packed: Packed,
     tones: [[u8; 3]; 2],
-    focus: std::sync::Arc<[f32]>,
+    focus: std::sync::Arc<Framing>,
+    frost: std::sync::Arc<[u8]>,
 }
 
 #[derive(Clone, Debug, Default)]

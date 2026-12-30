@@ -24,8 +24,8 @@ pub(crate) fn tick(state: &mut RendererState) {
     let profile = state
         .core_snapshot
         .as_ref()
-        .and_then(|snapshot| snapshot.pointer("/profile/active"));
-    if stream_policy::resumes_saved_stream(&item, profile) {
+        .map(crate::state::actions::preferences);
+    if stream_policy::resumes_saved_stream(&item, profile.as_ref()) {
         return;
     }
     let video = item

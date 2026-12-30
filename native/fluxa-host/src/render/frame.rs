@@ -1,5 +1,7 @@
 use crate::*;
 
+const HERO_REST: Duration = Duration::from_millis(250);
+
 pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     let now = Instant::now();
     let (all, cause) = wake(state, true)?;
@@ -13,7 +15,7 @@ pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     }
     state.last_artwork_poll = now;
     let arrived = match state.gpu.as_mut() {
-        Some(gpu) => gpu.artwork.ingest(&gpu.egui_context.clone()),
+        Some(gpu) => gpu.ingest_artwork(),
         None => false,
     };
     if arrived || state.projector.ready() {
@@ -84,8 +86,11 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         .gpu
         .as_ref()
         .and_then(|gpu| gpu.artwork.next_animation_frame());
-    let updating = (crate::system::updates::busy(state) || crate::system::speedtest::busy(state))
-        .then(|| since + Duration::from_millis(120));
+    let updating = (crate::system::updates::busy(state)
+        || crate::system::speedtest::busy(state)
+        || crate::system::subtitle_fonts::busy(state)
+        || crate::screens::usenet::busy(state))
+    .then(|| since + Duration::from_millis(120));
     let notice = (state.notice.is_some())
         .then(|| since + Duration::from_millis(16))
         .or_else(crate::render::preview::next_check);
@@ -104,6 +109,14 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
     let search = state.search_due;
     let trailer = crate::playback::trailer::next_redraw(state, now);
     let ambient = crate::screens::ambient::next_redraw(state);
+    let ambient = [
+        ambient,
+        crate::menus::card_menu::next_redraw(state),
+        crate::playback::player::speed_hold_redraw(state),
+    ]
+        .into_iter()
+        .flatten()
+        .min();
     let caret = state
         .ui
         .focused()
@@ -117,6 +130,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         (effects, "outstanding-effects"),
         (trailer, "trailer"),
         (search, "search"),
+        (state.hero_due, "hero-rest"),
         (caret, "caret"),
         (home_refresh, "home-refresh"),
         (ambient, "ambient"),
@@ -125,7 +139,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         (updating, "updates"),
         (notice, "notice"),
         (settling, "settling"),
-        (state.redraw_at, "egui"),
+        (state.redraw_at, "ui"),
         (
             state
                 .player
@@ -224,15 +238,6 @@ pub(crate) const SLOW_FRAME: Duration = Duration::from_millis(24);
 
 const STATS_WINDOW: Duration = Duration::from_secs(5);
 
-static EXTRA_PASSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-pub(crate) fn note_passes(passes: usize) {
-    EXTRA_PASSES.fetch_add(
-        passes.saturating_sub(1),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-}
-
 struct FrameStats {
     since: Instant,
     totals: Vec<f32>,
@@ -260,23 +265,6 @@ pub(crate) fn bench_enabled() -> bool {
 
 pub static ALLOCS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static ALLOC_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PAINT_JOBS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PAINT_VERTICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PAINT_INDICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub(crate) fn note_paint(jobs: &[egui::ClippedPrimitive]) {
-    use std::sync::atomic::Ordering::Relaxed;
-    let (mut vertices, mut indices) = (0, 0);
-    for job in jobs {
-        if let egui::epaint::Primitive::Mesh(mesh) = &job.primitive {
-            vertices += mesh.vertices.len() as u64;
-            indices += mesh.indices.len() as u64;
-        }
-    }
-    PAINT_JOBS.fetch_add(jobs.len() as u64, Relaxed);
-    PAINT_VERTICES.fetch_add(vertices, Relaxed);
-    PAINT_INDICES.fetch_add(indices, Relaxed);
-}
 
 pub(crate) fn stats_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -368,10 +356,7 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
                 .join(" ")
         });
         host_log(format!(
-            "Frame wake causes: {causes}; built {} nodes/frame, card cache hits={} misses={}",
-            fluxa_ui::BUILT_NODES.swap(0, std::sync::atomic::Ordering::Relaxed) / stats.totals.len().max(1) as u64,
-            fluxa_ui::CARD_HITS.swap(0, std::sync::atomic::Ordering::Relaxed),
-            fluxa_ui::CARD_MISSES.swap(0, std::sync::atomic::Ordering::Relaxed),
+            "Frame wake causes: {causes}"
         ));
         {
             use std::sync::atomic::Ordering::Relaxed;
@@ -389,43 +374,10 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
                 spans as f64 / frames,
                 outers as f64 / frames,
             ));
-            let (skipped, built, mismatched) = fluxa_ui::take_skips();
             host_log(format!(
-                "Skin frames: skipped={skipped} built={built} mismatches={mismatched}"
-            ));
-            host_log(format!(
-                "Draw per frame: jobs={:.0} vertices={:.0} indices={:.0} allocs={:.0} alloc-kb={:.0}",
-                PAINT_JOBS.swap(0, Relaxed) as f64 / frames,
-                PAINT_VERTICES.swap(0, Relaxed) as f64 / frames,
-                PAINT_INDICES.swap(0, Relaxed) as f64 / frames,
+                "Draw per frame: allocs={:.0} alloc-kb={:.0}",
                 ALLOCS.swap(0, Relaxed) as f64 / frames,
                 ALLOC_BYTES.swap(0, Relaxed) as f64 / frames / 1024.0,
-            ));
-        }
-        let mut gaps = crate::render::presenter::drain_intervals();
-        gaps.retain(|gap| *gap < 250.0);
-        let mut stages = crate::render::presenter::drain_stages();
-        if !stages.is_empty() {
-            let mut line = Vec::new();
-            for (index, name) in ["acquire", "encode", "submit", "present"].into_iter().enumerate() {
-                let mut column: Vec<f32> = stages.iter().map(|stage| stage[index]).collect();
-                column.sort_by(f32::total_cmp);
-                line.push(format!("{name} p50={:.1} p95={:.1}", percentile(&column, 0.5), percentile(&column, 0.95)));
-            }
-            stages.clear();
-            host_log(format!("Presenter stages: {}", line.join(" | ")));
-        }
-        if !gaps.is_empty() {
-            gaps.sort_by(f32::total_cmp);
-            let over = |limit: f32| gaps.iter().filter(|gap| **gap > limit).count();
-            host_log(format!(
-                "Present gaps: {} presents, p50={:.1}ms p95={:.1}ms max={:.1}ms, >20ms={}, >33ms={}",
-                gaps.len(),
-                percentile(&gaps, 0.5),
-                percentile(&gaps, 0.95),
-                percentile(&gaps, 1.0),
-                over(20.0),
-                over(33.0),
             ));
         }
         if !stats.hitches.is_empty() {
@@ -439,9 +391,8 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
             host_log(format!("Hitch culprits (frames >20ms, dominant phase): {culprits}"));
         }
         host_log(format!(
-            "Frame stats: {} frames, {} extra passes, tree {:.1}ms/frame, {} presented, total p50={:.1}ms p95={:.1}ms max={:.1}ms | work p50={:.1}ms p95={:.1}ms | p95 {phases}",
+            "Frame stats: {} frames, tree {:.1}ms/frame, {} presented, total p50={:.1}ms p95={:.1}ms max={:.1}ms | work p50={:.1}ms p95={:.1}ms | p95 {phases}",
             stats.totals.len(),
-            EXTRA_PASSES.swap(0, std::sync::atomic::Ordering::Relaxed),
             crate::skins::TREE_NANOS.swap(0, std::sync::atomic::Ordering::Relaxed) as f64
                 / 1e6
                 / stats.totals.len() as f64,
@@ -477,9 +428,6 @@ fn video_closing(state: &RendererState) -> bool {
 }
 
 fn reap_video(state: &mut RendererState) {
-    if let Some(gpu) = state.gpu.as_ref() {
-        gpu.flush();
-    }
     if let Some(video) = state.video.as_mut() {
         video.reap();
     }
@@ -501,6 +449,8 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     timer.mark("snap-updates");
     crate::system::crash::poll(state);
     crate::system::speedtest::poll(state);
+    crate::system::subtitle_fonts::poll(state);
+    crate::screens::usenet::poll(state);
     timer.mark("snap-crash");
     crate::screens::profiles::poll(state);
     crate::screens::accounts::poll(state);
@@ -535,10 +485,12 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::screens::welcome::poll(state);
     sync_home_from_core_snapshot(state);
     crate::playback::player::restore_interrupted(state);
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::playback::player::follow_continue_watching(state);
     apply_notice(state);
     crate::screens::guide::tick(state);
     if let Some(gpu) = state.gpu.as_ref()
-        && fluxa_ui::take_hero_wrap(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
+        && fluxa_ui::take_hero_wrap(&gpu.ui)
     {
         state.hero_page += 1;
         state.last_snapshot_revision = None;
@@ -550,12 +502,18 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::screens::hero_badges::tick(state);
     crate::images::prefetch::tick(state);
     crate::screens::detail_sections::sync_settings(state);
+    crate::screens::poster_sashes::sync_settings(state);
+    crate::state::actions::commit_typed_fields(state);
+    timer.mark("screens");
     crate::playback::trailer::tick(state);
+    timer.mark("trailer");
     fluxa_ui::set_immersive(state.player_full() || state.trailers.expanded_shown());
     crate::render::layout::sync_expanded(state);
     state.scroll_sync_models();
     crate::images::poster_data::tick(state);
     crate::screens::episode_details::tick(state);
+    crate::screens::episode_stills::tick(state);
+    crate::screens::neighbour_backdrops::tick(state);
     crate::images::card_logos::tick(state);
     timer.mark("sync");
     if state.route == Route::Home || matches!(state.active_scroll, Some(_)) {
@@ -565,7 +523,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     let direct = state.touch_scrolled || state.scroll_motion.is_active();
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_scroll_direct(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             direct,
         );
     }
@@ -586,6 +544,17 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     }
     let watch_side = state.watch_panel
         && (!state.window_fullscreen || state.home.form_factor == UiFormFactorJson::Tv);
+    if state.player.is_some() {
+        let [width, height] = logical_surface_size(state);
+        let aspect = if watch_side {
+            16.0 / 9.0
+        } else {
+            width as f32 / height as f32
+        };
+        if let Some(video) = state.video.as_mut() {
+            video.display_aspect(aspect);
+        }
+    }
     let player_model = state.player.as_ref().map(|player| {
         let mut model = fluxa_ui::PlayerModel {
             watch_button: true,
@@ -596,8 +565,18 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             ..player.model()
         };
         model.can_watch |= state.watch.is_shared();
+        model.party = state
+            .watch_view
+            .as_ref()
+            .filter(|view| view.room_code.is_some())
+            .map_or(0, |view| view.members.len());
+        if state.watch_panel {
+            model.open = Some("watch");
+        }
+        model.volume_max = crate::playback::player::volume_max(state);
         model.video_hole = state.gpu.as_ref().is_some_and(|gpu| gpu.hdr_active());
         model.pip = state.pip;
+        model.external = state.external_display;
         crate::playback::player::apply_options(&mut model, &state.settings);
         crate::render::preview::decorate_player(&mut model);
         model
@@ -608,15 +587,27 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         state.keyboard_focus_visible = true;
     }
     let focused = state
-        .keyboard_focus_visible
-        .then(|| state.ui.focused())
-        .flatten();
+        .ui
+        .focused()
+        .filter(|node| state.keyboard_focus_visible || crate::skins::is_field(*node));
+    fluxa_ui::set_edit_view(crate::controls::ime::view(state));
     fluxa_ui::set_nav_focus(focused);
     if state.route == Route::Home
         && let Some(id) = focused.and_then(crate::skins::item_for_node)
     {
-        state.home.focus_card = Some(id);
+        if state.home.focus_card.as_ref() != Some(&id) {
+            state.home.focus_card = Some(id);
+            state.hero_due = Some(Instant::now() + HERO_REST);
+        }
     }
+    if state.home.hero_card.is_none() || state.hero_due.is_some_and(|due| due <= Instant::now()) {
+        if state.home.hero_card != state.home.focus_card {
+            state.home.hero_card.clone_from(&state.home.focus_card);
+            skins::touch();
+        }
+        state.hero_due = None;
+    }
+    crate::controls::home_focus::sync_hero(state);
     let safe_bottom = state.safe_bottom;
     let logical_size = logical_surface_size(state);
     if route != Route::Home && route != Route::Player {
@@ -653,18 +644,19 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         .and_then(|node| state.ui.node(node))
         .filter(|node| node.kind == UiNodeKind::Input)
         .map(|node| {
-            egui::Rect::from_min_size(
-                egui::pos2(node.bounds.x, node.bounds.y),
-                egui::vec2(node.bounds.width, node.bounds.height),
+            fluxa_geom::Rect::from_min_size(
+                fluxa_geom::pos2(node.bounds.x, node.bounds.y),
+                fluxa_geom::vec2(node.bounds.width, node.bounds.height),
             )
         });
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_input_caret(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             caret,
         );
     }
     let focus_driven = state.keyboard_focus_visible;
+    fluxa_ui::set_input(if focus_driven { "focus" } else { "" });
     if state.home.focus_driven != focus_driven {
         state.home.focus_driven = focus_driven;
         state.scroll_reset(ScrollKey::Screen(Route::Home));
@@ -686,17 +678,17 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     let settled = state.busy_until <= Instant::now();
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_ui_settled(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             settled,
         );
     }
     if let Some(gpu) = state.gpu.as_ref() {
         fluxa_ui::set_detail_modal_open(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             state.detail_modal,
         );
         fluxa_ui::set_screen_covered(
-            fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+            &gpu.ui,
             input_layer(state) != InputLayer::Screen || state.search.is_some(),
         );
     }
@@ -705,21 +697,16 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     skins::begin_frame(
         matches!(
             state.wake_cause,
-            "egui"
+            "ui"
                 | "artwork-pending"
                 | "artwork-arrived"
                 | "artwork-animation"
                 | "skin-watch"
                 | "scroll-motion"
                 | "bench"
-        ) && state.egui_events.iter().all(|event| {
-            matches!(
-                event,
-                egui::Event::PointerMoved(_)
-                    | egui::Event::PointerGone
-                    | egui::Event::MouseWheel { .. }
-            )
-        }) && state.session_revision == revision_before,
+        ) && state.input_events.iter().all(fluxa_input::Event::is_pointer)
+            && state.session_revision == revision_before
+            && !fluxa_ui::take_nav_hot_changed(),
     );
     let render_result = {
         let RendererState {
@@ -737,7 +724,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             profiles,
             watch_view,
             picker_background,
-            egui_events,
+            input_events,
             field_text,
             modifiers,
             pre_present,
@@ -746,7 +733,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             font_scale,
             ..
         } = state;
-        let events = std::mem::take(egui_events);
+        let events = std::mem::take(input_events);
         let modifiers = *modifiers;
         gpu.as_mut().map(|gpu| {
             gpu.density = scale;
@@ -756,7 +743,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             gpu.mirror = mirrored;
             gpu.window_fullscreen = *window_fullscreen;
             fluxa_ui::set_pending_field(
-                fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+                &gpu.ui,
                 field_text.take(),
             );
             gpu.render(
@@ -793,7 +780,26 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     if let Some(render_result) = render_result {
         match render_result {
             Ok(frame) => {
-                state.cursor = frame.cursor;
+                let watching = route == Route::Player
+                    && search.is_none()
+                    && !state.watch_panel
+                    && player_model.as_ref().is_some_and(|player| {
+                        player.error.is_none()
+                            && !player.pip
+                            && player.recommendations.is_empty()
+                            && !player.controls_visible
+                    });
+                let over_video = frame.layout.hovered.is_none_or(|(node, _)| {
+                    matches!(
+                        crate::skins::canonical(node),
+                        fluxa_ui::NODE_PLAYER_CONTROLS | fluxa_ui::NODE_PLAYER_HIDE_CONTROLS
+                    )
+                });
+                state.cursor = if watching && over_video {
+                    fluxa_ui::gfx::CursorIcon::None
+                } else {
+                    frame.cursor
+                };
                 if frame.copied.is_some() {
                     state.copied = frame.copied;
                 }
@@ -808,7 +814,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 crate::controls::ime::sync(state);
                 crate::controls::events::notify_input_focus(state);
                 let mut layout = frame.layout;
-                crate::menus::hover_tip::update(state, layout.hovered);
+                if state.home.form_factor == UiFormFactorJson::Tv {
+                    crate::menus::hover_tip::name_focused(state, &layout.focusable);
+                } else {
+                    crate::menus::hover_tip::update(state, layout.hovered);
+                }
                 crate::screens::detail_modal::apply(state);
                 if let Some(request) = layout.profiles.take() {
                     crate::screens::profiles::handle(state, request);
@@ -822,9 +832,6 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 }
                 if let Some(gesture) = layout.player_gesture {
                     crate::playback::player::gesture(state, gesture);
-                }
-                if route == Route::Player {
-                    crate::playback::player::speed_hold(state, layout.player_speed_hold);
                 }
                 crate::playback::player::want_filmstrip(state, layout.filmstrip.take());
                 crate::playback::player::hover_seek(state, layout.seek_hover);
@@ -858,12 +865,14 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 if let Some(gpu) = state.gpu.as_ref() {
                     state.scroll_regions = (
                         route,
-                        fluxa_ui::take_scroll_regions(fluxa_ui::gfx::Context::from_backend(
-                            &gpu.egui_context,
-                        )),
+                        fluxa_ui::take_scroll_regions(&gpu.ui),
                     );
                 }
+                if state.scroll_clamp_panes() {
+                    state.redraw_at = Some(Instant::now());
+                }
                 rebuild_ui_from_layout(state, &layout, logical_size);
+                mark_scrolled(state, &layout);
                 state.rendered_layout = Some((route, layout));
                 crate::controls::home_focus::finish(state);
             }
@@ -905,11 +914,18 @@ fn apply_nav_layout(state: &RendererState) {
     let immersive = state.route == Route::Detail && state.home.form_factor == UiFormFactorJson::Tv;
     let hosts_nav =
         !immersive && !state.player_full() && state.profiles.is_none() && state.welcome.is_none();
-    let layout = if hosts_nav && !state.mirrored() {
-        setting("navLayout", "topbar")
+    let mobile = state.home.form_factor == UiFormFactorJson::Mobile;
+    let layout = if hosts_nav && !mobile && !state.mirrored() {
+        match fluxa_ui::theme_value("navbar-position").as_str() {
+            "top" => "topbar".to_owned(),
+            "left" => "sidebar".to_owned(),
+            _ => setting("navLayout", "sidebar"),
+        }
     } else {
         "topbar".to_owned()
     };
-    fluxa_ui::set_nav_sidebar(&layout, &setting("navSidebarMode", "hover"));
+    let transparent = state.home.form_factor == UiFormFactorJson::Tv
+        && state.settings.bool_value("transparentSidebar");
+    fluxa_ui::set_nav_sidebar(&layout, &setting("navSidebarMode", "hover"), transparent);
     fluxa_ui::set_nav_search(&state.discover.query);
 }

@@ -211,7 +211,7 @@ pub(crate) fn dispatch_refresh_continue_watching(
     let profile_value = profile.unwrap_or_else(|| engine.state.profile.active.clone());
     let profile_id = active_profile_id(&engine.state, &profile_value);
     let source = continue_watching_source(engine);
-    let generation = engine.bump_generation(GenerationKey::Home);
+    let generation = engine.state.runtime.get(GenerationKey::Home);
     vec![
         engine.effect(
             EffectKind::RefreshContinueWatching,

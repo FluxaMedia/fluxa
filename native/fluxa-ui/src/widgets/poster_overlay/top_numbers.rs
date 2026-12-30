@@ -41,6 +41,26 @@ pub fn poster_rank(title: &str, kind: HomeRowKind, index: usize) -> Option<usize
     rank_for(title, kind, index)
 }
 
+pub fn top_numbers_key() -> u64 {
+    let mut hasher = crate::FastHasher::default();
+    top_numbers_revision(&mut hasher);
+    std::hash::Hasher::finish(&hasher)
+}
+
+pub(super) fn top_numbers_revision(hasher: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    current_numbers()
+        .map(|numbers| {
+            (
+                numbers.style as u8,
+                numbers.color as u8,
+                numbers.scale.to_bits(),
+                numbers.beside,
+            )
+        })
+        .hash(hasher);
+}
+
 pub(crate) fn rank_for(title: &str, kind: HomeRowKind, index: usize) -> Option<usize> {
     let numbers = current_numbers()?;
     if kind != HomeRowKind::Poster || index >= numbers.count {
@@ -49,90 +69,6 @@ pub(crate) fn rank_for(title: &str, kind: HomeRowKind, index: usize) -> Option<u
     let title = title.to_lowercase();
     (numbers.all_rows || TRENDING_WORDS.iter().any(|word| title.contains(word)))
         .then_some(index + 1)
-}
-
-fn beside_size(card_height: f32, scale: f32) -> f32 {
-    card_height * 0.8 * scale
-}
-
-pub(crate) fn lead_width(card_height: f32, rank: Option<usize>) -> f32 {
-    let (Some(rank), Some(numbers)) = (rank, current_numbers()) else {
-        return 0.0;
-    };
-    if !numbers.beside {
-        return 0.0;
-    }
-    let digits = rank.to_string().len() as f32;
-    digits * beside_size(card_height, numbers.scale) * 0.5
-}
-
-fn paint_number(
-    painter: &Painter,
-    rank: usize,
-    size: f32,
-    anchor: Pos2,
-    numbers: TopNumbers,
-    accent: Color32,
-    surface: Color32,
-) {
-    let tone = match numbers.color {
-        NumberColor::White => text_primary(),
-        NumberColor::Gray => crate::vars::paint("top-number-gray"),
-        NumberColor::Accent => accent,
-    };
-    let galley = painter.layout_no_wrap(rank.to_string(), FontId::proportional(size), tone);
-    let pos = anchor - Vec2::new(galley.size().x, galley.size().y * 0.92);
-    match numbers.style {
-        NumberStyle::Outline => {
-            let reach = (size * 0.03).max(1.5);
-            for step in 0..12 {
-                let angle = step as f32 * std::f32::consts::TAU / 12.0;
-                let offset = Vec2::angled(angle) * reach;
-                painter.galley_with_override_text_color(pos + offset, galley.clone(), tone);
-            }
-            painter.galley_with_override_text_color(pos, galley, surface);
-        }
-        NumberStyle::Solid => {
-            painter.galley(pos, galley, tone);
-        }
-        NumberStyle::Ghost => {
-            painter.galley_with_override_text_color(pos, galley, tone.gamma_multiply(0.35));
-        }
-    }
-}
-
-pub(crate) fn paint_beside(
-    painter: &Painter,
-    poster: Rect,
-    rank: usize,
-    accent: Color32,
-    surface: Color32,
-) {
-    let Some(numbers) = current_numbers().filter(|numbers| numbers.beside) else {
-        return;
-    };
-    let size = beside_size(poster.height(), numbers.scale);
-    let anchor = Pos2::new(poster.left() + size * 0.06, poster.bottom());
-    paint_number(painter, rank, size, anchor, numbers, accent, surface);
-}
-
-pub(crate) fn paint_overlay(
-    painter: &Painter,
-    poster: Rect,
-    rank: usize,
-    accent: Color32,
-    surface: Color32,
-) {
-    let Some(numbers) = current_numbers().filter(|numbers| !numbers.beside) else {
-        return;
-    };
-    let size = poster.height() * 0.34 * numbers.scale;
-    let painter = painter.with_clip_rect(poster.intersect(painter.clip_rect()));
-    let anchor = Pos2::new(
-        poster.left() + size * 0.2 + size * 0.5 * rank.to_string().len() as f32,
-        poster.bottom() - size * 0.05,
-    );
-    paint_number(&painter, rank, size, anchor, numbers, accent, surface);
 }
 
 impl crate::SettingsModel {
@@ -166,7 +102,56 @@ impl crate::SettingsModel {
     }
 }
 
-pub(crate) fn top_numbers_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    format!("{:?}", current_numbers()).hash(hasher);
+fn beside_size(card_height: f32, scale: f32) -> f32 {
+    card_height * 0.8 * scale
+}
+
+pub(crate) fn lead_width(card_height: f32, rank: usize) -> f32 {
+    let Some(numbers) = current_numbers().filter(|numbers| numbers.beside) else {
+        return 0.0;
+    };
+    rank.to_string().len() as f32 * beside_size(card_height, numbers.scale) * 0.5
+}
+
+fn number(canvas: &mut Canvas, rank: usize, size: f32, anchor: Pos2, numbers: TopNumbers) {
+    let tone = match numbers.color {
+        NumberColor::White => text_primary(),
+        NumberColor::Gray => crate::vars::paint("top-number-gray"),
+        NumberColor::Accent => crate::geometry::metrics::theme().accent,
+    };
+    let label = canvas.regular(&rank.to_string(), size);
+    let pos = anchor - Vec2::new(label.size().x, label.size().y * 0.92);
+    match numbers.style {
+        NumberStyle::Outline => {
+            let reach = (size * 0.03).max(1.5);
+            for step in 0..12 {
+                let angle = step as f32 * std::f32::consts::TAU / 12.0;
+                canvas.text(&label, pos + Vec2::angled(angle) * reach, tone);
+            }
+            canvas.text(&label, pos, crate::geometry::metrics::theme().background);
+        }
+        NumberStyle::Solid => canvas.text(&label, pos, tone),
+        NumberStyle::Ghost => canvas.text(&label, pos, tone.gamma_multiply(0.35)),
+    }
+}
+
+pub(crate) fn number_beside(canvas: &mut Canvas, poster: Rect, rank: usize) {
+    let Some(numbers) = current_numbers().filter(|numbers| numbers.beside) else {
+        return;
+    };
+    let size = beside_size(poster.height(), numbers.scale);
+    let anchor = Pos2::new(poster.left() + size * 0.06, poster.bottom());
+    number(canvas, rank, size, anchor, numbers);
+}
+
+pub(crate) fn number_over(canvas: &mut Canvas, poster: Rect, rank: usize) {
+    let Some(numbers) = current_numbers().filter(|numbers| !numbers.beside) else {
+        return;
+    };
+    let size = poster.height() * 0.34 * numbers.scale;
+    let anchor = Pos2::new(
+        poster.left() + size * 0.2 + size * 0.5 * rank.to_string().len() as f32,
+        poster.bottom() - size * 0.05,
+    );
+    number(canvas, rank, size, anchor, numbers);
 }

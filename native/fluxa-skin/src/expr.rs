@@ -31,7 +31,33 @@ pub enum Op {
     Ge,
 }
 
-pub type Reads = Vec<(String, u64)>;
+pub type Reads = Vec<(std::sync::Arc<str>, u64)>;
+
+pub(crate) type Known = std::collections::HashMap<std::sync::Arc<str>, u64, FxBuild>;
+
+pub(crate) fn within(parent: &str, child: &str) -> bool {
+    child
+        .strip_prefix(parent)
+        .is_some_and(|tail| tail.is_empty() || tail.starts_with(['.', '[']))
+}
+
+#[derive(Default)]
+struct Frame {
+    item: Option<std::sync::Arc<str>>,
+    reads: Reads,
+}
+
+impl Frame {
+    fn holds(&self, path: &str) -> bool {
+        self.item.as_ref().is_some_and(|item| within(item, path))
+    }
+
+    fn add(&mut self, path: std::sync::Arc<str>, hash: u64) {
+        if !self.holds(&path) {
+            self.reads.push((path, hash));
+        }
+    }
+}
 
 pub type Origin = std::sync::Arc<[Segment]>;
 
@@ -39,6 +65,13 @@ pub type Origin = std::sync::Arc<[Segment]>;
 pub(crate) enum Held {
     Value(Value),
     Path { path: Origin, sig: u64 },
+}
+
+pub(crate) fn origin_name(origin: &[Segment]) -> Option<String> {
+    let (Segment::Key(first), rest) = origin.split_first()? else {
+        return None;
+    };
+    Some(path_name(first, rest))
 }
 
 pub(crate) fn extend_origin(origin: &Origin, tail: &[Segment]) -> Origin {
@@ -57,11 +90,14 @@ pub struct Scope<'a> {
     vars: Vec<(String, Cow<'a, Value>)>,
     origins: Vec<Option<Origin>>,
     var_sigs: std::cell::RefCell<Vec<Option<u64>>>,
-    frames: std::cell::RefCell<Vec<Reads>>,
+    var_reads: Vec<Option<Vec<std::sync::Arc<str>>>>,
+    frames: std::cell::RefCell<Vec<Frame>>,
 }
 
+pub(crate) type FxBuild = std::hash::BuildHasherDefault<Fx>;
+
 #[derive(Default)]
-struct Fx(u64);
+pub(crate) struct Fx(u64);
 
 impl std::hash::Hasher for Fx {
     fn write(&mut self, bytes: &[u8]) {
@@ -89,6 +125,19 @@ impl std::hash::Hasher for Fx {
     }
 }
 
+const SIGNATURE: &str = "@signature";
+
+pub fn sign(value: &mut Value) {
+    use std::hash::Hasher;
+    let Some(map) = value.as_object_mut() else {
+        return;
+    };
+    map.remove(SIGNATURE);
+    let mut hasher = Fx::default();
+    hash_value(value, &mut hasher);
+    value[SIGNATURE] = Value::from(hasher.finish());
+}
+
 fn hash_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
     match value {
@@ -110,6 +159,9 @@ fn hash_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
             }
         }
         Value::Object(map) => {
+            if let Some(signed) = map.get(SIGNATURE).and_then(Value::as_u64) {
+                return (6u8, signed).hash(hasher);
+            }
             (5u8, map.len()).hash(hasher);
             for (key, item) in map {
                 key.hash(hasher);
@@ -160,6 +212,7 @@ impl<'a> Scope<'a> {
             vars: Vec::new(),
             origins: Vec::new(),
             var_sigs: Default::default(),
+            var_reads: Vec::new(),
             frames: Default::default(),
         }
     }
@@ -168,14 +221,26 @@ impl<'a> Scope<'a> {
         self.push_from(name, value, None);
     }
 
+    pub(crate) fn push_computed(&mut self, name: &str, value: Cow<'a, Value>, reads: Reads) {
+        self.push(name, value);
+        if let Some(last) = self.var_reads.last_mut() {
+            *last = Some(reads.into_iter().map(|(read, _)| read).collect());
+        }
+    }
+
     pub(crate) fn push_from(&mut self, name: &str, value: Cow<'a, Value>, origin: Option<Origin>) {
+        self.var_reads.push(
+            origin
+                .as_deref()
+                .and_then(origin_name)
+                .map(|path| vec![path.into()]),
+        );
         self.vars.push((name.to_owned(), value));
         self.origins.push(origin);
         self.var_sigs.borrow_mut().push(None);
     }
 
     pub(crate) fn owned_vars(&self) -> Vec<(String, Held)> {
-        use std::hash::Hasher;
         let mut sigs = self.var_sigs.borrow_mut();
         self.vars
             .iter()
@@ -185,11 +250,7 @@ impl<'a> Scope<'a> {
                 let held = match origin {
                     Some(path) => Held::Path {
                         path: path.clone(),
-                        sig: *sig.get_or_insert_with(|| {
-                            let mut inner = Fx::default();
-                            hash_value(value, &mut inner);
-                            inner.finish()
-                        }),
+                        sig: *sig.get_or_insert_with(|| fingerprint(Some(value))),
                     },
                     None => Held::Value(value.as_ref().clone()),
                 };
@@ -202,6 +263,15 @@ impl<'a> Scope<'a> {
         self.vars.pop();
         self.origins.pop();
         self.var_sigs.borrow_mut().pop();
+        self.var_reads.pop();
+    }
+
+    pub(crate) fn dependencies(&self) -> Option<Vec<&str>> {
+        let mut all = Vec::new();
+        for reads in &self.var_reads {
+            all.extend(reads.as_ref()?.iter().map(|read| &**read));
+        }
+        Some(all)
     }
 
     pub(crate) fn root_path(&self, expr: &Expr) -> Option<String> {
@@ -219,42 +289,76 @@ impl<'a> Scope<'a> {
         use std::hash::{Hash, Hasher};
         let mut hasher = Fx::default();
         let mut sigs = self.var_sigs.borrow_mut();
-        for ((name, value), sig) in self.vars.iter().zip(sigs.iter_mut()) {
+        for (at, ((name, value), sig)) in self.vars.iter().zip(sigs.iter_mut()).enumerate() {
             name.hash(&mut hasher);
-            let sig = *sig.get_or_insert_with(|| {
-                let mut inner = Fx::default();
-                hash_value(value, &mut inner);
-                inner.finish()
-            });
-            sig.hash(&mut hasher);
+            if let Some(path) = self.origin_path(at) {
+                path.hash(&mut hasher);
+                continue;
+            }
+            sig.get_or_insert_with(|| fingerprint(Some(value))).hash(&mut hasher);
         }
         hash_value(item, &mut hasher);
         hasher.finish()
     }
 
-    pub fn begin_reads(&self) {
-        self.frames.borrow_mut().push(Vec::new());
+    fn origin_path(&self, at: usize) -> Option<&str> {
+        self.origins[at].as_ref()?;
+        self.var_reads[at].as_ref()?.first().map(|path| &**path)
+    }
+
+    pub(crate) fn note_vars(&self) {
+        let mut sigs = self.var_sigs.borrow_mut();
+        for (at, sig) in sigs.iter_mut().enumerate() {
+            if let Some(path) = self.origin_path(at) {
+                let value = &self.vars[at].1;
+                self.note(path.into(), *sig.get_or_insert_with(|| fingerprint(Some(value))));
+            }
+        }
+    }
+
+    pub(crate) fn note_list(&self, expr: &Expr, items: &Value) {
+        if let Expr::Path(segments) = expr
+            && let Some((Segment::Key(first), rest)) = segments.split_first()
+            && let Some(at) = self.vars.iter().rposition(|(name, _)| name == first)
+        {
+            self.record_var(at, rest, Some(items));
+        }
+    }
+
+    pub(crate) fn tracking(&self) -> bool {
+        !self.frames.borrow().is_empty()
+    }
+
+    pub(crate) fn begin_reads(&self, item: Option<std::sync::Arc<str>>) {
+        self.frames.borrow_mut().push(Frame {
+            item,
+            reads: Vec::new(),
+        });
     }
 
     pub fn end_reads(&self) -> Reads {
         let mut frames = self.frames.borrow_mut();
-        let reads = frames.pop().unwrap_or_default();
+        let mut reads = frames.pop().unwrap_or_default().reads;
+        reads.sort_unstable();
+        reads.dedup();
         if let Some(parent) = frames.last_mut() {
-            parent.extend(reads.iter().cloned());
+            for (path, hash) in &reads {
+                parent.add(path.clone(), *hash);
+            }
         }
         reads
     }
 
-    pub fn reads_unchanged(&self, reads: &Reads) -> bool {
+    pub(crate) fn reads_unchanged(&self, reads: &Reads, known: &mut Known) -> bool {
         reads.iter().all(|(name, hash)| {
             if name.starts_with('@') {
                 return true;
             }
+            if let Some(now) = known.get(name) {
+                return now == hash;
+            }
             let mut parts = name.split('.');
             let first = parts.next().unwrap_or_default();
-            if self.vars.iter().any(|(var, _)| var == first) {
-                return true;
-            }
             let value = self.data.get(first).and_then(|root| {
                 parts.try_fold(root, |value, part| match part.split_once('[') {
                     Some((key, index)) => {
@@ -269,25 +373,29 @@ impl<'a> Scope<'a> {
                     None => value.get(part),
                 })
             });
-            fingerprint(value) == *hash
+            let now = fingerprint(value);
+            known.insert(name.clone(), now);
+            now == *hash
         })
     }
 
-    pub fn note(&self, name: String, hash: u64) {
+    pub(crate) fn note(&self, name: std::sync::Arc<str>, hash: u64) {
         if let Some(frame) = self.frames.borrow_mut().last_mut() {
-            frame.push((name, hash));
+            frame.add(name, hash);
         }
     }
 
     pub(crate) fn note_reads(&self, reads: &Reads) {
         if let Some(frame) = self.frames.borrow_mut().last_mut() {
-            frame.extend(reads.iter().cloned());
+            for (path, hash) in reads {
+                frame.add(path.clone(), *hash);
+            }
         }
     }
 
     fn record(&self, first: &str, rest: &[Segment], value: Option<&Value>) {
         if let Some(frame) = self.frames.borrow_mut().last_mut() {
-            frame.push((path_name(first, rest), fingerprint(value)));
+            frame.add(path_name(first, rest).into(), fingerprint(value));
         }
     }
 
@@ -300,8 +408,13 @@ impl<'a> Scope<'a> {
             .or_else(|| self.data.get(key))
     }
 
-    fn is_var(&self, key: &str) -> bool {
-        self.vars.iter().any(|(name, _)| name == key)
+    fn record_var(&self, at: usize, rest: &[Segment], value: Option<&Value>) {
+        if let Some(path) = self.origin_path(at)
+            && let Some(frame) = self.frames.borrow_mut().last_mut()
+            && !frame.holds(path)
+        {
+            frame.add(path_name(path, rest).into(), fingerprint(value));
+        }
     }
 }
 
@@ -401,8 +514,9 @@ fn lookup<'a>(segments: &[Segment], scope: &'a Scope) -> Option<&'a Value> {
         return None;
     };
     let found = scope.root(first).and_then(|root| walk(root, rest));
-    if !scope.is_var(first) {
-        scope.record(first, rest, found);
+    match scope.vars.iter().rposition(|(name, _)| name == first) {
+        Some(at) => scope.record_var(at, rest, found),
+        None => scope.record(first, rest, found),
     }
     found
 }

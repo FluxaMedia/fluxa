@@ -15,6 +15,10 @@ pub(crate) fn trailer_youtube_video_ids_json(input: &str) -> Option<String> {
     serde_json::to_string(&ids).ok()
 }
 
+pub(crate) fn is_youtube_url(raw: &str) -> bool {
+    youtube_video_id(raw).is_some()
+}
+
 fn youtube_video_id(raw: &str) -> Option<String> {
     let parsed = Url::parse(raw.trim()).ok()?;
     let host = parsed

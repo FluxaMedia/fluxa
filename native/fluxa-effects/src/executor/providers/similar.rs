@@ -79,8 +79,9 @@ impl EffectExecutor {
         id: &str,
         language: &str,
     ) -> Vec<Value> {
-        let language = if language.is_empty() { "en" } else { language };
-        if content_type == "movie" {
+        let groups = self.tmdb_groups(profile, if language.is_empty() { "en" } else { language });
+        if content_type == "movie" && groups["collections"] == true {
+            let language = str_field(&groups, "language");
             let api_key = self.provider_pref(profile, "tmdbApiKey");
             let item = json!({"type": content_type, "id": id});
             if let Some(items) = tmdb::tmdb_franchise(client, &item, &api_key, language).await {
@@ -132,25 +133,16 @@ impl EffectExecutor {
         language: &str,
     ) -> Vec<Value> {
         let api_key = self.provider_pref(profile, "tmdbApiKey");
-        let prefs = self
-            .profile_prefs(str_field(profile, "id"))
-            .ok()
-            .flatten()
-            .unwrap_or(Value::Null);
-        let on = |key: &str| prefs.get(key).and_then(Value::as_bool).unwrap_or(true);
-        let endpoints: Vec<&'static str> = [
-            ("recommendations", on("tmdbRecommendationsEnabled")),
-            ("similar", on("tmdbSimilarResultsEnabled")),
-        ]
-        .into_iter()
-        .filter_map(|(endpoint, enabled)| enabled.then_some(endpoint))
-        .collect();
+        let groups = self.tmdb_groups(profile, if language.is_empty() { "en" } else { language });
+        if groups["moreLikeThis"] != true {
+            return Vec::new();
+        }
         let Ok(client) = http_client() else {
             return Vec::new();
         };
-        let language = if language.is_empty() { "en" } else { language };
+        let language = str_field(&groups, "language");
         let item = json!({"type": content_type, "id": id});
-        tmdb::tmdb_similar(&client, &item, &api_key, language, &endpoints)
+        tmdb::tmdb_similar(&client, &item, &api_key, language, &tmdb::MORE_LIKE_THIS)
             .await
             .unwrap_or_default()
     }

@@ -39,6 +39,8 @@ impl log::Log for LogBridge {
         let text = record.args().to_string();
         if text.starts_with("[plugin]") || record.target().starts_with("fluxa_mpv") {
             write_log(format!("[fluxa-native] {text}"));
+        } else if record.level() <= log::Level::Warn && record.target().starts_with("wgpu") {
+            write_log(format!("[wgpu] {}: {text}", record.target()));
         }
     }
 
@@ -74,13 +76,13 @@ macro_rules! report {
     };
 }
 
-pub(crate) struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] std::time::Instant);
+pub(crate) struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] web_time::Instant);
 
 impl Stopwatch {
     pub(crate) fn start() -> Self {
         Self(
             #[cfg(not(target_arch = "wasm32"))]
-            std::time::Instant::now(),
+            web_time::Instant::now(),
         )
     }
 
@@ -114,7 +116,8 @@ mod addon_health;
 #[cfg(not(target_arch = "wasm32"))]
 mod challenge;
 mod executor;
-#[cfg(not(target_arch = "wasm32"))]
+mod notices;
+pub use notices::set_notifier;
 mod fetch_text;
 #[cfg(not(target_arch = "wasm32"))]
 mod range_proxy;
@@ -122,6 +125,7 @@ mod session;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod speedtest;
 pub mod storage;
+pub mod usenet;
 
 pub fn now_ms() -> i64 {
     web_time::SystemTime::now()
@@ -136,13 +140,12 @@ pub use challenge::{
 };
 pub use executor::ActionSink;
 #[cfg(not(target_arch = "wasm32"))]
-pub use executor::cached_stream_headers;
+pub use executor::{cached_stream_headers, free_bytes};
 pub use executor::{
-    EffectCompletion, EffectExecutor, NUVIO_OFFLINE, core_value, media_servers,
+    EffectCompletion, EffectExecutor, NUVIO_OFFLINE, core_value, follows_primary, media_servers,
     remove_media_server, set_simkl_rewatch_intent, set_youtube_proxy, simkl_plan_lacks_rewatch,
 };
 pub use executor::{ScriptRequest, SkinHost, SkinOutcome, run_skin_script};
-#[cfg(not(target_arch = "wasm32"))]
 pub use fetch_text::fetch_text;
 pub use fluxa_app::{HomeSlice, SliceGenerations, Snapshot};
 #[cfg(not(target_arch = "wasm32"))]

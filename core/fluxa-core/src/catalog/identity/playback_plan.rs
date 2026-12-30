@@ -1,5 +1,7 @@
 use super::helpers::push_unique;
-use super::id::{base_content_id, episode_id, normalize_series_lookup_id, parse_episode_locator};
+use super::id::{
+    anime_episode, base_content_id, episode_id, normalize_series_lookup_id, parse_episode_locator,
+};
 use serde_json::Value;
 
 pub(crate) fn stream_request_ids(
@@ -21,12 +23,10 @@ pub(crate) fn stream_request_ids(
         return ids;
     }
 
-    // `kitsu:44382:8` is show 44382, episode 8: not season 44382 of the IMDb
-    // or TMDB show, so no such episode IDs are asked for.
-    if super::id::anime_part_episode(id).is_some() {
-        push_unique(&mut ids, id.to_string());
-        return ids;
+    if anime_episode(id).is_some() {
+        return vec![id.to_string()];
     }
+
     let locator = parse_episode_locator(id);
     let normalized_series_id = current_series_lookup_id
         .map(str::to_string)

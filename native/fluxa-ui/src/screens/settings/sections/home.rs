@@ -1,19 +1,31 @@
 use super::*;
 
-pub(in super::super) const HOME_SETTINGS: [SettingsRow; 19] = [
+pub(in super::super) const HOME_SETTINGS: [SettingsRow; 12] = [
     row("Show hero section", "showHeroSection", &[]),
     row("Hero follows focus", "followFocusHero", &[]),
+    row("Hero background from artwork", "heroColorBackground", &[]),
     row("Hero artwork", "homeHeroArtwork", &["backdrop", "poster"]),
     row("Hero season posters", "homeSeasonPostersOnHero", &[]),
     row("Hero ratings", "homeHeroRatings", &[]),
     row("Autoplay trailers", "autoplayTrailer", &[]),
+    row("Grow hero during trailer", "growHeroOnTrailer", &[]),
     row(
         "Trailer delay",
         "autoplayTrailerDelaySecs",
         &["0", "2", "4", "6", "10"],
     ),
+    row(
+        "Play YouTube trailers in the app",
+        "youtubeTrailersInApp",
+        &[],
+    ),
     row("Shorten synopsis", "shortenSynopsis", &[]),
     row("Catalog type suffix", "catalogTypeSuffixEnabled", &[]),
+];
+
+pub(in super::super) const HOME_GROUPS: [(usize, &str); 1] = [(12, "settings.group.home")];
+
+pub(in super::super) const CONTINUE_SETTINGS: [SettingsRow; 10] = [
     row("Continue Watching shelf", "continueWatchingEnabled", &[]),
     row(
         "Continue Watching layout",
@@ -54,6 +66,9 @@ pub(in super::super) const HOME_SETTINGS: [SettingsRow; 19] = [
     row("Upcoming row", "showUpcomingRow", &[]),
 ];
 
+pub(in super::super) const CONTINUE_GROUPS: [(usize, &str); 1] =
+    [(10, "settings.group.continue_watching")];
+
 pub(in super::super) const AMBIENT_SETTINGS: [SettingsRow; 2] = [
     row("Enabled", "ambientModeEnabled", &[]),
     row(
@@ -65,11 +80,6 @@ pub(in super::super) const AMBIENT_SETTINGS: [SettingsRow; 2] = [
 
 pub(in super::super) const AMBIENT_GROUPS: [(usize, &str); 1] =
     [(2, "settings.section.ambient_mode")];
-
-pub(in super::super) const HOME_GROUPS: [(usize, &str); 2] = [
-    (9, "settings.group.home"),
-    (10, "settings.group.continue_watching"),
-];
 
 pub(in super::super) const DETAILS_SETTINGS: [SettingsRow; 11] = [
     row("Detail hero collapses", "detailCollapsingHero", &[]),

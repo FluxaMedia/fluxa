@@ -67,23 +67,11 @@ pub fn account_source_state(
             .map(|(source, _)| (source.to_owned(), source_label(source, language)))
             .collect::<Vec<_>>()
     };
-    let mut current = settings
+    let current = settings
         .value(key)
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let is_sync_source = ACCOUNT_SOURCES[..SYNC_SOURCES]
-        .iter()
-        .any(|(_, source_key)| *source_key == key);
-    if is_sync_source && !options.iter().any(|(source, _)| *source == current) {
-        let fallback = options
-            .iter()
-            .find(|(source, _)| source == "nuvio")
-            .or(options.first());
-        if let Some((source, _)) = fallback {
-            current = source.clone();
-        }
-    }
     let label = match options.iter().find(|(source, _)| *source == current) {
         Some((_, label)) => label.clone(),
         None if matches!(
@@ -158,8 +146,33 @@ fn trickplay_sources(settings: &SettingsModel) -> Vec<(String, String)> {
         "server".to_owned(),
         localized("settings.trickplay_source_server", language),
     )))
-    .chain(addon_sources(settings))
+    .chain(addon_sources(settings).into_iter().filter(|(source, _)| {
+        source
+            .strip_prefix("addon:")
+            .is_none_or(|url| serves_streams(settings, url))
+    }))
     .collect()
+}
+
+fn serves_streams(settings: &SettingsModel, url: &str) -> bool {
+    settings
+        .addons
+        .iter()
+        .filter(|addon| addon_transport_url(addon) == Some(url))
+        .filter_map(|addon| {
+            addon
+                .get("manifest")
+                .unwrap_or(addon)
+                .get("resources")
+                .and_then(serde_json::Value::as_array)
+        })
+        .flatten()
+        .any(|resource| {
+            resource
+                .as_str()
+                .or_else(|| resource.get("name").and_then(serde_json::Value::as_str))
+                == Some("stream")
+        })
 }
 
 pub(super) fn account_connected(settings: &SettingsModel, key: &str) -> bool {

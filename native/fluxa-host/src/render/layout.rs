@@ -25,6 +25,7 @@ pub(crate) fn rebuild_current_ui(state: &mut RendererState) {
         // This path only runs when an input event has invalidated the
         // accessibility tree; the normal frame path borrows the layout.
         rebuild_ui_from_layout(state, &layout, size);
+        mark_scrolled(state, &layout);
     }
 }
 
@@ -55,6 +56,17 @@ pub(crate) fn label_for_node(state: &RendererState, node: u64) -> String {
         fluxa_ui::NODE_ADDON_EDIT_NAME => fluxa_ui::localized("settings.addon_edit_name", "en"),
         fluxa_ui::NODE_REPORT_TITLE => fluxa_ui::localized("settings.report.title_hint", "en"),
         fluxa_ui::NODE_REPORT_BODY => fluxa_ui::localized("settings.report.body_hint", "en"),
+        id if fluxa_ui::usenet_input(id).is_some() => fluxa_ui::usenet_input(id)
+            .map(|index| fluxa_ui::localized(fluxa_ui::usenet_field_label(index), "en"))
+            .unwrap_or_default(),
+        fluxa_ui::NODE_SETTINGS_USENET_TLS => fluxa_ui::localized("settings.usenet.tls", "en"),
+        fluxa_ui::NODE_SETTINGS_USENET_PLAIN => fluxa_ui::localized("settings.usenet.plain", "en"),
+        fluxa_ui::NODE_SETTINGS_USENET_ADD => {
+            fluxa_ui::localized("settings.usenet.add_provider", "en")
+        }
+        fluxa_ui::NODE_SETTINGS_USENET_INDEXER_ADD => {
+            fluxa_ui::localized("settings.usenet.add_indexer", "en")
+        }
         fluxa_ui::NODE_SETTINGS_SERVER_ADDRESS => {
             fluxa_ui::localized("settings.server_address", "en")
         }
@@ -266,7 +278,35 @@ pub(crate) fn reset_ui(state: &mut RendererState) {
             .is_some_and(|node| node.kind == UiNodeKind::Input);
         state.focus_hint = Some((*route, node, input));
     }
-    state.ui = UiTree::default();
+    if state.welcome.is_none() {
+        let mut ui = UiTree::default();
+        ui.carry_dock_return(&state.ui);
+        state.ui = ui;
+    }
+}
+
+pub(crate) fn mark_scrolled(state: &mut RendererState, layout: &HomeLayout) {
+    for (id, _) in &layout.focusable {
+        if let Some(node) = state.ui.node_mut(*id) {
+            node.clip = None;
+            node.scroller = None;
+        }
+    }
+    for (id, scroller) in &layout.scrolled {
+        if let Some(node) = state.ui.node_mut(*id) {
+            node.scroller = Some(*scroller);
+        }
+    }
+    for (id, shown) in &layout.clipped {
+        if let Some(node) = state.ui.node_mut(*id) {
+            node.clip = Some(fluxa_renderer::Rect {
+                x: shown.left(),
+                y: shown.top(),
+                width: shown.width().max(0.0),
+                height: shown.height().max(0.0),
+            });
+        }
+    }
 }
 
 pub(crate) fn rebuild_ui_from_layout(
@@ -274,17 +314,14 @@ pub(crate) fn rebuild_ui_from_layout(
     layout: &HomeLayout,
     [width, height]: [u32; 2],
 ) {
-    let target_count = layout
-        .focusable
-        .iter()
-        .filter(|(_, bounds)| {
-            // Keep off-screen targets in the focus graph. Pointer hit testing
-            // still ignores them because their bounds do not contain an
-            // on-screen position, while D-pad navigation can select a card
-            // and ask the scroll controller to reveal it.
-            !bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0
-        })
-        .count();
+    let dismissers = crate::skins::menu_dismissers();
+    let reachable = |(id, bounds): &&(u64, fluxa_ui::gfx::Rect)| {
+        !bounds.is_negative()
+            && bounds.width() >= 1.0
+            && bounds.height() >= 1.0
+            && !dismissers.contains(id)
+    };
+    let target_count = layout.focusable.iter().filter(reachable).count();
     let root = state.ui.root();
     let same_targets = state
         .ui
@@ -293,9 +330,7 @@ pub(crate) fn rebuild_ui_from_layout(
         && layout
             .focusable
             .iter()
-            .filter(|(_, bounds)| {
-                !bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0
-            })
+            .filter(reachable)
             .zip(
                 state
                     .ui
@@ -308,9 +343,7 @@ pub(crate) fn rebuild_ui_from_layout(
         // Scrolling changes focus-target coordinates continuously, but not
         // the focus graph. Update those bounds in place instead of allocating
         // a Vec and rebuilding the whole UiTree on every scroll frame.
-        for (id, bounds) in layout.focusable.iter().filter(|(_, bounds)| {
-            !bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0
-        }) {
+        for (id, bounds) in layout.focusable.iter().filter(reachable) {
             if let Some(node) = state.ui.node_mut(*id) {
                 node.bounds = fluxa_renderer::Rect {
                     x: bounds.left(),
@@ -330,10 +363,8 @@ pub(crate) fn rebuild_ui_from_layout(
     let targets = layout
         .focusable
         .iter()
-        .filter_map(|(id, bounds)| {
-            (!bounds.is_negative() && bounds.width() >= 1.0 && bounds.height() >= 1.0)
-                .then_some((*id, *bounds))
-        })
+        .filter(reachable)
+        .copied()
         .collect::<Vec<_>>();
     let route = active_route(state);
     let hint = state
@@ -346,33 +377,99 @@ pub(crate) fn rebuild_ui_from_layout(
             .node(node)
             .is_some_and(|node| node.kind == UiNodeKind::Input)
     };
+    let returning = state.built_route.replace(route) != Some(route);
     let previous_focus = state
         .ui
         .focused()
+        .filter(|_| !returning)
         .map(|node| (node, was_input(node)))
         .or(hint.map(|(_, node, input)| (node, input)))
         .filter(|(node, input)| *input || !crate::skins::is_field(*node))
         .map(|(node, _)| node);
-    let returning = state.built_route.replace(route) != Some(route);
+    let menu_pick = state.card_menu.as_ref().and_then(|menu| menu.selected);
+    let panel_open = state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.panel_open() || state.watch_panel);
+    if (menu_pick.is_some() || panel_open) && state.menu_return.is_none() {
+        state.menu_return = previous_focus;
+    }
+    if returning {
+        state.menu_return = None;
+    }
+    let restored = state.menu_return.filter(|node| {
+        state.card_menu.is_none() && !panel_open && targets.iter().any(|(id, _)| id == node)
+    });
+    if restored.is_some() {
+        state.menu_return = None;
+        state.redraw_at = Some(Instant::now());
+    }
+    let searched = state
+        .restore_search
+        .as_ref()
+        .filter(|back| route == Route::Detail && state.detail.id == back.id)
+        .and_then(|back| {
+            let index = state
+                .detail
+                .cast
+                .iter()
+                .chain(&state.detail.crew)
+                .position(|member| member.name == back.query)?;
+            let member = fluxa_ui::NODE_DETAIL_CAST_BASE + index as u64;
+            targets
+                .iter()
+                .map(|(id, _)| *id)
+                .find(|id| crate::skins::canonical(*id) == member)
+        });
+    if searched.is_some() {
+        state.restore_search = None;
+    }
+    let claimed =
+        targets
+            .iter()
+            .map(|(id, _)| *id)
+            .find(|id| match crate::skins::local_for_node(*id) {
+                Some(crate::skins::Local::MenuPick(pick)) => menu_pick == Some(pick),
+                Some(crate::skins::Local::Choose(key, value)) => {
+                    state.pressed_tab.as_ref() == Some(&(key, value))
+                }
+                _ => false,
+            });
     let left = state
         .left_focus
         .iter()
-        .find(|(left, _)| returning && *left == route)
+        .find(|(left, ..)| returning && *left == route)
         .filter(|_| {
             matches!(
                 route,
                 Route::Home | Route::Library | Route::Discover | Route::Folder
             )
         })
-        .map(|(_, node)| *node);
-    let retained_focus = [left, previous_focus]
+        .and_then(|(_, node, action)| {
+            let same = |id: u64| action.is_some() && crate::skins::skin_action(id) == *action;
+            targets
+                .iter()
+                .map(|(id, _)| *id)
+                .find(|id| same(*id))
+                .or(Some(*node))
+        });
+    let retained_focus = [restored, left, previous_focus]
         .into_iter()
         .flatten()
         .find(|node| targets.iter().any(|(id, _)| id == node));
+    let screen = fluxa_ui::gfx::Rect::from_min_size(
+        fluxa_ui::gfx::Pos2::ZERO,
+        fluxa_ui::gfx::Vec2::new(width as f32, height as f32),
+    );
+    let candidate = |id: &u64| {
+        !fluxa_ui::is_text_node(*id) && !crate::skins::is_field(*id) && !is_pointer_only(*id)
+    };
     let first_target = targets
         .iter()
+        .filter(|(_, bounds)| bounds.intersects(screen))
+        .chain(targets.iter())
         .map(|(id, _)| *id)
-        .find(|id| !fluxa_ui::is_text_node(*id) && !crate::skins::is_field(*id));
+        .find(candidate);
     let mut ui = UiTree::default();
     let root = ui.root();
     if let Some(node) = ui.node_mut(root) {
@@ -383,43 +480,35 @@ pub(crate) fn rebuild_ui_from_layout(
             height: height as f32,
         };
     }
+    let mut raised = false;
     for (id, bounds) in targets {
-        let Some(node_id) = ui.add(
-            root,
-            UiNode::new(
-                id,
-                if id == fluxa_ui::NODE_LIBRARY_SEARCH
-                    || id == fluxa_ui::NODE_DISCOVER_SEARCH
-                    || id == fluxa_ui::NODE_SIDEBAR_SEARCH
-                    || id == fluxa_ui::NODE_SETTINGS_ADDON_URL
-                    || id == fluxa_ui::NODE_SETTINGS_SEARCH
-                    || id == fluxa_ui::NODE_SETTINGS_PLUGIN_URL
-                    || id == fluxa_ui::NODE_SETTINGS_STREAMKIT_ADDON_URL
-                    || id == fluxa_ui::NODE_SETTINGS_WATCH_CODE
-                    || id == fluxa_ui::NODE_ADDON_EDIT_NAME
-                    || id == fluxa_ui::NODE_REPORT_TITLE
-                    || id == fluxa_ui::NODE_REPORT_BODY
-                    || fluxa_ui::poster_field(id).is_some()
-                    || fluxa_ui::server_input(id).is_some()
-                    || fluxa_ui::badge_input(id).is_some()
-                    || fluxa_ui::plugin_config_input(id).is_some()
-                    || fluxa_ui::collection_input(id).is_some()
-                    || crate::skins::is_field(id)
-                {
-                    UiNodeKind::Input
-                } else {
-                    UiNodeKind::Button
-                },
-                fluxa_renderer::Rect {
-                    x: bounds.left(),
-                    y: bounds.top(),
-                    width: bounds.width(),
-                    height: bounds.height(),
-                },
-            )
-            .focusable()
-            .label(label_for_node(state, id)),
-        ) else {
+        let mut node = UiNode::new(
+            id,
+            if id == fluxa_ui::NODE_SURFACE {
+                UiNodeKind::Container
+            } else if fluxa_ui::is_text_node(id) || crate::skins::is_field(id) {
+                UiNodeKind::Input
+            } else {
+                UiNodeKind::Button
+            },
+            fluxa_renderer::Rect {
+                x: bounds.left(),
+                y: bounds.top(),
+                width: bounds.width(),
+                height: bounds.height(),
+            },
+        )
+        .label(label_for_node(state, id));
+        if !is_pointer_only(id) {
+            node = node.focusable();
+        }
+        raised |= id == fluxa_ui::NODE_SURFACE;
+        node.order = match (id == fluxa_ui::NODE_SURFACE, raised) {
+            (true, _) => 1,
+            (false, true) => 2,
+            (false, false) => 0,
+        };
+        let Some(node_id) = ui.add(root, node) else {
             continue;
         };
         if fluxa_ui::is_navigation_node(node_id) {
@@ -443,6 +532,8 @@ pub(crate) fn rebuild_ui_from_layout(
             fluxa_ui::NODE_UPDATE_INSTALL
                 | fluxa_ui::NODE_UPDATE_LATER
                 | fluxa_ui::NODE_UPDATE_DOWNLOAD
+                | fluxa_ui::NODE_WHATS_NEW_CLOSE
+                | fluxa_ui::NODE_WHATS_NEW_LOG
         ) && let Some(node) = ui.node_mut(node_id)
         {
             node.order = 10_001;
@@ -457,23 +548,61 @@ pub(crate) fn rebuild_ui_from_layout(
         };
         ui.set_neighbor(from, direction, to);
     }
+    if route == Route::Player && state.home.form_factor == UiFormFactorJson::Tv {
+        let node = |wanted: u64| {
+            layout
+                .focusable
+                .iter()
+                .map(|(id, _)| *id)
+                .find(|id| crate::skins::canonical(*id) == wanted)
+        };
+        if let Some((seek, toggle)) =
+            node(fluxa_ui::NODE_PLAYER_SEEK).zip(node(fluxa_ui::NODE_PLAYER_TOGGLE))
+        {
+            ui.set_neighbor(
+                seek,
+                fluxa_renderer::ui::NavigationDirection::Down,
+                toggle,
+            );
+        }
+    }
     let docked = layout
-        .focusable
+        .rail
         .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| {
-            ui.node(*id)
-                .is_some_and(|node| node.bounds.x + node.bounds.width <= 0.0)
-        })
+        .copied()
+        .filter(|id| ui.node(*id).is_some())
         .collect::<Vec<_>>();
+    ui.set_dock(docked.iter().copied());
+    ui.set_pane(layout.pane.iter().copied());
+    let choice = |id: u64| match crate::skins::local_for_node(id) {
+        Some(crate::skins::Local::Choose(key, _)) => Some(key),
+        _ => None,
+    };
+    let chosen = layout
+        .chosen
+        .iter()
+        .filter_map(|&id| Some((choice(id)?, id)))
+        .collect::<std::collections::HashMap<_, _>>();
+    ui.set_entries(
+        layout
+            .focusable
+            .iter()
+            .filter_map(|&(id, _)| Some((id, *chosen.get(&choice(id)?)?))),
+    );
+    if !returning {
+        ui.carry_dock_return(&state.ui);
+    }
     let entry = docked
         .iter()
         .copied()
-        .find(|id| {
-            matches!(
-                crate::skins::action_for_node(*id),
-                Some(NativeAction::Navigate { destination }) if destination == state.route
-            )
+        .find(|id| layout.chosen.contains(id))
+        .or_else(|| {
+            docked.iter().copied().find(|id| {
+                matches!(
+                    crate::skins::action_for_node(*id),
+                    Some(NativeAction::Navigate { destination }) if destination == state.route
+                )
+            })
         })
         .or_else(|| docked.first().copied());
     if let Some(entry) = entry {
@@ -516,17 +645,42 @@ pub(crate) fn rebuild_ui_from_layout(
     let preferred = if route == Route::Player {
         let sources = fluxa_ui::NODE_PLAYER_SOURCE_BASE..fluxa_ui::NODE_PLAYER_SOURCE_BASE + 1000;
         let card = crate::playback::player::pending_card(state);
+        let failed = state.player.as_ref().is_some_and(|player| player.failed());
         find(&|node| sources.contains(&node))
-            .or_else(|| find(&|node| node == fluxa_ui::NODE_PLAYER_CHANGE_SOURCE))
+            .or_else(|| {
+                find(&|node| failed && node == fluxa_ui::NODE_PLAYER_CHANGE_SOURCE)
+            })
             .or_else(|| find(&|node| Some(node) == card))
+            .or_else(|| {
+                layout
+                    .chosen
+                    .iter()
+                    .copied()
+                    .find(|id| panel_open && ui.node(*id).is_some())
+            })
+            .or_else(|| {
+                find(&|node| {
+                    state.home.form_factor == UiFormFactorJson::Tv
+                        && !panel_open
+                        && node == fluxa_ui::NODE_PLAYER_SEEK
+                })
+            })
     } else if route == Route::Discover && state.home.form_factor == UiFormFactorJson::Tv {
         layout
             .focusable
             .iter()
             .map(|(id, _)| *id)
             .find(|id| {
-                ui.node(*id)
-                    .is_some_and(|node| node.kind == UiNodeKind::Input)
+                matches!(
+                    crate::skins::local_for_node(*id),
+                    Some(crate::skins::Local::TvKey(..))
+                )
+            })
+            .or_else(|| {
+                layout.focusable.iter().map(|(id, _)| *id).find(|id| {
+                    ui.node(*id)
+                        .is_some_and(|node| node.kind == UiNodeKind::Input)
+                })
             })
             .or_else(|| find(&|node| node == fallback))
     } else if route == Route::Profiles {
@@ -541,22 +695,30 @@ pub(crate) fn rebuild_ui_from_layout(
         find(&|node| node == fallback)
     };
     let untouched = state.auto_focus.is_some() && state.auto_focus == previous_focus;
-    let kept = retained_focus.filter(|_| !untouched || preferred.is_none());
+    let kept = searched
+        .or(claimed)
+        .or(restored)
+        .or(retained_focus.filter(|_| !untouched || preferred.is_none()));
     let focus = kept.or(preferred).or(first_target).unwrap_or(fallback);
     if kept.is_none() {
         state.auto_focus = Some(focus);
     }
     ui.set_focus(Some(focus));
-    state.ui = ui;
+    if state.welcome.is_some() && !returning {
+        state.ui.reconcile_layout(ui);
+    } else {
+        state.ui = ui;
+    }
+    if searched.is_some() || returning && kept.is_some() {
+        ensure_focused_visible(state);
+    }
 }
 
 pub(crate) fn sync_expanded(state: &mut RendererState) {
     let node = state
         .gpu
         .as_ref()
-        .and_then(|gpu| {
-            fluxa_ui::expanded_poster(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
-        })
+        .and_then(|gpu| fluxa_ui::expanded_poster(&gpu.ui))
         .map(|poster| poster.node);
     state.home.expanded_node = node;
     if node != state.expanded_seen {
@@ -567,11 +729,22 @@ pub(crate) fn sync_expanded(state: &mut RendererState) {
     }
 }
 
+pub(crate) fn reveal_field(state: &mut RendererState) {
+    let typing = state
+        .ui
+        .focused()
+        .and_then(|node| state.ui.node(node))
+        .is_some_and(|node| node.kind == UiNodeKind::Input);
+    if typing {
+        ensure_focused_visible(state);
+    }
+}
+
 pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     let Some(focused) = state.ui.focused() else {
         return;
     };
-    let Some(node) = state.ui.node(focused) else {
+    let Some(bounds) = state.ui.node(focused).map(|node| node.bounds) else {
         return;
     };
     let is_navigation = fluxa_ui::is_navigation_node(focused)
@@ -583,8 +756,15 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     if is_navigation {
         if state.route == Route::Home && state.home.form_factor == UiFormFactorJson::Tv {
             state.scroll_reset(ScrollKey::Screen(Route::Home));
+            state.home.glide_scroll = true;
         }
         return;
+    }
+    if state.route == Route::Home
+        && let Some(position) = crate::skins::home_card_position(focused)
+        && let Some(row) = position.row.checked_sub(1)
+    {
+        crate::controls::input::load_home_row_near(state, row, position.column);
     }
     let viewport = Viewport::new(
         (state.size[0] as f32 / state.scale()).round().max(1.0) as u32,
@@ -592,162 +772,102 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         state.home.form_factor.into(),
     )
     .with_platform(state.home.platform)
-    .with_safe_bottom(state.safe_bottom);
+    .with_safe_bottom(state.safe_bottom)
+    .with_keyboard(state.keyboard_inset);
     if crate::skins::canonical(focused) == fluxa_ui::NODE_DETAIL_BACK
         && state.route == Route::Detail
     {
         state.scroll_reset(ScrollKey::Screen(active_route(state)));
+        state.home.glide_scroll = true;
         return;
     }
+    let chain = state
+        .gpu
+        .as_ref()
+        .map_or_else(Vec::new, |gpu| gpu.reveal_chain(focused));
+    let grow = |height: f32| {
+        if viewport.is_tv() {
+            height * (fluxa_ui::metric("focused-scale") - 1.0) * 0.5
+                + fluxa_ui::metric("focus-ring-expand")
+        } else {
+            0.0
+        }
+    };
+    let mut pane_shift = 0.0;
+    for step in chain {
+        if step.id == fluxa_ui::ScrollId::Screen {
+            reveal_screen(
+                state,
+                step,
+                pane_shift,
+                grow(step.target.height()),
+                viewport,
+            );
+            continue;
+        }
+        let key = scroll_key(state, step.id);
+        let visible = step.view.intersect(fluxa_ui::gfx::Rect::from_min_size(
+            fluxa_ui::gfx::Pos2::new(0.0, step.view.top()),
+            fluxa_ui::gfx::Vec2::new(viewport.width, step.view.height()),
+        ));
+        let next = step.offset(state.scroll_get(key), visible, grow(step.target.height()));
+        state.scroll_set(key, next);
+        if step.axis == fluxa_ui::ScrollAxis::Vertical {
+            pane_shift += next;
+        }
+    }
+    state.home.glide_scroll = true;
+}
+
+fn is_pointer_only(id: u64) -> bool {
+    id == fluxa_ui::NODE_SURFACE
+        || crate::skins::canonical(id) == fluxa_ui::NODE_PLAYER_PANEL_DISMISS
+}
+
+fn reveal_screen(
+    state: &mut RendererState,
+    step: fluxa_ui::Reveal,
+    pane_shift: f32,
+    grow: f32,
+    viewport: Viewport,
+) {
+    let route = active_route(state);
+    let key = ScrollKey::Screen(route);
+    let offset = state.scroll_get(key);
     let top_inset = if viewport.is_tv() {
         fluxa_ui::nav_band() + 12.0
     } else {
         12.0
     };
     let bottom_inset = 12.0 + viewport.safe_bottom;
-    let visible_top = top_inset;
-    let visible_bottom = (viewport.height - bottom_inset).max(visible_top + 1.0);
-    let pending_y = state.gpu.as_ref().map_or(0.0, |gpu| {
-        fluxa_ui::screen_scroll_pending(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context))
-    });
-    let grow = if viewport.is_tv() {
-        node.bounds.height * (fluxa_ui::metric("focused-scale") - 1.0) * 0.5
-            + fluxa_ui::metric("focus-ring-expand")
-    } else {
-        0.0
-    };
+    let visible_bottom = (viewport.height - bottom_inset).max(top_inset + 1.0);
+    let top = step.target.top() - pane_shift;
+    let bottom = step.target.bottom() - pane_shift;
     let pinned_card = state.route == Route::Home
         && state.home.hero_pinned()
-        && crate::skins::item_for_node(focused).is_some();
-    let node_top = node.bounds.y - pending_y - grow;
-    let node_bottom = node.bounds.y + node.bounds.height - pending_y + grow;
+        && state
+            .ui
+            .focused()
+            .is_some_and(|focused| crate::skins::item_for_node(focused).is_some());
+    let node_top = top - offset - grow;
+    let node_bottom = bottom - offset + grow;
     let delta = if pinned_card {
-        node.bounds.y
-            - pending_y
+        top - offset
             - viewport.height * fluxa_ui::metric("screen-hero-pinned-height-ratio")
             - fluxa_ui::metric("screen-hero-pinned-heading")
-    } else if node_top < visible_top {
-        node_top - visible_top
+    } else if state.route != Route::Home && bottom + grow <= visible_bottom {
+        -offset
+    } else if node_top < top_inset {
+        node_top - top_inset
     } else if node_bottom > visible_bottom {
         node_bottom - visible_bottom
     } else {
         0.0
     };
-    if state.route == Route::Home
-        && focused >= NODE_CARD_BASE
-        && let Some(row) =
-            fluxa_ui::home_row_of_card(&state.home, (focused - NODE_CARD_BASE) as usize)
-    {
-        let inset = 24.0;
-        let pending_x = state.gpu.as_ref().map_or(0.0, |gpu| {
-            fluxa_ui::row_scroll_pending(
-                fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
-                row,
-            )
-        });
-        let node_left = node.bounds.x - pending_x;
-        let width = if state.home.expanded_node == Some(focused) {
-            node.bounds.width.max(node.bounds.height * 16.0 / 9.0)
-        } else {
-            node.bounds.width
-        };
-        let node_right = node.bounds.x + width - pending_x;
-        let dx = if node_left < inset {
-            node_left - inset
-        } else if node_right > viewport.width - inset {
-            node_right - (viewport.width - inset)
-        } else {
-            0.0
-        };
-        let leading = state.home.form_factor != UiFormFactorJson::Mobile;
-        let mut leading_target = None;
-        if leading {
-            let card = (focused - NODE_CARD_BASE) as usize;
-            let mut first = card;
-            while first > 0 && fluxa_ui::home_row_of_card(&state.home, first - 1) == Some(row) {
-                first -= 1;
-            }
-            let anchor = if card > first { card - 1 } else { card };
-            let anchor_left = state
-                .ui
-                .node(NODE_CARD_BASE + anchor as u64)
-                .map(|node| node.bounds.x);
-            let first_left = state
-                .ui
-                .node(NODE_CARD_BASE + first as u64)
-                .map(|node| node.bounds.x);
-            if let (Some(anchor_left), Some(first_left)) = (anchor_left, first_left) {
-                leading_target = Some((anchor_left - first_left).max(0.0));
-            }
-        }
-        let max = region_max(state, fluxa_ui::ScrollId::Row(row));
-        let base = state.scroll_get(ScrollKey::Row(Route::Home, row));
-        let next = match leading_target {
-            Some(target) => target.clamp(0.0, max),
-            None => (base + dx).clamp(0.0, max),
-        };
-        state.scroll_set(ScrollKey::Row(Route::Home, row), next);
-        request_home_row_load_more_at(state, row, viewport, next);
-    } else {
-        reveal_in_row(state, node.bounds, grow, viewport);
-    }
     if delta.abs() < 0.5 {
         return;
     }
-    if active_route(state) == Route::Home {
-        let max_offset = region_max(state, fluxa_ui::ScrollId::Screen);
-        let offset =
-            (state.scroll_get(ScrollKey::Screen(Route::Home)) + delta).clamp(0.0, max_offset);
-        state.scroll_set(ScrollKey::Screen(Route::Home), offset);
-    } else {
-        let route = active_route(state);
-        let max_offset = screen_scroll_max(state);
-        let key = ScrollKey::Screen(route);
-        let offset = (state.scroll_get(key) + delta).clamp(0.0, max_offset);
-        state.scroll_set(key, offset);
-    }
-    // The next frame will draw the newly revealed target at its scrolled
-    // position and rebuild the same UiTree with the updated geometry.
-}
-
-fn reveal_in_row(
-    state: &mut RendererState,
-    bounds: fluxa_renderer::Rect,
-    grow: f32,
-    viewport: Viewport,
-) {
-    let (route, regions) = &state.scroll_regions;
-    if *route != active_route(state) && *route != state.route {
-        return;
-    }
-    let center = bounds.y + bounds.height * 0.5;
-    let Some(region) = regions.iter().find(|region| {
-        region.axis == fluxa_ui::ScrollAxis::Horizontal
-            && region.max > 0.0
-            && region.rect.min.y <= center
-            && center <= region.rect.max.y
-    }) else {
-        return;
-    };
-    let (id, max, rect) = (region.id, region.max, region.rect);
-    let pending = state.gpu.as_ref().map_or(0.0, |gpu| {
-        fluxa_ui::scroll_pending(fluxa_ui::gfx::Context::from_backend(&gpu.egui_context), id)
-    });
-    let inset = 24.0;
-    let left_edge = rect.min.x.max(0.0) + inset;
-    let right_edge = rect.max.x.min(viewport.width) - inset;
-    let left = bounds.x - pending - grow;
-    let right = bounds.x + bounds.width - pending + grow;
-    let dx = if left < left_edge {
-        left - left_edge
-    } else if right > right_edge {
-        right - right_edge
-    } else {
-        return;
-    };
-    let key = scroll_key(state, id);
-    let next = (state.scroll_get(key) + dx).clamp(0.0, max);
-    state.scroll_set(key, next);
+    state.scroll_set(key, (offset + delta).clamp(0.0, step.max));
 }
 
 pub(crate) fn follow_focus(state: &mut RendererState) {

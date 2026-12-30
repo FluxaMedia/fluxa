@@ -228,33 +228,7 @@ pub(super) fn build_items(player: &PlayerSession, menu: Menu) -> (String, Vec<(P
                 .collect();
             (text("player.anime4k_mode"), rows)
         }
-        Menu::Style if player.compact => (text("player.subtitle_style"), style_rows(player)),
-        Menu::Style => {
-            let mut back = row(text("player.back"), None, false, Item::StyleBack);
-            back.0.back = true;
-            let rows = std::iter::once(back)
-                .chain(fluxa_ui::subtitle_style_rows(language).into_iter().map(
-                    |(key, label, options)| {
-                        let current = player.style.get(key);
-                        if options.is_empty() {
-                            let mut entry = row(label, None, false, Item::Style(key));
-                            entry.0.switch =
-                                Some(current.and_then(Value::as_bool).unwrap_or(false));
-                            entry
-                        } else {
-                            let value = current.and_then(Value::as_str).unwrap_or(options[0]);
-                            row(
-                                label,
-                                Some(fluxa_ui::option_label(key, value, language)),
-                                false,
-                                Item::Style(key),
-                            )
-                        }
-                    },
-                ))
-                .collect();
-            (text("player.subtitle_style"), rows)
-        }
+        Menu::Style => (text("player.subtitle_style"), style_rows(player)),
         Menu::Sync => {
             let mut rows = Vec::new();
             let role = |role: fluxa_ui::SyncRole, mut entry: (PanelRow, Item)| {
@@ -331,16 +305,11 @@ pub(super) fn build_items(player: &PlayerSession, menu: Menu) -> (String, Vec<(P
                 entry.0.detail = Some(text("player.sync_match_hint"));
                 rows.push(role(fluxa_ui::SyncRole::Method, entry));
                 if player.sync.matches_open {
-                    rows.extend(references.into_iter().map(|(index, label)| {
-                        role(
-                            fluxa_ui::SyncRole::Choice,
-                            row(
-                                label,
-                                None,
-                                false,
-                                Item::Sync(subtitle_sync::Kind::Reference(index)),
-                            ),
-                        )
+                    rows.extend(references.into_iter().map(|reference| {
+                        let mut entry =
+                            row(reference.label, None, false, Item::Sync(reference.kind));
+                        entry.0.detail = Some(reference.source);
+                        role(fluxa_ui::SyncRole::Choice, entry)
                     }));
                 }
             }

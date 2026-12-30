@@ -51,6 +51,7 @@ pub struct BadgeLook {
     pub text: Option<u32>,
     pub border: Option<u32>,
     pub outline: bool,
+    pub glass: bool,
 }
 
 static COMPILED: Mutex<Option<HashMap<String, Option<Regex>>>> = Mutex::new(None);
@@ -93,6 +94,7 @@ impl Filter {
             text: color(&self.text_color),
             border: color(&self.border_color),
             outline: style.eq_ignore_ascii_case("outline"),
+            glass: false,
         }
     }
 

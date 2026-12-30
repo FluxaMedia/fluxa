@@ -15,7 +15,6 @@ pub use tokens::subtitle_lift;
 mod panels;
 mod sources;
 
-use panels::*;
 use sources::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -32,12 +31,28 @@ pub enum ToastGauge {
     Volume,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerLit {
+    pub subtitles: bool,
+    pub casting: bool,
+    pub stats: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct PlayerSpeaker {
+    pub name: String,
+    pub actor: Option<String>,
+    pub photo: Option<String>,
+    pub speaking: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PlayerModel {
     pub title: String,
     pub video: Option<TextureId>,
     pub video_hole: bool,
     pub passthrough: bool,
+    pub external: bool,
     pub subtitle: Option<String>,
     pub watch_button: bool,
     pub locked: bool,
@@ -49,8 +64,14 @@ pub struct PlayerModel {
     pub paused: bool,
     pub muted: bool,
     pub volume: f64,
+    pub volume_max: f64,
+    pub lit: PlayerLit,
+    pub open: Option<&'static str>,
+    pub speed: f64,
+    pub party: usize,
     pub boost: bool,
     pub stats: Vec<StatsSection>,
+    pub stats_health: String,
     pub controls_visible: bool,
     pub overlay_mounted: bool,
     pub loading_mounted: bool,
@@ -61,6 +82,8 @@ pub struct PlayerModel {
     pub season_episode: Option<(i64, i64)>,
     pub synopsis: Option<String>,
     pub description: Option<String>,
+    pub people: Vec<DetailCastMember>,
+    pub speakers: Vec<PlayerSpeaker>,
     pub chapters: Vec<(f64, String)>,
     pub buffered: f64,
     pub chapter_spans: Vec<ChapterSpan>,
@@ -71,7 +94,7 @@ pub struct PlayerModel {
     pub thumbnail: Option<(f64, TextureId)>,
     pub filmstrip: Vec<(f64, TextureId, Vec2)>,
     pub filmstrip_step: f64,
-    pub warnings: Vec<(String, String)>,
+    pub warnings: Vec<(String, String, String)>,
     pub warnings_elapsed: Option<f32>,
     pub language: String,
     pub upscaling: String,
@@ -86,6 +109,7 @@ pub struct PlayerModel {
     pub source_chips_offset: f32,
     pub sources_loading: bool,
     pub sources_pending: Vec<String>,
+    pub addon_order: Vec<String>,
     pub toast: Option<PlayerToast>,
     pub panel: Option<PlayerPanel>,
     pub dim: f32,
@@ -94,6 +118,7 @@ pub struct PlayerModel {
     pub has_previous: bool,
     pub has_episodes: bool,
     pub can_change_source: bool,
+    pub can_open_externally: bool,
     pub can_watch: bool,
     pub trailer: bool,
     pub minimized: bool,
@@ -116,6 +141,7 @@ pub struct PlayerOptions {
     pub mark_segment: bool,
     pub segments: bool,
     pub chapters: bool,
+    pub speakers: bool,
     pub gestures: bool,
     pub double_tap: bool,
     pub center_controls: bool,
@@ -137,6 +163,7 @@ impl Default for PlayerOptions {
             mark_segment: true,
             segments: true,
             chapters: true,
+            speakers: true,
             gestures: true,
             double_tap: true,
             center_controls: true,
@@ -160,19 +187,12 @@ pub struct SourceBadge {
     pub text: Option<Color32>,
     pub border: Option<Color32>,
     pub outline: bool,
+    pub glass: bool,
     pub image: Option<String>,
     pub essential: bool,
 }
 
-const WARNING_BAR: f32 = 0.3;
-const WARNING_STAGGER: f32 = 0.08;
-const WARNING_FADE: f32 = 0.25;
-const WARNING_HOLD: f32 = 5.0;
-
-pub fn content_warning_duration(rows: usize) -> f32 {
-    let rows = rows as f32 * WARNING_STAGGER + WARNING_FADE;
-    WARNING_BAR * 2.0 + rows * 2.0 + WARNING_HOLD
-}
+pub const CONTENT_WARNING_SECONDS: f32 = 6.0;
 
 impl PlayerModel {
     fn has_video(&self) -> bool {
@@ -202,6 +222,12 @@ impl PlayerModel {
                 }
             }
         }
+        addons.sort_by_key(|addon| {
+            self.addon_order
+                .iter()
+                .position(|listed| listed == addon)
+                .unwrap_or(usize::MAX)
+        });
         addons
     }
 
@@ -227,7 +253,9 @@ pub fn is_sources_modal(viewport: Viewport, player: &PlayerModel) -> bool {
 
 impl PlayerModel {
     pub fn overlay_shown(&self) -> bool {
+        let tuning = self.panel.as_ref().is_some_and(|panel| panel.tuning);
         !self.pip
+            && !tuning
             && (!self.has_video() || self.controls_visible || self.paused || self.panel.is_some())
     }
 }
@@ -236,14 +264,18 @@ pub fn player_skinnable(player: &PlayerModel) -> bool {
     player.recommendations.is_empty() && !player.minimized
 }
 
-pub fn draw_player_with(
+static SKIN_CUE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_skin_cue(on: bool) {
+    SKIN_CUE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn player_base(
     context: &crate::gfx::Context,
     viewport: Viewport,
     player: &PlayerModel,
-    _assets: &mut impl HomeAssets,
-    _focused: Option<u64>,
-) -> HomeLayout {
-    let layout = HomeLayout::default();
+) -> Vec<(u32, fluxa_scene::Node)> {
+    use fluxa_scene::{Fill, Node, Picture, Primitive};
     let reveal = crate::theme::motion::arrival_over(
         context,
         Id::new("player-video-reveal"),
@@ -251,99 +283,164 @@ pub fn draw_player_with(
         crate::vars::px("player-video-reveal-ms") / 1000.0,
         crate::theme::motion::Ease::Token,
     );
-    let rect = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    let mut nodes = Vec::new();
     if !player.recommendations.is_empty() || (player.sources.is_some() && !player.has_video()) {
-        return layout;
+        return nodes;
     }
-    let painter = context.layer_painter(crate::gfx::LayerId::background());
-    let (rect, side) = match player.watch.as_ref().filter(|_| !player.passthrough) {
+    let screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    let clip = crate::skin::scene_rect(screen);
+    let mut quad = |rect: Rect, radius: f32, color: Color32, texture: Option<TextureId>| {
+        let slot = nodes.len() as u32;
+        nodes.push((
+            slot,
+            Node {
+                layer: -1_000 + slot as i32,
+                clip,
+                rounded: None,
+                primitive: Primitive::Quad {
+                    rect: crate::skin::scene_rect(rect),
+                    radii: [radius; 4],
+                    fill: Fill::Solid(crate::skin::rgba(color)),
+                    border: None,
+                    picture: texture.map(|texture| Picture {
+                        texture: crate::skin::texture_key(texture),
+                        uv: fluxa_scene::Rect::new(0.0, 0.0, 1.0, 1.0),
+                    }),
+                    backdrop: 0.0,
+                },
+            },
+        ));
+    };
+    let watching = player.watch.as_ref().filter(|_| !player.passthrough);
+    let (rect, side) = match watching {
         Some(_) => {
             let width = if viewport.form_factor == UiFormFactor::Tv {
-                crate::vars::scaled("player-panel-wide", rect.width())
+                crate::vars::scaled("player-panel-wide", screen.width())
             } else {
-                crate::vars::scaled("player-panel-narrow", rect.width())
+                crate::vars::scaled("player-panel-narrow", screen.width())
             };
-            let (left, right) = rect.split_left_right_at_x(rect.right() - width);
-            let surface = {
-                crate::geometry::metrics::enter(viewport);
-                crate::geometry::metrics::theme().surface
-            };
-            context
-                .layer_painter(crate::gfx::LayerId::background())
-                .rect_filled(left, 0.0, surface);
+            let (left, right) = screen.split_left_right_at_x(screen.right() - width);
+            crate::geometry::metrics::enter(viewport);
+            quad(left, 0.0, crate::geometry::metrics::theme().surface, None);
             (
                 left.shrink(crate::vars::px("player-watch-inset")),
                 Some(right),
             )
         }
-        None => (rect, None),
+        None => (screen, None),
     };
+    let letterbox = crate::vars::paint("player-letterbox");
+    let radius = crate::vars::px("player-video-radius");
+    let mut hole = None;
     match player.video {
-        Some(_) if player.video_hole && side.is_some() => {
-            painter.rect_filled(
+        Some(texture) if player.video_hole || texture == crate::DOM_TRAILER => {
+            quad(
                 rect,
-                crate::vars::px("player-video-radius"),
-                crate::vars::paint("player-letterbox"),
+                if side.is_some() { radius } else { 0.0 },
+                letterbox,
+                None,
             );
-            crate::widgets::components::dom_video(&painter, fit_16_9(rect));
-        }
-        Some(_) if player.video_hole => {
-            painter.rect_filled(rect, 0.0, crate::vars::paint("player-letterbox"));
-            crate::widgets::components::dom_video(&painter, rect);
+            hole = Some(if side.is_some() { fit_16_9(rect) } else { rect });
         }
         Some(texture) if side.is_some() => {
-            painter.rect_filled(
-                rect,
-                crate::vars::px("player-video-radius"),
-                crate::vars::paint("player-letterbox"),
-            );
-            painter.image(texture, fit_16_9(rect), full_uv(), Color32::WHITE);
+            quad(rect, radius, letterbox, None);
+            quad(fit_16_9(rect), 0.0, Color32::WHITE, Some(texture));
         }
-        Some(texture) if player.passthrough => {
-            painter.image(texture, rect, full_uv(), Color32::WHITE);
-        }
+        Some(texture) if player.passthrough => quad(rect, 0.0, Color32::WHITE, Some(texture)),
         Some(texture) => {
-            painter.rect_filled(rect, 0.0, crate::vars::paint("player-letterbox"));
-            painter.image(texture, rect, full_uv(), Color32::WHITE);
+            quad(rect, 0.0, letterbox, None);
+            quad(rect, 0.0, Color32::WHITE, Some(texture));
         }
         None => {}
     }
+    drop(quad);
+    if let Some(at) = hole {
+        let slot = nodes.len() as u32;
+        nodes.push((
+            slot,
+            Node {
+                layer: -1_000 + slot as i32,
+                clip,
+                rounded: None,
+                primitive: Primitive::Hole {
+                    rect: crate::skin::scene_rect(at),
+                    radius: 0.0,
+                    plane: std::sync::Arc::new(fluxa_scene::Plane::video()),
+                },
+            },
+        ));
+    }
     if reveal < 1.0 && player.has_video() {
-        let radius = if side.is_some() {
-            crate::vars::px("player-video-radius")
-        } else {
-            0.0
-        };
-        painter.rect_filled(
-            rect,
-            radius,
-            Color32::from_black_alpha(((1.0 - reveal) * 255.0) as u8),
-        );
+        let slot = nodes.len() as u32;
+        nodes.push((
+            slot,
+            crate::skin::scene_quad(
+                -1_000 + slot as i32,
+                rect,
+                screen,
+                Fill::Solid(crate::skin::rgba(Color32::from_black_alpha(
+                    ((1.0 - reveal) * 255.0) as u8,
+                ))),
+                None,
+            ),
+        ));
     }
-    if player.pip {
-        return layout;
+    nodes
+}
+
+pub fn player_cue(
+    viewport: Viewport,
+    player: &PlayerModel,
+    shaper: &crate::skin::SharedShaper,
+) -> Vec<(u32, fluxa_scene::Node)> {
+    use fluxa_scene::{Node, Primitive, Rgba};
+    let Some(text) = player.subtitle.as_deref().filter(|text| !text.is_empty()) else {
+        return Vec::new();
+    };
+    let lift = crate::vars::px(if player.controls_visible {
+        "player-cue-lift"
+    } else {
+        "player-cue-lift-hidden"
+    });
+    let screen = crate::gfx::rect_at(Pos2::ZERO, Vec2::new(viewport.width, viewport.height));
+    let size = crate::vars::px("control-text-xl");
+    vec![(0, cue_node(shaper, text, screen, size, lift, -500))]
+}
+
+pub(crate) fn cue_node(
+    shaper: &crate::skin::SharedShaper,
+    text: &str,
+    area: crate::gfx::Rect,
+    size: f32,
+    lift: f32,
+    layer: i32,
+) -> fluxa_scene::Node {
+    use fluxa_scene::{Node, Primitive, Rgba};
+    let shaped = shaper.lock().unwrap().shape(
+        text,
+        fluxa_text::Style {
+            size,
+            weight: 500.0,
+            line_height: 1.2,
+            align: fluxa_text::Align::Center,
+            lines: 0,
+        },
+        Some(area.width() * 0.8),
+    );
+    Node {
+        layer,
+        clip: crate::skin::scene_rect(area),
+        rounded: None,
+        primitive: Primitive::Text {
+            origin: [
+                area.center().x - shaped.width * 0.5,
+                area.bottom() - lift - shaped.height,
+            ],
+            shaped,
+            color: Rgba([255, 255, 255, 255]),
+            scale: 1.0,
+        },
     }
-    if let Some(text) = &player.subtitle {
-        let lift = crate::vars::px(if player.controls_visible {
-            "player-cue-lift"
-        } else {
-            "player-cue-lift-hidden"
-        });
-        paint_subtitle_cue(&painter, rect, text, lift);
-    }
-    if player.controls_visible
-        && let Some(Some((track, x))) =
-            context.data(|data| data.get_temp::<Option<(Rect, f32)>>(Id::new("player-seek-dot")))
-    {
-        draw_seek_dot(context, track, x);
-    }
-    if player.controls_visible
-        && let Some(Some((track, pointer_x, time))) = context
-            .data(|data| data.get_temp::<Option<(Rect, f32, f64)>>(Id::new("player-seek-hover")))
-    {
-        draw_seek_preview(context, track, pointer_x, time, player);
-    }
-    layout
 }
 
 pub fn format_time(seconds: f64) -> String {
@@ -468,13 +565,27 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
     let t = |key: &str| localized(key, language);
     let episode = player
         .season_episode
-        .map(|(season, number)| format!("S{season}E{number}"))
+        .map(|(season, number)| crate::episode_code(season.into(), number.into(), ""))
         .into_iter()
         .chain(player.episode_title.clone())
         .collect::<Vec<_>>()
         .join("  ·  ");
     let position = player.scrub.unwrap_or(player.position);
+    let quiet = player.muted || player.volume <= 0.0;
+    let paced = player.speed > 0.0 && (player.speed - 1.0).abs() > 0.001;
+    let button = |op: &str, on: bool| {
+        let open = player.open == Some(op);
+        let tone = match (open, on) {
+            (true, _) => "open",
+            (false, true) => "lit",
+            _ => "",
+        };
+        serde_json::json!({"on": on || open, "tone": tone})
+    };
+    let heard = if player.muted { 0.0 } else { player.volume };
     serde_json::json!({
+        "cue": player.subtitle.clone().unwrap_or_default(),
+        "cueSkin": SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed),
         "title": player.title,
         "episode": episode,
         "visible": player.overlay_shown(),
@@ -482,6 +593,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "hasVideo": player.has_video(),
         "trailer": player.trailer,
         "controlsOn": player.controls_visible,
+        "cardClass": if player.controls_visible { "above-controls" } else { "above-edge" },
         "chapterMarks": if player.options.chapters {
             player
                 .chapter_spans
@@ -506,10 +618,27 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             Vec::new()
         },
         "panelOpen": player.panel.is_some(),
+        "aside": if player.open.is_some() && player.panel.is_some() { "aside" } else { "" },
+        "buttons": {
+            "tracks": button("tracks", player.lit.subtitles),
+            "speed": button("speed", paced),
+            "episodes": button("episodes", false),
+            "settings": button("settings", false),
+            "cast": button("cast", player.lit.casting),
+            "watch": button("watch", player.party > 0),
+            "info": button("info", player.lit.stats),
+            "mute": button("mute", quiet),
+        },
+        "speedLabel": if paced { format!("{}x", player.speed) } else { String::new() },
+        "partyLabel": if player.party > 0 { player.party.to_string() } else { String::new() },
+        "volumeLevel": heard,
+        "volumeMax": player.volume_max,
+        "volumeRatio": if player.volume_max > 0.0 { (heard / player.volume_max).clamp(0.0, 1.0) } else { 0.0 },
         "paused": player.paused,
+        "minimizable": player.minimizable,
         "playIcon": if player.paused { "PlayFilled" } else { "PauseFilled" },
         "muted": player.muted,
-        "muteIcon": if player.muted || player.volume <= 0.0 { "VolumeMuted" } else { "Volume" },
+        "muteIcon": if quiet { "VolumeMuted" } else { "Volume" },
         "position": position,
         "scrub": player.scrub,
         "duration": player.duration,
@@ -525,9 +654,14 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "speed": player.options.speed,
         "settings": player.options.settings,
         "volume": player.options.volume,
+        "volumeClass": if player.external { "volume-shown" } else { "desktop-only" },
+        "external": player.external && player.has_video(),
+        "externalLabel": t("player.playing_external"),
         "fullscreen": player.options.fullscreen,
         "cast": player.options.cast,
         "changeSource": player.can_change_source,
+        "openExternally": player.can_open_externally,
+        "openExternallyLabel": t("common.external_player"),
         "canWatch": player.can_watch,
         "info": !player.title.is_empty(),
         "panel": player.panel.as_ref().map(|panel| panel_data(panel, mobile, language)),
@@ -547,17 +681,40 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             "cancel": t("common.cancel"),
         })),
         "warnings": if player.warnings_elapsed.is_some() {
-            player.warnings.iter().map(|(label, severity)| serde_json::json!({"text": format!("{label} · {severity}")})).collect()
+            player.warnings.iter().enumerate().map(|(index, (label, severity, level))| serde_json::json!({
+                "label": label,
+                "severity": format!(" · {severity}"),
+                "level": level,
+                "index": index,
+            })).collect()
         } else {
             Vec::new()
         },
         "episodeTitle": player.episode_title,
-        "pause": player.show_pause_info && !player.pip,
+        "pause": player.show_pause_info && !player.pip && !player.external,
         "pauseLabel": t("player.youre_watching"),
         "chapter": player
             .chapter_at(player.position)
             .map(|title| format!("{}: {title}", t("player.chapter"))),
         "description": player.description,
+        "people": player.people.iter().map(|person| serde_json::json!({
+            "name": person.name,
+            "role": person.role,
+            "photo": person.photo,
+        })).collect::<Vec<_>>(),
+        "speakersOn": player.options.speakers
+            && !player.speakers.is_empty()
+            && !player.show_pause_info
+            && player.warnings_elapsed.is_none()
+            && player.panel.is_none()
+            && !player.pip,
+        "speakersLabel": t("player.in_this_scene"),
+        "speakers": player.speakers.iter().map(|speaker| serde_json::json!({
+            "name": speaker.name,
+            "actor": speaker.actor,
+            "photo": speaker.photo,
+            "tone": if speaker.speaking { "speaking" } else { "" },
+        })).collect::<Vec<_>>(),
         "stats": stats::stats_data(player, mobile),
         "loading": !player.has_video(),
         "loadingMounted": !player.has_video() || player.loading_mounted,
@@ -604,7 +761,10 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
     let t = |key: &str| localized(key, language);
     let hex = |color: Option<Color32>| {
         color
-            .map(|color| format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b()))
+            .map(|color| {
+                let [r, g, b, a] = color.to_srgba_unmultiplied();
+                format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+            })
             .unwrap_or_default()
     };
     let show_addon = player.source_filter.is_none();
@@ -617,6 +777,7 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
                 .map(|badge| {
                     serde_json::json!({
                         "label": badge.label,
+                        "style": if badge.glass { "glass-badge" } else { "" },
                         "fill": if badge.outline { String::new() } else { hex(badge.fill) },
                         "text": hex(badge.text),
                         "border": hex(badge.border.or(badge.outline.then_some(badge.fill).flatten())),
@@ -629,8 +790,8 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
                 "detail": source.detail,
                 "addon": if show_addon { source.addon.clone() } else { String::new() },
                 "badges": badges,
-                "badgesTop": source.badges_top,
-                "badgesBottom": !source.badges_top,
+                "badgesTop": source.badges_top && !badges.is_empty(),
+                "badgesBottom": !source.badges_top && !badges.is_empty(),
             })
         })
         .collect();
@@ -648,9 +809,7 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
         })
         .collect();
     let season = player.season_episode.map(|(season, episode)| {
-        t("player.next_episode_number_format")
-            .replacen("%s", &season.to_string(), 1)
-            .replacen("%s", &episode.to_string(), 1)
+        crate::numbered_episode(&player.language, season.into(), episode.into())
     });
     let waiting = player.sources_loading && !player.sources_pending.is_empty();
     serde_json::json!({
@@ -716,7 +875,8 @@ pub fn has_sources_view(player: &PlayerModel) -> bool {
 }
 
 fn color_hex(color: Color32) -> String {
-    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+    let [red, green, blue, alpha] = color.to_srgba_unmultiplied();
+    format!("#{red:02x}{green:02x}{blue:02x}{alpha:02x}")
 }
 
 fn sync_data(panel: &PlayerPanel) -> serde_json::Value {
@@ -792,6 +952,10 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
                 .collect(),
             _ => Vec::new(),
         };
+        let removable = panel
+            .rows
+            .get(index + 1)
+            .is_some_and(|next| next.step == Some(PanelStep::Remove));
         let mut value = serde_json::Map::new();
         value.insert("index".into(), index.into());
         value.insert("label".into(), row.label.clone().into());
@@ -811,8 +975,9 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         value.insert("chevron".into(), row.chevron.into());
         value.insert("separated".into(), row.separated.into());
         value.insert("kind".into(), kind.into());
-        value.insert("plain".into(), (kind == "plain").into());
+        value.insert("plain".into(), (kind == "plain" && !removable).into());
         value.insert("value_kind".into(), (kind == "value").into());
+        value.insert("removable".into(), removable.into());
         value.insert("minus".into(), (index + 1).into());
         value.insert("plus".into(), (index + 2).into());
         value.insert("trail".into(), trail.into());
@@ -822,10 +987,13 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         serde_json::Value::Object(value)
     };
     let mut back = None;
+    let mut reset = None;
     let mut columns: Vec<(Option<String>, Vec<serde_json::Value>)> = Vec::new();
     for (index, row) in panel.rows.iter().enumerate().take(PLAYER_PANEL_ROW_LIMIT) {
         if row.back {
             back = Some(index);
+        } else if row.reset {
+            reset = Some(serde_json::json!({"index": index, "label": row.label}));
         } else if row.heading || row.group {
             columns.push((Some(row.label.clone()), Vec::new()));
         } else if row.step.is_some_and(PanelStep::follows_lead) {
@@ -846,10 +1014,18 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         .collect();
     serde_json::json!({
         "tall": tall,
+        "sizeClass": if panel.rows.iter().any(|row| row.thumbnail.is_some()) {
+            "media"
+        } else if panel.tuning {
+            "tuning"
+        } else {
+            ""
+        },
         "title": panel.title,
         "message": panel.message,
         "back": back,
         "hasBack": back.is_some(),
+        "reset": reset,
         "columns": columns,
         "sync": sync_data(panel),
         "chipsSheet": panel.chips && mobile,

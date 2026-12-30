@@ -1,8 +1,10 @@
 use crate::expr::{
-    Expr, Held, Origin, Scope, Segment, Template, extend_origin, resolve_origin, truthy,
+    Expr, Held, Origin, Scope, Segment, Template, extend_origin, origin_name, resolve_origin, truthy,
+    within,
 };
 use crate::layout::{Align, Justify, MAX_DEPTH, Node, Pad, Size};
 use serde_json::Value;
+use std::hash::{Hash, Hasher};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -22,12 +24,15 @@ struct CachedItem {
     stamp: u64,
     windows: crate::expr::Reads,
     reads: crate::expr::Reads,
+    sources: Sources,
     nodes: Vec<Resolved>,
 }
 
+type Sources = Option<Arc<[Arc<str>]>>;
+
 struct ItemSignature {
     value: u64,
-    source: Option<Arc<str>>,
+    sources: Sources,
 }
 
 #[derive(Default)]
@@ -36,6 +41,7 @@ pub struct ResolveCache {
     pub data_stamp: u64,
     signatures: BTreeMap<String, ItemSignature>,
     signature_stamp: u64,
+    known: std::cell::RefCell<crate::expr::Known>,
     pub language: String,
     pub lazy: bool,
     pub tag: String,
@@ -53,6 +59,9 @@ impl ResolveCache {
             data_stamp: 0,
             signatures: BTreeMap::new(),
             signature_stamp: 0,
+            known: std::cell::RefCell::new(std::collections::HashMap::with_hasher(
+                crate::expr::FxBuild::new(),
+            )),
             language: String::new(),
             lazy: false,
             tag: String::new(),
@@ -68,31 +77,32 @@ impl ResolveCache {
         self.items.clear();
         self.shelf.clear();
         self.signatures.clear();
+        self.known.get_mut().clear();
         self.warmed = false;
     }
 
-    pub fn update_data_path(&mut self, previous: u64, next: u64, path: &str) {
+    pub fn update_data_paths(&mut self, previous: u64, next: u64, paths: &[&str]) {
         if self.signature_stamp != previous || self.data_stamp != previous {
             return;
         }
-        let contains = |parent: &str, child: &str| {
-            child
-                .strip_prefix(parent)
-                .is_some_and(|tail| tail.is_empty() || tail.starts_with(['.', '[']))
+        let apart = |source: &str| {
+            paths
+                .iter()
+                .all(|path| !within(source, path) && !within(path, source))
         };
-        self.signatures.retain(|_, signature| {
-            signature
-                .source
-                .as_deref()
-                .is_some_and(|source| !contains(source, path) && !contains(path, source))
-        });
+        let unmoved = |sources: &Sources| {
+            sources
+                .as_ref()
+                .is_some_and(|sources| sources.iter().all(|source| apart(source)))
+        };
+        self.signatures
+            .retain(|_, signature| unmoved(&signature.sources));
+        self.known.get_mut().retain(|name, _| apart(name));
         self.signature_stamp = next;
         for item in self.items.values_mut() {
             if item.stamp == previous
-                && !item
-                    .reads
-                    .iter()
-                    .any(|(name, _)| contains(name, path) || contains(path, name))
+                && unmoved(&item.sources)
+                && item.reads.iter().all(|(name, _)| apart(name))
             {
                 item.stamp = next;
             }
@@ -127,6 +137,18 @@ pub struct Resolved {
 
 impl PartialEq for Resolved {
     fn eq(&self, other: &Self) -> bool {
+        self.same_node(other)
+            && (std::sync::Arc::ptr_eq(&self.children, &other.children)
+                || self.children == other.children)
+    }
+}
+
+impl Resolved {
+    pub fn is_shared(&self) -> bool {
+        self.key.starts_with(SHARED_KEY) && !self.key.contains('.')
+    }
+
+    pub fn same_node(&self, other: &Self) -> bool {
         self.key == other.key
             && self.kind == other.kind
             && self.width == other.width
@@ -145,10 +167,8 @@ impl PartialEq for Resolved {
             && self.align == other.align
             && self.justify == other.justify
             && self.action == other.action
-            && self.props == other.props
+            && (std::sync::Arc::ptr_eq(&self.props, &other.props) || self.props == other.props)
             && self.lazy == other.lazy
-            && (std::sync::Arc::ptr_eq(&self.children, &other.children)
-                || self.children == other.children)
     }
 }
 
@@ -202,12 +222,14 @@ pub struct LazyList {
     count: usize,
     tag: String,
     flow: bool,
+    revision: u64,
 }
 
 impl PartialEq for LazyList {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
             && self.count == other.count
+            && self.revision == other.revision
             && self.node.each == other.node.each
             && self.vars == other.vars
     }
@@ -224,6 +246,14 @@ impl LazyList {
 
     pub fn flow(&self) -> bool {
         self.flow
+    }
+
+    pub fn source(&self) -> &str {
+        self.node.each.as_deref().unwrap_or_default()
+    }
+
+    pub fn carries_data(&self) -> bool {
+        !self.vars.is_empty()
     }
 
     pub fn initial(&self) -> usize {
@@ -285,6 +315,7 @@ impl LazyList {
             depth: self.depth,
             source_path: resolver.scope.root_path(&expr).map(Arc::from),
             origin,
+            sources: Default::default(),
             flow: self.flow,
         };
         let end = range.end.min(self.count).min(items.len());
@@ -295,6 +326,7 @@ impl LazyList {
         let mut realized = Vec::with_capacity(end.saturating_sub(range.start));
         for index in range.start..end {
             let mut nodes = Vec::new();
+            resolver.nodes = 0;
             resolver.windowed_item(&list, index, &mut nodes)?;
             realized.push(nodes);
         }
@@ -382,6 +414,7 @@ pub fn resolve(
 ) -> Result<Vec<Resolved>, ResolveError> {
     if cache.signature_stamp != cache.data_stamp {
         cache.signatures.clear();
+        cache.known.get_mut().clear();
         cache.signature_stamp = cache.data_stamp;
     }
     cache.warmed = false;
@@ -423,6 +456,8 @@ pub fn warm(
     Ok(())
 }
 
+const SHARED_KEY: char = '@';
+
 struct List<'l, 'a> {
     node: &'l Node,
     template: &'l Node,
@@ -432,6 +467,7 @@ struct List<'l, 'a> {
     depth: usize,
     source_path: Option<Arc<str>>,
     origin: Option<Origin>,
+    sources: std::cell::OnceCell<Sources>,
     flow: bool,
 }
 
@@ -460,6 +496,8 @@ impl<'a> Resolver<'a> {
         if self.nodes > MAX_NODES {
             return Err(ResolveError(format!("more than {MAX_NODES} nodes")));
         }
+        let shared = node.key.as_ref().map(|name| format!("{SHARED_KEY}{name}"));
+        let key = shared.as_deref().unwrap_or(key);
         if let Some(source) = &node.when
             && !truthy(&self.eval(source, key)?)
         {
@@ -482,14 +520,20 @@ impl<'a> Resolver<'a> {
                         self.scope.push_from(param, Cow::Borrowed(value), origin)
                     }
                     None => {
+                        self.scope.begin_reads(None);
                         let value = expr.eval(&self.scope);
-                        self.scope.push(param, Cow::Owned(value));
+                        let reads = self.scope.end_reads();
+                        self.scope.push_computed(param, Cow::Owned(value), reads);
                     }
                 }
                 bound.push(param);
             }
             let from = out.len();
-            let result = self.expand(target, &format!("{key}.{name}"), depth + 1, out);
+            let inner = match &shared {
+                Some(shared) => shared.clone(),
+                None => format!("{key}.{name}"),
+            };
+            let result = self.included(target, &inner, depth + 1, out);
             for _ in bound {
                 self.scope.pop();
             }
@@ -527,8 +571,12 @@ impl<'a> Resolver<'a> {
             .ok_or_else(|| ResolveError(format!("{key}: each needs a template")))?;
         let expr =
             Expr::parse_shared(source).map_err(|error| ResolveError(format!("{key}: {error}")))?;
+        let found = expr.borrow_from(&self.scope);
+        if let Some((value, _)) = &found {
+            self.scope.note_list(&expr, value);
+        }
         let (items, origin): (Cow<'a, [Value]>, Option<Origin>) =
-            match expr.borrow_from(&self.scope) {
+            match found {
                 Some((Value::Array(items), origin)) => (Cow::Borrowed(items.as_slice()), origin),
                 Some(_) => return Ok(()),
                 None => match expr.eval(&self.scope) {
@@ -542,13 +590,17 @@ impl<'a> Resolver<'a> {
         let window = node.window.unwrap_or(node.flow).then(|| {
             let window = self.window_of(owner, node.initial);
             self.scope
-                .note(window_read(owner, node.initial), window_hash(window));
+                .note(window_read(owner, node.initial).into(), window_hash(window));
             window
         });
         let first = out.len();
         let count = items.len().min(limit);
         out.reserve(count);
-        let auto = self.cache.lazy && node.window != Some(false);
+        let filtered = template.when.as_deref().is_some_and(|when| {
+            when.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+                .any(|word| word.split('.').next() == Some(alias))
+        });
+        let auto = self.cache.lazy && (node.window == Some(true) || node.window.is_none() && !filtered);
         let flow = node.flow
             || auto
                 && self.vertical_ok
@@ -567,6 +619,7 @@ impl<'a> Resolver<'a> {
             depth,
             source_path: self.scope.root_path(&expr).map(Arc::from),
             origin,
+            sources: Default::default(),
             flow,
         };
         if lazy {
@@ -629,6 +682,44 @@ impl<'a> Resolver<'a> {
         Ok(())
     }
 
+    fn sources(&self, list: &List<'_, 'a>) -> Sources {
+        list.sources.get_or_init(|| self.trace(list)).clone()
+    }
+
+    fn trace(&self, list: &List<'_, 'a>) -> Sources {
+        let items = list
+            .origin
+            .as_deref()
+            .and_then(origin_name)
+            .map(Arc::from)
+            .or_else(|| list.source_path.clone())?;
+        let mut sources: Vec<Arc<str>> =
+            self.scope.dependencies()?.into_iter().map(Arc::from).collect();
+        sources.push(items);
+        Some(sources.into())
+    }
+
+    fn revision(&mut self, list: &List<'_, 'a>) -> u64 {
+        if self.cache.data_stamp != 0
+            && let Some(known) = self.cache.signatures.get(list.key)
+        {
+            return known.value;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for item in list.items.iter() {
+            self.scope.signature(item).hash(&mut hasher);
+        }
+        let value = hasher.finish();
+        self.cache.signatures.insert(
+            list.key.to_owned(),
+            ItemSignature {
+                value,
+                sources: self.sources(list),
+            },
+        );
+        value
+    }
+
     fn lazy(
         &mut self,
         list: &List<'_, 'a>,
@@ -650,6 +741,8 @@ impl<'a> Resolver<'a> {
                 shape.fill = head.fill;
             }
         }
+        self.scope.note_vars();
+        let revision = self.revision(list);
         shape.kind = "lazy".to_owned();
         shape.lazy = Some(Arc::new(LazyList {
             node: list.node.clone(),
@@ -659,6 +752,7 @@ impl<'a> Resolver<'a> {
             count,
             tag: self.cache.tag.clone(),
             flow: list.flow,
+            revision,
         }));
         out.push(shape);
         Ok(())
@@ -689,6 +783,89 @@ impl<'a> Resolver<'a> {
         Ok(())
     }
 
+    fn included(
+        &mut self,
+        target: &Node,
+        key: &str,
+        depth: usize,
+        out: &mut Vec<Resolved>,
+    ) -> Result<(), ResolveError> {
+        if self.cache.data_stamp == 0 || self.ahead.is_some() || self.scope.tracking() {
+            return self.expand(target, key, depth, out);
+        }
+        if self.recall_stamped(key, out) {
+            return Ok(());
+        }
+        let signature = self.scope.signature(&Value::Null);
+        if self.recall(key, signature, out) {
+            return Ok(());
+        }
+        let from = out.len();
+        self.scope.begin_reads(None);
+        let result = self.expand(target, key, depth, out);
+        let reads = self.scope.end_reads();
+        result?;
+        let sources = self
+            .scope
+            .dependencies()
+            .map(|paths| paths.into_iter().map(Arc::from).collect());
+        self.keep(key.to_owned(), signature, reads, sources, out[from..].to_vec());
+        Ok(())
+    }
+
+    fn recall_stamped(&self, key: &str, out: &mut Vec<Resolved>) -> bool {
+        if self.cache.data_stamp != 0
+            && let Some(hit) = self.cache.items.get(key)
+            && hit.stamp == self.cache.data_stamp
+            && self.windows_unchanged(&hit.windows)
+        {
+            self.scope.note_reads(&hit.reads);
+            out.extend(hit.nodes.iter().cloned());
+            return true;
+        }
+        false
+    }
+
+    fn recall(&mut self, key: &str, signature: u64, out: &mut Vec<Resolved>) -> bool {
+        let stamp = self.cache.data_stamp;
+        if let Some(hit) = self.cache.items.get(key)
+            && hit.signature == signature
+            && self.reads_unchanged(&hit.reads, hit.stamp)
+            && let Some(hit) = self.cache.items.get_mut(key)
+        {
+            hit.stamp = stamp;
+            self.scope.note_reads(&hit.reads);
+            out.extend(hit.nodes.iter().cloned());
+            return true;
+        }
+        false
+    }
+
+    fn keep(
+        &mut self,
+        key: String,
+        signature: u64,
+        reads: crate::expr::Reads,
+        sources: Sources,
+        nodes: Vec<Resolved>,
+    ) {
+        self.cache.items.insert(
+            key,
+            CachedItem {
+                signature,
+                stamp: self.cache.data_stamp,
+                windows: reads
+                    .iter()
+                    .filter(|(name, _)| name.starts_with("@window|"))
+                    .cloned()
+                    .collect(),
+                reads,
+                sources,
+                nodes,
+            },
+        );
+    }
+
     fn windowed_item(
         &mut self,
         list: &List<'_, 'a>,
@@ -696,13 +873,7 @@ impl<'a> Resolver<'a> {
         out: &mut Vec<Resolved>,
     ) -> Result<bool, ResolveError> {
         let item_key = child_key(list.key, index);
-        if self.cache.data_stamp != 0
-            && let Some(hit) = self.cache.items.get(&item_key)
-            && hit.stamp == self.cache.data_stamp
-            && self.windows_unchanged(&hit.windows)
-        {
-            self.scope.note_reads(&hit.reads);
-            out.extend(hit.nodes.iter().cloned());
+        if self.recall_stamped(&item_key, out) {
             return Ok(false);
         }
         let signature = match self.cache.signatures.get(&item_key) {
@@ -713,22 +884,20 @@ impl<'a> Resolver<'a> {
                     item_key.clone(),
                     ItemSignature {
                         value: signature,
-                        source: list.source_path.clone(),
+                        sources: self.sources(list),
                     },
                 );
                 signature
             }
         };
-        if let Some(hit) = self.cache.items.get(&item_key)
-            && hit.signature == signature
-            && self.reads_unchanged(&hit.reads, hit.stamp)
-        {
-            self.scope.note_reads(&hit.reads);
-            out.extend(hit.nodes.iter().cloned());
+        if self.recall(&item_key, signature, out) {
             return Ok(false);
         }
         let from = out.len();
-        self.scope.begin_reads();
+        let origin = list.origin.as_ref().and_then(|origin| {
+            origin_name(&extend_origin(origin, &[Segment::Index(index)]))
+        });
+        self.scope.begin_reads(origin.map(Arc::from));
         let result = self.item(list, index, out);
         let reads = self.scope.end_reads();
         result?;
@@ -738,20 +907,8 @@ impl<'a> Resolver<'a> {
                     .insert("windowed".to_owned(), Value::String(item_key.clone()));
             }
         }
-        self.cache.items.insert(
-            item_key,
-            CachedItem {
-                signature,
-                stamp: self.cache.data_stamp,
-                windows: reads
-                    .iter()
-                    .filter(|(name, _)| name.starts_with("@window|"))
-                    .cloned()
-                    .collect(),
-                reads,
-                nodes: out[from..].to_vec(),
-            },
-        );
+        let sources = self.sources(list);
+        self.keep(item_key, signature, reads, sources, out[from..].to_vec());
         Ok(true)
     }
 
@@ -775,7 +932,8 @@ impl<'a> Resolver<'a> {
                 .scope
                 .push(list.alias, Cow::Owned(items[index].clone())),
         }
-        self.scope.push("index", Cow::Owned(Value::from(index)));
+        self.scope
+            .push_computed("index", Cow::Owned(Value::from(index)), Vec::new());
         let ahead = self.ahead.take();
         let outer = (
             std::mem::replace(&mut self.lazy_ok, false),
@@ -827,8 +985,16 @@ impl<'a> Resolver<'a> {
     }
 
     fn reads_unchanged(&self, reads: &crate::expr::Reads, stamp: u64) -> bool {
-        self.windows_unchanged(reads)
-            && (stamp != 0 && stamp == self.cache.data_stamp || self.scope.reads_unchanged(reads))
+        if !self.windows_unchanged(reads) {
+            return false;
+        }
+        let mut known = self.cache.known.borrow_mut();
+        if self.cache.data_stamp == 0 {
+            known.clear();
+        } else if stamp == self.cache.data_stamp {
+            return true;
+        }
+        self.scope.reads_unchanged(reads, &mut known)
     }
 
     fn build(&mut self, node: &Node, key: &str, depth: usize) -> Result<Resolved, ResolveError> {
@@ -953,6 +1119,33 @@ mod tests {
         let root: Node = serde_json::from_value(layout).unwrap();
         let includes: BTreeMap<String, Node> = serde_json::from_value(includes).unwrap();
         resolve(&root, &includes, &data, &mut ResolveCache::default()).unwrap()
+    }
+
+    #[test]
+    fn card_follows_the_row_fields_it_shows() {
+        let root: Node = serde_json::from_value(json!({
+            "each": "rows", "as": "row", "window": true, "template": {
+                "each": "row.cards", "as": "card", "window": true,
+                "template": {"type": "text", "text": "{row.title}:{card.name}"}
+            }
+        }))
+        .unwrap();
+        let mut cache = ResolveCache::default();
+        let mut texts = |stamp: u64, data: Value| -> Vec<String> {
+            cache.data_stamp = stamp;
+            resolve(&root, &BTreeMap::new(), &data, &mut cache)
+                .unwrap()
+                .iter()
+                .map(|node| node.text.clone().unwrap())
+                .collect()
+        };
+        let row = |title: &str, names: &[&str]| {
+            let cards: Vec<_> = names.iter().map(|name| json!({"name": name})).collect();
+            json!({"rows": [{"title": title, "cards": cards}]})
+        };
+        assert_eq!(texts(1, row("a", &["x"])), ["a:x"]);
+        assert_eq!(texts(2, row("a", &["x", "y"])), ["a:x", "a:y"]);
+        assert_eq!(texts(3, row("b", &["x", "y"])), ["b:x", "b:y"]);
     }
 
     #[test]
@@ -1146,7 +1339,7 @@ mod tests {
         }}});
         let initial = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
         data["home"]["focusHero"] = json!({"title": "Second", "ratings": [4]});
-        cache.update_data_path(1, 2, "home.focusHero");
+        cache.update_data_paths(1, 2, &["home.focusHero"]);
         cache.data_stamp = 2;
         let resolved = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
         assert!(Arc::ptr_eq(
@@ -1192,6 +1385,23 @@ mod tests {
         assert_eq!(strip[1].kind, "text");
         assert_eq!(strip[4].kind, "text");
         assert_eq!(strip[5].run(), 24);
+    }
+
+    #[test]
+    fn a_long_list_filtered_to_one_item_is_not_virtualized() {
+        let data = json!({"options": (0..20).collect::<Vec<_>>(), "chosen": 3});
+        let root: Node = serde_json::from_value(json!({"type": "column", "children": [{
+            "each": "options", "as": "opt",
+            "template": {"type": "text", "text": "{opt}", "when": "opt == chosen"}
+        }]}))
+        .unwrap();
+        let mut cache = ResolveCache {
+            lazy: true,
+            ..Default::default()
+        };
+        let out = resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
+        assert_eq!(out[0].children.len(), 1);
+        assert_eq!(out[0].children[0].kind, "text");
     }
 
     #[test]
@@ -1342,6 +1552,32 @@ mod tests {
     }
 
     #[test]
+    fn nested_list_signatures_survive_a_focus_stamp_change() {
+        let root: Node = serde_json::from_value(json!({"type": "column", "children": [{
+            "each": "rows", "as": "row",
+            "template": {"type": "scroll", "children": [{
+                "each": "row.cards", "window": true,
+                "template": {"type": "text", "text": "{item}"}
+            }]}
+        }]}))
+        .unwrap();
+        let cards: Vec<Value> = (0..20).map(|n| json!(n)).collect();
+        let data = json!({"rows": [{"cards": cards}], "home": {"focusHero": {"title": "a"}}});
+        let mut cache = ResolveCache::default();
+        cache.lazy = true;
+        cache.data_stamp = 1;
+        resolve(&root, &BTreeMap::new(), &data, &mut cache).unwrap();
+        let held = cache.signatures.len();
+        assert!(held > 0);
+        cache.update_data_paths(1, 2, &["home.focusHero"]);
+        assert_eq!(cache.signatures.len(), held);
+        cache.update_data_paths(1, 2, &["rows[0]"]);
+        cache.data_stamp = 2;
+        cache.update_data_paths(2, 3, &["rows[0]"]);
+        assert!(cache.signatures.is_empty());
+    }
+
+    #[test]
     fn items_survive_a_focus_stamp_change_without_rehashing() {
         let root: Node = serde_json::from_value(json!({"type": "scroll", "children": [{
             "each": "cards", "window": true,
@@ -1360,7 +1596,7 @@ mod tests {
         let first = list
             .realize(&BTreeMap::new(), &data, &mut cache, 0..5)
             .unwrap();
-        cache.update_data_path(1, 2, "home.focusHero");
+        cache.update_data_paths(1, 2, &["home.focusHero"]);
         cache.data_stamp = 2;
         cache.signatures.clear();
         let again = list

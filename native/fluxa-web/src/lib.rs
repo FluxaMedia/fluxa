@@ -1,7 +1,11 @@
 #![cfg(target_arch = "wasm32")]
 
+mod glide;
+
+use glide::Glide;
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     ffi::c_void,
     path::PathBuf,
     ptr::NonNull,
@@ -10,8 +14,8 @@ use std::{
 };
 
 use fluxa_host::{
-    BridgeVideo, FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase,
-    VideoBridge, VideoStatus, egui,
+    BridgeVideo, CursorIcon, FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface,
+    PointerPhase, VideoBridge, VideoStatus, skins,
 };
 use fluxa_renderer::platform::GraphicsBackend;
 use raw_window_handle::{
@@ -34,8 +38,8 @@ fn log(message: &str) {
     web_sys::console::log_1(&JsValue::from_str(message));
 }
 
-fn modifiers(event: &WheelEvent) -> egui::Modifiers {
-    egui::Modifiers {
+fn modifiers(event: &WheelEvent) -> fluxa_input::Modifiers {
+    fluxa_input::Modifiers {
         alt: event.alt_key(),
         ctrl: event.ctrl_key(),
         shift: event.shift_key(),
@@ -66,40 +70,34 @@ fn key_input(event: &KeyboardEvent) -> Option<KeyInput> {
 pub struct FluxaWeb {
     host: FluxaHost,
     canvas: HtmlCanvasElement,
+    glide: Rc<RefCell<Glide>>,
     _listeners: Vec<Closure<dyn FnMut(JsValue)>>,
 }
 
-#[wasm_bindgen]
+fn browser_host(form_factor: &str, platform: &str) -> FluxaHost {
+    std::panic::set_hook(Box::new(|info| {
+        web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
+    }));
+    fluxa_host::set_logger(log);
+    fluxa_host::dom_images::set_enabled(true);
+    let ratio = web_sys::window().map_or(1.0, |window| window.device_pixel_ratio());
+    let host = FluxaHost::new(ratio as f32, None);
+    host.set_form_factor(form_factor);
+    host.set_platform(platform);
+    host
+}
+
 impl FluxaWeb {
-    #[wasm_bindgen(constructor)]
-    pub fn new(
-        canvas_id: &str,
-        form_factor: &str,
-        platform: &str,
-        webgpu: bool,
-        image_proxy: Option<String>,
-    ) -> Result<FluxaWeb, JsValue> {
-        fluxa_host::set_logger(log);
-        fluxa_host::dom_images::set_enabled(true);
-        if let Some(proxy) = image_proxy.filter(|proxy| !proxy.is_empty()) {
-            fluxa_artwork::set_fetch_proxy(&proxy);
-            fluxa_host::set_youtube_proxy(&proxy);
-        }
-        let window = web_sys::window().ok_or("window is not available")?;
-        let canvas: HtmlCanvasElement = window
-            .document()
+    fn attach(host: FluxaHost, canvas_id: &str, webgpu: bool) -> Result<FluxaWeb, JsValue> {
+        let canvas: HtmlCanvasElement = web_sys::window()
+            .and_then(|window| window.document())
             .and_then(|document| document.get_element_by_id(canvas_id))
             .ok_or("canvas not found")?
             .dyn_into()?;
-        let host = FluxaHost::new(window.device_pixel_ratio() as f32, None);
-        host.set_form_factor(form_factor);
-        host.set_platform(platform);
-        host.set_video_backend(Box::new(BridgeVideo(video_bridge().clone())));
-        host.start_session(PathBuf::from("fluxa"))
-            .map_err(|error| JsValue::from_str(&error))?;
         let mut web = FluxaWeb {
             host,
             canvas,
+            glide: Rc::default(),
             _listeners: Vec::new(),
         };
         let [width, height] = web.physical_size();
@@ -127,6 +125,68 @@ impl FluxaWeb {
         web.install_listeners()?;
         Ok(web)
     }
+}
+
+#[wasm_bindgen]
+impl FluxaWeb {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        canvas_id: &str,
+        form_factor: &str,
+        platform: &str,
+        webgpu: bool,
+        image_proxy: Option<String>,
+    ) -> Result<FluxaWeb, JsValue> {
+        if let Some(proxy) = image_proxy.filter(|proxy| !proxy.is_empty()) {
+            fluxa_artwork::set_fetch_proxy(&proxy);
+            fluxa_host::set_youtube_proxy(&proxy);
+        }
+        let host = browser_host(form_factor, platform);
+        host.set_video_backend(Box::new(BridgeVideo(video_bridge().clone())));
+        host.start_session(PathBuf::from("fluxa"))
+            .map_err(|error| JsValue::from_str(&error))?;
+        Self::attach(host, canvas_id, webgpu)
+    }
+
+    pub fn studio(canvas_id: &str, form_factor: &str, webgpu: bool) -> Result<FluxaWeb, JsValue> {
+        let host = browser_host(form_factor, "web");
+        skins::studio::wear(&BTreeMap::new());
+        host.skip_launch();
+        Self::attach(host, canvas_id, webgpu)
+    }
+
+    pub fn show_snapshot(&self, json: &str) {
+        self.host.set_core_snapshot_json(json);
+    }
+
+    pub fn wear_skin(&self, files: &str) -> Result<String, JsValue> {
+        let files =
+            serde_json::from_str(files).map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let problems = skins::studio::wear(&files);
+        self.host.restyled();
+        Ok(serde_json::json!(problems).to_string())
+    }
+
+    pub fn default_skin() -> String {
+        serde_json::json!(skins::studio::default_files()).to_string()
+    }
+
+    pub fn theme_tokens() -> String {
+        skins::studio::tokens().to_string()
+    }
+
+    pub fn read_theme(code: &str) -> String {
+        serde_json::json!(skins::studio::read_theme(code)).to_string()
+    }
+
+    pub fn unpack_skin(css: &str, beside: &str) -> String {
+        let beside = serde_json::from_str(beside).unwrap_or_default();
+        match skins::studio::unpack(css, &beside) {
+            Ok(files) => serde_json::json!({"files": files}),
+            Err(problems) => serde_json::json!({"problems": problems}),
+        }
+        .to_string()
+    }
 
     pub fn resize(&self) {
         let [width, height] = self.physical_size();
@@ -134,10 +194,29 @@ impl FluxaWeb {
     }
 
     pub fn frame(&self) -> Option<String> {
+        self.glide.borrow_mut().step(&self.host);
         self.host.render_due();
         self.host
             .take_actions_json()
             .filter(|actions| actions != "[]")
+    }
+
+    pub fn take_external_play(&self) -> Option<String> {
+        self.host.take_external_play()
+    }
+
+    pub fn add_font(&self, data: Vec<u8>) {
+        self.host.add_font(data);
+    }
+
+    pub fn cursor(&self) -> String {
+        match self.host.cursor() {
+            CursorIcon::PointingHand => "pointer",
+            CursorIcon::Text => "text",
+            CursorIcon::None => "none",
+            _ => "default",
+        }
+        .to_owned()
     }
 
     pub fn take_launch_sound(&self) -> Option<Vec<u8>> {
@@ -222,6 +301,18 @@ impl FluxaWeb {
     pub fn video_tracks(&self, json: &str) {
         if let Ok(mut bridge) = video_bridge().lock() {
             bridge.set_tracks_json(json);
+        }
+    }
+
+    pub fn video_heard(&self, id: u32, start: f64, speed: f64, samples: &[i16]) {
+        if let Ok(mut bridge) = video_bridge().lock() {
+            bridge.heard(id, start, speed, samples);
+        }
+    }
+
+    pub fn video_captions(&self, id: u32, json: &str) {
+        if let Ok(mut bridge) = video_bridge().lock() {
+            bridge.set_captions_json(id, json);
         }
     }
 
@@ -335,6 +426,7 @@ impl FluxaWeb {
         let host = self.host.clone();
         self.listen(&canvas, "pointerleave", move |_| host.mouse_left())?;
         let host = self.host.clone();
+        let glide = self.glide.clone();
         self.listen(&canvas, "wheel", move |event| {
             let Ok(event) = event.dyn_into::<WheelEvent>() else {
                 return;
@@ -346,10 +438,13 @@ impl FluxaWeb {
                 _ => 1.0,
             };
             host.set_modifiers(modifiers(&event));
-            host.wheel(
+            let delta = (
                 (event.delta_x() * scale) as f32,
                 (event.delta_y() * scale) as f32,
             );
+            glide
+                .borrow_mut()
+                .push(&host, delta, event.delta_mode() != 0);
         })?;
         let host = self.host.clone();
         self.listen(&window, "keydown", move |event| {
@@ -367,7 +462,7 @@ impl FluxaWeb {
                 }
                 return;
             }
-            host.set_modifiers(egui::Modifiers {
+            host.set_modifiers(fluxa_input::Modifiers {
                 alt: event.alt_key(),
                 ctrl: event.ctrl_key(),
                 shift: event.shift_key(),
@@ -375,13 +470,13 @@ impl FluxaWeb {
                 command: event.ctrl_key() || event.meta_key(),
             });
             if host.wants_keyboard() {
-                if let Some(key) = egui::Key::from_name(&event.key()) {
+                if let Some(key) = fluxa_input::Key::from_name(&event.key()) {
                     event.prevent_default();
-                    host.egui_key(key, true);
+                    host.input_key(key, true);
                 }
                 if event.key().chars().count() == 1 && !event.ctrl_key() && !event.meta_key() {
                     event.prevent_default();
-                    host.egui_text(&event.key());
+                    host.input_text(&event.key());
                 }
                 return;
             }
@@ -397,8 +492,8 @@ impl FluxaWeb {
             let Ok(event) = event.dyn_into::<KeyboardEvent>() else {
                 return;
             };
-            if let Some(key) = egui::Key::from_name(&event.key()) {
-                host.egui_key(key, false);
+            if let Some(key) = fluxa_input::Key::from_name(&event.key()) {
+                host.input_key(key, false);
             }
         })?;
         Ok(())

@@ -395,3 +395,59 @@ fn watching_items_are_ordered_by_last_watched_across_shows_and_anime() {
         .collect();
     assert_eq!(names, ["Recent Show", "Middle Anime", "Old Show"]);
 }
+
+#[test]
+fn paused_titles_outside_the_watching_list_reach_continue_watching() {
+    let playback = json!([
+        {"progress": 30, "paused_at": "2026-02-02T00:00:00Z", "movie": {"title": "Interstellar", "ids": {"imdb": "tt0816692"}}},
+        {"progress": 40, "paused_at": "2026-02-03T00:00:00Z", "show": {"title": "The Sopranos", "ids": {"imdb": "tt0141842"}}, "episode": {"season": 1, "number": 2}}
+    ]);
+    let items: Value = serde_json::from_str(
+        &simkl_merge_playback_progress_json("[]", &playback.to_string()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(items[0]["lastVideoId"], "tt0141842:1:2");
+    assert_eq!(items[1]["id"], "tt0816692");
+    assert_eq!(items[1]["resumeProgressPercent"], 30.0);
+}
+
+#[test]
+fn episodes_of_an_unfinished_show_count_as_watched() {
+    let shows = json!({"shows": [{"show": {"ids": {"imdb": "tt0944947"}}, "seasons": [{"number": 1, "episodes": [{"number": 1}]}]}]});
+    let watched = simkl_watched_episodes(&shows.to_string());
+    assert_eq!(watched["tt0944947:1:1"], true);
+    assert!(watched.get("tt0944947").is_none());
+}
+
+#[test]
+fn anime_episodes_are_also_watched_under_their_tvdb_numbering() {
+    let shows = json!({"shows": [{"anime_type": "tv", "show": {"ids": {"imdb": "tt0388629", "kitsu": "12"}},
+        "seasons": [{"number": 1, "episodes": [{"number": 62, "tvdb": {"season": 2, "episode": 1}}]}]}]});
+    let watched = simkl_watched_episodes(&shows.to_string());
+    assert_eq!(watched["kitsu:12:1:62"], true);
+    assert_eq!(watched["tt0388629:2:1"], true);
+}
+
+#[test]
+fn leaving_the_watchlist_keeps_watch_history() {
+    let planned = |lookup: Value| -> Vec<String> {
+        let args = json!({"provider": "simkl", "token": "t", "item": {"id": "tt1", "type": "movie"}, "lookup": lookup});
+        let requests: Value =
+            serde_json::from_str(&simkl_watchlist_removal_json(&args.to_string()).unwrap())
+                .unwrap();
+        requests
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|request| request["url"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let never = planned(json!([{"list": "plantowatch", "last_watched_at": null}]));
+    assert!(never[0].contains("/sync/history/remove"));
+    let seen = planned(json!([{"list": "plantowatch", "last_watched_at": "2026-01-01T00:00:00Z"}]));
+    assert!(seen[0].contains("/sync/add-to-list"));
+    assert!(
+        planned(json!([{"list": "completed", "last_watched_at": "2026-01-01T00:00:00Z"}]))
+            .is_empty()
+    );
+}

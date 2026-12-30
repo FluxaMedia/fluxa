@@ -27,6 +27,7 @@ pub struct SettingsModel {
     pub tracker_names: Vec<(String, String)>,
     pub media_servers: Vec<serde_json::Value>,
     pub server_fields: [String; 3],
+    pub usenet: super::usenet::UsenetModel,
     pub server_kind: usize,
     pub shortcuts: Vec<ShortcutRow>,
     pub gamepad_active: bool,
@@ -62,6 +63,9 @@ pub struct SettingsModel {
     pub ambient_minutes: u32,
     pub ambient_limit: usize,
     pub detail_sections: Vec<DetailSectionRow>,
+    pub sash_order: Vec<crate::SashRow>,
+    pub logo_order: Vec<(&'static str, bool)>,
+    pub style_code: String,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -173,6 +177,7 @@ pub struct UpdateView {
     pub current: String,
     pub state: UpdateState,
     pub popup: bool,
+    pub whats_new: serde_json::Value,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -360,10 +365,14 @@ pub fn settings_model_from_core_snapshot(snapshot: &impl crate::Root) -> Setting
         ambient_minutes: 5,
         ambient_limit: 3,
         detail_sections: Vec::new(),
+        sash_order: Vec::new(),
+        logo_order: Vec::new(),
+        style_code: String::new(),
         mdblist_lists: Vec::new(),
         tracker_names: Vec::new(),
         media_servers: Vec::new(),
         server_fields: Default::default(),
+        usenet: Default::default(),
         server_kind: 0,
         shortcuts: Vec::new(),
         gamepad_active: false,

@@ -40,9 +40,6 @@ impl Radius {
         crate::geometry::metrics::theme().radius[self as usize]
     }
 
-    pub fn corner(self) -> u8 {
-        self.px().round().clamp(0.0, 255.0) as u8
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,23 +52,6 @@ pub(crate) enum IconSize {
 impl IconSize {
     pub fn px(self) -> f32 {
         crate::geometry::metrics::theme().icon[self as usize]
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Weight {
-    Regular,
-    Medium,
-    Bold,
-}
-
-impl Weight {
-    pub fn font(self, size: f32) -> FontId {
-        match self {
-            Weight::Regular => crate::render::fonts::regular(size),
-            Weight::Medium => crate::render::fonts::medium(size),
-            Weight::Bold => crate::render::fonts::bold(size),
-        }
     }
 }
 
@@ -248,26 +228,8 @@ pub(crate) fn anchored(bounds: Rect, align: Align2, size: Vec2, inset: f32) -> R
         .unwrap_or(Rect::from_min_size(bounds.min, size))
 }
 
-pub(crate) fn slot(width: f32) -> Node {
-    leaf(Vec2::ZERO).width(width).align_self(Align::Stretch)
-}
-
 pub(crate) fn fill() -> Node {
     leaf(Vec2::ZERO).grow(1.0).align_self(Align::Stretch)
-}
-
-pub(crate) fn text_size(painter: &crate::gfx::Painter, text: &str, font: &FontId) -> Vec2 {
-    painter
-        .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE)
-        .size()
-}
-
-pub(crate) fn measured(measure: impl Fn(Option<f32>) -> Vec2 + 'static) -> Node {
-    Node::new(Kind::Text(Measure(std::rc::Rc::new(measure))))
-}
-
-pub(crate) fn text(painter: &crate::gfx::Painter, text: &str, font: &FontId) -> Node {
-    leaf(text_size(painter, text, font))
 }
 
 thread_local! {
@@ -297,41 +259,8 @@ fn vec(axis: Axis, main: f32, cross: f32) -> Vec2 {
 
 impl Node {}
 
-pub(crate) fn paint_text(
-    painter: &crate::gfx::Painter,
-    slot: Rect,
-    text: &str,
-    font: &FontId,
-    color: Color32,
-    align: Align2,
-) {
-    let fitted = crate::truncate_to_width(painter, text, font, slot.width());
-    let anchor = align.pos_in_rect(&slot);
-    draw_text(painter, anchor, align, fitted, font.clone(), color, None);
-}
-
 pub(crate) fn centered(parent: Rect, size: Vec2) -> Rect {
     anchored(parent, Align2::CENTER_CENTER, size, 0.0)
-}
-
-pub(crate) fn scaled(parent: Rect, scale: f32) -> Rect {
-    Rect::from_center_size(parent.center(), parent.size() * scale)
-}
-
-pub(crate) fn centered_at_x(parent: Rect, x: f32, size: Vec2) -> Rect {
-    Rect::from_center_size(Pos2::new(x, parent.center().y), size)
-}
-
-pub(crate) fn width_clip(parent: Rect, width: f32) -> Rect {
-    Rect::from_min_size(parent.min, Vec2::new(width, parent.height()))
-}
-
-pub(crate) fn with_height(parent: Rect, height: f32) -> Rect {
-    Rect::from_min_size(parent.min, Vec2::new(parent.width(), height))
-}
-
-pub(crate) fn trailing_point(parent: Rect, gap: f32) -> Rect {
-    Rect::from_min_size(Pos2::new(parent.max.x + gap, parent.min.y), Vec2::ZERO)
 }
 
 #[cfg(test)]

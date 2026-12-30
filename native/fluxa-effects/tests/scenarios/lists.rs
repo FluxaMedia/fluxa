@@ -39,7 +39,9 @@ fn anilist_library_is_read_with_the_user_id_from_the_token() {
                 Some(&format!("Bearer {ANILIST_TOKEN}")[..])
             );
             if request.json()["variables"]["chunk"] == 1 {
-                Reply::json(200, anilist_lists())
+                let mut first = anilist_lists();
+                first["data"]["MediaListCollection"]["hasNextChunk"] = json!(true);
+                Reply::json(200, first)
             } else {
                 Reply::json(200, json!({"data": {"MediaListCollection": {"lists": []}}}))
             }
@@ -62,7 +64,7 @@ fn anilist_library_is_read_with_the_user_id_from_the_token() {
             .world
             .calls("graphql.anilist.co", "POST", "/")
             .len(),
-        3
+        2
     );
     assert!(
         scenario.world.unmatched().is_empty(),

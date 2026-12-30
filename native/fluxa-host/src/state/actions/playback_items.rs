@@ -58,7 +58,7 @@ pub(crate) fn first_playable_episode(detail: &fluxa_ui::DetailModel) -> Option<S
 }
 
 pub(crate) fn series_start(id: &str, item_type: &str) -> Option<String> {
-    matches!(item_type, "series" | "tv" | "show").then(|| format!("{id}:1:1"))
+    matches!(item_type, "series" | "tv" | "show").then(|| fluxa_core::first_episode_id(id))
 }
 
 pub(crate) fn playback_item(

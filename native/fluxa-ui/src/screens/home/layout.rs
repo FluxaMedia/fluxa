@@ -12,6 +12,7 @@ pub struct ChoiceRequest {
 pub enum PlayerGesture {
     Volume(f32),
     VolumeSet(f32),
+    VolumeSlide(f32),
     Brightness(f32),
 }
 
@@ -19,6 +20,11 @@ pub enum PlayerGesture {
 pub struct HomeLayout {
     pub choices: Vec<(u64, ChoiceRequest)>,
     pub focusable: Vec<(u64, Rect)>,
+    pub clipped: Vec<(u64, Rect)>,
+    pub scrolled: Vec<(u64, u64)>,
+    pub rail: Vec<u64>,
+    pub pane: Vec<u64>,
+    pub chosen: Vec<u64>,
     pub neighbors: Vec<(u64, crate::Dir, u64)>,
     pub activated: Option<u64>,
     pub hovered: Option<(u64, Rect)>,
@@ -32,10 +38,26 @@ pub struct HomeLayout {
     pub seek_hover: Option<f64>,
     pub filmstrip: Option<Vec<f64>>,
     pub player_gesture: Option<PlayerGesture>,
-    pub player_speed_hold: bool,
     pub profiles: Option<ProfilesRequest>,
     pub welcome: Option<WelcomeRequest>,
     pub scroll_max: Option<f32>,
+}
+
+impl HomeLayout {
+    pub fn target_at(&self, point: Pos2) -> Option<(u64, Rect)> {
+        self.focusable
+            .iter()
+            .rev()
+            .find(|(id, rect)| {
+                rect.contains(point)
+                    && self
+                        .clipped
+                        .iter()
+                        .find(|(cut, _)| cut == id)
+                        .is_none_or(|(_, shown)| shown.contains(point))
+            })
+            .copied()
+    }
 }
 
 pub fn home_row_of_card(home: &HomeModel, card: usize) -> Option<usize> {
@@ -47,4 +69,29 @@ pub fn home_row_of_card(home: &HomeModel, card: usize) -> Option<usize> {
         start += cards.len();
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_scrolled_under_a_header_leaves_the_header_clickable() {
+        let header = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(100.0, 40.0));
+        let row = Rect::from_min_size(Pos2::new(0.0, 20.0), Vec2::new(100.0, 40.0));
+        let list = Rect::from_min_size(Pos2::new(0.0, 40.0), Vec2::new(100.0, 200.0));
+        let layout = HomeLayout {
+            focusable: vec![(1, header), (2, row)],
+            clipped: vec![(2, row.intersect(list))],
+            ..Default::default()
+        };
+        assert_eq!(
+            layout.target_at(Pos2::new(50.0, 30.0)).map(|hit| hit.0),
+            Some(1)
+        );
+        assert_eq!(
+            layout.target_at(Pos2::new(50.0, 50.0)).map(|hit| hit.0),
+            Some(2)
+        );
+    }
 }

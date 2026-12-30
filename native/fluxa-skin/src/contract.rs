@@ -10,6 +10,7 @@ pub struct Contract {
     pub actions: BTreeMap<String, Vec<String>>,
     pub events: Vec<String>,
     pub permissions: Vec<String>,
+    pub pieces: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
 }
 
 pub fn contract() -> &'static Contract {

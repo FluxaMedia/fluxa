@@ -46,16 +46,14 @@ pub(super) fn tick_recommendations(
     if series && !series_finished(&player.meta, snapshot) {
         return;
     }
-    let endpoints = [
-        (
-            "recommendations",
-            settings.bool_value("tmdbRecommendationsEnabled"),
-        ),
-        ("similar", settings.bool_value("tmdbSimilarResultsEnabled")),
-    ]
-    .into_iter()
-    .filter_map(|(endpoint, on)| on.then_some(endpoint))
-    .collect();
+    let groups = core_value(
+        "tmdbEnrichment",
+        json!({"step": "groups", "prefs": &*settings.values, "language": player.language}),
+    )
+    .unwrap_or(Value::Null);
+    if groups["moreLikeThis"] != true {
+        return;
+    }
     let api_key = settings
         .str_value("tmdbApiKey")
         .unwrap_or_default()
@@ -63,8 +61,7 @@ pub(super) fn tick_recommendations(
     player.recommendations_rx = Some(session.executor().fetch_similar(
         player.meta.clone(),
         api_key,
-        player.language.clone(),
-        endpoints,
+        groups["language"].as_str().unwrap_or("en-US").to_owned(),
     ));
 }
 
@@ -203,9 +200,8 @@ pub(super) fn stream_addon_names(snapshot: &Snapshot) -> Vec<String> {
     };
     installed
         .iter()
-        .filter_map(|addon| addon.get("manifest"))
-        .filter(|manifest| {
-            manifest
+        .filter(|addon| {
+            addon["manifest"]
                 .get("resources")
                 .and_then(Value::as_array)
                 .is_some_and(|resources| {
@@ -214,8 +210,7 @@ pub(super) fn stream_addon_names(snapshot: &Snapshot) -> Vec<String> {
                     })
                 })
         })
-        .filter_map(|manifest| manifest.get("name").and_then(Value::as_str))
-        .map(ToOwned::to_owned)
+        .map(fluxa_core::addons::addon_display_name)
         .chain(scrapers)
         .collect()
 }
@@ -258,13 +253,16 @@ pub(super) fn tick_warnings(player: &mut PlayerSession) {
     if !player.status.paused {
         *clock += delta.min(0.25);
     }
-    if *clock > fluxa_ui::content_warning_duration(player.warnings.len()) {
+    if *clock > fluxa_ui::CONTENT_WARNING_SECONDS {
         player.warnings.clear();
         player.warnings_clock = None;
     }
 }
 
-pub(super) fn build_warnings(response: &Value, language: &str) -> Option<Vec<(String, String)>> {
+pub(super) fn build_warnings(
+    response: &Value,
+    language: &str,
+) -> Option<Vec<(String, String, String)>> {
     let label = |key: &str| fluxa_ui::localized(&format!("content_warning.{key}"), language);
     let labels = [
         "nudity",
@@ -292,6 +290,7 @@ pub(super) fn build_warnings(response: &Value, language: &str) -> Option<Vec<(St
                 Some((
                     warning.get("label")?.as_str()?.to_owned(),
                     warning.get("severity")?.as_str()?.to_owned(),
+                    warning.get("level")?.as_str()?.to_owned(),
                 ))
             })
             .collect(),

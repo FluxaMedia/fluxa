@@ -253,6 +253,22 @@ impl EffectExecutor {
         core_value("providerCalendarItems", Value::Object(args)).unwrap_or_else(|| json!([]))
     }
 
+    pub(super) async fn simkl_watchlist_removal(
+        client: &Client,
+        mut args: Value,
+        item: &Value,
+    ) -> Result<Value, String> {
+        let failed = || "Something went wrong. Please try again.".to_owned();
+        args["item"] = item.clone();
+        let lookup = core_value("simklWatchlistRemoval", args.clone()).ok_or_else(failed)?;
+        let (status, found) = send(client, &lookup[0]).await?;
+        if !(200..300).contains(&status) {
+            return Err(format!("simkl rejected the change ({status}): {found}"));
+        }
+        args["lookup"] = found;
+        core_value("simklWatchlistRemoval", args).ok_or_else(failed)
+    }
+
     pub(super) async fn read_simkl_library(
         &self,
         profile_id: &str,

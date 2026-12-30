@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use serde_json::{Value, json};
 
-use crate::screens::profiles::{read, write};
+use crate::screens::profiles::read;
 use crate::{RendererState, profile_language};
 
 const STORAGE_KEY: &str = "card_logos";
@@ -38,10 +38,10 @@ pub(crate) fn tick(state: &mut RendererState) {
                 state.card_logos.receiver = None;
                 let known = fluxa_ui::resolve_card_logos(entries);
                 if let Some(session) = state.session.as_ref() {
-                    write(session.storage(), STORAGE_KEY, &json!(known));
+                    session.storage().write_json_later(STORAGE_KEY, json!(known));
                 }
                 if let Some(gpu) = state.gpu.as_ref() {
-                    gpu.egui_context.request_repaint();
+                    gpu.ui.request_repaint();
                 }
             }
             Err(TryRecvError::Empty) => return,

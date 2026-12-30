@@ -1,8 +1,5 @@
-use crate::gfx::{Id, Vec2, emath::TSTransform};
+use crate::gfx::Id;
 
-const PAGE_SECONDS: f32 = 0.26;
-
-pub(crate) const HALF_FRAME_RATE: std::time::Duration = std::time::Duration::from_millis(33);
 
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -35,8 +32,7 @@ fn curve() -> [f32; 4] {
     std::array::from_fn(|i| f32::from_bits(CURVE[i].load(std::sync::atomic::Ordering::Relaxed)))
 }
 
-fn bezier(t: f32) -> f32 {
-    let [x1, y1, x2, y2] = curve();
+fn bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     let at = |a: f32, b: f32, u: f32| {
         3.0 * a * u * (1.0 - u).powi(2) + 3.0 * b * u.powi(2) * (1.0 - u) + u.powi(3)
     };
@@ -88,11 +84,87 @@ pub(crate) fn slow() -> f32 {
     pace(2)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Ease {
     Linear,
     Out,
+    #[default]
     Token,
+    Curve([f32; 4]),
+}
+
+impl Ease {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        Some(match text.trim() {
+            "linear" => Self::Linear,
+            "out" | "ease-out" => Self::Out,
+            "token" => Self::Token,
+            "ease" => Self::Curve([0.25, 0.1, 0.25, 1.0]),
+            "ease-in" => Self::Curve([0.42, 0.0, 1.0, 1.0]),
+            "ease-in-out" => Self::Curve([0.42, 0.0, 0.58, 1.0]),
+            other => {
+                let inner = other.strip_prefix("cubic-bezier(")?.strip_suffix(')')?;
+                let points: Vec<f32> = inner
+                    .split(|c: char| c == ',' || c.is_whitespace())
+                    .filter(|part| !part.is_empty())
+                    .map(|part| part.parse().ok())
+                    .collect::<Option<_>>()?;
+                let points = <[f32; 4]>::try_from(points).ok()?;
+                let within = |x: f32| (0.0..=1.0).contains(&x);
+                (within(points[0]) && within(points[2])).then_some(Self::Curve(points))?
+            }
+        })
+    }
+
+    pub(crate) fn at(self, t: f32) -> f32 {
+        if t <= 0.0 {
+            return 0.0;
+        }
+        if t >= 1.0 {
+            return 1.0;
+        }
+        match self {
+            Self::Linear => t,
+            Self::Out => cubic_out(t),
+            Self::Token => bezier(curve(), t),
+            Self::Curve(points) => bezier(points, t),
+        }
+    }
+
+    pub(crate) fn inverse(self, value: f32) -> f32 {
+        let (mut low, mut high) = (0.0_f32, 1.0_f32);
+        for _ in 0..16 {
+            let mid = (low + high) * 0.5;
+            if self.at(mid) < value {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        (low + high) * 0.5
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Mount {
+    pub(crate) born: f64,
+    pub(crate) fresh: bool,
+    pub(crate) resume: f32,
+}
+
+thread_local! {
+    static MOUNT: std::cell::Cell<Option<Mount>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn mounting<R>(mount: Mount, body: impl FnOnce() -> R) -> R {
+    let before = MOUNT.replace(Some(mount));
+    let result = body();
+    MOUNT.set(before);
+    result
+}
+
+pub(crate) fn mount() -> Option<Mount> {
+    MOUNT.get()
 }
 
 #[derive(Clone, Copy)]
@@ -105,13 +177,36 @@ struct Tween {
 
 impl Tween {
     fn value(&self, ease: Ease) -> f32 {
-        let t = match ease {
-            Ease::Linear => self.t,
-            Ease::Out => crate::gfx::emath::easing::cubic_out(self.t),
-            Ease::Token => bezier(self.t),
-        };
-        self.from + (self.to - self.from) * t
+        self.from + (self.to - self.from) * ease.at(self.t)
     }
+}
+
+pub(crate) fn cubic_out(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+thread_local! {
+    static MOVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn moving() {
+    MOVING.set(true);
+}
+
+pub(crate) fn watch() -> bool {
+    MOVING.replace(false)
+}
+
+pub(crate) fn unwatch(before: bool) -> bool {
+    let moved = MOVING.get();
+    MOVING.set(before || moved);
+    moved
+}
+
+pub(crate) fn settling<R>(body: impl FnOnce() -> R) -> (R, bool) {
+    let before = watch();
+    let result = body();
+    (result, !unwatch(before))
 }
 
 pub(crate) fn ease(
@@ -122,9 +217,12 @@ pub(crate) fn ease(
     ease: Ease,
 ) -> f32 {
     let frame = context.cumulative_frame_nr();
-    if reduced() {
+    if reduced() || seconds <= 0.0 {
         context.data_mut(|data| data.remove::<Tween>(id));
         return target;
+    }
+    if mount().is_some_and(|mount| mount.fresh) {
+        context.data_mut(|data| data.remove::<Tween>(id));
     }
     let stored = context.data(|data| data.get_temp::<Tween>(id));
     let mut tween = stored.unwrap_or(Tween {
@@ -147,6 +245,7 @@ pub(crate) fn ease(
         tween.frame = frame;
     }
     if tween.t < 1.0 {
+        moving();
         crate::util::capture::mark_dirty();
         context.request_repaint();
     }
@@ -165,10 +264,6 @@ pub(crate) fn appear(context: &crate::gfx::Context, id: Id, seconds: f32, curve:
         context.data_mut(|data| data.insert_temp(id, tween));
     }
     ease(context, id, 1.0, seconds, curve)
-}
-
-pub(crate) fn arrival(context: &crate::gfx::Context, id: Id, ready: bool) -> f32 {
-    arrival_over(context, id, ready, normal(), Ease::Out)
 }
 
 pub(crate) fn arrival_over(
@@ -198,33 +293,6 @@ pub(crate) fn reset(context: &crate::gfx::Context, id: Id) {
     context.data_mut(|data| data.remove::<Tween>(id));
 }
 
-pub(crate) fn hover(context: &crate::gfx::Context, response: &crate::gfx::Response) -> f32 {
-    let target = if response.is_pointer_button_down_on() {
-        1.0
-    } else if response.hovered() {
-        0.6
-    } else {
-        0.0
-    };
-    ease(
-        context,
-        response.id.with("hover"),
-        target,
-        fast(),
-        Ease::Token,
-    )
-}
-
-pub(crate) fn toggle(context: &crate::gfx::Context, id: Id, on: bool, seconds: f32) -> f32 {
-    ease(
-        context,
-        id,
-        if on { 1.0 } else { 0.0 },
-        seconds,
-        Ease::Linear,
-    )
-}
-
 pub(crate) fn presence(context: &crate::gfx::Context, id: Id, shown: bool, seconds: f32) -> f32 {
     ease(
         context,
@@ -235,231 +303,22 @@ pub(crate) fn presence(context: &crate::gfx::Context, id: Id, shown: bool, secon
     )
 }
 
-pub fn page_transition(context: &crate::gfx::Context, key: u64, keep: &[Id]) -> f32 {
-    if reduced() {
-        return 1.0;
-    }
-    let state = Id::new("fluxa-page-transition");
-    let dt = context.input(|input| input.stable_dt()).min(1.0 / 30.0);
-    let (last, progress) = context
-        .data(|data| data.get_temp::<(u64, f32)>(state))
-        .unwrap_or((key, 1.0));
-    let linear = if last == key {
-        (progress + dt / PAGE_SECONDS).min(1.0)
-    } else {
-        dt / PAGE_SECONDS
-    };
-    context.data_mut(|data| data.insert_temp(state, (key, linear)));
-    if linear >= 1.0 {
-        return linear;
-    }
-    let t = crate::gfx::emath::easing::cubic_out(linear);
-    let alpha = t;
-    let shift = TSTransform::from_translation(Vec2::new(0.0, (1.0 - t) * 14.0));
-    context.fade_and_shift_layers(keep, alpha, shift);
-    linear
-}
-
-pub(crate) fn press_scale(
-    painter: &crate::gfx::Painter,
-    rect: crate::gfx::Rect,
-    draw: impl FnOnce(),
-) {
-    let context = painter.ctx();
-    let layer = painter.layer_id();
-    let start = context.layer_cursor(layer);
-    draw();
-    let held = context.input(|input| {
-        input.pointer().primary_down()
-            && input.pointer().press_origin().is_some_and(|origin| {
-                rect.contains(origin)
-                    && input
-                        .pointer()
-                        .interact_pos()
-                        .is_some_and(|pos| pos.distance(origin) < 12.0)
-            })
-    });
-    let id = Id::new((
-        "fluxa-press",
-        rect.min.x as i32,
-        rect.min.y as i32,
-        layer.id,
-    ));
-    let t = presence(context, id, held, fast());
-    if t <= 0.0 {
-        return;
-    }
-    let center = rect.center().to_vec2();
-    let scale = TSTransform::from_translation(center)
-        * TSTransform::from_scaling(1.0 - 0.045 * t)
-        * TSTransform::from_translation(-center);
-    context.transform_layer_since(layer, start, scale);
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Effect {
-    SlideUp,
-    SlideLeft,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Transition {
-    pub enter: Effect,
-    pub exit: Effect,
-}
-
-impl Transition {
-    pub const fn same(effect: Effect) -> Self {
-        Self {
-            enter: effect,
-            exit: effect,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Frame {
-    pub shown: f32,
-    pub closing: bool,
-    pub offset: Vec2,
-    pub alpha: f32,
-}
-
-impl Frame {
-    fn new(shown: f32, closing: bool, effect: Effect, extent: Vec2) -> Self {
-        let hidden = 1.0 - shown;
-        let (offset, alpha) = match effect {
-            Effect::SlideUp => (Vec2::new(0.0, hidden * extent.y), 1.0),
-            Effect::SlideLeft => (Vec2::new(hidden * extent.x, 0.0), 1.0),
-        };
-        Self {
-            shown,
-            closing,
-            offset,
-            alpha,
-        }
-    }
-}
-
-pub(crate) fn mount(
-    context: &crate::gfx::Context,
-    id: Id,
-    open: bool,
-    transition: Transition,
-    extent: Vec2,
-) -> Option<Frame> {
-    let live = context.data(|data| data.get_temp::<Tween>(id)).is_some();
-    if !live {
-        if !open {
-            return None;
-        }
-        let tween = Tween {
-            from: 0.0,
-            to: 1.0,
-            t: 0.0,
-            frame: context.cumulative_frame_nr(),
-        };
-        context.data_mut(|data| data.insert_temp(id, tween));
-    }
-    let shown = ease(
-        context,
-        id,
-        if open { 1.0 } else { 0.0 },
-        normal(),
-        Ease::Token,
-    );
-    if !open && shown <= 0.001 {
-        reset(context, id);
-        return None;
-    }
-    let effect = if open {
-        transition.enter
-    } else {
-        transition.exit
-    };
-    Some(Frame::new(shown, !open, effect, extent))
-}
-
 #[cfg(test)]
 mod mount_tests {
-    use super::*;
-
-    fn frame(context: &crate::gfx::Context, tick: usize, run: impl FnOnce(&crate::gfx::Context)) {
-        let input = crate::gfx::RawInput {
-            time: Some(tick as f64 / 60.0),
-            predicted_dt: 1.0 / 60.0,
-            ..Default::default()
-        };
-        let mut run = Some(run);
-        context
-            .run_pass(input, |context| (run.take().unwrap())(context))
-            .drop_without_applying_deltas();
-    }
-
-    #[test]
-    fn panel_stays_mounted_until_the_exit_finishes() {
-        let context = crate::gfx::Context::default();
-        let id = Id::new("panel");
-        let transition = Transition::same(Effect::SlideUp);
-        let extent = Vec2::new(300.0, 200.0);
-        let mut tick = 0;
-        let mut shown = Vec::new();
-        for open in std::iter::repeat_n(true, 40).chain(std::iter::repeat_n(false, 60)) {
-            tick += 1;
-            frame(&context, tick, |context| {
-                shown.push((open, mount(context, id, open, transition, extent)));
-            });
-        }
-        let (_, first) = shown[0];
-        assert!(first.unwrap().shown < 0.2);
-        assert!(shown[39].1.unwrap().shown > 0.99);
-        let closing = shown[41].1.expect("still drawn right after close");
-        assert!(closing.closing && closing.offset.y > 0.0);
-        assert!(shown.last().unwrap().1.is_none());
-    }
-
     #[test]
     fn token_curve_runs_from_zero_to_one_and_decelerates() {
         super::set_curve([0.2, 0.0, 0.0, 1.0]);
-        assert!(super::bezier(0.0).abs() < 0.01);
-        assert!((super::bezier(1.0) - 1.0).abs() < 0.01);
-        assert!(super::bezier(0.5) > 0.5);
+        assert!(super::Ease::Token.at(0.01) < 0.05);
+        assert!(super::Ease::Token.at(0.99) > 0.95);
+        assert!(super::Ease::Token.at(0.5) > 0.5);
     }
 
     #[test]
-    fn only_art_that_arrived_late_fades_in() {
-        let context = crate::gfx::Context::default();
-        let (cached, late) = (Id::new("cached"), Id::new("late"));
-        frame(&context, 1, |context| {
-            assert_eq!(super::arrival(context, cached, true), 1.0);
-            assert_eq!(super::arrival(context, late, false), 0.0);
-        });
-        frame(&context, 2, |context| {
-            assert!(super::arrival(context, late, true) < 1.0);
-        });
+    fn a_curve_can_be_entered_at_the_value_it_was_left_at() {
+        let curve = super::Ease::parse("cubic-bezier(0.05, 0.7, 0.1, 1)").expect("curve");
+        for value in [0.1, 0.4, 0.9] {
+            assert!((curve.at(curve.inverse(value)) - value).abs() < 0.01);
+        }
+        assert_eq!(super::Ease::parse("cubic-bezier(2, 0, 0, 1)"), None);
     }
-
-    #[test]
-    fn closed_panel_never_mounts() {
-        let context = crate::gfx::Context::default();
-        frame(&context, 1, |context| {
-            assert!(
-                mount(
-                    context,
-                    Id::new("never"),
-                    false,
-                    Transition::same(Effect::SlideUp),
-                    Vec2::ZERO
-                )
-                .is_none()
-            );
-        });
-    }
-}
-
-pub(crate) fn state_sig(hasher: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    REDUCED
-        .load(std::sync::atomic::Ordering::Relaxed)
-        .hash(hasher);
 }

@@ -1,5 +1,8 @@
 {
   "type": "column",
+  "props": {
+    "scene": "welcome"
+  },
   "class": "screen fullscreen centered fullscreen-center welcome",
   "children": [
     {
@@ -66,6 +69,12 @@
             },
             {
               "type": "input",
+              "action": {
+                "name": "welcome",
+                "args": {
+                  "op": "signin"
+                }
+              },
               "props": {
                 "key": "welcomeEmail",
                 "placeholder": "you@example.com",
@@ -87,14 +96,34 @@
               "i18n": "auth.field.password"
             },
             {
-              "type": "input",
-              "props": {
-                "key": "welcomePassword",
-                "placeholder": "",
-                "value": "{fields.welcomePassword}",
-                "kind": "password"
-              },
-              "class": "fill-space"
+              "type": "stack",
+              "class": "password-row",
+              "children": [
+                {
+                  "type": "input",
+                  "action": {
+                    "name": "welcome",
+                    "args": {
+                      "op": "signin"
+                    }
+                  },
+                  "props": {
+                    "key": "welcomePassword",
+                    "placeholder": "",
+                    "value": "{fields.welcomePassword}",
+                    "kind": "password",
+                    "reveal": "{fields.welcomePasswordShown}"
+                  },
+                  "class": "password-input fill-space"
+                },
+                {
+                  "include": "reveal_toggle",
+                  "with": {
+                    "field": "'welcomePasswordShown'",
+                    "shown": "fields.welcomePasswordShown"
+                  }
+                }
+              ]
             }
           ]
         },
@@ -186,38 +215,6 @@
         {
           "type": "column",
           "tag": "section",
-          "class": "code",
-          "children": [
-            {
-              "type": "row",
-              "when": "welcome.qr",
-              "children": [
-                {
-                  "type": "qr",
-                  "props": {
-                    "modules": "{welcome.qr.modules}",
-                    "count": "{welcome.qr.count}",
-                    "size": 260
-                  }
-                }
-              ],
-              "class": "centered"
-            },
-            {
-              "type": "text",
-              "class": "welcome-title",
-              "text": "{welcome.code}"
-            },
-            {
-              "type": "text",
-              "class": "welcome-subtitle",
-              "text": "{welcome.url}"
-            }
-          ]
-        },
-        {
-          "type": "column",
-          "tag": "section",
           "class": "steps",
           "children": [
             {
@@ -294,6 +291,38 @@
               ]
             }
           ]
+        },
+        {
+          "type": "column",
+          "tag": "section",
+          "class": "code",
+          "children": [
+            {
+              "type": "row",
+              "when": "welcome.qr",
+              "children": [
+                {
+                  "type": "qr",
+                  "props": {
+                    "modules": "{welcome.qr.modules}",
+                    "count": "{welcome.qr.count}",
+                    "size": 260
+                  }
+                }
+              ],
+              "class": "centered"
+            },
+            {
+              "type": "text",
+              "class": "welcome-title",
+              "text": "{welcome.code}"
+            },
+            {
+              "type": "text",
+              "class": "welcome-subtitle",
+              "text": "{welcome.url}"
+            }
+          ]
         }
       ],
       "class": "tv-only pairing",
@@ -364,6 +393,12 @@
                 },
                 {
                   "type": "input",
+                  "action": {
+                    "name": "welcome",
+                    "args": {
+                      "op": "signin"
+                    }
+                  },
                   "props": {
                     "key": "welcomeEmail",
                     "placeholder": "you@example.com",
@@ -385,14 +420,34 @@
                   "i18n": "auth.field.password"
                 },
                 {
-                  "type": "input",
-                  "props": {
-                    "key": "welcomePassword",
-                    "placeholder": "",
-                    "value": "{fields.welcomePassword}",
-                    "kind": "password"
-                  },
-                  "class": "fill-space"
+                  "type": "stack",
+                  "class": "password-row",
+                  "children": [
+                    {
+                      "type": "input",
+                      "action": {
+                        "name": "welcome",
+                        "args": {
+                          "op": "signin"
+                        }
+                      },
+                      "props": {
+                        "key": "welcomePassword",
+                        "placeholder": "",
+                        "value": "{fields.welcomePassword}",
+                        "kind": "password",
+                        "reveal": "{fields.welcomePasswordShown}"
+                      },
+                      "class": "password-input fill-space"
+                    },
+                    {
+                      "include": "reveal_toggle",
+                      "with": {
+                        "field": "'welcomePasswordShown'",
+                        "shown": "fields.welcomePasswordShown"
+                      }
+                    }
+                  ]
                 }
               ]
             },

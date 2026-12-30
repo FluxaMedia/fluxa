@@ -16,10 +16,12 @@
     "mini",
     "detail_modal",
     "update",
+    "whatsnew",
     "window",
     "trailer",
     "toast",
     "tip",
+    "inspector",
     "watch",
     "dialog",
     "sources",
@@ -40,15 +42,19 @@
       "y",
       "anchor",
       "snap",
+      "above",
       "margin",
       "corner",
-      "overlay"
+      "overlay",
+      "beneath",
+      "keyboard"
     ],
     "input": [
       "key",
       "placeholder",
       "value",
-      "kind"
+      "kind",
+      "reveal"
     ],
     "qr": [
       "modules",
@@ -68,7 +74,9 @@
       "motion",
       "autoplay",
       "position",
-      "reveal"
+      "reveal",
+      "warm",
+      "dissolve"
     ],
     "pager": [
       "interval"
@@ -79,13 +87,15 @@
       "delay",
       "subtitles",
       "underFeed",
+      "type",
       "focus",
       "source",
       "radius"
     ],
     "grid": [
       "columns",
-      "more"
+      "more",
+      "gutter"
     ]
   },
   "actions": {
@@ -98,15 +108,18 @@
     "open_detail": [
       "id",
       "type",
+      "folder",
       "homeRow",
-      "homeColumn"
+      "homeColumn",
+      "hero"
     ],
     "open_menu": [
       "id",
       "type"
     ],
     "navigate": [
-      "screen"
+      "screen",
+      "contentType"
     ],
     "back": [],
     "search": [
@@ -124,6 +137,7 @@
       "id"
     ],
     "open_settings": [
+      "hold",
       "page"
     ],
     "set_setting": [
@@ -180,7 +194,8 @@
     ],
     "skins": [
       "op",
-      "id"
+      "id",
+      "value"
     ],
     "ext_tracker": [
       "id",
@@ -200,7 +215,8 @@
     ],
     "modal": [
       "op",
-      "index"
+      "index",
+      "hero"
     ],
     "window": [
       "op"
@@ -212,8 +228,14 @@
       "index"
     ],
     "menu_dismiss": [],
+    "card_menu": ["id"],
+    "resume": ["id", "type", "homeRow", "homeColumn"],
     "search_dismiss": [],
     "search_pick": ["index"],
+    "tv_key": [
+      "op",
+      "value"
+    ],
     "setting_menu": [
       "key"
     ],
@@ -257,5 +279,66 @@
     "actions.navigate",
     "provider.tracker",
     "player.subtitles"
-  ]
+  ],
+  "pieces": {
+    "card": {
+      "card": {}
+    },
+    "continue-card": {
+      "continue_card": {}
+    },
+    "shelf": {
+      "shelf": {}
+    },
+    "hero": {
+      "hero_slide": {
+        "hero": "slide"
+      },
+      "pinned_hero": {
+        "hero": "home.focusHero"
+      }
+    },
+    "detail-hero": {
+      "detail_hero": {}
+    },
+    "episode": {
+      "episode_card": {
+        "episode": "ep"
+      }
+    },
+    "person": {
+      "cast_card": {}
+    },
+    "trailer-card": {
+      "trailer_card": {}
+    },
+    "profile": {
+      "profile_tile": {
+        "profile": "item"
+      }
+    },
+    "day": {
+      "day_cell": {
+        "day": "cell"
+      }
+    },
+    "navbar": {
+      "navbar": {}
+    },
+    "sidebar": {
+      "sidebar": {}
+    },
+    "tab-bar": {
+      "tab_dock": {}
+    },
+    "logo": {
+      "title_logo": {}
+    },
+    "empty": {
+      "empty_state": {}
+    },
+    "error": {
+      "error_state": {}
+    }
+  }
 }

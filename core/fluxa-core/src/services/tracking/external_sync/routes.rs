@@ -3,6 +3,12 @@ use serde_json::Value;
 
 pub(crate) fn route_external_sync(method: &str, args_json: &str) -> Outcome {
     match method {
+        "providerPlaybackRemoval" => opt_json(
+            crate::services::tracking::removal::playback_removal_json(args_json),
+        ),
+        "providerHideDismissed" => opt_json(
+            crate::services::tracking::removal::hide_dismissed_json(args_json),
+        ),
         "providerCalendarItems" => opt_json(
             crate::services::tracking::external_sync::provider_calendar_items_json(args_json),
         ),

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in super::super) const ACCOUNT_SETTINGS: [SettingsRow; 5] = [
+pub(in super::super) const GENERAL_SETTINGS: [SettingsRow; 5] = [
     row("Language", "language", &["en", "tr", "ar", "he"]),
     row("Notifications", "notificationsEnabled", &[]),
     row("Discord Rich Presence", "discordRichPresenceEnabled", &[]),
@@ -8,7 +8,7 @@ pub(in super::super) const ACCOUNT_SETTINGS: [SettingsRow; 5] = [
     row("Remember last profile", "rememberLastProfile", &[]),
 ];
 
-pub(in super::super) const ACCOUNT_GROUPS: [(usize, &str); 1] = [(5, "settings.group.preferences")];
+pub(in super::super) const GENERAL_GROUPS: [(usize, &str); 1] = [(5, "settings.group.preferences")];
 
 pub(in super::super) const ABOUT_SETTINGS: [SettingsRow; 2] = [
     row("Update checks", "automaticUpdates", &[]),
@@ -18,7 +18,7 @@ pub(in super::super) const ABOUT_SETTINGS: [SettingsRow; 2] = [
 pub(in super::super) const ABOUT_GROUPS: [(usize, &str); 1] =
     [(2, "settings.group.updates_privacy")];
 
-pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
+pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 13] = [
     row(
         "Theme",
         "themeId",
@@ -47,6 +47,7 @@ pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
         "navSidebarMode",
         &["hover", "expanded", "collapsed"],
     ),
+    row("Transparent sidebar", "transparentSidebar", &[]),
     row("Home categories", "homeCategoryBar", &[]),
     row(
         "Interface density",
@@ -59,43 +60,36 @@ pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
 
 pub(in super::super) const APPEARANCE_GROUPS: [(usize, &str); 2] = [
     (4, "settings.group.color_and_motion"),
-    (8, "settings.group.navigation"),
+    (9, "settings.group.navigation"),
 ];
 
-pub(in super::super) const TMDB_SETTINGS: [SettingsRow; 16] = [
-    row("TMDB artwork enrichment", "tmdbEnrichArtworkEnabled", &[]),
-    row("TMDB logos and backdrops", "tmdbLogosBackdropsEnabled", &[]),
-    row("TMDB cast images", "tmdbCastImagesEnabled", &[]),
-    row("TMDB episode stills", "tmdbEpisodeImagesEnabled", &[]),
-    row("TMDB descriptions", "tmdbEnrichDescriptionEnabled", &[]),
+pub(in super::super) const TMDB_SETTINGS: [SettingsRow; 13] = [
+    row("Enrich with TMDB", "tmdbEnrichmentEnabled", &[]),
     row(
-        "TMDB genres and keywords",
-        "tmdbEnrichGenresKeywordsEnabled",
-        &[],
+        "TMDB language",
+        "tmdbLanguage",
+        &[
+            "auto", "en-US", "tr-TR", "ar-SA", "he-IL", "de-DE", "fr-FR", "es-ES", "it-IT",
+            "pt-BR", "ru-RU", "ja-JP", "ko-KR",
+        ],
     ),
-    row("TMDB cast and crew", "tmdbEnrichCastCrewEnabled", &[]),
-    row("TMDB collections", "tmdbCollectionInfoEnabled", &[]),
-    row("TMDB networks", "tmdbEnrichNetworkEnabled", &[]),
-    row(
-        "TMDB status and schedule",
-        "tmdbEnrichStatusScheduleEnabled",
-        &[],
-    ),
-    row("TMDB original titles", "tmdbEnrichOriginTitlesEnabled", &[]),
-    row(
-        "TMDB watch providers",
-        "tmdbEnrichWatchProvidersEnabled",
-        &[],
-    ),
-    row("Show TMDB ratings", "tmdbRatingsEnabled", &[]),
-    row("TMDB trailers", "tmdbTrailersEnabled", &[]),
-    row("TMDB recommendations", "tmdbRecommendationsEnabled", &[]),
-    row("TMDB similar titles", "tmdbSimilarResultsEnabled", &[]),
+    row("Artwork", "tmdbEnrichArtworkEnabled", &[]),
+    row("Season posters", "tmdbSeasonPostersEnabled", &[]),
+    row("Basic info", "tmdbBasicInfoEnabled", &[]),
+    row("Details", "tmdbDetailsEnabled", &[]),
+    row("Cast and crew", "tmdbEnrichCastCrewEnabled", &[]),
+    row("Productions", "tmdbProductionsEnabled", &[]),
+    row("Networks", "tmdbEnrichNetworkEnabled", &[]),
+    row("Episodes", "tmdbEpisodesEnabled", &[]),
+    row("Trailers", "tmdbTrailersEnabled", &[]),
+    row("More like this", "tmdbRecommendationsEnabled", &[]),
+    row("Collections", "tmdbCollectionInfoEnabled", &[]),
 ];
 
-pub(in super::super) const TMDB_GROUPS: [(usize, &str); 3] = [
-    (4, "settings.tmdb_group_images"),
-    (9, "settings.tmdb_group_media_info"),
+pub(in super::super) const TMDB_GROUPS: [(usize, &str); 4] = [
+    (2, "settings.section.tmdb"),
+    (2, "settings.tmdb_group_images"),
+    (6, "settings.tmdb_group_media_info"),
     (3, "settings.tmdb_group_discovery"),
 ];
 

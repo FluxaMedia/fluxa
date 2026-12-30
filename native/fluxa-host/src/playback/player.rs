@@ -11,14 +11,20 @@ use crate::{
 };
 
 mod backend;
+mod browser;
 mod casting;
 mod external_audio;
 mod filmstrip;
 mod frame;
+mod handoff;
 mod input;
 mod lifecycle;
 mod logos;
 mod menu;
+pub(crate) use menu::{
+    hold_for_picker, resume_after_picker, set_subtitle_font, show_font_problem,
+    use_new_subtitle_font,
+};
 mod mini;
 mod open;
 mod options;
@@ -31,14 +37,20 @@ mod seek_previews;
 mod session;
 mod shuffle;
 mod sources;
+mod speakers;
+mod speed_hold;
 mod stats;
 mod submit;
 mod subtitle_sync;
+#[cfg(not(target_arch = "wasm32"))]
+mod thumbnail_cache;
+pub(crate) mod themes;
 mod trailer;
 mod trickplay;
 mod upnext;
 pub use backend::*;
 pub(crate) use frame::*;
+pub(crate) use handoff::external_finished;
 pub(crate) use input::*;
 pub(crate) use lifecycle::*;
 pub(crate) use logos::*;
@@ -52,6 +64,9 @@ use resolve::*;
 pub(crate) use session::*;
 pub(crate) use shuffle::*;
 pub(crate) use sources::*;
+pub(crate) use speed_hold::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use thumbnail_cache::follow_continue_watching;
 pub use stats::PlaybackStats;
 use upnext::*;
 
@@ -62,8 +77,11 @@ const SCRUB_COMMIT: Duration = Duration::from_millis(800);
 const TORRENT_UNRESPONSIVE_AFTER: Duration = Duration::from_secs(20);
 const MIN_BRIGHTNESS: f32 = 0.15;
 const MEDIA_DRIFT: f64 = 1.5;
-const FAST_SPEED: f64 = 2.0;
 const BUFFERING_SHOWN_AFTER: Duration = Duration::from_millis(1500);
 const SEEK_RUN: Duration = Duration::from_millis(1400);
 const TOAST_FADE: Duration = Duration::from_millis(250);
 const THUMBNAIL_INTERVAL: Duration = Duration::from_millis(75);
+
+pub(crate) fn nudge_subtitles(state: &mut RendererState, step: f64) {
+    subtitle_sync::nudge(state, step);
+}

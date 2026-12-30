@@ -60,6 +60,8 @@ pub(crate) fn tmdb_api_url(
 }
 pub(crate) fn is_imdb_id(id: &str) -> bool {
     id.len() > 2
-        && id[..2].eq_ignore_ascii_case("tt")
-        && id[2..].bytes().all(|b| b.is_ascii_digit())
+        && id
+            .get(..2)
+            .is_some_and(|head| head.eq_ignore_ascii_case("tt"))
+        && id.bytes().skip(2).all(|b| b.is_ascii_digit())
 }

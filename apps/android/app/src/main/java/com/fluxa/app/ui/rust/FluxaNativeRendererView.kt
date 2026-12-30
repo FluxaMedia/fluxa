@@ -42,7 +42,6 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     private val pendingActions = mutableListOf<String>()
     var onNativeAction: ((String) -> Unit)? = null
     var onCoreCommand: ((String) -> Unit)? = null
-    var onVideoRequest: ((String) -> Unit)? = null
     var onPlayerScreenChanged: ((Boolean) -> Unit)? = null
     private var playerScreen = false
     private var keepAwake = false
@@ -53,10 +52,24 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     var onAppIcon: ((String) -> Unit)? = null
     var onOpenUrl: ((String) -> Boolean)? = null
     var onExternalPlay: ((String) -> Unit)? = null
+    var onFontRequest: (() -> Unit)? = null
+    fun fontPicked(path: String?) {
+        if (nativeHandle != 0L) NativeRenderer.fontPickedNative(nativeHandle, path.orEmpty())
+    }
+    fun fontPickFailed(error: String) {
+        if (nativeHandle != 0L) NativeRenderer.fontPickFailedNative(nativeHandle, error)
+    }
+    fun externalFinished(positionMs: Long, durationMs: Long) {
+        if (nativeHandle != 0L) NativeRenderer.externalFinishedNative(nativeHandle, positionMs, durationMs)
+    }
+    fun externalFailed() {
+        if (nativeHandle != 0L) NativeRenderer.externalFailedNative(nativeHandle)
+    }
     var onInstallApk: ((String) -> Unit)? = null
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
-    @Volatile private var rendering = false
+    @Volatile var rendering = false
+        private set
     private val renderBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private val vsyncMissed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val vsync = object : Choreographer.FrameCallback {
@@ -105,6 +118,9 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         if (!externalPlay.isNullOrEmpty()) {
             post { onExternalPlay?.invoke(externalPlay) }
         }
+        if (NativeRenderer.takeFontRequestNative(nativeHandle)) {
+            post { onFontRequest?.invoke() }
+        }
         val installApk = NativeRenderer.takeInstallApkNative(nativeHandle)
         if (!installApk.isNullOrEmpty()) {
             post { onInstallApk?.invoke(installApk) }
@@ -133,10 +149,6 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         val haptic = NativeRenderer.takeHapticNative()
         if (haptic != 0) post { performHaptic(haptic) }
         if (NativeRenderer.takeLaunchSoundNative()) post { playLaunchSound() }
-        val videoRequests = NativeRenderer.pollVideoNative()
-        if (videoRequests != "[]") {
-            post { onVideoRequest?.invoke(videoRequests) }
-        }
     }
 
     init {
@@ -202,38 +214,6 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         if (handle == 0L) pendingActions += json else NativeRenderer.pushActionNative(handle, json)
     }
 
-    fun reportVideoStatus(
-        position: Double,
-        duration: Double,
-        paused: Boolean,
-        muted: Boolean,
-        hasFrame: Boolean,
-        buffering: Float,
-        error: String?,
-    ) {
-        NativeRenderer.videoStatusNative(position, duration, paused, muted, hasFrame, buffering, error)
-    }
-
-    fun reportVideoTracks(json: String) {
-        NativeRenderer.videoTracksNative(json)
-    }
-
-    fun reportVideoStats(json: String) {
-        NativeRenderer.videoStatsNative(json)
-    }
-
-    fun reportVideoThumbnail(data: ByteArray) {
-        NativeRenderer.videoThumbnailNative(data)
-    }
-
-    fun reportVideoThumbnailProgress(done: Int, count: Int) {
-        NativeRenderer.videoThumbnailProgressNative(done, count)
-    }
-
-    fun reportVideoChapters(json: String) {
-        NativeRenderer.videoChaptersNative(json)
-    }
-
     fun coreSnapshotJson(): String =
         if (nativeHandle == 0L) "{}" else NativeRenderer.snapshotNative(nativeHandle)
 
@@ -245,6 +225,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
                 resources.displayMetrics.density,
                 context.cacheDir.resolve("native-artwork").absolutePath,
             )
+            if (onFontRequest != null) NativeRenderer.offerFontsNative(nativeHandle)
             sessionDataDir?.let { dir ->
                 legacyProfilesJson?.invoke()?.let { NativeRenderer.importLegacyNative(dir, it) }
                 NativeRenderer.startSessionNative(nativeHandle, dir)
@@ -834,7 +815,9 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (nativeHandle != 0L && isSelectKey(keyCode)) {
             selectLongPressed = true
-            NativeRenderer.keyDownNative(nativeHandle, KeyEvent.KEYCODE_MENU, 0)
+            if (!NativeRenderer.holdSpeedNative(nativeHandle, true)) {
+                NativeRenderer.keyDownNative(nativeHandle, KeyEvent.KEYCODE_MENU, 0)
+            }
             return true
         }
         return super.onKeyLongPress(keyCode, event)
@@ -846,6 +829,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
                 NativeRenderer.keyDownNative(nativeHandle, keyCode, 0)
                 syncSoftKeyboard()
             }
+            if (selectLongPressed) NativeRenderer.holdSpeedNative(nativeHandle, false)
             selectLongPressed = false
             return true
         }
@@ -884,7 +868,7 @@ fun installJvmCrashReporter() {
     }
 }
 
-private object NativeRenderer {
+internal object NativeRenderer {
     init {
         System.loadLibrary("fluxa_android_renderer")
     }
@@ -917,7 +901,13 @@ private object NativeRenderer {
     @JvmStatic external fun takeOpenUrlNative(handle: Long): String?
     @JvmStatic external fun openUrlFailedNative(handle: Long)
     @JvmStatic external fun takeExternalPlayNative(handle: Long): String?
+    @JvmStatic external fun externalFinishedNative(handle: Long, positionMs: Long, durationMs: Long)
+    @JvmStatic external fun externalFailedNative(handle: Long)
     @JvmStatic external fun takeInstallApkNative(handle: Long): String?
+    @JvmStatic external fun offerFontsNative(handle: Long)
+    @JvmStatic external fun takeFontRequestNative(handle: Long): Boolean
+    @JvmStatic external fun fontPickedNative(handle: Long, path: String)
+    @JvmStatic external fun fontPickFailedNative(handle: Long, error: String)
     @JvmStatic external fun launcherFeedNative(handle: Long): String?
     @JvmStatic external fun canGoBackNative(handle: Long): Boolean
     @JvmStatic external fun backNative(handle: Long): Boolean
@@ -926,27 +916,21 @@ private object NativeRenderer {
     @JvmStatic external fun pipStateNative(handle: Long): Int
     @JvmStatic external fun setPipNative(handle: Long, on: Boolean)
     @JvmStatic external fun wantsLandscapeNative(handle: Long): Boolean
-    @JvmStatic external fun pollVideoNative(): String
-    @JvmStatic external fun videoStatusNative(
-        position: Double,
-        duration: Double,
-        paused: Boolean,
-        muted: Boolean,
-        hasFrame: Boolean,
-        buffering: Float,
-        error: String?,
-    )
-    @JvmStatic external fun videoTracksNative(json: String)
-    @JvmStatic external fun videoStatsNative(json: String)
-    @JvmStatic external fun videoChaptersNative(json: String)
-    @JvmStatic external fun videoThumbnailNative(data: ByteArray)
-    @JvmStatic external fun videoThumbnailProgressNative(done: Int, count: Int)
+    @JvmStatic external fun videoSetupNative(configDir: String, television: Boolean)
+    @JvmStatic external fun videoSurfaceNative(surface: android.view.Surface, width: Int, height: Int)
+    @JvmStatic external fun videoSurfaceSizeNative(width: Int, height: Int)
+    @JvmStatic external fun videoSurfaceGoneNative()
+    @JvmStatic external fun videoReportNative(): String
+    @JvmStatic external fun videoMediaCommandNative(command: String, value: Double)
+    @JvmStatic external fun videoStopNative()
+    @JvmStatic external fun audioOutputNative(json: String)
     @JvmStatic external fun accessibilityTreeNative(handle: Long): String?
     @JvmStatic external fun focusNodeNative(handle: Long, node: Long)
     @JvmStatic external fun activateNodeNative(handle: Long, node: Long)
     @JvmStatic external fun pointerEventNative(handle: Long, action: Int, x: Float, y: Float, eventMs: Long)
     @JvmStatic external fun scrollNative(handle: Long, deltaY: Float)
     @JvmStatic external fun keyDownNative(handle: Long, keyCode: Int, shift: Int)
+    @JvmStatic external fun holdSpeedNative(handle: Long, held: Boolean): Boolean
     @JvmStatic external fun focusedNodeNative(handle: Long): Long
     @JvmStatic external fun textInputFocusedNative(handle: Long): Boolean
     @JvmStatic external fun blurTextInputNative(handle: Long)

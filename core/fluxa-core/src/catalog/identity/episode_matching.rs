@@ -1,4 +1,4 @@
-use super::id::{parse_episode_locator, scan_compact_episode_codes};
+use super::id::{anime_episode, parse_episode_locator, scan_compact_episode_codes};
 
 // pub rather than pub(crate): re-exported under fuzz_targets for the `fuzz/`
 // crate (see lib.rs). Not part of the supported public API otherwise.
@@ -109,15 +109,9 @@ fn dash_episode_matches(text: &str, episode: i32) -> Option<bool> {
     found.then_some(false)
 }
 
-/// `kitsu:45951:4` names one part of a show, not season 45951, and file names may
-/// count its episodes differently, so they cannot rule a source out.
-fn is_anime_part_id(video_id: &str) -> bool {
-    let mut parts = video_id.split(':');
-    matches!(parts.next(), Some("kitsu" | "mal" | "anilist" | "anidb")) && parts.count() == 2
-}
-
 pub(crate) fn stream_matches_episode(video_id: &str, fields: &[String]) -> bool {
-    if is_anime_part_id(video_id) {
+    // File names may count these episodes differently, so they cannot rule a source out.
+    if anime_episode(video_id).is_some() {
         return true;
     }
     let Some((_, season, episode)) = parse_episode_locator(video_id) else {

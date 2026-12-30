@@ -3,6 +3,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null, null_mut};
+use std::sync::Arc;
 use std::time::Instant;
 
 use fluxa_host::gl_video::{self, GlVideo};
@@ -134,7 +135,6 @@ fn start(app: App) -> Result<Tv, String> {
             ("wid", window.to_string()),
             ("ao", "esplus".into()),
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
-            ("audio-channels", "stereo".into()),
             // Hi10P, decoded and drawn by mpv: three decoder threads, which leaves a
             // core for drawing and the GPU's driver (four: 15 uneven pictures in 72 s
             // of the heaviest opening, three: 6), no
@@ -161,10 +161,16 @@ fn start(app: App) -> Result<Tv, String> {
             // mpv's picture lies over the TV's video plane: an opaque
             // background hides the video and darkens the subtitles' edges.
             ("background-color", "#00000000".into()),
+            ("demuxer-hold-subs", "yes".into()),
+            ("deband", "no".into()),
         ],
     );
     crate::avoc::start(video.playing());
-    host.set_video_backend(Box::new(video.on_plane()));
+    let video = video.audio_output(crate::audio::output).on_plane();
+    // Not ThreadedVideo: this video has a drawing thread of its own.
+    host.set_video_backend(Box::new(video));
+    let call = ecore.ecore_main_loop_thread_safe_call_async;
+    host.on_presentable(Arc::new(move || unsafe { call(on_presentable, null()) }));
     host.start_session(data)?;
     let native = unsafe { NativeSurface::new(BACKENDS, move || target(display, surface)) };
     host.surface_created(native, width as u32, height as u32);
@@ -248,6 +254,13 @@ unsafe extern "C" fn on_key_up(_: *mut c_void, _: c_int, event: *mut c_void) -> 
     if crate::ime::active() && unsafe { crate::ime::filter(event, false) } {
         return 0;
     }
+    let name = unsafe { CStr::from_ptr((*event.cast::<KeyEvent>()).keyname) };
+    if name.to_bytes() == b"Return" {
+        with(|tv| {
+            tv.host.confirm_key(false);
+            wake(tv);
+        });
+    }
     1
 }
 
@@ -279,7 +292,13 @@ unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 
         b"Down" => Key::Down,
         b"Left" => Key::Left,
         b"Right" => Key::Right,
-        b"Return" => Key::Enter,
+        b"Return" => {
+            with(|tv| {
+                tv.host.confirm_key(true);
+                wake(tv);
+            });
+            return 1;
+        }
         b"XF86Back" => Key::Back,
         _ => return 1,
     };
@@ -288,6 +307,10 @@ unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 
         wake(tv);
     });
     1
+}
+
+unsafe extern "C" fn on_presentable(_: *mut c_void) {
+    with(wake);
 }
 
 pub(crate) fn wake(tv: &Tv) {
@@ -308,7 +331,7 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
     with(|tv| {
         crate::remote::run(tv, || unsafe { (tv.app.ui_app_exit)() });
         let due = |at: Instant| at <= Instant::now();
-        if tv.host.next_redraw().is_some_and(due) {
+        if tv.host.presentable() && tv.host.next_redraw().is_some_and(due) {
             crate::prof::frame(true);
             crate::stall::frame();
             tv.host.render();
@@ -319,7 +342,12 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
         if tv.host.take_exit_request() {
             unsafe { (tv.app.ui_app_exit)() };
         }
-        let delay = tv.host.next_redraw().map_or(IDLE_TICK, |at| {
+        let next = tv
+            .host
+            .presentable()
+            .then(|| tv.host.next_redraw())
+            .flatten();
+        let delay = next.map_or(IDLE_TICK, |at| {
             at.saturating_duration_since(Instant::now())
                 .as_secs_f64()
                 .clamp(SOONEST_TICK, IDLE_TICK)

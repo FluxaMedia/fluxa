@@ -10,6 +10,14 @@ pub struct NuvioSettingsPull {
 impl EffectExecutor {
     pub async fn pull_nuvio_settings(&self) -> Result<Option<NuvioSettingsPull>, String> {
         let (_, profile, _) = self.active_profile()?;
+        for rpc in [
+            "sync_push_profile_settings_blob",
+            "sync_push_provider_credentials",
+        ] {
+            if !self.settle_nuvio_writes(&profile, rpc).await {
+                return Ok(None);
+            }
+        }
         let Some(session) = self.nuvio_session(&profile).await? else {
             return Ok(None);
         };
@@ -36,14 +44,11 @@ impl EffectExecutor {
 
     pub async fn push_nuvio_settings(&self, blob: Value) -> Result<(), String> {
         let (_, profile, _) = self.active_profile()?;
-        let Some(session) = self.nuvio_session(&profile).await? else {
-            return Ok(());
-        };
-        rpc_ok(
-            &session,
+        self.push_nuvio_replacement(
+            &profile,
             "sync_push_profile_settings_blob",
             json!({
-                "p_profile_id": session.profile_index,
+                "p_profile_id": account::nuvio_profile_index(&profile),
                 "p_platform": SETTINGS_PLATFORM,
                 "p_settings_json": blob,
             }),
@@ -53,13 +58,13 @@ impl EffectExecutor {
 
     pub async fn push_nuvio_credentials(&self, rows: Vec<Value>) -> Result<(), String> {
         let (_, profile, _) = self.active_profile()?;
-        let Some(session) = self.nuvio_session(&profile).await? else {
-            return Ok(());
-        };
-        rpc_ok(
-            &session,
+        self.push_nuvio_replacement(
+            &profile,
             "sync_push_provider_credentials",
-            json!({"p_profile_id": session.profile_index, "p_credentials": rows}),
+            json!({
+                "p_profile_id": account::nuvio_profile_index(&profile),
+                "p_credentials": rows,
+            }),
         )
         .await
     }
@@ -81,19 +86,4 @@ async fn rpc_rows(
         .await
         .map_err(|error| format!("{name} response was invalid: {error}"))?;
     Ok(rows.as_array().cloned().unwrap_or_default())
-}
-
-async fn rpc_ok(session: &account::NuvioSession, name: &str, body: Value) -> Result<(), String> {
-    let response = session
-        .rpc(name)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|error| format!("{name} failed: {error}"))?;
-    let status = response.status();
-    if status.is_success() {
-        return Ok(());
-    }
-    let body = response.text().await.unwrap_or_default();
-    Err(format!("Nuvio rejected {name} ({status}): {body}"))
 }

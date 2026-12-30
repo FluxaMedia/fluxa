@@ -1,53 +1,50 @@
 mod assets;
 mod launch;
+mod layers;
 use crate::skins::Screens;
 use assets::*;
 pub(crate) use assets::{BRAND_MARK_BYTES, HostAssets, SvgIconRegistry};
 mod probe;
-use probe::*;
 pub(crate) use probe::{ClickTarget, TextRun};
 mod create;
 mod draw;
-mod present;
 use draw::*;
-use present::*;
+mod presenter;
 mod surface;
+mod welcome;
 pub(crate) use surface::surface_alpha_mode;
+pub(crate) use welcome::keep_font;
 mod render;
 use render::*;
 
-use crate::render::presenter::{Drawn, Frame, Mesher, Presenter, SharedBackend};
+use crate::render::backend::SharedTextures;
 use crate::*;
-use fluxa_renderer::glass::GlassStyle;
 
 pub(crate) struct Gpu {
     pub(crate) instance: wgpu::Instance,
     _surface: NativeSurface,
     adapter: wgpu::Adapter,
+    presenter: presenter::Presenter,
     surface: Option<Arc<wgpu::Surface<'static>>>,
     pub(crate) device: wgpu::Device,
     queue: wgpu::Queue,
     pub(crate) config: wgpu::SurfaceConfiguration,
-    clear_color: wgpu::Color,
-    pub(crate) egui_context: egui::Context,
-    pub(crate) egui_renderer: SharedBackend,
+    pub(crate) ui: fluxa_ui::gfx::Context,
+    pub(crate) textures: SharedTextures,
     /// Which colour table mpv's pictures are drawn with (`tv_look::wanted`).
     pub(crate) look: u32,
-    presenter: Option<Presenter>,
-    presented: Drawn,
-    under_modal: Option<UnderModal>,
-    launch_warmed: bool,
-    launch_drawn_at: Option<web_time::Instant>,
-    modifiers: egui::Modifiers,
+    mounted_welcome: Option<welcome::MountedWelcome>,
+    shaper: fluxa_ui::SharedShaper,
+    modifiers: fluxa_input::Modifiers,
     icons: SvgIconRegistry,
     launch_clip: launch::LaunchClip,
-    theme_background: Option<(egui::TextureHandle, [u32; 2])>,
+    theme_background: Option<(fluxa_ui::gfx::TextureHandle, [u32; 2])>,
     theme_epoch: u64,
     theme_assets_key: u64,
-    brand_mark: Option<egui::TextureHandle>,
+    brand_mark: Option<fluxa_ui::gfx::TextureHandle>,
     brand_icon: &'static fluxa_core::app_icon::AppIcon,
-    app_icons: Vec<(String, egui::TextureHandle)>,
-    ambient_glow: egui::TextureHandle,
+    app_icons: Vec<(String, fluxa_ui::gfx::TextureHandle)>,
+    ambient_glow: fluxa_ui::gfx::TextureHandle,
     pub(crate) artwork: ArtworkLoader,
     started_at: Instant,
     pub(crate) density: f32,
@@ -65,7 +62,7 @@ pub(crate) struct Gpu {
 
 pub(crate) struct FrameOutput {
     pub(crate) layout: HomeLayout,
-    pub(crate) cursor: egui::CursorIcon,
+    pub(crate) cursor: fluxa_ui::gfx::CursorIcon,
     pub(crate) copied: Option<String>,
     pub(crate) wants_keyboard: bool,
     pub(crate) text_runs: Vec<TextRun>,
@@ -86,9 +83,6 @@ impl Gpu {
             return;
         }
         self.reduced_motion = reduced;
-        let time = if reduced { 0.0 } else { 0.2 };
-        self.egui_context
-            .all_styles_mut(|style| style.animation_time = time);
     }
 
     fn sync_theme_assets(&mut self) {
@@ -102,20 +96,18 @@ impl Gpu {
             return;
         }
         self.theme_assets_key = key;
-        self.egui_context.set_fonts(fluxa_ui::fonts::definitions());
         self.theme_background = fluxa_theme::user::active_background().and_then(|bytes| {
             let image = image::load_from_memory(&bytes)
                 .ok()?
                 .thumbnail(2048, 2048)
                 .to_rgba8();
             let size = [image.width(), image.height()];
-            let texture = self.egui_context.load_texture(
-                "fluxa-theme-background",
-                egui::ColorImage::from_rgba_unmultiplied(
+            let texture = self.ui.load_texture(
+                fluxa_ui::gfx::ColorImage::from_rgba_unmultiplied(
                     [size[0] as usize, size[1] as usize],
                     image.as_raw(),
                 ),
-                egui::TextureOptions::LINEAR,
+                fluxa_ui::gfx::TextureOptions::LINEAR,
             );
             Some((texture, size))
         });
@@ -126,11 +118,7 @@ impl Gpu {
             return;
         }
         self.font_scale = scale;
-        egui::epaint::text::set_font_scale(scale);
-        self.egui_context.set_fonts(fluxa_ui::fonts::definitions());
-        self.egui_context.request_repaint();
+        self.ui.request_repaint();
     }
 }
 
-#[cfg(test)]
-mod tests;

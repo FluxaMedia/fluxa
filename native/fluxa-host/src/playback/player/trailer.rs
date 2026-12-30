@@ -1,3 +1,4 @@
+use super::browser::NO_AUDIO;
 use crate::Snapshot;
 use std::time::Duration;
 use web_time::Instant;
@@ -6,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{PlayerSession, VideoBackend, VideoCommand};
 use crate::playback::trailer::{TrailerSource, range_proxy, trailer_sources};
-use crate::{Gpu, SessionHandle};
+use crate::{Gpu, SessionHandle, ThumbnailPlan};
 
 const CLIENT_TRIES: usize = 4;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(12);
@@ -76,7 +77,7 @@ pub(super) fn tick(
         return;
     };
     if trailer.loaded {
-        if video.status().error.is_some() {
+        if video.status().error.is_some_and(|error| error != NO_AUDIO) {
             video.stop();
             playback_failed(trailer);
             return;
@@ -120,6 +121,7 @@ pub(super) fn tick(
         match url {
             Some(url) => {
                 let proxied = range_proxy(url);
+                video.thumbnails(&ThumbnailPlan::default());
                 video.load(
                     &gpu.instance,
                     &gpu.device,
@@ -131,7 +133,7 @@ pub(super) fn tick(
                     .map(|url| range_proxy(url).unwrap_or_else(|| url.to_owned()));
                 trailer.subtitle = crate::playback::trailer::subtitle_url(
                     resolution,
-                    snapshot.pointer("/profile/active"),
+                    Some(&crate::state::actions::preferences(snapshot)),
                 );
                 trailer.client = resolution
                     .get("clientIndex")
@@ -160,6 +162,7 @@ pub(super) fn tick(
     let video_id = match source {
         TrailerSource::Direct(url) => {
             let proxied = range_proxy(&url);
+            video.thumbnails(&ThumbnailPlan::default());
             video.load(
                 &gpu.instance,
                 &gpu.device,

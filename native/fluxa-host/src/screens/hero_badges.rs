@@ -89,7 +89,7 @@ pub(crate) fn tick(state: &mut RendererState) {
         return;
     };
     let Some(slide) = fluxa_ui::active_home_hero(
-        fluxa_ui::gfx::Context::from_backend(&gpu.egui_context),
+        &gpu.ui,
         &state.home,
     ) else {
         return;

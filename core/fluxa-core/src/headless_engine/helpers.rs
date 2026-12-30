@@ -79,31 +79,37 @@ pub(crate) fn with_normalized_meta_trailers(mut meta: Value) -> Value {
 }
 
 pub(crate) fn normalize_meta_trailers(meta: &Value) -> Value {
-    let mut trailers = meta
-        .get("trailers")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(normalize_meta_trailer)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    // Some addons expose direct trailer urls as `links: [{ trailers, provider }]`
-    // instead of a `trailers` array; append them after the native entries.
-    if let Some(links) = meta.get("links").and_then(Value::as_array) {
-        for link in links {
-            let Some(trailer) = normalize_meta_link_trailer(link) else {
-                continue;
-            };
-            let duplicate = trailers
-                .iter()
-                .any(|existing| existing.get("url") == trailer.get("url"));
-            if !duplicate {
-                trailers.push(trailer);
-            }
+    let entries = |key: &str| {
+        meta.get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let streams: Vec<Value> = entries("trailerStreams")
+        .filter_map(normalize_meta_trailer)
+        .collect();
+    let mut trailers: Vec<Value> = Vec::new();
+    for mut trailer in entries("trailers")
+        .filter_map(normalize_meta_trailer)
+        .chain(streams.iter().cloned())
+        .chain(entries("links").filter_map(normalize_meta_link_trailer))
+    {
+        if trailers
+            .iter()
+            .any(|known| known.get("url") == trailer.get("url"))
+        {
+            continue;
         }
+        let unnamed = trailer.get("title") == trailer.get("type");
+        if let Some(named) = streams
+            .iter()
+            .find(|stream| unnamed && stream.get("url") == trailer.get("url"))
+        {
+            trailer["title"] = named["title"].clone();
+        }
+        trailers.push(trailer);
     }
+    trailers.sort_by_key(is_youtube_trailer);
     Value::Array(trailers)
 }
 
@@ -124,12 +130,20 @@ pub(crate) fn merge_supplemental_trailers(mut meta: Value, supplements: &[Value]
             trailers.push(trailer.clone());
         }
     }
+    trailers.sort_by_key(is_youtube_trailer);
     if let Some(obj) = meta.as_object_mut()
         && !trailers.is_empty()
     {
         obj.insert("trailers".to_string(), Value::Array(trailers));
     }
     meta
+}
+
+pub(crate) fn is_youtube_trailer(trailer: &Value) -> bool {
+    ["url", "link"]
+        .iter()
+        .find_map(|key| trailer.get(*key).and_then(Value::as_str))
+        .is_some_and(crate::player::subtitles::trailer_subtitles::is_youtube_url)
 }
 
 fn normalize_meta_trailer(trailer: &Value) -> Option<Value> {
@@ -261,6 +275,22 @@ mod trailer_tests {
         assert_eq!(trailers.as_array().unwrap().len(), 1);
         assert_eq!(trailers[0]["url"], "https://example.com/a.mp4");
         assert_eq!(trailers[0]["title"], "Provider A");
+    }
+
+    #[test]
+    fn direct_trailer_streams_come_before_youtube_ones() {
+        let meta = json!({
+            "trailers": [{ "source": "abcdefghijk", "type": "Trailer" }],
+            "trailerStreams": [
+                { "title": "Official Trailer", "ytId": "abcdefghijk" },
+                { "title": "Trailer 4K", "url": "https://example.com/trailer.mp4" }
+            ]
+        });
+        let trailers = normalize_meta_trailers(&meta);
+        assert_eq!(trailers.as_array().unwrap().len(), 2);
+        assert_eq!(trailers[0]["url"], "https://example.com/trailer.mp4");
+        assert_eq!(trailers[0]["title"], "Trailer 4K");
+        assert_eq!(trailers[1]["title"], "Official Trailer");
     }
 
     #[test]

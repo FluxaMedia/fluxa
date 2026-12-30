@@ -29,6 +29,7 @@ fn as_str_and_from_str_roundtrip_for_every_variant() {
         EffectKind::FetchYoutubeTrailerPlayerScript,
         EffectKind::FetchYoutubeTrailerWatchConfig,
         EffectKind::LoadStreams,
+        EffectKind::NotifyDownload,
         EffectKind::NotifyReleasedEpisodes,
         EffectKind::PrefetchDetailStreams,
         EffectKind::PrefetchNextEpisodeStreams,
