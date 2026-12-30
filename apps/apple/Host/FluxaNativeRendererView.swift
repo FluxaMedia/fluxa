@@ -1,6 +1,7 @@
 import AVFoundation
 import FluxaRendererFFI
 import GameController
+import Network
 import QuartzCore
 import UIKit
 import UniformTypeIdentifiers
@@ -27,6 +28,7 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     private var accessSignature = ""
     private var accessTicks = 0
     private var launchSound: AVAudioPlayer?
+    private let network = NWPathMonitor()
 
     override init(frame: CGRect) {
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -51,6 +53,8 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         installIndirectInput()
         observeControllers()
         observeAppActivity()
+        network.pathUpdateHandler = { fluxa_renderer_set_network_metered($0.isExpensive) }
+        network.start(queue: DispatchQueue(label: "fluxa.network"))
     }
 
     required init?(coder: NSCoder) {
@@ -58,6 +62,7 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     }
 
     deinit {
+        network.cancel()
         controllerObservers.forEach { NotificationCenter.default.removeObserver($0) }
         fluxa_renderer_surface_destroyed(renderer)
         fluxa_renderer_destroy(renderer)

@@ -284,6 +284,9 @@ impl Query {
         if let Some(theme) = body.strip_prefix("theme:") {
             return Ok(Query::Theme(theme.to_owned()));
         }
+        if let Some(flag) = body.strip_prefix("pref:") {
+            return Ok(Query::Pref(flag.to_owned()));
+        }
         match body {
             "mobile" | "desktop" | "tv" => Ok(Query::Platform(body.to_owned())),
             "compact" | "medium" | "expanded" => Ok(Query::Window(body.to_owned())),

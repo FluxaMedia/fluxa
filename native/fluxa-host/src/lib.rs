@@ -503,6 +503,10 @@ pub fn take_haptic() -> u8 {
     fluxa_ui::take_haptic()
 }
 
+pub fn set_network_metered(metered: bool) {
+    fluxa_effects::set_network_metered(metered);
+}
+
 pub fn set_reduce_motion(reduced: bool) {
     fluxa_ui::set_reduce_motion(reduced);
 }

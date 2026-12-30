@@ -136,7 +136,8 @@ dialog[wider] { max-width: 35rem; }
   background: linear-gradient(to bottom, color-mix(in srgb, var(--background) 85%, transparent) 0%, color-mix(in srgb, var(--background) 45%, transparent) 14%, color-mix(in srgb, var(--background) 0%, transparent) 30%);
 }
 
-.continue-scrim, .expanded-scrim { border-radius: var(--radius-md); }
+.continue-scrim { border-radius: var(--card-radius); }
+.expanded-scrim { border-radius: var(--radius-md); }
 
 .icon-btn, .avatar-choice, .back { border-radius: var(--button-radius); }
 .icon-btn { width: icon-button; height: icon-button; align-items: center; justify-content: center; }
@@ -209,6 +210,17 @@ dialog[wider] { max-width: 35rem; }
 .continue-art { width: continue-width; height: continue-height; flex-grow: 0; }
 .continue-img { border-radius: var(--card-radius); background: var(--surface-raised); }
 .continue-meta { gap: var(--step-2); }
+@media (pref: upright-continue) {
+  .shelf .continue { width: upright-width; }
+  .shelf .continue-art { width: upright-width; height: upright-height; }
+}
+@media (pref: untitled-continue) {
+  .shelf .continue-meta { display: none; }
+}
+@media (pref: untitled-posters) {
+  .shelf .poster .card-title, .shelf .poster .card-subtitle,
+  .poster-grid .poster .card-title, .poster-grid .poster .card-subtitle { display: none; }
+}
 .continue .card-title { font-size: var(--text-sm); font-weight: 700; }
 .continue .card-subtitle { color: var(--text-muted); font-size: var(--text-xs); }
 .continue-row { align-items: flex-end; flex-grow: 0; }

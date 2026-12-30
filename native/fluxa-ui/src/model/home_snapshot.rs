@@ -1,4 +1,5 @@
 use super::*;
+use fluxa_core::preferences::continue_shelf;
 
 impl HomeModel {
     pub fn has_continue_row(&self) -> bool {
@@ -372,6 +373,13 @@ pub fn home_model_with_rows(
     finish_continue_cards(&mut model, snapshot);
     apply_row_layout(&mut model);
     model.index_resumes();
+    if !continue_shelf::shelf_enabled(settings_values(snapshot)) {
+        model.cards = Default::default();
+        model.continue_pending = false;
+        model
+            .rows
+            .retain(|row| row.id.as_deref() != Some("continue_watching"));
+    }
     let setting = |key: &str| {
         snapshot
             .pointer(&format!("/settings/values/{key}"))
@@ -414,37 +422,71 @@ fn apply_row_layout(model: &mut HomeModel) {
     model.rows.sort_by_key(position);
 }
 
+fn settings_values<'a>(snapshot: &'a impl crate::Root) -> &'a serde_json::Value {
+    snapshot
+        .pointer("/settings/values")
+        .unwrap_or(&serde_json::Value::Null)
+}
+
 fn finish_continue_cards(model: &mut HomeModel, snapshot: &impl crate::Root) {
     let language = model.language.clone();
-    let show_percent = snapshot
-        .pointer("/settings/values/continueProgressLabel")
-        .and_then(serde_json::Value::as_str)
-        == Some("percent");
+    let values = settings_values(snapshot);
+    let label = continue_shelf::progress_label(values);
+    let artwork = continue_shelf::artwork_keys(values);
     for card in std::sync::Arc::make_mut(&mut model.cards) {
-        (card.detail, card.episodes) = continue_detail(&card.raw, &language, show_percent);
+        (card.detail, card.episodes) = continue_detail(&card.raw, &language, label);
+        if let Some(url) = first_value_string(&card.raw, artwork) {
+            card.artwork_url = Some(url);
+        }
     }
-    let separate = snapshot
-        .pointer("/settings/values/showUpcomingRow")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    if !separate || !model.cards.iter().any(|card| card.upcoming) {
+    if !model.cards.iter().any(|card| card.upcoming) {
         return;
     }
-    let (upcoming, watching): (Vec<_>, Vec<_>) =
-        model.cards.iter().cloned().partition(|card| card.upcoming);
+    let now = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0);
+    let mut watching = Vec::new();
+    let mut this_week = Vec::new();
+    let mut upcoming = Vec::new();
+    for card in model.cards.iter() {
+        let placement = continue_shelf::placement(
+            values,
+            card.upcoming,
+            card.raw.get("airsAt").and_then(serde_json::Value::as_i64),
+            now,
+        );
+        if placement.continuing {
+            watching.push(card.clone());
+        }
+        if placement.this_week {
+            this_week.push(card.clone());
+        }
+        if placement.upcoming {
+            upcoming.push(card.clone());
+        }
+    }
     model.cards = watching.into();
-    model.rows.insert(
-        0,
-        HomeRow {
-            id: Some("upcoming".to_owned()),
-            catalog_page: None,
-            title: localized("calendar.upcoming", &language),
-            type_label: None,
-            cards: upcoming.into(),
-            kind: HomeRowKind::Continue,
-            can_load_more: false,
-        },
-    );
+    for (id, title, cards) in [
+        ("upcoming", "calendar.upcoming", upcoming),
+        ("this_week", "home.cw.this_week", this_week),
+    ] {
+        if cards.is_empty() {
+            continue;
+        }
+        model.rows.insert(
+            0,
+            HomeRow {
+                id: Some(id.to_owned()),
+                catalog_page: None,
+                title: localized(title, &language),
+                type_label: None,
+                cards: cards.into(),
+                kind: HomeRowKind::Continue,
+                can_load_more: false,
+            },
+        );
+    }
 }
 
 pub(crate) fn core_home_hero(item: &serde_json::Value, language: &str) -> HomeHero {

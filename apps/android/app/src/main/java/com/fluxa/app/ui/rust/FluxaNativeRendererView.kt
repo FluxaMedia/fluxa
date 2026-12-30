@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Build
@@ -342,6 +345,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
     }
 
     override fun onDetachedFromWindow() {
+        connectivity.unregisterNetworkCallback(networkCallback)
         textToolbar.close()
         if (NativeInputFocus.listener === inputFocusChanged) NativeInputFocus.listener = null
         imeSent = null
@@ -430,8 +434,19 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
             if (enabled) post(accessibilityPoll)
         }
 
+    private val connectivity by lazy { context.getSystemService(ConnectivityManager::class.java) }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            NativeRenderer.setNetworkMeteredNative(
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+            )
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        connectivity.registerDefaultNetworkCallback(networkCallback)
         NativeInputFocus.listener = inputFocusChanged
         accessibilityManager.addAccessibilityStateChangeListener(accessibilityStateListener)
         if (accessibilityManager.isEnabled) post(accessibilityPoll)
@@ -880,6 +895,7 @@ internal object NativeRenderer {
     @JvmStatic external fun takeHapticNative(): Int
     @JvmStatic external fun takeLaunchSoundNative(): Boolean
     @JvmStatic external fun setReduceMotionNative(reduced: Boolean)
+    @JvmStatic external fun setNetworkMeteredNative(metered: Boolean)
     @JvmStatic external fun setFontScaleNative(handle: Long, scale: Float)
     @JvmStatic external fun setKeyboardInsetNative(handle: Long, insetDp: Float)
     @JvmStatic external fun setSafeTopInsetNative(handle: Long, insetDp: Float)

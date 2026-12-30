@@ -133,7 +133,9 @@ pub(super) fn source_error<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -
         .and_then(Value::as_str)
         .filter(|code| {
             player.loaded_url.is_none()
-                && (code.starts_with("usenet_") || *code == stream_policy::P2P_DISABLED)
+                && (code.starts_with("usenet_")
+                    || *code == stream_policy::P2P_DISABLED
+                    || *code == fluxa_core::preferences::transfers::WIFI_ONLY_BLOCKED)
         })
 }
 

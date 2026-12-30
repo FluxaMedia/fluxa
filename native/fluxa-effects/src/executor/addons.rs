@@ -72,7 +72,7 @@ impl EffectExecutor {
         Some(guide)
     }
 
-    async fn addon_subtitles(&self, content_type: &str, id: &str, extra: &str) -> Option<Value> {
+    pub(super) async fn addon_subtitles(&self, content_type: &str, id: &str, extra: &str) -> Option<Value> {
         let addons = self.account_addons().await.ok()?;
         let plan = core_value(
             "resourceFetchPlan",

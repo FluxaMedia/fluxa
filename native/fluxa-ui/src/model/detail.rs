@@ -32,6 +32,8 @@ pub struct DetailModel {
     pub similar: Vec<HomeCard>,
     pub franchise: Vec<HomeCard>,
     pub logo_url: Option<String>,
+    pub text_title: bool,
+    pub hero_trailer: bool,
     pub facts: Vec<String>,
     pub episodes: Vec<DetailEpisode>,
     pub cast: Vec<DetailCastMember>,
@@ -671,6 +673,9 @@ pub(crate) fn detail_facts(
 }
 
 pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailModel {
+    let settings = snapshot
+        .pointer("/settings/values")
+        .unwrap_or(&serde_json::Value::Null);
     let detail = snapshot.get("detail").unwrap_or(&serde_json::Value::Null);
     let meta = detail.get("meta").unwrap_or(&serde_json::Value::Null);
     let id = value_string(detail, "id").unwrap_or_default();
@@ -809,6 +814,8 @@ pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailMod
         cast: detail_cast(meta),
         crew: detail_crew(meta, &language),
         season_posters: detail_season_posters(meta),
+        text_title: !fluxa_core::preferences::look::detail_clearlogo(settings),
+        hero_trailer: fluxa_core::preferences::look::detail_hero_trailer(settings),
         season_selector: SeasonSelector::from_setting(
             snapshot
                 .pointer("/settings/values/detailSeasonSelectorMode")

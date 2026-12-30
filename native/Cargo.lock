@@ -2553,6 +2553,7 @@ dependencies = [
  "fluxa-skin",
  "fluxa-text",
  "fluxa-theme",
+ "fluxa_core",
  "memmap2",
  "serde",
  "serde_json",

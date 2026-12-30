@@ -92,6 +92,8 @@ pub(crate) struct Theme {
     pub poster_height: f32,
     pub continue_width: f32,
     pub continue_height: f32,
+    pub upright_width: f32,
+    pub upright_height: f32,
 }
 
 const CONTINUE_CARD_SCALE: f32 = 1.05;
@@ -269,6 +271,8 @@ fn build(viewport: Viewport) -> Theme {
         poster_height: 0.0,
         continue_width: 0.0,
         continue_height: 0.0,
+        upright_width: 0.0,
+        upright_height: 0.0,
     };
     let gap = crate::vars::px("horizontal-spacing");
     let content = viewport.width - crate::vars::px("page-padding") * 2.0;
@@ -277,7 +281,10 @@ fn build(viewport: Viewport) -> Theme {
         "poster-card",
         (content - gap * (visible.ceil() - 1.0)) / visible,
     );
+    theme.poster_width *= crate::vars::px("poster-scale");
     theme.poster_height = theme.poster_width * crate::vars::px("poster-height-ratio");
+    theme.upright_width = theme.poster_width;
+    theme.upright_height = theme.poster_height;
     let visible = crate::vars::px("continue-visible-cards");
     let width = crate::vars::scaled(
         "continue-card",

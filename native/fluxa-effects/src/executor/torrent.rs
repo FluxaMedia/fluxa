@@ -1,12 +1,54 @@
 use super::*;
 use fluxa_core::player::stream_policy::{P2P_DISABLED, p2p_allowed};
+use fluxa_core::preferences::transfers::{
+    WIFI_ONLY_BLOCKED, torrent_engine_settings, torrents_allowed_on_network,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static NETWORK_METERED: AtomicBool = AtomicBool::new(false);
+static WIFI_ONLY: AtomicBool = AtomicBool::new(false);
+
+pub fn set_network_metered(metered: bool) {
+    NETWORK_METERED.store(metered, Ordering::Relaxed);
+    #[cfg(not(target_arch = "wasm32"))]
+    if metered && WIFI_ONLY.load(Ordering::Relaxed) {
+        std::thread::spawn(stop_torrent_engine);
+    }
+}
 
 impl EffectExecutor {
-    fn p2p_enabled(&self) -> Result<bool, String> {
+    fn torrent_prefs(&self) -> Result<Value, String> {
         let profile_id = self
             .current_profile_id()?
             .unwrap_or_else(|| "guest".to_owned());
-        Ok(p2p_allowed(self.profile_prefs(&profile_id)?.as_ref()))
+        let prefs = self.profile_prefs(&profile_id)?.unwrap_or(Value::Null);
+        WIFI_ONLY.store(
+            !torrents_allowed_on_network(&prefs, true),
+            Ordering::Relaxed,
+        );
+        Ok(prefs)
+    }
+
+    fn torrent_gate(&self) -> Result<Value, String> {
+        let prefs = self.torrent_prefs()?;
+        if !p2p_allowed(Some(&prefs)) {
+            return Err(P2P_DISABLED.to_owned());
+        }
+        if !torrents_allowed_on_network(&prefs, NETWORK_METERED.load(Ordering::Relaxed)) {
+            return Err(WIFI_ONLY_BLOCKED.to_owned());
+        }
+        Ok(prefs)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn apply_torrent_presets(&self) {}
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn apply_torrent_presets(&self) {
+        match self.torrent_prefs() {
+            Ok(prefs) => retune_torrent_engine(prefs),
+            Err(error) => crate::log!("[fluxa-native] torrent presets could not be read: {error}"),
+        }
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -14,12 +56,12 @@ impl EffectExecutor {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn apply_p2p_setting(&self) {
-        match self.p2p_enabled() {
-            Ok(true) => self.warm_torrent_engine(),
-            Ok(false) => {
+        match self.torrent_gate() {
+            Ok(_) => self.warm_torrent_engine(),
+            Err(error) => {
+                crate::log!("[fluxa-native] torrent engine stopped: {error}");
                 std::thread::spawn(stop_torrent_engine);
             }
-            Err(error) => crate::log!("[fluxa-native] p2p setting could not be read: {error}"),
         }
     }
 
@@ -28,11 +70,14 @@ impl EffectExecutor {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn warm_torrent_engine(&self) {
-        if !self.p2p_enabled().unwrap_or(false) {
+        let Ok(prefs) = self.torrent_gate() else {
             return;
-        }
-        std::thread::spawn(|| match ensure_torrent_server() {
-            Ok(_) => crate::log!("[fluxa-native] torrent engine warmed up"),
+        };
+        std::thread::spawn(move || match ensure_torrent_server() {
+            Ok(server) => {
+                configure_torrent_engine(&server, &prefs);
+                crate::log!("[fluxa-native] torrent engine warmed up");
+            }
             Err(error) => crate::log!("[fluxa-native] torrent engine warm-up failed: {error}"),
         });
     }
@@ -53,7 +98,7 @@ impl EffectExecutor {
         file_id: Option<usize>,
     ) -> std::sync::mpsc::Receiver<Value> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        if !self.p2p_enabled().unwrap_or(false) {
+        if self.torrent_gate().is_err() {
             return receiver;
         }
         std::thread::spawn(move || {
@@ -139,9 +184,7 @@ impl EffectExecutor {
     }
 
     pub(super) fn start_torrent_stream(&self, payload: &Value) -> Result<Value, String> {
-        if !self.p2p_enabled()? {
-            return Err(P2P_DISABLED.to_owned());
-        }
+        let prefs = self.torrent_gate()?;
         let stream = payload
             .get("stream")
             .filter(|value| value.is_object())
@@ -197,6 +240,8 @@ impl EffectExecutor {
         if let Ok(mut active) = ACTIVE_TORRENT_LINK.get_or_init(Default::default).lock() {
             *active = Some(normalized_link.clone());
         }
+        let tuned = server.clone();
+        std::thread::spawn(move || configure_torrent_engine(&tuned, &prefs));
         start_torrent_add(base_url.to_owned(), normalized_link, file_id);
         Ok(json!({
             "url": stream_url,
@@ -213,6 +258,40 @@ pub(super) static TORRENT_SERVER: OnceLock<std::sync::Mutex<Option<Value>>> = On
 #[cfg(not(target_arch = "wasm32"))]
 fn running_torrent_server() -> Option<Value> {
     TORRENT_SERVER.get()?.lock().ok()?.clone()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn configure_torrent_engine(_server: &Value, _prefs: &Value) {}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn configure_torrent_engine(server: &Value, prefs: &Value) {
+    let Some(base_url) = server.get("url").and_then(Value::as_str) else {
+        return;
+    };
+    let url = format!("{}/settings", base_url.trim_end_matches('/'));
+    let settings = torrent_engine_settings(prefs, cfg!(target_os = "android"));
+    let result = super::runtime().block_on(async {
+        Client::builder()
+            .bundled_roots()
+            .build()
+            .unwrap_or_default()
+            .post(&url)
+            .json(&settings)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await?
+            .error_for_status()
+    });
+    if let Err(error) = result {
+        crate::log!("[fluxa-native] torrent engine settings failed: {error}");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn retune_torrent_engine(prefs: Value) {
+    if let Some(server) = running_torrent_server() {
+        std::thread::spawn(move || configure_torrent_engine(&server, &prefs));
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

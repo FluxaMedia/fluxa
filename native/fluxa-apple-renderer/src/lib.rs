@@ -104,6 +104,11 @@ pub extern "C" fn fluxa_renderer_take_launch_sound() -> bool {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn fluxa_renderer_set_network_metered(metered: bool) {
+    fluxa_host::set_network_metered(metered);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_video_attach(layer: *mut c_void, config_dir: *const c_char) {
     if let Some(directory) = unsafe { text(config_dir) } {
         stage().set_config_dir(PathBuf::from(directory));

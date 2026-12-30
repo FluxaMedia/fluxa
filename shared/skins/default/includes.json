@@ -1979,7 +1979,7 @@
       },
       {
         "type": "video",
-        "when": "settings.autoplayTrailer",
+        "when": "detail.heroTrailer",
         "props": {
           "item": "{detail.id}",
           "urls": "{detail.trailerUrls}",

@@ -1099,7 +1099,7 @@ fn one_public_variable_reaches_the_scales_built_on_it() {
     ]);
     assert_eq!(problems, []);
     let radius = |name: &str| cascade::base_in(&sheet, name, &[]).radius;
-    assert_eq!(radius("poster-art"), Corner::Px(20.0));
+    assert_eq!(radius("expanded-scrim"), Corner::Px(20.0));
     assert_eq!(radius("menu-sheet"), Corner::Px(32.0));
     assert!(cascade::base_in(&sheet, "card-title", &[]).hidden);
 }

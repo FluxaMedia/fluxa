@@ -24,6 +24,7 @@ pub mod player;
 pub mod poster_ratings;
 pub mod poster_release;
 pub mod poster_sashes;
+pub mod preferences;
 mod profile;
 mod services;
 mod settings;

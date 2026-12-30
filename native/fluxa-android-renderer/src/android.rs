@@ -453,6 +453,15 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_takeHapt
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_setNetworkMeteredNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    metered: bool,
+) {
+    fluxa_host::set_network_metered(metered);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_setReduceMotionNative(
     _env: EnvUnowned<'_>,
     _class: JClass<'_>,

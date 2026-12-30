@@ -100,6 +100,9 @@ impl Gpu {
         }
         fluxa_ui::set_liquid_glass(settings.bool_value("liquidGlass"));
         fluxa_ui::set_poster_landscape(settings.poster_landscape());
+        fluxa_theme::theme::set_style_flags(fluxa_core::preferences::look::style_flags(
+            &settings.values,
+        ));
         fluxa_ui::set_nav_language(&home.language);
         fluxa_ui::set_poster_overlays(
             &self.ui,
