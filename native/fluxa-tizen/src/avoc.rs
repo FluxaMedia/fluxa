@@ -203,6 +203,16 @@ fn run(playing: &AtomicBool) {
             store(now, source.as_ref());
         }
     }
+    // The first reading comes before the TV has seen much of the video: 1 is HDR10, 3 HDR10+.
+    let mut shown = now.hdr_type;
+    for _ in 0..24 {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let kind = service.hdr_type();
+        if kind != shown {
+            eprintln!("avoc: the TV's HDR type is now {kind:?}, was {shown:?}");
+            shown = kind;
+        }
+    }
 }
 
 fn store(settings: PictureSettings, source: Option<&LookSource>) {
@@ -427,6 +437,10 @@ impl Service {
             }
             Ok(Self { glib, connection })
         }
+    }
+
+    fn hdr_type(&self) -> Option<i32> {
+        self.call("GetHdrType", None).ok().map(|values| values[0])
     }
 
     /// Errors are logged only on the first reading, not on every one after it.

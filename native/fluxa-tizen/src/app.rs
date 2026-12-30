@@ -314,14 +314,17 @@ unsafe extern "C" fn on_presentable(_: *mut c_void) {
 }
 
 pub(crate) fn wake(tv: &Tv) {
-    let pending = TICK.replace(null_mut());
-    if !pending.is_null() {
-        unsafe { (tv.ecore.ecore_timer_del)(pending) };
-    }
     schedule(&tv.ecore, 0.0);
 }
 
+/// There is one timer only. A wake that came while the loop was in `on_tick` has made one
+/// already: left alone, both would go on for good, and every video added another.
 fn schedule(ecore: &Ecore, delay: f64) {
+    let pending = TICK.replace(null_mut());
+    let delay = if pending.is_null() { delay } else { delay.min(SOONEST_TICK) };
+    if !pending.is_null() {
+        unsafe { (ecore.ecore_timer_del)(pending) };
+    }
     TICK.set(unsafe { (ecore.ecore_timer_add)(delay, on_tick, null()) });
 }
 

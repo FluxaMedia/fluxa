@@ -651,6 +651,7 @@ impl Gpu {
                     Ok(())
                 })?;
             } else {
+                let damage = drawn.as_ref().and_then(|_| mounted.renderer.damage());
                 self.presenter.show(presenter::Frame {
                     surface: surface.clone(),
                     source: mounted
@@ -661,6 +662,7 @@ impl Gpu {
                     hook: pre_present.cloned(),
                     commands: drawn.take(),
                     picture: crate::render::refresh::taken_picture(),
+                    damage,
                 });
             }
             timer.mark("present");
@@ -721,7 +723,7 @@ fn note_window(largest: [u32; 4]) {
             .collect::<Vec<_>>()
             .join(", ")
     ));
-    host_log(format!("window seq: {}", std::mem::take(&mut seen.2).join(" ")));
+    seen.2.clear();
     seen.0 = None;
 }
 

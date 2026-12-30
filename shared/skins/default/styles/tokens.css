@@ -270,9 +270,9 @@
 @media (form: tv) {
   :root {
     --page-padding: 48px;
-    --continue-visible-cards: 3;
+    --continue-visible-cards: 3.6;
     --poster-card: calc(130px * var(--card-size));
-    --continue-card: calc(229px * var(--card-size));
+    --continue-card: calc(90% * var(--card-size));
     --horizontal-spacing: 11px;
     --control-corner: 8px;
     --radius-card: 8px;

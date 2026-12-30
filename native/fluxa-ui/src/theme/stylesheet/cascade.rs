@@ -387,6 +387,9 @@ pub(super) fn resolve_plan(
             };
             result = mix(result, target, t);
         }
+        if on && let Some(ringless) = patches.iter().rev().find_map(|patch| patch.ringless) {
+            result.ringless = ringless;
+        }
     }
     for (index, variant) in plan.variants.iter().enumerate() {
         let t = crate::theme::motion::ease(

@@ -645,12 +645,6 @@ impl Scene {
         &self.batches
     }
 
-    /// MEASURE
-    pub fn first_in(&self, scissor: [u32; 4]) -> Vec<Instance> {
-        let all = self.instances.iter().copied();
-        all.filter(|one| one.touches(scissor) && one.rect[2] < 100.0).take(2).collect()
-    }
-
     pub fn runs(&self, range: Range<u32>, scissor: [u32; 4]) -> Vec<Range<u32>> {
         let mut runs: Vec<Range<u32>> = Vec::new();
         for at in range {

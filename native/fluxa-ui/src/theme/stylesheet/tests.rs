@@ -1185,3 +1185,15 @@ fn a_part_is_found_by_its_class_and_by_what_holds_it() {
     assert_eq!(at("icon-btn", &["player"]), Some("player-button"));
     assert_eq!(at("synopsis-nothing", &[]), None);
 }
+
+#[test]
+fn outline_none_applies_on_the_first_frame_of_a_focus_fade() {
+    let sheet = Sheet::parse(".row { background: #111111; transition: fast; }\n.row:focus { outline: none; }")
+        .expect("parses");
+    let context = crate::gfx::Context::default();
+    let look = |focused| {
+        resolve_in(&context, &sheet, "row", Id::new("row"), State { focused, ..LIVE }, &[])
+    };
+    assert!(!look(false).ringless);
+    assert!(look(true).ringless);
+}

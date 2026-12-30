@@ -75,7 +75,7 @@ pub extern "C" fn fluxa_busy_ms() -> c_int {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
     let (kind, value) = (text(kind), text(value));
-    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "handover", "planes", "rate", "gpumeter", "gpukick", "memory", "exit"]
+    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "handover", "planes", "rate", "partial", "gpumeter", "gpukick", "memory", "exit"]
         .contains(&kind.as_str());
     if !known || (kind == "play" && !value.contains("://")) {
         return -1;
@@ -123,6 +123,11 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
                 eprintln!("network command: picture chip told {value} fps");
                 #[cfg(target_os = "linux")]
                 crate::video_path::set_rate(value.parse().unwrap_or(0.0));
+            }
+            "partial" => {
+                eprintln!("network command: window copying mode {value}");
+                #[cfg(target_os = "linux")]
+                wgpu::hal::gles::partial::set_mode(value.parse().unwrap_or(0));
             }
             "gpumeter" => {
                 #[cfg(target_os = "linux")]

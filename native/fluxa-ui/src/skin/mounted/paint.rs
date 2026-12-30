@@ -1450,6 +1450,8 @@ impl MountedSkin {
                     },
                 )]),
             );
+        } else {
+            crate::widgets::components::drop_ring(input_state.context, self.layer_base as u64);
         }
         {
             let mut ghosts = self.ghosts.borrow_mut();

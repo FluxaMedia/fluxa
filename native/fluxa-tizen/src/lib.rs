@@ -17,6 +17,8 @@ mod memory;
 #[cfg(target_os = "linux")]
 mod prof;
 #[cfg(target_os = "linux")]
+mod who;
+#[cfg(target_os = "linux")]
 mod remote;
 #[cfg(target_os = "linux")]
 mod stall;

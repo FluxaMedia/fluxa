@@ -1097,6 +1097,8 @@ impl crate::Instance for Instance {
             raw_window_handle: window_handle,
             swapchain: RwLock::new(None),
             swapper: std::sync::OnceLock::new(),
+            repaint: Default::default(),
+            extensions: Default::default(),
             api: inner.api,
             context_attributes: inner.context_attributes.clone(),
             srgb_kind: inner.srgb_kind,
@@ -1214,6 +1216,14 @@ pub struct Swapchain {
     sample_type: wgt::TextureSampleType,
 }
 
+#[derive(Debug, Default)]
+struct Repaint {
+    asked: bool,
+    synced: bool,
+    damage: super::partial::Damage,
+    history: super::partial::History,
+}
+
 #[derive(Debug)]
 pub struct Surface {
     egl: EglContext,
@@ -1224,6 +1234,8 @@ pub struct Surface {
     swapchain: RwLock<Option<Swapchain>>,
     srgb_kind: SrgbFrameBufferKind,
     swapper: std::sync::OnceLock<Option<super::swap::Swapper>>,
+    repaint: std::sync::Mutex<Repaint>,
+    extensions: std::sync::OnceLock<super::partial::Extensions>,
     api: khronos_egl::Enum,
     context_attributes: Vec<khronos_egl::Int>,
 }
@@ -1260,11 +1272,64 @@ impl Surface {
             .as_ref()
     }
 
+    fn extensions(&self) -> &super::partial::Extensions {
+        self.extensions.get_or_init(|| {
+            super::partial::Extensions::probe(&self.egl.instance, self.egl.display)
+        })
+    }
+
+    fn repaint_state(&self) -> std::sync::MutexGuard<'_, Repaint> {
+        self.repaint
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Returns the rectangles to draw into the acquired texture, or `None` for all of it.
+    /// Drawing outside them after this call is undefined.
+    pub fn repaint(
+        &self,
+        context: &AdapterContext,
+        damage: super::partial::Damage,
+    ) -> super::partial::Damage {
+        let swapchain = self.swapchain.read();
+        let sc = swapchain.as_ref()?;
+        let damage = damage.filter(|_| !super::partial::whole_window());
+        let mut state = self.repaint_state();
+        state.asked = true;
+        if !direct_present() {
+            let damage = damage.filter(|_| state.synced);
+            state.synced = true;
+            state.damage = damage.clone();
+            return damage;
+        }
+        let _current = context.lock();
+        let repair = self.extensions().begin(
+            &self.egl.instance,
+            self.egl.display,
+            sc.surface,
+            &mut state.history,
+            damage,
+            sc.extent.height,
+        );
+        state.damage = repair.clone();
+        repair
+    }
+
+    fn take_repaint(&self) -> super::partial::Damage {
+        let mut state = self.repaint_state();
+        if !core::mem::take(&mut state.asked) {
+            state.synced = false;
+            state.history.clear();
+        }
+        state.damage.take()
+    }
+
     pub(super) unsafe fn present(
         &self,
         _suf_texture: super::Texture,
         context: &AdapterContext,
     ) -> Result<(), crate::SurfaceError> {
+        let damage = self.take_repaint();
         if !direct_present() {
             if let Some(swapper) = self.swapper() {
                 swapper.settle();
@@ -1288,6 +1353,8 @@ impl Surface {
                     width: sc.extent.width as i32,
                     height: sc.extent.height as i32,
                     fence,
+                    damage,
+                    extensions: *self.extensions(),
                 };
                 return match swapper.swap(job) {
                     true => Ok(()),
@@ -1353,9 +1420,15 @@ impl Surface {
             unsafe { gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None) };
         }
 
-        self.egl
-            .instance
-            .swap_buffers(self.egl.display, sc.surface)
+        let repair = damage.filter(|_| direct_present());
+        self.extensions()
+            .swap(
+                &self.egl.instance,
+                self.egl.display,
+                sc.surface,
+                repair.as_deref(),
+                sc.extent.height,
+            )
             .map_err(|e| {
                 log::error!("swap_buffers failed: {e}");
                 crate::SurfaceError::Lost
@@ -1563,6 +1636,7 @@ impl crate::Surface for Surface {
             }
         };
 
+        *self.repaint_state() = Repaint::default();
         let format_desc = device.shared.describe_texture_format(config.format);
         let gl = &device.shared.context.lock();
         if !direct_present() {

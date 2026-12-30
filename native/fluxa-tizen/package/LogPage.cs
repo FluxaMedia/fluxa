@@ -180,6 +180,7 @@ internal static class LogPage
             case "/cmd/gpukick": kind = "gpukick"; value = Param(query, "on"); break;
             case "/cmd/planes": kind = "planes"; value = ""; break;
             case "/cmd/rate": kind = "rate"; value = Param(query, "fps"); break;
+            case "/cmd/partial": kind = "partial"; value = Param(query, "value"); break;
             case "/cmd/exit": kind = "exit"; value = ""; break;
             default: return "commands: /cmd/play /cmd/profile /cmd/mpv /cmd/surface /cmd/key /cmd/media /cmd/action /cmd/exit";
         }

@@ -184,6 +184,9 @@ fn report(when: &str) {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn show(value: &str) {
+    if value == "who" {
+        return crate::who::look();
+    }
     let (trim, collect) = (value == "trim", value == "collect");
     std::thread::spawn(move || {
         report("now");
