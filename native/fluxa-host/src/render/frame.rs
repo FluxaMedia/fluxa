@@ -768,11 +768,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 crate::controls::ime::sync(state);
                 crate::controls::events::notify_input_focus(state);
                 let mut layout = frame.layout;
-                if state.home.form_factor == UiFormFactorJson::Tv {
-                    crate::menus::hover_tip::name_focused(state, &layout.focusable);
-                } else {
-                    crate::menus::hover_tip::update(state, layout.hovered);
-                }
+                crate::menus::hover_tip::update(state, layout.hovered);
                 crate::screens::detail_modal::apply(state);
                 if let Some(request) = layout.profiles.take() {
                     crate::screens::profiles::handle(state, request);

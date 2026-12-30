@@ -9,7 +9,6 @@
   .poster:focus { scale: 1.04; transition: fast; }
 
   .desktop-only { display: none; }
-  .tip { background: transparent; border: 0px solid transparent; box-shadow: none; padding: 0; }
 
   .tv-only { display: flex; }
 

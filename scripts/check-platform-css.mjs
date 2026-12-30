@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 const APPEARANCE = /(?:^|[{;\s])(background|color|border-color|border|box-shadow|backdrop-filter|border-radius|transition|animation)\s*:/g;
-const BUDGET = { "phone.css": 16, "tv.css": 73 };
+const BUDGET = { "phone.css": 16, "tv.css": 70 };
 
 let failed = false;
 for (const [file, budget] of Object.entries(BUDGET)) {
