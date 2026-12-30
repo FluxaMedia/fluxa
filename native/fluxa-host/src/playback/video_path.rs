@@ -48,7 +48,9 @@ pub struct Platform {
     pub buffers: fn() -> (Vec<*mut c_void>, Option<usize>),
     /// A free surface.
     pub take: fn() -> Option<usize>,
-    /// Shows a surface when due (in ns, below 0 if that has passed; None: at once), or gives it back undrawn.
+    /// The platform's clock, in ns.
+    pub now: fn() -> i64,
+    /// Shows a surface when due (on that clock; None: at once), or gives it back undrawn.
     pub give: fn(usize, bool, Option<i64>),
     pub stop: fn(),
     /// How often the display got another picture on the layer of the windows.
@@ -618,12 +620,24 @@ impl VideoPath {
     pub(super) fn give(&self, index: usize, due: Option<Instant>) {
         // Overdue has to stay overdue: cut off at now, every picture that took
         // long to draw moved the rhythm.
-        let now = Instant::now();
-        let wait = due.map(|due| match due.checked_duration_since(now) {
-            Some(ahead) => ahead.as_nanos() as i64,
-            None => -(now.duration_since(due).as_nanos() as i64),
+        // Asked again if this thread lost its core between the two clocks.
+        let mut best: Option<(Duration, Instant, i64)> = None;
+        for _ in 0..8 {
+            let now = Instant::now();
+            let time = (self.platform.now)();
+            let apart = now.elapsed();
+            if best.is_none_or(|(least, ..)| apart < least) {
+                best = Some((apart, now, time));
+            }
+            if apart < Duration::from_micros(200) {
+                break;
+            }
+        }
+        let due = due.zip(best).map(|(due, (_, now, time))| match due.checked_duration_since(now) {
+            Some(ahead) => time + ahead.as_nanos() as i64,
+            None => time - now.duration_since(due).as_nanos() as i64,
         });
-        (self.platform.give)(index, true, wait);
+        (self.platform.give)(index, true, due);
     }
 
     pub(super) fn give_back(&self, index: usize) {

@@ -23,7 +23,8 @@ unsafe extern "C" {
     fn fluxa_video_path_shown() -> c_int;
     fn fluxa_video_path_buffers(buffers: *mut *mut c_void, pattern: *mut c_int) -> c_int;
     fn fluxa_video_path_take() -> c_int;
-    fn fluxa_video_path_give(index: c_int, drawn: c_int, due_in: i64);
+    fn fluxa_video_path_give(index: c_int, drawn: c_int, due: i64);
+    fn fluxa_video_path_now() -> i64;
     fn fluxa_video_path_stop();
     fn fluxa_video_path_refresh() -> f64;
     fn fluxa_video_path_window_changes() -> u32;
@@ -90,9 +91,9 @@ pub fn register() {
             (buffers[..count].to_vec(), usize::try_from(pattern).ok())
         },
         take: || usize::try_from(unsafe { fluxa_video_path_take() }).ok(),
-        give: |index, drawn, due_in: Option<i64>| unsafe {
-            let due_in = due_in.unwrap_or(i64::MIN);
-            fluxa_video_path_give(index as c_int, drawn.into(), due_in);
+        now: || unsafe { fluxa_video_path_now() },
+        give: |index, drawn, due: Option<i64>| unsafe {
+            fluxa_video_path_give(index as c_int, drawn.into(), due.unwrap_or(0));
         },
         window_changes: || unsafe { fluxa_video_path_window_changes() },
         stop: || unsafe { fluxa_video_path_stop() },

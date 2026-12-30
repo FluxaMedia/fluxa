@@ -799,6 +799,8 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         matches!(get("hi10pScreen"), Some("tv" | "tvplain" | "chip" | "chiponce" | "onepass")),
         std::sync::atomic::Ordering::Relaxed,
     );
+    // mpv starts the sound when the first picture is drawn, not before the path is open.
+    set_env("MPV_START_DRAWN", if super::video_path::wanted() { "1" } else { "0" });
     super::video_path::ANNOUNCE.store(
         get("hi10pScreen") != Some("tvplain"),
         std::sync::atomic::Ordering::Relaxed,
@@ -849,8 +851,8 @@ fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
         let _ = std::fs::create_dir_all(&shaders);
         options.push(("gpu-shader-cache-dir", shaders.to_string_lossy().into_owned()));
     }
-    // Decoder threads for videos mpv decodes (Hi10P); the TV app sets 4.
-    if let Some(threads) = get("hi10pThreads").filter(|n| ["2", "3", "5", "6"].contains(n)) {
+    // Decoder threads for videos mpv decodes (Hi10P); the TV app sets 3.
+    if let Some(threads) = get("hi10pThreads").filter(|n| ["2", "3", "4", "5", "6"].contains(n)) {
         eprintln!("decoder threads: {threads}");
         options.push(("vd-lavc-threads", threads.to_owned()));
     }

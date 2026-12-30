@@ -164,7 +164,8 @@ static int refresh(struct screen *s, uint32_t *number, int64_t *at)
 struct pace { double at, step, bias; int64_t due; int settled, odd; uint32_t slot; int began;
               double raw, off; /* the last step, and how far the due time was from the count */
               int away; /* due times in a row that were far from it */
-              double odd_step; /* the last step that did not fit */ };
+              double odd_step; /* the last step that did not fit */
+              int waited; /* the last picture stayed for longer than the video says */ };
 
 static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number, int64_t shown,
                       double period, double usual_step)
@@ -198,8 +199,16 @@ static uint32_t place(struct pace *p, int64_t due, int64_t lead, uint32_t number
          * again, so the count goes on in whole pictures; it only moves when
          * three in a row say so. */
         double pictures = round(step / p->step);
+        /* A picture that waited, for the sound after a jump, did not wait for a whole
+         * number of them. Counted on as if, the next ones were up to half a picture off,
+         * and the count took that back at the fourth one: 3 refreshes, then 1. */
+        p->waited = pictures > 1 && fabs(step / p->step - pictures) * p->step > 0.3;
         at += p->step * (pictures < 1 ? 1 : pictures);
         p->raw = step;
+        if (p->waited) {
+            at = ideal;
+            p->settled = 0;
+        }
         p->off = ideal - at;
         p->away = fabs(p->off) > 0.75 ? p->away + 1 : 0;
         if (p->away >= 3 || fabs(p->off) > 1.5) {
@@ -988,9 +997,9 @@ static struct {
  * measures next is then the picture, not the pause before it. */
 /* On the main plane too. There the drawing thread waited, for 100 ms at most: longer
  * ones were shown unfinished, and mpv drew into textures that were still being read.
- * Yet 6 of 12 seeks then had a picture that stood, with the old way 1: after a seek the
- * processor is what is short, not the GPU. So only with "/cmd/gpukick?on=3". */
-static _Atomic int wait_elsewhere = 0;
+ * With three decoder threads it is better this way: 2 uneven pictures in 72 s against 6.
+ * "/cmd/gpukick?on=2" turns it off. */
+static _Atomic int wait_elsewhere = 1;
 
 void fluxa_video_path_wait_elsewhere(int on)
 {
@@ -1325,6 +1334,12 @@ static void show_pictures(void *gfx, void *egl)
                 int three_two = fabs(pace.step - 2.5) < 0.05;
                 int broken = three_two && (gap < 2 || gap > 3 || gap == last_gap);
                 double moved = pace.off * screen.period / 1e6;
+                /* Longer than two pictures missing: it was told to stay, mostly for the
+                 * sound after a jump. Not uneven, but never kept quiet either. */
+                if (broken && pace.raw > 5.5) {
+                    SAY("a picture stayed for %d refreshes, %.2f were asked for", gap, pace.raw);
+                    broken = 0;
+                }
                 if ((broken || fabs(moved) > 6) && S.told++ < 12)
                     SAY("%s: on screen %d refreshes after %d | due time %+.1f ms off the count, %.2f refreshes "
                         "after the last | drawn %.1f ms before its time | %d waiting",
@@ -1513,11 +1528,15 @@ int fluxa_video_path_take(void)
     return found;
 }
 
-/* The picture is drawn (or, if not, given back). `due_in` ns from now, or
- * below 0 to show it at once. */
-void fluxa_video_path_give(int index, int drawn, int64_t due_in)
+/* The picture is drawn (or, if not, given back). `due` on now_ns(), or
+ * 0 to show it at once. */
+int64_t fluxa_video_path_now(void)
 {
-    int64_t due = now_ns() + due_in;
+    return now_ns();
+}
+
+void fluxa_video_path_give(int index, int drawn, int64_t due)
+{
     void *fence = drawn ? drawn_fence() : NULL;
     if (fence && !P.second && !wait_elsewhere) {
         int64_t from = now_ns();
@@ -1535,7 +1554,7 @@ void fluxa_video_path_give(int index, int drawn, int64_t due_in)
     pthread_mutex_lock(&P.lock);
     P.use[index] = drawn ? QUEUED : FREE;
     if (drawn) {
-        P.due[index] = due_in == INT64_MIN ? 0 : due;
+        P.due[index] = due;
         void *old = P.fence[index];
         P.fence[index] = fence;
         fence = old;

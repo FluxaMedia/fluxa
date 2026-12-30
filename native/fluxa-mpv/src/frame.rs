@@ -343,16 +343,87 @@ impl MpvRenderState {
             .is_some_and(|(_, flags)| flags & DECODED_BY_TV != 0)
     }
 
+    /// Whether a picture decoded on the processor waits to be drawn, due or not. The
+    /// first one of a video has no time yet: that only comes with the sound.
+    pub fn next_frame_from_processor(&self) -> bool {
+        const FROM_PROCESSOR: u64 = 1 << 34;
+        self.frame_info()
+            .is_some_and(|(_, flags)| flags & FROM_PROCESSOR != 0)
+    }
+
+    /// When the picture drawn last is due. None if it was no new one.
+    pub fn drawn_frame_due_at(&self) -> Option<std::time::Instant> {
+        const MPV_RENDER_PARAM_FLUXA_DRAWN_TIME: c_int = 1002;
+        if self.render_context.is_null() {
+            return None;
+        }
+        let get_info = self.api.mpv_render_context_get_info?;
+        let mut time = 0i64;
+        let param = MpvRenderParam {
+            param_type: MPV_RENDER_PARAM_FLUXA_DRAWN_TIME,
+            data: (&mut time as *mut i64).cast(),
+        };
+        if unsafe { get_info(self.render_context, param) } < 0 || time <= 0 {
+            return None;
+        }
+        self.at(time)
+    }
+
+    /// Now, on mpv's clock and on ours. Asked again if something came in between.
+    fn both_clocks(&self) -> Option<(i64, std::time::Instant)> {
+        let mpv_now = self.api.mpv_get_time_ns?;
+        let mut best: Option<(std::time::Duration, i64, std::time::Instant)> = None;
+        let mut first = None;
+        for _ in 0..8 {
+            let before = std::time::Instant::now();
+            let time = unsafe { mpv_now(self.handle) };
+            let apart = before.elapsed();
+            first.get_or_insert(apart);
+            if best.is_none_or(|(least, ..)| apart < least) {
+                best = Some((apart, time, before));
+            }
+            if apart < std::time::Duration::from_micros(200) {
+                break;
+            }
+        }
+        let first = first?;
+        if first > std::time::Duration::from_millis(3) {
+            eprintln!("video path: {:.1} ms between two clocks, asked again", first.as_secs_f64() * 1e3);
+        }
+        best.map(|(_, time, before)| (time, before))
+    }
+
+    fn at(&self, target_time: i64) -> Option<std::time::Instant> {
+        let (mpv_now, now) = self.both_clocks()?;
+        let wait = target_time - mpv_now;
+        if !(-500_000_000..1_000_000_000).contains(&wait) {
+            return None;
+        }
+        let off = std::time::Duration::from_nanos(wait.unsigned_abs());
+        if wait < 0 { now.checked_sub(off) } else { Some(now + off) }
+    }
+
+    /// When the next timed frame is due.
+    pub fn next_frame_due_at(&self) -> Option<std::time::Instant> {
+        let (target_time, flags) = self.frame_info()?;
+        // As in next_frame_wait().
+        if flags & 1 == 0 || flags & 6 != 0 || target_time <= 0 {
+            return None;
+        }
+        self.at(target_time)
+    }
+
     fn next_frame_info(&self) -> Option<(std::time::Duration, u64)> {
         let (wait, flags) = self.next_frame_wait()?;
         Some((std::time::Duration::from_nanos(u64::try_from(wait).ok()?), flags))
     }
 
-    fn next_frame_wait(&self) -> Option<(i64, u64)> {
+    /// The target time and flags of the next frame, as mpv tells them.
+    fn frame_info(&self) -> Option<(i64, u64)> {
         if self.render_context.is_null() {
             return None;
         }
-        let (get_info, now_ns) = (self.api.mpv_render_context_get_info?, self.api.mpv_get_time_ns?);
+        let get_info = self.api.mpv_render_context_get_info?;
         #[repr(C)]
         struct FrameInfo {
             flags: u64,
@@ -366,16 +437,22 @@ impl MpvRenderState {
         if unsafe { get_info(self.render_context, param) } < 0 {
             return None;
         }
+        Some((info.target_time, info.flags))
+    }
+
+    fn next_frame_wait(&self) -> Option<(i64, u64)> {
+        let now_ns = self.api.mpv_get_time_ns?;
+        let (target_time, flags) = self.frame_info()?;
         // PRESENT (1), not REDRAW (2) or REPEAT (4): a new timed frame.
-        if info.flags & 1 == 0 || info.flags & 6 != 0 || info.target_time <= 0 {
+        if flags & 1 == 0 || flags & 6 != 0 || target_time <= 0 {
             return None;
         }
         // target_time is on mpv's nanosecond clock (vo_frame pts), not the
         // microsecond one the API notes name.
-        let wait = info.target_time - unsafe { now_ns(self.handle) };
+        let wait = target_time - unsafe { now_ns(self.handle) };
         (-500_000_000..1_000_000_000)
             .contains(&wait)
-            .then_some((wait, info.flags))
+            .then_some((wait, flags))
     }
 
     pub fn report_swap(&mut self) {

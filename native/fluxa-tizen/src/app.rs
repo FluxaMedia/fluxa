@@ -135,11 +135,13 @@ fn start(app: App) -> Result<Tv, String> {
             ("ao", "esplus".into()),
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
             ("audio-channels", "stereo".into()),
-            // Hi10P, decoded and drawn by mpv: one decoder thread per core, no
+            // Hi10P, decoded and drawn by mpv: three decoder threads, which leaves a
+            // core for drawing and the GPU's driver (four: 15 uneven pictures in 72 s
+            // of the heaviest opening, three: 6), no
             // direct rendering (it hung on the first picture), late pictures
             // dropped in the decoder, the cheapest drawing. Nothing here
             // touches a video the TV decodes.
-            ("vd-lavc-threads", "4".into()),
+            ("vd-lavc-threads", "3".into()),
             ("vd-lavc-dr", "no".into()),
             ("framedrop", "decoder+vo".into()),
             // Picture times come from how much sound the TV has left, and that

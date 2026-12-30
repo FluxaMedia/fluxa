@@ -587,6 +587,7 @@ fn run(
     }
     let mut colors = 0;
     let mut one_pass_failed = false;
+    let mut untold = 0;
     let mut probe = None;
     let mut probe_tried = !super::video_path::Probe::wanted();
     while !stop.load(Ordering::Acquire) {
@@ -635,9 +636,15 @@ fn run(
         let second = !path_tried
             && super::video_path::second_plane_wanted()
             && render.next_frame_decoded_by_tv();
+        // Opening takes 0.3 to 0.5 s. Begun at the first picture with a time, the sound ran
+        // by then and the first ten pictures were over; mpv waits for this one to be drawn.
+        let ours = !path_tried
+            && super::video_path::wanted()
+            && render.next_frame_from_processor();
         if !path_tried
-            && let Some((_, on_tv_plane)) =
-                render.next_frame_due_in().or(second.then_some((Duration::ZERO, false)))
+            && let Some((_, on_tv_plane)) = render
+                .next_frame_due_in()
+                .or((second || ours).then_some((Duration::ZERO, false)))
         {
             path_tried = true;
             if second {
@@ -696,11 +703,8 @@ fn run(
             };
             update = false;
             let began = Instant::now();
-            let due = render.next_frame_due_in_ns().and_then(|wait| {
-                let off = Duration::from_nanos(wait.unsigned_abs());
-                if wait < 0 { began.checked_sub(off) } else { Some(began + off) }
-            });
-            pace.note(due.map(|due| due - began), began);
+            let due = render.next_frame_due_at();
+            pace.note(due.map(|due| due.saturating_duration_since(began)), began);
             let framebuffer = path.framebuffer(index);
             let (width, height) = (size[0] as i32, size[1] as i32);
             if path.second_plane() {
@@ -727,6 +731,16 @@ fn run(
             if let Ok(mut cpu) = cpu_ns.lock() {
                 cpu.push(began.elapsed().as_nanos() as u64);
             }
+            // It came after the question above. Without its time it was shown at once,
+            // and the next one looked two pictures away.
+            let due = due.or_else(|| {
+                let at = render.drawn_frame_due_at()?;
+                if untold < 20 {
+                    untold += 1;
+                    eprintln!("video path: a picture came while it was asked for");
+                }
+                Some(at)
+            });
             path.give(index, due);
             render.report_swap();
             continue;
