@@ -116,6 +116,24 @@ fn crop(uv: Rect, motion: [f32; 3]) -> Rect {
     crate::gfx::rect_around(center, size)
 }
 
+struct Sizes {
+    genres: f32,
+    title: f32,
+    logo: Vec2,
+}
+
+/// Text follows the short side, so it does not outgrow the width of a phone held upright. The logo
+/// gets more of that width.
+fn sizes(width: f32, height: f32) -> Sizes {
+    let short = width.min(height);
+    let logo_width = if height > width { 0.62 } else { 0.36 };
+    Sizes {
+        genres: (short * 0.034).clamp(14.0, 34.0),
+        title: (short * 0.085).clamp(24.0, 84.0),
+        logo: Vec2::new(width * logo_width, height * 0.2),
+    }
+}
+
 pub fn ambient_nodes(
     context: &crate::gfx::Context,
     viewport: Viewport,
@@ -179,14 +197,15 @@ pub fn ambient_nodes(
     }
     let margin = (viewport.width * 0.06).max(32.0);
     let width = viewport.width - margin * 2.0;
-    let genres_size = (viewport.height * 0.034).clamp(14.0, 34.0);
-    let title_size = (viewport.height * 0.085).clamp(24.0, 84.0);
+    let sizes = sizes(viewport.width, viewport.height);
+    let genres_size = sizes.genres;
+    let title_size = sizes.title;
     let genres_y = screen.bottom() - viewport.height * 0.1;
     let title_bottom = genres_y - genres_size * 1.6;
     let title_alpha = ease(stage.title) * overlay;
     let title_rise = (1.0 - ease_out(stage.title)) * TITLE_RISE;
     let logo = view.logo.as_deref().filter(|url| !url.trim().is_empty());
-    let logo_bounds = Vec2::new(viewport.width * 0.36, viewport.height * 0.2);
+    let logo_bounds = sizes.logo;
     let logo_target = crate::artwork_target_size(logo_bounds, context.pixels_per_point());
     let logo_texture = assets.texture_for(logo, logo_target, ArtworkPriority::Hero);
     if let Some((texture, [width, height])) = logo_texture.zip(assets.texture_size(logo)) {
@@ -252,6 +271,18 @@ pub fn ambient_nodes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upright_phones_get_phone_sized_text() {
+        let phone = sizes(411.0, 918.0);
+        assert!(phone.genres < 18.0, "{}", phone.genres);
+        assert!(phone.title < 40.0, "{}", phone.title);
+        assert!(phone.logo.x > 411.0 * 0.5);
+        let tv = sizes(960.0, 540.0);
+        assert_eq!(tv.genres, 540.0 * 0.034);
+        assert_eq!(tv.title, 540.0 * 0.085);
+        assert_eq!(tv.logo, Vec2::new(960.0 * 0.36, 540.0 * 0.2));
+    }
 
     #[test]
     fn text_arrives_after_the_backdrop_starts() {
