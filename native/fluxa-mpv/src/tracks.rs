@@ -15,6 +15,7 @@ pub(super) struct Track {
     external_filename: Option<String>,
     external: bool,
     forced: bool,
+    commentary: bool,
     selected: bool,
     /// 1 for the second subtitles.
     place: Option<i64>,
@@ -81,6 +82,7 @@ pub(super) fn parse(list: &Value) -> Vec<Track> {
             external_filename: text(&track["external-filename"]),
             external: flag(&track["external"]),
             forced: flag(&track["forced"]),
+            commentary: flag(&track["commentary"]) || flag(&track["visual-impaired"]),
             selected: flag(&track["selected"]),
             place: track["main-selection"].as_i64(),
         })
@@ -173,6 +175,7 @@ pub(super) fn options(all: &[Track], track_type: &str) -> Vec<PlayerTrackOption>
             source,
             external: track.external,
             forced: track.forced,
+            commentary: track.commentary,
             format,
         });
     }

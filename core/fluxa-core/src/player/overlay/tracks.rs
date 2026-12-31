@@ -13,7 +13,19 @@ struct AudioTrackIn {
     #[serde(default)]
     language: Option<String>,
     #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    commentary: bool,
+    #[serde(default)]
     is_selected: bool,
+}
+
+/// Someone talking about the film, or describing its pictures.
+fn is_side_track(label: Option<&str>) -> bool {
+    let label = label.unwrap_or_default().to_lowercase();
+    ["commentary", "descriptive", "description", "described"]
+        .iter()
+        .any(|word| label.contains(word))
 }
 
 fn canonical_language(language: &str) -> String {
@@ -129,6 +141,9 @@ fn pick_by_audio(input: &TrackInput, languages: &[String], audio: &str) -> Optio
         let styled = format.contains("ass") || format.contains("ssa");
         let picture = ["pgs", "vobsub", "dvd", "dvb"].iter().any(|name| format.contains(name));
         let format = if styled { 0 } else { 1 + u8::from(picture) };
+        if track.commentary || is_side_track(Some(&track.label)) {
+            return None;
+        }
         match (subtitle_kind(track), signs_only) {
             (SubtitleKind::Signs, true) if styled => Some((0, format)),
             (SubtitleKind::Forced, true) => Some((1 + u8::from(!styled), format)),
@@ -256,28 +271,25 @@ fn pick_audio(input: &TrackInput) -> Option<String> {
     if tracks.is_empty() {
         return None;
     }
+    let side = |track: &AudioTrackIn| {
+        track.commentary || is_side_track(track.label.as_deref())
+    };
+    let normal: Vec<_> = tracks.iter().filter(|track| !side(track)).collect();
+    // Of several tracks in the language: the one the player opened with, else the
+    // file's first. A commentary is never taken, not even as the only one in it.
     wanted_audio_languages(input)
         .into_iter()
-        .find(|language| {
-            tracks
+        .find_map(|language| {
+            normal
                 .iter()
-                .any(|track| track_language(track) == *language)
+                .filter(|track| track_language(track) == language)
+                .min_by_key(|track| !track.is_selected)
         })
-        .and_then(|language| {
-            let request = json!({
-                "tracksJson": json!(tracks.iter().map(|track| json!({
-                    "id": track.id,
-                    "language": track_language(track),
-                    "isSelected": track.is_selected,
-                })).collect::<Vec<_>>()).to_string(),
-                "preferredLanguage": language,
-            });
-            let picked =
-                crate::player::playback::policy::select_audio_track_json(&request.to_string())?;
-            serde_json::from_str::<Option<String>>(&picked)
-                .ok()
-                .flatten()
+        .or_else(|| {
+            let opened = tracks.iter().any(|track| track.is_selected && side(track));
+            normal.first().filter(|_| opened)
         })
+        .map(|track| track.id.clone())
 }
 
 fn track_language(track: &AudioTrackIn) -> String {
@@ -398,6 +410,38 @@ mod tests {
         assert_eq!(languages(Value::Null, false), json!(["en"]));
         assert_eq!(languages(json!("jpn"), false), json!(["ja", "en"]));
         assert_eq!(languages(Value::Null, true), json!(["ja", "en"]));
+    }
+
+    #[test]
+    fn a_commentary_is_not_taken_for_the_audio() {
+        let picked = |selected: &str| {
+            let track = |id: &str, label: &str, language: &str| {
+                json!({"id": id, "label": label, "language": language, "isSelected": id == selected})
+            };
+            plan(json!({
+                "audioTracks": [
+                    track("1", "", "eng"),
+                    track("2", "", "jpn"),
+                    track("3", "AC-3 5.1", "eng"),
+                    track("4", "Audio Commentary", "eng")
+                ],
+                "prefs": {"preferredAudioLanguage": "en"}
+            }))["audioId"]
+                .clone()
+        };
+        assert_eq!(picked("1"), "1");
+        assert_eq!(picked("2"), "1");
+        assert_eq!(picked("3"), "3");
+        assert_eq!(picked("4"), "1");
+        // Marked by the file, better sound, the only one in English: still not it.
+        let marked = plan(json!({
+            "audioTracks": [
+                {"id": "7", "label": "TrueHD 7.1", "language": "eng", "commentary": true, "isSelected": true},
+                {"id": "8", "label": "Stereo", "language": "jpn"}
+            ],
+            "prefs": {"preferredAudioLanguage": "en"}
+        }));
+        assert_eq!(marked["audioId"], "8");
     }
 
     #[test]

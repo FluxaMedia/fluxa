@@ -323,9 +323,13 @@ pub(in super::super) fn restore_tracks(
     let pick = |subtitle: bool, language: &str| {
         tracks
             .iter()
-            .find(|track| {
-                track.subtitle == subtitle && language_of(track).as_deref() == Some(language)
+            .filter(|track| {
+                track.subtitle == subtitle
+                    && !track.commentary
+                    && language_of(track).as_deref() == Some(language)
             })
+            // The track that is on already, before another in its language.
+            .min_by_key(|track| !track.selected)
             .map(|track| track.id.clone())
     };
     let mut selection = TrackSelection::default();

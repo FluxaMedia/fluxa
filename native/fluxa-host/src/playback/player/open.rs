@@ -30,6 +30,7 @@ pub(crate) fn preview_scene(state: &mut RendererState, scene: &str) {
             selected,
             external: false,
             forced: false,
+            commentary: false,
             format: (!subtitle).then(|| "Stereo · AAC".to_owned()),
         };
     let style = menu::saved_style(&state.settings);

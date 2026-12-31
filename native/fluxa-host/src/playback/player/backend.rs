@@ -71,6 +71,7 @@ pub struct VideoTrack {
     pub selected: bool,
     pub external: bool,
     pub forced: bool,
+    pub commentary: bool,
     pub format: Option<String>,
 }
 

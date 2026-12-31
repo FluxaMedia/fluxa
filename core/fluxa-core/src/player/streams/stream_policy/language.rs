@@ -253,6 +253,8 @@ pub(crate) struct SubtitleSelectionTrack {
     pub(crate) forced: bool,
     #[serde(default)]
     pub(crate) format: Option<String>,
+    #[serde(default)]
+    pub(crate) commentary: bool,
 }
 pub(crate) fn find_preferred_subtitle_index_in_tracks(
     tracks: &[SubtitleSelectionTrack],

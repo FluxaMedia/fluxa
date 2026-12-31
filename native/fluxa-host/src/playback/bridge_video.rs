@@ -222,6 +222,7 @@ impl VideoBridge {
                     selected: flag(item, "selected"),
                     external: flag(item, "external"),
                     forced: flag(item, "forced"),
+                    commentary: flag(item, "commentary"),
                     format: text(item, "format"),
                 })
             })

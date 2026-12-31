@@ -644,6 +644,8 @@ pub struct PlayerTrackOption {
     pub source: Option<String>,
     pub external: bool,
     pub forced: bool,
+    /// Someone talking about the film, or describing its pictures.
+    pub commentary: bool,
     pub format: Option<String>,
 }
 

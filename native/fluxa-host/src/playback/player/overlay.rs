@@ -460,7 +460,13 @@ fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profil
         .iter()
         .filter(|track| !track.subtitle)
         .map(|track| {
-            json!({"id": track.id, "language": track.language, "isSelected": track.selected})
+            json!({
+                "id": track.id,
+                "label": track.title,
+                "language": track.language,
+                "isSelected": track.selected,
+                "commentary": track.commentary,
+            })
         })
         .collect();
     let subtitles: Vec<Value> = tracks
@@ -473,6 +479,7 @@ fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profil
                 "language": track.language,
                 "forced": track.forced,
                 "format": track.format,
+                "commentary": track.commentary,
             })
         })
         .collect();
