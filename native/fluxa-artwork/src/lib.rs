@@ -16,10 +16,13 @@ pub use decode::{PlatformDecoder, set_platform_decoder};
 #[cfg(test)]
 use fetcher::*;
 mod blocks;
+mod resample;
 pub use blocks::{BlockFormat, Packed, resident_estimate, set_block_format};
+mod faces;
+pub use faces::look_for_faces;
 mod framing;
 use framing::*;
-pub use framing::{FROST_SIZE, column_profile, framing_center};
+pub use framing::{FROST_SIZE, Framing};
 mod wash;
 pub use wash::{WASH_SIZE, neutral_wash, wash};
 mod cache;
@@ -29,7 +32,8 @@ use gate::*;
 pub use cache::limit_disk_cache;
 use cache::*;
 
-use image::{ImageReader, RgbaImage, imageops::FilterType};
+use image::{ImageReader, RgbaImage};
+use resample::{Filter, premultiply, resample};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -142,7 +146,7 @@ pub struct PreparedArtwork {
     pub animation_requested: bool,
     pub transparent_ratio: f32,
     pub tones: [[u8; 3]; 2],
-    pub focus: std::sync::Arc<[f32]>,
+    pub focus: std::sync::Arc<Framing>,
     pub frost: std::sync::Arc<[u8]>,
 }
 
@@ -150,7 +154,7 @@ pub struct PreparedArtwork {
 struct Cooked {
     packed: Packed,
     tones: [[u8; 3]; 2],
-    focus: std::sync::Arc<[f32]>,
+    focus: std::sync::Arc<Framing>,
     frost: std::sync::Arc<[u8]>,
 }
 

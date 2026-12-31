@@ -35,11 +35,22 @@ targetTemplates:
       - path: ../../shared/brand/audio/raw/launch.m4a
     dependencies:
       - framework: Vendor/Libmpv.xcframework
+        embed: false
       - sdk: UIKit.framework
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
       - sdk: GameController.framework
       - sdk: AVFoundation.framework
+      - sdk: AVKit.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreText.framework
+      - sdk: CoreVideo.framework
+      - sdk: VideoToolbox.framework
+      - sdk: libc++.tbd
+      - sdk: libz.tbd
+      - sdk: libbz2.tbd
+      - sdk: libiconv.tbd
     preBuildScripts:
       - name: Fetch libmpv
         script: scripts/fetch-libmpv.sh

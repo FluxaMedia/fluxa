@@ -50,16 +50,12 @@ fn download(item: &Value, language: &str) -> Value {
         "notifications.download_complete_title"
     };
     let name = item["name"].as_str().unwrap_or_default();
-    let body = match numbers(item) {
-        Some([season, episode]) => format!(
+    let body = match (item["season"].as_i64(), item["episode"].as_i64()) {
+        (Some(season), Some(episode)) => format!(
             "{name} · {}",
-            filled(
-                "player.next_episode_number_format",
-                language,
-                &[&season, &episode]
-            )
+            fluxa_ui::numbered_episode(language, season, episode)
         ),
-        None => name.to_owned(),
+        _ => name.to_owned(),
     };
     json!({
         "type": "show",

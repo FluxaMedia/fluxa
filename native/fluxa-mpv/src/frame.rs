@@ -111,6 +111,7 @@ impl MpvRenderState {
             },
         ];
 
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -168,6 +169,7 @@ impl MpvRenderState {
                 data: ptr::null_mut(),
             },
         ];
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -218,6 +220,7 @@ impl MpvRenderState {
                 data: ptr::null_mut(),
             },
         ];
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -272,6 +275,7 @@ impl MpvRenderState {
                 data: ptr::null_mut(),
             },
         ];
+        self.note_frame();
         let result = unsafe {
             (self.api.mpv_render_context_render)(self.render_context, params.as_mut_ptr())
         };
@@ -290,6 +294,25 @@ impl MpvRenderState {
         Ok(true)
     }
 
+    fn note_frame(&self) {
+        let mut info = MpvRenderFrameInfo {
+            flags: 0,
+            target_time: 0,
+        };
+        let param = MpvRenderParam {
+            param_type: MPV_RENDER_PARAM_NEXT_FRAME_INFO,
+            data: (&mut info as *mut MpvRenderFrameInfo).cast(),
+        };
+        let result = unsafe { (self.api.mpv_render_context_get_info)(self.render_context, param) };
+        let redraw = info.flags & MPV_RENDER_FRAME_INFO_REDRAW != 0;
+        if result >= 0
+            && info.flags & MPV_RENDER_FRAME_INFO_PRESENT != 0
+            && (!redraw || self.frame_state.video_started.load(Ordering::Acquire))
+        {
+            self.frame_state.video_shown.store(true, Ordering::Release);
+        }
+    }
+
     pub fn report_swap(&mut self) {
         if self.render_context.is_null() {
             return;
@@ -301,11 +324,6 @@ impl MpvRenderState {
             .frame_state
             .frame_ready_to_restore_audio
             .load(Ordering::Acquire)
-            && !self.frame_state.pending_seek_active.load(Ordering::Acquire)
-            && !self
-                .frame_state
-                .waiting_for_seek_restart
-                .load(Ordering::Acquire)
         {
             self.frame_state
                 .first_frame_presented
@@ -341,11 +359,6 @@ impl MpvRenderState {
                 .frame_state
                 .frame_ready_to_restore_audio
                 .load(Ordering::Acquire)
-                || self.frame_state.pending_seek_active.load(Ordering::Acquire)
-                || self
-                    .frame_state
-                    .waiting_for_seek_restart
-                    .load(Ordering::Acquire)
             {
                 return;
             }

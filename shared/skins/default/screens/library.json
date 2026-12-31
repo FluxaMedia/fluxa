@@ -65,45 +65,30 @@
               },
               "class": "wide-only search no-desktop",
               "when": "library.downloadsOpen"
-            },
-            {
-              "type": "row",
-              "class": "choice-chips desktop-only",
-              "when": "!library.downloadsOpen",
-              "children": [
-                {
-                  "include": "choice_chips",
-                  "with": {
-                    "key": "\"libraryType\"",
-                    "value": "library.type",
-                    "options": "library.typeOptions"
-                  }
-                },
-                {
-                  "type": "row",
-                  "class": "chip-sep"
-                },
-                {
-                  "include": "choice_chips",
-                  "with": {
-                    "key": "\"librarySort\"",
-                    "value": "library.sort",
-                    "options": "library.sortOptions"
-                  }
-                }
-              ]
             }
           ]
         },
         {
-          "type": "input",
-          "props": {
-            "key": "librarySearch",
-            "placeholder": "Filter",
-            "value": "{fields.librarySearch}",
-            "kind": "search"
-          },
-          "class": "compact-only"
+          "type": "stack",
+          "class": "compact-only search-slot",
+          "children": [
+            {
+              "type": "input",
+              "props": {
+                "key": "librarySearch",
+                "placeholder": "Filter",
+                "value": "{fields.librarySearch}",
+                "kind": "search"
+              }
+            },
+            {
+              "include": "clear_toggle",
+              "with": {
+                "field": "'librarySearch'"
+              },
+              "when": "fields.librarySearch"
+            }
+          ]
         },
         {
           "include": "section_tabs",
@@ -124,39 +109,22 @@
         },
         {
           "type": "scroll",
-          "class": "chip-filters mobile-only",
+          "tag": "section",
+          "class": "chip-filters no-tv",
           "props": {
             "axis": "x"
           },
           "when": "!library.downloadsOpen",
           "children": [
             {
-              "include": "choice_chips",
+              "include": "dropdown_filter",
               "with": {
                 "key": "\"libraryType\"",
                 "value": "library.type",
-                "options": "library.typeOptions"
+                "options": "library.typeOptions",
+                "width": "140"
               }
             },
-            {
-              "type": "row",
-              "class": "chip-sep"
-            },
-            {
-              "include": "choice_chips",
-              "with": {
-                "key": "\"librarySort\"",
-                "value": "library.sort",
-                "options": "library.sortOptions"
-              }
-            }
-          ]
-        },
-        {
-          "type": "row",
-          "tag": "section",
-          "class": "filters",
-          "children": [
             {
               "include": "dropdown_filter",
               "with": {
@@ -169,7 +137,23 @@
             },
             {
               "include": "dropdown_filter",
-              "class": "tv-only",
+              "with": {
+                "key": "\"librarySort\"",
+                "value": "library.sort",
+                "options": "library.sortOptions",
+                "width": "200"
+              }
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "tag": "section",
+          "class": "filters tv-only",
+          "when": "!library.downloadsOpen",
+          "children": [
+            {
+              "include": "dropdown_filter",
               "with": {
                 "key": "\"libraryType\"",
                 "value": "library.type",
@@ -179,16 +163,24 @@
             },
             {
               "include": "dropdown_filter",
-              "class": "tv-only",
+              "with": {
+                "key": "\"libraryStatus\"",
+                "value": "library.tab",
+                "options": "library.statusOptions",
+                "width": "180"
+              },
+              "when": "len(library.statusOptions) > 0"
+            },
+            {
+              "include": "dropdown_filter",
               "with": {
                 "key": "\"librarySort\"",
                 "value": "library.sort",
                 "options": "library.sortOptions",
-                "width": "180"
+                "width": "240"
               }
             }
-          ],
-          "when": "!library.downloadsOpen"
+          ]
         },
         {
           "type": "row",
@@ -314,10 +306,6 @@
             "hint": "\"\""
           },
           "when": "library.downloads.none"
-        },
-        {
-          "type": "spacer",
-          "class": "compact-only tail"
         }
       ],
       "class": "page-dense listing"

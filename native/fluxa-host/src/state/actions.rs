@@ -15,6 +15,25 @@ pub(crate) use settings_actions::*;
 pub(crate) use snapshot::*;
 pub(crate) use text_edit::*;
 
+fn hero_or_card_playback(action: &fluxa_skin::ResolvedAction, home: &HomeModel) -> Option<Value> {
+    if action.name != "play" {
+        return None;
+    }
+    let id = action.args.get("id")?.as_str()?;
+    let item_type = action.args.get("type")?.as_str()?;
+    let resume = home.resume_for(id);
+    if resume.is_some_and(|card| card.upcoming) {
+        return None;
+    }
+    let raw = home
+        .hero_slides
+        .iter()
+        .find(|slide| slide.item_id.as_deref() == Some(id))
+        .map(|slide| slide.raw.clone())
+        .or_else(|| fluxa_ui::card_raw(id))?;
+    Some(playback_target(&raw, resume, None, series_start(id, item_type)))
+}
+
 pub(crate) fn native_action_for_node(
     node: u64,
     home: &HomeModel,
@@ -29,6 +48,9 @@ pub(crate) fn native_action_for_node(
     route: Route,
     hero: Option<&HomeHero>,
 ) -> Option<NativeAction> {
+    if let Some(item) = crate::skins::skin_action(node).and_then(|action| hero_or_card_playback(&action, home)) {
+        return Some(NativeAction::StartPlayback { item });
+    }
     if let Some(action) = crate::skins::action_for_node(node) {
         return Some(action);
     }
@@ -438,6 +460,32 @@ mod tests {
             video(&playback_item(&resumed, None, None)).as_deref(),
             Some("kitsu:6165:2")
         );
+    }
+
+    #[test]
+    fn hero_play_starts_playback_instead_of_opening_detail() {
+        let mut home = HomeModel::default();
+        home.hero_slides = vec![HomeHero {
+            item_id: Some("tt1655610".to_owned()),
+            raw: json!({"id": "tt1655610", "type": "series", "name": "Harbor Lights"}),
+            ..HomeHero::default()
+        }]
+        .into();
+        let action = fluxa_skin::ResolvedAction {
+            name: "play".to_owned(),
+            args: [("id", "tt1655610"), ("type", "series")]
+                .map(|(name, value)| (name.to_owned(), json!(value)))
+                .into(),
+        };
+        let item = hero_or_card_playback(&action, &home).unwrap();
+        assert_eq!(item["name"], "Harbor Lights");
+        assert_eq!(item["lastVideoId"], "tt1655610:1:1");
+    }
+
+    #[test]
+    fn anime_ids_start_without_a_season() {
+        assert_eq!(series_start("kitsu:45951", "series").as_deref(), Some("kitsu:45951:1"));
+        assert_eq!(series_start("tmdb:42", "series").as_deref(), Some("tmdb:42:1:1"));
     }
 
     #[test]

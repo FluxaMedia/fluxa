@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct FluxaRenderer FluxaRenderer;
@@ -36,9 +37,11 @@ void fluxa_renderer_push_action(const FluxaRenderer *renderer, const char *json)
 bool fluxa_renderer_back(const FluxaRenderer *renderer);
 int32_t fluxa_renderer_pip_state(const FluxaRenderer *renderer);
 bool fluxa_renderer_take_launch_sound(void);
-char *fluxa_renderer_poll_video(void);
-void fluxa_renderer_video_status(double position, double duration, bool paused, bool has_frame, float buffering, const char *error);
-void fluxa_renderer_video_tracks(const char *json);
+void fluxa_renderer_set_network_metered(bool metered);
+void fluxa_video_attach(void *layer, const char *config_dir);
+char *fluxa_video_report(void);
+void fluxa_video_reset_volume(void);
+void fluxa_renderer_set_external_display(const FluxaRenderer *renderer, bool active);
 void fluxa_renderer_destroy(FluxaRenderer *renderer);
 void fluxa_renderer_string_free(char *value);
 

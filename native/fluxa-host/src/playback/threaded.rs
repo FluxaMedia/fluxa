@@ -9,13 +9,14 @@ use serde_json::Value;
 use web_time::Instant;
 
 use crate::{
-    DeviceOpener, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress,
-    TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
+    DeviceOpener, ExtractedSubtitle, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan,
+    ThumbnailProgress, TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
 const TICK: Duration = Duration::from_millis(4);
 const STATUS_INTERVAL: Duration = Duration::from_millis(30);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+const DIALOGUE_KEPT: usize = 256;
 const STATS_INTERVAL: Duration = Duration::from_millis(500);
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -58,7 +59,7 @@ enum Request {
         track: String,
         start: f64,
         length: f64,
-        reply: Sender<Option<String>>,
+        reply: Sender<Option<ExtractedSubtitle>>,
     },
 }
 
@@ -68,6 +69,8 @@ struct Snapshot {
     status: Option<VideoStatus>,
     tracks: Vec<VideoTrack>,
     subtitle: Option<String>,
+    line: Option<String>,
+    dialogue: VecDeque<String>,
     stats: Option<PlaybackStats>,
     progress: Option<ThumbnailProgress>,
     thumbnails: VecDeque<Thumbnail>,
@@ -79,6 +82,7 @@ struct Shared {
     snapshot: Mutex<Snapshot>,
     latest: AtomicU64,
     stats_wanted: AtomicBool,
+    dialogue_wanted: AtomicBool,
 }
 
 impl Shared {
@@ -313,7 +317,7 @@ impl VideoBackend for ThreadedVideo {
         track: &str,
         start: f64,
         length: f64,
-    ) -> Option<Receiver<Option<String>>> {
+    ) -> Option<Receiver<Option<ExtractedSubtitle>>> {
         let (reply, receiver) = mpsc::channel();
         self.send(Request::Extract {
             url: url.to_owned(),
@@ -369,6 +373,13 @@ impl VideoBackend for ThreadedVideo {
 
     fn subtitle(&mut self) -> Option<String> {
         self.current()?.subtitle.clone()
+    }
+
+    fn dialogue(&mut self) -> Vec<String> {
+        self.shared.dialogue_wanted.store(true, Ordering::Release);
+        self.current()
+            .map(|mut snapshot| snapshot.dialogue.drain(..).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -561,6 +572,12 @@ impl Worker {
             self.backend.tracks()
         });
         let subtitle = self.backend.subtitle();
+        let line = self
+            .shared
+            .dialogue_wanted
+            .load(Ordering::Acquire)
+            .then(|| self.backend.dialogue().pop())
+            .flatten();
         let progress = (self.plan_enabled && due(&mut self.progressed, PROGRESS_INTERVAL))
             .then(|| self.backend.thumbnail_progress());
         let thumbnail = self.backend.take_thumbnail();
@@ -579,6 +596,12 @@ impl Worker {
         }
         snapshot.thumbnails.extend(thumbnail);
         snapshot.subtitle = subtitle;
+        if snapshot.line != line {
+            snapshot.dialogue.extend(line.clone());
+            let extra = snapshot.dialogue.len().saturating_sub(DIALOGUE_KEPT);
+            snapshot.dialogue.drain(..extra);
+            snapshot.line = line;
+        }
         snapshot.status = Some(status);
         changed
     }

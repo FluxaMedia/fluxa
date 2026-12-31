@@ -12,16 +12,27 @@ pub(crate) struct MetricsKey {
     tv: bool,
     mobile: bool,
     landscape: bool,
+    os: &'static str,
+    input: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct View {
     pub platform: &'static str,
+    pub os: &'static str,
     pub form: &'static str,
     pub window_class: &'static str,
     pub width: f32,
     pub height: f32,
     pub rail: bool,
+}
+
+fn os_name(platform: UiPlatform) -> &'static str {
+    match platform {
+        UiPlatform::Android => "android",
+        UiPlatform::Ios => "ios",
+        _ => "",
+    }
 }
 
 impl View {
@@ -34,6 +45,7 @@ impl View {
             } else {
                 "desktop"
             },
+            os: os_name(viewport.platform),
             form: match viewport.form_factor {
                 UiFormFactor::Mobile => "mobile",
                 UiFormFactor::Desktop => "desktop",
@@ -80,6 +92,8 @@ pub(crate) struct Theme {
     pub poster_height: f32,
     pub continue_width: f32,
     pub continue_height: f32,
+    pub upright_width: f32,
+    pub upright_height: f32,
 }
 
 const CONTINUE_CARD_SCALE: f32 = 1.05;
@@ -198,6 +212,8 @@ pub(crate) fn enter(viewport: Viewport) {
         tv: viewport.is_tv(),
         mobile: viewport.form_factor == UiFormFactor::Mobile,
         landscape: crate::widgets::poster_overlay::landscape(),
+        os: os_name(viewport.platform),
+        input: INPUT.load(Ordering::Relaxed),
     };
     if active_key() != Some(key) {
         on(&VIEW, |slot| write(slot, Some((key, View::of(viewport)))));
@@ -255,6 +271,8 @@ fn build(viewport: Viewport) -> Theme {
         poster_height: 0.0,
         continue_width: 0.0,
         continue_height: 0.0,
+        upright_width: 0.0,
+        upright_height: 0.0,
     };
     let gap = crate::vars::px("horizontal-spacing");
     let content = viewport.width - crate::vars::px("page-padding") * 2.0;
@@ -263,7 +281,10 @@ fn build(viewport: Viewport) -> Theme {
         "poster-card",
         (content - gap * (visible.ceil() - 1.0)) / visible,
     );
+    theme.poster_width *= crate::vars::px("poster-scale");
     theme.poster_height = theme.poster_width * crate::vars::px("poster-height-ratio");
+    theme.upright_width = theme.poster_width;
+    theme.upright_height = theme.poster_height;
     let visible = crate::vars::px("continue-visible-cards");
     let width = crate::vars::scaled(
         "continue-card",

@@ -1,7 +1,7 @@
 mod general;
 pub(super) use general::{
-    ABOUT_GROUPS, ABOUT_SETTINGS, APPEARANCE_GROUPS, APPEARANCE_SETTINGS, DOWNLOADS_GROUPS,
-    DOWNLOADS_SETTINGS, GENERAL_GROUPS, GENERAL_SETTINGS, TMDB_GROUPS, TMDB_SETTINGS,
+    ABOUT_GROUPS, ABOUT_SETTINGS, APPEARANCE_GROUPS, APPEARANCE_SETTINGS, GENERAL_GROUPS,
+    GENERAL_SETTINGS, TMDB_GROUPS, TMDB_SETTINGS,
 };
 mod home;
 pub(super) use home::{
@@ -15,8 +15,8 @@ pub(super) use metadata::{
 };
 mod artwork;
 pub(super) use artwork::{
-    BADGES_GROUPS, POSTERS_GROUPS, POSTERS_SETTINGS,
-    PREVIEWS_GROUPS, PREVIEWS_SETTINGS, STREAM_BADGES_SETTINGS,
+    BADGES_GROUPS, POSTERS_GROUPS, POSTERS_SETTINGS, PREVIEWS_GROUPS, PREVIEWS_SETTINGS,
+    STREAM_BADGES_SETTINGS,
 };
 mod playback;
 pub(super) use playback::{
@@ -85,7 +85,6 @@ pub fn slider_range(key: &str) -> Option<SettingsRange> {
         "autoPlayCountdownSecs" => (1.0, 30.0, 1.0, &[1.0, 10.0, 20.0, 30.0]),
         "reuseLastStreamTtlHours" => (1.0, 720.0, 1.0, &[1.0, 12.0, 24.0, 168.0, 720.0]),
         "autoplayTrailerDelaySecs" => (0.0, 10.0, 1.0, &[0.0, 5.0, 10.0]),
-        "trickplayInterval" => (5.0, 60.0, 5.0, &[5.0, 30.0, 60.0]),
         "playerForwardBufferSeconds" => (10.0, 600.0, 10.0, &[10.0, 300.0, 600.0]),
         "playerBackBufferSeconds" => (0.0, 300.0, 5.0, &[0.0, 60.0, 300.0]),
         "subtitleTextOpacity" | "subtitleBackgroundOpacity" | "subtitleOutlineOpacity" => {
@@ -118,11 +117,11 @@ pub struct SettingsSection {
 }
 
 pub(super) const EMPTY_SETTINGS: [SettingsRow; 0] = [];
-pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
+pub const SETTINGS_SECTIONS: [SettingsSection; 37] = [
     SettingsSection {
         title: "General",
         category: "General",
-        description: "Language and startup",
+        description: "Language, startup and downloads",
         rows: &GENERAL_SETTINGS,
         groups: &GENERAL_GROUPS,
     },
@@ -283,7 +282,7 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
     SettingsSection {
         title: "Plugins",
         category: "Content",
-        description: "Scraper repositories and plugins",
+        description: "Plugin repositories and plugins",
         rows: &EMPTY_SETTINGS,
         groups: &[],
     },
@@ -314,13 +313,6 @@ pub const SETTINGS_SECTIONS: [SettingsSection; 38] = [
         description: "Badges on the source list, with regex rules and packs",
         rows: &STREAM_BADGES_SETTINGS,
         groups: &BADGES_GROUPS,
-    },
-    SettingsSection {
-        title: "Downloads",
-        category: "Downloads",
-        description: "Torrent and download defaults",
-        rows: &DOWNLOADS_SETTINGS,
-        groups: &DOWNLOADS_GROUPS,
     },
     SettingsSection {
         title: "Streamkit",

@@ -115,6 +115,7 @@ pub(crate) fn format_episode_line_json(
     }
 
     let code = match (season, episode) {
+        (Some(0), Some(e)) => format!("E{e}"),
         (Some(s), Some(e)) => format!("S{s}:E{e}"),
         _ => String::new(),
     };

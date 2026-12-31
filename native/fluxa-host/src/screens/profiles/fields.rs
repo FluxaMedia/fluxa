@@ -43,6 +43,13 @@ pub(crate) fn sync_skin_fields(model: &mut ProfilesModel) {
             .avatar_url
             .clone()
             .filter(|url| url.starts_with("http"))
+            .filter(|url| {
+                !model
+                    .catalog
+                    .iter()
+                    .chain(&model.picker.avatar_packs)
+                    .any(|pack| pack.avatars.iter().any(|avatar| &avatar.url == url))
+            })
             .unwrap_or_default();
         crate::skins::set_field("profileName", model.draft.name.clone());
         crate::skins::set_field("profileUrl", url.clone());

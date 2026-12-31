@@ -446,7 +446,7 @@ fn addon_supports(addon: &Value, resource: &str, content_type: &str, id: Option<
     let manifest = addon_manifest(addon);
     supports_resource(&manifest.to_string(), resource, Some(content_type), id)
 }
-fn addon_display_name(addon: &Value) -> String {
+pub fn addon_display_name(addon: &Value) -> String {
     addon
         .get("displayName")
         .or_else(|| addon.get("name"))

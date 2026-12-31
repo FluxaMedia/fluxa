@@ -21,6 +21,9 @@ pub trait HomeAssets {
         let _ = target_size;
         self.texture(url)
     }
+    fn keep_texture(&mut self, _texture: TextureId) -> bool {
+        false
+    }
     /// Starts loading artwork without requiring its row/card to be painted yet.
     /// Hosts can use this to prepare the next shelf while the current shelf is
     /// on screen. The default keeps simple/test hosts compatible.
@@ -70,7 +73,7 @@ pub trait HomeAssets {
     fn artwork_tones(&self, _url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         None
     }
-    fn artwork_focus(&self, _url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {
+    fn artwork_focus(&self, _url: Option<&str>) -> Option<std::sync::Arc<fluxa_artwork::Framing>> {
         None
     }
     fn animated_texture_for(

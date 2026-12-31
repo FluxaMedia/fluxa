@@ -84,6 +84,8 @@ we don't bother with that combination.
 mod egl;
 #[cfg(not(any(windows, webgl)))]
 mod swap;
+#[cfg(not(any(windows, webgl)))]
+pub mod partial;
 #[cfg(Emscripten)]
 mod emscripten;
 #[cfg(webgl)]

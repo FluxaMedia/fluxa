@@ -262,7 +262,7 @@ impl crate::SettingsModel {
     }
 
     pub fn poster_landscape(&self) -> bool {
-        self.bool_value("posterLandscapeMode")
+        fluxa_core::preferences::look::landscape_posters(&self.values)
     }
 
     pub fn poster_overlays(&self) -> Option<PosterOverlays> {
@@ -425,6 +425,38 @@ fn title_logo(card: &HomeCard, overlay_textless: Option<Textless>) -> Option<Str
     }
 }
 
+pub(crate) fn ambience(context: &crate::gfx::Context) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = crate::FastHasher::default();
+    landscape().hash(&mut hasher);
+    top_numbers_revision(&mut hasher);
+    context.data(|data| {
+        data.get_temp::<Arc<PosterOverlays>>(overlays_id())
+            .map(|held| Arc::as_ptr(&held) as usize)
+            .hash(&mut hasher);
+        data.get_temp::<Arc<Enrichment>>(enrichment_id())
+            .map(|held| Arc::as_ptr(&held) as usize)
+            .hash(&mut hasher);
+        data.get_temp::<Arc<PersonalIndex>>(personal_id())
+            .map(|held| Arc::as_ptr(&held) as usize)
+            .hash(&mut hasher);
+        data.get_temp::<Arc<Vec<(&'static str, TextureId, Vec2)>>>(logos_id())
+            .map(|held| Arc::as_ptr(&held) as usize)
+            .hash(&mut hasher);
+    });
+    hasher.finish()
+}
+
+pub(crate) fn logo_art(
+    context: &crate::gfx::Context,
+    card: &HomeCard,
+    size: Vec2,
+    scale: f32,
+) -> Option<(String, [u32; 2])> {
+    let url = title_logo(card, textless_art(context, card))?;
+    Some((url, crate::artwork_target_size(size, scale)))
+}
+
 pub(crate) fn revision(
     context: &crate::gfx::Context,
     assets: &mut impl HomeAssets,
@@ -436,25 +468,10 @@ pub(crate) fn revision(
     use std::hash::{Hash, Hasher};
     let mut hasher = crate::FastHasher::default();
     rank.hash(&mut hasher);
-    landscape().hash(&mut hasher);
-    top_numbers_revision(&mut hasher);
-    context.data(|data| {
-        let address = |id| {
-            data.get_temp::<Arc<PosterOverlays>>(id)
-                .map(|held| Arc::as_ptr(&held) as usize)
-        };
-        address(overlays_id()).hash(&mut hasher);
-        data.get_temp::<Arc<Enrichment>>(enrichment_id())
-            .map(|held| Arc::as_ptr(&held) as usize)
-            .hash(&mut hasher);
-        data.get_temp::<Arc<PersonalIndex>>(personal_id())
-            .map(|held| Arc::as_ptr(&held) as usize)
-            .hash(&mut hasher);
-    });
+    ambience(context).hash(&mut hasher);
     if let Some(card) = card {
         std::ptr::from_ref(card).hash(&mut hasher);
-        if let Some(url) = title_logo(card, textless_art(context, card)) {
-            let target = crate::artwork_target_size(rect.size(), scale);
+        if let Some((url, target)) = logo_art(context, card, rect.size(), scale) {
             assets
                 .texture_for(
                     Some(&url),

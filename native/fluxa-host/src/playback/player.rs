@@ -37,10 +37,14 @@ mod seek_previews;
 mod session;
 mod shuffle;
 mod sources;
+mod speakers;
 mod speed_hold;
 mod stats;
 mod submit;
 mod subtitle_sync;
+#[cfg(not(target_arch = "wasm32"))]
+mod thumbnail_cache;
+pub(crate) mod themes;
 mod trailer;
 mod trickplay;
 mod upnext;
@@ -61,6 +65,8 @@ pub(crate) use session::*;
 pub(crate) use shuffle::*;
 pub(crate) use sources::*;
 pub(crate) use speed_hold::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use thumbnail_cache::follow_continue_watching;
 pub use stats::PlaybackStats;
 use upnext::*;
 

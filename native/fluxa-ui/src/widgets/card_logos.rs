@@ -1,7 +1,14 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::model::HomeCard;
+
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
 
 #[derive(Default)]
 struct Logos {
@@ -75,6 +82,7 @@ pub fn enable_card_logos(known: HashMap<String, String>) {
     let mut logos = logos();
     logos.enabled = true;
     logos.found.extend(known);
+    REVISION.fetch_add(1, Ordering::Release);
 }
 
 pub fn take_wanted_logos(max: usize) -> Vec<(String, String)> {
@@ -89,6 +97,7 @@ pub fn resolve_card_logos(entries: Vec<(String, String)>) -> HashMap<String, Str
         logos.queued.remove(&id);
         logos.found.insert(id, url);
     }
+    REVISION.fetch_add(1, Ordering::Release);
     logos
         .found
         .iter()

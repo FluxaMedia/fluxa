@@ -89,7 +89,7 @@ pub(super) fn pinned(
 
 pub(super) struct Pass<'a> {
     pub(super) next_id: &'a mut usize,
-    pub(super) ids: &'a mut HashMap<String, usize>,
+    pub(super) ids: &'a mut HashMap<String, usize, crate::util::fast::Build>,
     pub(super) tracks: &'a mut HashMap<String, Track>,
     pub(super) members: &'a mut IdMap<(String, usize)>,
     pub(super) pins: &'a [(String, usize)],
@@ -440,9 +440,10 @@ impl Widget {
                 .map(|old| (old.parts, old.reveals, old.style));
             let id = pass.id(&skin.key);
             let (drawn, born) = old.as_ref().map_or((0, 0.0), |old| (old.drawn.get(), old.born.get()));
-            let shown = old.as_ref().map(|old| (old.parts, old.shown(), old.shift.get(), old.style));
+            let shown = old.as_ref().map(|old| (old.parts, old.shown(), old.shift.take(), old.style));
             let (children, painted, order, page) = old
-                .map(|old| {
+                .map(|Self(old)| {
+                    let old = *old;
                     let same_paint = old.skin.kind == skin.kind
                         && old.skin.props == skin.props
                         && old.skin.text == skin.text
@@ -567,12 +568,12 @@ impl Widget {
                     running
                 } else {
                     let passed = running.map_or(rest, |shift| shift.passed);
-                    eased.then_some(Shift {
+                    eased.then(|| Box::new(Shift {
                         from,
                         inherited: passed,
                         passed,
                         start: None,
-                    })
+                    }))
                 }
             });
             if let Some(tween) = tween.as_ref() {
@@ -585,7 +586,7 @@ impl Widget {
             let room = pass.view.placed.get(&id).map_or(0.0, |rect| rect.width());
             let role = role(skin);
             let within = within(role, skin, &style, &children);
-            built.push(Self {
+            built.push(Self(Box::new(Block {
                 spec: RefCell::new(spec),
                 room,
                 id,
@@ -596,8 +597,13 @@ impl Widget {
                 natural: Cell::new(natural),
                 parts,
                 chain,
+                flight: Some(prop(skin, "flight"))
+                    .filter(|name| !name.is_empty())
+                    .map(|name| crate::util::fast::hash(name.as_ref())),
+                keeps: keeps(within, pass.seen.len() > tracks_before, &children),
                 children,
                 painted,
+                kept: Default::default(),
                 order,
                 page,
                 context,
@@ -606,12 +612,12 @@ impl Widget {
                 list,
                 role,
                 within,
-                look: Cell::new(None),
+                look: Default::default(),
                 reveals,
-                shift: Cell::new(shift),
+                shift: RefCell::new(shift),
                 drawn: Cell::new(if shut { 0 } else { drawn }),
                 born: Cell::new(born),
-            });
+            })));
         }
         for gone in previous.iter().flatten() {
             Ghost::leave(gone, pass.drawn, pass.ghosts);

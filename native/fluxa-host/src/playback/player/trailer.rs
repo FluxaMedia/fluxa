@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{PlayerSession, VideoBackend, VideoCommand};
 use crate::playback::trailer::{TrailerSource, range_proxy, trailer_sources};
-use crate::{Gpu, SessionHandle};
+use crate::{Gpu, SessionHandle, ThumbnailPlan};
 
 const CLIENT_TRIES: usize = 4;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(12);
@@ -121,6 +121,7 @@ pub(super) fn tick(
         match url {
             Some(url) => {
                 let proxied = range_proxy(url);
+                video.thumbnails(&ThumbnailPlan::default());
                 video.load(
                     &gpu.instance,
                     &gpu.device,
@@ -161,6 +162,7 @@ pub(super) fn tick(
     let video_id = match source {
         TrailerSource::Direct(url) => {
             let proxied = range_proxy(&url);
+            video.thumbnails(&ThumbnailPlan::default());
             video.load(
                 &gpu.instance,
                 &gpu.device,

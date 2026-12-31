@@ -10,6 +10,8 @@ pub(super) struct Job {
     pub(super) width: i32,
     pub(super) height: i32,
     pub(super) fence: glow::Fence,
+    pub(super) damage: super::partial::Damage,
+    pub(super) extensions: super::partial::Extensions,
 }
 
 unsafe impl Send for Job {}
@@ -56,6 +58,7 @@ unsafe impl Send for Worker {}
 impl Worker {
     fn run(self, state: Arc<State>) {
         let mut gl = None;
+        let mut history = Default::default();
         loop {
             let job = {
                 let slot = state.wait(state.lock(), |slot| slot.job.is_none() && !slot.closed);
@@ -65,7 +68,7 @@ impl Worker {
             let Some(job) = job else {
                 break;
             };
-            let shown = self.show(&mut gl, &job);
+            let shown = self.show(&mut gl, &mut history, job);
             let mut slot = state.lock();
             slot.busy = false;
             slot.failed |= !shown;
@@ -75,7 +78,12 @@ impl Worker {
         let _ = self.egl.destroy_context(self.display, self.context);
     }
 
-    fn show(&self, gl: &mut Option<(glow::Context, glow::Framebuffer)>, job: &Job) -> bool {
+    fn show(
+        &self,
+        gl: &mut Option<(glow::Context, glow::Framebuffer)>,
+        history: &mut super::partial::History,
+        job: Job,
+    ) -> bool {
         let current = self.egl.bind_api(self.api).and_then(|()| {
             self.egl.make_current(
                 self.display,
@@ -95,6 +103,15 @@ impl Worker {
                 Err(error) => log::error!("swap framebuffer creation failed: {error}"),
             }
         }
+        let repair = job.extensions.begin(
+            &self.egl,
+            self.display,
+            job.window,
+            history,
+            job.damage,
+            job.height as u32,
+        );
+        let whole = [[0, 0, job.width as u32, job.height as u32]];
         let mut blit = None;
         if let Some((gl, framebuffer)) = gl {
             unsafe {
@@ -108,18 +125,21 @@ impl Worker {
                     glow::RENDERBUFFER,
                     Some(job.renderbuffer),
                 );
-                gl.blit_framebuffer(
-                    0,
-                    job.height,
-                    job.width,
-                    0,
-                    0,
-                    0,
-                    job.width,
-                    job.height,
-                    glow::COLOR_BUFFER_BIT,
-                    glow::NEAREST,
-                );
+                for &[x, y, w, h] in repair.as_deref().unwrap_or(&whole) {
+                    let [x, y, w, h] = [x, y, w, h].map(|value| value as i32);
+                    gl.blit_framebuffer(
+                        x,
+                        y + h,
+                        x + w,
+                        y,
+                        x,
+                        job.height - y - h,
+                        x + w,
+                        job.height - y,
+                        glow::COLOR_BUFFER_BIT,
+                        glow::NEAREST,
+                    );
+                }
                 gl.framebuffer_renderbuffer(
                     glow::READ_FRAMEBUFFER,
                     glow::COLOR_ATTACHMENT0,
@@ -129,7 +149,13 @@ impl Worker {
                 blit = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0).ok();
             }
         }
-        let swapped = self.egl.swap_buffers(self.display, job.window);
+        let swapped = job.extensions.swap(
+            &self.egl,
+            self.display,
+            job.window,
+            repair.as_deref(),
+            job.height as u32,
+        );
         if let (Some((gl, _)), Some(fence)) = (gl.as_ref(), blit) {
             unsafe {
                 gl.client_wait_sync(fence, glow::SYNC_FLUSH_COMMANDS_BIT, BLIT_TIMEOUT_NS);

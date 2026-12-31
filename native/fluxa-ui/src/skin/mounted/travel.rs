@@ -162,15 +162,13 @@ impl Travel {
         widget: &Widget,
         (parent, at): (usize, Vec2),
         still: bool,
+        hold: f64,
         now: f64,
         drawn: u64,
     ) -> Vec2 {
-        let name = prop(&widget.skin, "flight");
-        let key = if name.is_empty() {
-            widget.id
-        } else {
-            crate::util::fast::hash((parent, name.as_ref())) as usize
-        };
+        let key = widget
+            .flight
+            .map_or(widget.id, |name| crate::util::fast::hash((parent, name)) as usize);
         let secs = f64::from(widget.style.reflow);
         let known = self.spots.get(&key).copied().filter(|spot| spot.seen + 1 >= drawn);
         let Some(mut spot) = known else {
@@ -185,12 +183,13 @@ impl Travel {
             spot.from * (1.0 - widget.style.easing.at(t))
         };
         if spot.at != at {
-            spot.from = if still || crate::theme::motion::reduced() {
+            let held = hold > now;
+            spot.from = if (still && !held) || crate::theme::motion::reduced() {
                 Vec2::ZERO
             } else {
                 left(&spot) + (spot.at - at)
             };
-            spot.start = now;
+            spot.start = hold.max(now);
             spot.at = at;
         }
         spot.seen = drawn;

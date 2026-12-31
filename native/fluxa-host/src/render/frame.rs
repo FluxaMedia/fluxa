@@ -442,6 +442,8 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::screens::welcome::poll(state);
     sync_home_from_core_snapshot(state);
     crate::playback::player::restore_interrupted(state);
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::playback::player::follow_continue_watching(state);
     apply_notice(state);
     crate::screens::guide::tick(state);
     if let Some(gpu) = state.gpu.as_ref()
@@ -531,6 +533,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         model.volume_max = crate::playback::player::volume_max(state);
         model.video_hole = state.gpu.as_ref().is_some_and(|gpu| gpu.hdr_active());
         model.pip = state.pip;
+        model.external = state.external_display;
         crate::playback::player::apply_options(&mut model, &state.settings);
         crate::render::preview::decorate_player(&mut model);
         model
@@ -607,6 +610,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         );
     }
     let focus_driven = state.keyboard_focus_visible;
+    fluxa_ui::set_input(if focus_driven { "focus" } else { "" });
     if state.home.focus_driven != focus_driven {
         state.home.focus_driven = focus_driven;
         state.scroll_reset(ScrollKey::Screen(Route::Home));
@@ -764,11 +768,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 crate::controls::ime::sync(state);
                 crate::controls::events::notify_input_focus(state);
                 let mut layout = frame.layout;
-                if state.home.form_factor == UiFormFactorJson::Tv {
-                    crate::menus::hover_tip::name_focused(state, &layout.focusable);
-                } else {
-                    crate::menus::hover_tip::update(state, layout.hovered);
-                }
+                crate::menus::hover_tip::update(state, layout.hovered);
                 crate::screens::detail_modal::apply(state);
                 if let Some(request) = layout.profiles.take() {
                     crate::screens::profiles::handle(state, request);

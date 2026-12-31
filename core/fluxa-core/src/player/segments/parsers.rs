@@ -415,13 +415,51 @@ fn consensus(group: Vec<Candidate>) -> Value {
     value
 }
 
-fn resolve_kind(mut candidates: Vec<Candidate>) -> Option<Value> {
+fn provider(candidate: &Candidate) -> &str {
+    candidate
+        .value
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+fn voted_edge(candidates: &[Candidate], edge: impl Fn(&Candidate) -> i64) -> Option<(i64, usize)> {
+    let mut best: Option<(i64, usize)> = None;
+    for center in candidates {
+        let near: Vec<&Candidate> = candidates
+            .iter()
+            .filter(|c| (edge(c) - edge(center)).abs() <= CLUSTER_TOLERANCE_MS)
+            .collect();
+        let mut services: Vec<&str> = near.iter().map(|c| provider(c)).collect();
+        services.sort_unstable();
+        services.dedup();
+        if best.is_none_or(|(_, votes)| services.len() > votes) {
+            let middle = median(near.iter().map(|c| edge(c)).collect());
+            best = Some((middle, services.len()));
+        }
+    }
+    best.filter(|(_, votes)| *votes >= 2)
+}
+
+fn resolve_kind(mut candidates: Vec<Candidate>, duration_ms: Option<i64>) -> Option<Value> {
     candidates.sort_by_key(|c| c.rank);
-    if let Some(chapter) = candidates
-        .iter()
-        .find(|c| c.value.get("provider").and_then(Value::as_str) == Some("Chapters"))
+    if let (Some((start, start_votes)), Some((end, end_votes))) = (
+        voted_edge(&candidates, |c| c.start),
+        voted_edge(&candidates, |c| c.end),
+    ) && plausible(&candidates[0].kind, start, end, duration_ms)
+        && candidates.iter().any(|c| {
+            (c.start - start).abs() <= CLUSTER_TOLERANCE_MS
+                && (c.end - end).abs() <= CLUSTER_TOLERANCE_MS
+        })
     {
-        return Some(chapter.value.clone());
+        let closest = candidates
+            .iter()
+            .min_by_key(|c| (c.start - start).abs() + (c.end - end).abs())?;
+        let mut value = closest.value.clone();
+        value["startTime"] = json!(start);
+        value["endTime"] = json!(end);
+        value["agreed"] = json!(start_votes.min(end_votes));
+        return Some(value);
     }
     let mut clusters: Vec<Vec<Candidate>> = Vec::new();
     for candidate in candidates {
@@ -482,7 +520,7 @@ pub(crate) fn merge_intro_segments_json(
     }
     let mut result: Vec<Value> = by_kind
         .into_iter()
-        .filter_map(|(_, group)| resolve_kind(group))
+        .filter_map(|(_, group)| resolve_kind(group, duration_ms))
         .collect();
     result.sort_by_key(|s| field_i64(s, "startTime"));
     serde_json::to_string(&result).ok()

@@ -1,8 +1,7 @@
-use crate::{MAX_DECODE_SIDE, resize_rgba_exact_with_filter};
+use crate::{Filter, MAX_DECODE_SIDE, resize_rgba_exact_with_filter};
 use image::{
     AnimationDecoder, Frames, ImageDecoder, ImageFormat, RgbaImage,
     codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
-    imageops::FilterType,
 };
 use std::{collections::VecDeque, io::Cursor, sync::Arc, time::Duration};
 
@@ -42,6 +41,7 @@ pub struct FrameStream {
     target: [u32; 2],
     queue: VecDeque<StreamFrame>,
     live: bool,
+    restarted: bool,
 }
 
 impl FrameStream {
@@ -64,6 +64,7 @@ impl FrameStream {
             target,
             queue: VecDeque::new(),
             live: false,
+            restarted: false,
         };
         let Some(first) = stream.decode()? else {
             return Ok(None);
@@ -83,6 +84,7 @@ impl FrameStream {
             target,
             queue: VecDeque::new(),
             live: true,
+            restarted: false,
         }
     }
 
@@ -94,7 +96,12 @@ impl FrameStream {
         &self.queue[0].image
     }
 
+    pub fn restarted(&self) -> bool {
+        self.restarted
+    }
+
     pub fn next_frame(&mut self) -> Result<StreamFrame, String> {
+        self.restarted = false;
         if let Some(frame) = self.queue.pop_front() {
             return Ok(frame);
         }
@@ -102,6 +109,7 @@ impl FrameStream {
             return Ok(frame);
         }
         self.decoder.rewind()?;
+        self.restarted = true;
         self.decode()?
             .ok_or_else(|| "animation has no frames after rewind".to_owned())
     }
@@ -124,7 +132,7 @@ impl FrameStream {
             ];
         }
         Ok(Some(StreamFrame {
-            image: resize_rgba_exact_with_filter(frame.image, self.size, FilterType::Triangle),
+            image: resize_rgba_exact_with_filter(frame.image, self.size, Filter::Triangle),
             duration: frame.duration,
         }))
     }

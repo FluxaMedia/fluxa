@@ -1,15 +1,19 @@
 #[cfg(test)]
 use serde_json::{Value, json};
 
+mod chapters;
 mod lookup;
 mod parsers;
 mod request_plans;
 mod submit;
+mod themes;
 
+pub(crate) use chapters::{is_preview, reconcile_with_chapters};
 pub(crate) use lookup::player_segments_step_json;
 pub(crate) use parsers::*;
 pub(crate) use request_plans::*;
 pub(crate) use submit::player_segments_submit_plan_json;
+pub(crate) use themes::{listening_plan, settle_with_themes};
 
 fn the_introdb_wire_type(canonical: &str) -> &'static str {
     match canonical {

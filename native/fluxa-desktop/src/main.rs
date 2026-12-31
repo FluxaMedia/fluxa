@@ -9,12 +9,12 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, CursorIcon as HostCursor};
+use fluxa_host::{FluxaHost, GamepadButton, Key, KeyInput, MouseButton, NativeSurface, PointerPhase, CursorIcon as HostCursor};
 use fluxa_renderer::platform::GraphicsBackend;
 use gilrs::{Axis, Button, EventType, Gilrs};
 use winit::{
     application::ApplicationHandler,
-    event::{ElementState, Ime, MouseScrollDelta, WindowEvent},
+    event::{ElementState, Ime, MouseScrollDelta, Touch, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
     window::{CursorIcon, Fullscreen, Icon, Window, WindowId},
@@ -39,6 +39,8 @@ mod smtc;
 use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
+#[cfg(target_os = "linux")]
+mod urgency;
 #[cfg(target_os = "linux")]
 mod wayland_hdr;
 
@@ -191,6 +193,7 @@ const ACCESS_INTERVAL: Duration = Duration::from_millis(200);
 const GAMEPAD_POLL: Duration = Duration::from_millis(50);
 const STARVED_FRAME_POLL: Duration = Duration::from_millis(100);
 const STARVED_AFTER: Duration = Duration::from_millis(400);
+const FALLBACK_REFRESH: Duration = Duration::from_nanos(16_666_667);
 const FIRST_FRAME_GRACE: Duration = Duration::from_millis(1500);
 
 enum LoopEvent {
@@ -214,7 +217,10 @@ struct App {
     redraw_asked: Arc<AtomicBool>,
     redraw_pending: Option<Instant>,
     rendered_at: Option<Instant>,
-    redraw_spacing: Duration,
+    wayland: bool,
+    refresh: Option<Duration>,
+    redraw_held: bool,
+    drawn_ahead: bool,
     awaiting_present: Arc<AtomicBool>,
     gamepad: Option<Gilrs>,
     axis_dirs: [i8; 2],
@@ -226,6 +232,7 @@ struct App {
     modifiers: ModifiersState,
     cursor: HostCursor,
     pointer: [f32; 2],
+    finger: Option<u64>,
     wheel: WheelSmoother,
     shown: bool,
     opened_at: Instant,
@@ -234,6 +241,32 @@ struct App {
 }
 
 impl App {
+    fn draw(&mut self) {
+        let Some(host) = self.host.clone() else {
+            return;
+        };
+        self.redraw_pending = None;
+        if (cfg!(target_os = "linux") || self.refresh.is_none())
+            && let Some(window) = self.window.as_ref()
+        {
+            self.refresh = refresh_interval(window);
+        }
+        if let Some((x, y)) = self.wheel.step() {
+            host.wheel(x, y);
+        }
+        self.rendered_at = Some(Instant::now());
+        host.render();
+        self.show_window_once(host.gpu_ready());
+        self.after_frame();
+    }
+
+    fn confirmation_late_at(&self) -> Option<Instant> {
+        if !self.wayland || self.drawn_ahead {
+            return None;
+        }
+        Some(self.rendered_at? + self.refresh?)
+    }
+
     fn new(proxy: EventLoopProxy<LoopEvent>) -> Self {
         Self {
             proxy,
@@ -245,7 +278,10 @@ impl App {
             redraw_asked: Arc::default(),
             redraw_pending: None,
             rendered_at: None,
-            redraw_spacing: Duration::ZERO,
+            wayland: false,
+            refresh: None,
+            redraw_held: false,
+            drawn_ahead: false,
             awaiting_present: Arc::default(),
             gamepad: Gilrs::new().ok(),
             axis_dirs: [0; 2],
@@ -257,6 +293,7 @@ impl App {
             modifiers: ModifiersState::empty(),
             cursor: HostCursor::Default,
             pointer: [0.0, 0.0],
+            finger: None,
             wheel: WheelSmoother::default(),
             shown: false,
             opened_at: Instant::now(),
@@ -384,6 +421,32 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    fn touch(&mut self, host: &FluxaHost, touch: Touch) {
+        let scale = self.scale();
+        let (x, y) = (touch.location.x as f32 / scale, touch.location.y as f32 / scale);
+        if touch.phase == TouchPhase::Started && self.finger.is_none() {
+            self.finger = Some(touch.id);
+            host.mouse_left();
+            host.pointer(PointerPhase::Down, x, y);
+            return;
+        }
+        if self.finger != Some(touch.id) {
+            return;
+        }
+        match touch.phase {
+            TouchPhase::Started => {}
+            TouchPhase::Moved => host.pointer(PointerPhase::Move, x, y),
+            TouchPhase::Ended => {
+                self.finger = None;
+                host.pointer(PointerPhase::Up, x, y);
+            }
+            TouchPhase::Cancelled => {
+                self.finger = None;
+                host.pointer_cancelled(x, y);
+            }
+        }
     }
 
     fn key(&mut self, host: &FluxaHost, key: &WinitKey, text: Option<&str>, pressed: bool) {
@@ -648,10 +711,17 @@ impl ApplicationHandler<LoopEvent> for App {
         {
             self.video_layer = apple_video::VideoLayer::attach(&window);
             match self.video_layer.as_ref() {
-                Some(layer) => host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(
-                    apple_video::AppleBackend::new(layer.pointer()),
-                    None,
-                ))),
+                Some(layer) => {
+                    let stage = fluxa_host::NativeStage::default();
+                    stage.attach_surface(layer.pointer(), 0, 0);
+                    let video = fluxa_host::NativeVideo::new(stage).with_media_listener(Box::new(
+                        |plan| match plan {
+                            Some(plan) => now_playing::publish(plan),
+                            None => now_playing::clear(),
+                        },
+                    ));
+                    host.set_video_backend(Box::new(fluxa_host::ThreadedVideo::new(video, None)));
+                }
                 None => eprintln!("[fluxa-desktop] could not attach the video layer"),
             }
         }
@@ -706,6 +776,7 @@ impl ApplicationHandler<LoopEvent> for App {
                 && let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) =
                     (display.as_raw(), handle.as_raw())
             {
+                self.wayland = true;
                 wayland_hdr::watch(display.display, handle.surface);
             }
         }
@@ -722,7 +793,7 @@ impl ApplicationHandler<LoopEvent> for App {
         window.request_redraw();
         deeplink::attach(window.clone());
         self.host = Some(host);
-        self.redraw_spacing = redraw_spacing(&window);
+        self.refresh = refresh_interval(&window);
         self.window = Some(window);
     }
 
@@ -746,6 +817,15 @@ impl ApplicationHandler<LoopEvent> for App {
                 }
             }
             accesskit_winit::WindowEvent::AccessibilityDeactivated => self.access_tree = None,
+        }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(window) = self.window.as_ref() {
+            window.set_visible(false);
+        }
+        if let Some(host) = self.host.as_ref() {
+            host.close_video();
         }
     }
 
@@ -790,7 +870,7 @@ impl ApplicationHandler<LoopEvent> for App {
         };
         let now = Instant::now();
         if let Some(rendered) = self.rendered_at {
-            let earliest = rendered + self.redraw_spacing;
+            let earliest = rendered + self.refresh.unwrap_or(FALLBACK_REFRESH) / 2;
             wake = wake.map(|at| at.max(earliest));
         }
         if host.waiting_to_exit() {
@@ -801,12 +881,23 @@ impl ApplicationHandler<LoopEvent> for App {
             let grace = self.opened_at + FIRST_FRAME_GRACE;
             wake = Some(wake.map_or(grace, |at| at.min(grace)));
         }
+        let mut confirmation_late = None;
         if wake.is_some_and(|at| at <= now) {
             self.awaiting_present.store(true, Ordering::Release);
             if host.presentable() {
                 self.awaiting_present.store(false, Ordering::Release);
                 self.redraw_asked.store(true, Ordering::Relaxed);
                 window.request_redraw();
+                if let Some(late) = self.confirmation_late_at() {
+                    if self.redraw_held && late <= now {
+                        self.drawn_ahead = true;
+                        self.draw();
+                        event_loop.set_control_flow(ControlFlow::Poll);
+                        return;
+                    }
+                    confirmation_late = Some(late);
+                }
+                self.redraw_held = true;
             }
             let since = *self.redraw_pending.get_or_insert(now);
             if now.duration_since(since) >= STARVED_AFTER {
@@ -814,6 +905,9 @@ impl ApplicationHandler<LoopEvent> for App {
                 wake = Some(now + STARVED_FRAME_POLL);
             } else {
                 wake = Some(since + STARVED_AFTER);
+            }
+            if let Some(late) = confirmation_late {
+                wake = wake.map(|at| at.min(late));
             }
         }
         if self.gamepad.is_some() {
@@ -837,7 +931,7 @@ impl ApplicationHandler<LoopEvent> for App {
         if let WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::Focused(_) = event
             && let Some(window) = self.window.as_ref()
         {
-            self.redraw_spacing = redraw_spacing(window);
+            self.refresh = refresh_interval(window);
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -853,24 +947,20 @@ impl ApplicationHandler<LoopEvent> for App {
                 host.set_window_focused(focused);
             }
             WindowEvent::Resized(size) => host.surface_changed(size.width, size.height),
-            #[cfg(target_os = "macos")]
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                host.set_density(scale_factor as f32);
+                #[cfg(target_os = "macos")]
                 if let Some(layer) = self.video_layer.as_ref() {
                     layer.set_scale(scale_factor);
                 }
             }
             WindowEvent::RedrawRequested => {
-                self.redraw_pending = None;
+                self.drawn_ahead = false;
+                self.redraw_held = false;
                 if !self.redraw_asked.swap(false, Ordering::Relaxed) {
                     host.expose();
                 }
-                if let Some((x, y)) = self.wheel.step() {
-                    host.wheel(x, y);
-                }
-                self.rendered_at = Some(Instant::now());
-                host.render();
-                self.show_window_once(host.gpu_ready());
-                self.after_frame();
+                self.draw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
@@ -886,6 +976,8 @@ impl ApplicationHandler<LoopEvent> for App {
                     },
                 });
             }
+            WindowEvent::Touch(touch) => self.touch(&host, touch),
+            WindowEvent::CursorMoved { .. } if self.finger.is_some() => {}
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = [position.x as f32 / scale, position.y as f32 / scale];
                 host.mouse_moved(self.pointer[0], self.pointer[1]);
@@ -1184,6 +1276,10 @@ unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
 #[global_allocator]
 static ALLOCATOR: CountingAlloc = CountingAlloc;
 
+#[cfg(not(feature = "alloc-stats"))]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> Result<(), winit::error::EventLoopError> {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     limit_malloc_arenas();
@@ -1219,17 +1315,22 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             || sentry::capture_message(&error.message, sentry::Level::Error),
         );
     });
+    #[cfg(target_os = "linux")]
+    urgency::raise_ui_thread();
     let event_loop = EventLoop::<LoopEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     event_loop.run_app(&mut App::new(proxy))
 }
 
-fn redraw_spacing(window: &Window) -> Duration {
-    let refresh = window
-        .current_monitor()
-        .and_then(|monitor| monitor.refresh_rate_millihertz())
-        .unwrap_or(60_000);
-    Duration::from_secs_f64(500.0 / f64::from(refresh.max(1)))
+fn refresh_interval(window: &Window) -> Option<Duration> {
+    let refresh = match window.current_monitor() {
+        Some(monitor) => monitor.refresh_rate_millihertz(),
+        None => window
+            .available_monitors()
+            .filter_map(|monitor| monitor.refresh_rate_millihertz())
+            .max(),
+    }?;
+    (refresh > 0).then(|| Duration::from_secs_f64(1000.0 / f64::from(refresh)))
 }
 
 fn pick_folder() -> Option<std::path::PathBuf> {

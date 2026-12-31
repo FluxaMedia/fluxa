@@ -10,7 +10,8 @@ use std::{
 };
 
 use fluxa_host::{
-    FluxaHost, GamepadButton, Key, KeyInput, NativeSurface, PointerPhase, VideoStatus,
+    FluxaHost, GamepadButton, Key, KeyInput, NativeStage, NativeSurface, NativeVideo, PointerPhase,
+    ThreadedVideo,
 };
 use fluxa_renderer::platform::ANDROID_BACKEND_ORDER;
 use jni::{
@@ -52,10 +53,12 @@ impl Drop for NativeWindowRef {
     }
 }
 
-fn video_bridge() -> &'static Arc<Mutex<fluxa_host::VideoBridge>> {
-    static BRIDGE: OnceLock<Arc<Mutex<fluxa_host::VideoBridge>>> = OnceLock::new();
-    BRIDGE.get_or_init(Default::default)
+fn stage() -> &'static NativeStage {
+    static STAGE: OnceLock<NativeStage> = OnceLock::new();
+    STAGE.get_or_init(Default::default)
 }
+
+static VIDEO_SURFACE: Mutex<Option<Global<JObject<'static>>>> = Mutex::new(None);
 
 fn host(handle: jlong) -> Option<&'static FluxaHost> {
     (handle != 0).then(|| unsafe { &*(handle as *const FluxaHost) })
@@ -303,114 +306,100 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_createNa
         PRESENTER.store(unsafe { gettid() }, Ordering::Relaxed);
         set_presentable(true);
     }));
-    host.set_video_backend(Box::new(fluxa_host::BridgeVideo(video_bridge().clone())));
+    if let Ok(vm) = JavaVM::singleton()
+        && let Err(error) = fluxa_host::set_java_vm(vm.get_raw().cast())
+    {
+        android_log(&format!("mpv has no Java VM: {error}"));
+    }
+    host.set_video_backend(Box::new(ThreadedVideo::new(
+        NativeVideo::new(stage().clone()),
+        None,
+    )));
     Box::into_raw(Box::new(host)) as jlong
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_pollVideoNative(
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoSetupNative(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    config_dir: JString<'_>,
+    television: jboolean,
+) {
+    if let Some(dir) = string(&mut env, &config_dir) {
+        stage().set_config_dir(PathBuf::from(dir));
+    }
+    stage().set_television(television);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoSurfaceNative(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    surface: JObject<'_>,
+    width: jint,
+    height: jint,
+) {
+    let Some(surface) = attached(&mut env, |env| env.new_global_ref(&surface)) else {
+        return;
+    };
+    let Ok(mut held) = VIDEO_SURFACE.lock() else {
+        return;
+    };
+    stage().attach_surface(
+        surface.as_obj().as_raw() as usize,
+        width.max(0) as u32,
+        height.max(0) as u32,
+    );
+    *held = Some(surface);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoSurfaceSizeNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+) {
+    stage().resize_surface(width.max(0) as u32, height.max(0) as u32);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoSurfaceGoneNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+) {
+    stage().detach_surface();
+    if let Ok(mut held) = VIDEO_SURFACE.lock() {
+        held.take();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoReportNative(
     mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
 ) -> jni::sys::jstring {
-    let requests = video_bridge()
-        .lock()
-        .map(|mut bridge| bridge.take_requests())
-        .unwrap_or_default();
-    java_string(
-        &mut env,
-        Some(serde_json::Value::from(requests).to_string()),
-    )
+    java_string(&mut env, Some(stage().report_json()))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoStatusNative(
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoMediaCommandNative(
     mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
-    position: jdouble,
-    duration: jdouble,
-    paused: jboolean,
-    muted: jboolean,
-    has_frame: jboolean,
-    buffering: jfloat,
-    error: JString<'_>,
+    command: JString<'_>,
+    value: jdouble,
 ) {
-    let error = (!error.is_null())
-        .then(|| string(&mut env, &error))
-        .flatten();
-    let status = VideoStatus {
-        position,
-        duration,
-        paused: paused,
-        muted: muted,
-        volume: if muted { 0.0 } else { 100.0 },
-        has_frame: has_frame,
-        error,
-        chapters: Vec::new(),
-        buffering: (buffering >= 0.0).then_some(buffering),
-        stalled: buffering >= 0.0,
-        buffered: 0.0,
-        ended: false,
-    };
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_status(status);
+    if let Some(command) = string(&mut env, &command) {
+        stage().media_command(&command, value);
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoStatsNative(
-    mut env: EnvUnowned<'_>,
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoStopNative(
+    _env: EnvUnowned<'_>,
     _class: JClass<'_>,
-    json: JString<'_>,
 ) {
-    let Some(text) = string(&mut env, &json) else {
-        return;
-    };
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_stats_json(&text);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoTracksNative(
-    mut env: EnvUnowned<'_>,
-    _class: JClass<'_>,
-    json: JString<'_>,
-) {
-    let Some(text) = string(&mut env, &json) else {
-        return;
-    };
-    let Ok(items) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else {
-        return;
-    };
-    let text_of = |item: &serde_json::Value, key: &str| {
-        item.get(key)
-            .and_then(serde_json::Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-    };
-    let flag = |item: &serde_json::Value, key: &str| {
-        item.get(key)
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-    };
-    let tracks = items
-        .iter()
-        .filter_map(|item| {
-            Some(fluxa_host::VideoTrack {
-                id: text_of(item, "id")?,
-                subtitle: flag(item, "subtitle"),
-                language: text_of(item, "language"),
-                title: text_of(item, "title"),
-                selected: flag(item, "selected"),
-                external: flag(item, "external"),
-                forced: flag(item, "forced"),
-                format: text_of(item, "format"),
-            })
-        })
-        .collect();
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_tracks(tracks);
-    }
+    stage().stop();
 }
 
 #[unsafe(no_mangle)]
@@ -419,85 +408,8 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_audioOut
     _class: JClass<'_>,
     json: JString<'_>,
 ) {
-    let Some(text) = string(&mut env, &json) else {
-        return;
-    };
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_audio_output_json(&text);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoChaptersNative(
-    mut env: EnvUnowned<'_>,
-    _class: JClass<'_>,
-    json: JString<'_>,
-) {
-    let Some(text) = string(&mut env, &json) else {
-        return;
-    };
-    let Ok(items) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else {
-        return;
-    };
-    let chapters = items
-        .iter()
-        .filter_map(|item| {
-            Some((
-                item.get("startMs")?.as_u64()? as f64 / 1000.0,
-                item.get("title")?.as_str()?.to_owned(),
-            ))
-        })
-        .collect();
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_chapters(chapters);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoThumbnailNative(
-    mut env: EnvUnowned<'_>,
-    _class: JClass<'_>,
-    data: JByteArray<'_>,
-) {
-    let Some(bytes) = attached(&mut env, |env| env.convert_byte_array(&data)) else {
-        return;
-    };
-    let Some((head, rgba)) = bytes.split_at_checked(12) else {
-        return;
-    };
-    let field = |index: usize| {
-        i32::from_le_bytes(
-            head[index * 4..index * 4 + 4]
-                .try_into()
-                .unwrap_or_default(),
-        )
-    };
-    let (width, height) = (field(0).max(0) as usize, field(1).max(0) as usize);
-    if width == 0 || height == 0 || rgba.len() != width * height * 4 {
-        return;
-    }
-    let thumbnail = fluxa_host::Thumbnail {
-        time: field(2) as f64 / 1000.0,
-        size: [width, height],
-        rgba: rgba.to_vec(),
-    };
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_thumbnail(thumbnail);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_videoThumbnailProgressNative(
-    _env: EnvUnowned<'_>,
-    _class: JClass<'_>,
-    done: jint,
-    count: jint,
-) {
-    if let Ok(mut bridge) = video_bridge().lock() {
-        bridge.set_thumbnail_progress(fluxa_host::ThumbnailProgress {
-            done: done.max(0) as usize,
-            count: count.max(0) as usize,
-        });
+    if let Some(json) = string(&mut env, &json) {
+        stage().set_audio_output_json(&json);
     }
 }
 
@@ -570,6 +482,15 @@ pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_takeHapt
     _class: JClass<'_>,
 ) -> jni::sys::jint {
     fluxa_host::take_haptic() as jni::sys::jint
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_fluxa_app_ui_rust_NativeRenderer_setNetworkMeteredNative(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    metered: bool,
+) {
+    fluxa_host::set_network_metered(metered);
 }
 
 #[unsafe(no_mangle)]

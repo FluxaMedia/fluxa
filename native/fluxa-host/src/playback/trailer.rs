@@ -282,7 +282,7 @@ fn wanted(state: &RendererState, kind: &mut String) -> Option<Wanted> {
                 ambient: false,
             })
         }
-        Route::Detail if settings.bool_value("autoplayTrailer") && !state.detail.id.is_empty() => {
+        Route::Detail if state.detail.hero_trailer && !state.detail.id.is_empty() => {
             Some(Wanted {
                 key: state.detail.id.clone(),
                 urls: state.trailers.playable(state.detail.trailers.clone()),

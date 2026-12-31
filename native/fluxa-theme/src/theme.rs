@@ -59,6 +59,24 @@ pub fn selected_theme_id() -> String {
         .unwrap_or_else(|| DEFAULT_THEME.to_owned())
 }
 
+static STYLE_FLAGS: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
+
+pub fn style_flag(flag: &str) -> bool {
+    STYLE_FLAGS
+        .read()
+        .is_ok_and(|flags| flags.iter().any(|known| *known == flag))
+}
+
+pub fn set_style_flags(flags: Vec<&'static str>) {
+    if STYLE_FLAGS.read().is_ok_and(|known| *known == flags) {
+        return;
+    }
+    if let Ok(mut known) = STYLE_FLAGS.write() {
+        *known = flags;
+    }
+    invalidate_active();
+}
+
 pub fn set_selected_theme(key: &str) {
     if selected_theme_key() == key {
         return;

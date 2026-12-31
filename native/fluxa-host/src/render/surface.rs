@@ -70,6 +70,12 @@ impl FluxaHost {
         });
     }
 
+    pub fn set_density(&self, density: f32) {
+        if density.is_finite() && density > 0.0 {
+            self.with_state(|state| state.density = density);
+        }
+    }
+
     pub fn surface_destroyed(&self) {
         self.with_state(|state| {
             state.generation = state.generation.saturating_add(1);

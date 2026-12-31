@@ -19,6 +19,7 @@ pub(super) struct MpvApi {
     pub(super) mpv_render_context_set_update_callback: Option<MpvRenderContextSetUpdateCallback>,
     pub(super) mpv_render_context_report_swap: MpvRenderContextReportSwap,
     pub(super) mpv_render_context_set_parameter: MpvRenderContextSetParameter,
+    pub(super) mpv_render_context_get_info: MpvRenderContextGetInfo,
     pub(super) mpv_render_context_free: MpvRenderContextFree,
     pub(super) mpv_wait_event: MpvWaitEvent,
     pub(super) mpv_request_log_messages: MpvRequestLogMessages,
@@ -86,6 +87,7 @@ bind! {
     mpv_render_context_update: MpvRenderContextUpdate,
     mpv_render_context_report_swap: MpvRenderContextReportSwap,
     mpv_render_context_set_parameter: MpvRenderContextSetParameter,
+    mpv_render_context_get_info: MpvRenderContextGetInfo,
     mpv_render_context_free: MpvRenderContextFree,
     mpv_wait_event: MpvWaitEvent,
     mpv_request_log_messages: MpvRequestLogMessages,
@@ -113,4 +115,12 @@ impl MpvApi {
         }
         unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() }
     }
+}
+
+#[cfg(target_os = "android")]
+pub fn set_java_vm(vm: *mut c_void) -> Result<(), String> {
+    type SetJavaVm = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+    let symbol = unsafe { library()?.get::<SetJavaVm>(b"av_jni_set_java_vm\0") }.map_err(load_error)?;
+    unsafe { symbol(vm, ptr::null_mut()) };
+    Ok(())
 }

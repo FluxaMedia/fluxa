@@ -100,6 +100,9 @@ impl Gpu {
         }
         fluxa_ui::set_liquid_glass(settings.bool_value("liquidGlass"));
         fluxa_ui::set_poster_landscape(settings.poster_landscape());
+        fluxa_theme::theme::set_style_flags(fluxa_core::preferences::look::style_flags(
+            &settings.values,
+        ));
         fluxa_ui::set_nav_language(&home.language);
         fluxa_ui::set_poster_overlays(
             &self.ui,
@@ -122,12 +125,12 @@ impl Gpu {
         if let Some(model) = profiles.as_deref_mut() {
             crate::screens::profiles::sync_skin_fields(model);
         }
-        let mut viewport =
+        let viewport =
             Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
                 .with_platform(home.platform)
                 .with_safe_bottom(safe_bottom)
-                .with_scroll_y(scroll_y);
-        viewport.height = (viewport.height - self.keyboard).max(0.0);
+                .with_scroll_y(scroll_y)
+                .with_keyboard(self.keyboard);
         let extra = match (welcome.as_deref(), profiles.as_deref(), player) {
             (Some(model), _, _) => crate::skins::Extra::Welcome(model),
             (None, Some(model), _) => crate::skins::Extra::Profiles(model),

@@ -1,11 +1,16 @@
 use crate::system::presence::Presence;
 use crate::*;
 use serde_json::json;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 
 static LIBRARY: LazyLock<Mutex<(u64, Value)>> =
     LazyLock::new(|| Mutex::new((u64::MAX, Value::Null)));
+
+thread_local! {
+    static SENT: RefCell<Option<(bool, u64, u64, Route, Value)>> = const { RefCell::new(None) };
+}
 
 fn library(state: &RendererState) -> Value {
     let Ok(mut cached) = LIBRARY.lock() else {
@@ -58,6 +63,17 @@ pub(crate) fn sync(state: &RendererState) {
             _ => None,
         })
         .unwrap_or(Value::Null);
+    let sent = (
+        state.core_snapshot.is_some(),
+        state.core_snapshot_revision,
+        state.settings.values.revision(),
+        state.route,
+        player.clone(),
+    );
+    if SENT.with_borrow(|last| last.as_ref() == Some(&sent)) {
+        return;
+    }
+    SENT.set(Some(sent));
     let profile = state
         .core_snapshot
         .as_ref()

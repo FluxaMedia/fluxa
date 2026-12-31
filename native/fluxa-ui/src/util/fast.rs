@@ -43,7 +43,7 @@ impl Hasher for Fx {
     }
 }
 
-pub(crate) type Build = BuildHasherDefault<Fx>;
+pub type Build = BuildHasherDefault<Fx>;
 
 pub(crate) fn hash(value: impl Hash) -> u64 {
     let mut hasher = Fx::default();

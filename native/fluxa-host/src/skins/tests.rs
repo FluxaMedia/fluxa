@@ -562,6 +562,57 @@ fn moving_focus_keeps_the_tree_of_a_screen_without_home_data() {
 }
 
 #[test]
+fn typing_in_discover_keeps_the_loaded_results() {
+    let _serial = SCRIPT_SERIAL
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    bundled::load_default();
+    let mut home = HomeModel::default();
+    home.form_factor = fluxa_ui::UiFormFactorJson::Desktop;
+    let settings = SettingsModel::default();
+    let library = Default::default();
+    let calendar = fluxa_ui::CalendarModel::default();
+    let detail = fluxa_ui::DetailModel::default();
+    let mut discover = fluxa_ui::DiscoverModel {
+        searching: true,
+        ..Default::default()
+    };
+    discover.results = (0..400)
+        .map(|index| fluxa_ui::HomeCard {
+            id: Some(format!("tt{index}")),
+            title: format!("Harbor {index}"),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let mut show = |query: &str| {
+        discover.query = query.to_owned();
+        set_field("discoverSearch", query.to_owned());
+        let screens = Screens {
+            home: &home,
+            settings: &settings,
+            library: &library,
+            library_tab: fluxa_ui::LibraryTab::Watchlist,
+            discover: &discover,
+            calendar: &calendar,
+            detail: &detail,
+        };
+        let shown = tree(&screens, Route::Discover, Extra::None).unwrap();
+        let data = DATA.lock().unwrap()["discover"].value.clone();
+        (format!("{shown:?}"), Arc::as_ptr(&data) as usize, data)
+    };
+    let (_, first, data) = show("harb");
+    drop(data);
+    let (shown, second, data) = show("harbo");
+    assert_eq!(first, second);
+    assert_eq!(data["fields"]["discoverSearch"], "harbo");
+    assert!(shown.contains("harbo"));
+    drop(data);
+    theme::forget_trees();
+    assert_eq!(shown, show("harbo").0);
+}
+
+#[test]
 fn reprojecting_the_same_title_keeps_its_data_key() {
     let project = || fluxa_ui::DetailModel {
         id: "tt1".to_owned(),
@@ -881,4 +932,24 @@ fn broken_studio_edit_keeps_the_last_good_skin() {
     assert_eq!(fluxa_ui::theme_value("accent"), "#112233");
     studio::wear(&BTreeMap::new());
     assert_ne!(fluxa_ui::theme_value("accent"), "#112233");
+}
+
+#[test]
+fn removing_a_continue_watching_card_changes_the_home_cache_key() {
+    let home = |ids: &[&str]| {
+        let mut home = HomeModel::default();
+        home.cards = ids
+            .iter()
+            .map(|id| fluxa_ui::HomeCard {
+                id: Some((*id).to_owned()),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>()
+            .into();
+        home
+    };
+    assert_ne!(
+        home_cards_key(&home(&["tt1", "tt2"])),
+        home_cards_key(&home(&["tt2"]))
+    );
 }

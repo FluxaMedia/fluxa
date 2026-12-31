@@ -24,6 +24,45 @@ pub(super) fn art_request(node: &Resolved, size: Vec2, width: f32, scale: f32) -
     }
 }
 
+pub(super) fn warm_pages(
+    pager: &Widget,
+    size: Vec2,
+    width: f32,
+    scale: f32,
+    context: &crate::gfx::Context,
+    assets: &mut impl HomeAssets,
+) {
+    let count = pager.children.len();
+    let shown = pager.page.get().min(count - 1);
+    for page in [(shown + 1) % count, (shown + count - 1) % count] {
+        warm(&pager.children[page].skin, size, width, scale, context, assets);
+    }
+}
+
+fn warm(
+    node: &Resolved,
+    size: Vec2,
+    width: f32,
+    scale: f32,
+    context: &crate::gfx::Context,
+    assets: &mut impl HomeAssets,
+) {
+    if node.kind == "image" {
+        let target = if node.class.as_deref().is_some_and(|class| class.split_whitespace().any(|name| name == "title-logo")) {
+            logo_lane(context)
+        } else {
+            (prop(node, "fit") == "cover").then(|| art_request(node, size, width, scale).0)
+        };
+        if let Some(target) = target {
+            let source = card_art(context, node).or_else(|| node.src.clone());
+            assets.prefetch_for(source.as_deref(), target, ArtworkPriority::Prefetch);
+        }
+    }
+    for child in node.children.iter() {
+        warm(child, size, width, scale, context, assets);
+    }
+}
+
 pub(super) fn card_art(context: &crate::gfx::Context, node: &Resolved) -> Option<String> {
     let logo_of = prop(node, "logoOf");
     if !logo_of.is_empty() {
@@ -39,22 +78,29 @@ pub(super) fn card_art(context: &crate::gfx::Context, node: &Resolved) -> Option
     })
 }
 
+fn logo_lane_id() -> Id {
+    Id::new("title-logo-target")
+}
+
+pub(super) fn logo_lane(context: &crate::gfx::Context) -> Option<[u32; 2]> {
+    context.data(|data| data.get_temp(logo_lane_id()))
+}
+
 pub(super) fn ready_logo(
     context: &crate::gfx::Context,
     node: &Resolved,
     target: [u32; 2],
     assets: &mut impl HomeAssets,
 ) {
-    let lane = Id::new("title-logo-target");
     if node.class.as_deref().is_some_and(|class| class.split_whitespace().any(|name| name == "title-logo")) {
-        context.data_mut(|data| data.insert_temp(lane, target));
+        context.data_mut(|data| data.insert_temp(logo_lane_id(), target));
         return;
     }
     let card = prop(node, "overlayCard");
     if card.is_empty() {
         return;
     }
-    let Some(target) = context.data(|data| data.get_temp::<[u32; 2]>(lane)) else {
+    let Some(target) = logo_lane(context) else {
         return;
     };
     let Some(card) = crate::widgets::card_registry::card(&card) else {

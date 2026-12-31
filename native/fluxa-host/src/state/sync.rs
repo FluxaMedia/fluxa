@@ -289,6 +289,8 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     let tracker_names = std::mem::take(&mut state.settings.tracker_names);
     let mdblist_lists = std::mem::take(&mut state.settings.mdblist_lists);
     let account_auth = state.settings.account_auth.take();
+    let shortcuts = std::mem::take(&mut state.settings.shortcuts);
+    let shortcut_overrides = crate::controls::shortcuts::overrides(state);
     let update = std::mem::take(&mut state.settings.update);
     retire(std::mem::replace(&mut state.settings, projection.settings));
     state.settings.playback_summary = playback_summary;
@@ -324,7 +326,7 @@ fn apply_light(state: &mut RendererState, projection: crate::state::projection::
     state.settings.badge_outline = badge_outline;
     state.settings.badge_status = badge_status;
     state.settings.formatter_status = formatter_status;
-    crate::controls::shortcuts::refresh(state);
+    crate::controls::shortcuts::carry(state, shortcuts, &shortcut_overrides);
     crate::screens::recent_searches::refresh(state);
     crate::screens::accounts::refresh_servers_if_stale(state);
     crate::screens::usenet::refresh_if_stale(state);
