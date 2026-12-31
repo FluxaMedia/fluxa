@@ -48,7 +48,7 @@ const HEIGHT_SIZABLE: usize = 16;
 const WINDOW_BELOW: isize = -1;
 
 pub struct VideoLayer {
-    _view: Retained<AnyObject>,
+    view: Retained<AnyObject>,
     layer: Retained<AnyObject>,
 }
 
@@ -83,7 +83,7 @@ impl VideoLayer {
                 positioned: WINDOW_BELOW,
                 relativeTo: content
             ];
-            Some(Self { _view: view, layer })
+            Some(Self { view, layer })
         }
     }
 
@@ -91,9 +91,44 @@ impl VideoLayer {
         Retained::as_ptr(&self.layer) as *const c_void as usize
     }
 
+    pub fn view(&self) -> usize {
+        Retained::as_ptr(&self.view) as usize
+    }
+
     pub fn set_scale(&self, scale: f64) {
         unsafe {
             let _: () = msg_send![&*self.layer, setContentsScale: scale];
         }
+    }
+}
+
+/// Moves the video behind `rect`, given in pixels from the top left of the page, or behind all of
+/// the page.
+pub fn place(view: usize, rect: Option<[f32; 4]>) {
+    let block = block2::RcBlock::new(move || unsafe {
+        let view = view as *mut AnyObject;
+        let window: *mut AnyObject = msg_send![view, window];
+        let superview: *mut AnyObject = msg_send![view, superview];
+        if window.is_null() || superview.is_null() {
+            return;
+        }
+        let content: *mut AnyObject = msg_send![window, contentView];
+        let frame: Rect = match rect {
+            Some(rect) => {
+                let scale: f64 = msg_send![window, backingScaleFactor];
+                let [x, y, width, height] = rect.map(|value| f64::from(value) / scale);
+                let rect = Rect {
+                    origin: Point { x, y },
+                    size: Size { width, height },
+                };
+                msg_send![content, convertRect: rect, toView: superview]
+            }
+            None => msg_send![content, frame],
+        };
+        let _: () = msg_send![view, setFrame: frame];
+    });
+    unsafe {
+        let queue: Retained<AnyObject> = msg_send![class!(NSOperationQueue), mainQueue];
+        let _: () = msg_send![&*queue, addOperationWithBlock: &*block];
     }
 }

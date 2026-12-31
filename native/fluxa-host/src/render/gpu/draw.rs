@@ -24,6 +24,15 @@ pub(super) fn merge(layout: &mut HomeLayout, skin: HomeLayout) {
     layout.scrolled.extend(skin.scrolled);
 }
 
+/// A video that plays behind the page shows through a hole in it.
+pub(super) fn mini_video(mini: &PlayerModel) -> Option<fluxa_ui::gfx::TextureId> {
+    if mini.passthrough && !cfg!(any(target_os = "android", target_os = "ios", target_os = "tvos")) {
+        Some(fluxa_ui::DOM_TRAILER)
+    } else {
+        skin_video(mini.video)
+    }
+}
+
 pub(super) fn skin_video(texture: Option<fluxa_ui::gfx::TextureId>) -> Option<fluxa_ui::gfx::TextureId> {
     if crate::images::dom_images::plane() {
         texture.map(|_| fluxa_ui::DOM_TRAILER)

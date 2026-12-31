@@ -17,6 +17,7 @@ pub use fluxa_mpv::set_java_vm;
 const BACKGROUND_SKIP: f64 = 10.0;
 
 pub type MediaListener = Box<dyn Fn(Option<&Value>) + Send>;
+pub type Placer = Box<dyn Fn(Option<[f32; 4]>) + Send>;
 
 #[derive(Clone, Default)]
 pub struct NativeStage(Arc<Mutex<Stage>>);
@@ -425,6 +426,7 @@ impl Stage {
 pub struct NativeVideo {
     stage: NativeStage,
     listener: Option<MediaListener>,
+    placer: Option<Placer>,
 }
 
 impl NativeVideo {
@@ -432,7 +434,13 @@ impl NativeVideo {
         Self {
             stage,
             listener: None,
+            placer: None,
         }
+    }
+
+    pub fn with_placer(mut self, placer: Placer) -> Self {
+        self.placer = Some(placer);
+        self
     }
 
     pub fn with_media_listener(mut self, listener: MediaListener) -> Self {
@@ -465,6 +473,12 @@ impl VideoBackend for NativeVideo {
 
     fn previews(&self) -> bool {
         cfg!(target_os = "macos")
+    }
+
+    fn place_preview(&mut self, rect: Option<[f32; 4]>) {
+        if let Some(placer) = self.placer.as_ref() {
+            placer(rect);
+        }
     }
 
     fn starts_at(&self) -> bool {

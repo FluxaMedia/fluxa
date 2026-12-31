@@ -524,7 +524,7 @@ impl Gpu {
         }
         if crate::images::dom_images::enabled() {
             crate::images::dom_images::lift(&mounted.scene);
-        } else if crate::images::dom_images::plane() {
+        } else {
             crate::images::dom_images::lift_plane(&mounted.scene, scale);
         }
         if let Some(hdr) = self.hdr.as_mut() {
