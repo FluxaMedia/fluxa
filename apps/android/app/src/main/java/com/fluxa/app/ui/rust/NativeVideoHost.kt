@@ -78,7 +78,7 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
         if (size != videoSize || mode != fit) {
             videoSize = size
             fit = mode
-            layoutVideo()
+            requestLayout()
         }
         if (BuildConfig.IS_TV) applyDisplayMode(displayHint(report))
         val plan = report.optJSONObject("media") ?: return
@@ -134,14 +134,9 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
         return super.dispatchTouchEvent(event)
     }
 
-    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
-        super.onSizeChanged(width, height, oldWidth, oldHeight)
-        layoutVideo()
-    }
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        super.onLayout(changed, left, top, right, bottom)
-        if (changed) layoutVideo()
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        fitVideo(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
+        super.onMeasure(widthSpec, heightSpec)
     }
 
     fun pause() {
@@ -162,11 +157,9 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
 
     fun onPictureInPictureChanged(on: Boolean) {
         renderer.setPictureInPicture(on)
-        layoutVideo()
-        post { layoutVideo() }
     }
 
-    private fun layoutVideo() {
+    private fun fitVideo(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         val (videoWidth, videoHeight) = videoSize
         val aspect = if (videoWidth > 0 && videoHeight > 0 && fit != "stretch") videoWidth / videoHeight else null
@@ -183,8 +176,9 @@ class NativeVideoHost(context: Context) : FrameLayout(context) {
             }
         }
         val params = videoSurface.layoutParams as LayoutParams
-        if (params.width == w && params.height == h) return
-        videoSurface.layoutParams = LayoutParams(w, h, Gravity.CENTER)
+        params.width = w
+        params.height = h
+        params.gravity = Gravity.CENTER
     }
 
     private fun applyDisplayMode(hint: DisplayModeHint?) {
