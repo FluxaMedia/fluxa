@@ -441,8 +441,14 @@ impl MountedSkin {
                     Some(spec)
                 })
                 .collect::<Vec<_>>();
-            let layer = Spec::column(children).width(total.x).height(view.y);
             let point = number(&node.skin, "x").zip(number(&node.skin, "y"));
+            let layer = if point.is_some() {
+                Spec::column(children.into_iter().map(|child| child.min_height(0.0)))
+                    .width(total.x)
+                    .height(view.y - FIXED_INSET * 2.0)
+            } else {
+                Spec::column(children).width(total.x).height(view.y)
+            };
             layers.push(if prop(&node.skin, "anchor") == "bottom" {
                 layer.justify(JustifyContent::END).padding(Insets {
                     bottom: safe.bottom,
@@ -505,7 +511,9 @@ impl MountedSkin {
                         point.x
                     };
                     let y = above.map_or(point.y, |edge| edge - bounds.height());
-                    Pos2::new(x.min(limit.x).max(0.0), y.min(limit.y).max(0.0))
+                    let full = limit.y <= FIXED_INSET * 2.0 + 0.5;
+                    let y = if full { limit.y / 2.0 } else { y.min(limit.y) };
+                    Pos2::new(x.min(limit.x).max(0.0), y.max(0.0))
                 }
             };
             for child in &node.children {

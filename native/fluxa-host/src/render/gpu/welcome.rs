@@ -91,6 +91,15 @@ impl super::Gpu {
         }
     }
 
+    pub(crate) fn scroll_menu(&mut self, at: Pos2, delta: f32) -> bool {
+        self.mounted_welcome.as_mut().is_some_and(|mounted| {
+            mounted.overlays[layers::MENU]
+                .skin
+                .scroll_pane(fluxa_ui::gfx::Pos2::new(at.x, at.y), delta)
+                .is_some()
+        })
+    }
+
     pub(crate) fn reveal_chain(&self, node: u64) -> Vec<fluxa_ui::Reveal> {
         self.mounted_welcome
             .as_ref()

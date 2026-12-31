@@ -222,6 +222,10 @@ impl FluxaHost {
                 crate::screens::unified_search::wheel(state, delta_y);
                 return;
             }
+            if state.card_menu.is_some() {
+                crate::menus::card_menu::wheel(state, delta_y * WHEEL_GAIN);
+                return;
+            }
             if page_locked(state) {
                 return;
             }
