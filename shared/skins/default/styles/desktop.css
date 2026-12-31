@@ -165,7 +165,7 @@
     display: none;
   }
 
-  .sidebar { justify-content: flex-start; padding: var(--step-20) var(--step-12); gap: var(--step-4); }
+  .sidebar { justify-content: flex-start; padding: var(--step-20) var(--step-12); gap: var(--step-4); inset: safe; }
   .sidebar .rail-strut { width: 52px; height: 46px; }
   .sidebar .rail-strut.wide { width: 232px; }
   .sidebar .rail-item { height: 46px; padding: 0 calc(15px * var(--spacing)); }

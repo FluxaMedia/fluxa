@@ -19,6 +19,8 @@ use winit::{
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
     window::{CursorIcon, Fullscreen, Icon, Window, WindowId},
 };
+#[cfg(target_os = "macos")]
+use winit::platform::macos::WindowAttributesExtMacOS;
 
 mod access;
 #[cfg(target_os = "macos")]
@@ -36,6 +38,8 @@ mod notify;
 mod now_playing;
 #[cfg(target_os = "windows")]
 mod smtc;
+#[cfg(target_os = "macos")]
+mod titlebar;
 use fluxa_host::mpv as mpv_common;
 #[cfg(target_os = "windows")]
 mod mpv_d3d11;
@@ -238,6 +242,8 @@ struct App {
     opened_at: Instant,
     #[cfg(target_os = "macos")]
     video_layer: Option<apple_video::VideoLayer>,
+    #[cfg(target_os = "macos")]
+    titlebar: titlebar::Titlebar,
 }
 
 impl App {
@@ -299,6 +305,8 @@ impl App {
             opened_at: Instant::now(),
             #[cfg(target_os = "macos")]
             video_layer: None,
+            #[cfg(target_os = "macos")]
+            titlebar: titlebar::Titlebar::default(),
         }
     }
 
@@ -582,7 +590,23 @@ impl App {
                 winit::dpi::LogicalSize::new(width as f64, height as f64).to_physical::<u32>(scale),
             );
         }
+        self.update_cursor();
+    }
+
+    fn update_cursor(&mut self) {
+        let (Some(host), Some(window)) = (self.host.as_ref(), self.window.as_ref()) else {
+            return;
+        };
         let cursor = host.cursor();
+        // The title bar moves the window, whatever the page shows below it.
+        #[cfg(target_os = "macos")]
+        let cursor = if cursor == HostCursor::PointingHand
+            && self.pointer[1] < titlebar::inset(window)
+        {
+            HostCursor::Default
+        } else {
+            cursor
+        };
         if cursor != self.cursor {
             self.cursor = cursor;
             window.set_cursor(match cursor {
@@ -627,19 +651,23 @@ impl ApplicationHandler<LoopEvent> for App {
             return;
         }
         let (width, height) = fluxa_host::preview_size().unwrap_or((1280.0, 800.0));
+        let attributes = Window::default_attributes()
+            .with_title("Fluxa")
+            .with_visible(false)
+            .with_transparent(cfg!(target_os = "macos"))
+            .with_inner_size(winit::dpi::LogicalSize::new(width, height))
+            .with_min_inner_size(winit::dpi::LogicalSize::new(
+                width.min(640.0),
+                height.min(480.0),
+            ));
+        #[cfg(target_os = "macos")]
+        let attributes = attributes
+            .with_titlebar_transparent(true)
+            .with_title_hidden(true)
+            .with_fullsize_content_view(true);
         let window = Arc::new(
             event_loop
-                .create_window(
-                    Window::default_attributes()
-                        .with_title("Fluxa")
-                        .with_visible(false)
-                        .with_transparent(cfg!(target_os = "macos"))
-                        .with_inner_size(winit::dpi::LogicalSize::new(width, height))
-                        .with_min_inner_size(winit::dpi::LogicalSize::new(
-                            width.min(640.0),
-                            height.min(480.0),
-                        )),
-                )
+                .create_window(attributes)
                 .expect("create Fluxa window"),
         );
         center_on_monitor(&window);
@@ -671,6 +699,8 @@ impl ApplicationHandler<LoopEvent> for App {
         fluxa_host::set_notifier(notify::deliver, false);
         host.set_form_factor("desktop");
         host.set_platform(std::env::consts::OS);
+        #[cfg(target_os = "macos")]
+        host.set_safe_top_inset(titlebar::inset(&window));
         host.set_image_picker(Box::new(pick_image));
         host.set_folder_picker(Box::new(pick_folder));
         host.set_font_picker(Arc::new(|| {
@@ -952,7 +982,13 @@ impl ApplicationHandler<LoopEvent> for App {
                 }
                 host.set_window_focused(focused);
             }
-            WindowEvent::Resized(size) => host.surface_changed(size.width, size.height),
+            WindowEvent::Resized(size) => {
+                #[cfg(target_os = "macos")]
+                if let Some(window) = self.window.as_ref() {
+                    host.set_safe_top_inset(titlebar::inset(window));
+                }
+                host.surface_changed(size.width, size.height);
+            }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 host.set_density(scale_factor as f32);
                 #[cfg(target_os = "macos")]
@@ -993,9 +1029,22 @@ impl ApplicationHandler<LoopEvent> for App {
                     }
                     self.cursor_hidden = false;
                 }
+                self.update_cursor();
             }
             WindowEvent::CursorLeft { .. } => host.mouse_left(),
             WindowEvent::MouseInput { state, button, .. } => {
+                #[cfg(target_os = "macos")]
+                if button == winit::event::MouseButton::Left
+                    && let Some(window) = self.window.as_ref()
+                    && self.titlebar.click(
+                        window,
+                        state,
+                        self.pointer,
+                        host.player_fills_window(),
+                    )
+                {
+                    return;
+                }
                 let button = match button {
                     winit::event::MouseButton::Left => MouseButton::Primary,
                     winit::event::MouseButton::Right => MouseButton::Secondary,

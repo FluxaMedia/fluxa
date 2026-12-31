@@ -35,6 +35,7 @@ impl Gpu {
         player: Option<&PlayerModel>,
         focused: Option<u64>,
         safe_bottom: f32,
+        safe_top: f32,
         scroll_y: f32,
         events: Vec<fluxa_input::Event>,
         modifiers: fluxa_input::Modifiers,
@@ -128,6 +129,7 @@ impl Gpu {
         let viewport =
             Viewport::new(logical_size[0], logical_size[1], home.form_factor.into())
                 .with_platform(home.platform)
+                .with_safe_area(safe_top, 0.0, 0.0)
                 .with_safe_bottom(safe_bottom)
                 .with_scroll_y(scroll_y)
                 .with_keyboard(self.keyboard);

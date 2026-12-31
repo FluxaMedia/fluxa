@@ -772,6 +772,7 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         state.home.form_factor.into(),
     )
     .with_platform(state.home.platform)
+    .with_safe_area(crate::controls::input::window_top(state), 0.0, 0.0)
     .with_safe_bottom(state.safe_bottom)
     .with_keyboard(state.keyboard_inset);
     if crate::skins::canonical(focused) == fluxa_ui::NODE_DETAIL_BACK

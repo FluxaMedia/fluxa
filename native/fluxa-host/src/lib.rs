@@ -972,6 +972,11 @@ impl FluxaHost {
         self.peek(|state| state.player.is_some()).unwrap_or(false)
     }
 
+    /// Whether the player covers the page, unlike the mini player.
+    pub fn player_fills_window(&self) -> bool {
+        self.peek(|state| state.player_full()).unwrap_or(false)
+    }
+
     pub fn keep_awake(&self) -> bool {
         self.peek(|state| state.player.is_some() || state.ambient.visible())
             .unwrap_or(false)

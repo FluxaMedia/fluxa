@@ -565,6 +565,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     }
     crate::controls::home_focus::sync_hero(state);
     let safe_bottom = state.safe_bottom;
+    let safe_top = crate::controls::input::window_top(state);
     let logical_size = logical_surface_size(state);
     if route != Route::Home && route != Route::Player {
         let max_offset = screen_scroll_max(state);
@@ -719,6 +720,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 player_model.as_ref(),
                 focused,
                 safe_bottom,
+                safe_top,
                 scroll_y,
                 events,
                 modifiers,
