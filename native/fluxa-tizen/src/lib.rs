@@ -15,6 +15,8 @@ mod memory;
 #[cfg(target_os = "linux")]
 mod prof;
 #[cfg(target_os = "linux")]
+mod screensaver;
+#[cfg(target_os = "linux")]
 mod video_path;
 
 #[cfg(target_os = "linux")]

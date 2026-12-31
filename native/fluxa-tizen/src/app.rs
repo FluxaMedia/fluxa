@@ -269,6 +269,7 @@ fn schedule(ecore: &Ecore, delay: f64) {
 unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
     TICK.set(null_mut());
     with(|tv| {
+        crate::screensaver::hold_off(&tv.host);
         let due = |at: Instant| at <= Instant::now();
         if tv.host.presentable() && tv.host.next_redraw().is_some_and(due) {
             crate::prof::frame(true);
