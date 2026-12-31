@@ -293,6 +293,31 @@ impl FluxaHost {
         .unwrap_or_default()
     }
 
+    /// Shows (or hides) the QR code of `url` while a field is open.
+    pub fn show_phone_entry(&self, url: Option<&str>) {
+        let panel = url.and_then(|url| {
+            let code = crate::screens::welcome::qr(url)?;
+            Some(serde_json::json!({
+                "url": url.trim_start_matches("http://"),
+                "count": code.width,
+                "modules": code
+                    .modules
+                    .iter()
+                    .map(|dark| if *dark { '1' } else { '0' })
+                    .collect::<String>(),
+            }))
+        });
+        self.with_state(|state| {
+            state.phone_entry = panel;
+            state.redraw_at = Some(web_time::Instant::now());
+        });
+    }
+
+    /// Puts `text` in place of what the open field holds.
+    pub fn replace_field_text(&self, text: &str) -> bool {
+        self.ime_edit(7, "", 0, 0) && self.ime_edit(0, text, 1, 0)
+    }
+
     pub fn type_text(&self, text: &str) {
         let handled = self.ime_edit(0, text, 1, 0);
         host_log(format!(

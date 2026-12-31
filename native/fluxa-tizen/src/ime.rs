@@ -1,10 +1,12 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_int, c_void};
 use std::ptr::{null, null_mut};
+use std::sync::mpsc::TryRecvError;
 
 use fluxa_host::{FluxaHost, Key, KeyInput};
 
 use crate::ffi::{self, Imf};
+use crate::phone::Page;
 
 const KEY_DOWN: c_int = 6;
 const KEY_UP: c_int = 7;
@@ -23,6 +25,7 @@ struct Context {
 thread_local! {
     static CONTEXT: Cell<Option<Context>> = const { Cell::new(None) };
     static SHOWN: Cell<bool> = const { Cell::new(false) };
+    static PHONE: RefCell<Option<Page>> = const { RefCell::new(None) };
 }
 
 #[repr(C)]
@@ -86,6 +89,7 @@ pub fn sync(host: &FluxaHost) {
             (imf.ecore_imf_context_focus_in)(handle);
             (imf.ecore_imf_context_input_panel_show)(handle);
             SHOWN.set(true);
+            by_phone(host, true);
         },
         (None, true) => unsafe {
             SHOWN.set(false);
@@ -94,6 +98,28 @@ pub fn sync(host: &FluxaHost) {
         },
         _ => {}
     }
+    if !SHOWN.get() {
+        by_phone(host, false);
+        return;
+    }
+    // Looked at on every tick, which comes at least every IDLE_TICK.
+    match PHONE.with_borrow(|page| page.as_ref().map(Page::text)) {
+        Some(Ok(text)) => {
+            host.replace_field_text(&text);
+            by_phone(host, false);
+        }
+        Some(Err(TryRecvError::Disconnected)) => by_phone(host, false),
+        _ => {}
+    }
+}
+
+fn by_phone(host: &FluxaHost, open: bool) {
+    if open == PHONE.with_borrow(Option::is_some) {
+        return;
+    }
+    let page = open.then(Page::open).flatten();
+    host.show_phone_entry(page.as_ref().map(|page| page.url.as_str()));
+    PHONE.set(page);
 }
 
 pub unsafe fn filter(event: *const c_void, down: bool) -> bool {

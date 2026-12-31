@@ -21,7 +21,7 @@
           ]
         }
       ],
-      "when": "!toast.gauge"
+      "when": "!toast.gauge && !toast.phone"
     },
     {
       "type": "row",
@@ -56,6 +56,31 @@
           "type": "row",
           "when": "toast.left",
           "class": "fill-space"
+        }
+      ]
+    },
+    {
+      "type": "column",
+      "tag": "section",
+      "class": "fullscreen phone-entry",
+      "when": "toast.phone",
+      "children": [
+        {
+          "type": "column",
+          "class": "phone-entry-card",
+          "children": [
+            { "type": "text", "i18n": "input.phone_title", "style": "body" },
+            {
+              "type": "qr",
+              "props": {
+                "modules": "{toast.phone.modules}",
+                "count": "{toast.phone.count}",
+                "size": 200
+              }
+            },
+            { "type": "text", "text": "{toast.phone.url}", "style": "meta" },
+            { "type": "text", "i18n": "input.phone_help", "style": "meta", "props": { "lines": 3 } }
+          ]
         }
       ]
     }
