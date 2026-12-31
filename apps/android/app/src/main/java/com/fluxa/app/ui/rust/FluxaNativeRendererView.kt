@@ -103,6 +103,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
 
     private fun renderOnce() {
         if (nativeHandle == 0L || !rendering) return
+        NativeRenderer.awaitPresentableNative(nativeHandle)
         val started = System.nanoTime()
         if (NativeRenderer.renderNative(nativeHandle)) {
             frameHints?.report(System.nanoTime() - started, frameRate, NativeRenderer.presenterThreadNative())
@@ -918,6 +919,7 @@ internal object NativeRenderer {
     @JvmStatic external fun surfaceCreatedNative(handle: Long, surface: android.view.Surface, width: Int, height: Int)
     @JvmStatic external fun surfaceChangedNative(handle: Long, width: Int, height: Int)
     @JvmStatic external fun surfaceDestroyedNative(handle: Long)
+    @JvmStatic external fun awaitPresentableNative(handle: Long)
     @JvmStatic external fun renderNative(handle: Long): Boolean
     @JvmStatic external fun presenterThreadNative(): Int
     @JvmStatic external fun pollActionsNative(handle: Long): String
