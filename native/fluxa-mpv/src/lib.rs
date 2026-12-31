@@ -131,6 +131,7 @@ const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "video-out-params/gamma",
     "video-params/sig-peak",
     "container-fps",
+    "film-fps",
     "display-fps",
     "file-format",
     // Read every frame for the position and buffering: observed so the UI

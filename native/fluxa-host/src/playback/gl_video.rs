@@ -545,7 +545,8 @@ impl GlVideo {
         };
         let outside = player.thread.as_ref().is_some_and(|thread| thread.outside());
         if outside && !player.outside {
-            let fps = player.session.client().frame_rate();
+            let client = player.session.client();
+            let fps = client.film_rate().or_else(|| client.told_rate());
             player.fps = fps.unwrap_or(24000.0 / 1001.0);
         }
         let second = super::video_path::on_second_plane();
@@ -663,7 +664,7 @@ impl GlVideo {
         self.ending = None;
         self.error = None;
         self.speed = 1.0;
-        super::video_path::set_frame_rate(0.0);
+        super::video_path::set_frame_rate(None, None);
         if let Some(reason) = self.blocked.clone() {
             return self.fail(reason);
         }
@@ -1041,10 +1042,9 @@ impl VideoBackend for GlVideo {
                 }
                 let has_frame = player.presented(on_plane);
                 let status = player.session.status(has_frame, self.error.clone());
-                if !player.first_frame
-                    && let Some(fps) = player.session.client().frame_rate()
-                {
-                    super::video_path::set_frame_rate(fps);
+                if !player.first_frame {
+                    let client = player.session.client();
+                    super::video_path::set_frame_rate(client.film_rate(), client.told_rate());
                 }
                 status
             }

@@ -103,6 +103,8 @@ pub(crate) fn on_second_plane() -> bool {
 static ON_SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// The open video's frames in 1000 s, 0 until known.
 static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
+/// The same as the file says it, which can be wrong.
+static TOLD_RATE: AtomicU32 = AtomicU32::new(0);
 
 pub fn set_platform(platform: Platform) {
     let _ = PLATFORM.set(platform);
@@ -178,11 +180,14 @@ pub(crate) fn second_plane_wanted() -> bool {
     SECOND_PLANE.load(Ordering::Relaxed) && PLATFORM.get().is_some()
 }
 
-pub(crate) fn set_frame_rate(fps: f64) {
-    FRAME_RATE.store((fps * 1000.0).round() as u32, Ordering::Relaxed);
+pub(crate) fn set_frame_rate(film: Option<f64>, told: Option<f64>) {
+    for (rate, fps) in [(&FRAME_RATE, film), (&TOLD_RATE, told)] {
+        rate.store((fps.unwrap_or(0.0) * 1000.0).round() as u32, Ordering::Relaxed);
+    }
 }
 
-/// The frame rate to announce; waits a moment for mpv to tell it.
+/// The frame rate to announce; waits a moment for mpv to work it out. The TV sets its
+/// refresh by it and does not change that while the video plays.
 fn frame_rate() -> f64 {
     for _ in 0..60 {
         let rate = FRAME_RATE.load(Ordering::Relaxed);
@@ -191,7 +196,7 @@ fn frame_rate() -> f64 {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    0.0
+    f64::from(TOLD_RATE.load(Ordering::Relaxed)) / 1000.0
 }
 
 /// The speed at which every picture takes a whole number of refreshes, or that

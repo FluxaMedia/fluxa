@@ -28,46 +28,6 @@ fn audio_passthrough_failure_text(details: &[String], message: &str) -> bool {
         .any(|line| output_mentioned(line) && failure_mentioned(line))
 }
 
-/// Some Matroska files give the length of a picture in whole milliseconds: 42 ms is
-/// 23.81 a second, but the pictures come 23.976 times. Told 23.81, the TV stayed at
-/// 60.00 Hz instead of 59.94, and one picture every 8 s stayed too long.
-fn film_rate(fps: f64) -> f64 {
-    let length = 1000.0 / fps;
-    if !length.is_finite() || (length - length.round()).abs() > 0.002 {
-        return fps;
-    }
-    match length.round() as i64 {
-        41 | 42 => 24000.0 / 1001.0,
-        33 | 34 => 30000.0 / 1001.0,
-        16 | 17 => 60000.0 / 1001.0,
-        _ => fps,
-    }
-}
-
-#[cfg(test)]
-mod film_rate_tests {
-    use super::film_rate;
-
-    #[test]
-    fn a_length_in_whole_milliseconds_is_not_the_rate() {
-        for (told, made) in [
-            (23.809524, 23.976),
-            (24.390244, 23.976),
-            (30.30303, 29.97),
-            (58.823529, 59.94),
-        ] {
-            assert!((film_rate(told) - made).abs() < 0.001, "{told}");
-        }
-    }
-
-    #[test]
-    fn real_rates_stay() {
-        for fps in [23.976024, 24.0, 25.0, 29.97003, 30.0, 50.0, 59.94006, 60.0, 0.0] {
-            assert_eq!(film_rate(fps), fps);
-        }
-    }
-}
-
 impl MpvClientHandle {
     pub fn recent_log_lines(&self) -> Vec<String> {
         self.log_ring.iter().map(|(_, line)| line.clone()).collect()
@@ -596,15 +556,18 @@ impl MpvClientHandle {
         self.diagnostics.get(name)?.as_deref()
     }
 
-    /// The file's frame rate, once mpv has told it; does not wait.
-    /// Pictures a second as the film was made, also when the file only has it rounded.
-    pub fn frame_rate(&self) -> Option<f64> {
-        self.static_properties
-            .get("container-fps")?
-            .as_deref()?
-            .parse()
-            .ok()
-            .map(film_rate)
+    /// Pictures a second by their own times, once mpv has decided; does not wait.
+    pub fn film_rate(&self) -> Option<f64> {
+        self.static_number("film-fps")
+    }
+
+    /// What the file says about it, which can be wrong; does not wait.
+    pub fn told_rate(&self) -> Option<f64> {
+        self.static_number("container-fps")
+    }
+
+    fn static_number(&self, name: &str) -> Option<f64> {
+        self.static_properties.get(name)?.as_deref()?.parse().ok()
     }
 
     pub fn fast_position_status(&self) -> PlayerPositionStatus {
