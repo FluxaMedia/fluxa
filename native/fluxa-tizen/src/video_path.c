@@ -321,7 +321,7 @@ static void sleep_until(int64_t at)
 /* Ten seconds of pictures: refreshes from one to the next, as handed over and
  * as the TV's window system picked them up. */
 static struct {
-    int pictures, late, given[6], taken[6], slow, told;
+    int pictures, late, given[6], taken[6], slow, told, told_broken;
     int64_t since, worst;
     uint32_t taken_at;
     int held, short_of; /* drawn into a buffer the TV still had; none was free in time */
@@ -1399,7 +1399,9 @@ static void show_pictures(void *gfx, void *egl)
                     SAY("a picture stayed for %d refreshes, %.2f were asked for", gap, pace.raw);
                     broken = 0;
                 }
-                if ((broken || fabs(moved) > 6) && S.told++ < 12)
+                /* A slip is always told: due times off all the time used up the lines once
+                 * and hid one every 8 s. */
+                if (broken ? S.told_broken++ < 12 : fabs(moved) > 6 && S.told++ < 3)
                     SAY("%s: on screen %d refreshes after %d | due time %+.1f ms off the count, %.2f refreshes "
                         "after the last | drawn %.1f ms before its time | %d waiting",
                         broken ? "rhythm broken" : "due time moved", gap, last_gap, moved, pace.raw,
