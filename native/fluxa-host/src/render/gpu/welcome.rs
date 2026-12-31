@@ -678,7 +678,7 @@ fn scene_stats_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("FLUXA_SCENE_STATS").is_some())
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

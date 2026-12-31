@@ -7,7 +7,9 @@ description = "Text shaping, bidi and glyph atlas for the Fluxa retained rendere
 
 [dependencies]
 parley = "0.14"
+skrifa = "0.44"
 swash = "0.2"
+tiny-skia = "0.12"
 unicode-segmentation = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

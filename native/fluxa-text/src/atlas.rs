@@ -6,7 +6,7 @@ use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Content};
 use swash::zeno::{Format, Vector};
 
-use crate::{Glyph, Ink, emoji};
+use crate::{Glyph, Ink, colr, emoji};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Key {
@@ -168,6 +168,16 @@ impl GlyphAtlas {
     }
 
     fn rasterize(&mut self, font: &FontData, id: u32, px: u32, step: u32) -> Option<Option<Slot>> {
+        if let Some(picture) = colr::render(font.data.data(), font.index, id, px) {
+            return self.store(
+                true,
+                picture.width,
+                picture.height,
+                picture.left,
+                picture.top,
+                picture.data,
+            );
+        }
         let Some(font) = FontRef::from_index(font.data.data(), font.index as usize) else {
             return Some(None);
         };

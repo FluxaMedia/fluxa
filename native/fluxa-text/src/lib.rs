@@ -1,4 +1,5 @@
 mod atlas;
+mod colr;
 mod emoji;
 mod shaper;
 
