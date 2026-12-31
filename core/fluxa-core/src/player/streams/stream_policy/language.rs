@@ -10,32 +10,6 @@ pub(crate) fn normalize_language_preference(value: &str) -> String {
         .unwrap_or("")
         .to_string()
 }
-pub(crate) fn resolve_preferred_audio_language(
-    last_audio_language: Option<&str>,
-    preferred_audio_language: Option<&str>,
-    original_language: Option<&str>,
-) -> String {
-    if let Some(memory) = last_audio_language
-        .map(normalize_language)
-        .filter(|value| !value.trim().is_empty())
-    {
-        return memory;
-    }
-    let Some(preferred) = preferred_audio_language
-        .map(normalize_language)
-        .filter(|value| value != "none")
-    else {
-        return String::new();
-    };
-    if preferred != "en" {
-        return preferred;
-    }
-    if original_language.map(normalize_language).as_deref() == Some("ja") {
-        "ja".to_string()
-    } else {
-        preferred
-    }
-}
 // The preference string changes once per settings edit, not per stream, so a
 // one-entry cache avoids recompiling the same word-boundary regex on every
 // track in a per-stream ranking loop.
@@ -195,18 +169,55 @@ pub(crate) fn resolve_content_language(
         .find(|(code, name, _)| country == *code || country == *name)
         .map(|(_, _, language)| language.to_string())
 }
-pub(crate) fn is_forced_subtitle(track: &SubtitleSelectionTrack) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SubtitleKind {
+    Full,
+    HearingImpaired,
+    Forced,
+    Signs,
+}
+
+pub(crate) fn subtitle_kind(track: &SubtitleSelectionTrack) -> SubtitleKind {
+    let name = track.label.to_lowercase();
+    let begins = |stem: &str| {
+        name.match_indices(stem).any(|(at, _)| {
+            !name[..at]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphabetic)
+        })
+    };
+    let any = |stems: &[&str]| stems.iter().any(|stem| begins(stem));
+    let signs = any(&["sign", "song"]);
+    let impaired = any(&["sdh", "hearing", "deaf"])
+        || name
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == "cc");
+    let forced = any(&["forced", "forçad", "forzad"])
+        || track
+            .language
+            .as_deref()
+            .is_some_and(|code| code.to_lowercase().contains("forced"));
     if track.forced {
-        return true;
+        return if signs {
+            SubtitleKind::Signs
+        } else {
+            SubtitleKind::Forced
+        };
     }
-    let text = format!(
-        "{} {} {}",
-        track.label,
-        track.language.as_deref().unwrap_or(""),
-        track.id.as_deref().unwrap_or("")
+    match (any(&["full", "dialog", "complet"]), signs, forced, impaired) {
+        (true, _, _, false) => SubtitleKind::Full,
+        (false, true, _, _) => SubtitleKind::Signs,
+        (false, false, true, _) => SubtitleKind::Forced,
+        (_, _, _, true) => SubtitleKind::HearingImpaired,
+        (false, false, false, false) => SubtitleKind::Full,
+    }
+}
+pub(crate) fn is_forced_subtitle(track: &SubtitleSelectionTrack) -> bool {
+    matches!(
+        subtitle_kind(track),
+        SubtitleKind::Forced | SubtitleKind::Signs
     )
-    .to_lowercase();
-    text.contains("forced") || (text.contains("songs") && text.contains("sign"))
 }
 // HLS EXT-X-MEDIA and most scrapers tag renditions with ISO 639-2 ("tur",
 // "eng"), while profile preferences are ISO 639-1 ("tr", "en").
@@ -253,6 +264,10 @@ pub(crate) struct SubtitleSelectionTrack {
     pub(crate) language: Option<String>,
     #[serde(default)]
     pub(crate) forced: bool,
+    #[serde(default)]
+    pub(crate) format: Option<String>,
+    #[serde(default)]
+    pub(crate) commentary: bool,
 }
 pub(crate) fn find_preferred_subtitle_index_in_tracks(
     tracks: &[SubtitleSelectionTrack],
