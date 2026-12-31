@@ -118,6 +118,14 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
                 text("name"),
                 text("title")
             ));
+            let service = saved.get("debridProvider").and_then(Value::as_str);
+            let direct = streams
+                .get(index)
+                .is_some_and(|stream| fluxa_core::debrid::resolves_link(&saved, stream));
+            crate::host_log(format!(
+                "source link: debrid service {}, asked for the file itself: {direct}",
+                service.unwrap_or("none")
+            ));
             (json!(index), Value::Null)
         }
         None => (

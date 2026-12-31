@@ -20,7 +20,10 @@ impl EffectExecutor {
                 "id": found.map(|target| target.media_id),
                 "search": str_field(payload, "search"),
             }),
-        ) {
+        )
+        // Nothing to ask by: neither an anime's id nor a title.
+        .filter(Value::is_object)
+        {
             Some(plan) => {
                 let response = Self::provider_get(&client, &plan, "AniList").await?;
                 core_value("animeCharacters", json!({"step": "read", "response": response}))

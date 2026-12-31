@@ -9,6 +9,7 @@
     "detailStreamsAppended",
     "detailSelectedAddonChanged",
     "metaDetailRequested",
+    "charactersRequested",
     "directPlaybackRequested",
     "continueWatchingPlaybackRequested",
     "introSegmentsRequested",

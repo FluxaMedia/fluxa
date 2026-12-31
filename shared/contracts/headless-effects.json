@@ -73,6 +73,10 @@
       "value": "fetchMetaDetail"
     },
     {
+      "variant": "FetchCharacters",
+      "value": "fetchCharacters"
+    },
+    {
       "variant": "FetchMetaDetailLookup",
       "value": "fetchMetaDetailLookup"
     },

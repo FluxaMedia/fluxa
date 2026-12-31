@@ -380,6 +380,10 @@ impl EffectExecutor {
                 {
                     return self.start_usenet_stream(nzb, &payload).await;
                 }
+                if let Some(link) = self.debrid_link(&payload).await {
+                    let _ = self.stop_torrent();
+                    return Ok(link);
+                }
                 crate::usenet::stop();
                 match self.debrid_playback(&payload).await {
                     Some(result) => result,
