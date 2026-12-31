@@ -10,6 +10,7 @@ pub(crate) struct PlayerSession {
     pub(super) snapshot_logo: Option<String>,
     pub(super) meta_requested: bool,
     pub(super) people: Vec<fluxa_ui::DetailCastMember>,
+    pub(super) mentions: mentions::Mentions,
     pub(super) loaded_to: std::cell::Cell<f64>,
     pub(super) speakers: speakers::Speakers,
     pub(crate) meta: Value,
@@ -204,6 +205,7 @@ impl PlayerSession {
             snapshot_logo: None,
             meta_requested: false,
             people: Vec::new(),
+            mentions: Default::default(),
             loaded_to: Default::default(),
             speakers: speakers::Speakers::default(),
             meta,
@@ -803,7 +805,11 @@ impl PlayerSession {
             synopsis: self.synopsis.clone(),
             description: self.description.clone(),
             people: self.people.clone(),
-            speakers: self.speakers.shown.clone(),
+            speakers: if self.mentions.shown.is_empty() {
+                self.speakers.shown.clone()
+            } else {
+                self.mentions.shown.clone()
+            },
             chapters: self.status.chapters.clone(),
             buffered: self.loaded_ahead(),
             chapter_spans: self.overlay.chapter_spans(),

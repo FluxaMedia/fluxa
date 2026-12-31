@@ -20,6 +20,7 @@ use reqwest::{Client, Method};
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
+mod characters;
 mod similar;
 
 static PROFILE_SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());

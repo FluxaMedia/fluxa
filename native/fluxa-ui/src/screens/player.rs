@@ -710,6 +710,12 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             "role": person.role,
             "photo": person.photo,
         })).collect::<Vec<_>>(),
+        "mentionedLabel": t("player.mentioned_in_scene"),
+        "mentioned": player.speakers.iter().map(|one| serde_json::json!({
+            "name": one.name,
+            "role": one.actor,
+            "photo": one.photo,
+        })).collect::<Vec<_>>(),
         "speakersOn": player.options.speakers
             && !player.speakers.is_empty()
             && !player.show_pause_info

@@ -1417,6 +1417,32 @@
               }
             },
             {
+              "type": "column",
+              "when": "player.mentioned",
+              "class": "pause-mentioned",
+              "children": [
+                {
+                  "type": "text",
+                  "tag": "small",
+                  "text": "{player.mentionedLabel}"
+                },
+                {
+                  "type": "row",
+                  "class": "pause-people",
+                  "children": [
+                    {
+                      "each": "player.mentioned",
+                      "as": "person",
+                      "limit": 8,
+                      "template": {
+                        "include": "cast_face"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
               "type": "row",
               "when": "player.people",
               "class": "pause-people",

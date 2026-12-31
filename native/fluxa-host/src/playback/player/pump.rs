@@ -233,10 +233,17 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
         seek_previews::follow_server(player, video.as_mut());
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
+        mentions::tick(
+            player,
+            session,
+            &snapshot,
+            video.as_mut(),
+            settings.bool_value("playerShowSpeakers"),
+        );
         speakers::tick(
             player,
             video.as_mut(),
-            settings.bool_value("playerShowSpeakers"),
+            settings.bool_value("playerShowSpeakers") && !crate::dom_images::plane(),
         );
         if matches!(
             player.panel,

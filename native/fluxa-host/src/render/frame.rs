@@ -400,7 +400,7 @@ fn player_frame_due(state: &RendererState) -> bool {
     let Some(player) = state.player.as_ref() else {
         return false;
     };
-    if player_controls_shown(state) && !beside_window(state) {
+    if player.mentions_due() || player_controls_shown(state) && !beside_window(state) {
         return true;
     }
     state
@@ -513,6 +513,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::screens::episode_details::tick(state);
     crate::screens::episode_stills::tick(state);
     crate::screens::neighbour_backdrops::tick(state);
+    crate::playback::player::fetch_faces(state);
     crate::images::card_logos::tick(state);
     timer.mark("sync");
     if state.route == Route::Home || matches!(state.active_scroll, Some(_)) {
