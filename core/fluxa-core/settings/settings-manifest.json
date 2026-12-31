@@ -452,7 +452,7 @@
     {
       "key": "hi10pEngine",
       "type": "string",
-      "default": "fast",
+      "default": "quality",
       "scope": "profile",
       "category": "playback"
     },

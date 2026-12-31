@@ -1019,6 +1019,14 @@ impl FluxaHost {
         self.peek(|state| state.player.is_some()).unwrap_or(false)
     }
 
+    /// A picture that moves is on screen. A paused one is left to the TV's screensaver.
+    pub fn moving_picture(&self) -> bool {
+        self.peek(|state| {
+            state.player.as_ref().is_some_and(|player| !player.status.paused) || state.ambient.visible()
+        })
+        .unwrap_or(false)
+    }
+
     pub fn keep_awake(&self) -> bool {
         self.peek(|state| state.player.is_some() || state.ambient.visible())
             .unwrap_or(false)

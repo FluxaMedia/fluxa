@@ -332,6 +332,7 @@ unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
     TICK.set(null_mut());
     let _busy = crate::remote::Busy::new();
     with(|tv| {
+        crate::screensaver::hold_off(&tv.host);
         crate::remote::run(tv, || unsafe { (tv.app.ui_app_exit)() });
         let due = |at: Instant| at <= Instant::now();
         if tv.host.presentable() && tv.host.next_redraw().is_some_and(due) {

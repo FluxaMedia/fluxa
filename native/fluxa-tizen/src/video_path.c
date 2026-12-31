@@ -603,6 +603,64 @@ struct threads { int pid, *tid, count; };
 
 static void *boosting;
 
+/* Asked for one thread, the TV makes every thread of the app a real-time one, and each
+ * new thread gets it from the one that made it. Three decoder threads then took their
+ * cores for 100 ms at a time, and the graphics driver, which is an ordinary thread,
+ * waited. So all but these go back, and these no longer pass it on. */
+static const char *const FIRST[] = { "video-path", "mpv-draw", "mali-cmar", "chip" };
+
+int fluxa_calm_the_rest(void)
+{
+    int back = 0;
+    DIR *dir = opendir("/proc/self/task");
+    for (struct dirent *d; dir && (d = readdir(dir));) {
+        int tid = atoi(d->d_name);
+        if (!tid)
+            continue;
+        int policy = sched_getscheduler(tid);
+        struct sched_param p = { 0 };
+        /* The sound's threads have a priority of their own, 35. */
+        if (policy < 0 || (policy & 0xffff) != SCHED_RR || sched_getparam(tid, &p) || p.sched_priority > 5)
+            continue;
+        char path[64], name[32] = "";
+        snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+        int file = open(path, O_RDONLY | O_CLOEXEC);
+        if (file >= 0) {
+            (void)!read(file, name, sizeof name - 1);
+            close(file);
+        }
+        int first = 0;
+        for (unsigned i = 0; i < sizeof FIRST / sizeof *FIRST; i++)
+            first |= !strncmp(name, FIRST[i], strlen(FIRST[i]));
+        if (first) {
+            if (!(policy & 0x40000000)) /* reset on fork */
+                sched_setscheduler(tid, SCHED_RR | 0x40000000, &p);
+            continue;
+        }
+        p.sched_priority = 0;
+        back += !sched_setscheduler(tid, SCHED_OTHER, &p);
+    }
+    if (dir)
+        closedir(dir);
+    return back;
+}
+
+/* The TV does it some time after it was asked. */
+static void *calm_soon(void *arg)
+{
+    (void)arg;
+    int back = 0;
+    struct sched_param plain = { 0 };
+    sched_setscheduler(0, SCHED_OTHER, &plain);
+    for (int i = 0; i < 40; i++) {
+        back += fluxa_calm_the_rest();
+        struct timespec wait = { 0, 50000000 };
+        nanosleep(&wait, NULL);
+    }
+    SAY("real-time priority: taken back from %d other threads", back);
+    return NULL;
+}
+
 void fluxa_precise(int on)
 {
     int tid = (int)syscall(SYS_gettid);
@@ -627,6 +685,9 @@ void fluxa_precise(int on)
     int result = set(me, 1, 0, -1);
     /* The TV applies it a little later; the lines about late pictures say what holds. */
     SAY("real-time priority -> %d", result);
+    pthread_t soon;
+    if (!pthread_create(&soon, NULL, calm_soon, NULL))
+        pthread_detach(soon);
 }
 
 static void *run(void *unused)

@@ -699,8 +699,9 @@ fn set_env(name: &str, value: &str) {
 fn set_hi10p(settings: &Value) {
     let mode = match settings.get("hi10pEngine").and_then(Value::as_str) {
         Some("off") => "off",
-        Some("quality") => "quality",
-        _ => "fast",
+        // Leaves out the deblocking: close, but not the picture as it was encoded.
+        Some("fast") => "fast",
+        _ => "quality",
     };
     set_env("MPV_ESPLUS_HI10P", mode);
 }

@@ -149,6 +149,12 @@ fn level(setting: &str) -> c_int {
     }
 }
 
+#[cfg(target_os = "linux")]
+unsafe extern "C" {
+    /// Back to ordinary priority with every thread but those that show pictures.
+    fn fluxa_calm_the_rest() -> c_int;
+}
+
 fn boost_loop() {
     let library = unsafe { libloading::Library::new("libcapi-system-resource.so.1") };
     let functions = library.as_ref().ok().and_then(|library| unsafe {
@@ -170,6 +176,7 @@ fn boost_loop() {
     loop {
         std::thread::sleep(Duration::from_secs(2));
         usage.tick();
+        unsafe { fluxa_calm_the_rest() };
         let wanted = level(&std::env::var("FLUXA_CPU_BOOST").unwrap_or_default());
         let list = threads();
         let live: BTreeSet<c_int> = list.iter().map(|(tid, _)| *tid).collect();
