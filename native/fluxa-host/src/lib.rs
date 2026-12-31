@@ -58,10 +58,20 @@ pub fn set_notifier(shell: fn(&Value), schedules_releases: bool) {
 }
 
 pub fn set_logger(logger: fn(&str)) {
-    let _ = LOGGER.set(logger);
+    if LOGGER.set(logger).is_ok() {
+        log_panics();
+    }
     fluxa_effects::set_logger(effects_log);
     #[cfg(not(target_arch = "wasm32"))]
     fluxa_effects::set_reporter(fluxa_crash::report_failure);
+}
+
+fn log_panics() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        host_log(format!("panic: {info}"));
+        previous(info);
+    }));
 }
 
 fn effects_log(message: &str) {
