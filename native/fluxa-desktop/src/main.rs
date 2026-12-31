@@ -679,8 +679,13 @@ impl ApplicationHandler<LoopEvent> for App {
                 temporary: false,
             }))
         }));
-        let notified = window.clone();
-        host.set_pre_present(std::sync::Arc::new(move || notified.pre_present_notify()));
+        // winit does nothing here on macOS, but still waits for the main thread, which may be
+        // waiting for this frame while the window is resized.
+        #[cfg(not(target_os = "macos"))]
+        {
+            let notified = window.clone();
+            host.set_pre_present(std::sync::Arc::new(move || notified.pre_present_notify()));
+        }
         let proxy = self.proxy.clone();
         let awaiting = self.awaiting_present.clone();
         host.on_presentable(Arc::new(move || {
