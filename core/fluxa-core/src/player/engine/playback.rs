@@ -43,6 +43,13 @@ pub(crate) fn reset_for_direct_playback(engine: &mut HeadlessEngine) {
     engine.state.player.player_error = Value::Null;
 }
 
+fn at_debrid(engine: &HeadlessEngine, url: &str, stream: &Value) -> bool {
+    stream.get("url").and_then(Value::as_str) == Some(url)
+        && [&engine.state.settings.values, &engine.state.profile.active]
+            .into_iter()
+            .any(|prefs| crate::debrid::resolves_link(prefs, stream))
+}
+
 pub(crate) fn dispatch_resolve_playback(
     engine: &mut HeadlessEngine,
     url: String,
@@ -66,7 +73,11 @@ pub(crate) fn dispatch_resolve_playback(
             engine.state.player.current_stream_index = 0;
         }
     }
-    if player::streams::stream_policy::needs_local_engine(&url) {
+    if player::streams::stream_policy::needs_local_engine(&url)
+        || stream
+            .as_ref()
+            .is_some_and(|stream| at_debrid(engine, &url, stream))
+    {
         let stream_value = stream.unwrap_or(Value::Null);
         let file_idx = stream_value.get("fileIdx").and_then(Value::as_i64);
         let preferred_filename = stream_value

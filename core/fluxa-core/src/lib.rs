@@ -28,6 +28,7 @@ pub mod preferences;
 mod profile;
 mod services;
 mod settings;
+pub mod source_files;
 pub mod stream_pipeline;
 pub mod update;
 

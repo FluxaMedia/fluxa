@@ -20,6 +20,8 @@ pub struct Target {
     pub magnet: String,
     pub file_idx: Option<i64>,
     pub filename: Option<String>,
+    pub from_link: bool,
+    pub item: Option<u64>,
 }
 
 struct File {
@@ -30,6 +32,13 @@ struct File {
 
 const VIDEO: [&str; 7] = ["mkv", "mp4", "avi", "mov", "m4v", "webm", "ts"];
 
+fn is_video(file: &File) -> bool {
+    file.name
+        .rsplit('.')
+        .next()
+        .is_some_and(|ext| VIDEO.contains(&ext.to_lowercase().as_str()))
+}
+
 fn pick(files: &[File], target: &Target) -> Option<usize> {
     if let Some(wanted) = target.filename.as_deref().map(str::to_lowercase) {
         let found = files.iter().position(|file| {
@@ -39,6 +48,17 @@ fn pick(files: &[File], target: &Target) -> Option<usize> {
         if found.is_some() {
             return found;
         }
+        let base = |name: &str| name.rsplit('/').next().unwrap_or(name).to_lowercase();
+        let mut same = (0..files.len()).filter(|index| base(&files[*index].name) == base(&wanted));
+        if let (Some(index), None) = (same.next(), same.next()) {
+            return Some(index);
+        }
+    }
+    if target.from_link {
+        let mut videos = (0..files.len()).filter(|index| is_video(&files[*index]));
+        return videos
+            .next()
+            .filter(|_| videos.next().is_none() && target.item.is_none());
     }
     if let Some(index) = target
         .file_idx
@@ -47,12 +67,6 @@ fn pick(files: &[File], target: &Target) -> Option<usize> {
     {
         return Some(index);
     }
-    let is_video = |file: &File| {
-        file.name
-            .rsplit('.')
-            .next()
-            .is_some_and(|ext| VIDEO.contains(&ext.to_lowercase().as_str()))
-    };
     let largest = |videos_only: bool| {
         files
             .iter()
@@ -137,20 +151,36 @@ fn torbox_files(entry: &Value) -> Vec<File> {
         .collect()
 }
 
-fn multipart(magnet: &str) -> (String, String) {
+fn multipart(fields: &[(&str, &str)]) -> (String, String) {
     let boundary = "----fluxa-debrid";
-    let body = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"magnet\"\r\n\r\n{magnet}\r\n--{boundary}--\r\n"
-    );
+    let mut body: String = fields
+        .iter()
+        .map(|(name, value)| {
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+        })
+        .collect();
+    body.push_str(&format!("--{boundary}--\r\n"));
     (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
-async fn torbox<F: Fetcher>(
+async fn torbox_item<F: Fetcher>(fetcher: &F, key: &str, id: u64) -> Result<Value, DebridError> {
+    let url = format!("{TORBOX}/torrents/myitem?id={id}&bypass_cache=true");
+    let mut body = call(fetcher, get(url, bearer(key))).await?;
+    Ok(body.get_mut("data").map(Value::take).unwrap_or(Value::Null))
+}
+
+async fn torbox_add<F: Fetcher>(
     fetcher: &F,
     key: &str,
     target: &Target,
-) -> Result<String, DebridError> {
-    let (content_type, body) = multipart(&target.magnet);
+) -> Result<(u64, Value), DebridError> {
+    let mut fields = vec![("magnet", target.magnet.as_str())];
+    if target.from_link {
+        fields.push(("add_only_if_cached", "true"));
+    }
+    let (content_type, body) = multipart(&fields);
     let mut headers = bearer(key);
     headers.push(("Content-Type".into(), content_type));
     let created = call(
@@ -166,22 +196,31 @@ async fn torbox<F: Fetcher>(
         .pointer("/data/torrent_id")
         .and_then(Value::as_u64)
         .ok_or_else(|| DebridError::Provider("no torrent id".into()))?;
-    let listed = call(
-        fetcher,
-        get(
-            format!("{TORBOX}/torrents/mylist?id={id}&bypass_cache=true"),
-            bearer(key),
-        ),
-    )
-    .await?;
-    let entry = listed.get("data").unwrap_or(&Value::Null);
+    let details = created
+        .pointer("/data/details")
+        .filter(|entry| !torbox_files(entry).is_empty());
+    match details {
+        Some(details) => Ok((id, details.clone())),
+        None => Ok((id, torbox_item(fetcher, key, id).await?)),
+    }
+}
+
+async fn torbox<F: Fetcher>(
+    fetcher: &F,
+    key: &str,
+    target: &Target,
+) -> Result<String, DebridError> {
+    let (id, entry) = match target.item {
+        Some(id) => (id, torbox_item(fetcher, key, id).await?),
+        None => torbox_add(fetcher, key, target).await?,
+    };
     let ready = ["download_finished", "download_present"]
         .iter()
         .any(|field| entry.get(*field).and_then(Value::as_bool) == Some(true));
     if !ready {
         return Err(DebridError::NotCached);
     }
-    let files = torbox_files(entry);
+    let files = torbox_files(&entry);
     let file = &files[pick(&files, target).ok_or(DebridError::NotCached)?];
     let link = call(
         fetcher,
@@ -614,6 +653,63 @@ async fn putio<F: Fetcher>(fetcher: &F, key: &str, target: &Target) -> Result<St
         .ok_or_else(|| DebridError::Provider("no download link".into()))
 }
 
+pub async fn files<F: Fetcher>(
+    fetcher: &F,
+    key: &str,
+    stream: &Value,
+) -> Result<(String, Vec<(String, u64)>), DebridError> {
+    if let (None, Some(id)) = (
+        hash_of(stream),
+        target_of_link(stream).and_then(|to| to.item),
+    ) {
+        let entry = torbox_item(fetcher, key, id).await?;
+        let hash = entry.get("hash").and_then(Value::as_str);
+        let files = videos(torbox_files(&entry));
+        return match hash {
+            Some(hash) if !files.is_empty() => Ok((hash.to_lowercase(), files)),
+            _ => Err(DebridError::NotCached),
+        };
+    }
+    let hash = torrent_of(stream)
+        .ok_or(DebridError::NotCached)?
+        .to_lowercase();
+    let url = format!("{TORBOX}/torrents/checkcached?hash={hash}&format=object&list_files=true");
+    let body = call(fetcher, get(url, bearer(key))).await?;
+    let files: Vec<File> = body
+        .pointer(&format!("/data/{hash}/files"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            Some(File {
+                id: String::new(),
+                name: file.get("name")?.as_str()?.to_owned(),
+                size: file.get("size").and_then(Value::as_u64).unwrap_or(0),
+            })
+        })
+        .collect();
+    let files = videos(files);
+    if files.is_empty() {
+        return Err(DebridError::NotCached);
+    }
+    Ok((hash, files))
+}
+
+fn videos(files: Vec<File>) -> Vec<(String, u64)> {
+    files
+        .into_iter()
+        .filter(is_video)
+        .map(|file| (file.name, file.size))
+        .collect()
+}
+
+pub fn torrent_of(stream: &Value) -> Option<String> {
+    hash_of(stream).or_else(|| {
+        let link = target_of_link(stream).filter(|link| link.item.is_none())?;
+        link.magnet.rsplit(':').next().map(str::to_owned)
+    })
+}
+
 pub async fn cached<F: Fetcher>(
     fetcher: &F,
     provider: &str,
@@ -782,7 +878,51 @@ pub fn target_from(url: &str, stream: &Value) -> Option<Target> {
             .pointer("/behaviorHints/filename")
             .and_then(Value::as_str)
             .map(str::to_owned),
+        from_link: false,
+        item: None,
     })
+}
+
+pub fn target_of_link(stream: &Value) -> Option<Target> {
+    let url = stream.get("url").and_then(Value::as_str)?;
+    let (scheme, rest) = url.split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    let parts = || {
+        let path = rest.split(['?', '#']).next().unwrap_or_default();
+        path.split('/').skip(1)
+    };
+    let hash = parts()
+        .filter(|part| part.len() == 40 && part.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .last();
+    let item = parts()
+        .skip_while(|part| *part != "play-library")
+        .nth(1)
+        .and_then(|id| id.parse().ok())
+        .filter(|_| hash.is_none());
+    if hash.is_none() && item.is_none() {
+        return None;
+    }
+    Some(Target {
+        magnet: hash.map_or_else(String::new, |hash| {
+            format!("magnet:?xt=urn:btih:{}", hash.to_lowercase())
+        }),
+        file_idx: None,
+        filename: stream
+            .pointer("/behaviorHints/filename")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        from_link: true,
+        item,
+    })
+}
+
+pub fn resolves_link(prefs: &Value, stream: &Value) -> bool {
+    let text = |key: &str| prefs.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    text("debridProvider") == "torbox"
+        && !text("debridApiKey").is_empty()
+        && target_of_link(stream).is_some()
 }
 
 fn hash_from(url: &str) -> Option<String> {
@@ -840,6 +980,8 @@ mod tests {
             magnet: "magnet:?xt=urn:btih:abc".into(),
             file_idx: None,
             filename: None,
+            from_link: false,
+            item: None,
         }
     }
 
@@ -868,6 +1010,8 @@ mod tests {
             magnet: "magnet:?xt=urn:btih:aa".into(),
             file_idx: None,
             filename: None,
+            from_link: false,
+            item: None,
         };
         assert_eq!(
             block_on(resolve(&fake, "easydebrid", "k", &target)).unwrap(),
@@ -885,6 +1029,8 @@ mod tests {
             magnet: "magnet:?xt=urn:btih:aa".into(),
             file_idx: None,
             filename: None,
+            from_link: false,
+            item: None,
         };
         assert_eq!(
             block_on(resolve(&fake, "offcloud", "k", &target)),
@@ -906,6 +1052,8 @@ mod tests {
             magnet: "magnet:?xt=urn:btih:aa".into(),
             file_idx: None,
             filename: None,
+            from_link: false,
+            item: None,
         };
         assert_eq!(
             block_on(resolve(&fake, "alldebrid", "k", &target)).unwrap(),
@@ -926,6 +1074,8 @@ mod tests {
             magnet: "magnet:?xt=urn:btih:aa".into(),
             file_idx: None,
             filename: None,
+            from_link: false,
+            item: None,
         };
         assert_eq!(
             block_on(resolve(&fake, "debridlink", "k", &target)),
@@ -1016,7 +1166,7 @@ mod tests {
             routes: vec![
                 ("createtorrent", json!({"data": {"torrent_id": 7}}).to_string()),
                 (
-                    "mylist",
+                    "myitem",
                     json!({"data": {"download_finished": true, "files": [{"id": 3, "name": "movie.mkv", "size": 9}]}})
                         .to_string(),
                 ),
@@ -1044,7 +1194,7 @@ mod tests {
                     json!({"data": {"torrent_id": 7}}).to_string(),
                 ),
                 (
-                    "mylist",
+                    "myitem",
                     json!({"data": {"download_finished": false}}).to_string(),
                 ),
             ],
@@ -1099,5 +1249,120 @@ mod tests {
         let from_stream = target_from("", &stream).unwrap();
         assert_eq!(from_stream.file_idx, Some(2));
         assert!(from_stream.magnet.contains("&tr=udp%3A%2F%2Ft.example"));
+    }
+
+    fn addon_link(filename: &str) -> Value {
+        json!({
+            "url": format!("https://addon.example/cfg/play/{}/0/s1e1/x", "AB".repeat(20)),
+            "behaviorHints": {"filename": filename},
+        })
+    }
+
+    #[test]
+    fn an_addon_link_with_a_hash_is_asked_for_at_the_service() {
+        let target = target_of_link(&addon_link("e2.mkv")).unwrap();
+        assert_eq!(
+            target.magnet,
+            format!("magnet:?xt=urn:btih:{}", "ab".repeat(20))
+        );
+        for url in [
+            "https://cdn.example/movie.mkv",
+            "https://a.example/ABCD/x",
+            "nzb:x",
+        ] {
+            assert!(target_of_link(&json!({ "url": url })).is_none());
+        }
+        let host = format!("https://{}/x", "ab".repeat(20));
+        assert!(target_of_link(&json!({ "url": host })).is_none());
+
+        let details = json!({"download_present": true, "files": [
+            {"id": 1, "name": "pack/e1.mkv", "size": 9}, {"id": 2, "name": "pack/e2.mkv", "size": 5}]});
+        let created = json!({"data": {"torrent_id": 7, "details": details}});
+        let fetcher = Fake {
+            routes: vec![
+                ("createtorrent", created.to_string()),
+                (
+                    "requestdl",
+                    json!({"data": "https://cdn.example/e2"}).to_string(),
+                ),
+            ],
+            hits: RefCell::new(Vec::new()),
+        };
+        let link = block_on(resolve(&fetcher, "torbox", "k", &target)).unwrap();
+        assert_eq!(link, "https://cdn.example/e2");
+        assert!(
+            fetcher
+                .hits
+                .borrow()
+                .iter()
+                .any(|hit| hit.contains("file_id=2"))
+        );
+
+        let other = target_of_link(&addon_link("e3.mkv")).unwrap();
+        assert!(block_on(resolve(&fetcher, "torbox", "k", &other)).is_err());
+    }
+
+    #[test]
+    fn the_videos_of_a_cached_torrent_are_listed() {
+        let hash = torrent_of(&addon_link("x")).unwrap();
+        assert_eq!(hash, "ab".repeat(20));
+        let listed = json!({"data": {hash.clone(): {"files": [
+            {"name": "P/e1.mkv", "size": 5}, {"name": "P/e1.ass", "size": 1}]}}});
+        let fetcher = Fake {
+            routes: vec![("list_files=true", listed.to_string())],
+            hits: RefCell::new(Vec::new()),
+        };
+        assert_eq!(
+            block_on(files(&fetcher, "k", &addon_link("x"))),
+            Ok((hash, vec![("P/e1.mkv".to_owned(), 5)]))
+        );
+        assert_eq!(
+            block_on(files(&fetcher, "k", &json!({"infoHash": "cd".repeat(20)}))),
+            Err(DebridError::NotCached)
+        );
+    }
+
+    #[test]
+    fn a_link_into_the_own_library_is_asked_for_by_its_number() {
+        let link = |name: &str| {
+            json!({"url": "https://a.example/cfg/play-library/188/7/a1/x.mkv",
+                   "behaviorHints": {"filename": name}})
+        };
+        let item = json!({"data": {"hash": "AB".repeat(20), "download_finished": true, "files": [
+            {"id": 7, "name": "P/e1.mkv", "size": 5}]}});
+        let fetcher = Fake {
+            routes: vec![
+                ("myitem?id=188&", item.to_string()),
+                ("file_id=7", json!({"data": "https://cdn/e1"}).to_string()),
+            ],
+            hits: RefCell::new(Vec::new()),
+        };
+        let play = |name| {
+            let target = target_of_link(&link(name)).unwrap();
+            block_on(resolve(&fetcher, "torbox", "k", &target))
+        };
+        assert_eq!(play("e1.mkv").unwrap(), "https://cdn/e1");
+        assert_eq!(play("other.mkv"), Err(DebridError::NotCached));
+        assert_eq!(
+            block_on(files(&fetcher, "k", &link("e1.mkv"))),
+            Ok(("ab".repeat(20), vec![("P/e1.mkv".to_owned(), 5)]))
+        );
+        assert!(
+            !fetcher
+                .hits
+                .borrow()
+                .iter()
+                .any(|url| url.contains("createtorrent"))
+        );
+    }
+
+    #[test]
+    fn links_are_resolved_only_with_a_torbox_key() {
+        let stream = addon_link("e1.mkv");
+        let prefs = |provider, key| json!({"debridProvider": provider, "debridApiKey": key});
+        assert!(resolves_link(&prefs("torbox", "k"), &stream));
+        assert!(!resolves_link(&prefs("torbox", " "), &stream));
+        assert!(!resolves_link(&prefs("realdebrid", "k"), &stream));
+        assert!(!resolves_link(&Value::Null, &stream));
     }
 }
