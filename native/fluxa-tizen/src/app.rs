@@ -73,12 +73,17 @@ fn start(app: App) -> Result<Tv, String> {
         if window.is_null() {
             return Err("no window".into());
         }
-        (wl.ecore_wl2_window_alpha_set)(window, 1);
+        let video_has = ffi::window_video_has();
+        (wl.ecore_wl2_window_alpha_set)(window, u8::from(video_has.is_none()));
         (wl.ecore_wl2_window_show)(window);
+        let surface = (wl.ecore_wl2_window_surface_get)(window);
+        if let Some(video_has) = video_has {
+            video_has(window, 1);
+        }
         (
             window as usize,
             (wl.ecore_wl2_display_get)(connection) as usize,
-            (wl.ecore_wl2_window_surface_get)(window) as usize,
+            surface as usize,
         )
     };
 
@@ -112,6 +117,7 @@ fn start(app: App) -> Result<Tv, String> {
             ("fbo-format", "rgba8".into()),
             ("dither-depth", "no".into()),
             ("deband", "no".into()),
+            ("background-color", "#00000000".into()),
         ],
     );
     let video = video.audio_output(crate::audio::output).on_plane();
