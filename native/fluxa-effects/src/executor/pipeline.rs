@@ -429,6 +429,70 @@ impl EffectExecutor {
         let _ = fluxa_core::debrid::resolve(&ClientFetcher(client), provider, key, &target).await;
     }
 
+    pub(super) async fn debrid_link(&self, payload: &Value) -> Option<Value> {
+        let stream = payload.get("stream")?;
+        let url = payload.get("url").and_then(Value::as_str)?;
+        if stream.get("url").and_then(Value::as_str) != Some(url) {
+            return None;
+        }
+        let target = fluxa_core::debrid::target_of_link(stream)?;
+        let prefs = self.stream_prefs();
+        let text = |key: &str| prefs.get(key).and_then(Value::as_str).unwrap_or("").trim();
+        let mut played = url.to_owned();
+        if fluxa_core::debrid::resolves_link(&prefs, stream)
+            && let Ok(client) = Client::builder()
+                .bundled_roots()
+                .user_agent("Fluxa/1.0")
+                .native_timeout(Duration::from_secs(6))
+                .build()
+        {
+            let (provider, key) = (text("debridProvider"), text("debridApiKey"));
+            let fetcher = ClientFetcher(client);
+            match fluxa_core::debrid::resolve(&fetcher, provider, key, &target).await {
+                Ok(link) => {
+                    crate::log!("the debrid service gave the link itself");
+                    played = fluxa_core::debrid::proxied(
+                        text("streamProxyUrl"),
+                        text("streamProxyPassword"),
+                        &link,
+                    );
+                }
+                Err(fluxa_core::debrid::DebridError::NotCached) => {
+                    crate::log!("not at the debrid service, the add-on's link plays");
+                }
+                Err(_) => crate::log!("no link from the debrid service, the add-on's link plays"),
+            }
+        }
+        Some(json!({"url": played, "stream": stream}))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn source_files(
+        &self,
+        stream: &Value,
+    ) -> Option<(String, Vec<fluxa_core::source_files::SourceFile>)> {
+        let prefs = self.stream_prefs();
+        let key = prefs
+            .get("debridApiKey")
+            .and_then(Value::as_str)?
+            .trim()
+            .to_owned();
+        let client = Client::builder()
+            .bundled_roots()
+            .user_agent("Fluxa/1.0")
+            .native_timeout(Duration::from_secs(10))
+            .build()
+            .ok()?;
+        let (hash, files) = super::runtime()
+            .block_on(fluxa_core::debrid::files(
+                &ClientFetcher(client),
+                &key,
+                stream,
+            ))
+            .ok()?;
+        Some((hash, fluxa_core::source_files::arrange(files)))
+    }
+
     pub(super) async fn debrid_playback(&self, payload: &Value) -> Option<Result<Value, String>> {
         let prefs = self.stream_prefs();
         let text = |key: &str| prefs.get(key).and_then(Value::as_str).unwrap_or("").trim();

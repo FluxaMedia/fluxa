@@ -375,6 +375,7 @@ impl Gpu {
                 };
                 let blocks = layers::modal(&tree);
                 overlay.skin.refresh_logos(&assets);
+                overlay.skin.hold(spec.held);
                 overlay.skin.arrange(
                     &tree,
                     if spec.slot == layers::UNDER {

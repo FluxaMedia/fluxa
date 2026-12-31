@@ -65,7 +65,7 @@
         }
       ],
       "class": "desktop-only",
-      "when": "!menu.focus"
+      "when": "!menu.focus && !menu.files"
     },
     {
       "type": "fixed",
@@ -120,7 +120,7 @@
         }
       ],
       "class": "compact-only",
-      "when": "!menu.focus"
+      "when": "!menu.focus && !menu.files"
     },
     {
       "type": "fixed",
@@ -161,7 +161,7 @@
         }
       ],
       "class": "tv-only",
-      "when": "!menu.focus"
+      "when": "!menu.focus && !menu.files"
     },
     {
       "type": "fixed",
@@ -301,6 +301,159 @@
                             "props": {
                               "lines": 2
                             }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fixed",
+      "when": "menu.files",
+      "children": [
+        {
+          "type": "column",
+          "class": "popover menu-panel source-files",
+          "children": [
+            {
+              "type": "text",
+              "text": "{menu.title}",
+              "props": {
+                "lines": 1
+              },
+              "class": "source-files-title"
+            },
+            {
+              "type": "text",
+              "text": "{menu.files.source}",
+              "props": {
+                "lines": 1
+              },
+              "class": "setting-hint"
+            },
+            {
+              "type": "row",
+              "class": "tabs",
+              "when": "menu.files.tabbed",
+              "children": [
+                {
+                  "each": "menu.files.tabs",
+                  "as": "tab",
+                  "template": {
+                    "type": "row",
+                    "class": "source-files-tab",
+                    "props": {
+                      "selected": "{tab.open}"
+                    },
+                    "action": {
+                      "name": "menu_pick",
+                      "args": {
+                        "index": "{tab.index}"
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "{tab.label}",
+                        "props": {
+                          "lines": 1
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "when": "menu.files.message",
+              "class": "source-files-message",
+              "text": "{menu.files.message}",
+              "props": {
+                "lines": 3
+              }
+            },
+            {
+              "type": "scroll",
+              "when": "!menu.files.message",
+              "class": "source-files-list",
+              "props": {
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "type": "column",
+                  "class": "menu-items",
+                  "children": [
+                    {
+                      "each": "menu.files.rows",
+                      "limit": 5000,
+                      "as": "file",
+                      "template": {
+                        "type": "column",
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "{file.heading}",
+                            "props": {
+                              "lines": 1
+                            },
+                            "when": "file.heading",
+                            "class": "source-files-season"
+                          },
+                          {
+                            "type": "row",
+                            "class": "select-row",
+                            "props": {
+                              "selected": "{file.selected}"
+                            },
+                            "action": {
+                              "name": "menu_pick",
+                              "args": {
+                                "index": "{file.index}"
+                              }
+                            },
+                            "children": [
+                              {
+                                "type": "icon",
+                                "when": "file.linked",
+                                "props": {
+                                  "name": "Check",
+                                  "size": 18
+                                }
+                              },
+                              {
+                                "type": "text",
+                                "text": "{file.number}",
+                                "props": {
+                                  "lines": 1
+                                },
+                                "when": "file.number",
+                                "class": "source-files-number"
+                              },
+                              {
+                                "type": "text",
+                                "text": "{file.name}",
+                                "props": {
+                                  "lines": 1
+                                },
+                                "class": "source-files-name"
+                              },
+                              {
+                                "type": "text",
+                                "text": "{file.size}",
+                                "props": {
+                                  "lines": 1
+                                },
+                                "class": "source-files-size"
+                              }
+                            ]
                           }
                         ]
                       }

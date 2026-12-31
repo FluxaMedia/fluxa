@@ -379,6 +379,7 @@ struct RendererState {
     external_play: Option<String>,
     cast_scan: playback::cast::Cast,
     cast_next: Option<playback::cast::Device>,
+    source_files: Option<menus::stream_menu::FilesPending>,
     cast_pending: Option<(
         std::sync::mpsc::Receiver<Result<String, String>>,
         playback::cast::Device,
@@ -695,6 +696,7 @@ impl FluxaHost {
             external_play: None,
             cast_scan: Default::default(),
             cast_next: None,
+            source_files: None,
             cast_pending: None,
             profiles: None,
             welcome: None,

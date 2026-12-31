@@ -30,6 +30,7 @@ pub(super) struct Spec {
     pub(super) slot: usize,
     pub(super) tree: Option<Arc<Vec<Resolved>>>,
     pub(super) fade: Fade,
+    pub(super) held: Option<(&'static str, usize)>,
 }
 
 pub(super) struct Overlay {
@@ -93,6 +94,7 @@ pub(super) fn specs(
             .mini
             .and_then(|mini| crate::skins::tree(screens, route, crate::skins::Extra::Mini(mini))),
         fade: Fade::Plain,
+        held: None,
     });
     let modal = fluxa_ui::detail_modal_is_open(context)
         .then(|| crate::skins::tree(screens, route, crate::skins::Extra::Modal))
@@ -101,6 +103,7 @@ pub(super) fn specs(
         slot: MODAL,
         tree: modal,
         fade: Fade::Plain,
+        held: None,
     });
     specs.push(Spec {
         slot: MENU,
@@ -108,6 +111,10 @@ pub(super) fn specs(
             .menu
             .and_then(|menu| crate::skins::tree(screens, route, crate::skins::Extra::Menu(menu))),
         fade: Fade::Plain,
+        held: overlays
+            .menu
+            .filter(|menu| menu.files.is_some())
+            .and_then(|menu| Some(("menu.files.rows", menu.selected?))),
     });
     specs.push(Spec {
         slot: SEARCH,
@@ -115,6 +122,7 @@ pub(super) fn specs(
             .search
             .and_then(|data| crate::skins::tree(screens, route, crate::skins::Extra::Search(data))),
         fade: Fade::Plain,
+        held: None,
     });
     specs.push(Spec {
         slot: WATCH,
@@ -122,6 +130,7 @@ pub(super) fn specs(
             crate::skins::tree(screens, route, crate::skins::Extra::Watch(model))
         }),
         fade: Fade::Plain,
+        held: None,
     });
     let update = match &settings.update.state {
         fluxa_ui::UpdateState::Available(version)
@@ -145,6 +154,7 @@ pub(super) fn specs(
         slot: UPDATE,
         tree: update,
         fade: Fade::Plain,
+        held: None,
     });
     let dialog = fluxa_ui::dialog_data(settings);
     let dialog = (route == Route::Settings && !dialog.is_null())
@@ -154,6 +164,7 @@ pub(super) fn specs(
         slot: DIALOG,
         tree: dialog,
         fade: Fade::Plain,
+        held: None,
     });
     let window = (!overlays.over_player && !overlays.over_welcome)
         .then(|| {
@@ -169,6 +180,7 @@ pub(super) fn specs(
         slot: WINDOW,
         tree: window,
         fade: Fade::Plain,
+        held: None,
     });
     specs.push(Spec {
         slot: TIP,
@@ -177,6 +189,7 @@ pub(super) fn specs(
             .as_ref()
             .and_then(|tip| crate::skins::tree(screens, route, crate::skins::Extra::Tip(tip))),
         fade: Fade::Plain,
+        held: None,
     });
     let (toast, opacity) = match home.notice.as_ref() {
         Some((text, opacity)) => (
@@ -189,11 +202,13 @@ pub(super) fn specs(
         slot: TOAST,
         tree: toast,
         fade: Fade::Opacity(opacity),
+        held: None,
     });
     specs.push(Spec {
         slot: UNDER,
         tree: under,
         fade: Fade::Plain,
+        held: None,
     });
     let (player_toast, player_opacity) = player
         .and_then(|player| {
@@ -212,6 +227,7 @@ pub(super) fn specs(
         slot: PLAYER_TOAST,
         tree: player_toast,
         fade: Fade::Opacity(player_opacity),
+        held: None,
     });
     let inspector = fluxa_ui::inspected().and_then(|found| {
         let data = crate::skins::inspector_data(&found, settings.language());
@@ -221,6 +237,7 @@ pub(super) fn specs(
         slot: INSPECTOR,
         tree: inspector,
         fade: Fade::Plain,
+        held: None,
     });
     specs
 }

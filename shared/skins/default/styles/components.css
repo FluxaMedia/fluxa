@@ -326,6 +326,18 @@ button:focus { scale: 1.04; }
   backdrop-filter: blur(calc(20px * var(--blur)));
 }
 
+.source-files { width: min(94vw, 46rem); height: 70vh; padding: var(--space-5); gap: var(--gap-base); }
+.source-files-title { font-size: var(--text-md); font-weight: 700; }
+.source-files-tab { height: 36px; padding: 0 var(--step-16); align-items: center; border-radius: var(--radius-pill); background: var(--ink-faint); font-weight: 700; }
+.source-files-tab:selected { background: var(--ink-full); }
+.source-files-tab:selected span { color: var(--background); }
+.source-files-list { flex-grow: 1; height: 0; }
+.source-files-message { flex-grow: 1; color: var(--ink-body); }
+.source-files-season { padding: var(--space-3) var(--space-4) var(--space-2); font-size: var(--text-xs); font-weight: 700; color: var(--ink-body); }
+.source-files-number { font-weight: 700; }
+.source-files-name { flex-grow: 1; width: 0; }
+.source-files-size { color: var(--ink-body); }
+
 .toast-top { padding: var(--space-7) 0 0; align-items: center; }
 
 .inspector-left, .inspector-right { padding: var(--space-5); justify-content: flex-end; }
