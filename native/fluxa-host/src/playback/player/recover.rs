@@ -10,10 +10,22 @@ const WAKE_GAP: Duration = Duration::from_secs(5);
 const PROBE_RETRY: Duration = Duration::from_secs(3);
 const FALLBACK_PROBE: &str = "1.1.1.1:443";
 const MISSES_TO_LOSE: u32 = 3;
-const SOURCE_SILENT: Duration = Duration::from_secs(25);
+const SOURCE_SILENT: Duration = Duration::from_secs(15);
+const OPENING_SILENT: Duration = Duration::from_secs(30);
+const SOURCE_SLOW: Duration = Duration::from_secs(45);
+const RELOAD_WORTH: Duration = Duration::from_secs(180);
 const MAX_RECOVERIES: u64 = 2;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Rescue {
+    Restart(f64),
+    Reload(f64),
+}
+
 pub(super) struct Recovery {
+    progress: (f64, f64, Instant),
+    reloaded: Option<Instant>,
+    pub(super) dead: bool,
     last_tick: Instant,
     last_wall: SystemTime,
     trouble_since: Option<Instant>,
@@ -34,6 +46,9 @@ impl Recovery {
 
     pub(super) fn new() -> Self {
         Self {
+            progress: (0.0, 0.0, Instant::now()),
+            reloaded: None,
+            dead: false,
             last_tick: Instant::now(),
             last_wall: SystemTime::now(),
             trouble_since: None,
@@ -48,7 +63,7 @@ impl Recovery {
     }
 }
 
-pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f64> {
+pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<Rescue> {
     let now = Instant::now();
     let wall = SystemTime::now();
     let mono = now.duration_since(player.recovery.last_tick);
@@ -62,14 +77,19 @@ pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f6
         return None;
     }
     let status = &player.status;
-    if status.has_frame && !status.stalled && status.position > 1.0 {
+    if status.has_frame && !status.stalled && !status.seeking && status.position > 1.0 {
         player.recovery.last_good = status.position;
     }
     if player.loaded_url.is_none() {
         return None;
     }
     let slept = suspended >= WAKE_GAP && status.has_frame && !status.paused;
-    let trouble = !status.has_frame || status.stalled || status.error.is_some();
+    let (position, buffered, _) = player.recovery.progress;
+    if (status.position, status.buffered) != (position, buffered) {
+        player.recovery.progress = (status.position, status.buffered, now);
+    }
+    let waiting = status.stalled || status.seeking;
+    let trouble = !status.has_frame || waiting || status.error.is_some();
     if !trouble && !slept {
         player.recovery.trouble_since = None;
         player.recovery.probe = None;
@@ -88,9 +108,23 @@ pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f6
             Ok(true) => {
                 player.recovery.probe = None;
                 player.recovery.misses = 0;
-                let silent = player.status.has_frame
-                    && player.status.stalled
-                    && now.duration_since(since) >= SOURCE_SILENT;
+                let silent = silent(player, now, since);
+                if silent && probe_target(player, snapshot).is_some() {
+                    let fresh = player
+                        .recovery
+                        .reloaded
+                        .is_none_or(|at| at.elapsed() >= RELOAD_WORTH);
+                    if player.status.has_frame && fresh {
+                        player.recovery.reloaded = Some(now);
+                        return Some(Rescue::Reload(resume_point(player)));
+                    }
+                    if queue::has_next_source(snapshot) {
+                        player.resume_at = Some(resume_point(player)).filter(|at| *at > 1.0);
+                        player.recovery.dead = true;
+                        return None;
+                    }
+                }
+                let silent = silent && player.status.has_frame;
                 if silent && recoveries(player) >= MAX_RECOVERIES {
                     player.error =
                         Some(fluxa_ui::localized("player.error_server", &player.language));
@@ -101,7 +135,7 @@ pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f6
                     || player.status.error.is_some()
                     || (silent && recoveries(player) < MAX_RECOVERIES);
                 if recover {
-                    Some(resume_point(player))
+                    Some(Rescue::Restart(resume_point(player)))
                 } else {
                     player.recovery.probe_at = now + PROBE_RETRY;
                     None
@@ -125,6 +159,39 @@ pub(super) fn tick(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<f6
     let target = probe_target(player, snapshot).unwrap_or_else(|| FALLBACK_PROBE.to_owned());
     player.recovery.probe = Some(spawn_probe(target));
     None
+}
+
+fn silent(player: &PlayerSession, now: Instant, since: Instant) -> bool {
+    let status = &player.status;
+    let still = now.duration_since(player.recovery.progress.2.max(since));
+    if status.has_frame {
+        (status.stalled || status.seeking)
+            && (still >= SOURCE_SILENT || now.duration_since(since) >= SOURCE_SLOW)
+    } else {
+        status.duration <= 0.0
+            && still >= OPENING_SILENT
+            && player
+                .load_started
+                .is_some_and(|at| at.elapsed() >= OPENING_SILENT)
+    }
+}
+
+pub(super) fn reload(player: &mut PlayerSession, at: f64) {
+    host_log(format!("player asks for a new link at {at:.1}s"));
+    forget_video(player);
+    player.resume_at = Some(at).filter(|at| *at > 1.0);
+}
+
+pub(super) fn forget_video(player: &mut PlayerSession) {
+    player.loaded_url = None;
+    player.had_frame = false;
+    player.shown_applied = false;
+    player.tracks_restored = false;
+    player.tracks_version = 0;
+    player.tracks.clear();
+    player.load_progress = 0.0;
+    player.recovery.trouble_since = None;
+    player.recovery.probe = None;
 }
 
 fn recoveries(player: &PlayerSession) -> u64 {
@@ -236,7 +303,7 @@ pub(super) fn restart(state: &mut RendererState, at: f64, snapshot: &Snapshot) {
         );
         fields.insert("recovering".to_owned(), Value::Bool(true));
         fields.insert("recoveries".to_owned(), json!(recoveries(player) + 1));
-        fields.insert("startPaused".to_owned(), Value::Bool(woke));
+        fields.insert("startPaused".to_owned(), Value::Bool(woke || player.status.paused));
         fields.insert(
             "lastStreamTitle".to_owned(),
             stream
@@ -250,4 +317,98 @@ pub(super) fn restart(state: &mut RendererState, at: f64, snapshot: &Snapshot) {
     state
         .pending_native_actions
         .push(NativeAction::StartPlayback { item });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ago(seconds: u64) -> Instant {
+        Instant::now() - Duration::from_secs(seconds)
+    }
+
+    fn sources(count: usize) -> Snapshot {
+        let streams: Vec<_> = (0..count)
+            .map(|index| json!({"url": format!("https://a.example/{index}")}))
+            .collect();
+        Snapshot::from_value(json!({"player": {
+            "currentStreams": streams,
+            "currentStreamIndex": 0,
+            "currentUrl": "https://a.example/0",
+        }}))
+    }
+
+    fn hanging(seconds: u64) -> PlayerSession {
+        let mut player = PlayerSession::new(json!({}));
+        player.loaded_url = Some("https://a.example/0".to_owned());
+        player.load_started = Some(ago(600));
+        player.status = VideoStatus {
+            has_frame: true,
+            seeking: true,
+            position: 983.0,
+            duration: 1400.0,
+            ..VideoStatus::default()
+        };
+        player.recovery.progress = (983.0, 0.0, ago(seconds));
+        player.recovery.trouble_since = Some(ago(seconds));
+        online(&mut player);
+        player
+    }
+
+    fn online(player: &mut PlayerSession) {
+        let (answer, probe) = mpsc::channel();
+        answer.send(true).unwrap();
+        player.recovery.probe = Some(probe);
+    }
+
+    #[test]
+    fn a_short_wait_is_left_alone() {
+        assert_eq!(tick(&mut hanging(8), &sources(3)), None);
+    }
+
+    #[test]
+    fn a_jump_that_hangs_asks_for_a_new_link_then_takes_the_next_source() {
+        let sources = sources(3);
+        let mut player = hanging(16);
+        assert_eq!(tick(&mut player, &sources), Some(Rescue::Reload(983.0)));
+        reload(&mut player, 983.0);
+        assert_eq!((player.loaded_url.as_ref(), player.resume_at), (None, Some(983.0)));
+
+        let again = std::mem::replace(&mut player, hanging(16));
+        player.recovery.reloaded = again.recovery.reloaded;
+        assert_eq!(tick(&mut player, &sources), None);
+        let next = queue::failover_command(&mut player, &sources).unwrap();
+        assert_eq!(next["type"], "playerPlaybackFailed");
+        assert_eq!(player.resume_at, Some(983.0));
+        assert!(!player.recovery.dead);
+    }
+
+    #[test]
+    fn the_only_source_is_started_over() {
+        let mut player = hanging(16);
+        player.recovery.reloaded = Some(ago(20));
+        assert_eq!(tick(&mut player, &sources(1)), Some(Rescue::Restart(983.0)));
+    }
+
+    #[test]
+    fn a_source_that_never_opens_is_given_up() {
+        let mut player = hanging(31);
+        player.status = VideoStatus::default();
+        player.recovery.progress = (0.0, 0.0, ago(31));
+        player.recovery.last_good = 500.0;
+        player.load_started = Some(ago(31));
+        assert_eq!(tick(&mut player, &sources(2)), None);
+        assert!(queue::failover_command(&mut player, &sources(2)).is_some());
+        assert_eq!(player.resume_at, Some(500.0));
+    }
+
+    #[test]
+    fn data_that_trickles_in_gets_more_time() {
+        let mut player = hanging(20);
+        player.recovery.progress.2 = ago(2);
+        assert_eq!(tick(&mut player, &sources(3)), None);
+        player.recovery.trouble_since = Some(ago(46));
+        online(&mut player);
+        assert_eq!(tick(&mut player, &sources(3)), Some(Rescue::Reload(983.0)));
+    }
 }

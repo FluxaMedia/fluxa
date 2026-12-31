@@ -164,7 +164,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         && session.dispatch(command).is_ok()
     {
         player.error = None;
-        player.loaded_url = None;
+        recover::forget_video(player);
     } else if let Some(code) = source_error(player, &snapshot) {
         player.error = Some(fluxa_ui::localized(
             &format!("player.error_{code}"),
@@ -179,7 +179,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         player.error = Some(error.to_owned());
     }
     let mut advance = false;
-    let mut restart_at = None;
+    let mut rescue = None;
     if let Some(video) = video.as_mut() {
         let mut status = video.status();
         if player.loaded_url.is_none() {
@@ -193,7 +193,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         player.status = status;
         player.settle_jump();
         player.pin_volume();
-        restart_at = recover::tick(player, &snapshot);
+        rescue = recover::tick(player, &snapshot);
         player.subtitle = video.subtitle();
         let version = video.tracks_version();
         if version != player.tracks_version {
@@ -309,9 +309,18 @@ pub(crate) fn pump(state: &mut RendererState) {
         tick_recommendations(player, session, settings, &snapshot);
     }
     publish_media(player, video);
-    if let Some(at) = restart_at {
-        recover::restart(state, at, &snapshot);
-        return;
+    match rescue {
+        Some(recover::Rescue::Reload(at)) => {
+            if let Some(command) = resolve::resolution_command(&snapshot, player) {
+                let _ = session.dispatch(command);
+            }
+            recover::reload(player, at);
+        }
+        Some(recover::Rescue::Restart(at)) => {
+            recover::restart(state, at, &snapshot);
+            return;
+        }
+        None => {}
     }
     let ended = state
         .player

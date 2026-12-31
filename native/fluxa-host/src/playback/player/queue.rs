@@ -90,6 +90,14 @@ pub(super) fn start_next(state: &mut RendererState, any: bool) {
         .push(NativeAction::StartPlayback { item });
 }
 
+pub(super) fn has_next_source(snapshot: &Snapshot) -> bool {
+    let streams = snapshot
+        .pointer("/player/currentStreams")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    streams >= 2 && preferences(snapshot)["autoRetryNextSource"] != false
+}
+
 pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<Value> {
     let unopened = source_error(player, snapshot);
     let failing = match (&player.loaded_url, unopened) {
@@ -103,7 +111,9 @@ pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) 
     let status = &player.status;
     let broken = fluxa_effects::usenet::failure(&failing)
         .filter(|_| !status.has_frame || status.stalled || status.ended || status.error.is_some());
+    let dead = std::mem::take(&mut player.recovery.dead);
     let failed = (unopened.is_some()
+        || dead
         || broken.is_some()
         || (!status.has_frame && (player.error.is_some() || status.error.is_some())))
         && player.failed_url.as_deref() != Some(failing.as_str());
@@ -112,14 +122,10 @@ pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) 
         .map(str::to_owned)
         .or_else(|| player.error.clone())
         .or_else(|| status.error.clone());
-    let streams = snapshot
-        .pointer("/player/currentStreams")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    if !failed || streams < 2 || preferences(snapshot)["autoRetryNextSource"] == false {
+    if !failed || !has_next_source(snapshot) {
         return None;
     }
-    if status.has_frame && status.position > 1.0 {
+    if !dead && status.has_frame && status.position > 1.0 {
         player.resume_at = Some(status.position);
     }
     player.failed_url = Some(failing);

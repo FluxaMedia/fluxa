@@ -827,7 +827,8 @@ impl PlayerSession {
             .seek_previews
             .as_ref()
             .is_some_and(|p| p.holding().is_some());
-        let waiting = self.status.stalled && self.recovery.stalled_for() >= BUFFERING_SHOWN_AFTER;
+        let waiting = (self.status.stalled || self.status.seeking)
+            && self.recovery.stalled_for() >= BUFFERING_SHOWN_AFTER;
         let showing = self.had_frame && (self.texture.is_some() || self.passthrough);
         let status = if self
             .external
