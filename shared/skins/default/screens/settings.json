@@ -52,13 +52,26 @@
           "i18n": "nav.settings"
         },
         {
-          "type": "input",
-          "props": {
-            "key": "settingsSearch",
-            "placeholder": "{prefs.searchPlaceholder}",
-            "value": "{fields.settingsSearch}",
-            "kind": "search"
-          }
+          "type": "stack",
+          "class": "search-slot",
+          "children": [
+            {
+              "type": "input",
+              "props": {
+                "key": "settingsSearch",
+                "placeholder": "{prefs.searchPlaceholder}",
+                "value": "{fields.settingsSearch}",
+                "kind": "search"
+              }
+            },
+            {
+              "include": "clear_toggle",
+              "with": {
+                "field": "'settingsSearch'"
+              },
+              "when": "fields.settingsSearch"
+            }
+          ]
         },
         {
           "type": "column",
@@ -99,7 +112,7 @@
                       },
                       {
                         "type": "icon",
-                        "class": "focus-glyph",
+                        "class": "focus-glyph chevron-more",
                         "props": {
                           "name": "ChevronRight",
                           "size": 16
@@ -189,7 +202,7 @@
                   ],
                   "class": "settings-body swap",
                   "props": {
-                    "scene": "{prefs.title}"
+                    "scene": "{prefs.scene}"
                   }
                 }
               ]

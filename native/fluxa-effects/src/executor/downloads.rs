@@ -1,6 +1,7 @@
 use super::watch_together::ActionSink;
 use super::*;
 use crate::now_ms;
+use fluxa_core::preferences::transfers::download_subtitle;
 use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::sync::Mutex;
@@ -48,7 +49,99 @@ fn extension(url: &str, stream: &Value) -> String {
         .to_ascii_lowercase()
 }
 
+const SUBTITLE_EXTENSIONS: [&str; 3] = ["srt", "vtt", "ass"];
+
+fn belongs_to(path: &std::path::Path, stem: &str) -> bool {
+    let Some(name) = path.file_stem().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    name == stem
+        || path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| SUBTITLE_EXTENSIONS.contains(&ext))
+            && name.rsplit_once('.').is_some_and(|(base, _)| base == stem)
+}
+
+struct SubtitleRequest {
+    executor: EffectExecutor,
+    prefs: Value,
+    listed: Vec<Value>,
+    content_type: String,
+    video_id: String,
+    language: String,
+}
+
+impl SubtitleRequest {
+    async fn save(self, dir: &std::path::Path, stem: &str) {
+        let mut subtitles = self.listed;
+        if let Some(Value::Array(found)) = self
+            .executor
+            .addon_subtitles(&self.content_type, &self.video_id, "")
+            .await
+        {
+            subtitles.extend(found);
+        }
+        let Some(subtitle) = download_subtitle(&self.prefs, &subtitles, &self.language) else {
+            return;
+        };
+        let (Some(url), Some(lang)) = (subtitle["url"].as_str(), subtitle["lang"].as_str()) else {
+            return;
+        };
+        let path = url.split(['?', '#']).next().unwrap_or(url);
+        let ext = SUBTITLE_EXTENSIONS
+            .into_iter()
+            .find(|ext| path.to_ascii_lowercase().ends_with(&format!(".{ext}")))
+            .unwrap_or("srt");
+        let target = dir.join(format!("{stem}.{}.{ext}", sanitize_key(lang)));
+        let result: Result<(), String> = async {
+            let response = Client::builder()
+                .bundled_roots()
+                .build()
+                .unwrap_or_default()
+                .get(url)
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+                .and_then(|response| response.error_for_status())
+                .map_err(|error| error.to_string())?;
+            let body = response.bytes().await.map_err(|error| error.to_string())?;
+            std::fs::write(&target, &body).map_err(|error| error.to_string())
+        }
+        .await;
+        if let Err(error) = result {
+            crate::log!("[fluxa-native] download subtitle failed: {error}");
+        }
+    }
+}
+
 impl EffectExecutor {
+    fn subtitle_request(&self, payload: &Value, stream: &Value) -> SubtitleRequest {
+        let text = |pointer: &str| {
+            payload
+                .pointer(pointer)
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+        };
+        let prefs = self
+            .profile_prefs(text("/profileId").unwrap_or("guest"))
+            .ok()
+            .flatten()
+            .unwrap_or(Value::Null);
+        let language = prefs["language"].as_str().unwrap_or("en").to_owned();
+        SubtitleRequest {
+            executor: self.clone(),
+            listed: stream["subtitles"].as_array().cloned().unwrap_or_default(),
+            content_type: text("/meta/type").unwrap_or("movie").to_owned(),
+            video_id: text("/videoId")
+                .or_else(|| text("/meta/id"))
+                .unwrap_or_default()
+                .to_owned(),
+            language,
+            prefs,
+        }
+    }
+
     pub fn set_download_sink(&self, sink: ActionSink) {
         self.downloads.lock().sink = Some(sink);
     }
@@ -149,8 +242,12 @@ impl EffectExecutor {
 
         let downloads = self.downloads.clone();
         let task_id = id.clone();
+        let subtitles = self.subtitle_request(payload, &stream);
         let task = super::runtime().spawn(async move {
             let outcome = download(&downloads, &task_id, &url, &stream, &part, &target).await;
+            if outcome.is_ok() {
+                subtitles.save(&dir, &stem).await;
+            }
             downloads.lock().tasks.remove(&task_id);
             match outcome {
                 Ok((path, total)) => downloads.emit(json!({
@@ -191,7 +288,7 @@ impl EffectExecutor {
             if let Ok(entries) = std::fs::read_dir(self.download_dir(payload)) {
                 for entry in entries.flatten() {
                     let path = entry.path();
-                    if path.file_stem().and_then(|name| name.to_str()) == Some(stem.as_str()) {
+                    if belongs_to(&path, &stem) {
                         let _ = std::fs::remove_file(path);
                     }
                 }

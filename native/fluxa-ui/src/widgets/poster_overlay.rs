@@ -262,7 +262,7 @@ impl crate::SettingsModel {
     }
 
     pub fn poster_landscape(&self) -> bool {
-        self.bool_value("posterLandscapeMode")
+        fluxa_core::preferences::look::landscape_posters(&self.values)
     }
 
     pub fn poster_overlays(&self) -> Option<PosterOverlays> {

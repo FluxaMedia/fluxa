@@ -69,14 +69,26 @@
           ]
         },
         {
-          "type": "input",
-          "props": {
-            "key": "librarySearch",
-            "placeholder": "Filter",
-            "value": "{fields.librarySearch}",
-            "kind": "search"
-          },
-          "class": "compact-only"
+          "type": "stack",
+          "class": "compact-only search-slot",
+          "children": [
+            {
+              "type": "input",
+              "props": {
+                "key": "librarySearch",
+                "placeholder": "Filter",
+                "value": "{fields.librarySearch}",
+                "kind": "search"
+              }
+            },
+            {
+              "include": "clear_toggle",
+              "with": {
+                "field": "'librarySearch'"
+              },
+              "when": "fields.librarySearch"
+            }
+          ]
         },
         {
           "include": "section_tabs",
@@ -294,10 +306,6 @@
             "hint": "\"\""
           },
           "when": "library.downloads.none"
-        },
-        {
-          "type": "spacer",
-          "class": "compact-only tail"
         }
       ],
       "class": "page-dense listing"

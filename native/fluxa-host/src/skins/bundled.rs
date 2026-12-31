@@ -134,6 +134,10 @@ pub(super) const DEFAULT_FILES: &[(&str, &str)] = &[
         include_str!("../../../../shared/skins/default/screens/calendar.json"),
     ),
     (
+        "styles/metrics.css",
+        include_str!("../../../../shared/skins/default/styles/metrics.css"),
+    ),
+    (
         "styles/tokens.css",
         include_str!("../../../../shared/skins/default/styles/tokens.css"),
     ),

@@ -179,6 +179,38 @@ fn watchlist_toggle_is_pushed_to_the_account() {
 }
 
 #[test]
+fn removed_title_leaves_the_open_library_at_once() {
+    let scenario = Scenario::start();
+    let nuvio = serve(&scenario.world);
+    nuvio
+        .library
+        .lock()
+        .unwrap()
+        .push(library_row("tt1", "One"));
+    scenario.world.respond(
+        HOST,
+        "POST",
+        &rpc("sync_delete_library_items"),
+        200,
+        json!(null),
+    );
+    let app = scenario.app_with_profile(fresh_profile());
+    hydrate(&app);
+
+    app.dispatch(json!({
+        "type": "toggleWatchlistRequested",
+        "item": app.at("/library/watchlist/0"), "profile": null
+    }));
+
+    let deletes = scenario
+        .world
+        .calls(HOST, "POST", &rpc("sync_delete_library_items"));
+    assert_eq!(deletes.len(), 1, "{:?}", scenario.world.unmatched());
+    assert_eq!(deletes[0].json()["p_keys"][0]["content_id"], "tt1");
+    assert_eq!(app.at("/library/watchlist"), json!([]));
+}
+
+#[test]
 fn write_made_while_the_server_is_down_is_replayed_later() {
     let scenario = Scenario::start();
     let nuvio = serve(&scenario.world);

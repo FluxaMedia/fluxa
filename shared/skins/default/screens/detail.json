@@ -75,30 +75,30 @@
                       }
                     }
                   ]
-                },
+                }
+              ]
+            },
+            {
+              "type": "scroll",
+              "class": "page-snug season-pills",
+              "when": "detail.multiSeason && !detail.seasonPosterMode",
+              "children": [
                 {
-                  "type": "scroll",
-                  "class": "page-snug season-pills",
-                  "when": "detail.multiSeason && !detail.seasonPosterMode",
-                  "children": [
-                    {
-                      "each": "detail.seasons",
-                      "as": "chip",
-                      "template": {
-                        "type": "row",
-                        "children": [
-                          {
-                            "include": "chip_active",
-                            "when": "chip.selected"
-                          },
-                          {
-                            "include": "chip",
-                            "when": "!chip.selected"
-                          }
-                        ]
+                  "each": "detail.seasons",
+                  "as": "chip",
+                  "template": {
+                    "type": "row",
+                    "children": [
+                      {
+                        "include": "chip_active",
+                        "when": "chip.selected"
+                      },
+                      {
+                        "include": "chip",
+                        "when": "!chip.selected"
                       }
-                    }
-                  ]
+                    ]
+                  }
                 }
               ]
             },

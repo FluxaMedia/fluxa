@@ -48,6 +48,7 @@
     "includes.json"
   ],
   "theme": [
+    "styles/metrics.css",
     "styles/tokens.css",
     "styles/base.css",
     "styles/components.css",

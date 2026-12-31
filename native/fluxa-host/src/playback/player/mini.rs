@@ -107,6 +107,7 @@ pub(crate) fn expand(state: &mut RendererState) {
         return;
     };
     player.minimized = false;
+    player.start_paused = false;
     player.touch();
     crate::reset_ui(state);
 }

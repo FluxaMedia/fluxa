@@ -26,7 +26,7 @@ pub(super) fn merge(layout: &mut HomeLayout, skin: HomeLayout) {
 
 /// A video that plays behind the page shows through a hole in it.
 pub(super) fn mini_video(mini: &PlayerModel) -> Option<fluxa_ui::gfx::TextureId> {
-    if mini.passthrough {
+    if mini.passthrough && !cfg!(any(target_os = "android", target_os = "ios", target_os = "tvos")) {
         Some(fluxa_ui::DOM_TRAILER)
     } else {
         skin_video(mini.video)

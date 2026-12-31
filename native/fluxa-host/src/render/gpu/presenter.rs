@@ -32,6 +32,16 @@ pub(super) struct Frame {
     pub(super) source: wgpu::Texture,
     pub(super) hook: Option<PrePresent>,
     pub(super) commands: Option<wgpu::CommandBuffer>,
+    pub(super) damage: Option<Vec<[u32; 4]>>,
+}
+
+impl Frame {
+    fn cover(&mut self, other: Option<Vec<[u32; 4]>>) {
+        self.damage = self.damage.take().zip(other).map(|(mut rects, other)| {
+            rects.extend(other);
+            rects
+        });
+    }
 }
 
 struct Output {
@@ -54,9 +64,18 @@ impl Output {
             | wgpu::CurrentSurfaceTexture::Suboptimal(target) => target,
             _ => return false,
         };
-        let commands = self
-            .presentation
-            .encode(&self.device, &frame.source, &target.texture);
+        let rects = {
+            let _queue = fluxa_renderer::queue_gate::guard();
+            repaint(&self.device, &frame.surface, frame.damage.clone())
+        };
+        let commands = self.presentation.encode(
+            &self.device,
+            &frame.source,
+            &target.texture,
+            rects
+                .as_deref()
+                .map(|rects| (rects, unsafe { wgpu::LoadOpDontCare::enabled() })),
+        );
         {
             let _queue = fluxa_renderer::queue_gate::guard();
             self.queue.submit([commands]);
@@ -67,7 +86,36 @@ impl Output {
         copied();
         let _queue = fluxa_renderer::queue_gate::guard();
         self.queue.present(target);
+        report_partial_support();
         true
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn repaint(
+    device: &wgpu::Device,
+    surface: &wgpu::Surface,
+    damage: Option<Vec<[u32; 4]>>,
+) -> Option<Vec<[u32; 4]>> {
+    let surface = unsafe { surface.as_hal::<wgpu::hal::api::Gles>() }?;
+    let device = unsafe { device.as_hal::<wgpu::hal::api::Gles>() }?;
+    surface.repaint(device.context(), damage)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn repaint(
+    _: &wgpu::Device,
+    _: &wgpu::Surface,
+    _: Option<Vec<[u32; 4]>>,
+) -> Option<Vec<[u32; 4]>> {
+    None
+}
+
+fn report_partial_support() {
+    #[cfg(target_os = "linux")]
+    if let Some(supported) = wgpu::hal::gles::partial::support() {
+        static REPORTED: std::sync::Once = std::sync::Once::new();
+        REPORTED.call_once(|| host_log(format!("Partial screen updates: {supported}")));
     }
 }
 
@@ -121,7 +169,10 @@ impl State {
                 if abandoned {
                     self.failed.store(true, Ordering::Release);
                 } else {
-                    slot.next.get_or_insert(frame);
+                    match &mut slot.next {
+                        Some(newer) => newer.cover(frame.damage),
+                        None => slot.next = Some(frame),
+                    }
                 }
                 drop(slot);
                 drop(busy);
@@ -206,6 +257,9 @@ impl Presenter {
         {
             let mut slot = self.state.lock();
             slot.unsubmitted |= frame.commands.is_some() && self.thread.is_some();
+            if let Some(older) = slot.next.take() {
+                frame.cover(older.damage);
+            }
             slot.next = Some(frame);
         }
         self.state.wake.notify_one();

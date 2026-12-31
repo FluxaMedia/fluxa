@@ -14,6 +14,10 @@ pub(crate) fn form_factor(requested: &str) -> String {
     setting("FLUXA_PREVIEW_FORM").unwrap_or_else(|| requested.to_owned())
 }
 
+pub(crate) fn platform() -> Option<fluxa_ui::UiPlatform> {
+    fluxa_ui::UiPlatform::parse(&setting("FLUXA_PREVIEW_PLATFORM")?)
+}
+
 pub(crate) fn fixture_snapshot(live: &crate::Snapshot) -> Option<crate::Snapshot> {
     static SNAPSHOT: std::sync::OnceLock<Option<serde_json::Value>> = std::sync::OnceLock::new();
     let fixture = SNAPSHOT
@@ -346,6 +350,15 @@ pub(crate) fn play_demo(state: &mut RendererState) {
     }
 }
 
+const PEOPLE: [(&str, &str); 6] = [
+    ("Mira Vale", "First Actor"),
+    ("Tomas Reed", "Second Actor"),
+    ("Captain Anouk", "Third Actor"),
+    ("Lena Hart", "Fourth Actor"),
+    ("Oskar Finn", "Fifth Actor"),
+    ("The Archivist", "Sixth Actor"),
+];
+
 pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
     let Some(scene) = player_scene() else {
         return;
@@ -390,6 +403,10 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
     model.has_previous = true;
     model.has_episodes = true;
     match scene.as_str() {
+        "external" => {
+            model.external = true;
+            model.status = None;
+        }
         "sources" => {
             model.passthrough = false;
             model.sources = Some(std::sync::Arc::new(sample_sources()));
@@ -537,6 +554,27 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
             model.show_pause_info = true;
             model.description =
                 Some("Fixture description for the pause overlay used in visual tests.".to_owned());
+            model.people = PEOPLE
+                .iter()
+                .map(|(role, name)| fluxa_ui::DetailCastMember {
+                    name: (*name).to_owned(),
+                    role: Some((*role).to_owned()),
+                    photo: None,
+                })
+                .collect();
+        }
+        "speakers" => {
+            model.speakers = PEOPLE
+                .iter()
+                .take(4)
+                .enumerate()
+                .map(|(index, (name, actor))| fluxa_ui::PlayerSpeaker {
+                    name: (*name).to_owned(),
+                    actor: Some((*actor).to_owned()),
+                    photo: None,
+                    speaking: index == 0,
+                })
+                .collect();
         }
         "stats" => {
             let rows = |items: &[(&str, &str)]| {
@@ -805,6 +843,9 @@ pub(crate) fn start(state: &mut RendererState) {
 }
 
 pub(crate) fn queue_route(state: &mut RendererState) {
+    let inset = |name| setting(name).and_then(|value| value.parse::<f32>().ok()).unwrap_or(0.0);
+    state.safe_bottom = inset("FLUXA_PREVIEW_SAFE_BOTTOM");
+    state.keyboard_inset = inset("FLUXA_PREVIEW_KEYBOARD");
     let Some(target) = setting("FLUXA_PREVIEW") else {
         return;
     };

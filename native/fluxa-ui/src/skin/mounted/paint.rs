@@ -95,11 +95,6 @@ fn stencil(fill: Fill) -> Fill {
     }
 }
 
-fn plays_video(node: &Resolved, item: &str) -> bool {
-    (node.kind == "video" && prop(node, "item") == item)
-        || node.children.iter().any(|child| plays_video(child, item))
-}
-
 impl MountedSkin {
     fn frames(&self, widget: &Widget, pointer: Option<Pos2>) -> Vec<stylesheet::Frame> {
         let states = self.states.borrow();
@@ -161,37 +156,6 @@ impl MountedSkin {
         let key = hasher.finish();
         memo.insert(link.id, key);
         key
-    }
-
-    fn turn_page(&self, widget: &Widget, area: Rect, context: &crate::gfx::Context) {
-        crate::skin::offer_swipe(context, area);
-        let swipe = crate::skin::take_swipe(context);
-        let interval = prop(&widget.skin, "interval").parse::<f64>().unwrap_or(8.0).max(1.0);
-        let now = web_time::Instant::now();
-        let count = widget.children.len();
-        let current = &widget.children[widget.page.get().min(count - 1)];
-        let trailer = crate::skin::playing_video(context)
-            .filter(|playing| plays_video(&current.skin, &playing.item));
-        let mut pagers = self.pagers.borrow_mut();
-        let since = pagers.entry(widget.id).or_insert(now);
-        let advance = match trailer {
-            Some(playing) if !playing.finished => {
-                *since = now;
-                false
-            }
-            Some(_) => true,
-            None => now.duration_since(*since).as_secs_f64() >= interval,
-        };
-        if advance || swipe.is_some() {
-            *since = now;
-            let step = if swipe == Some(false) { count - 1 } else { 1 };
-            widget.page.set((widget.page.get() + step) % count);
-            self.invalid.borrow_mut().push(widget.id);
-            context.request_repaint();
-        } else {
-            context
-                .request_repaint_after(std::time::Duration::from_secs_f64(interval));
-        }
     }
 
     fn open_float<'a>(
@@ -466,6 +430,7 @@ impl MountedSkin {
             Pos2::new(viewport.width * 1.25, viewport.height * 1.5),
         );
         let mut recorder: Option<Recorder<'_>> = None;
+        let crumbled_by = Ghost::crumbled_by(&self.ghosts.borrow(), now);
         loop {
             if let Some(done) = recorder.take_if(|recorder| recorder.over(stack.len())) {
                 done.finish();
@@ -504,7 +469,7 @@ impl MountedSkin {
             let drift = match parent.and_then(|owner| Some((owner, self.placed.get(&owner)?))) {
                 Some((owner, around)) if widget.style.reflow > 0.0 => {
                     let at = laid.min - around.min;
-                    self.travel.borrow_mut().drifted(widget, (owner, at), self.animating, now, drawn)
+                    self.travel.borrow_mut().drifted(widget, (owner, at), self.animating, crumbled_by, now, drawn)
                 }
                 _ => Vec2::ZERO,
             };
@@ -611,8 +576,13 @@ impl MountedSkin {
             drifts.insert(widget.id, child_lag);
             let clipping = widget.style.clips_children
                 || widget.skin.kind == "scroll" && prop(&widget.skin, "axis") == "y";
-            for child in widget.children.iter().rev() {
-                stack.push((child, child_offset, child_clip, Some(widget.id)));
+            for (index, child) in widget.children.iter().enumerate().rev() {
+                let slid = if widget.skin.kind == "pager" {
+                    child_offset + self.page_offset(widget, index)
+                } else {
+                    child_offset
+                };
+                stack.push((child, slid, child_clip, Some(widget.id)));
             }
             let node = &widget.skin;
             let id = NODE_SKIN_BASE + widget.id as u64;
@@ -756,6 +726,7 @@ impl MountedSkin {
             let hovered = pointer.is_some_and(|at| paint_clip.contains(at) && rect.contains(at));
             if node.kind == "pager" && widget.children.len() > 1 {
                 self.turn_page(widget, rect, input_state.context);
+                warm_pages(widget, laid.size(), viewport.width, scale, input_state.context, assets);
             }
             if widget.role & RAIL != 0 {
                 rail_surface = Some(rect);
@@ -1306,14 +1277,16 @@ impl MountedSkin {
                 ),
             });
             let fill = if picture.is_some() { stencil(fill) } else { fill };
-            if !hidden && (fill != Fill::NONE || border.is_some() || look.backdrop > 0.0) {
+            let framed = art.0.is_some() || dissolve.is_some();
+            let under = border.filter(|_| !framed);
+            if !hidden && (fill != Fill::NONE || under.is_some() || picture.is_some() || look.backdrop > 0.0) {
                 brush.push(
                     0,
                     Primitive::Quad {
                         rect: scene_rect(rect),
                         radii: [radius; 4],
                         fill,
-                        border,
+                        border: under,
                         picture,
                         backdrop: look.backdrop,
                     },
@@ -1371,6 +1344,19 @@ impl MountedSkin {
             }
             if let Some(motion) = &motion {
                 brush.motion(motion, rect, radius);
+            }
+            if framed && !hidden && border.is_some() {
+                brush.push(
+                    9,
+                    Primitive::Quad {
+                        rect: scene_rect(rect),
+                        radii: [radius; 4],
+                        fill: Fill::NONE,
+                        border,
+                        picture: None,
+                        backdrop: 0.0,
+                    },
+                );
             }
             if node.kind == "qr" {
                 brush.qr(node, rect);
@@ -1448,6 +1434,8 @@ impl MountedSkin {
                     },
                 )]),
             );
+        } else {
+            crate::widgets::components::drop_ring(input_state.context, self.layer_base as u64);
         }
         {
             let mut ghosts = self.ghosts.borrow_mut();

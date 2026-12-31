@@ -69,9 +69,7 @@ pub(crate) fn complete(
                     {
                         detail::set_is_in_watchlist(engine, value);
                     }
-                    if let Some(value) = engine.state.library.last_write.get("liked").cloned() {
-                        engine.state.library.liked = value;
-                    }
+                    apply_written_lists(&mut engine.state.library);
                     if let Some(value) = engine
                         .state
                         .library
@@ -152,6 +150,20 @@ pub(crate) fn complete(
         _ => {}
     }
     vec![]
+}
+
+fn apply_written_lists(library: &mut LibraryState) {
+    for (key, list) in [
+        ("watchlist", &mut library.watchlist),
+        ("liked", &mut library.liked),
+        ("completed", &mut library.completed),
+        ("dropped", &mut library.dropped),
+        ("watched", &mut library.watched),
+    ] {
+        if let Some(value) = library.last_write.get(key) {
+            *list = value.clone();
+        }
+    }
 }
 
 fn watchlist_event(engine: &mut HeadlessEngine) -> Vec<EffectEnvelope> {

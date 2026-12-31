@@ -198,3 +198,13 @@ fn slice_splits_state_into_rows_and_the_remainder_losslessly() {
     assert!(Arc::ptr_eq(&slice.rows()[0], &state.categories[0]));
     assert_eq!(slice.value(), &serde_json::to_value(&state).unwrap());
 }
+
+#[test]
+fn removed_title_leaves_continue_watching_before_the_provider_answers() {
+    let mut engine = HeadlessEngine::default();
+    engine.state.home.continue_watching = json!([{"id": "a"}, {"id": "b"}]);
+
+    crate::library::engine::library::dispatch_clear_progress(&mut engine, None, json!({"id": "a"}));
+
+    assert_eq!(engine.state.home.continue_watching, json!([{"id": "b"}]));
+}

@@ -296,22 +296,15 @@ fn pan_enabled(state: &RendererState, at: [f32; 2]) -> bool {
     }
 }
 
-fn swipe_pager(state: &RendererState, end: [f32; 2]) -> bool {
-    let Some(start) = state.touch_start else {
-        return false;
-    };
-    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
-    if dx.abs() < 60.0 || dx.abs() < dy.abs() * 1.15 {
-        return false;
-    }
-    if !matches!(state.active_scroll, Some(ScrollKey::Screen(Route::Home))) {
-        return false;
-    }
-    let Some(gpu) = state.gpu.as_ref() else {
-        return false;
-    };
-    let context = &gpu.ui;
-    fluxa_ui::pager_swipe(&context, Pos2::new(start[0], start[1]), dx < 0.0)
+const PAGE_TURN: f32 = 60.0;
+
+fn grabs_pager(state: &RendererState, start: [f32; 2], total_x: f32, total_y: f32) -> bool {
+    total_x.abs() > total_y.abs() * 1.15
+        && matches!(state.active_scroll, Some(ScrollKey::Screen(Route::Home)))
+        && state
+            .gpu
+            .as_ref()
+            .is_some_and(|gpu| fluxa_ui::pager_at(&gpu.ui, Pos2::new(start[0], start[1])))
 }
 
 pub(crate) fn pan(state: &mut RendererState, phase: PointerPhase, position: [f32; 2]) -> bool {
@@ -349,6 +342,15 @@ pub(crate) fn pan(state: &mut RendererState, phase: PointerPhase, position: [f32
                 }
                 state.touch_scrolled = true;
                 state.active_scroll = Some(pan_target(state, start, total_x, total_y));
+                state.pager_grabbed = grabs_pager(state, start, total_x, total_y);
+            }
+            if state.pager_grabbed {
+                if let Some(gpu) = state.gpu.as_ref() {
+                    fluxa_ui::drag_pager(&gpu.ui, position[0] - start[0]);
+                }
+                state.touch_last = Some(position);
+                state.touch_last_at = Some(now);
+                return true;
             }
             if let Some(target) = state.active_scroll {
                 let axis = target.axis();
@@ -364,7 +366,11 @@ pub(crate) fn pan(state: &mut RendererState, phase: PointerPhase, position: [f32
         }
         PointerPhase::Up => {
             let was_scroll = state.touch_scrolled;
-            if was_scroll && swipe_pager(state, position) {
+            if std::mem::take(&mut state.pager_grabbed) {
+                let dx = position[0] - origin[0];
+                if let Some(gpu) = state.gpu.as_ref() {
+                    fluxa_ui::release_pager(&gpu.ui, (dx.abs() >= PAGE_TURN).then_some(dx < 0.0));
+                }
                 state.active_scroll = None;
             } else if was_scroll {
                 scroll_release(state, position);
@@ -490,24 +496,36 @@ fn grip_pointer(state: &mut RendererState, phase: PointerPhase, position: [f32; 
 pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, position: [f32; 2]) {
     if phase == PointerPhase::Down {
         state.pointer_down_at = position;
+        state.pointer_slid = false;
     }
+    let [from_x, from_y] = state.pointer_down_at;
+    state.pointer_slid |= (position[0] - from_x).hypot(position[1] - from_y) > scroll_feel(state).touch_slop();
     if grip_pointer(state, phase, position) {
         return;
     }
     if input_layer(state) != InputLayer::Screen {
         let at = Pos2::new(position[0], position[1]);
-        match phase {
-            PointerPhase::Down => crate::playback::player::press(state, at),
-            PointerPhase::Move => crate::playback::player::drag(state, at),
-            PointerPhase::Up if crate::playback::player::release(state) => {
-                pan(state, phase, position);
-                drop_press(state);
-                return;
+        let sped_up = match phase {
+            PointerPhase::Down => {
+                crate::playback::player::press(state, at);
+                false
             }
-            PointerPhase::Up => {}
+            PointerPhase::Move => {
+                crate::playback::player::drag(state, at);
+                false
+            }
+            PointerPhase::Up => crate::playback::player::release(state),
+        };
+        let was_scrolling = state.touch_scrolled;
+        let scrolling = pan(state, phase, position);
+        match phase {
+            PointerPhase::Up if sped_up || scrolling || state.pointer_slid => drop_press(state),
+            PointerPhase::Move if scrolling && !was_scrolling => {
+                state.input_events.push(fluxa_input::Event::PointerGone);
+            }
+            _ if scrolling => {}
+            _ => forward_pointer(state, phase, at),
         }
-        pan(state, phase, position);
-        forward_pointer(state, phase, Pos2::new(position[0], position[1]));
         return;
     }
     if nav_drag(state, phase, position) {
@@ -546,7 +564,7 @@ pub(crate) fn pointer_event(state: &mut RendererState, phase: PointerPhase, posi
             if std::mem::take(&mut state.field_touch) {
                 forward_pointer(state, phase, Pos2::new(position[0], position[1]));
             }
-            if pan(state, phase, position) {
+            if pan(state, phase, position) || state.pointer_slid {
                 return;
             }
         }
@@ -703,7 +721,9 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
     {
         state.ime_engaged = Some(node);
     }
-    if matches!(input, KeyInput::Key(Key::Enter)) && open_search_input(state) {
+    if matches!(input, KeyInput::Key(Key::Enter))
+        && (open_search_input(state) || submit_addon_url(state))
+    {
         return;
     }
     let confirm = matches!(
@@ -951,6 +971,11 @@ pub(crate) fn apply_choice(state: &mut RendererState, route: Route, key: &str, v
             let shown = crate::skins::field_value(&value).is_some_and(|flag| flag == "true");
             crate::skins::set_field(&value, if shown { String::new() } else { "true".to_owned() });
         }
+        "clearField" => {
+            crate::skins::set_field(&value, String::new());
+            sync_skin_search(state);
+            reset_ui(state);
+        }
         fluxa_ui::SUBTITLE_FONT_REMOVE => {
             crate::system::subtitle_fonts::remove(state, &value);
         }
@@ -1155,6 +1180,20 @@ pub(crate) fn search_from_sidebar(state: &mut RendererState) {
             destination: Route::Discover,
         });
     }
+}
+
+fn submit_addon_url(state: &mut RendererState) -> bool {
+    if state.route != Route::Settings
+        || crate::state::actions::edited_field(state).as_deref() != Some("addonUrl")
+    {
+        return false;
+    }
+    state.settings.addon_url = crate::skins::field_value("addonUrl").unwrap_or_default();
+    remember_actions(
+        state,
+        vec![UiAction::Activated(fluxa_ui::NODE_SETTINGS_ADDON_INSTALL)],
+    );
+    true
 }
 
 fn open_search_input(state: &mut RendererState) -> bool {

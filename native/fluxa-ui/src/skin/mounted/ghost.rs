@@ -7,6 +7,7 @@ pub(super) struct Ghost {
     id: usize,
     exit: u32,
     behind: bool,
+    dust: bool,
     rect: Rect,
     parts: Vec<Node>,
     start: Option<f64>,
@@ -52,6 +53,25 @@ impl Ghost {
         else {
             return;
         };
+        let parts = Self::parts(painted, children, drawn);
+        into.retain(|ghost| ghost.behind || ghost.id != id);
+        into.push(Self {
+            id,
+            exit: style.exit,
+            behind: false,
+            dust: false,
+            rect,
+            parts,
+            start: None,
+            opacity: 1.0,
+        });
+    }
+
+    pub(super) fn parts(
+        painted: &RefCell<Option<Box<Painted>>>,
+        children: &[Widget],
+        drawn: u64,
+    ) -> Vec<Node> {
         fn gather(painted: &RefCell<Option<Box<Painted>>>, children: &[Widget], drawn: u64, into: &mut Vec<Node>) {
             if let Some(painted) = painted.borrow().as_ref().filter(|painted| painted.frame == drawn) {
                 into.extend(
@@ -69,16 +89,28 @@ impl Ghost {
         let mut parts = Vec::new();
         gather(painted, children, drawn, &mut parts);
         parts.sort_by_key(|node| node.layer);
-        into.retain(|ghost| ghost.behind || ghost.id != id);
-        into.push(Self {
+        parts
+    }
+
+    pub(super) fn dust(id: usize, parts: Vec<Node>) -> Self {
+        Self {
             id,
-            exit: style.exit,
+            exit: 0,
             behind: false,
-            rect,
+            dust: true,
+            rect: crumble::extent(&parts),
             parts,
             start: None,
             opacity: 1.0,
-        });
+        }
+    }
+
+    pub(super) fn crumbled_by(ghosts: &[Self], now: f64) -> f64 {
+        ghosts
+            .iter()
+            .filter(|ghost| ghost.dust)
+            .map(|ghost| ghost.start.unwrap_or(now) + f64::from(crumble::SECONDS))
+            .fold(now, f64::max)
     }
 
     pub(super) fn resume(ghosts: &mut Vec<Self>, id: usize) -> f32 {
@@ -95,6 +127,15 @@ impl Ghost {
     ) {
         ghosts.retain_mut(|ghost| {
             let start = *ghost.start.get_or_insert(now);
+            if ghost.dust {
+                let elapsed = (now - start) as f32;
+                if elapsed >= crumble::SECONDS {
+                    return false;
+                }
+                let parts = crumble::scatter(ghost.rect, &ghost.parts, elapsed, opacity);
+                submit(GHOST_IDS | (ghost.id as u64) << 1, Some(parts));
+                return true;
+            }
             let Some(pose) = stylesheet::leave(ghost.exit, (now - start) as f32) else {
                 return false;
             };

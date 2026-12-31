@@ -65,7 +65,7 @@ enum Stage {
         track: String,
         starts: Vec<f64>,
         length: f64,
-        pending: Option<Receiver<Option<String>>>,
+        pending: Option<Receiver<Option<super::backend::ExtractedSubtitle>>>,
         collected: String,
     },
     Addon(Receiver<Option<String>>),
@@ -506,7 +506,7 @@ fn embedded(state: &mut RendererState, job: &mut Job) -> Step {
         match poll(receiver) {
             Ok(None) => return Step::Wait,
             Ok(Some(text)) => {
-                collected.push_str(&text);
+                collected.push_str(&text.text);
                 collected.push_str("\n\n");
             }
             Err(()) => {}
@@ -730,6 +730,7 @@ mod tests {
                     .recv()
                     .ok()?
             })
+            .map(|subtitle| subtitle.text)
             .collect();
         assert_moved_back(solve(
             json!({"subtitleText": late, "referenceText": reference}),

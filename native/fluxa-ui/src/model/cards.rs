@@ -1,4 +1,5 @@
 use super::*;
+use fluxa_core::preferences::continue_shelf::{self, ProgressLabel};
 
 pub(crate) fn core_home_card(item: &serde_json::Value) -> HomeCard {
     core_home_card_for_kind(item, HomeRowKind::Poster)
@@ -75,18 +76,7 @@ pub(crate) fn core_home_card_with_raw(
         artwork_url: if matches!(kind, HomeRowKind::Continue) {
             first_value_string(
                 item,
-                &[
-                    "continueWatchingBackground",
-                    "continueWatchingPoster",
-                    "lastEpisodeThumbnail",
-                    "background",
-                    "backgroundUrl",
-                    "poster",
-                    "posterUrl",
-                    "backdrop",
-                    "backdropUrl",
-                    "artworkUrl",
-                ],
+                continue_shelf::artwork_keys(&serde_json::Value::Null),
             )
         } else {
             first_value_string(
@@ -160,7 +150,7 @@ fn compact_duration(seconds: i64) -> String {
 pub(crate) fn continue_detail(
     item: &serde_json::Value,
     language: &str,
-    show_percent: bool,
+    label: ProgressLabel,
 ) -> (String, String) {
     if item
         .get("upcoming")
@@ -188,13 +178,24 @@ pub(crate) fn continue_detail(
         && duration > offset
     {
         let percent = (offset / duration * 100.0).round() as i64;
-        detail = if show_percent {
-            localized("home.cw.percent_watched", language)
-                .replace("%s", &format!("{}%", percent.max(1)))
-        } else {
-            localized("home.cw.time_left", language)
-                .replace("%s", &compact_duration((duration - offset) as i64))
+        let percent = percent.max(1);
+        let (key, value) = match label {
+            ProgressLabel::TimeLeft => (
+                "home.cw.time_left",
+                compact_duration((duration - offset) as i64),
+            ),
+            ProgressLabel::TimeWatched => {
+                ("home.cw.time_watched", compact_duration(offset as i64))
+            }
+            ProgressLabel::PercentLeft => (
+                "home.cw.percent_left",
+                format!("{}%", (100 - percent).max(1)),
+            ),
+            ProgressLabel::PercentWatched => {
+                ("home.cw.percent_watched", format!("{percent}%"))
+            }
         };
+        detail = localized(key, language).replace("%s", &value);
     }
     let is_episode = item.get("lastVideoId").is_some_and(|id| id.is_string())
         || item
@@ -338,12 +339,12 @@ pub(crate) fn hero_meta_line(value: &serde_json::Value, language: &str) -> Strin
 
 #[cfg(test)]
 mod tests {
-    use super::continue_detail;
+    use super::{ProgressLabel, continue_detail};
     use serde_json::json;
 
     #[test]
     fn new_episode_badge_stops_at_nine() {
-        let badge = |count| continue_detail(&json!({"newEpisodes": count}), "en", false).1;
+        let badge = |count| continue_detail(&json!({"newEpisodes": count}), "en", ProgressLabel::TimeLeft).1;
         assert_eq!(badge(3), "+3");
         assert_eq!(badge(9), "+9");
         assert_eq!(badge(12), "9+");

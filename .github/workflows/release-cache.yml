@@ -33,8 +33,6 @@ jobs:
             os: ubuntu-24.04
           - name: windows-x86_64
             os: windows-latest
-          - name: macos-arm64
-            os: macos-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -102,25 +100,10 @@ jobs:
         run: ./gradlew :app:buildFluxaAndroidRenderer -PfluxaRustProfile=release -PfluxaRustAbis=${{ matrix.abi }} --no-daemon
 
   apple:
-    name: apple (${{ matrix.name }})
     runs-on: macos-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: ios
-            rust_target: aarch64-apple-ios
-          - name: tvos
-            rust_target: aarch64-apple-tvos
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios
 
       - name: Set up nightly Rust for tvOS
         uses: dtolnay/rust-toolchain@master
@@ -128,21 +111,36 @@ jobs:
           toolchain: ${{ env.TVOS_NIGHTLY }}
           components: rust-src
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios,x86_64-apple-darwin
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-apple-${{ matrix.name }}-${{ hashFiles('native/Cargo.toml') }}
+          key: release-apple-${{ hashFiles('native/Cargo.toml') }}
+
+      - name: Fetch libmpv
+        run: native/fluxa-mpv/fetch-libmpv.sh
+
+      - name: Build macOS
+        run: cargo build --release --manifest-path native/Cargo.toml -p fluxa-desktop
+
+      - name: Build Intel macOS
+        run: cargo build --release --manifest-path native/Cargo.toml -p fluxa-desktop --target x86_64-apple-darwin
 
       - name: Build Rust renderer
         env:
           CONFIGURATION: Release
-          FLUXA_APPLE_TARGETS: ${{ matrix.rust_target }}
+          FLUXA_APPLE_TARGETS: aarch64-apple-ios aarch64-apple-tvos
           FLUXA_IOS_TOOLCHAIN: ${{ env.RUST_VERSION }}
           FLUXA_TVOS_TOOLCHAIN: ${{ env.TVOS_NIGHTLY }}
         run: apps/apple/scripts/build-rust-core-xcframework.sh
 
-  webos-native:
+  webos:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -162,7 +160,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-webos-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
@@ -176,7 +174,7 @@ jobs:
       - name: Build
         run: ./scripts/build-webos-native.sh --bin fluxa-webos
 
-  tizen-native:
+  tizen:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -200,7 +198,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: release-tizen-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-tizen-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev

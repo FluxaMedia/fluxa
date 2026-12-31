@@ -8,6 +8,7 @@ description = "Shared responsive Fluxa UI model, layout and drawing primitives."
 [dependencies]
 ahash = { version = "0.8", default-features = false }
 fluxa-artwork = { path = "../fluxa-artwork" }
+fluxa_core = { path = "../../core/fluxa-core", default-features = false }
 fluxa-geom = { path = "../fluxa-geom" }
 fluxa-input = { path = "../fluxa-input" }
 fluxa-scene = { path = "../fluxa-scene" }

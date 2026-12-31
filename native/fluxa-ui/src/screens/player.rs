@@ -38,12 +38,21 @@ pub struct PlayerLit {
     pub stats: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct PlayerSpeaker {
+    pub name: String,
+    pub actor: Option<String>,
+    pub photo: Option<String>,
+    pub speaking: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PlayerModel {
     pub title: String,
     pub video: Option<TextureId>,
     pub video_hole: bool,
     pub passthrough: bool,
+    pub external: bool,
     pub subtitle: Option<String>,
     pub watch_button: bool,
     pub locked: bool,
@@ -73,6 +82,8 @@ pub struct PlayerModel {
     pub season_episode: Option<(i64, i64)>,
     pub synopsis: Option<String>,
     pub description: Option<String>,
+    pub people: Vec<DetailCastMember>,
+    pub speakers: Vec<PlayerSpeaker>,
     pub chapters: Vec<(f64, String)>,
     pub buffered: f64,
     pub chapter_spans: Vec<ChapterSpan>,
@@ -98,6 +109,7 @@ pub struct PlayerModel {
     pub source_chips_offset: f32,
     pub sources_loading: bool,
     pub sources_pending: Vec<String>,
+    pub addon_order: Vec<String>,
     pub toast: Option<PlayerToast>,
     pub panel: Option<PlayerPanel>,
     pub dim: f32,
@@ -129,6 +141,7 @@ pub struct PlayerOptions {
     pub mark_segment: bool,
     pub segments: bool,
     pub chapters: bool,
+    pub speakers: bool,
     pub gestures: bool,
     pub double_tap: bool,
     pub center_controls: bool,
@@ -150,6 +163,7 @@ impl Default for PlayerOptions {
             mark_segment: true,
             segments: true,
             chapters: true,
+            speakers: true,
             gestures: true,
             double_tap: true,
             center_controls: true,
@@ -208,6 +222,12 @@ impl PlayerModel {
                 }
             }
         }
+        addons.sort_by_key(|addon| {
+            self.addon_order
+                .iter()
+                .position(|listed| listed == addon)
+                .unwrap_or(usize::MAX)
+        });
         addons
     }
 
@@ -545,7 +565,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
     let t = |key: &str| localized(key, language);
     let episode = player
         .season_episode
-        .map(|(season, number)| format!("S{season}E{number}"))
+        .map(|(season, number)| crate::episode_code(season.into(), number.into(), ""))
         .into_iter()
         .chain(player.episode_title.clone())
         .collect::<Vec<_>>()
@@ -634,6 +654,9 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "speed": player.options.speed,
         "settings": player.options.settings,
         "volume": player.options.volume,
+        "volumeClass": if player.external { "volume-shown" } else { "desktop-only" },
+        "external": player.external && player.has_video(),
+        "externalLabel": t("player.playing_external"),
         "fullscreen": player.options.fullscreen,
         "cast": player.options.cast,
         "changeSource": player.can_change_source,
@@ -668,12 +691,30 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             Vec::new()
         },
         "episodeTitle": player.episode_title,
-        "pause": player.show_pause_info && !player.pip,
+        "pause": player.show_pause_info && !player.pip && !player.external,
         "pauseLabel": t("player.youre_watching"),
         "chapter": player
             .chapter_at(player.position)
             .map(|title| format!("{}: {title}", t("player.chapter"))),
         "description": player.description,
+        "people": player.people.iter().map(|person| serde_json::json!({
+            "name": person.name,
+            "role": person.role,
+            "photo": person.photo,
+        })).collect::<Vec<_>>(),
+        "speakersOn": player.options.speakers
+            && !player.speakers.is_empty()
+            && !player.show_pause_info
+            && player.warnings_elapsed.is_none()
+            && player.panel.is_none()
+            && !player.pip,
+        "speakersLabel": t("player.in_this_scene"),
+        "speakers": player.speakers.iter().map(|speaker| serde_json::json!({
+            "name": speaker.name,
+            "actor": speaker.actor,
+            "photo": speaker.photo,
+            "tone": if speaker.speaking { "speaking" } else { "" },
+        })).collect::<Vec<_>>(),
         "stats": stats::stats_data(player, mobile),
         "loading": !player.has_video(),
         "loadingMounted": !player.has_video() || player.loading_mounted,
@@ -768,9 +809,7 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
         })
         .collect();
     let season = player.season_episode.map(|(season, episode)| {
-        t("player.next_episode_number_format")
-            .replacen("%s", &season.to_string(), 1)
-            .replacen("%s", &episode.to_string(), 1)
+        crate::numbered_episode(&player.language, season.into(), episode.into())
     });
     let waiting = player.sources_loading && !player.sources_pending.is_empty();
     serde_json::json!({

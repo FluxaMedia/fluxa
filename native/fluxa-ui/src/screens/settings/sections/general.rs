@@ -1,14 +1,38 @@
 use super::*;
 
-pub(in super::super) const GENERAL_SETTINGS: [SettingsRow; 5] = [
+pub(in super::super) const GENERAL_SETTINGS: [SettingsRow; 10] = [
     row("Language", "language", &["en", "tr", "ar", "he"]),
     row("Notifications", "notificationsEnabled", &[]),
     row("Discord Rich Presence", "discordRichPresenceEnabled", &[]),
     row("Save recent searches", "saveRecentSearches", &[]),
     row("Remember last profile", "rememberLastProfile", &[]),
+    row(
+        "Torrent speed",
+        "torrentSpeedPreset",
+        &["default", "fast", "ultra_fast"],
+    ),
+    row(
+        "Torrent cache",
+        "torrentCachePreset",
+        &["auto", "2gb", "5gb", "10gb", "unlimited"],
+    ),
+    row(
+        "Download source",
+        "downloadSourceSelectionMode",
+        &["manual", "first", "regex"],
+    ),
+    row(
+        "Download subtitle",
+        "downloadSubtitleLanguage",
+        &["off", "preferred"],
+    ),
+    row("Torrent on Wi-Fi only", "torrentWifiOnly", &[]),
 ];
 
-pub(in super::super) const GENERAL_GROUPS: [(usize, &str); 1] = [(5, "settings.group.preferences")];
+pub(in super::super) const GENERAL_GROUPS: [(usize, &str); 2] = [
+    (5, "settings.group.preferences"),
+    (5, "settings.group.downloads"),
+];
 
 pub(in super::super) const ABOUT_SETTINGS: [SettingsRow; 2] = [
     row("Update checks", "automaticUpdates", &[]),
@@ -18,7 +42,7 @@ pub(in super::super) const ABOUT_SETTINGS: [SettingsRow; 2] = [
 pub(in super::super) const ABOUT_GROUPS: [(usize, &str); 1] =
     [(2, "settings.group.updates_privacy")];
 
-pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 13] = [
+pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 12] = [
     row(
         "Theme",
         "themeId",
@@ -38,11 +62,6 @@ pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 13] = [
     ),
     row("Navigation layout", "navLayout", &["sidebar", "topbar"]),
     row(
-        "Navigation mode",
-        "navMode",
-        &["compact", "classic", "adaptive"],
-    ),
-    row(
         "Navigation labels",
         "navSidebarMode",
         &["hover", "expanded", "collapsed"],
@@ -60,7 +79,7 @@ pub(in super::super) const APPEARANCE_SETTINGS: [SettingsRow; 13] = [
 
 pub(in super::super) const APPEARANCE_GROUPS: [(usize, &str); 2] = [
     (4, "settings.group.color_and_motion"),
-    (9, "settings.group.navigation"),
+    (8, "settings.group.navigation"),
 ];
 
 pub(in super::super) const TMDB_SETTINGS: [SettingsRow; 13] = [
@@ -92,29 +111,3 @@ pub(in super::super) const TMDB_GROUPS: [(usize, &str); 4] = [
     (6, "settings.tmdb_group_media_info"),
     (3, "settings.tmdb_group_discovery"),
 ];
-
-pub(in super::super) const DOWNLOADS_SETTINGS: [SettingsRow; 5] = [
-    row(
-        "Torrent speed",
-        "torrentSpeedPreset",
-        &["default", "fast", "ultra_fast"],
-    ),
-    row(
-        "Torrent cache",
-        "torrentCachePreset",
-        &["auto", "2gb", "5gb", "10gb", "unlimited"],
-    ),
-    row(
-        "Download source",
-        "downloadSourceSelectionMode",
-        &["manual", "first", "regex"],
-    ),
-    row(
-        "Download subtitle",
-        "downloadSubtitleLanguage",
-        &["off", "preferred"],
-    ),
-    row("Torrent on Wi-Fi only", "torrentWifiOnly", &[]),
-];
-
-pub(in super::super) const DOWNLOADS_GROUPS: [(usize, &str); 1] = [(5, "settings.group.downloads")];

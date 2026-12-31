@@ -40,6 +40,15 @@ pub(crate) fn anime_episode(id: &str) -> Option<(&str, i32)> {
     Some((show, episode.parse().ok()?))
 }
 
+pub fn first_episode_id(show: &str) -> String {
+    let episode = format!("{show}:1");
+    if anime_episode(&episode).is_some() {
+        episode
+    } else {
+        format!("{show}:1:1")
+    }
+}
+
 // Scans `text` for every SxxExx-style code (case-insensitive), yielding each
 // match's season, episode, and whether a digit immediately follows the parsed
 // episode number — callers that match against a specific target use that to

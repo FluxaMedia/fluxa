@@ -67,6 +67,7 @@ pub(crate) fn tmdb_enrichment_json(args_json: &str) -> Option<String> {
         "plan" => plan(&args)?,
         "followUp" => follow_up(&args)?,
         "apply" => apply(&args)?,
+        "continueCard" => continue_card(&args)?,
         _ => return None,
     };
     serde_json::to_string(&out).ok()
@@ -80,6 +81,60 @@ fn groups(args: &Value) -> Option<Value> {
         "moreLikeThis": tmdb_group_enabled(prefs, "tmdbRecommendationsEnabled"),
         "collections": tmdb_group_enabled(prefs, "tmdbCollectionInfoEnabled"),
     }))
+}
+
+fn continue_card(args: &Value) -> Option<Value> {
+    let mut item = args.get("item")?.as_object()?.clone();
+    let meta = args.get("meta")?.as_object()?;
+    for key in [
+        "name",
+        "poster",
+        "background",
+        "logo",
+        "description",
+        "releaseInfo",
+        "genres",
+        "imdbRating",
+        "runtime",
+    ] {
+        if let Some(value) = meta.get(key).filter(|value| !value.is_null()) {
+            put(&mut item, key, value.clone());
+        }
+    }
+    if let Some(logo) = meta.get("logo") {
+        put(&mut item, "titleLogo", logo.clone());
+    }
+    let video_id = item.get("lastVideoId").and_then(Value::as_str);
+    let season = item.get("lastEpisodeSeason").and_then(Value::as_u64);
+    let episode = item.get("lastEpisodeNumber").and_then(Value::as_u64);
+    let videos = || {
+        meta.get("videos")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let video = videos()
+        .find(|video| video_id.is_some() && video.get("id").and_then(Value::as_str) == video_id)
+        .or_else(|| {
+            let (season, episode) = (season?, episode?);
+            videos().find(|video| {
+                let number = |key: &str| video.get(key).and_then(Value::as_u64);
+                number("season") == Some(season)
+                    && number("episode").or_else(|| number("number")) == Some(episode)
+            })
+        });
+    if let Some(video) = video {
+        for (key, sources) in [
+            ("lastEpisodeThumbnail", ["thumbnail", "thumbnail"]),
+            ("lastEpisodeName", ["title", "name"]),
+            ("lastEpisodeOverview", ["overview", "description"]),
+        ] {
+            if let Some(value) = sources.iter().find_map(|source| text(video, source)) {
+                put(&mut item, key, value);
+            }
+        }
+    }
+    Some(Value::Object(item))
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -733,6 +788,20 @@ fn apply_seasons(meta: &mut Map<String, Value>, responses: &Value, groups: &Grou
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continue_card_takes_the_enriched_episode_over_the_synced_one() {
+        let item = continue_card(&json!({
+            "item": {"id": "tt1", "lastVideoId": "tt1:3:2", "lastEpisodeThumbnail": "addon.jpg"},
+            "meta": {"videos": [
+                {"id": "tt1:3:1", "thumbnail": "one.jpg"},
+                {"id": "tt1:3:2", "title": "Two", "thumbnail": "tmdb.jpg"}
+            ]}
+        }))
+        .expect("card");
+        assert_eq!(item["lastEpisodeThumbnail"], "tmdb.jpg");
+        assert_eq!(item["lastEpisodeName"], "Two");
+    }
 
     fn step(args: Value) -> Value {
         tmdb_enrichment_json(&args.to_string())
