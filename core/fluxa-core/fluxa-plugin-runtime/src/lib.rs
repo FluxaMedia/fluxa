@@ -5,7 +5,6 @@ mod pow_bridge;
 mod provider_exec;
 mod scraper_exec;
 mod settings_layout;
-mod transpile;
 mod web_compat;
 
 use fluxa_core::addons::plugin_network::is_public_plugin_host;
@@ -299,10 +298,6 @@ pub fn execute_scraper(
     })
 }
 
-pub fn transpile_typescript(source: &str) -> Result<String, String> {
-    transpile::typescript_to_javascript(source)
-}
-
 pub fn execute_provider(
     client: Arc<dyn PluginHttpClient>,
     code: String,
@@ -314,7 +309,7 @@ pub fn execute_provider(
     submit_job(ScraperJob {
         client,
         code,
-        repository_url: "seanime".to_string(),
+        repository_url: "skin".to_string(),
         scraper_id: extension_id,
         scraper_settings_json: settings_json,
         tmdb_id: String::new(),
@@ -643,40 +638,6 @@ mod tests {
         .unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(parsed[0]["title"], "my-scraper:1080p");
-    }
-
-    #[test]
-    fn seanime_provider_runs_typescript_class_and_returns_json() {
-        let code = transpile_typescript(
-            r#"
-            class Provider {
-                getSettings(): { episodeServers: string[]; supportsDub: boolean } {
-                    return { episodeServers: ["main"], supportsDub: false };
-                }
-                async search(opts: { query: string }): Promise<{ id: string; title: string }[]> {
-                    const $ = LoadDoc("<p class='t'>" + opts.query + "</p>");
-                    return [{ id: "1", title: $(".t").text() }];
-                }
-            }
-            "#,
-        )
-        .unwrap();
-        let run = |method: &str, args: &str| {
-            execute_provider(
-                mock_client(),
-                code.clone(),
-                "ext".to_string(),
-                "{}".to_string(),
-                method.to_string(),
-                args.to_string(),
-            )
-            .unwrap()
-        };
-        let found: serde_json::Value =
-            serde_json::from_str(&run("search", r#"[{"query":"Frieren"}]"#)).unwrap();
-        assert_eq!(found[0]["title"], "Frieren");
-        let again: serde_json::Value = serde_json::from_str(&run("getSettings", "[]")).unwrap();
-        assert_eq!(again["episodeServers"][0], "main");
     }
 
     #[test]

@@ -6,8 +6,6 @@ use rquickjs::{CatchResultExt, Promise};
 use std::sync::Arc;
 use std::time::Duration;
 
-const SEANIME_SHIMS: &str = include_str!("polyfills/seanime.js");
-
 pub(super) async fn run(
     client: Arc<dyn PluginHttpClient>,
     code: String,
@@ -34,8 +32,7 @@ pub(super) async fn run(
                 move |error: String| rquickjs::Error::new_from_js_message("provider", stage, error)
             };
             if fresh {
-                let setup = format!("{}\n{}", setup_script(), SEANIME_SHIMS);
-                ctx.eval::<(), _>(setup)
+                ctx.eval::<(), _>(setup_script())
                     .catch(&ctx)
                     .map_err(|e| js_error("setup")(e.to_string()))?;
             }

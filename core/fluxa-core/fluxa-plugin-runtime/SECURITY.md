@@ -9,7 +9,7 @@ Only the globals installed by `host_functions.rs` and the polyfills:
 - `fetch` / `__native_fetch*`: HTTP(S) GET, HEAD, POST through the embedder's `PluginHttpClient`
 - `console`, timers (`setTimeout` family, cancelled when the job ends)
 - `crypto`, `CryptoJS`, `Buffer`, `TextEncoder`, base64: native digest, HMAC, PBKDF2, AES, RSA/ECDSA sign and verify, random bytes
-- `cheerio` / `LoadDoc`: an HTML parser handle table owned by the current job
+- `cheerio`: an HTML parser handle table owned by the current job
 - its own `SCRAPER_ID` and `SCRAPER_SETTINGS`
 
 There is no filesystem, process, environment, raw socket, WebSocket, dynamic native module or `eval`-to-host path. Module loading is limited to `require('cheerio')` and `require('crypto-js')`.

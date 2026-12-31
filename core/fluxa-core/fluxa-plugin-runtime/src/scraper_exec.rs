@@ -123,18 +123,18 @@ pub(super) fn setup_script() -> String {
                                 statusText: parsed.statusText || '',
                                 url: parsed.url || requestUrl,
                                 headers: new Headers(parsed.headers || {}),
-                                text: function() { return globalThis.__SYNC_BODY ? parsed.body : Promise.resolve(parsed.body); },
+                                text: function() { return Promise.resolve(parsed.body); },
                                 json: function() {
                                     var value = null;
                                     try {
                                         if (parsed.body !== null && parsed.body !== undefined && parsed.body !== '') value = JSON.parse(parsed.body);
                                     } catch (e) {}
-                                    return globalThis.__SYNC_BODY ? value : Promise.resolve(value);
+                                    return Promise.resolve(value);
                                 },
                                 arrayBuffer: function() {
                                     var bytes = parsed.bodyBase64 ? Buffer.from(parsed.bodyBase64, 'base64') : Buffer.from(parsed.body || '', 'utf8');
                                     var buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-                                    return globalThis.__SYNC_BODY ? buffer : Promise.resolve(buffer);
+                                    return Promise.resolve(buffer);
                                 },
                                 clone: function() { return response; }
                             };
