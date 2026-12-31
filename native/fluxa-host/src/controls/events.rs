@@ -200,6 +200,9 @@ impl FluxaHost {
             } else {
                 (delta_x, delta_y)
             };
+            let now = Instant::now();
+            let since_last = now.duration_since(std::mem::replace(&mut state.wheel_at, now));
+            let [delta_x, delta_y] = state.wheel_lock.lock([delta_x, delta_y], since_last);
             state.input_events.push(fluxa_input::Event::Wheel {
                 delta: Vec2::ZERO,
                 phase: fluxa_input::TouchPhase::Start,

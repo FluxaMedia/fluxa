@@ -27,7 +27,7 @@ pub use input::interact::{
 };
 pub use input::navigation::*;
 pub use input::nodes::*;
-pub use input::scroll_physics::{ScrollFeel, ScrollMotion, VelocityTracker, drag as scroll_drag};
+pub use input::scroll_physics::{ScrollFeel, ScrollMotion, VelocityTracker, WheelLock, drag as scroll_drag};
 pub use input::scroll_region::{
     Reveal, ScrollAxis, ScrollId, ScrollRegion, report_scroll_region, set_strip_offset,
     take_scroll_regions,
