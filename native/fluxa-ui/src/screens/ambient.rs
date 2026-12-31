@@ -17,6 +17,7 @@ const GENRES_RISE: f32 = 12.0;
 const MAX_SCALE: f32 = 1.08;
 const MAX_PAN_X: f32 = 0.025;
 const MAX_PAN_Y: f32 = 0.02;
+const GENRE_ROWS: usize = 2;
 
 pub const MOTION_COUNT: usize = 7;
 
@@ -116,6 +117,43 @@ fn crop(uv: Rect, motion: [f32; 3]) -> Rect {
     crate::gfx::rect_around(center, size)
 }
 
+struct Sizes {
+    genres: f32,
+    title: f32,
+    logo: Vec2,
+}
+
+/// Text follows the short side, so it does not outgrow the width of a phone held upright. The logo
+/// gets more of that width.
+fn sizes(width: f32, height: f32) -> Sizes {
+    let short = width.min(height);
+    let logo_width = if height > width { 0.62 } else { 0.36 };
+    Sizes {
+        genres: (short * 0.034).clamp(14.0, 34.0),
+        title: (short * 0.085).clamp(24.0, 84.0),
+        logo: Vec2::new(width * logo_width, height * 0.2),
+    }
+}
+
+/// Breaks the genres between words into at most `GENRE_ROWS` rows and leaves out what is left.
+fn genre_rows(genres: &[String], width: f32, mut measure: impl FnMut(&str) -> f32) -> Vec<String> {
+    let mut rows: Vec<String> = Vec::new();
+    for genre in genres {
+        if let Some(row) = rows.last_mut() {
+            let longer = format!("{row}  •  {genre}");
+            if measure(&longer) <= width {
+                *row = longer;
+                continue;
+            }
+        }
+        if rows.len() == GENRE_ROWS {
+            break;
+        }
+        rows.push(genre.clone());
+    }
+    rows
+}
+
 pub fn ambient_nodes(
     context: &crate::gfx::Context,
     viewport: Viewport,
@@ -179,14 +217,15 @@ pub fn ambient_nodes(
     }
     let margin = (viewport.width * 0.06).max(32.0);
     let width = viewport.width - margin * 2.0;
-    let genres_size = (viewport.height * 0.034).clamp(14.0, 34.0);
-    let title_size = (viewport.height * 0.085).clamp(24.0, 84.0);
+    let sizes = sizes(viewport.width, viewport.height);
+    let genres_size = sizes.genres;
+    let title_size = sizes.title;
     let genres_y = screen.bottom() - viewport.height * 0.1;
     let title_bottom = genres_y - genres_size * 1.6;
     let title_alpha = ease(stage.title) * overlay;
     let title_rise = (1.0 - ease_out(stage.title)) * TITLE_RISE;
     let logo = view.logo.as_deref().filter(|url| !url.trim().is_empty());
-    let logo_bounds = Vec2::new(viewport.width * 0.36, viewport.height * 0.2);
+    let logo_bounds = sizes.logo;
     let logo_target = crate::artwork_target_size(logo_bounds, context.pixels_per_point());
     let logo_texture = assets.texture_for(logo, logo_target, ArtworkPriority::Hero);
     if let Some((texture, [width, height])) = logo_texture.zip(assets.texture_size(logo)) {
@@ -209,15 +248,17 @@ pub fn ambient_nodes(
         );
     }
     let titled = logo.is_none_or(|url| assets.artwork_failed(Some(url), logo_target));
+    let line = |size: f32, weight: f32| Style {
+        size,
+        weight,
+        line_height: 1.2,
+        align: Align::Start,
+        lines: 1,
+    };
     let mut text = |slot: u32, content: &str, size: f32, weight: f32, bottom: f32, color: Rgba| {
         let shaped = shaper.lock().unwrap().shape(
             content,
-            Style {
-                size,
-                weight,
-                line_height: 1.2,
-                align: Align::Start,
-                lines: 1},
+            line(size, weight),
             Some(width),
         );
         add(
@@ -237,13 +278,16 @@ pub fn ambient_nodes(
     if titled && !view.title.is_empty() {
         text(3, &view.title, title_size, 700.0, title_bottom + title_rise, white(title_alpha));
     }
-    let genres = view.genres.join("  •  ");
-    if !genres.is_empty() {
-        let alpha = ease(stage.genres) * overlay;
-        let rise = (1.0 - ease_out(stage.genres)) * GENRES_RISE;
-        let mut ink = crate::skin::rgba(crate::vars::paint("ambient-subtitle"));
-        ink.0[3] = (f32::from(ink.0[3]) * alpha) as u8;
-        text(4, &genres, genres_size, 500.0, genres_y + rise + genres_size * 0.6, ink);
+    let rows = genre_rows(&view.genres, width, |joined| {
+        shaper.lock().unwrap().measure(joined, line(genres_size, 500.0), None).0
+    });
+    let alpha = ease(stage.genres) * overlay;
+    let rise = (1.0 - ease_out(stage.genres)) * GENRES_RISE;
+    let mut ink = crate::skin::rgba(crate::vars::paint("ambient-subtitle"));
+    ink.0[3] = (f32::from(ink.0[3]) * alpha) as u8;
+    for (slot, row) in (4..).zip(&rows) {
+        let below = (slot - 4) as f32 * genres_size * 1.5;
+        text(slot, row, genres_size, 500.0, genres_y + rise + genres_size * 0.6 + below, ink);
     }
     context.request_repaint();
     nodes
@@ -252,6 +296,28 @@ pub fn ambient_nodes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upright_phones_get_phone_sized_text() {
+        let phone = sizes(411.0, 918.0);
+        assert!(phone.genres < 18.0, "{}", phone.genres);
+        assert!(phone.title < 40.0, "{}", phone.title);
+        assert!(phone.logo.x > 411.0 * 0.5);
+        let tv = sizes(960.0, 540.0);
+        assert_eq!(tv.genres, 540.0 * 0.034);
+        assert_eq!(tv.title, 540.0 * 0.085);
+        assert_eq!(tv.logo, Vec2::new(960.0 * 0.36, 540.0 * 0.2));
+    }
+
+    #[test]
+    fn genres_wrap_between_words() {
+        let genres = ["Animation", "Action", "Drama", "Comedy", "Crime"].map(str::to_owned);
+        let rows = |width| genre_rows(&genres, width, |text| text.chars().count() as f32);
+        assert_eq!(rows(100.0), ["Animation  •  Action  •  Drama  •  Comedy  •  Crime"]);
+        assert_eq!(rows(31.0), ["Animation  •  Action  •  Drama", "Comedy  •  Crime"]);
+        assert_eq!(rows(22.0), ["Animation  •  Action", "Drama  •  Comedy"]);
+        assert!(genre_rows(&[], 100.0, |_| 0.0).is_empty());
+    }
 
     #[test]
     fn text_arrives_after_the_backdrop_starts() {
