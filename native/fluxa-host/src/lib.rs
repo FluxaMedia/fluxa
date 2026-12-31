@@ -263,6 +263,7 @@ struct RendererState {
     grip_drag: bool,
     field_touch: bool,
     hold_opened: bool,
+    menu_closed_by_press: bool,
     card_menu: Option<menus::card_menu::CardMenu>,
     search: Option<screens::unified_search::UnifiedSearch>,
     detail_modal: bool,
@@ -578,6 +579,7 @@ impl FluxaHost {
             grip_drag: false,
             field_touch: false,
             hold_opened: false,
+            menu_closed_by_press: false,
             card_menu: None,
             search: None,
             detail_modal: false,
@@ -1344,6 +1346,55 @@ mod tests {
     fn a_slightly_shaky_tap_still_picks_a_source() {
         let host = FluxaHost::new(1.0, None);
         assert_eq!(released_on(&host, &[400.0, 404.0], 500.0), [404.0]);
+    }
+
+    #[test]
+    fn the_click_that_closes_a_menu_does_not_open_it_again() {
+        let host = FluxaHost::new(1.0, None);
+        host.with_state(|state| {
+            let row = (0..)
+                .map_while(fluxa_ui::settings_row_by_index)
+                .find(|row| row.key == "preferredAudioLanguage")
+                .unwrap();
+            menus::card_menu::open_setting(state, row);
+            state.input_events.clear();
+        });
+        let releases = |host: &FluxaHost| {
+            host.with_state(|state| {
+                std::mem::take(&mut state.input_events)
+                    .into_iter()
+                    .filter_map(|event| match event {
+                        fluxa_input::Event::PointerButton { pos, pressed: false, .. } => Some(pos.y),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+        };
+        host.mouse_button(MouseButton::Primary, true, 200.0, 400.0);
+        host.mouse_button(MouseButton::Primary, false, 200.0, 400.0);
+        host.with_state(|state| assert!(state.card_menu.is_none()));
+        assert_eq!(releases(&host), [-1.0]);
+        host.mouse_button(MouseButton::Primary, true, 200.0, 400.0);
+        host.mouse_button(MouseButton::Primary, false, 200.0, 400.0);
+        assert_eq!(releases(&host), [400.0]);
+    }
+
+    #[test]
+    fn continue_watching_follows_the_stream_selection_setting() {
+        let picks = |mode: &str| {
+            let snapshot = Snapshot::from_value(json!({
+                "profile": {"active": {"streamSourceSelectionMode": mode}},
+            }));
+            let mut player = playback::player::PlayerSession::new(
+                json!({"id": "tt1", "type": "series"}),
+            );
+            player.pick_manually(Some(&snapshot));
+            !player.wants_landscape()
+        };
+        assert!(picks("manual"));
+        assert!(!picks("first"));
+        assert!(!picks("regex"));
     }
 
     #[test]

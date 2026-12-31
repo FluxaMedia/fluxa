@@ -96,6 +96,22 @@ impl MountedSkin {
         }
     }
 
+    pub fn scroll_pane(&mut self, at: Pos2, delta: f32) -> Option<f32> {
+        let (key, max) = self
+            .scroll_regions()
+            .into_iter()
+            .find(|region| {
+                matches!(region.id, crate::ScrollId::Pane(_))
+                    && region.max > 0.0
+                    && region.rect.contains(at)
+            })
+            .and_then(|region| Some((self.scroll_key(region.id)?, region.max)))?;
+        let offset = self.scrolled.get(&key).map_or(0.0, |shift| shift.y);
+        let offset = (offset + delta).clamp(0.0, max);
+        self.scrolled.insert(key, Vec2::new(0.0, offset));
+        Some(offset)
+    }
+
     pub fn reveal(&mut self, node: u64) {
         for step in self.reveal_chain(node) {
             let horizontal = step.axis == crate::ScrollAxis::Horizontal;

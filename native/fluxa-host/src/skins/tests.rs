@@ -122,6 +122,30 @@ fn default_menu_lists_every_item_on_each_form() {
 }
 
 #[test]
+fn a_long_menu_scrolls_on_each_form() {
+    fn scrolls(nodes: &[fluxa_skin::Resolved], form: FormFactor) -> bool {
+        nodes.iter().filter(|node| shown_on(node, form)).any(|node| {
+            node.kind == "scroll" && !node.children.is_empty() || scrolls(&node.children, form)
+        })
+    }
+    let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
+    let items: Vec<_> = (0..75)
+        .map(|index| json!({"index": index, "label": "Language", "selected": false}))
+        .collect();
+    let data = json!({
+        "const": skin.constants(),
+        "menu": {"title": "Audio", "short": false, "long": true, "x": 300.0, "y": 200.0, "items": items},
+    });
+    for form in [FormFactor::Desktop, FormFactor::Mobile, FormFactor::Tv] {
+        let tree = skin.resolve("menu", &data, &mut Default::default()).unwrap().unwrap();
+        assert!(scrolls(&tree, form), "{form:?}");
+        let mut picks = Vec::new();
+        count_actions(&tree, "menu_pick", form, &mut picks);
+        assert_eq!(picks.len(), 75, "{form:?}");
+    }
+}
+
+#[test]
 fn player_panel_rows_activate_by_index() {
     use fluxa_ui::{PanelRow, PanelStep, PlayerModel, PlayerPanel};
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();

@@ -91,6 +91,15 @@ impl super::Gpu {
         }
     }
 
+    pub(crate) fn scroll_menu(&mut self, at: Pos2, delta: f32) -> bool {
+        self.mounted_welcome.as_mut().is_some_and(|mounted| {
+            mounted.overlays[layers::MENU]
+                .skin
+                .scroll_pane(fluxa_ui::gfx::Pos2::new(at.x, at.y), delta)
+                .is_some()
+        })
+    }
+
     pub(crate) fn reveal_chain(&self, node: u64) -> Vec<fluxa_ui::Reveal> {
         self.mounted_welcome
             .as_ref()
@@ -667,4 +676,23 @@ fn texture_key(id: fluxa_ui::gfx::TextureId) -> fluxa_scene::TextureKey {
 fn scene_stats_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("FLUXA_SCENE_STATS").is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emoji_are_drawn_in_colour() {
+        let style = fluxa_text::Style {
+            size: 16.0,
+            weight: 400.0,
+            line_height: 1.2,
+            align: fluxa_text::Align::Start,
+            lines: 1,
+        };
+        let shaped = build_shaper().shape("🔥", style, None);
+        let slot = GlyphAtlas::new().slot(&shaped.glyphs[0], 1.0, 0);
+        assert!(slot.is_some_and(|slot| slot.color));
+    }
 }

@@ -56,7 +56,7 @@ pub fn faces() -> Vec<Face> {
             data: bytes.to_vec(),
         });
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", not(target_arch = "arm"))))]
     faces.push(Face {
         family: None,
         weight: 400.0,

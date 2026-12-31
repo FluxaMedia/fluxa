@@ -46,50 +46,20 @@
               }
             },
             {
-              "each": "menu.items",
-              "as": "item",
-              "template": {
-                "type": "row",
-                "class": "select-row",
-                "props": {
-                  "selected": "{item.selected}"
-                },
-                "action": {
-                  "name": "menu_pick",
-                  "args": {
-                    "index": "{item.index}"
-                  }
-                },
-                "children": [
-                  {
-                    "include": "avatar",
-                    "class": "menu-avatar",
-                    "when": "item.person",
-                    "with": {
-                      "image": "item.image",
-                      "name": "item.label",
-                      "size": "28",
-                      "badge": "''",
-                      "ring": "''"
-                    }
-                  },
-                  {
-                    "type": "icon",
-                    "when": "item.icon",
-                    "props": {
-                      "name": "{item.icon}",
-                      "size": 18
-                    }
-                  },
-                  {
-                    "type": "text",
-                    "text": "{item.label}",
-                    "props": {
-                      "lines": 2
-                    }
-                  }
-                ]
-              }
+              "include": "menu_popover_items",
+              "when": "menu.short"
+            },
+            {
+              "type": "scroll",
+              "when": "menu.long",
+              "props": {
+                "axis": "y"
+              },
+              "children": [
+                {
+                  "include": "menu_popover_items"
+                }
+              ]
             }
           ]
         }
@@ -306,18 +276,18 @@
                         },
                         "children": [
                           {
-                    "include": "avatar",
-                    "class": "menu-avatar",
-                    "when": "item.person",
-                    "with": {
-                      "image": "item.image",
-                      "name": "item.label",
-                      "size": "28",
-                      "badge": "''",
-                      "ring": "''"
-                    }
-                  },
-                  {
+                            "include": "avatar",
+                            "class": "menu-avatar",
+                            "when": "item.person",
+                            "with": {
+                              "image": "item.image",
+                              "name": "item.label",
+                              "size": "28",
+                              "badge": "''",
+                              "ring": "''"
+                            }
+                          },
+                          {
                             "type": "icon",
                             "when": "item.icon",
                             "props": {

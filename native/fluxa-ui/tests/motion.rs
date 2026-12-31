@@ -408,3 +408,35 @@ fn a_dragged_pager_brings_the_next_page_in_beside_it() {
     assert_eq!(places.len(), 2);
     close(places[1] - places[0], 100.0);
 }
+
+#[test]
+fn a_long_list_in_a_popover_stays_in_the_window() {
+    let mut stage = Stage::new(".row { width: 100px; height: 40px; }");
+    let menu = |count: usize| {
+        let rows: Vec<_> = (0..count).map(|_| json!({"type": "column", "class": "row"})).collect();
+        json!([{"type": "fixed", "props": {"x": 20, "y": 200}, "children": [
+            {"type": "column", "children": [
+                {"type": "scroll", "props": {"axis": "y"}, "children": [{"type": "column", "children": rows}]}
+            ]}
+        ]}])
+    };
+    let list = |stage: &Stage| {
+        stage
+            .skin
+            .scroll_regions()
+            .into_iter()
+            .find(|region| matches!(region.id, fluxa_ui::ScrollId::Pane(_)))
+            .expect("list")
+    };
+    stage.frame(1.0, menu(3));
+    close(list(&stage).rect.height(), 120.0);
+    close(list(&stage).max, 0.0);
+    stage.frame(1.1, menu(20));
+    let long = list(&stage);
+    assert!(long.rect.top() > 0.0 && long.rect.bottom() < 300.0, "{:?}", long.rect);
+    close(long.max, 800.0 - long.rect.height());
+
+    assert_eq!(stage.skin.scroll_pane(Pos2::new(300.0, 100.0), 80.0), None);
+    assert_eq!(stage.skin.scroll_pane(Pos2::new(30.0, 100.0), 80.0), Some(80.0));
+    assert_eq!(stage.skin.scroll_pane(Pos2::new(30.0, 100.0), 900.0), Some(long.max));
+}

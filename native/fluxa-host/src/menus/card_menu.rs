@@ -1179,6 +1179,25 @@ fn focus_item(state: &mut RendererState, index: usize) {
     }
 }
 
+pub(crate) fn wheel(state: &mut RendererState, delta: f32) {
+    let Some(position) = state.mouse_position else {
+        return;
+    };
+    let scrolled = state
+        .gpu
+        .as_mut()
+        .is_some_and(|gpu| gpu.scroll_menu(position, delta));
+    if !scrolled {
+        return;
+    }
+    if let Some(menu) = state.card_menu.as_mut() {
+        menu.selected = None;
+    }
+    if state.ui.focused().is_some_and(fluxa_ui::is_menu_node) {
+        state.ui.set_focus(None);
+    }
+}
+
 pub(crate) fn dismiss(state: &mut RendererState) {
     state.card_menu = None;
 }
