@@ -749,8 +749,13 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                         fluxa_ui::NODE_PLAYER_CONTROLS | fluxa_ui::NODE_PLAYER_HIDE_CONTROLS
                     )
                 });
+                let over_backdrop = frame.layout.hovered.is_some_and(|(node, _)| {
+                    crate::skins::canonical(node) == fluxa_ui::NODE_PLAYER_PANEL_DISMISS
+                });
                 state.cursor = if watching && over_video {
                     fluxa_ui::gfx::CursorIcon::None
+                } else if over_video || over_backdrop {
+                    fluxa_ui::gfx::CursorIcon::Default
                 } else {
                     frame.cursor
                 };
