@@ -73,7 +73,8 @@ pub(super) fn start_next(state: &mut RendererState, any: bool) {
         .flatten();
     if let Some(fields) = item.as_object_mut() {
         fields.retain(|key, _| {
-            !key.starts_with("last") && key != "timeOffset" && key != "preferredBingeGroup"
+            !key.starts_with("last")
+                && !matches!(key.as_str(), "timeOffset" | "untracked" | "preferredBingeGroup")
         });
         fields.insert("lastVideoId".to_owned(), json!(id));
         if let Some(group) = group {
@@ -84,6 +85,14 @@ pub(super) fn start_next(state: &mut RendererState, any: bool) {
     state
         .pending_native_actions
         .push(NativeAction::StartPlayback { item });
+}
+
+pub(super) fn has_next_source(snapshot: &Snapshot) -> bool {
+    let streams = snapshot
+        .pointer("/player/currentStreams")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    streams >= 2 && preferences(snapshot)["autoRetryNextSource"] != false
 }
 
 pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) -> Option<Value> {
@@ -99,7 +108,9 @@ pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) 
     let status = &player.status;
     let broken = fluxa_effects::usenet::failure(&failing)
         .filter(|_| !status.has_frame || status.stalled || status.ended || status.error.is_some());
+    let dead = std::mem::take(&mut player.recovery.dead);
     let failed = (unopened.is_some()
+        || dead
         || broken.is_some()
         || (!status.has_frame && (player.error.is_some() || status.error.is_some())))
         && player.failed_url.as_deref() != Some(failing.as_str());
@@ -108,14 +119,10 @@ pub(super) fn failover_command(player: &mut PlayerSession, snapshot: &Snapshot) 
         .map(str::to_owned)
         .or_else(|| player.error.clone())
         .or_else(|| status.error.clone());
-    let streams = snapshot
-        .pointer("/player/currentStreams")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    if !failed || streams < 2 || preferences(snapshot)["autoRetryNextSource"] == false {
+    if !failed || !has_next_source(snapshot) {
         return None;
     }
-    if status.has_frame && status.position > 1.0 {
+    if !dead && status.has_frame && status.position > 1.0 {
         player.resume_at = Some(status.position);
     }
     player.failed_url = Some(failing);
@@ -218,13 +225,12 @@ pub(super) fn load_resolved(
                 if let Some(at) = player.resume_at.filter(|at| *at > 0.0) {
                     video.start_at(at);
                 }
+                player.overlay.chosen_audio = menu::remembered_audio(&player.meta, settings);
                 let mut languages: Vec<String> =
-                    menu::remembered_audio(&player.meta, settings).into_iter().collect();
+                    player.overlay.chosen_audio.clone().into_iter().collect();
                 languages.extend(super::overlay::wanted_audio_languages(
                     &player.meta,
-                    snapshot
-                        .pointer("/profile/active")
-                        .unwrap_or(&Value::Null),
+                    &preferences(snapshot),
                 ));
                 host_log(format!("audio languages wanted: {languages:?}"));
                 video.audio_languages(languages);

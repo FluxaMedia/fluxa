@@ -457,93 +457,16 @@
       "category": "playback"
     },
     {
-      "key": "subtitleEngine",
-      "type": "string",
-      "default": "performance",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "subtitleRenderer",
-      "type": "string",
-      "default": "nuvio",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "subtitleSplit",
-      "type": "string",
-      "default": "on",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "subtitleThreads",
+      "key": "signsOnlySubtitles",
       "type": "string",
       "default": "auto",
       "scope": "profile",
-      "category": "playback"
+      "category": "subtitles"
     },
     {
-      "key": "subtitleLateFrames",
+      "key": "tvSubtitles",
       "type": "string",
       "default": "auto",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "videoPresentLead",
-      "type": "string",
-      "default": "16",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "tvSubtitleLead",
-      "type": "string",
-      "default": "auto",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "subtitleAdaptiveScale",
-      "type": "string",
-      "default": "off",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "hi10pUpload",
-      "type": "string",
-      "default": "copy",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "hi10pDirect",
-      "type": "string",
-      "default": "zerocopy",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "gpuLoadTest",
-      "type": "string",
-      "default": "0",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "hi10pThreads",
-      "type": "string",
-      "default": "4",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "videoDrawThread",
-      "type": "string",
-      "default": "on",
       "scope": "profile",
       "category": "playback"
     },
@@ -555,72 +478,9 @@
       "category": "playback"
     },
     {
-      "key": "hi10pQueue",
-      "type": "string",
-      "default": "1",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "hi10pScreen",
-      "type": "string",
-      "default": "app",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "restartLead",
-      "type": "string",
-      "default": "0",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "hi10pBoost",
-      "type": "string",
-      "default": "off",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "decoderBuild",
-      "type": "string",
-      "default": "standard",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "hi10pTextures",
-      "type": "string",
-      "default": "bytes",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "hi10pCatchup",
-      "type": "string",
-      "default": "off",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
       "key": "tvAudio",
       "type": "string",
-      "default": "surround",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "videoRedraw",
-      "type": "string",
-      "default": "pictures",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "subtitleSwitchLookback",
-      "type": "string",
-      "default": "0",
+      "default": "auto",
       "scope": "profile",
       "category": "playback"
     },

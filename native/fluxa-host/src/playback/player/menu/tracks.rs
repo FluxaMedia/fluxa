@@ -232,7 +232,8 @@ pub(super) fn language_of(track: &VideoTrack) -> Option<String> {
         .map(str::to_lowercase)
 }
 
-pub(super) fn remember_tracks(state: &mut RendererState) {
+/// Keeps what was picked by hand: the audio track, or else the subtitles.
+pub(super) fn remember_tracks(state: &mut RendererState, audio: bool) {
     let Some(player) = state.player.as_ref() else {
         return;
     };
@@ -246,10 +247,18 @@ pub(super) fn remember_tracks(state: &mut RendererState) {
             .find(|track| track.subtitle == subtitle && track.selected)
             .and_then(language_of)
     };
-    let entry = json!({
-        "audio": selected(false),
-        "subtitle": selected(true).unwrap_or_else(|| "off".to_owned()),
-    });
+    // One language can have the whole subtitles and a track of signs.
+    let (title, forced) = player
+        .tracks
+        .iter()
+        .find(|track| track.subtitle && track.selected)
+        .map(|track| (track.title.clone().unwrap_or_default(), track.forced))
+        .unwrap_or_default();
+    let picked = if audio {
+        json!(selected(false))
+    } else {
+        json!(selected(true).unwrap_or_else(|| "off".to_owned()))
+    };
     let mut memory = state
         .settings
         .values
@@ -263,7 +272,15 @@ pub(super) fn remember_tracks(state: &mut RendererState) {
                 map.remove(&oldest);
             }
         }
-        map.insert(id.to_owned(), entry);
+        let entry = map.entry(id.to_owned()).or_insert_with(|| json!({}));
+        if !entry.is_object() {
+            *entry = json!({});
+        }
+        entry[if audio { "audio" } else { "subtitle" }] = picked;
+        if !audio {
+            entry["subtitleTitle"] = json!(title);
+            entry["subtitleForced"] = json!(forced);
+        }
     }
     if let Some(values) = state.settings.values.as_object_mut() {
         values.insert(MEMORY_KEY.to_owned(), memory.clone());
@@ -315,10 +332,27 @@ pub(in super::super) fn restore_tracks(
     if let Some(language) = entry["audio"].as_str() {
         selection.audio = pick(false, language);
     }
-    match entry["subtitle"].as_str() {
-        Some("off") => selection.subtitles_off = true,
-        Some(language) => selection.subtitle = pick(true, language),
-        None => {}
+    // Entries without a title also kept the subtitles when only the audio was picked.
+    if let Some(title) = entry["subtitleTitle"].as_str() {
+        match entry["subtitle"].as_str() {
+            Some("off") => selection.subtitles_off = true,
+            Some(language) => {
+                let forced = entry["subtitleForced"] == true;
+                let like = |track: &&VideoTrack| {
+                    track.subtitle
+                        && track.forced == forced
+                        && language_of(track).as_deref() == Some(language)
+                };
+                selection.subtitle = tracks
+                    .iter()
+                    .filter(like)
+                    .find(|track| track.title.as_deref().unwrap_or_default() == title)
+                    .or_else(|| tracks.iter().find(like))
+                    .map(|track| track.id.clone())
+                    .or_else(|| pick(true, language));
+            }
+            None => {}
+        }
     }
     if selection.audio.is_some() || selection.subtitle.is_some() || selection.subtitles_off {
         video.command(VideoCommand::SelectTracks(selection));

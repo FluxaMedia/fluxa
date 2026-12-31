@@ -308,11 +308,12 @@ pub(super) fn mpv(state: &mut RendererState, name: &str, value: &str) {
 }
 
 fn select(state: &mut RendererState, selection: TrackSelection) {
+    let audio = selection.audio.is_some();
     command(state, VideoCommand::SelectTracks(selection));
     if let (Some(video), Some(player)) = (state.video.as_mut(), state.player.as_mut()) {
         player.tracks = video.tracks();
     }
-    remember_tracks(state);
+    remember_tracks(state, audio);
 }
 
 fn start_episode(state: &mut RendererState, id: &str) {
@@ -321,7 +322,7 @@ fn start_episode(state: &mut RendererState, id: &str) {
     };
     let mut item = player.meta.clone();
     if let Some(fields) = item.as_object_mut() {
-        fields.retain(|key, _| !key.starts_with("last") && key != "timeOffset");
+        fields.retain(|key, _| !key.starts_with("last") && key != "timeOffset" && key != "untracked");
         fields.insert("lastVideoId".to_owned(), json!(id));
     }
     close(state);

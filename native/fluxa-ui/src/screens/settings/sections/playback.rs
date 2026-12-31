@@ -95,7 +95,7 @@ pub(in super::super) const SOURCES_GROUPS: [(usize, &str); 2] = [
     (5, "settings.group.stream_reuse"),
 ];
 
-pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 36] = [
+pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 15] = [
     row(
         "Dolby Vision",
         "dolbyVisionMode",
@@ -112,66 +112,9 @@ pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 36] = [
         &["0", "300", "400", "600", "1000", "1500", "4000"],
     ),
     row("Hi10P engine", "hi10pEngine", &["quality", "fast", "off"]),
-    row("Hi10P upload", "hi10pUpload", &["copy", "buffer"]),
-    row("Hi10P direct rendering", "hi10pDirect", &["off", "zerocopy", "zcheck", "on", "cached"]),
-    row(
-        "GPU load test",
-        "gpuLoadTest",
-        &["0", "1", "2", "4", "8", "16", "c1", "c2", "c4"],
-    ),
-    row(
-        "Subtitle engine",
-        "subtitleEngine",
-        &["exact", "performance", "ultra"],
-    ),
-    row(
-        "Subtitle renderer",
-        "subtitleRenderer",
-        &["standard", "nuvio"],
-    ),
-    row("Subtitle split render", "subtitleSplit", &["off", "on"]),
-    row(
-        "Subtitle threads",
-        "subtitleThreads",
-        &["auto", "1", "2", "3", "off"],
-    ),
-    row(
-        "Late subtitle frames",
-        "subtitleLateFrames",
-        &["auto", "0", "0.1", "0.25", "0.5"],
-    ),
-    row(
-        "TV subtitle lead",
-        "tvSubtitleLead",
-        &["auto", "off", "sync", "plane2", "-300", "-250", "-200", "-150", "-100", "-50", "0", "40", "80", "120", "160", "200"],
-    ),
-    row(
-        "Picture timing",
-        "videoPresentLead",
-        &["16", "refresh", "asap", "0", "8", "24", "33"],
-    ),
-    row(
-        "Subtitle adaptive scale",
-        "subtitleAdaptiveScale",
-        &["off", "on"],
-    ),
-    row("Hi10P decoder threads", "hi10pThreads", &["3", "2", "4", "5", "6"]),
-    row("Video drawing thread", "videoDrawThread", &["on", "off"]),
-    row("Hi10P frame queue", "hi10pQueue", &["1", "2", "0.5"]),
-    row("Hi10P picture path", "hi10pScreen", &["app", "tv", "tvplain", "chip", "chiponce", "onepass"]),
-    row("Video redraw", "videoRedraw", &["pictures", "refresh"]),
-    row("Seek lead", "restartLead", &["0", "6", "12", "24"]),
-    row("Hi10P CPU boost", "hi10pBoost", &["off", "weak", "medium", "strong"]),
-    row("Decoder build", "decoderBuild", &["standard", "tuned"]),
-    row("Hi10P textures", "hi10pTextures", &["bytes", "integer"]),
-    row("Hi10P catch-up", "hi10pCatchup", &["off", "on"]),
-    row("TV audio", "tvAudio", &["surround", "stereo"]),
+    row("TV audio", "tvAudio", &["auto", "surround", "dolby", "stereo"]),
+    row("Subtitles on TV video", "tvSubtitles", &["auto", "overlay", "picture", "reference"]),
     row("Match TV colors", "tvColors", &["off", "on"]),
-    row(
-        "Subtitle switch look-back",
-        "subtitleSwitchLookback",
-        &["10", "5", "3", "1", "0"],
-    ),
     row("Anime upscaling", "animeUpscalingMode", &["off", "auto"]),
     row("Anime4K mode", "animeUpscalingModePreset", &["a", "b", "c"]),
     row(
@@ -208,7 +151,7 @@ pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 36] = [
 
 pub(in super::super) const VIDEO_GROUPS: [(usize, &str); 4] = [
     (3, "settings.group.dolby_vision"),
-    (25, "settings.group.sources_video"),
+    (4, "settings.group.sources_video"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),
 ];
@@ -247,7 +190,7 @@ pub(in super::super) const SUBTITLE_LANGUAGE_OPTIONS: &[&str] = &[
     "sl", "fi", "sv", "ta", "te", "th", "tr", "uk", "vi", "is", "cs", "he", "ur", "ar", "fa",
 ];
 
-pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 19] = [
+pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 20] = [
     row(
         "Preferred audio",
         "preferredAudioLanguage",
@@ -268,6 +211,11 @@ pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 19] = [
         "Secondary subtitle",
         "secondarySubtitleLanguage",
         LANGUAGE_OPTIONS,
+    ),
+    row(
+        "Signs & Songs / forced only",
+        "signsOnlySubtitles",
+        &["auto", "always", "off"],
     ),
     row("Auto-enable subtitles", "autoEnableSubtitles", &[]),
     row("Subtitle font", "subtitleFont", &[]),
@@ -324,7 +272,7 @@ pub(in super::super) const SUBTITLES_SETTINGS: [SettingsRow; 19] = [
 ];
 
 pub(in super::super) const SUBTITLES_GROUPS: [(usize, &str); 2] = [
-    (6, "settings.group.audio_subtitles"),
+    (7, "settings.group.audio_subtitles"),
     (13, "settings.group.subtitle_style"),
 ];
 

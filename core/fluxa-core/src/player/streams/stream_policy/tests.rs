@@ -89,6 +89,7 @@ fn subtitle_label_matches_language_name_but_not_substring_of_a_word() {
         label: label.to_string(),
         language: None,
         forced: false,
+        format: None,
     };
     let tracks = [track("Look at that"), track("Thai - SDH")];
     assert_eq!(

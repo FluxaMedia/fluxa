@@ -144,31 +144,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
             !viewport.is_compact()
         }
         // Tizen has no platform name of its own here: it runs as a Linux TV.
-        "hi10pEngine"
-        | "hi10pUpload"
-        | "hi10pDirect"
-        | "gpuLoadTest"
-        | "subtitleEngine"
-        | "subtitleRenderer"
-        | "subtitleSplit"
-        | "subtitleThreads"
-        | "subtitleLateFrames"
-        | "tvSubtitleLead"
-        | "videoPresentLead"
-        | "subtitleAdaptiveScale"
-        | "subtitleSwitchLookback"
-        | "hi10pThreads"
-        | "videoDrawThread"
-        | "hi10pQueue"
-        | "hi10pScreen"
-        | "videoRedraw"
-        | "restartLead"
-        | "hi10pBoost"
-        | "decoderBuild"
-        | "hi10pTextures"
-        | "hi10pCatchup"
-        | "tvAudio"
-        | "tvColors" => {
+        "hi10pEngine" | "tvSubtitles" | "tvAudio" | "tvColors" => {
             viewport.is_tv() && viewport.platform == UiPlatform::Linux
         }
         "preferredPlayer" | "externalPlayer" => external_player_applies(viewport),
@@ -608,40 +584,16 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             _ => format!("{value}h"),
         },
         "holdSpeed" => format!("{value}x"),
-        "subtitleLateFrames" if value != "auto" => format!("{value}s"),
-        "tvSubtitleLead" if value == "off" => localized_or("settings.option.off", "Off", language),
-        "tvSubtitleLead" if value == "sync" => "TV sync (test)".to_owned(),
-        "tvSubtitleLead" if value == "plane2" => "TV decodes, own video plane (test)".to_owned(),
-        "tvSubtitleLead" if value == "auto" => "Automatic".to_owned(),
-        "videoPresentLead" if value == "asap" => "As soon as drawn".to_owned(),
-        "videoPresentLead" if value == "refresh" => "Follow the screen refresh".to_owned(),
-        "videoPresentLead" => format!("{value} ms before due"),
-        "tvSubtitleLead" => format!("{value} ms"),
-        "hi10pQueue" => format!("{value}s"),
-        "hi10pScreen" if value == "tv" => "TV video path".to_owned(),
-        "hi10pScreen" if value == "tvplain" => "TV video path, rate not told".to_owned(),
-        "hi10pScreen" if value == "chip" => "Straight to the picture chip".to_owned(),
-        "hi10pScreen" if value == "chiponce" => "Picture chip, drawn once".to_owned(),
-        "hi10pScreen" if value == "onepass" => "TV video path, drawn once".to_owned(),
-        "hi10pScreen" => "App window".to_owned(),
-        "restartLead" if value == "0" => localized_or("settings.option.off", "Off", language),
-        "restartLead" => format!("{value} frames"),
-        "hi10pBoost" if value == "off" => localized_or("settings.option.off", "Off", language),
-        "hi10pBoost" | "decoderBuild" | "hi10pTextures" => {
-            let mut text = value.to_owned();
-            text[..1].make_ascii_uppercase();
-            text
-        }
-        "hi10pDirect" if value == "zerocopy" => "Zero-copy".to_owned(),
-        "hi10pDirect" if value == "zcheck" => "Zero-copy (self-check)".to_owned(),
-        "tvAudio" if value == "stereo" => "Stereo".to_owned(),
-        "tvAudio" => "Surround (lossless)".to_owned(),
-        "gpuLoadTest" if value == "0" => localized_or("settings.option.off", "Off", language),
-        "gpuLoadTest" => match value.strip_prefix('c') {
-            Some(copies) => format!("+{copies} copies"),
-            None => format!("+{value} passes"),
-        },
-        "subtitleSwitchLookback" => format!("{value}s"),
+        "signsOnlySubtitles" if value == "auto" => localized("settings.option.signs_auto", language),
+        "signsOnlySubtitles" if value == "always" => localized("settings.option.signs_always", language),
+        "signsOnlySubtitles" if value == "off" => localized("settings.option.off", language),
+        "tvSubtitles" if value == "reference" => localized_or("settings.option.reference_mode", "Reference mode (experimental)", language),
+        "tvSubtitles" if value == "overlay" => localized_or("settings.option.above_picture", "Overlay", language),
+        "tvSubtitles" if value == "picture" => localized_or("settings.option.in_picture", "In the picture (experimental)", language),
+        "tvAudio" if value == "stereo" => localized_or("settings.option.stereo", "Stereo", language),
+        "tvAudio" if value == "auto" => localized("settings.option.auto", language),
+        "tvAudio" if value == "dolby" => localized_or("settings.option.dolby_digital", "Dolby Digital 5.1", language),
+        "tvAudio" => localized_or("settings.option.surround_lossless", "Surround (lossless)", language),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
         "playerBufferCacheMb" => format!("{value} MB"),
         _ => localized_or(&format!("settings.option.{value}"), value, language),
@@ -682,6 +634,8 @@ pub fn settings_row_label(setting: &SettingsRow, language: &str) -> String {
         "tmdbTrailersEnabled" => "settings.tmdb_trailers",
         "tmdbRecommendationsEnabled" => "settings.tmdb_recommendations",
         "traktCommentsEnabled" => "settings.trakt_comments",
+        "tvSubtitles" => "settings.subtitles_on_tv_video",
+        "tvColors" => "settings.match_tv_colors",
         _ => "",
     };
     let mut snake_case = String::with_capacity(setting.key.len() + 8);

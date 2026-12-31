@@ -1,7 +1,7 @@
 use crate::player::streams::stream_policy::{
-    SubtitleSelectionTrack, find_preferred_subtitle_index_in_tracks, is_forced_subtitle,
+    SubtitleKind, SubtitleSelectionTrack, find_preferred_subtitle_index_in_tracks,
+    is_forced_subtitle, subtitle_kind,
     iso_639_1_of, normalize_language_preference, resolve_content_language,
-    resolve_preferred_audio_language,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,6 +29,9 @@ struct TrackPrefs {
     preferred_subtitle_language: Option<String>,
     secondary_subtitle_language: Option<String>,
     auto_enable_subtitles: Option<bool>,
+    /// "auto", "always" or "off".
+    signs_only_subtitles: Option<String>,
+    anime_prefer_japanese_audio: Option<bool>,
 }
 
 #[derive(Default, Deserialize)]
@@ -37,6 +40,8 @@ struct TrackInput {
     audio_tracks: Vec<Value>,
     subtitle_tracks: Vec<SubtitleSelectionTrack>,
     prefs: TrackPrefs,
+    /// The audio picked by hand for this title.
+    chosen_audio_language: Option<String>,
     last_audio_language: Option<String>,
     last_subtitle_language: Option<String>,
     original_language: Option<String>,
@@ -59,9 +64,11 @@ pub(crate) fn player_track_plan_json(input: &str) -> Option<String> {
     let prefs = &input.prefs;
     let audio_id = pick_audio(&input);
 
-    let subtitles_off = input.last_subtitle_language.as_deref() == Some("__off__")
-        || (input.last_subtitle_language.is_none() && prefs.auto_enable_subtitles == Some(false));
-    let subtitle_index = (!subtitles_off).then(|| pick_subtitle(&input)).flatten();
+    let last_subtitle = last_subtitle(&input);
+    let subtitles_off = last_subtitle == Some("__off__")
+        || (last_subtitle.is_none() && prefs.auto_enable_subtitles == Some(false));
+    let subtitle_index =
+        (!subtitles_off).then(|| pick_subtitle(&input, audio_id.as_deref())).flatten();
     let track_id = |index: usize| input.subtitle_tracks.get(index)?.id.clone();
     serde_json::to_string(&TrackPlan {
         audio_id,
@@ -81,7 +88,68 @@ fn device_languages(input: &TrackInput) -> Vec<String> {
         .collect()
 }
 
-fn pick_subtitle(input: &TrackInput) -> Option<usize> {
+/// The subtitles that were on last. They may just have fitted the audio of that
+/// time: a language set in the settings goes first.
+fn last_subtitle(input: &TrackInput) -> Option<&str> {
+    let unset = matches!(
+        input.prefs.preferred_subtitle_language.as_deref().map(str::trim),
+        None | Some("" | "none")
+    );
+    input.last_subtitle_language.as_deref().filter(|value| unset && !value.is_empty())
+}
+
+/// The language of the audio that will play.
+fn audio_language(input: &TrackInput, picked: Option<&str>) -> String {
+    let tracks: Vec<AudioTrackIn> = input
+        .audio_tracks
+        .iter()
+        .filter_map(|value| serde_json::from_value(value.clone()).ok())
+        .collect();
+    tracks
+        .iter()
+        .find(|track| Some(track.id.as_str()) == picked)
+        .or_else(|| tracks.iter().find(|track| track.is_selected))
+        .or(tracks.first())
+        .map(track_language)
+        .unwrap_or_default()
+}
+
+/// Audio in the language of the subtitles needs only signs, songs and foreign lines,
+/// or nothing. Any other audio needs the whole subtitles, never the track of signs.
+fn pick_by_audio(input: &TrackInput, languages: &[String], audio: &str) -> Option<usize> {
+    let tracks = &input.subtitle_tracks;
+    let own_audio = languages.iter().any(|language| canonical_language(language) == audio);
+    let signs_only = match input.prefs.signs_only_subtitles.as_deref() {
+        Some("always") => true,
+        Some("off") => false,
+        _ => own_audio,
+    };
+    let rank = |track: &SubtitleSelectionTrack| {
+        let format = track.format.as_deref().unwrap_or_default().to_lowercase();
+        let styled = format.contains("ass") || format.contains("ssa");
+        let picture = ["pgs", "vobsub", "dvd", "dvb"].iter().any(|name| format.contains(name));
+        let format = if styled { 0 } else { 1 + u8::from(picture) };
+        match (subtitle_kind(track), signs_only) {
+            (SubtitleKind::Signs, true) if styled => Some((0, format)),
+            (SubtitleKind::Forced, true) => Some((1 + u8::from(!styled), format)),
+            (SubtitleKind::Signs, true) => Some((3, format)),
+            (SubtitleKind::Full, false) => Some((0, format)),
+            (SubtitleKind::HearingImpaired, false) => Some((1, format)),
+            _ => None,
+        }
+    };
+    let mut fitting: Vec<_> =
+        (0..tracks.len()).filter_map(|at| Some((rank(&tracks[at])?, at))).collect();
+    fitting.sort_unstable();
+    let candidates: Vec<_> = fitting.iter().map(|(_, at)| tracks[*at].clone()).collect();
+    languages.iter().chain(&input.prefs.secondary_subtitle_language).find_map(|language| {
+        let at =
+            find_preferred_subtitle_index_in_tracks(&candidates, None, Some(language), None);
+        Some(fitting.get(usize::try_from(at).ok()?)?.1)
+    })
+}
+
+fn pick_subtitle(input: &TrackInput, audio_id: Option<&str>) -> Option<usize> {
     let tracks = &input.subtitle_tracks;
     let prefs = &input.prefs;
     let secondary = prefs.secondary_subtitle_language.as_deref();
@@ -89,10 +157,7 @@ fn pick_subtitle(input: &TrackInput) -> Option<usize> {
         let index = find_preferred_subtitle_index_in_tracks(tracks, None, primary, secondary);
         (index >= 0).then_some(index as usize)
     };
-    let last = input
-        .last_subtitle_language
-        .as_deref()
-        .filter(|value| !value.is_empty() && *value != "__off__");
+    let last = last_subtitle(input).filter(|value| *value != "__off__");
     if last.is_some() {
         let index = find_preferred_subtitle_index_in_tracks(
             tracks,
@@ -122,24 +187,27 @@ fn pick_subtitle(input: &TrackInput) -> Option<usize> {
                 .or_else(|| forced.first().copied())
                 .or_else(|| find(None))
         }
-        Some("device") => device_languages(input)
-            .iter()
-            .find_map(|language| {
-                let index =
-                    find_preferred_subtitle_index_in_tracks(tracks, None, Some(language), None);
-                (index >= 0).then_some(index as usize)
-            })
-            .or_else(|| find(None)),
-        preferred => find(preferred),
+        Some("device") => {
+            pick_by_audio(input, &device_languages(input), &audio_language(input, audio_id))
+        }
+        Some(preferred) if !matches!(preferred.trim(), "" | "none") => {
+            pick_by_audio(input, &[preferred.to_owned()], &audio_language(input, audio_id))
+        }
+        _ => find(None),
     }
 }
 
 /// The audio languages to look for, best first; known before the file is open.
 fn wanted_audio_languages(input: &TrackInput) -> Vec<String> {
-    let remembered = input
-        .last_audio_language
-        .as_deref()
-        .filter(|value| !value.trim().is_empty());
+    let known = |value: &&str| !value.trim().is_empty();
+    let chosen = input.chosen_audio_language.as_deref().filter(known);
+    // What played last may just have been the file's default: a language set in the
+    // settings goes first.
+    let unset = matches!(
+        input.prefs.preferred_audio_language.as_deref().map(str::trim),
+        None | Some("" | "none" | "default")
+    );
+    let remembered = input.last_audio_language.as_deref().filter(known).filter(|_| unset);
     let original = resolve_content_language(
         input
             .original_language
@@ -154,11 +222,15 @@ fn wanted_audio_languages(input: &TrackInput) -> Vec<String> {
         (None, Some("original")) => original
             .map(|language| vec![language])
             .unwrap_or_else(|| device_languages(input)),
-        (None, preferred) => vec![canonical_language(&resolve_preferred_audio_language(
-            None,
-            preferred,
-            original.as_deref(),
-        ))],
+        (None, preferred) => {
+            let japanese = input.prefs.anime_prefer_japanese_audio == Some(true)
+                && original.as_deref().map(canonical_language).as_deref() == Some("ja");
+            japanese
+                .then(|| "ja".to_owned())
+                .into_iter()
+                .chain(preferred.map(canonical_language))
+                .collect()
+        }
     };
     let secondary = input
         .prefs
@@ -166,8 +238,10 @@ fn wanted_audio_languages(input: &TrackInput) -> Vec<String> {
         .as_deref()
         .map(canonical_language)
         .unwrap_or_default();
-    primary
+    chosen
+        .map(canonical_language)
         .into_iter()
+        .chain(primary)
         .chain([secondary])
         .filter(|language: &String| !language.is_empty() && language != "none")
         .collect()
@@ -256,7 +330,7 @@ mod tests {
                 &json!({
                     "subtitleTracks": [{"id": "s1", "label": "English", "language": "en"}],
                     "lastSubtitleLanguage": "__off__",
-                    "prefs": {"preferredSubtitleLanguage": "en"}
+                    "prefs": {"preferredSubtitleLanguage": "none", "secondarySubtitleLanguage": "en"}
                 })
                 .to_string(),
             )
@@ -303,11 +377,27 @@ mod tests {
         assert_eq!(result["audioLanguages"], json!(["en", "ja"]));
         let remembered = plan(json!({
             "lastAudioLanguage": "jpn",
-            "prefs": {"preferredAudioLanguage": "en"}
+            "prefs": {"preferredAudioLanguage": "default"}
         }));
         assert_eq!(remembered["audioLanguages"], json!(["ja"]));
         let file_default = plan(json!({"prefs": {"preferredAudioLanguage": "default"}}));
         assert_eq!(file_default["audioLanguages"], json!([]));
+    }
+
+    #[test]
+    fn the_audio_setting_beats_what_happened_to_play_last() {
+        let languages = |chosen: Value, anime: bool| {
+            plan(json!({
+                "chosenAudioLanguage": chosen,
+                "lastAudioLanguage": "jpn",
+                "originalLanguage": "ja",
+                "prefs": {"preferredAudioLanguage": "en", "animePreferJapaneseAudio": anime}
+            }))["audioLanguages"]
+                .clone()
+        };
+        assert_eq!(languages(Value::Null, false), json!(["en"]));
+        assert_eq!(languages(json!("jpn"), false), json!(["ja", "en"]));
+        assert_eq!(languages(Value::Null, true), json!(["ja", "en"]));
     }
 
     #[test]
@@ -348,6 +438,37 @@ mod tests {
             "prefs": {"preferredSubtitleLanguage": "forced"}
         }));
         assert_eq!(none_forced["disableSubtitles"], true);
+    }
+
+    #[test]
+    fn audio_in_the_own_language_gets_only_signs_and_songs() {
+        let picked = |audio: &str, mode: Value, subtitles: Value| {
+            plan(json!({
+                "audioTracks": [{"id": "a", "language": audio, "isSelected": true}],
+                "subtitleTracks": subtitles,
+                "lastSubtitleLanguage": "__off__",
+                "prefs": {"preferredSubtitleLanguage": "en", "signsOnlySubtitles": mode}
+            }))["subtitleId"]
+                .clone()
+        };
+        let both = json!([
+            {"id": "signs", "label": "Signs / Songs", "language": "eng", "format": "ass"},
+            {"id": "sdh", "label": "English SDH", "language": "eng", "format": "subrip"},
+            {"id": "full", "label": "Dialogue & Signs", "language": "eng", "format": "ass"}
+        ]);
+        assert_eq!(picked("eng", Value::Null, both.clone()), "signs");
+        assert_eq!(picked("jpn", Value::Null, both.clone()), "full");
+        assert_eq!(picked("jpn", json!("always"), both.clone()), "signs");
+        assert_eq!(picked("eng", json!("off"), both), "full");
+        let flagged = json!([
+            {"id": "full", "label": "", "language": "en", "format": "ass"},
+            {"id": "forced", "label": "", "language": "en", "forced": true, "format": "ass"}
+        ]);
+        assert_eq!(picked("en", Value::Null, flagged.clone()), "forced");
+        assert_eq!(picked("ja", Value::Null, flagged), "full");
+        let full = json!([{"id": "full", "label": "Design by X", "language": "en"}]);
+        assert_eq!(picked("en", Value::Null, full.clone()), Value::Null);
+        assert_eq!(picked("ja", Value::Null, full), "full");
     }
 
     #[test]
