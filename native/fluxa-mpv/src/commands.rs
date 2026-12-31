@@ -3,7 +3,8 @@ use super::*;
 impl MpvClientHandle {
     pub fn command_string(&self, command: &str) -> Result<(), String> {
         let c_command = CString::new(command).map_err(|error| error.to_string())?;
-        let result = unsafe { (self.api.mpv_command_string)(self.handle, c_command.as_ptr()) };
+        let result =
+            blocking(|| unsafe { (self.api.mpv_command_string)(self.handle, c_command.as_ptr()) });
         if result < 0 {
             Err(format!(
                 "mpv command failed: {}",
@@ -22,7 +23,7 @@ impl MpvClientHandle {
         let mut raw_args = c_args.iter().map(|arg| arg.as_ptr()).collect::<Vec<_>>();
         raw_args.push(ptr::null());
 
-        let result = unsafe { (self.api.mpv_command)(self.handle, raw_args.as_ptr()) };
+        let result = blocking(|| unsafe { (self.api.mpv_command)(self.handle, raw_args.as_ptr()) });
         if result < 0 {
             Err(format!(
                 "mpv command failed: {}",
@@ -34,6 +35,10 @@ impl MpvClientHandle {
     }
 
     pub fn command_args(&self, args: &[&str]) -> Result<(), String> {
+        self.send(args, Asked::Command(label(args))).map(|_| ())
+    }
+
+    pub(super) fn send(&self, args: &[&str], asked: Asked) -> Result<(), String> {
         let c_args = args
             .iter()
             .map(|arg| CString::new(*arg).map_err(|error| error.to_string()))
@@ -42,8 +47,10 @@ impl MpvClientHandle {
         raw_args.push(ptr::null());
 
         let id = self.next_async_command_id.fetch_add(1, Ordering::Relaxed);
+        self.asked.lock().unwrap().insert(id, asked);
         let result = unsafe { (self.api.mpv_command_async)(self.handle, id, raw_args.as_ptr()) };
         if result < 0 {
+            self.asked.lock().unwrap().remove(&id);
             Err(format!(
                 "mpv async command failed: {}",
                 self.api.error_string(result)
@@ -63,30 +70,38 @@ impl MpvClientHandle {
         }
     }
 
-    pub fn thumbnail(&self, time: f64) -> Option<SeekThumbnail> {
-        let time_arg = CString::new(format!("{time:.3}")).ok()?;
-        let args = [c"thumbnail".as_ptr(), time_arg.as_ptr(), ptr::null()];
-        let mut node = MpvNode {
-            data: MpvNodeData { int64: 0 },
-            format: 0,
-        };
-        let result = unsafe { (self.api.mpv_command_ret)(self.handle, args.as_ptr(), &mut node) };
-        if result < 0 {
-            return None;
-        }
-        let thumbnail = unsafe { read_thumbnail(&node) };
-        unsafe { (self.api.mpv_free_node_contents)(&mut node) };
-        thumbnail
+    pub fn ask_thumbnail(&self, time: f64) -> bool {
+        let time_arg = format!("{time:.3}");
+        self.send(&["thumbnail", &time_arg], Asked::Thumbnail(time))
+            .is_ok()
+    }
+
+    pub fn take_thumbnail(&mut self) -> Option<(f64, Option<SeekThumbnail>)> {
+        self.thumbnails.pop_front()
     }
 
     pub fn thumbnail_progress(&self) -> Option<(usize, usize)> {
-        let count = self.get_i64_property("thumbnail-info/count")?;
-        let done = self.get_i64_property("thumbnail-info/done")?;
-        Some((done.max(0) as usize, count.max(0) as usize))
+        let number = |name| self.observed(name)?.parse::<usize>().ok();
+        Some((
+            number("thumbnail-info/done")?,
+            number("thumbnail-info/count")?,
+        ))
     }
 
     pub fn reload_thumbnails(&self) -> Result<(), String> {
-        self.command(&["thumbnail-reload"])
+        self.command_args(&["thumbnail-reload"])
+    }
+
+    pub fn select_track(&self, property: &str, id: &str) -> Result<(), String> {
+        self.command_args(&["set", property, id])?;
+        tracks::choose(&mut self.tracks.lock().unwrap(), property, id);
+        let choice = self.choices.fetch_add(1, Ordering::Relaxed) + 1;
+        self.ask_as(
+            TRACK_LIST_REPLY_BASE + choice,
+            "track-list",
+            MPV_FORMAT_NODE,
+        );
+        Ok(())
     }
 
     pub fn hold_start(&mut self, hold: bool) {
@@ -100,18 +115,15 @@ impl MpvClientHandle {
 
     pub fn release_start(&mut self) {
         self.hold_unpause = false;
-        if self.pending_unpause {
-            self.pending_unpause = false;
-            let _ = self.command_args(&["set", "pause", "no"]);
-        }
+        self.unpause_when_ready();
     }
 
     pub fn set_option(&self, name: &str, value: &str) -> Result<(), String> {
         let c_name = CString::new(name).map_err(|error| error.to_string())?;
         let c_value = CString::new(value).map_err(|error| error.to_string())?;
-        let result = unsafe {
+        let result = blocking(|| unsafe {
             (self.api.mpv_set_option_string)(self.handle, c_name.as_ptr(), c_value.as_ptr())
-        };
+        });
         if result < 0 {
             Err(format!(
                 "mpv option '{name}' failed: {}",
@@ -123,10 +135,7 @@ impl MpvClientHandle {
     }
 
     pub fn set_http_headers(&self, headers: &[(String, String)]) -> Result<(), String> {
-        if headers.is_empty() {
-            return self.set_option("http-header-fields", "");
-        }
-        self.set_option("http-header-fields", &header_fields(headers))
+        self.command_args(&["set", "http-header-fields", &header_fields(headers)])
     }
 
     pub fn apply_options(&self, options: &[(String, String)]) -> Result<(), String> {
@@ -165,7 +174,15 @@ impl MpvClientHandle {
     }
 }
 
-unsafe fn read_thumbnail(node: &MpvNode) -> Option<SeekThumbnail> {
+fn label(args: &[&str]) -> String {
+    match args {
+        [verb @ ("set" | "cycle" | "add" | "change-list"), name, ..] => format!("{verb} {name}"),
+        [name, ..] => (*name).to_owned(),
+        [] => String::new(),
+    }
+}
+
+pub(super) unsafe fn read_thumbnail(node: &MpvNode) -> Option<SeekThumbnail> {
     if node.format != MPV_FORMAT_NODE_MAP {
         return None;
     }
@@ -213,4 +230,18 @@ pub(crate) fn header_fields(headers: &[(String, String)]) -> String {
         .map(|(key, value)| format!("{key}: {value}").replace(',', "\\,"))
         .collect::<Vec<_>>()
         .join(",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label;
+
+    #[test]
+    fn the_log_never_names_an_address() {
+        assert_eq!(label(&["set", "sid", "2"]), "set sid");
+        assert_eq!(
+            label(&["sub-add", "https://host/secret", "auto"]),
+            "sub-add"
+        );
+    }
 }

@@ -45,10 +45,19 @@ struct Stage {
     scroll: f32,
     pointer: Option<Pos2>,
     viewport: Viewport,
+    data: serde_json::Value,
+    held: Option<(&'static str, usize)>,
     _turn: Option<MutexGuard<'static, ()>>,
 }
 
 static STYLES: Mutex<()> = Mutex::new(());
+static LONG_LIST: Mutex<serde_json::Value> = Mutex::new(serde_json::Value::Null);
+
+fn lazily() -> fluxa_skin::ResolveCache {
+    let mut cache = fluxa_skin::ResolveCache::new();
+    cache.lazy = true;
+    cache
+}
 
 impl Stage {
     fn new(css: &str) -> Self {
@@ -72,6 +81,8 @@ impl Stage {
             scroll: 0.0,
             pointer: None,
             viewport: Viewport::new(400, 300, UiFormFactor::Desktop),
+            data: json!({}),
+            held: None,
             _turn: None,
         }
     }
@@ -82,14 +93,19 @@ impl Stage {
 
     fn root(&mut self, time: f64, root: serde_json::Value) {
         let node: fluxa_skin::Node = serde_json::from_value(root).expect("node");
-        let tree = fluxa_skin::resolve(&node, &BTreeMap::new(), &json!({}), &mut Default::default())
+        let long = self.data.get("menu").is_some();
+        let mut cache = if long { lazily() } else { Default::default() };
+        let tree = fluxa_skin::resolve(&node, &BTreeMap::new(), &self.data, &mut cache)
             .expect("resolves");
+        let held = self.held;
         let viewport = Viewport { scroll_y: self.scroll, ..self.viewport };
         let mut next = HashMap::new();
         let Self { skin, context, shaper, shown, requested, layout, pointer, .. } = self;
         let input = FrameInput { time, ..Default::default() };
         context.run(input, |context| {
+            skin.hold(held);
             skin.arrange(&Arc::new(tree.clone()), viewport, shaper, 1.0, 1.0);
+            let _ = skin.reveal_held();
             let input = PaintInput { context, pointer: *pointer, down: false, opacity: 1.0 };
             let frame = skin.paint(shaper, 1.0, None, None, &mut Blank, input, |id, parts| {
                 let parts = parts.or_else(|| shown.remove(&id)).expect("known node");
@@ -439,4 +455,46 @@ fn a_long_list_in_a_popover_stays_in_the_window() {
     assert_eq!(stage.skin.scroll_pane(Pos2::new(300.0, 100.0), 80.0), None);
     assert_eq!(stage.skin.scroll_pane(Pos2::new(30.0, 100.0), 80.0), Some(80.0));
     assert_eq!(stage.skin.scroll_pane(Pos2::new(30.0, 100.0), 900.0), Some(long.max));
+}
+
+#[test]
+fn the_held_row_of_a_long_list_is_shown_wherever_the_cursor_jumps() {
+    fluxa_ui::set_realizer(
+        |list, range| {
+            let data = LONG_LIST.lock().ok()?.clone();
+            list.realize(&BTreeMap::new(), &data, &mut lazily(), range).ok()
+        },
+        |_| None,
+    );
+    let mut stage = Stage::new(CSS);
+    let list = |stage: &mut Stage, time: f64, count: usize, marked: usize| {
+        let rows: Vec<_> = (0..count).map(|index| json!({"marked": index == marked})).collect();
+        stage.data = json!({"menu": {"rows": rows}});
+        stage.data.clone_into(&mut LONG_LIST.lock().unwrap());
+        stage.frame(
+            time,
+            json!([{"type": "scroll", "class": "list", "props": {"axis": "y"}, "children": [
+                {"type": "column", "children": [
+                    {"each": "menu.rows", "as": "row", "template": {"type": "column", "class": "line", "children": [
+                        {"type": "column", "class": "box", "when": "row.marked"},
+                    ]}},
+                ]},
+            ]}]),
+        );
+        let shown = stage.shown.values().flatten().find_map(|(_, node)| match &node.primitive {
+            Primitive::Quad { rect, fill: Fill::Solid(_), .. } => Some(rect.y),
+            _ => None,
+        });
+        shown.is_some_and(|y| (-0.5..=150.5).contains(&y))
+    };
+    let css = format!("{CSS} .list {{ width: 200px; height: 200px; }} .line {{ height: 50px; }}");
+    assert!(fluxa_ui::reload_styles(&css).is_empty());
+    assert!(list(&mut stage, 1.0, 60, 0));
+    assert!(!list(&mut stage, 1.1, 60, 50), "the cursor is where nothing is mounted");
+    stage.held = Some(("menu.rows", 50));
+    list(&mut stage, 1.2, 60, 50);
+    assert!(list(&mut stage, 3.0, 60, 50));
+    stage.held = Some(("menu.rows", 0));
+    list(&mut stage, 3.1, 3, 0);
+    assert!(list(&mut stage, 5.0, 3, 0));
 }

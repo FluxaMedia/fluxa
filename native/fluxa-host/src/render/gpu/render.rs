@@ -30,7 +30,7 @@ impl Gpu {
         detail: &DetailModel,
         settings: &SettingsModel,
         mut profiles: Option<&mut fluxa_ui::ProfilesModel>,
-        mut welcome: Option<&mut fluxa_ui::WelcomeModel>,
+        welcome: Option<&mut fluxa_ui::WelcomeModel>,
         custom_background: Option<&str>,
         player: Option<&PlayerModel>,
         focused: Option<u64>,

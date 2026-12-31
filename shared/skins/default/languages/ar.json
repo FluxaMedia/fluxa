@@ -2762,6 +2762,7 @@
   "settings.none_detected": "لم يُكتشف شيء",
   "settings.device_capabilities_desc": "يعرض إمكانات مخرج الصوت والفيديو الحقيقية لهذا الجهاز.",
   "settings.option.off": "إيقاف",
+  "settings.option.on": "تشغيل",
   "settings.option.none": "بدون",
   "settings.option.preferred": "مفضّل",
   "settings.option.nuvio": "مزامنة Nuvio",

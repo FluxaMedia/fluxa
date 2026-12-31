@@ -1293,6 +1293,7 @@ impl Surface {
     ) -> super::partial::Damage {
         let swapchain = self.swapchain.read();
         let sc = swapchain.as_ref()?;
+        let damage = damage.filter(|_| !super::partial::whole_window());
         let mut state = self.repaint_state();
         state.asked = true;
         if !direct_present() {

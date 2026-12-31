@@ -48,11 +48,24 @@ impl MpvClientHandle {
             handle,
             frame_state: frame_state.clone(),
             log_ring: std::collections::VecDeque::new(),
+            audio_refusals: 0,
+            skip_end_error: false,
             pending_unpause: false,
             hold_unpause: false,
+            replacing: Replacing::Started,
             current_url: None,
             static_properties: HashMap::new(),
-            track_list_cache: Mutex::new(None),
+            diagnostics: HashMap::new(),
+            stats_asked: Mutex::new(None),
+            lines_asked: None,
+            tracks: Mutex::new(Vec::new()),
+            tracks_version: AtomicU64::new(0),
+            choices: AtomicU64::new(0),
+            chapters: Vec::new(),
+            chapters_changed: false,
+            asked: Mutex::new(HashMap::new()),
+            thumbnails: std::collections::VecDeque::new(),
+            failed: None,
             audio_policy: Mutex::new(MpvAudioPolicyState::default()),
             next_async_command_id: AtomicU64::new(2000),
             native_surface: native.is_some(),
@@ -187,7 +200,11 @@ impl MpvClientHandle {
             return Ok((client, render));
         }
 
-        let level = CString::new("info").unwrap();
+        let level = std::env::var("FLUXA_MPV_LOG")
+            .ok()
+            .filter(|level| ["info", "v", "debug"].contains(&level.as_str()))
+            .unwrap_or_else(|| "info".into());
+        let level = CString::new(level).unwrap();
         let log_result =
             unsafe { (client.api.mpv_request_log_messages)(client.handle, level.as_ptr()) };
         if log_result < 0 {
@@ -232,20 +249,19 @@ impl MpvClientHandle {
                 );
             }
         }
-        let track_count_name = CString::new("track-list/count").unwrap();
-        let result = unsafe {
-            (client.api.mpv_observe_property)(
-                client.handle,
-                TRACK_LIST_OBSERVE_ID,
-                track_count_name.as_ptr(),
-                MPV_FORMAT_INT64,
-            )
-        };
-        if result < 0 {
-            log::debug!(
-                "mpv: failed to observe track-list/count: {}",
-                client.api.error_string(result)
-            );
+        for (id, name) in [
+            (TRACK_LIST_OBSERVE_ID, c"track-list"),
+            (CHAPTER_LIST_OBSERVE_ID, c"chapter-list"),
+        ] {
+            let result = unsafe {
+                (client.api.mpv_observe_property)(client.handle, id, name.as_ptr(), MPV_FORMAT_NODE)
+            };
+            if result < 0 {
+                log::warn!(
+                    "mpv: failed to observe {name:?}: {}",
+                    client.api.error_string(result)
+                );
+            }
         }
 
         Ok((client, render))
@@ -332,9 +348,12 @@ impl MpvClientHandle {
         // item gets a fresh opportunity to use the route's bitstream path.
         if is_new_item {
             self.audio_policy.lock().unwrap().fallback_attempted = false;
+            self.audio_refusals = 0;
         }
-        self.static_properties.clear();
-        *self.track_list_cache.lock().unwrap() = None;
+        for name in POSITION_PROPERTIES {
+            self.static_properties.remove(*name);
+        }
+        self.failed = None;
         self.log_ring.clear();
         self.frame_state.frames_rendered.store(0, Ordering::Relaxed);
         self.frame_state
@@ -345,7 +364,7 @@ impl MpvClientHandle {
         let start = start_at
             .filter(|seconds| *seconds > 0.0)
             .map_or_else(|| "none".to_owned(), |seconds| format!("{seconds:.3}"));
-        self.set_option("start", &start)?;
+        self.command_args(&["set", "start", &start])?;
         self.frame_state
             .frame_ready_to_restore_audio
             .store(false, Ordering::Release);
@@ -371,8 +390,13 @@ impl MpvClientHandle {
         if let Some(provider) = REQUEST_HEADERS.get() {
             let _ = self.set_http_headers(&provider(url));
         }
-        self.command(&["loadfile", url, "replace"])?;
-        self.command_string("set pause yes")?;
+        self.asked
+            .lock()
+            .unwrap()
+            .retain(|_, asked| !matches!(asked, Asked::Load));
+        self.send(&["loadfile", url, "replace"], Asked::Load)?;
+        self.replacing = Replacing::Sent;
+        self.command_args(&["set", "pause", "yes"])?;
         self.frame_state.loaded.store(true, Ordering::Release);
         Ok(())
     }
@@ -404,13 +428,13 @@ impl MpvClientHandle {
             return true;
         }
         if !self.frame_state.video_started.load(Ordering::Acquire)
-            || self.get_string_property("paused-for-cache").as_deref() == Some("yes")
+            || self.observed("paused-for-cache").as_deref() == Some("yes")
         {
             return false;
         }
         let (has_video_track, track_list_ready) = self.track_list_status();
         let shown = if self.native_surface {
-            self.get_string_property("vo-configured").as_deref() == Some("yes")
+            self.observed("vo-configured").as_deref() == Some("yes")
         } else {
             self.frame_state.video_shown.load(Ordering::Acquire)
         };
@@ -465,7 +489,7 @@ impl Drop for MpvClientHandle {
     fn drop(&mut self) {
         unsafe {
             if !self.handle.is_null() {
-                (self.api.mpv_terminate_destroy)(self.handle);
+                blocking(|| (self.api.mpv_terminate_destroy)(self.handle));
             }
         }
     }

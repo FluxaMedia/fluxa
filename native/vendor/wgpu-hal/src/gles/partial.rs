@@ -15,6 +15,22 @@ type RectsFn = unsafe extern "system" fn(
 
 static SUPPORT: AtomicU8 = AtomicU8::new(0);
 
+/// 0: changed areas only; 1: always the whole window; 2: changed areas are drawn, but the
+/// system is not told which they are.
+static MODE: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_mode(mode: u8) {
+    MODE.store(mode, Ordering::Relaxed);
+}
+
+pub(super) fn whole_window() -> bool {
+    MODE.load(Ordering::Relaxed) == 1
+}
+
+fn told() -> bool {
+    MODE.load(Ordering::Relaxed) == 0
+}
+
 pub fn support() -> Option<bool> {
     match SUPPORT.load(Ordering::Relaxed) {
         0 => None,
@@ -96,7 +112,7 @@ impl Extensions {
             .query_surface(display, surface, BUFFER_AGE)
             .unwrap_or(0);
         let repair = history.repair(age, damage)?;
-        if let Some(region) = self.region {
+        if let Some(region) = self.region.filter(|_| told()) {
             call(region, display, surface, &repair, height);
         }
         Some(repair)
@@ -110,7 +126,7 @@ impl Extensions {
         repair: Option<&[[u32; 4]]>,
         height: u32,
     ) -> Result<(), khronos_egl::Error> {
-        match (self.swap, repair) {
+        match (self.swap.filter(|_| told()), repair) {
             (Some(swap), Some(rects)) if call(swap, display, surface, rects, height) => Ok(()),
             _ => egl.swap_buffers(display, surface),
         }

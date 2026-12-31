@@ -247,6 +247,25 @@ impl MpvRenderState {
         width: i32,
         height: i32,
     ) -> Result<bool, String> {
+        self.render_opengl_target(fbo, width, height, 0)
+    }
+
+    pub fn render_opengl_yuv_frame(
+        &mut self,
+        fbo: u32,
+        width: i32,
+        height: i32,
+    ) -> Result<bool, String> {
+        self.render_opengl_target(fbo, width, height, c_int::from_le_bytes(*b"NV12"))
+    }
+
+    fn render_opengl_target(
+        &mut self,
+        fbo: u32,
+        width: i32,
+        height: i32,
+        internal_format: c_int,
+    ) -> Result<bool, String> {
         if self.render_context.is_null() {
             return Err("OpenGL render context not created".to_string());
         }
@@ -258,7 +277,7 @@ impl MpvRenderState {
             fbo: fbo as c_int,
             w: width,
             h: height,
-            internal_format: 0,
+            internal_format,
         };
         let mut block: c_int = 0;
         let mut params = [
@@ -285,6 +304,13 @@ impl MpvRenderState {
                 self.api.error_string(result)
             ));
         }
+        if target.internal_format == -1 {
+            unsafe { (self.api.mpv_render_context_report_swap)(self.render_context) };
+            return Ok(false);
+        }
+        if target.internal_format != 0 {
+            return Err("mpv did not draw into the YUV picture".to_string());
+        }
         self.frame_state
             .frames_rendered
             .fetch_add(1, Ordering::Relaxed);
@@ -292,6 +318,131 @@ impl MpvRenderState {
             .frame_ready_to_restore_audio
             .store(true, Ordering::Release);
         Ok(true)
+    }
+
+    pub fn next_frame_due_in(&self) -> Option<(std::time::Duration, bool)> {
+        const ON_TV_PLANE: u64 = 1 << 32;
+        let (wait, flags) = self.next_frame_info()?;
+        Some((wait, flags & ON_TV_PLANE != 0))
+    }
+
+    pub fn next_frame_due_in_ns(&self) -> Option<i64> {
+        self.next_frame_wait().map(|(wait, _)| wait)
+    }
+
+    pub fn next_frame_from_processor(&self) -> bool {
+        const FROM_PROCESSOR: u64 = 1 << 34;
+        self.frame_info()
+            .is_some_and(|(_, flags)| flags & FROM_PROCESSOR != 0)
+    }
+
+    pub fn drawn_frame_due_at(&self) -> Option<std::time::Instant> {
+        const MPV_RENDER_PARAM_FLUXA_DRAWN_TIME: c_int = 1002;
+        if self.render_context.is_null() {
+            return None;
+        }
+        let get_info = self.api.mpv_render_context_get_info;
+        let mut time = 0i64;
+        let param = MpvRenderParam {
+            param_type: MPV_RENDER_PARAM_FLUXA_DRAWN_TIME,
+            data: (&mut time as *mut i64).cast(),
+        };
+        if unsafe { get_info(self.render_context, param) } < 0 || time <= 0 {
+            return None;
+        }
+        self.at(time)
+    }
+
+    fn both_clocks(&self) -> Option<(i64, std::time::Instant)> {
+        let mpv_now = self.api.mpv_get_time_ns;
+        let mut best: Option<(std::time::Duration, i64, std::time::Instant)> = None;
+        let mut first = None;
+        for _ in 0..8 {
+            let before = std::time::Instant::now();
+            let time = unsafe { mpv_now(self.handle) };
+            let apart = before.elapsed();
+            first.get_or_insert(apart);
+            if best.is_none_or(|(least, ..)| apart < least) {
+                best = Some((apart, time, before));
+            }
+            if apart < std::time::Duration::from_micros(200) {
+                break;
+            }
+        }
+        let first = first?;
+        if first > std::time::Duration::from_millis(3) {
+            eprintln!(
+                "video path: {:.1} ms between two clocks, asked again",
+                first.as_secs_f64() * 1e3
+            );
+        }
+        best.map(|(_, time, before)| (time, before))
+    }
+
+    fn at(&self, target_time: i64) -> Option<std::time::Instant> {
+        let (mpv_now, now) = self.both_clocks()?;
+        let wait = target_time - mpv_now;
+        if !(-500_000_000..1_000_000_000).contains(&wait) {
+            return None;
+        }
+        let off = std::time::Duration::from_nanos(wait.unsigned_abs());
+        if wait < 0 {
+            now.checked_sub(off)
+        } else {
+            Some(now + off)
+        }
+    }
+
+    pub fn next_frame_due_at(&self) -> Option<std::time::Instant> {
+        let (target_time, flags) = self.frame_info()?;
+        if flags & 1 == 0 || flags & 6 != 0 || target_time <= 0 {
+            return None;
+        }
+        self.at(target_time)
+    }
+
+    fn next_frame_info(&self) -> Option<(std::time::Duration, u64)> {
+        let (wait, flags) = self.next_frame_wait()?;
+        Some((
+            std::time::Duration::from_nanos(u64::try_from(wait).ok()?),
+            flags,
+        ))
+    }
+
+    fn frame_info(&self) -> Option<(i64, u64)> {
+        if self.render_context.is_null() {
+            return None;
+        }
+        let get_info = self.api.mpv_render_context_get_info;
+        #[repr(C)]
+        struct FrameInfo {
+            flags: u64,
+            target_time: i64,
+        }
+        let mut info = FrameInfo {
+            flags: 0,
+            target_time: 0,
+        };
+        let param = MpvRenderParam {
+            param_type: MPV_RENDER_PARAM_NEXT_FRAME_INFO,
+            data: (&mut info as *mut FrameInfo).cast(),
+        };
+        if unsafe { get_info(self.render_context, param) } < 0 {
+            return None;
+        }
+        Some((info.target_time, info.flags))
+    }
+
+    fn next_frame_wait(&self) -> Option<(i64, u64)> {
+        let now_ns = self.api.mpv_get_time_ns;
+        let (target_time, flags) = self.frame_info()?;
+        if flags & 1 == 0 || flags & 6 != 0 || target_time <= 0 {
+            return None;
+        }
+        let wait = target_time - unsafe { now_ns(self.handle) };
+        (-500_000_000..1_000_000_000)
+            .contains(&wait)
+            .then_some((wait, flags))
     }
 
     fn note_frame(&self) {

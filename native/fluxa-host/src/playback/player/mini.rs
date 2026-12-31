@@ -47,10 +47,13 @@ pub(crate) fn hover_seek(state: &mut RendererState, time: Option<f64>) {
     let (Some(player), Some(video)) = (state.player.as_mut(), state.video.as_mut()) else {
         return;
     };
-    let Some(time) = time else {
+    let scrubbed = player.scrub.map(|(time, _)| time);
+    let Some(time) = time.or(scrubbed) else {
         return;
     };
-    player.touch();
+    if scrubbed.is_none() {
+        player.touch();
+    }
     if player.filmstrip.active() {
         return;
     }

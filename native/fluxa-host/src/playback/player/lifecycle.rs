@@ -73,9 +73,9 @@ pub(crate) fn close(state: &mut RendererState) {
         if let Some(link) = player.torrent_link.clone() {
             session.deactivate_torrent(link);
         }
-        if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &Value::Null) {
-            host_log(format!("interrupted playback clear failed: {error}"));
-        }
+        session
+            .storage()
+            .write_json_later(INTERRUPTED_KEY, Value::Null);
     }
     if player.external.is_none() {
         fluxa_effects::usenet::stop();
@@ -136,9 +136,9 @@ pub(crate) fn restore_interrupted(state: &mut RendererState) {
                 .push(NativeAction::StartPlayback { item });
         }
         Resume::Drop => {
-            if let Err(error) = session.storage().write_json(INTERRUPTED_KEY, &Value::Null) {
-                host_log(format!("interrupted playback clear failed: {error}"));
-            }
+            session
+                .storage()
+                .write_json_later(INTERRUPTED_KEY, Value::Null);
         }
         Resume::Keep => {}
     }
@@ -163,13 +163,30 @@ pub(crate) fn video_belongs_to(video: &str, meta: &Value) -> bool {
             })
 }
 
+pub(crate) fn saved_video_belongs_to(video: &str, meta: &Value) -> bool {
+    let service = |id: &str| {
+        ["kitsu:", "mal:", "anilist:", "anidb:"]
+            .into_iter()
+            .find(|prefix| id.starts_with(prefix))
+    };
+    let id = meta.get("id").and_then(Value::as_str).unwrap_or_default();
+    let listed = meta
+        .get("videos")
+        .and_then(Value::as_array)
+        .is_some_and(|videos| !videos.is_empty());
+    video_belongs_to(video, meta)
+        || (!listed && service(video).is_some() && service(video) != service(id))
+}
+
 pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, snapshot: &Snapshot) {
     if player.local || player.status.duration <= 0.0 || player.status.position < 5.0 {
         return;
     }
-    let last_video = snapshot
-        .pointer("/player/currentVideoId")
-        .filter(|video| video_belongs_to(video.as_str().unwrap_or_default(), &player.meta));
+    let began = Instant::now();
+    let last_video = snapshot.pointer("/player/currentVideoId").filter(|video| {
+        video_belongs_to(video.as_str().unwrap_or_default(), &player.meta)
+            || player.meta.get("lastVideoId") == Some(*video)
+    });
     let profile = session.active_profile();
     let stream = overlay::current_stream(player, snapshot);
     let marker = fluxa_core::player::interrupted::marker(
@@ -200,6 +217,12 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
     });
     if let Err(error) = session.dispatch(command) {
         host_log(format!("core dispatch failed: {error}"));
+    }
+    let took = began.elapsed().as_millis();
+    if took >= 8 {
+        host_log(format!(
+            "progress save held the drawing thread for {took} ms"
+        ));
     }
 }
 

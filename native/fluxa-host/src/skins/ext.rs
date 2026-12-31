@@ -496,10 +496,12 @@ pub(crate) fn sync(mut next: Value) {
             .unwrap_or_default()
     };
     if previous["library"].is_object() && previous["library"] != next["library"] {
-        let known = watched(&previous);
+        let previous_ids = watched(&previous);
+        let known: std::collections::HashSet<&str> =
+            previous_ids.iter().filter_map(Value::as_str).collect();
         let fresh: Vec<Value> = watched(&next)
             .into_iter()
-            .filter(|id| !known.contains(id))
+            .filter(|id| id.as_str().is_none_or(|id| !known.contains(id)))
             .collect();
         if !fresh.is_empty() {
             events.push(("playback.watched", json!({"ids": fresh})));

@@ -3,10 +3,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::thread::JoinHandle;
 
 use fluxa_mpv::{MpvClientHandle, MpvRenderState};
 use glow::HasContext;
-use khronos_egl as egl;
 use serde_json::Value;
 use web_time::Instant;
 use wgpu::hal::api::Gles;
@@ -18,7 +18,8 @@ use crate::{
     VideoBackend, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
-const OPTIONS: [(&str, &str); 9] = [
+const OPTIONS: [(&str, &str); 10] = [
+    ("network-timeout", "15"),
     ("hwdec", "no"),
     ("video-timing-offset", "0"),
     ("vd-queue-enable", "yes"),
@@ -29,8 +30,6 @@ const OPTIONS: [(&str, &str); 9] = [
     ("cache-secs", "20"),
     ("demuxer-max-bytes", "48MiB"),
 ];
-
-const FRAMES: usize = 3;
 
 const PREVIEW_OPTIONS: [(&str, &str); 2] = [("mute", "yes"), ("loop-file", "inf")];
 
@@ -58,7 +57,7 @@ fn place(client: &MpvClientHandle, size: [u32; 2], rect: Option<[f32; 4]>) {
     ] {
         let property = format!("video-margin-ratio-{side}");
         let value = margin.clamp(0.0, 1.0).to_string();
-        if let Err(error) = client.command(&["set", &property, &value]) {
+        if let Err(error) = client.command_args(&["set", &property, &value]) {
             eprintln!("fluxa: could not place video: {error}");
         }
     }
@@ -85,93 +84,266 @@ unsafe extern "C" fn proc_address(_: *mut c_void, name: *const c_char) -> *mut c
         })
 }
 
-struct Gl {
-    device: wgpu::Device,
-    display: egl::Display,
-    context: egl::Context,
-    surface: Option<egl::Surface>,
-    api: glow::Context,
+pub(super) fn with_gl<R>(
+    device: &wgpu::Device,
+    f: impl FnOnce(&glow::Context) -> R,
+) -> Result<R, String> {
+    let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not a GLES device")?;
+    let gl = hal.context().lock();
+    let vertex_array = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
+    unsafe {
+        for unit in 0..gl.get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS) as u32 {
+            gl.bind_sampler(unit, None);
+        }
+    }
+    let result = f(&gl);
+    unsafe {
+        gl.bind_vertex_array(
+            std::num::NonZeroU32::new(vertex_array as u32).map(glow::NativeVertexArray),
+        );
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.active_texture(glow::TEXTURE0);
+        gl.disable(glow::SCISSOR_TEST);
+        gl.disable(glow::BLEND);
+    }
+    Ok(result)
 }
 
-unsafe impl Send for Gl {}
+struct Player {
+    render: Option<MpvRenderState>,
+    thread: Option<super::gl_thread::RenderThread>,
+    session: MpvSession,
+    target: Option<(wgpu::Texture, glow::NativeFramebuffer)>,
+    size: [u32; 2],
+    device: wgpu::Device,
+    first_frame: bool,
+    started_at: Option<f64>,
+    advanced: bool,
+    cache_logged: Instant,
+    perf_logged: Instant,
+    drops: [i64; 3],
+    timer: GpuTimer,
+    outside: bool,
+    fps: f64,
+    even: Option<f64>,
+}
 
-impl Gl {
-    fn new(device: &wgpu::Device) -> Result<Self, String> {
-        let hal = unsafe { device.as_hal::<Gles>() }.ok_or("not a GLES device")?;
-        let adapter = hal.context();
-        let instance = adapter.egl_instance().ok_or("no EGL instance")?;
-        let display = *adapter.raw_display().ok_or("no EGL display")?;
-        let shared = unsafe { egl::Context::from_ptr(adapter.raw_context()) };
-        let query = |attribute| {
-            instance
-                .query_context(display, shared, attribute)
-                .map_err(|error| format!("EGL context query failed: {error}"))
+#[derive(Default)]
+struct GpuTimer {
+    pending: std::collections::VecDeque<glow::NativeQuery>,
+    free: Vec<glow::NativeQuery>,
+    unsupported: bool,
+    gpu_ns: Vec<u64>,
+    cpu_ns: Vec<u64>,
+}
+
+const TIME_ELAPSED_EXT: u32 = 0x88BF;
+const GPU_DISJOINT_EXT: u32 = 0x8FBB;
+
+impl GpuTimer {
+    fn begin(&mut self, gl: &glow::Context) -> bool {
+        if self.unsupported {
+            return false;
+        }
+        let query = match self.free.pop() {
+            Some(query) => query,
+            None => match unsafe { gl.create_query() } {
+                Ok(query) => query,
+                Err(_) => {
+                    self.unsupported = true;
+                    return false;
+                }
+            },
         };
-        let config = instance
-            .choose_first_config(
-                display,
-                &[egl::CONFIG_ID, query(egl::CONFIG_ID)?, egl::NONE],
-            )
-            .ok()
-            .flatten()
-            .ok_or("no EGL config for the video context")?;
-        instance
-            .bind_api(query(egl::CONTEXT_CLIENT_TYPE)? as egl::Enum)
-            .map_err(|error| format!("EGL API unavailable: {error}"))?;
-        let attributes = adapter
-            .context_attributes()
-            .ok_or("no EGL context attributes")?;
-        let context = instance
-            .create_context(display, config, Some(shared), attributes)
-            .map_err(|error| format!("no shared video context: {error}"))?;
-        let surface = instance
-            .create_pbuffer_surface(display, config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE])
-            .ok();
-        instance
-            .make_current(display, surface, surface, Some(context))
-            .map_err(|error| format!("video context unusable: {error}"))?;
-        let api = unsafe {
-            glow::Context::from_loader_function(|name| wgpu::hal::gles::gl_address(name))
-        };
-        Ok(Self {
-            device: device.clone(),
-            display,
-            context,
-            surface,
-            api,
-        })
+        unsafe {
+            while gl.get_error() != glow::NO_ERROR {}
+            gl.begin_query(TIME_ELAPSED_EXT, query);
+            if gl.get_error() != glow::NO_ERROR {
+                self.unsupported = true;
+                gl.delete_query(query);
+                return false;
+            }
+        }
+        self.pending.push_back(query);
+        true
     }
 
-    fn with_instance(&self, f: impl FnOnce(&egl::DynamicInstance<egl::EGL1_4>)) {
-        if let Some(hal) = unsafe { self.device.as_hal::<Gles>() }
-            && let Some(instance) = hal.context().egl_instance()
-        {
-            f(instance);
+    fn end(&mut self, gl: &glow::Context) {
+        unsafe { gl.end_query(TIME_ELAPSED_EXT) };
+    }
+
+    fn collect(&mut self, gl: &glow::Context) {
+        let disjoint = unsafe { gl.get_parameter_i32(GPU_DISJOINT_EXT) } != 0;
+        while let Some(&query) = self.pending.front() {
+            let ready =
+                unsafe { gl.get_query_parameter_u32(query, glow::QUERY_RESULT_AVAILABLE) } != 0;
+            if !ready {
+                break;
+            }
+            let ns = unsafe { gl.get_query_parameter_u32(query, glow::QUERY_RESULT) };
+            self.pending.pop_front();
+            self.free.push(query);
+            if !disjoint {
+                self.gpu_ns.push(u64::from(ns));
+            }
         }
     }
 
-    fn enter(&self) {
-        self.with_instance(|instance| {
-            if let Err(error) =
-                instance.make_current(self.display, self.surface, self.surface, Some(self.context))
-            {
-                eprintln!("fluxa: video context lost: {error}");
+    fn line(&mut self) -> String {
+        fn summary(values: &mut Vec<u64>) -> String {
+            if values.is_empty() {
+                return "none".into();
             }
-        });
+            values.sort_unstable();
+            let ms = |ns: u64| ns as f64 / 1e6;
+            let line = format!(
+                "avg {:.1} ms, p90 {:.1}, max {:.1} ({} frames)",
+                ms(values.iter().sum::<u64>() / values.len() as u64),
+                ms(values[values.len() * 9 / 10]),
+                ms(values[values.len() - 1]),
+                values.len()
+            );
+            values.clear();
+            line
+        }
+        let gpu = if self.unsupported {
+            "no timer".to_owned()
+        } else {
+            summary(&mut self.gpu_ns)
+        };
+        format!("GPU {gpu} | CPU {}", summary(&mut self.cpu_ns))
+    }
+}
+
+impl Player {
+    fn perf_line(&mut self) -> String {
+        let client = self.session.client();
+        let count = |name: &str| {
+            client
+                .diagnostic(name)
+                .and_then(|value| value.trim().parse::<i64>().ok())
+                .unwrap_or(0)
+        };
+        let now = [
+            count("frame-drop-count"),
+            count("decoder-frame-drop-count"),
+            count("vo-delayed-frame-count"),
+        ];
+        let [drawing, decoder, late] = [0, 1, 2].map(|at| now[at] - self.drops[at]);
+        self.drops = now;
+        format!(
+            "mpv 10s: dropped {drawing} at drawing, {decoder} in the decoder, {late} late | \
+             drawing a new frame: {}",
+            self.timer.line()
+        )
     }
 
-    fn frame(&self, size: [u32; 2]) -> Result<Frame, String> {
-        let gl = &self.api;
-        let (name, framebuffer) = unsafe {
-            let name = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(name));
-            gl.tex_storage_2d(
-                glow::TEXTURE_2D,
-                1,
-                glow::RGBA8,
-                size[0] as i32,
-                size[1] as i32,
-            );
+    fn presented(&mut self, on_plane: bool) -> bool {
+        if !self.first_frame {
+            return false;
+        }
+        if !on_plane || self.advanced {
+            return true;
+        }
+        let Some(at) = self
+            .session
+            .client()
+            .fast_position_status()
+            .time_pos
+            .and_then(|value| value.parse::<f64>().ok())
+        else {
+            return false;
+        };
+        let from = *self.started_at.get_or_insert(at);
+        self.advanced = at > from + 0.1;
+        self.advanced
+    }
+
+    fn open(
+        device: &wgpu::Device,
+        platform: &[(&str, String)],
+        size: [u32; 2],
+        url: &str,
+        extra: &[(&str, &str)],
+        start_at: Option<f64>,
+        preview: bool,
+        plan: &ThumbnailPlan,
+        audio: &[(String, String)],
+        threaded: bool,
+    ) -> Result<Self, String> {
+        let options: Vec<(&str, &str)> = OPTIONS
+            .iter()
+            .copied()
+            .chain(platform.iter().map(|(name, value)| (*name, value.as_str())))
+            .chain(extra.iter().copied())
+            .collect();
+        let (client, render) = MpvClientHandle::new_embedded(&options)?;
+        let (mut render, thread) = if threaded {
+            match super::gl_thread::RenderThread::start(device, size, render, proc_address) {
+                Ok(thread) => (None, Some(thread)),
+                Err((error, Some(render))) => {
+                    eprintln!("video drawing thread: not used ({error})");
+                    (Some(render), None)
+                }
+                Err((error, None)) => return Err(format!("video drawing thread: {error}")),
+            }
+        } else {
+            (Some(render), None)
+        };
+        let target = match render.as_mut() {
+            Some(render) => Some(Self::target(device, size, render)?),
+            None => None,
+        };
+        client.apply_options(audio)?;
+        client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
+        let mut session = MpvSession::prepare(client, url, start_at, preview, plan)?;
+        if thread.is_none() {
+            session.start()?;
+        }
+        Ok(Self {
+            render,
+            thread,
+            session,
+            target,
+            size,
+            device: device.clone(),
+            first_frame: false,
+            started_at: None,
+            advanced: false,
+            cache_logged: Instant::now(),
+            perf_logged: Instant::now(),
+            drops: [0; 3],
+            timer: GpuTimer::default(),
+            outside: false,
+            fps: 0.0,
+            even: None,
+        })
+    }
+
+    fn target(
+        device: &wgpu::Device,
+        size: [u32; 2],
+        render: &mut MpvRenderState,
+    ) -> Result<(wgpu::Texture, glow::NativeFramebuffer), String> {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("mpv overlay"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let name = match unsafe { texture.as_hal::<Gles>() }.map(|hal| hal.inner.clone()) {
+            Some(wgpu::hal::gles::TextureInner::Texture { raw, .. }) => raw,
+            _ => return Err("mpv overlay is not a GL texture".into()),
+        };
+        let framebuffer = with_gl(device, |gl| unsafe {
             let framebuffer = gl.create_framebuffer()?;
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
             gl.framebuffer_texture_2d(
@@ -181,181 +353,120 @@ impl Gl {
                 Some(name),
                 0,
             );
-            gl.clear_color(0.0, 0.0, 0.0, 0.0);
-            gl.clear(glow::COLOR_BUFFER_BIT);
-            gl.finish();
-            (name, framebuffer)
-        };
-        let extent = wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        };
-        let texture = unsafe {
-            let hal = self.device.as_hal::<Gles>().ok_or("not a GLES device")?;
-            hal.texture_from_raw(
-                name.0,
-                &wgpu::hal::TextureDescriptor {
-                    label: Some("mpv overlay"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUses::RESOURCE | wgpu::TextureUses::COLOR_TARGET,
-                    memory_flags: wgpu::hal::MemoryFlags::empty(),
-                    view_formats: Vec::new(),
-                },
-                None,
-            )
-        };
-        let texture = unsafe {
-            self.device.create_texture_from_hal::<Gles>(
-                texture,
-                &wgpu::TextureDescriptor {
-                    label: Some("mpv overlay"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                },
-                wgpu::TextureUses::RESOURCE,
-            )
-        };
-        Ok(Frame {
-            texture,
-            framebuffer,
-        })
-    }
-}
-
-impl Drop for Gl {
-    fn drop(&mut self) {
-        self.with_instance(|instance| {
-            let _ = instance.make_current(self.display, None, None, None);
-            let _ = instance.destroy_context(self.display, self.context);
-            if let Some(surface) = self.surface {
-                let _ = instance.destroy_surface(self.display, surface);
-            }
-        });
-    }
-}
-
-struct Frame {
-    texture: wgpu::Texture,
-    framebuffer: glow::NativeFramebuffer,
-}
-
-struct Player {
-    render: MpvRenderState,
-    session: MpvSession,
-    frames: Vec<Frame>,
-    next: usize,
-    first_frame: bool,
-    started_at: Option<f64>,
-    advanced: bool,
-    cache_logged: Instant,
-}
-
-impl Player {
-    fn presented(&mut self, on_plane: bool) -> bool {
-        if !self.first_frame {
-            return false;
-        }
-        if !on_plane || self.advanced {
-            return true;
-        }
-        let at = self
-            .session
-            .client()
-            .fast_position_status()
-            .time_pos
-            .and_then(|value| value.parse::<f64>().ok())
-            .unwrap_or(0.0);
-        let from = *self.started_at.get_or_insert(at);
-        self.advanced = at > from + 0.1;
-        self.advanced
+            render.create_opengl_context(proc_address)?;
+            Ok::<_, String>(framebuffer)
+        })??;
+        Ok((texture, framebuffer))
     }
 
-    fn open(
-        gl: &Gl,
-        platform: &[(&str, String)],
-        size: [u32; 2],
-        url: &str,
-        extra: &[(&str, &str)],
-        start_at: Option<f64>,
-        preview: bool,
-        plan: &ThumbnailPlan,
-        audio: &[(String, String)],
-    ) -> Result<Self, String> {
-        let options: Vec<(&str, &str)> = OPTIONS
-            .iter()
-            .copied()
-            .chain(platform.iter().map(|(name, value)| (*name, value.as_str())))
-            .chain(extra.iter().copied())
-            .collect();
-        let frames = (0..FRAMES)
-            .map(|_| gl.frame(size))
-            .collect::<Result<Vec<_>, _>>()?;
-        gl.enter();
-        let (client, mut render) = MpvClientHandle::new_embedded(&options)?;
-        render.create_opengl_context(proc_address)?;
-        client.apply_options(audio)?;
-        client.set_http_headers(&fluxa_effects::cached_stream_headers(url))?;
-        let session = MpvSession::open(client, url, start_at, preview, plan)?;
-        Ok(Self {
-            render,
-            session,
-            frames,
-            next: 0,
-            first_frame: false,
-            started_at: None,
-            advanced: false,
-            cache_logged: Instant::now(),
-        })
-    }
-
-    fn close(self, gl: &Gl) {
+    fn close(self) -> Option<JoinHandle<()>> {
         let Self {
             render,
+            thread,
             mut session,
-            frames,
+            target,
+            device,
+            timer,
             ..
         } = self;
-        gl.enter();
         session.stop();
-        drop(render);
-        for frame in &frames {
-            unsafe { gl.api.delete_framebuffer(frame.framebuffer) };
+        if let Some(thread) = thread {
+            thread.stop();
         }
-        drop(session);
+        let _ = with_gl(&device, |gl| unsafe {
+            drop(render);
+            if let Some((_, framebuffer)) = target {
+                gl.delete_framebuffer(framebuffer);
+            }
+            for query in timer.pending.into_iter().chain(timer.free) {
+                gl.delete_query(query);
+            }
+        });
+        let began = Instant::now();
+        std::thread::Builder::new()
+            .name("mpv-end".into())
+            .spawn(move || {
+                drop(session);
+                eprintln!("fluxa: mpv ended in {:?}", began.elapsed());
+            })
+            .ok()
     }
 
-    fn draw(&mut self, gl: &Gl) -> Result<Option<wgpu::TextureView>, String> {
+    fn draw(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
+        let began = Instant::now();
         self.session.events()?;
-        if !self.render.take_opengl_update() {
+        slow("mpv's messages", began);
+        if let Some(thread) = self.thread.as_mut() {
+            match thread.poll_start() {
+                None => {}
+                Some(Ok(())) => {
+                    eprintln!("video drawing thread: started");
+                    self.session.start()?;
+                }
+                Some(Err((error, render))) => {
+                    eprintln!("video drawing thread: not used ({error})");
+                    if let Some(thread) = self.thread.take() {
+                        thread.stop();
+                    }
+                    let Some(mut render) = render else {
+                        return Err(format!("video drawing thread: {error}"));
+                    };
+                    self.target = Some(Self::target(device, self.size, &mut render)?);
+                    self.render = Some(render);
+                    self.session.start()?;
+                    return Ok(None);
+                }
+            }
+        }
+        if let Some(thread) = self.thread.as_mut() {
+            thread.drain_cpu(&mut self.timer.cpu_ns);
+            let began = Instant::now();
+            let view = thread.take(device);
+            slow("taking the picture", began);
+            if view.is_some() {
+                self.first_frame = true;
+            }
+            return Ok(view);
+        }
+        let (Some(render), Some((texture, framebuffer))) = (self.render.as_mut(), &self.target)
+        else {
+            return Ok(None);
+        };
+        if !render.take_opengl_update() {
             return Ok(None);
         }
-        let frame = &self.frames[self.next];
-        let size = [frame.texture.width() as i32, frame.texture.height() as i32];
-        gl.enter();
-        if !self
-            .render
-            .render_opengl_frame(frame.framebuffer.0.get(), size[0], size[1])?
-        {
+        let size = [texture.width() as i32, texture.height() as i32];
+        let framebuffer = framebuffer.0.get();
+        let timer = &mut self.timer;
+        let drawn = with_gl(device, |gl| {
+            timer.collect(gl);
+            let timing = timer.begin(gl);
+            let began = Instant::now();
+            let drawn = render.render_opengl_frame(framebuffer, size[0], size[1]);
+            if timing {
+                timer.end(gl);
+            }
+            if matches!(drawn, Ok(true)) {
+                timer.cpu_ns.push(began.elapsed().as_nanos() as u64);
+                render.report_swap();
+            }
+            drawn
+        })??;
+        if !drawn {
             return Ok(None);
         }
-        self.render.report_swap();
-        unsafe { gl.api.finish() };
-        let view = frame.texture.create_view(&Default::default());
-        self.next = (self.next + 1) % self.frames.len();
         self.first_frame = true;
-        Ok(Some(view))
+        Ok(Some(texture.create_view(&Default::default())))
     }
+}
+
+struct Waiting {
+    device: wgpu::Device,
+    url: String,
+    extra: Vec<(String, String)>,
+    start_at: Option<f64>,
+    preview: bool,
+    commands: Vec<VideoCommand>,
 }
 
 pub struct GlVideo {
@@ -363,7 +474,8 @@ pub struct GlVideo {
     size: [u32; 2],
     player: Option<Player>,
     retired: Option<Player>,
-    gl: Option<Gl>,
+    ending: Option<JoinHandle<()>>,
+    waiting: Option<Waiting>,
     error: Option<String>,
     blocked: Option<String>,
     playing: Arc<AtomicBool>,
@@ -373,25 +485,126 @@ pub struct GlVideo {
     start: Option<f64>,
     device_audio: fn() -> Value,
     audio: Vec<(String, String)>,
+    audio_languages: String,
+    subtitles: Vec<(&'static str, String)>,
+    threaded: bool,
+    calm: super::video_path::Calm,
+    speed: f64,
+}
+
+fn more_behind() -> bool {
+    const NEEDED_KB: u64 = 350 * 1024;
+    let free = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| {
+            let line = text
+                .lines()
+                .find_map(|line| line.strip_prefix("MemAvailable:"))?;
+            line.split_whitespace().next()?.parse::<u64>().ok()
+        });
+    let more = free.is_some_and(|free| free >= NEEDED_KB);
+    eprintln!(
+        "kept behind the picture: {} MB ({} MB free)",
+        if more { 90 } else { 50 },
+        free.unwrap_or(0) / 1024
+    );
+    more
+}
+
+fn slow(step: &str, began: Instant) {
+    let took = began.elapsed().as_millis();
+    if took >= 12 {
+        eprintln!("UI thread: {step} took {took} ms");
+    }
 }
 
 impl GlVideo {
+    fn match_path(&mut self) {
+        let Some(player) = self.player.as_mut() else {
+            return;
+        };
+        let outside = player
+            .thread
+            .as_ref()
+            .is_some_and(|thread| thread.outside());
+        if outside && !player.outside {
+            let client = player.session.client();
+            let fps = client.film_rate().or_else(|| client.told_rate());
+            player.fps = fps.unwrap_or(24000.0 / 1001.0);
+        }
+        if outside != player.outside {
+            let ahead = if outside { "0.08" } else { "0" };
+            let args = ["set", "video-queue-offset", ahead]
+                .map(str::to_owned)
+                .to_vec();
+            if let Err(error) = player.session.command(VideoCommand::Mpv(args)) {
+                eprintln!("fluxa: video-queue-offset not set: {error}");
+            }
+        }
+        player.outside = outside;
+        super::video_path::set_outside(outside);
+        self.match_screen(outside);
+    }
+
+    fn match_screen(&mut self, outside: bool) {
+        let normal = self.speed == 1.0;
+        let Some(player) = self.player.as_mut() else {
+            return;
+        };
+        if !outside || !normal || player.even.is_some() || player.fps <= 0.0 {
+            return;
+        }
+        let Some(speed) = super::video_path::even_speed(player.fps) else {
+            return;
+        };
+        player.even = Some(speed);
+        eprintln!(
+            "video path: {:.3} fps plays at {speed:.6} to fit the screen",
+            player.fps
+        );
+        if (speed - 1.0).abs() > 1e-5 {
+            self.set_speed(speed, false);
+        }
+    }
+
+    fn set_speed(&mut self, speed: f64, stretch: bool) {
+        let Some(player) = self.player.as_mut() else {
+            return;
+        };
+        let stretch = if stretch { "yes" } else { "no" };
+        for (name, value) in [
+            ("audio-pitch-correction", stretch.to_owned()),
+            ("speed", speed.to_string()),
+        ] {
+            let args = vec!["set".to_owned(), name.to_owned(), value];
+            if let Err(error) = player.session.command(VideoCommand::Mpv(args)) {
+                eprintln!("fluxa: {name} not set: {error}");
+            }
+        }
+    }
+
     pub fn new(size: [u32; 2], options: Vec<(&'static str, String)>) -> Self {
         Self {
             options,
             size,
             player: None,
             retired: None,
-            gl: None,
+            ending: None,
+            waiting: None,
             error: None,
             blocked: None,
             playing: Arc::default(),
             plane: false,
             plan: ThumbnailPlan::default(),
+            subtitles: Vec::new(),
+            threaded: false,
+            calm: Default::default(),
+            speed: 1.0,
             rect: None,
             start: None,
             device_audio: || Value::Null,
             audio: Vec::new(),
+            audio_languages: String::new(),
         }
     }
 
@@ -415,23 +628,34 @@ impl GlVideo {
     ) {
         self.close();
         self.reap();
+        if self
+            .ending
+            .as_ref()
+            .is_some_and(|ending| !ending.is_finished())
+        {
+            self.error = None;
+            self.waiting = Some(Waiting {
+                device: device.clone(),
+                url: url.to_owned(),
+                extra: extra
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect(),
+                start_at,
+                preview,
+                commands: Vec::new(),
+            });
+            return;
+        }
+        self.ending = None;
         self.error = None;
+        self.speed = 1.0;
+        super::video_path::set_frame_rate(None, None);
         if let Some(reason) = self.blocked.clone() {
             return self.fail(reason);
         }
-        if self.gl.as_ref().is_none_or(|gl| gl.device != *device) {
-            self.gl = None;
-            match Gl::new(device) {
-                Ok(gl) => self.gl = Some(gl),
-                Err(error) => return self.fail(error),
-            }
-        }
-        let Some(gl) = self.gl.as_ref() else {
-            return;
-        };
-        gl.enter();
         match Player::open(
-            gl,
+            device,
             &self.options,
             self.size,
             url,
@@ -440,6 +664,7 @@ impl GlVideo {
             preview,
             &self.plan,
             &self.audio,
+            self.threaded && !preview,
         ) {
             Ok(player) => {
                 if self.rect.is_some() {
@@ -448,6 +673,28 @@ impl GlVideo {
                 self.player = Some(player);
             }
             Err(error) => self.fail(error),
+        }
+    }
+
+    fn open_waiting(&mut self) {
+        if self
+            .ending
+            .as_ref()
+            .is_some_and(|ending| !ending.is_finished())
+        {
+            return;
+        }
+        let Some(next) = self.waiting.take() else {
+            return;
+        };
+        let extra: Vec<_> = next
+            .extra
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        self.open(&next.device, &next.url, &extra, next.start_at, next.preview);
+        for command in next.commands {
+            VideoBackend::command(self, command);
         }
     }
 
@@ -468,13 +715,13 @@ impl GlVideo {
 
     fn close(&mut self) {
         self.playing.store(false, Ordering::Relaxed);
+        self.waiting = None;
         let Some(player) = self.player.take() else {
             return;
         };
+        super::video_path::set_outside(false);
         if !self.plane {
-            if let Some(gl) = self.gl.as_ref() {
-                player.close(gl);
-            }
+            self.ending = player.close();
             return;
         }
         if let Err(error) = player
@@ -488,16 +735,88 @@ impl GlVideo {
     }
 }
 
+impl Drop for GlVideo {
+    fn drop(&mut self) {
+        self.close();
+        VideoBackend::reap(self);
+        if let Some(ending) = self.ending.take() {
+            let _ = fluxa_mpv::while_serving(|| ending.join());
+        }
+    }
+}
+
+fn tv_options() -> Vec<(&'static str, String)> {
+    let mut options = vec![
+        ("vd-lavc-dr", "auto".to_owned()),
+        ("demuxer-spare-back-secs", "30".to_owned()),
+        ("video-timing-offset", "0.05".to_owned()),
+        ("vd-queue-max-secs", "1".to_owned()),
+        ("video-queue-offset", "0".to_owned()),
+    ];
+    if let Ok(dir) = std::env::var("FLUXA_DATA_DIR") {
+        let shaders = std::path::Path::new(&dir).join("mpv-shaders");
+        let _ = std::fs::create_dir_all(&shaders);
+        options.push((
+            "gpu-shader-cache-dir",
+            shaders.to_string_lossy().into_owned(),
+        ));
+    }
+    options
+}
+
+fn sound_options(settings: &Value, output: &Value, tv: bool) -> Vec<(String, String)> {
+    let chosen = settings
+        .get("tvAudio")
+        .and_then(Value::as_str)
+        .filter(|_| tv);
+    let output = match chosen {
+        Some("stereo") => serde_json::json!({ "maxChannels": 2 }),
+        Some("surround") => serde_json::json!({"passthrough": ["eac3", "ac3"], "maxChannels": 8}),
+        Some("dolby") => {
+            serde_json::json!({"passthrough": ["ac3"], "maxChannels": 2, "ac3Encode": true})
+        }
+        _ => output.clone(),
+    };
+    let Some(plan) = video_plan(settings, &output) else {
+        return Vec::new();
+    };
+    mpv_options(&plan)
+        .into_iter()
+        .filter(|(name, _)| !tv || name.starts_with("audio-") || name == "af")
+        .map(|(name, value)| {
+            if tv && name == "audio-channels" && value.starts_with("7.1") {
+                (name, "auto".to_owned())
+            } else {
+                (name, value)
+            }
+        })
+        .collect()
+}
+
 impl VideoBackend for GlVideo {
     fn configure(&mut self, settings: &Value) {
-        if let Some(plan) = video_plan(settings, &(self.device_audio)()) {
-            self.audio = mpv_options(&plan);
+        self.audio = sound_options(settings, &(self.device_audio)(), self.plane);
+        if self.plane {
+            self.subtitles = tv_options();
+            self.threaded = true;
         }
     }
 
     fn load(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         let start = self.start.take();
-        self.open(device, url, &[], start, false);
+        let subtitles = self.subtitles.clone();
+        let languages = std::mem::take(&mut self.audio_languages);
+        let extra: Vec<(&str, &str)> = (!languages.is_empty())
+            .then_some(("alang", languages.as_str()))
+            .into_iter()
+            .chain(subtitles.iter().map(|(k, v)| (*k, v.as_str())))
+            .chain((self.plane && more_behind()).then_some(("demuxer-max-back-bytes", "90MiB")))
+            .collect();
+        self.open(device, url, &extra, start, false);
+    }
+
+    fn audio_languages(&mut self, languages: Vec<String>) {
+        self.audio_languages = languages.join(",");
     }
 
     fn start_at(&mut self, seconds: f64) -> bool {
@@ -505,12 +824,12 @@ impl VideoBackend for GlVideo {
         true
     }
 
-    fn previews(&self) -> bool {
-        self.plane
-    }
-
     fn starts_at(&self) -> bool {
         true
+    }
+
+    fn previews(&self) -> bool {
+        self.plane
     }
 
     fn load_preview(&mut self, _instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
@@ -525,9 +844,12 @@ impl VideoBackend for GlVideo {
     }
 
     fn preview_needs_render(&self) -> bool {
-        self.player
-            .as_ref()
-            .is_some_and(|player| player.render.opengl_update_pending())
+        self.player.as_ref().is_some_and(|player| {
+            player
+                .render
+                .as_ref()
+                .is_some_and(MpvRenderState::opengl_update_pending)
+        })
     }
 
     fn stop(&mut self) {
@@ -540,14 +862,26 @@ impl VideoBackend for GlVideo {
     }
 
     fn reap(&mut self) {
-        if let Some(player) = self.retired.take()
-            && let Some(gl) = self.gl.as_ref()
-        {
-            player.close(gl);
+        if let Some(player) = self.retired.take() {
+            let started = Instant::now();
+            self.ending = player.close();
+            eprintln!("fluxa: player torn down in {:?}", started.elapsed());
         }
     }
 
     fn command(&mut self, command: VideoCommand) {
+        if let VideoCommand::SetSpeed(speed) = &command {
+            self.speed = *speed;
+            if let Some(player) = self.player.as_mut()
+                && player.even.take().is_some()
+            {
+                return self.set_speed(*speed, true);
+            }
+        }
+        if let Some(waiting) = self.waiting.as_mut() {
+            waiting.commands.push(command);
+            return;
+        }
         let Some(player) = self.player.as_mut() else {
             return;
         };
@@ -557,8 +891,41 @@ impl VideoBackend for GlVideo {
         }
     }
 
-    fn render(&mut self, _device: &wgpu::Device) -> Option<wgpu::TextureView> {
-        match self.player.as_mut()?.draw(self.gl.as_ref()?) {
+    fn picture_ready(&self) -> Option<bool> {
+        if !self.plane {
+            return None;
+        }
+        let player = self.player.as_ref()?;
+        if !player.first_frame {
+            return None;
+        }
+        if self.calm.drawing() {
+            return Some(true);
+        }
+        Some(match (player.thread.as_ref(), player.render.as_ref()) {
+            (Some(thread), _) => thread.has_ready(),
+            (None, Some(render)) => render.opengl_update_pending(),
+            (None, None) => true,
+        })
+    }
+
+    fn beside_window(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|player| player.first_frame && player.outside)
+            && !self.calm.drawing()
+    }
+
+    fn window_stale(&mut self, still: bool) -> bool {
+        let outside = self.player.as_ref().is_some_and(|player| player.outside);
+        self.calm.draw(still && outside)
+    }
+
+    fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView> {
+        let began = Instant::now();
+        self.match_path();
+        slow("fitting the video path", began);
+        match self.player.as_mut()?.draw(device) {
             Ok(view) => view,
             Err(error) => {
                 self.fail(error);
@@ -568,22 +935,34 @@ impl VideoBackend for GlVideo {
     }
 
     fn status(&mut self) -> VideoStatus {
+        self.open_waiting();
         let on_plane = self.plane;
         let status = match self.player.as_mut() {
             Some(player) => {
                 if player.first_frame && player.cache_logged.elapsed().as_secs() >= 3 {
                     player.cache_logged = Instant::now();
-                    let cache = player.session.client().status();
+                    let client = player.session.client();
+                    let cache = client.fast_position_status();
                     eprintln!(
                         "cache: ahead {:?}s, speed {:?} B/s, video {:?} b/s, audio {:?} b/s",
                         cache.demuxer_cache_duration,
                         cache.cache_speed,
-                        cache.video_bitrate,
-                        cache.audio_bitrate
+                        client.diagnostic("video-bitrate"),
+                        client.diagnostic("audio-bitrate")
                     );
+                    client.ask_diagnostics();
+                }
+                if player.first_frame && player.perf_logged.elapsed().as_secs() >= 10 {
+                    player.perf_logged = Instant::now();
+                    eprintln!("{}", player.perf_line());
                 }
                 let has_frame = player.presented(on_plane);
-                player.session.status(has_frame, self.error.clone())
+                let status = player.session.status(has_frame, self.error.clone());
+                if !player.first_frame {
+                    let client = player.session.client();
+                    super::video_path::set_frame_rate(client.film_rate(), client.told_rate());
+                }
+                status
             }
             None => VideoStatus {
                 error: self.error.clone(),
@@ -602,15 +981,8 @@ impl VideoBackend for GlVideo {
             .map_or(0, |player| player.session.track_count())
     }
 
-    fn tracks(&mut self) -> Vec<VideoTrack> {
-        self.player
-            .as_ref()
-            .map(|player| player.session.tracks())
-            .unwrap_or_default()
-    }
-
-    fn stats(&mut self) -> Option<PlaybackStats> {
-        Some(self.player.as_ref()?.session.stats())
+    fn past_lines(&mut self) -> Option<String> {
+        self.player.as_mut()?.session.past_lines()
     }
 
     fn dialogue(&mut self) -> Vec<String> {
@@ -618,15 +990,6 @@ impl VideoBackend for GlVideo {
             .as_ref()
             .map(|player| player.session.dialogue())
             .unwrap_or_default()
-    }
-
-    fn analyze_audio(
-        &mut self,
-        url: &str,
-        start: f64,
-        length: f64,
-    ) -> Option<Receiver<Option<SpeechEnergy>>> {
-        Some(mpv::analyze_audio(url, start, length))
     }
 
     fn analyze_voice(
@@ -646,6 +1009,32 @@ impl VideoBackend for GlVideo {
         length: f64,
     ) -> Option<Receiver<Option<ExtractedSubtitle>>> {
         Some(mpv::extract_subtitle(url, track, start, length))
+    }
+
+    fn tracks(&mut self) -> Vec<VideoTrack> {
+        self.player
+            .as_ref()
+            .map(|player| player.session.tracks())
+            .unwrap_or_default()
+    }
+
+    fn tracks_version(&self) -> u64 {
+        self.player
+            .as_ref()
+            .map_or(0, |player| player.session.tracks_version())
+    }
+
+    fn stats(&mut self) -> Option<PlaybackStats> {
+        Some(self.player.as_mut()?.session.stats())
+    }
+
+    fn analyze_audio(
+        &mut self,
+        url: &str,
+        start: f64,
+        length: f64,
+    ) -> Option<Receiver<Option<SpeechEnergy>>> {
+        Some(mpv::analyze_audio(url, start, length))
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {

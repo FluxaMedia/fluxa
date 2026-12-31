@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 mod logbook;
 
-pub use logbook::Level;
+pub use logbook::{Level, flush_within as flush_log};
 
 const LOG_LINES: usize = 4000;
 const PENDING_LIMIT: usize = 8;
@@ -134,7 +134,14 @@ pub fn log(line: &str) {
 }
 
 pub fn record(level: Level, target: &str, message: &str) {
-    let line = logbook::format(level, target, &scrub::line(message));
+    write(logbook::format(level, target, &scrub::line(message)));
+}
+
+pub fn stamped(message: &str) -> String {
+    logbook::format(Level::Info, "host", &scrub::line(message))
+}
+
+pub fn write(line: String) {
     logbook::append(&line);
     if let Ok(mut lines) = LOG.lock() {
         if lines.len() == LOG_LINES {
@@ -180,6 +187,10 @@ pub fn snapshot() -> String {
 
 pub fn reporting_available() -> bool {
     DSN.is_some_and(|dsn| !dsn.is_empty())
+}
+
+pub fn session_log_is_open() -> bool {
+    logbook::is_open()
 }
 
 pub fn open_session_log(data_dir: &Path) {

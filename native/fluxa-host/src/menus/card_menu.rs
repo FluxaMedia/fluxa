@@ -106,6 +106,7 @@ pub(crate) struct CardMenu {
     target: Target,
     pub(crate) selected: Option<usize>,
     pub(crate) anchor: Pos2,
+    back: Option<u64>,
 }
 
 pub(crate) struct MenuView {
@@ -226,6 +227,7 @@ pub(crate) fn open(state: &mut RendererState, node: u64, anchor: Pos2, keyboard:
         },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
     true
 }
@@ -245,6 +247,7 @@ fn open_profiles(state: &mut RendererState, anchor: Pos2, keyboard: bool) -> boo
         target: Target::Profiles { entries, active },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
     true
 }
@@ -472,11 +475,13 @@ fn open_mark(state: &mut RendererState, raw: u64, anchor: Pos2, keyboard: bool) 
         },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
     true
 }
 
 fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool) -> bool {
+    let node = crate::skins::canonical(node);
     let range = fluxa_ui::NODE_PLAYER_SOURCE_BASE..fluxa_ui::NODE_PLAYER_SOURCE_BASE + 1000;
     if !range.contains(&node) {
         return false;
@@ -505,6 +510,7 @@ fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: boo
         },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
     true
 }
@@ -523,6 +529,7 @@ pub(crate) fn play_on_tv(state: &mut RendererState, then: Then, anchor: Pos2, ke
         target: Target::CastDevices { then, count: 0 },
         selected: keyboard.then_some(0),
         anchor,
+        back: None,
     });
 }
 
@@ -603,6 +610,7 @@ fn open_target(state: &mut RendererState, target: Target, current: usize) {
         target,
         selected: state.keyboard_focus_visible.then_some(current),
         anchor: Pos2::ZERO,
+        back: state.ui.focused(),
     });
 }
 
@@ -635,6 +643,7 @@ pub(crate) fn open_choice(state: &mut RendererState, request: fluxa_ui::ChoiceRe
         target: Target::Choice(request),
         selected: state.keyboard_focus_visible.then(|| current.unwrap_or(0)),
         anchor: Pos2::ZERO,
+        back: state.ui.focused(),
     });
 }
 
@@ -652,6 +661,7 @@ pub(crate) fn open_quit_downloads(state: &mut RendererState) {
         target: Target::QuitDownloads,
         selected: state.keyboard_focus_visible.then_some(0),
         anchor: Pos2::ZERO,
+        back: None,
     });
 }
 
@@ -916,6 +926,7 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
     let Some(menu) = state.card_menu.take() else {
         return;
     };
+    refocus(state, menu.back);
     let (card, entries) = match menu.target {
         Target::Profiles { entries, active } => {
             if let Some(profile) = entries
@@ -1155,7 +1166,7 @@ pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
         },
         KeyInput::Key(Key::Back | Key::Escape)
         | KeyInput::Gamepad(GamepadButton::East | GamepadButton::Select | GamepadButton::West) => {
-            state.card_menu = None;
+            dismiss(state);
         }
         _ => {}
     }
@@ -1199,7 +1210,19 @@ pub(crate) fn wheel(state: &mut RendererState, delta: f32) {
 }
 
 pub(crate) fn dismiss(state: &mut RendererState) {
-    state.card_menu = None;
+    if let Some(menu) = state.card_menu.take() {
+        refocus(state, menu.back);
+    }
+}
+
+fn refocus(state: &mut RendererState, back: Option<u64>) {
+    let Some(node) = back else {
+        return;
+    };
+    rebuild_current_ui(state);
+    if state.ui.node(node).is_some() {
+        state.ui.set_focus(Some(node));
+    }
 }
 
 pub(crate) fn outside(state: &mut RendererState, position: Pos2) -> bool {

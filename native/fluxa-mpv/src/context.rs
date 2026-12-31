@@ -3,6 +3,11 @@ use super::*;
 unsafe extern "C" fn notify_render_update(data: *mut c_void) {
     let state = unsafe { &*data.cast::<MpvFrameState>() };
     state.render_update.store(true, Ordering::Release);
+    if let Ok(waker) = state.waker.lock()
+        && let Some(thread) = waker.as_ref()
+    {
+        thread.unpark();
+    }
 }
 
 impl MpvRenderState {
@@ -62,12 +67,33 @@ impl MpvRenderState {
         }
     }
 
+    pub fn prepare_next_frame(&self) -> bool {
+        const FLUXA_PREPARE: std::ffi::c_int = 1002;
+        if self.render_context.is_null() {
+            return false;
+        }
+        let param = MpvRenderParam {
+            param_type: FLUXA_PREPARE as _,
+            data: std::ptr::null_mut(),
+        };
+        unsafe { (self.api.mpv_render_context_set_parameter)(self.render_context, param) > 0 }
+    }
+
     pub fn create_opengl_context(&mut self, get_proc_address: GlProcAddress) -> Result<(), String> {
+        self.create_opengl_context_with(get_proc_address, false)
+    }
+
+    pub fn create_opengl_context_with(
+        &mut self,
+        get_proc_address: GlProcAddress,
+        advanced: bool,
+    ) -> Result<(), String> {
         let api_type = CString::new("opengl").unwrap();
         let mut init = MpvOpenGlInitParams {
             get_proc_address,
             get_proc_address_ctx: ptr::null_mut(),
         };
+        let mut advanced_control: c_int = c_int::from(advanced);
         let mut params = [
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_API_TYPE,
@@ -76,6 +102,10 @@ impl MpvRenderState {
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
                 data: (&mut init as *mut MpvOpenGlInitParams).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_ADVANCED_CONTROL,
+                data: (&mut advanced_control as *mut c_int).cast(),
             },
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_INVALID,
@@ -111,9 +141,24 @@ impl MpvRenderState {
             || self.frame_state.render_update.load(Ordering::Acquire)
     }
 
+    pub fn wake_on_update(&self, thread: Option<std::thread::Thread>) {
+        if let Ok(mut waker) = self.frame_state.waker.lock() {
+            *waker = thread;
+        }
+    }
+
     pub fn take_opengl_update(&self) -> bool {
         self.api.mpv_render_context_set_update_callback.is_none()
             || self.frame_state.render_update.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn service_opengl_requests(&self) {
+        if !self.render_context.is_null() {
+            unsafe { (self.api.mpv_render_context_update)(self.render_context) };
+        }
+        self.frame_state
+            .render_update
+            .store(true, Ordering::Release);
     }
 
     pub(super) fn create_software_context(&mut self) -> Result<(), String> {

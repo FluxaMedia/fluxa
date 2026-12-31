@@ -374,7 +374,7 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
     use crate::KeyInput;
     use fluxa_renderer::ui::{GamepadButton, Key};
     let focused = state.ui.focused().map(crate::skins::canonical);
-    let on_seek = focused == Some(fluxa_ui::NODE_PLAYER_SEEK);
+    let mut on_seek = focused == Some(fluxa_ui::NODE_PLAYER_SEEK);
     let on_layer = matches!(
         focused,
         Some(fluxa_ui::NODE_PLAYER_CONTROLS | fluxa_ui::NODE_PLAYER_HIDE_CONTROLS)
@@ -392,6 +392,42 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
         KeyInput::Key(Key::Enter) | KeyInput::Gamepad(GamepadButton::South)
     );
     let visible = player.controls_visible();
+    if !visible {
+        player.bar_only = direction != 0.0;
+    } else if player.bar_only && direction == 0.0 && !ok {
+        player.bar_only = false;
+        player.touch();
+        return KeyOutcome::Handled;
+    }
+    let down = matches!(
+        input,
+        KeyInput::Key(Key::Down) | KeyInput::Gamepad(GamepadButton::DPadDown)
+    );
+    if down
+        && visible
+        && player.status.has_frame
+        && player.panel.is_none()
+        && state.ui.focus_is_lowest()
+    {
+        player.hide();
+        return KeyOutcome::Handled;
+    }
+    player.left_seek_bar &= visible;
+    if direction == 0.0 && !ok && visible {
+        player.on_seek_bar = false;
+        player.left_seek_bar = true;
+    }
+    on_seek |= visible && player.on_seek_bar;
+    let on_card = matches!(
+        focused,
+        Some(fluxa_ui::NODE_PLAYER_NEXT_PLAY | fluxa_ui::NODE_PLAYER_NEXT_DISMISS)
+    );
+    on_seek |= visible
+        && direction != 0.0
+        && player.status.has_frame
+        && player.panel.is_none()
+        && !player.left_seek_bar
+        && !on_card;
     if ok && !visible {
         if let Some(node) = player.overlay.card_node() {
             activate(state, node);
@@ -408,7 +444,7 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
         player.scrub(direction);
     } else if ok && visible {
         match player.scrub.take() {
-            Some((time, _)) => command(state, VideoCommand::SeekTo(time)),
+            Some((time, _)) => send_scrub(state, time),
             None => command(state, VideoCommand::TogglePause),
         }
     } else if visible && !on_layer {
@@ -417,8 +453,36 @@ pub(super) fn tv_key(state: &mut RendererState, input: crate::KeyInput) -> KeyOu
     } else {
         player.touch();
     }
+    if let Some(player) = state.player.as_mut() {
+        player.on_seek_bar = true;
+    }
     focus_node(state, fluxa_ui::NODE_PLAYER_SEEK);
     KeyOutcome::Handled
+}
+
+pub(super) fn send_scrub(state: &mut RendererState, to: f64) {
+    if let Some(player) = state.player.as_ref() {
+        let from = player.status.position;
+        crate::host_log(format!("seek bar: from {from:.1} to {to:.1} s"));
+    }
+    command(state, VideoCommand::SeekTo(to));
+}
+
+pub(super) fn keep_seek_focus(state: &mut RendererState) {
+    let Some(player) = state.player.as_mut() else {
+        return;
+    };
+    player.left_seek_bar &= player.controls_visible();
+    if !player.on_seek_bar {
+        return;
+    }
+    if !player.controls_visible() || player.panel.is_some() {
+        player.on_seek_bar = false;
+        return;
+    }
+    if state.ui.focused().map(crate::skins::canonical) != Some(fluxa_ui::NODE_PLAYER_SEEK) {
+        focus_node(state, fluxa_ui::NODE_PLAYER_SEEK);
+    }
 }
 
 fn open_menu(state: &mut RendererState, kind: menu::Menu) {
@@ -544,5 +608,91 @@ fn dismiss_panel(state: &mut RendererState) {
     } else if let Some(player) = state.player.as_mut() {
         player.panel = None;
         player.touch();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FluxaHost, KeyInput};
+    use fluxa_renderer::ui::Key;
+
+    fn playing() -> FluxaHost {
+        let host = FluxaHost::new(1.0, None);
+        host.with_state(|state| {
+            let mut player = PlayerSession::new(json!({}));
+            player.status.has_frame = true;
+            player.status.duration = 1448.0;
+            player.status.position = 20.0;
+            player.hide();
+            state.player = Some(player);
+            state.home.form_factor = fluxa_ui::UiFormFactorJson::Tv;
+        });
+        host
+    }
+
+    fn target(host: &FluxaHost) -> Option<f64> {
+        host.with_state(|state| state.player.as_ref()?.scrub.map(|(to, _)| to))
+            .flatten()
+    }
+
+    fn change_track(host: &FluxaHost) {
+        host.with_state(|state| {
+            let args = ["set", "sid", "1"].map(str::to_owned).to_vec();
+            command(state, VideoCommand::Mpv(args));
+        });
+    }
+
+    #[test]
+    fn a_held_key_seeks_with_the_controls_hidden() {
+        let host = playing();
+        host.key_down(KeyInput::Key(Key::Right));
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(40.0));
+    }
+
+    #[test]
+    fn a_held_key_seeks_right_after_a_change_of_track() {
+        let host = playing();
+        change_track(&host);
+        host.key_down(KeyInput::Key(Key::Right));
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(40.0));
+    }
+
+    #[test]
+    fn a_key_held_while_loading_seeks_once_the_picture_is_there() {
+        let host = playing();
+        let picture = |there| {
+            host.with_state(|state| state.player.as_mut().unwrap().status.has_frame = there);
+        };
+        picture(false);
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), None);
+        picture(true);
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(30.0));
+    }
+
+    #[test]
+    fn up_and_down_lead_to_the_buttons() {
+        let host = playing();
+        change_track(&host);
+        host.key_down(KeyInput::Key(Key::Down));
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), None);
+        host.with_state(|state| state.player.as_mut().unwrap().hide());
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), Some(30.0));
+    }
+
+    #[test]
+    fn left_and_right_stay_in_an_open_menu() {
+        let host = playing();
+        host.with_state(|state| {
+            state.player.as_mut().unwrap().panel = Some(Panel::Menu(menu::Menu::Tracks));
+        });
+        host.key_down(KeyInput::Key(Key::Right));
+        assert_eq!(target(&host), None);
     }
 }

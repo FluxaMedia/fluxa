@@ -199,6 +199,9 @@ li, .actions, .player-loading-mark { gap: var(--gap-base); align-items: center; 
 .panel-layer { padding-bottom: var(--space-9); }
 
 .player .skip-layer.above-controls { padding-bottom: calc(150px * var(--spacing)); }
+/* At once: gliding there drew the window 17 times beside the video, each time the controls
+   came or went. */
+.player .skip-layer button, .player .skip-layer button span { reflow: none; transition: none; }
 .player .skip-layer.above-edge { padding-bottom: var(--space-5); }
 .player .slider-track { background: #FFFFFF4D; }
 

@@ -37,6 +37,7 @@ pub(super) struct Overlay {
     pub(super) addon_loaded: Vec<usize>,
     dismissed: Vec<String>,
     tracks_applied: bool,
+    pub(super) chosen_audio: Option<String>,
     last_scrobble: Option<String>,
     last_saved_at_ms: i64,
     last_paused: Option<bool>,
@@ -406,6 +407,46 @@ fn device_languages(profile: &Value) -> Vec<String> {
     languages
 }
 
+fn track_plan(
+    meta: &Value,
+    profile: &Value,
+    chosen_audio: Option<&str>,
+    audio: &[Value],
+    subtitles: &[Value],
+) -> Option<Value> {
+    let field = |key: &str| profile.get(key).cloned().unwrap_or(Value::Null);
+    core_value(
+        "playerTrackPlan",
+        json!({
+            "audioTracks": audio,
+            "subtitleTracks": subtitles,
+            "prefs": {
+                "preferredAudioLanguage": field("preferredAudioLanguage"),
+                "secondaryAudioLanguage": field("secondaryAudioLanguage"),
+                "preferredSubtitleLanguage": field("preferredSubtitleLanguage"),
+                "secondarySubtitleLanguage": field("secondarySubtitleLanguage"),
+                "autoEnableSubtitles": field("autoEnableSubtitles"),
+                "signsOnlySubtitles": field("signsOnlySubtitles"),
+                "animePreferJapaneseAudio": field("animePreferJapaneseAudio"),
+            },
+            "meta": meta,
+            "chosenAudioLanguage": chosen_audio,
+            "lastAudioLanguage": meta.get("lastAudioLanguage"),
+            "lastSubtitleLanguage": meta.get("lastSubtitleLanguage"),
+            "originalLanguage": meta.get("originalLanguage"),
+            "language": meta.get("language"),
+            "country": meta.get("country"),
+            "deviceLanguages": device_languages(profile),
+        }),
+    )
+}
+
+pub(super) fn wanted_audio_languages(meta: &Value, profile: &Value) -> Vec<String> {
+    track_plan(meta, profile, None, &[], &[])
+        .and_then(|plan| serde_json::from_value(plan["audioLanguages"].clone()).ok())
+        .unwrap_or_default()
+}
+
 fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profile: &Value) {
     let tracks = video.tracks();
     if !tracks.iter().any(|track| !track.subtitle) {
@@ -416,7 +457,13 @@ fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profil
         .iter()
         .filter(|track| !track.subtitle)
         .map(|track| {
-            json!({"id": track.id, "language": track.language, "isSelected": track.selected})
+            json!({
+                "id": track.id,
+                "label": track.title,
+                "language": track.language,
+                "isSelected": track.selected,
+                "commentary": track.commentary,
+            })
         })
         .collect();
     let subtitles: Vec<Value> = tracks
@@ -428,32 +475,17 @@ fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profil
                 "label": track.title.clone().unwrap_or_default(),
                 "language": track.language,
                 "forced": track.forced,
+                "format": track.format,
+                "commentary": track.commentary,
             })
         })
         .collect();
-    let field = |key: &str| profile.get(key).cloned().unwrap_or(Value::Null);
-    let meta = &player.meta;
-    let Some(plan) = core_value(
-        "playerTrackPlan",
-        json!({
-            "audioTracks": audio,
-            "subtitleTracks": subtitles,
-            "prefs": {
-                "preferredAudioLanguage": field("preferredAudioLanguage"),
-                "secondaryAudioLanguage": field("secondaryAudioLanguage"),
-                "preferredSubtitleLanguage": field("preferredSubtitleLanguage"),
-                "secondarySubtitleLanguage": field("secondarySubtitleLanguage"),
-                "autoEnableSubtitles": field("autoEnableSubtitles"),
-                "animePreferJapaneseAudio": field("animePreferJapaneseAudio"),
-            },
-            "meta": meta,
-            "lastAudioLanguage": meta.get("lastAudioLanguage"),
-            "lastSubtitleLanguage": meta.get("lastSubtitleLanguage"),
-            "originalLanguage": meta.get("originalLanguage"),
-            "language": meta.get("language"),
-            "country": meta.get("country"),
-            "deviceLanguages": device_languages(profile),
-        }),
+    let Some(plan) = track_plan(
+        &player.meta,
+        profile,
+        player.overlay.chosen_audio.as_deref(),
+        &audio,
+        &subtitles,
     ) else {
         return;
     };
@@ -770,11 +802,17 @@ fn load_addon_subtitles(
         })
         .collect();
     overlay.addon_subtitles = tracks;
+    let playing: Vec<Value> = video
+        .tracks()
+        .iter()
+        .filter(|track| !track.subtitle && track.selected)
+        .map(|track| json!({"id": track.id, "language": track.language, "isSelected": true}))
+        .collect();
     let field = |key: &str| profile.get(key).cloned().unwrap_or(Value::Null);
     let Some(plan) = core_value(
         "playerTrackPlan",
         json!({
-            "audioTracks": [],
+            "audioTracks": playing,
             "subtitleTracks": candidates,
             "prefs": {
                 "preferredSubtitleLanguage": field("preferredSubtitleLanguage"),

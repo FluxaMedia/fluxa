@@ -84,8 +84,10 @@ impl Output {
             hook();
         }
         copied();
-        let _queue = fluxa_renderer::queue_gate::guard();
-        self.queue.present(target);
+        {
+            let _queue = fluxa_renderer::queue_gate::guard();
+            self.queue.present(target);
+        }
         report_partial_support();
         true
     }

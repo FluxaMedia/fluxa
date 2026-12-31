@@ -18,7 +18,11 @@ pub(crate) fn command(state: &mut RendererState, command: VideoCommand) {
     if let Some(player) = state.player.as_mut() {
         player.touch();
         match &command {
-            VideoCommand::Seek(delta) => player.toast_seek(*delta),
+            VideoCommand::Seek(delta) => {
+                player.aim(player.shown_position() + *delta);
+                player.toast_seek(*delta);
+            }
+            VideoCommand::SeekTo(position) => player.aim(*position),
             VideoCommand::ToggleMute => player.toast("muted", f64::from(!player.status.muted)),
             VideoCommand::SetSpeed(rate) => player.toast("speed", *rate),
             _ => {}

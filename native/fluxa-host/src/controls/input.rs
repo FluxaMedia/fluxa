@@ -679,6 +679,9 @@ pub(crate) fn key_down(state: &mut RendererState, input: KeyInput) {
         crate::system::updates::activate_node(state, fluxa_ui::NODE_WHATS_NEW_CLOSE);
         return;
     }
+    if state.card_menu.is_some() && crate::menus::card_menu::key(state, input) {
+        return;
+    }
     if state.player_full()
         && matches!(
             crate::playback::player::key(state, input),

@@ -71,6 +71,10 @@ pub(crate) struct FrameOutput {
 }
 
 impl Gpu {
+    pub(crate) fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+
     pub(crate) fn apply_reduced_motion(&mut self) {
         let reduced = fluxa_ui::reduce_motion();
         if reduced == self.reduced_motion {

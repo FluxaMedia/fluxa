@@ -87,6 +87,7 @@ library!(Ecore, "libecore.so.1", {
     ecore_timer_del: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     ecore_main_loop_thread_safe_call_async: unsafe extern "C" fn(MainCall, *const c_void),
     ecore_event_handler_add: unsafe extern "C" fn(c_int, Handler, *const c_void) -> *mut c_void,
+    ecore_main_loop_thread_safe_call_wait: unsafe extern "C" fn(f64),
 });
 
 pub type VideoHas = unsafe extern "C" fn(*mut c_void, u8);
@@ -123,3 +124,5 @@ pub unsafe fn owned(text: *mut c_char) -> Option<String> {
     unsafe { libc::free(text.cast()) };
     Some(value)
 }
+
+pub static WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

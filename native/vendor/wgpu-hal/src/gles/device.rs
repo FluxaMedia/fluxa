@@ -803,15 +803,63 @@ impl crate::Device for super::Device {
                         .try_into()
                         .expect("Buffer range invalid for GLES");
                     if range_length != 0 {
-                        map_state.mapped = true;
-                        unsafe {
+                        let map = || unsafe {
                             gl.map_buffer_range(
                                 buffer.target,
                                 range_start,
                                 range_length,
                                 buffer.map_flags,
                             )
+                        };
+                        let mut ptr = map();
+                        // Once in a while the S95C's Mali driver maps nothing while
+                        // mpv works in the same share group. Reporting that loses the
+                        // device, and with it the whole screen, so try again first.
+                        let mut tries = 0;
+                        while ptr.is_null() && tries < 25 {
+                            let error = unsafe { gl.get_error() };
+                            if tries == 0 {
+                                #[cfg(native)]
+                                std::eprintln!(
+                                    "GPU buffer {:?} mapped nothing: error {error:#x}, {range_length} of {} bytes, flags {:#x}, {} files open",
+                                    raw,
+                                    buffer.size,
+                                    buffer.map_flags,
+                                    std::fs::read_dir("/proc/self/fd").map_or(0, |d| d.count()),
+                                );
+                            }
+                            // Storage that was never made can still be made; if it
+                            // exists this changes nothing.
+                            if self
+                                .shared
+                                .private_caps
+                                .contains(PrivateCapabilities::BUFFER_ALLOCATION)
+                            {
+                                unsafe {
+                                    gl.buffer_storage(
+                                        buffer.target,
+                                        buffer.size as i32,
+                                        None,
+                                        buffer.map_flags & !glow::MAP_FLUSH_EXPLICIT_BIT,
+                                    );
+                                    gl.get_error();
+                                }
+                            }
+                            tries += 1;
+                            #[cfg(native)]
+                            std::thread::sleep(core::time::Duration::from_millis(2));
+                            ptr = map();
                         }
+                        if tries > 0 {
+                            #[cfg(native)]
+                            std::eprintln!(
+                                "GPU buffer {:?}: {} after {tries} more tries",
+                                raw,
+                                if ptr.is_null() { "still nothing" } else { "mapped" },
+                            );
+                        }
+                        map_state.mapped = !ptr.is_null();
+                        ptr
                     } else {
                         ptr::dangling_mut()
                     }

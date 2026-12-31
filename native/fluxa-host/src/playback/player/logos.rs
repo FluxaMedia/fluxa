@@ -1,7 +1,7 @@
 use super::*;
 use crate::Snapshot;
 
-fn title_id(meta: &Value) -> Option<String> {
+pub(super) fn title_id(meta: &Value) -> Option<String> {
     let id = ["id", "itemId"]
         .iter()
         .find_map(|key| meta.get(*key).and_then(Value::as_str))?;

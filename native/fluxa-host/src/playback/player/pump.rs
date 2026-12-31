@@ -36,18 +36,23 @@ pub(super) fn pick_another_source(state: &mut RendererState) {
 
 pub(crate) fn pump(state: &mut RendererState) {
     fall_back_to_sources(state);
+    input::keep_seek_focus(state);
     handoff::tick(state);
     let external_supported =
         fluxa_ui::external_player_applies(crate::controls::input::logical_viewport(state));
     if let Some(player) = state.player.as_mut() {
         player.external_supported = external_supported;
     }
-    if let Some((time, _)) = state
-        .player
-        .as_mut()
-        .and_then(|player| player.scrub.take_if(|(_, at)| at.elapsed() >= SCRUB_COMMIT))
-    {
-        command(state, VideoCommand::SeekTo(time));
+    let scrub_wait = if seek_previews::wanted(&state.settings) {
+        SCRUB_COMMIT_PICTURES
+    } else {
+        SCRUB_COMMIT
+    };
+    if let Some((time, _)) = state.player.as_mut().and_then(|player| {
+        player.scrub_wait = scrub_wait;
+        player.scrub.take_if(|(_, at)| at.elapsed() >= scrub_wait)
+    }) {
+        input::send_scrub(state, time);
     }
     if let Some(Panel::Submit(submit)) = state
         .player
@@ -186,9 +191,17 @@ pub(crate) fn pump(state: &mut RendererState) {
         log_status_change(&player.status, &status);
         player.had_frame |= status.has_frame;
         player.status = status;
+        player.settle_jump();
         player.pin_volume();
         restart_at = recover::tick(player, &snapshot);
         player.subtitle = video.subtitle();
+        let version = video.tracks_version();
+        if version != player.tracks_version {
+            player.tracks_version = version;
+            if !player.tracks.is_empty() {
+                player.tracks = video.tracks();
+            }
+        }
         if !player.tracks_restored && player.loaded_url.is_some() && video.track_count() > 0 {
             player.tracks_restored = true;
             menu::restore_tracks(player, video.as_mut(), settings);

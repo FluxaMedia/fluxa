@@ -9,6 +9,15 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
     else {
         return;
     };
+    let began = web_time::Instant::now();
+    video.set_queue(gpu.queue());
+    if video.window_stale(!player.controls_visible() && !player.stats_visible) {
+        gpu.forget_presented();
+    }
+    let took = began.elapsed().as_millis();
+    if took >= 12 {
+        crate::host_log(format!("UI thread: before the picture took {took} ms"));
+    }
     if let Some(view) = video.render(&gpu.device) {
         gpu.set_hdr_video(Some(view.clone()));
         if let Some(old) = player.texture.take() {
@@ -25,8 +34,14 @@ pub(super) fn refresh_stats(
     video: &mut dyn VideoBackend,
     snapshot: &Snapshot,
 ) {
+    let known = player
+        .last_stats
+        .as_ref()
+        .is_some_and(|stats| stats.video_codec.is_some() && stats.audio_codec.is_some());
     let interval = if player.stats_visible {
         stats::REFRESH
+    } else if known {
+        stats::SELDOM
     } else {
         stats::SAMPLE
     };

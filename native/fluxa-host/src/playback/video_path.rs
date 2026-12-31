@@ -1,0 +1,576 @@
+use std::ffi::c_void;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use glow::HasContext;
+use khronos_egl as egl;
+use web_time::Instant;
+
+pub const IMAGES: usize = 5;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    TwoPass = 0,
+    OnePass = 1,
+}
+
+pub struct Platform {
+    pub start: fn(u32, u32, f64, Route) -> Option<[*mut c_void; IMAGES]>,
+    pub state: fn() -> i32,
+    pub buffers: fn() -> (Vec<*mut c_void>, Option<usize>),
+    pub take: fn() -> Option<usize>,
+    pub now: fn() -> i64,
+    pub give: fn(usize, bool, Option<i64>),
+    pub stop: fn(),
+    pub window_changes: fn() -> u32,
+    pub refresh: fn() -> Option<f64>,
+}
+
+static PLATFORM: OnceLock<Platform> = OnceLock::new();
+static OUTSIDE_SINCE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+pub(crate) fn set_outside(outside: bool) {
+    let mut since = OUTSIDE_SINCE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if outside != since.is_some() {
+        *since = outside.then(Instant::now);
+    }
+}
+
+fn draw_window_anew() {
+    let mut since = OUTSIDE_SINCE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(since) = since.as_mut() {
+        *since = Instant::now();
+    }
+}
+
+pub(crate) fn window_is_clear() -> bool {
+    OUTSIDE_SINCE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .is_some_and(|since| since.elapsed() >= std::time::Duration::from_secs(1))
+}
+
+static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
+static TOLD_RATE: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_platform(platform: Platform) {
+    let _ = PLATFORM.set(platform);
+}
+
+#[derive(Default)]
+pub(super) struct Calm {
+    since: Option<(Instant, u32)>,
+    tries: usize,
+    frames: u32,
+}
+
+impl Calm {
+    const LOOK: Duration = Duration::from_secs(2);
+    const FRAMES: [u32; 4] = [2, 12, 30, 60];
+
+    pub(super) fn draw(&mut self, still: bool) -> bool {
+        let Some(platform) = PLATFORM.get() else {
+            return false;
+        };
+        let (now, changes) = (Instant::now(), (platform.window_changes)());
+        if !still {
+            (self.since, self.frames) = (None, 0);
+            return false;
+        }
+        if self.frames > 0 {
+            self.frames -= 1;
+            self.since = None;
+            draw_window_anew();
+            return true;
+        }
+        let Some((since, before)) = self.since else {
+            self.since = Some((now, changes));
+            return false;
+        };
+        if now - since < Self::LOOK {
+            return false;
+        }
+        self.since = Some((now, changes));
+        let changed = changes.wrapping_sub(before);
+        if changed < 16 {
+            if self.tries > 0 {
+                eprintln!(
+                    "video path: the TV left the window alone after {} tries",
+                    self.tries
+                );
+            }
+            self.tries = 0;
+            return false;
+        }
+        let Some(&frames) = Self::FRAMES.get(self.tries) else {
+            return false;
+        };
+        self.tries += 1;
+        self.frames = frames;
+        eprintln!(
+            "video path: the TV composed the window {changed} times in 2 s for nothing, drawing it anew {frames} times"
+        );
+        false
+    }
+
+    pub(super) fn drawing(&self) -> bool {
+        self.frames > 0
+    }
+}
+
+pub(crate) fn wanted() -> bool {
+    PLATFORM.get().is_some()
+}
+
+pub(crate) fn set_frame_rate(film: Option<f64>, told: Option<f64>) {
+    for (rate, fps) in [(&FRAME_RATE, film), (&TOLD_RATE, told)] {
+        rate.store(
+            (fps.unwrap_or(0.0) * 1000.0).round() as u32,
+            Ordering::Relaxed,
+        );
+    }
+}
+
+fn frame_rate() -> f64 {
+    for _ in 0..60 {
+        let rate = FRAME_RATE.load(Ordering::Relaxed);
+        if rate > 0 {
+            return f64::from(rate) / 1000.0;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    f64::from(TOLD_RATE.load(Ordering::Relaxed)) / 1000.0
+}
+
+pub(crate) fn even_speed(fps: f64) -> Option<f64> {
+    let refresh = PLATFORM.get().and_then(|platform| (platform.refresh)())?;
+    Some(fit(refresh, fps))
+}
+
+fn fit(refresh: f64, fps: f64) -> f64 {
+    let each = (refresh / fps * 2.0).round() / 2.0;
+    let speed = refresh / (each * fps);
+    if (speed - 1.0).abs() < 0.0015 {
+        speed
+    } else {
+        1.0
+    }
+}
+
+const NATIVE_SURFACE_TIZEN: u32 = 0x32A1;
+const IMAGE_PRESERVED: i32 = 0x30D2;
+type CreateImage =
+    unsafe extern "C" fn(*mut c_void, *mut c_void, u32, *mut c_void, *const i32) -> *mut c_void;
+type DestroyImage = unsafe extern "C" fn(*mut c_void, *mut c_void) -> u32;
+type TargetTexture = unsafe extern "C" fn(u32, *mut c_void);
+
+const TEXTURE_EXTERNAL: u32 = 0x8D65;
+
+const WHOLE: &str = "#version 300 es
+    void main() {
+        vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+        gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+    }";
+const DRAW_PATTERN: &str = "#version 300 es
+    #extension GL_EXT_YUV_target : require
+    precision highp float;
+    layout(yuv) out vec4 yuv;
+    void main() {
+        vec2 odd = mod(floor(gl_FragCoord.xy), 2.0);
+        yuv = vec4(100.0, 64.0 + 128.0 * odd.x, 64.0 + 128.0 * odd.y, 255.0) / 255.0;
+    }";
+const READ_YUV: &str = "#version 300 es
+    #extension GL_EXT_YUV_target : require
+    #extension GL_OES_EGL_image_external_essl3 : enable
+    precision highp float;
+    uniform highp __samplerExternal2DY2YEXT picture;
+    uniform vec2 from, size;
+    out vec4 yuv;
+    void main() {
+        yuv = vec4(texture(picture, (gl_FragCoord.xy + from) / size).rgb, 1.0);
+    }";
+
+unsafe fn program(gl: &glow::Context, fragment: &str) -> Result<glow::NativeProgram, String> {
+    unsafe {
+        let program = gl.create_program()?;
+        let mut failed = None;
+        for (kind, source) in [
+            (glow::VERTEX_SHADER, WHOLE),
+            (glow::FRAGMENT_SHADER, fragment),
+        ] {
+            let shader = gl.create_shader(kind)?;
+            gl.shader_source(shader, source);
+            gl.compile_shader(shader);
+            if !gl.get_shader_compile_status(shader) {
+                failed = Some(gl.get_shader_info_log(shader));
+            }
+            gl.attach_shader(program, shader);
+            gl.delete_shader(shader);
+        }
+        gl.link_program(program);
+        if failed.is_none() && !gl.get_program_link_status(program) {
+            failed = Some(gl.get_program_info_log(program));
+        }
+        match failed {
+            None => Ok(program),
+            Some(error) => {
+                gl.delete_program(program);
+                Err(format!("test shader: {}", error.trim()))
+            }
+        }
+    }
+}
+
+struct Target {
+    image: *mut c_void,
+    texture: glow::NativeTexture,
+    framebuffer: glow::NativeFramebuffer,
+}
+
+pub(super) struct VideoPath {
+    platform: &'static Platform,
+    display: *mut c_void,
+    destroy_image: DestroyImage,
+    targets: Vec<Target>,
+    route: Route,
+}
+
+impl VideoPath {
+    pub(super) fn open(
+        instance: &egl::DynamicInstance<egl::EGL1_4>,
+        display: egl::Display,
+        gl: &glow::Context,
+        size: [u32; 2],
+    ) -> Option<Self> {
+        let rate = frame_rate();
+        if rate > 1.0 && rate < 30.5 {
+            if let Some(path) = Self::open_as(instance, display, gl, size, rate, Route::OnePass) {
+                return Some(path);
+            }
+            eprintln!("video path: not in one pass, drawing twice instead");
+        } else {
+            eprintln!("video path: one pass only up to 30 fps, this is {rate:.2}");
+        }
+        Self::open_as(instance, display, gl, size, rate, Route::TwoPass)
+    }
+
+    pub(super) fn open_two_pass(
+        instance: &egl::DynamicInstance<egl::EGL1_4>,
+        display: egl::Display,
+        gl: &glow::Context,
+        size: [u32; 2],
+    ) -> Option<Self> {
+        Self::open_as(instance, display, gl, size, frame_rate(), Route::TwoPass)
+    }
+
+    fn open_as(
+        instance: &egl::DynamicInstance<egl::EGL1_4>,
+        display: egl::Display,
+        gl: &glow::Context,
+        size: [u32; 2],
+        rate: f64,
+        route: Route,
+    ) -> Option<Self> {
+        let one_pass = route != Route::TwoPass;
+        let platform = PLATFORM.get()?;
+        let find = |name: &str| {
+            instance
+                .get_proc_address(name)
+                .map(|found| found as *const c_void)
+        };
+        let (create, destroy, target) = (
+            find("eglCreateImageKHR")?,
+            find("eglDestroyImageKHR")?,
+            find("glEGLImageTargetTexture2DOES")?,
+        );
+        let create: CreateImage = unsafe { std::mem::transmute(create) };
+        let target: TargetTexture = unsafe { std::mem::transmute(target) };
+        if one_pass && !gl.supported_extensions().contains("GL_EXT_YUV_target") {
+            eprintln!("video path: no GL_EXT_YUV_target");
+            return None;
+        }
+        let Some(surfaces) = (platform.start)(size[0], size[1], rate, route) else {
+            (platform.stop)();
+            return None;
+        };
+        let mut path = Self {
+            platform,
+            display: display.as_ptr(),
+            destroy_image: unsafe { std::mem::transmute(destroy) },
+            targets: Vec::new(),
+            route,
+        };
+        if !one_pass && !path.import(create, target, &surfaces, gl) {
+            path.close(gl);
+            return None;
+        }
+        let began = Instant::now();
+        while (platform.state)() == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if (platform.state)() <= 0 {
+            eprintln!("video path: not open, drawing into the window instead");
+            path.close(gl);
+            return None;
+        }
+        if one_pass {
+            let (buffers, pattern) = (platform.buffers)();
+            let usable = !buffers.is_empty()
+                && path.import(create, target, &buffers, gl)
+                && match unsafe { path.probe(gl, size, pattern) } {
+                    Ok(()) => true,
+                    Err(error) => {
+                        eprintln!("video path: one pass: {error}");
+                        false
+                    }
+                };
+            if !usable {
+                path.close(gl);
+                return None;
+            }
+        }
+        eprintln!("video path: open after {} ms", began.elapsed().as_millis());
+        Some(path)
+    }
+
+    fn import(
+        &mut self,
+        create: CreateImage,
+        target: TargetTexture,
+        surfaces: &[*mut c_void],
+        gl: &glow::Context,
+    ) -> bool {
+        for surface in surfaces {
+            if let Err(error) = unsafe { self.target(create, target, *surface, gl) } {
+                eprintln!("video path: {error}");
+                return false;
+            }
+        }
+        true
+    }
+
+    unsafe fn probe(
+        &self,
+        gl: &glow::Context,
+        size: [u32; 2],
+        pattern: Option<usize>,
+    ) -> Result<(), String> {
+        unsafe {
+            let draw = program(gl, DRAW_PATTERN)?;
+            let read = program(gl, READ_YUV);
+            let result = read.and_then(|read| {
+                let result = self.probe_with(gl, size, pattern, draw, read);
+                gl.delete_program(read);
+                result
+            });
+            gl.use_program(None);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.bind_texture(TEXTURE_EXTERNAL, None);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.delete_program(draw);
+            result
+        }
+    }
+
+    unsafe fn probe_with(
+        &self,
+        gl: &glow::Context,
+        size: [u32; 2],
+        pattern: Option<usize>,
+        draw: glow::NativeProgram,
+        read: glow::NativeProgram,
+    ) -> Result<(), String> {
+        unsafe {
+            let seen = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(seen));
+            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, 4, 4);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            let small = gl.create_framebuffer()?;
+            let look = |target: &Target| {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(small));
+                gl.framebuffer_texture_2d(
+                    glow::FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(seen),
+                    0,
+                );
+                gl.viewport(0, 0, 4, 4);
+                gl.use_program(Some(read));
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(TEXTURE_EXTERNAL, Some(target.texture));
+                let middle = gl.get_uniform_location(read, "from");
+                let half = |side: u32| (side / 4 * 2) as f32;
+                gl.uniform_2_f32(middle.as_ref(), half(size[0]), half(size[1]));
+                let whole = gl.get_uniform_location(read, "size");
+                gl.uniform_2_f32(whole.as_ref(), size[0] as f32, size[1] as f32);
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                let mut pixels = [0u8; 64];
+                gl.read_pixels(
+                    0,
+                    0,
+                    4,
+                    4,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelPackData::Slice(Some(&mut pixels)),
+                );
+                [pixels[20], pixels[21], pixels[22]]
+            };
+            while gl.get_error() != glow::NO_ERROR {}
+            let by_egl = pattern.and_then(|at| self.targets.get(at)).map(&look);
+            let mut by_us = Vec::new();
+            for target in &self.targets {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
+                gl.viewport(0, 0, size[0] as i32, size[1] as i32);
+                gl.use_program(Some(draw));
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                by_us.push(look(target));
+            }
+            let error = gl.get_error();
+            gl.delete_framebuffer(small);
+            gl.delete_texture(seen);
+            eprintln!(
+                "video path: test pattern Y 100, U and V 64/192: drawn by the TV's library {by_egl:?}, \
+                 by us {by_us:?}, GL error {error:#x}"
+            );
+            let right = |yuv: &[u8; 3]| {
+                yuv[0].abs_diff(100) <= 2 && yuv[1..].iter().all(|c| (60..=196).contains(c))
+            };
+            if error != glow::NO_ERROR || !by_egl.iter().chain(&by_us).all(right) {
+                return Err("the test pattern came back wrong".into());
+            }
+            Ok(())
+        }
+    }
+
+    unsafe fn target(
+        &mut self,
+        create: CreateImage,
+        target: TargetTexture,
+        surface: *mut c_void,
+        gl: &glow::Context,
+    ) -> Result<(), String> {
+        let kept = [IMAGE_PRESERVED, 1, egl::NONE];
+        let kind = if self.one_pass() {
+            TEXTURE_EXTERNAL
+        } else {
+            glow::TEXTURE_2D
+        };
+        unsafe {
+            let image = create(
+                self.display,
+                std::ptr::null_mut(),
+                NATIVE_SURFACE_TIZEN,
+                surface,
+                kept.as_ptr(),
+            );
+            if image.is_null() {
+                return Err("a surface is not usable as an image".into());
+            }
+            let texture = gl.create_texture()?;
+            gl.bind_texture(kind, Some(texture));
+            target(kind, image);
+            if self.one_pass() {
+                gl.tex_parameter_i32(kind, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+                gl.tex_parameter_i32(kind, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            }
+            gl.bind_texture(kind, None);
+            let framebuffer = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                kind,
+                Some(texture),
+                0,
+            );
+            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            self.targets.push(Target {
+                image,
+                texture,
+                framebuffer,
+            });
+            if status != glow::FRAMEBUFFER_COMPLETE {
+                return Err(format!("mpv cannot draw into a surface ({status:#x})"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn alive(&self) -> bool {
+        (self.platform.state)() > 0
+    }
+
+    pub(super) fn take(&self) -> Option<usize> {
+        (self.platform.take)()
+    }
+
+    pub(super) fn framebuffer(&self, index: usize) -> u32 {
+        self.targets[index].framebuffer.0.get()
+    }
+
+    pub(super) fn one_pass(&self) -> bool {
+        self.route != Route::TwoPass
+    }
+
+    pub(super) fn give(&self, index: usize, due: Option<Instant>) {
+        let mut best: Option<(Duration, Instant, i64)> = None;
+        for _ in 0..8 {
+            let now = Instant::now();
+            let time = (self.platform.now)();
+            let apart = now.elapsed();
+            if best.is_none_or(|(least, ..)| apart < least) {
+                best = Some((apart, now, time));
+            }
+            if apart < Duration::from_micros(200) {
+                break;
+            }
+        }
+        let due =
+            due.zip(best).map(
+                |(due, (_, now, time))| match due.checked_duration_since(now) {
+                    Some(ahead) => time + ahead.as_nanos() as i64,
+                    None => time - now.duration_since(due).as_nanos() as i64,
+                },
+            );
+        (self.platform.give)(index, true, due);
+    }
+
+    pub(super) fn give_back(&self, index: usize) {
+        (self.platform.give)(index, false, None);
+    }
+
+    pub(super) fn close(self, gl: &glow::Context) {
+        for target in &self.targets {
+            unsafe {
+                gl.delete_framebuffer(target.framebuffer);
+                gl.delete_texture(target.texture);
+                (self.destroy_image)(self.display, target.image);
+            }
+        }
+        (self.platform.stop)();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit;
+
+    #[test]
+    fn film_fits_the_screen() {
+        let film = 24000.0 / 1001.0;
+        assert!((fit(60.0, film) - 1.001).abs() < 1e-6);
+        assert!((fit(60.0 / 1.001, film) - 1.0).abs() < 1e-6);
+        assert!((fit(60.0 / 1.001, 24.0) - 1.0 / 1.001).abs() < 1e-6);
+        assert!((fit(50.0, 25.0) - 1.0).abs() < 1e-6);
+        assert_eq!(fit(50.0, 24.0), 1.0);
+        assert_eq!(fit(50.0, film), 1.0);
+    }
+}

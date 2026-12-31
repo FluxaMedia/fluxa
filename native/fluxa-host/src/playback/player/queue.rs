@@ -73,7 +73,11 @@ pub(super) fn start_next(state: &mut RendererState, any: bool) {
         .flatten();
     if let Some(fields) = item.as_object_mut() {
         fields.retain(|key, _| {
-            !key.starts_with("last") && key != "timeOffset" && key != "preferredBingeGroup"
+            !key.starts_with("last")
+                && !matches!(
+                    key.as_str(),
+                    "timeOffset" | "untracked" | "preferredBingeGroup"
+                )
         });
         fields.insert("lastVideoId".to_owned(), json!(id));
         if let Some(group) = group {
@@ -220,6 +224,15 @@ pub(super) fn load_resolved(
                 if let Some(at) = player.resume_at.filter(|at| *at > 0.0) {
                     video.start_at(at);
                 }
+                player.overlay.chosen_audio = menu::remembered_audio(&player.meta, settings);
+                let mut languages: Vec<String> =
+                    player.overlay.chosen_audio.clone().into_iter().collect();
+                languages.extend(super::overlay::wanted_audio_languages(
+                    &player.meta,
+                    &preferences(snapshot),
+                ));
+                host_log(format!("audio languages wanted: {languages:?}"));
+                video.audio_languages(languages);
                 video.load(&gpu.instance, &gpu.device, url);
                 video.command(VideoCommand::Shaders(shader_chain(settings)));
                 video.command(VideoCommand::Motion(motion_profile(settings)));

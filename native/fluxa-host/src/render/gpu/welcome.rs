@@ -387,7 +387,9 @@ impl Gpu {
                     mounted.wordmark.unwrap_or(1.0),
                 );
                 overlay.skin.set_glide_scroll(true);
-                if let Some(node) = focused {
+                if !overlay.skin.reveal_held()
+                    && let Some(node) = focused
+                {
                     overlay.skin.reveal(node);
                 }
                 let behind = spec.slot == layers::UNDER;
@@ -431,6 +433,7 @@ impl Gpu {
                 .into_iter()
                 .chain(ambient.and_then(|view| view.video))
                 .chain(fluxa_ui::player_video(&self.ui))
+                .filter(|_| !crate::playback::window_is_clear())
                 .chain(fluxa_ui::playing_video(&self.ui).map(|playing| playing.texture));
             for id in live {
                 mounted.scene.invalidate_texture(id.key());
@@ -549,6 +552,7 @@ impl Gpu {
             None
         } else {
             let backend = self.textures.lock();
+            timer.mark("textures");
             mounted.renderer.render(
                 &self.device,
                 &self.queue,

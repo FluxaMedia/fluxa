@@ -12,6 +12,7 @@ pub struct VideoStatus {
     pub chapters: Vec<(f64, String)>,
     pub buffering: Option<f32>,
     pub stalled: bool,
+    pub seeking: bool,
     pub buffered: f64,
     pub ended: bool,
 }
@@ -69,6 +70,7 @@ pub struct VideoTrack {
     pub selected: bool,
     pub external: bool,
     pub forced: bool,
+    pub commentary: bool,
     pub format: Option<String>,
 }
 
@@ -93,6 +95,7 @@ pub enum VideoCommand {
     Fit(String),
     SelectTracks(TrackSelection),
     Mpv(Vec<String>),
+    MpvLater(Vec<String>),
 }
 
 pub type DeviceOpener = Arc<
@@ -129,10 +132,23 @@ pub trait VideoBackend: Send {
     fn reap(&mut self) {}
     fn media_session(&mut self, _plan: &Value) {}
     fn command(&mut self, command: VideoCommand);
+    fn set_queue(&mut self, _queue: &wgpu::Queue) {}
+    fn picture_ready(&self) -> Option<bool> {
+        None
+    }
+    fn beside_window(&self) -> bool {
+        false
+    }
+    fn window_stale(&mut self, _still: bool) -> bool {
+        false
+    }
     fn render(&mut self, device: &wgpu::Device) -> Option<wgpu::TextureView>;
     fn status(&mut self) -> VideoStatus;
     fn tracks(&mut self) -> Vec<VideoTrack> {
         Vec::new()
+    }
+    fn tracks_version(&self) -> u64 {
+        0
     }
     fn track_count(&mut self) -> usize {
         0
@@ -170,6 +186,7 @@ pub trait VideoBackend: Send {
     fn start_at(&mut self, _seconds: f64) -> bool {
         false
     }
+    fn audio_languages(&mut self, _languages: Vec<String>) {}
     fn thumbnail_progress(&mut self) -> Option<ThumbnailProgress> {
         None
     }
@@ -188,6 +205,9 @@ pub trait VideoBackend: Send {
         None
     }
     fn subtitle(&mut self) -> Option<String> {
+        None
+    }
+    fn past_lines(&mut self) -> Option<String> {
         None
     }
     fn dialogue(&mut self) -> Vec<String> {

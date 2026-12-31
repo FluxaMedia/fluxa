@@ -90,7 +90,10 @@ pub(crate) fn playback_item(
         .and_then(Value::as_str)
         .is_some_and(|video| {
             picked.as_deref() != Some(video)
-                && !crate::playback::player::video_belongs_to(video, &Value::Object(fields.clone()))
+                && !crate::playback::player::saved_video_belongs_to(
+                    video,
+                    &Value::Object(fields.clone()),
+                )
         });
     if foreign {
         let episode = fields

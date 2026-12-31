@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 mod analysis;
 mod api;
+mod blocking;
 mod clip;
 mod remux;
 pub use analysis::{
@@ -19,6 +20,8 @@ pub use analysis::{
 use api::MpvApi;
 #[cfg(target_os = "android")]
 pub use api::set_java_vm;
+use blocking::blocking;
+pub use blocking::{ServeMainLoop, serve_main_loop_while_waiting, while_serving};
 pub use clip::{ClipFrame, MpvClip};
 pub use remux::{RemuxProgress, remux};
 
@@ -29,6 +32,7 @@ const MPV_RENDER_PARAM_INVALID: c_int = 0;
 const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
 const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
+const MPV_RENDER_PARAM_ADVANCED_CONTROL: c_int = 10;
 const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
 const MPV_RENDER_PARAM_ICC_PROFILE: c_int = 6;
 const MPV_RENDER_PARAM_NEXT_FRAME_INFO: c_int = 11;
@@ -50,7 +54,9 @@ const MPV_RENDER_UPDATE_FRAME: u64 = 1 << 0;
 
 const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_LOG_MESSAGE: c_int = 2;
+const MPV_EVENT_GET_PROPERTY_REPLY: c_int = 3;
 const MPV_EVENT_COMMAND_REPLY: c_int = 5;
+const MPV_EVENT_START_FILE: c_int = 6;
 const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_FILE_LOADED: c_int = 8;
 const MPV_EVENT_PLAYBACK_RESTART: c_int = 21;
@@ -62,10 +68,38 @@ const MPV_FORMAT_STRING: c_int = 1;
 const MPV_FORMAT_INT64: c_int = 4;
 const PAUSE_OBSERVE_ID: u64 = 1001;
 const TRACK_LIST_OBSERVE_ID: u64 = 1099;
+const CHAPTER_LIST_OBSERVE_ID: u64 = 1098;
+const TRACK_LIST_REPLY_BASE: u64 = 1 << 32;
 const STATIC_OBSERVE_BASE: u64 = 1100;
+const DIAGNOSTIC_REPLY_BASE: u64 = 1300;
+const LAST_ERROR_REPLY_ID: u64 = 1400;
+const DIAGNOSTIC_PROPERTIES: &[&str] = &[
+    "video-bitrate",
+    "audio-bitrate",
+    "frame-drop-count",
+    "decoder-frame-drop-count",
+    "vo-delayed-frame-count",
+    "avsync",
+    "mistimed-frame-count",
+    "dolby-vision-summary",
+    "dolby-vision-status",
+    "current-tracks/video/decoder",
+    "audio-status",
+    "tizen-video",
+    "osd-width",
+    "osd-height",
+    "glsl-shaders",
+    SUBTITLE_LINES,
+    "secondary-sub-text/ass-full",
+    "sub-text/ass-full",
+];
+const DIALOGUE_PROPERTIES: usize = 2;
+const SUBTITLE_LINES: &str = "spoken-lines";
+const LOG_DIAGNOSTICS: usize = 5;
 
 const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "path",
+    "secondary-sid",
     "media-title",
     "duration",
     "pause",
@@ -91,9 +125,21 @@ const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "video-out-params/gamma",
     "video-params/sig-peak",
     "container-fps",
+    "film-fps",
     "display-fps",
     "file-format",
+    "time-pos",
+    "percent-pos",
+    "cache-speed",
+    "demuxer-cache-duration",
+    "paused-for-cache",
+    "cache-buffering-state",
+    "seeking",
+    "thumbnail-info/count",
+    "thumbnail-info/done",
 ];
+
+const POSITION_PROPERTIES: &[&str] = &["time-pos", "percent-pos", "eof-reached"];
 
 #[repr(C)]
 struct MpvEvent {
@@ -108,6 +154,11 @@ struct MpvEventProperty {
     name: *const c_char,
     format: c_int,
     data: *mut c_void,
+}
+
+#[repr(C)]
+struct MpvEventCommand {
+    result: MpvNode,
 }
 
 #[repr(C)]
@@ -259,12 +310,10 @@ type MpvSetOptionString =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
 type MpvCommand = unsafe extern "C" fn(*mut MpvHandle, *const *const c_char) -> c_int;
 type MpvCommandString = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> c_int;
-type MpvCommandRet =
-    unsafe extern "C" fn(*mut MpvHandle, *const *const c_char, *mut MpvNode) -> c_int;
-type MpvFreeNodeContents = unsafe extern "C" fn(*mut MpvNode);
 type MpvCommandAsync = unsafe extern "C" fn(*mut MpvHandle, u64, *const *const c_char) -> c_int;
 type MpvGetProperty =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
+type MpvGetPropertyAsync = unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
 type MpvFree = unsafe extern "C" fn(*mut c_void);
 type MpvErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type MpvRenderContextCreate =
@@ -277,8 +326,10 @@ type MpvRenderContextSetUpdateCallback = unsafe extern "C" fn(
     Option<unsafe extern "C" fn(*mut c_void)>,
     *mut c_void,
 );
+type MpvFreeNodeContents = unsafe extern "C" fn(*mut MpvNode);
 type MpvRenderContextReportSwap = unsafe extern "C" fn(*mut MpvRenderContext);
 type MpvRenderContextGetInfo = unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
+type MpvGetTimeUs = unsafe extern "C" fn(*mut MpvHandle) -> i64;
 type MpvRenderContextSetParameter =
     unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
 type MpvRenderContextFree = unsafe extern "C" fn(*mut MpvRenderContext);
@@ -332,6 +383,7 @@ pub struct MpvFrameState {
     video_shown: AtomicBool,
     video_rolling: AtomicBool,
     frame_ready_to_restore_audio: AtomicBool,
+    waker: Mutex<Option<std::thread::Thread>>,
     #[cfg(target_os = "windows")]
     muted_until_first_frame: AtomicBool,
     #[cfg(target_os = "windows")]
@@ -349,6 +401,7 @@ impl MpvFrameState {
             video_shown: AtomicBool::new(false),
             video_rolling: AtomicBool::new(false),
             frame_ready_to_restore_audio: AtomicBool::new(false),
+            waker: Mutex::new(None),
             #[cfg(target_os = "windows")]
             muted_until_first_frame: AtomicBool::new(false),
             #[cfg(target_os = "windows")]
@@ -362,14 +415,47 @@ pub struct MpvClientHandle {
     handle: *mut MpvHandle,
     frame_state: Arc<MpvFrameState>,
     log_ring: std::collections::VecDeque<(c_int, String)>,
+    audio_refusals: u8,
+    skip_end_error: bool,
     pending_unpause: bool,
     hold_unpause: bool,
+    replacing: Replacing,
     current_url: Option<String>,
     static_properties: HashMap<String, Option<String>>,
-    track_list_cache: Mutex<Option<(bool, bool)>>,
+    diagnostics: HashMap<&'static str, Option<String>>,
+    stats_asked: Mutex<Option<std::time::Instant>>,
+    lines_asked: Option<std::time::Instant>,
+    tracks: Mutex<Vec<tracks::Track>>,
+    tracks_version: AtomicU64,
+    choices: AtomicU64,
+    chapters: Vec<(f64, Option<String>)>,
+    chapters_changed: bool,
+    asked: Mutex<HashMap<u64, Asked>>,
+    thumbnails: std::collections::VecDeque<(f64, Option<SeekThumbnail>)>,
+    failed: Option<FailedFile>,
     audio_policy: Mutex<MpvAudioPolicyState>,
     next_async_command_id: AtomicU64,
     native_surface: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Replacing {
+    Sent,
+    Taken,
+    Started,
+}
+
+enum Asked {
+    Command(String),
+    Load,
+    Thumbnail(f64),
+}
+
+struct FailedFile {
+    message: String,
+    details: Vec<String>,
+    error_code: c_int,
+    url: Option<String>,
 }
 
 unsafe impl Send for MpvClientHandle {}
@@ -536,6 +622,7 @@ pub struct PlayerTrackOption {
     pub source: Option<String>,
     pub external: bool,
     pub forced: bool,
+    pub commentary: bool,
     pub format: Option<String>,
 }
 
@@ -662,6 +749,7 @@ mod context;
 mod frame;
 mod lifecycle;
 mod status;
+mod tracks;
 
 #[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
 fn load_error(error: libloading::Error) -> String {

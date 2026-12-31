@@ -1,13 +1,12 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::Arc;
 use std::time::Instant;
 
 use fluxa_host::gl_video::{self, GlVideo};
-use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface, ThreadedVideo};
+use fluxa_host::{FluxaHost, Key, KeyInput, NativeSurface};
 use fluxa_renderer::platform::GraphicsBackend;
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
@@ -24,7 +23,9 @@ pub(crate) struct Tv {
 }
 
 const SOONEST_TICK: f64 = 0.004;
+static SERVE_CALLS: std::sync::OnceLock<unsafe extern "C" fn(f64)> = std::sync::OnceLock::new();
 const IDLE_TICK: f64 = 0.1;
+const LAST_LINES: std::time::Duration = std::time::Duration::from_millis(150);
 
 thread_local! {
     static TICK: Cell<*mut c_void> = const { Cell::new(null_mut()) };
@@ -49,6 +50,12 @@ fn target(display: usize, surface: usize) -> Result<wgpu::SurfaceTargetUnsafe, S
 fn start(app: App) -> Result<Tv, String> {
     let wl = Wl2::load()?;
     let ecore = Ecore::load()?;
+    let _ = SERVE_CALLS.set(ecore.ecore_main_loop_thread_safe_call_wait);
+    fluxa_mpv::serve_main_loop_while_waiting(|wait| {
+        if let Some(serve) = SERVE_CALLS.get() {
+            unsafe { serve(wait.as_secs_f64()) };
+        }
+    });
     unsafe { std::env::set_var("WGPU_GL_DIRECT_PRESENT", "1") };
     if option_env!("FLUXA_FRAME_STATS").is_some() {
         unsafe { std::env::set_var("FLUXA_FRAME_STATS", "1") };
@@ -73,6 +80,7 @@ fn start(app: App) -> Result<Tv, String> {
         if window.is_null() {
             return Err("no window".into());
         }
+        ffi::WINDOW.store(window as usize, std::sync::atomic::Ordering::Relaxed);
         let video_has = ffi::window_video_has();
         (wl.ecore_wl2_window_alpha_set)(window, u8::from(video_has.is_none()));
         (wl.ecore_wl2_window_show)(window);
@@ -90,8 +98,15 @@ fn start(app: App) -> Result<Tv, String> {
     let data = unsafe { ffi::owned((app.app_get_data_path)()) }
         .map(PathBuf::from)
         .ok_or("no data directory")?;
-    redirect_stderr(&data.join("fluxa.log"));
-    fluxa_host::set_logger(|message| eprintln!("{message}"));
+    redirect_stderr();
+    crate::log::DATA.set(data.clone()).ok();
+    for old in ["fluxa.log", "fluxa.previous.log", "fluxa.older.log"] {
+        let _ = std::fs::remove_file(data.join(old));
+    }
+    crate::video_path::register();
+    crate::cpu::start();
+    unsafe { std::env::set_var("FLUXA_DATA_DIR", &data) };
+    fluxa_host::set_logger(crate::log::app);
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
     gl_video::prepare_config(
         &data.join("mpv"),
@@ -110,18 +125,25 @@ fn start(app: App) -> Result<Tv, String> {
             ("wid", window.to_string()),
             ("ao", "esplus".into()),
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
-            ("demuxer-hold-subs", "yes".into()),
+            ("vd-lavc-threads", "3".into()),
+            ("framedrop", "decoder+vo".into()),
+            ("autosync", "30".into()),
             ("scale", "bilinear".into()),
-            ("cscale", "bilinear".into()),
             ("dscale", "bilinear".into()),
-            ("fbo-format", "rgba8".into()),
+            ("cscale", "bilinear".into()),
             ("dither-depth", "no".into()),
-            ("deband", "no".into()),
+            ("fbo-format", "rgba8".into()),
+            ("correct-downscaling", "no".into()),
+            ("linear-downscaling", "no".into()),
+            ("sigmoid-upscaling", "no".into()),
+            ("hdr-compute-peak", "no".into()),
             ("background-color", "#00000000".into()),
+            ("demuxer-hold-subs", "yes".into()),
+            ("deband", "no".into()),
         ],
     );
     let video = video.audio_output(crate::audio::output).on_plane();
-    host.set_video_backend(Box::new(ThreadedVideo::new(video, None)));
+    host.set_video_backend(Box::new(video));
     let call = ecore.ecore_main_loop_thread_safe_call_async;
     host.on_presentable(Arc::new(move || unsafe { call(on_presentable, null()) }));
     host.start_session(data)?;
@@ -139,35 +161,26 @@ fn start(app: App) -> Result<Tv, String> {
     Ok(Tv { app, host, ecore })
 }
 
-fn redirect_stderr(path: &Path) {
-    use std::io::{BufRead, BufReader, Write};
+fn redirect_stderr() {
+    use std::io::{BufRead, BufReader};
     use std::os::fd::FromRawFd;
 
-    let _ = std::fs::rename(path, path.with_extension("previous.log"));
-    let Ok(mut file) = std::fs::File::create(path) else {
-        return;
-    };
     let mut ends = [0; 2];
     if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
-        unsafe { libc::dup2(file.as_raw_fd(), 2) };
         return;
     }
     unsafe {
         libc::dup2(ends[1], 2);
         libc::close(ends[1]);
     }
-    let reader = unsafe { std::fs::File::from_raw_fd(ends[0]) };
-    let start = Instant::now();
+    let mut reader = BufReader::new(unsafe { std::fs::File::from_raw_fd(ends[0]) });
     std::thread::spawn(move || {
-        let mut reader = BufReader::new(reader);
         let mut line = Vec::new();
         while reader
             .read_until(b'\n', &mut line)
             .is_ok_and(|read| read > 0)
         {
-            let stamp = format!("[{:9.3}] ", start.elapsed().as_secs_f64());
-            let _ = file.write_all(stamp.as_bytes());
-            let _ = file.write_all(&line);
+            crate::log::ours(String::from_utf8_lossy(&line).trim_end());
             line.clear();
         }
     });
@@ -188,6 +201,7 @@ unsafe extern "C" fn on_key_up(_: *mut c_void, _: c_int, event: *mut c_void) -> 
 }
 
 unsafe extern "C" fn on_key(_: *mut c_void, _: c_int, event: *mut c_void) -> u8 {
+    crate::memory::on_key();
     let name = unsafe { CStr::from_ptr((*event.cast::<KeyEvent>()).keyname) };
     if crate::ime::active() {
         if unsafe { crate::ime::filter(event, true) } {
@@ -236,14 +250,19 @@ unsafe extern "C" fn on_presentable(_: *mut c_void) {
 }
 
 pub(crate) fn wake(tv: &Tv) {
-    let pending = TICK.replace(null_mut());
-    if !pending.is_null() {
-        unsafe { (tv.ecore.ecore_timer_del)(pending) };
-    }
     schedule(&tv.ecore, 0.0);
 }
 
 fn schedule(ecore: &Ecore, delay: f64) {
+    let pending = TICK.replace(null_mut());
+    let delay = if pending.is_null() {
+        delay
+    } else {
+        delay.min(SOONEST_TICK)
+    };
+    if !pending.is_null() {
+        unsafe { (ecore.ecore_timer_del)(pending) };
+    }
     TICK.set(unsafe { (ecore.ecore_timer_add)(delay, on_tick, null()) });
 }
 
@@ -283,7 +302,7 @@ unsafe extern "C" fn on_create(data: *mut c_void) -> bool {
             true
         }
         Err(error) => {
-            eprintln!("fluxa: {error}");
+            crate::log::failed(&error);
             false
         }
     }
@@ -293,12 +312,16 @@ unsafe extern "C" fn on_pause(_: *mut c_void) {
     with(|tv| tv.host.media_command("pause", 0.0));
 }
 
-unsafe extern "C" fn on_resume(_: *mut c_void) {}
+unsafe extern "C" fn on_resume(_: *mut c_void) {
+    crate::memory::bring_back(false);
+}
 
 unsafe extern "C" fn on_terminate(_: *mut c_void) {
     if let Some(tv) = TV.with(|slot| slot.borrow_mut().take()) {
         tv.host.surface_destroyed();
     }
+    crate::log::ours("fluxa: closed");
+    fluxa_host::flush_log(LAST_LINES);
 }
 
 unsafe extern "C" fn on_control(_: *mut c_void, _: *mut c_void) {}

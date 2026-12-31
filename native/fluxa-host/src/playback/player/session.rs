@@ -10,8 +10,9 @@ pub(crate) struct PlayerSession {
     pub(super) snapshot_logo: Option<String>,
     pub(super) meta_requested: bool,
     pub(super) people: Vec<fluxa_ui::DetailCastMember>,
+    pub(super) loaded_to: std::cell::Cell<f64>,
     pub(super) speakers: speakers::Speakers,
-    pub(super) meta: Value,
+    pub(crate) meta: Value,
     pub(super) local: bool,
     pub(super) started: bool,
     pub(super) loaded_url: Option<String>,
@@ -60,6 +61,11 @@ pub(crate) struct PlayerSession {
     pub(super) load_progress: f32,
     pub(super) scrub: Option<(f64, Instant)>,
     pub(super) scrub_streak: u32,
+    pub(super) scrub_wait: Duration,
+    pub(super) bar_only: bool,
+    pub(super) on_seek_bar: bool,
+    pub(super) left_seek_bar: bool,
+    pub(super) jump: Option<(f64, f64, Instant)>,
     pub(super) passthrough: bool,
     pub(super) subtitle: Option<String>,
     pub(super) dispatched: Option<Value>,
@@ -88,6 +94,7 @@ pub(crate) struct PlayerSession {
     pub(super) held_speed: Option<f64>,
     pub(crate) speed: f64,
     pub(super) tracks: Vec<VideoTrack>,
+    pub(super) tracks_version: u64,
     pub(super) track_lang: Option<(bool, String)>,
     pub(super) aspect: usize,
     pub(super) audio_delay: f64,
@@ -197,6 +204,7 @@ impl PlayerSession {
             snapshot_logo: None,
             meta_requested: false,
             people: Vec::new(),
+            loaded_to: Default::default(),
             speakers: speakers::Speakers::default(),
             meta,
             local: false,
@@ -263,6 +271,11 @@ impl PlayerSession {
             manual: false,
             scrub: None,
             scrub_streak: 0,
+            scrub_wait: SCRUB_COMMIT,
+            bar_only: false,
+            on_seek_bar: false,
+            left_seek_bar: false,
+            jump: None,
             overlay: Overlay::default(),
             panel: None,
             cast: crate::playback::cast::Cast::default(),
@@ -275,6 +288,7 @@ impl PlayerSession {
             held_speed: None,
             speed: 1.0,
             tracks: Vec::new(),
+            tracks_version: 0,
             track_lang: None,
             aspect: 0,
             audio_delay: 0.0,
@@ -385,6 +399,7 @@ impl PlayerSession {
 
     pub(super) fn hide(&mut self) {
         self.scrub = None;
+        self.on_seek_bar = false;
         if let Some(past) = Instant::now().checked_sub(CONTROLS_TIMEOUT) {
             self.last_activity = past;
         }
@@ -394,10 +409,27 @@ impl PlayerSession {
         self.overlay.seek_seconds().unwrap_or(DEFAULT_SEEK_STEP)
     }
 
+    pub(super) fn shown_position(&self) -> f64 {
+        self.jump.map_or(self.status.position, |(to, ..)| to)
+    }
+
+    pub(super) fn aim(&mut self, to: f64) {
+        let to = to.clamp(0.0, self.status.duration.max(0.0));
+        self.jump = Some((to, self.status.position, Instant::now()));
+    }
+
+    pub(super) fn settle_jump(&mut self) {
+        let now = self.status.position;
+        self.jump = self
+            .jump
+            .filter(|(to, from, at)| !landed(*to, *from, now) && at.elapsed() < JUMP_LIMIT);
+    }
+
     pub(super) fn scrub(&mut self, direction: f64) {
         let (base, streak) = match self.scrub {
-            Some((time, at)) if at.elapsed() < SCRUB_COMMIT => (time, self.scrub_streak + 1),
-            _ => (self.status.position, 0),
+            Some((time, at)) if at.elapsed() < self.scrub_wait => (time, self.scrub_streak + 1),
+            Some((time, _)) => (time, 0),
+            None => (self.shown_position(), 0),
         };
         self.scrub_streak = streak;
         let step = self.seek_step() * (1 + streak / 4).min(6) as f64;
@@ -458,6 +490,10 @@ impl PlayerSession {
                 _ => None,
             },
         })
+    }
+
+    pub(crate) fn show_all(&mut self) {
+        self.bar_only = false;
     }
 
     pub(crate) fn touch(&mut self) {
@@ -665,6 +701,16 @@ impl PlayerSession {
         fluxa_ui::torrent_status_lines(self.torrent_status.as_ref())
     }
 
+    fn loaded_ahead(&self) -> f64 {
+        let end = self.status.position + self.status.buffered;
+        let shown = self.loaded_to.get();
+        let step = (self.status.duration / 300.0).max(1.0);
+        if (end - shown).abs() >= step || shown < self.status.position {
+            self.loaded_to.set(end);
+        }
+        (self.loaded_to.get() - self.status.position).max(0.0)
+    }
+
     pub(crate) fn model(&self) -> PlayerModel {
         let mut model = self.build_model();
         let now = Instant::now();
@@ -710,7 +756,7 @@ impl PlayerSession {
             watch: None,
             status,
             error: self.error.clone().or_else(|| self.status.error.clone()),
-            position: self.status.position,
+            position: self.shown_position(),
             duration: self.status.duration,
             paused: self.status.paused,
             muted: self.status.muted,
@@ -735,6 +781,7 @@ impl PlayerSession {
             },
             stats_health: self.stats_health.clone(),
             controls_visible: self.controls_visible(),
+            bar_only: self.bar_only && self.panel.is_none() && self.status.has_frame,
             overlay_mounted: false,
             loading_mounted: false,
             show_pause_info: self.status.paused
@@ -758,7 +805,7 @@ impl PlayerSession {
             people: self.people.clone(),
             speakers: self.speakers.shown.clone(),
             chapters: self.status.chapters.clone(),
-            buffered: self.status.buffered,
+            buffered: self.loaded_ahead(),
             chapter_spans: self.overlay.chapter_spans(),
             segment_spans: self.overlay.segment_spans(),
             mark_preview: match &self.panel {
@@ -836,5 +883,25 @@ impl PlayerSession {
             dim: 1.0 - self.brightness,
             options: fluxa_ui::PlayerOptions::default(),
         }
+    }
+}
+
+const JUMP_LIMIT: Duration = Duration::from_secs(4);
+
+fn landed(to: f64, from: f64, now: f64) -> bool {
+    now > 0.0 && (now - to).abs() < (now - from).abs()
+}
+
+#[cfg(test)]
+mod jump_tests {
+    use super::landed;
+
+    #[test]
+    fn the_bar_waits_for_the_video() {
+        assert!(!landed(118.3, 59.8, 59.9));
+        assert!(landed(118.3, 59.8, 120.5));
+        assert!(!landed(57.0, 128.0, 0.0));
+        assert!(landed(57.0, 128.0, 55.2));
+        assert!(!landed(105.0, 100.0, 100.8));
     }
 }

@@ -2856,6 +2856,7 @@
   "settings.none_detected": "Algılanmadı",
   "settings.device_capabilities_desc": "Bu cihazın ses ve video çıkışının gerçek yeteneklerini gösterir.",
   "settings.option.off": "Kapalı",
+  "settings.option.on": "Açık",
   "settings.option.none": "Yok",
   "settings.option.preferred": "Tercih edilen",
   "settings.option.nuvio": "Nuvio Senkronizasyonu",

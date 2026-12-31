@@ -49,7 +49,7 @@ impl EffectExecutor {
             "requestIds": request_ids,
             "addons": self.account_addons().await?,
         });
-        request["detail"] = meta.clone();
+        request["detail"] = meta;
         Ok(request)
     }
 

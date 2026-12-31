@@ -3,11 +3,19 @@ mod app;
 #[cfg(target_os = "linux")]
 mod audio;
 #[cfg(target_os = "linux")]
+mod cpu;
+#[cfg(target_os = "linux")]
 mod ffi;
 #[cfg(target_os = "linux")]
 mod ime;
+#[cfg(any(target_os = "linux", test))]
+mod log;
+#[cfg(any(target_os = "linux", test))]
+mod memory;
 #[cfg(target_os = "linux")]
 mod prof;
+#[cfg(target_os = "linux")]
+mod video_path;
 
 #[cfg(target_os = "linux")]
 #[global_allocator]

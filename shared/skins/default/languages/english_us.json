@@ -3324,6 +3324,7 @@
   "settings.row.metadatakitPeopleSearch.description": "Find titles by actor or director name",
   "settings.option.addon": "Add-on order",
   "settings.option.quality": "Best quality",
+  "settings.option.on": "On",
   "settings.option.size": "Largest file",
   "settings.option.seeders": "Most seeders",
   "settings.option.any": "Any",

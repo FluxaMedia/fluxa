@@ -2357,6 +2357,7 @@ dependencies = [
  "image-webp",
  "jiff 1.0.3",
  "khronos-egl",
+ "libloading 0.9.0",
  "mdns-sd",
  "pollster",
  "qrcode",

@@ -1,13 +1,18 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::Pending;
 
 const FILE_LIMIT: u64 = 4 * 1024 * 1024;
 const TAIL: u64 = 1024 * 1024;
+
+const WAITING_LIMIT: usize = 8192;
+const FLUSH_LIMIT: Duration = Duration::from_millis(500);
 
 struct Sink {
     file: File,
@@ -16,6 +21,58 @@ struct Sink {
 }
 
 static SINK: Mutex<Option<Sink>> = Mutex::new(None);
+static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static WAITING: AtomicUsize = AtomicUsize::new(0);
+static MISSED: AtomicUsize = AtomicUsize::new(0);
+
+enum Job {
+    Line(String),
+    Flush(Sender<()>),
+}
+
+fn writer() -> Option<&'static Sender<Job>> {
+    static WRITER: OnceLock<Option<Sender<Job>>> = OnceLock::new();
+    WRITER
+        .get_or_init(|| {
+            let (sender, jobs) = channel();
+            std::thread::Builder::new()
+                .name("session-log".into())
+                .spawn(move || write_all(&jobs))
+                .ok()
+                .map(|_| sender)
+        })
+        .as_ref()
+}
+
+fn write_all(jobs: &Receiver<Job>) {
+    while let Ok(first) = jobs.recv() {
+        let mut text = String::new();
+        let mut flushed = Vec::new();
+        for job in std::iter::once(first).chain(jobs.try_iter()) {
+            match job {
+                Job::Line(line) => {
+                    WAITING.fetch_sub(1, Ordering::Relaxed);
+                    text.push_str(&line);
+                    text.push('\n');
+                }
+                Job::Flush(done) => flushed.push(done),
+            }
+            if text.len() >= 64 * 1024 {
+                break;
+            }
+        }
+        let missed = MISSED.swap(0, Ordering::Relaxed);
+        if missed > 0 {
+            text.push_str(&format!(
+                "({missed} lines not written: the storage was too slow)\n"
+            ));
+        }
+        write(&text);
+        for done in flushed {
+            let _ = done.send(());
+        }
+    }
+}
 
 fn create(dir: &Path) -> Option<File> {
     OpenOptions::new()
@@ -32,6 +89,7 @@ pub(crate) fn open(data_dir: &Path, backlog: &[String]) {
         return;
     }
     let _ = fs::rename(dir.join("session.log"), dir.join("previous.log"));
+    let _ = fs::remove_file(dir.join("session.1.log"));
     let Some(mut file) = create(&dir) else {
         return;
     };
@@ -41,12 +99,49 @@ pub(crate) fn open(data_dir: &Path, backlog: &[String]) {
             bytes += line.len() as u64 + 1;
         }
     }
+    flush();
+    if let Ok(mut known) = DIR.lock() {
+        *known = Some(dir.clone());
+    }
     if let Ok(mut sink) = SINK.lock() {
         *sink = Some(Sink { file, dir, bytes });
     }
 }
 
+pub(crate) fn is_open() -> bool {
+    DIR.lock().is_ok_and(|dir| dir.is_some())
+}
+
 pub(crate) fn append(line: &str) {
+    if !is_open() {
+        return;
+    }
+    let Some(writer) = writer() else {
+        return;
+    };
+    if WAITING.fetch_add(1, Ordering::Relaxed) >= WAITING_LIMIT
+        || writer.send(Job::Line(line.to_owned())).is_err()
+    {
+        WAITING.fetch_sub(1, Ordering::Relaxed);
+        MISSED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn flush() {
+    flush_within(FLUSH_LIMIT);
+}
+
+pub fn flush_within(limit: Duration) {
+    let (done, written) = channel();
+    if writer().is_some_and(|writer| writer.send(Job::Flush(done)).is_ok()) {
+        let _ = written.recv_timeout(limit);
+    }
+}
+
+fn write(text: &str) {
+    if text.is_empty() {
+        return;
+    }
     let Ok(mut guard) = SINK.lock() else {
         return;
     };
@@ -62,8 +157,8 @@ pub(crate) fn append(line: &str) {
         sink.file = file;
         sink.bytes = 0;
     }
-    if writeln!(sink.file, "{line}").is_ok() {
-        sink.bytes += line.len() as u64 + 1;
+    if sink.file.write_all(text.as_bytes()).is_ok() {
+        sink.bytes += text.len() as u64;
     }
 }
 
@@ -78,13 +173,11 @@ fn tail(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn attachments(fallback: &[String]) -> Vec<(String, Vec<u8>)> {
-    let dir = SINK
-        .lock()
-        .ok()
-        .and_then(|sink| sink.as_ref().map(|sink| sink.dir.clone()));
+    let dir = DIR.lock().ok().and_then(|dir| dir.clone());
     let Some(dir) = dir else {
         return vec![("fluxa.log".to_owned(), fallback.join("\n").into_bytes())];
     };
+    flush();
     let mut files = Vec::new();
     let mut session = tail(&dir.join("session.1.log")).unwrap_or_default();
     session.extend(tail(&dir.join("session.log")).unwrap_or_default());
@@ -170,6 +263,20 @@ mod tests {
         let previous = String::from_utf8(files[1].1.clone()).unwrap();
         assert_eq!(session, "again\nsecond run\n");
         assert_eq!(previous, "early\nfirst run\n");
+
+        let still = SINK.lock().unwrap();
+        let began = std::time::Instant::now();
+        for n in 0..200 {
+            append(&format!("line {n}"));
+        }
+        assert!(began.elapsed() < Duration::from_millis(100));
+        let began = std::time::Instant::now();
+        flush_within(Duration::from_millis(150));
+        assert!(began.elapsed() < Duration::from_millis(250));
+        drop(still);
+        let session = String::from_utf8(attachments(&[])[0].1.clone()).unwrap();
+        let wanted: String = (0..200).map(|n| format!("line {n}\n")).collect();
+        assert_eq!(session, format!("again\nsecond run\n{wanted}"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -2762,6 +2762,7 @@
   "settings.none_detected": "לא זוהה דבר",
   "settings.device_capabilities_desc": "מציג את יכולות פלט השמע והווידאו האמיתיות של מכשיר זה.",
   "settings.option.off": "כבוי",
+  "settings.option.on": "פועל",
   "settings.option.none": "ללא",
   "settings.option.preferred": "מועדף",
   "settings.option.nuvio": "סנכרון Nuvio",

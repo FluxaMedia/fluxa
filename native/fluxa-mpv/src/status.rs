@@ -52,7 +52,7 @@ impl MpvClientHandle {
             .clone()
             .ok_or_else(|| "no active media for PCM audio fallback".to_string())?;
         let position = self
-            .get_string_property("time-pos")
+            .observed("time-pos")
             .and_then(|value| value.parse::<f64>().ok())
             .filter(|value| value.is_finite() && *value >= 0.0);
         {
@@ -63,7 +63,7 @@ impl MpvClientHandle {
         // `audio-spdif` is a runtime property in MPV. Clear it before the
         // replacement load so the same media item cannot re-enter bitstream
         // output while the retry is being prepared.
-        self.command_string("set audio-spdif \"\"")?;
+        self.command_args(&["set", "audio-spdif", ""])?;
         self.load(&url, position)
     }
 
@@ -152,6 +152,22 @@ impl MpvClientHandle {
                         self.log_ring.push_back((msg.log_level, text.to_string()));
                         // A sink that refuses bitstream kills audio without ending
                         // the file, so the end-of-file fallback below never sees it.
+                        if text.contains("the TV refused this audio") && self.audio_refusals < 3 {
+                            self.audio_refusals += 1;
+                            if let Some(url) = self.current_url.clone() {
+                                let position = self
+                                    .observed("time-pos")
+                                    .and_then(|value| value.parse::<f64>().ok())
+                                    .filter(|value| value.is_finite() && *value >= 0.0);
+                                log::warn!(
+                                    "mpv: the TV refused the audio format; reopening with less"
+                                );
+                                self.skip_end_error = true;
+                                if let Err(error) = self.load(&url, position) {
+                                    log::warn!("mpv audio reopen failed: {error}");
+                                }
+                            }
+                        }
                         let ao_line = format!("{prefix}: {text}");
                         if msg.log_level <= 30 && self.is_audio_passthrough_failure(&[], &ao_line) {
                             match self.retry_audio_as_pcm() {
@@ -165,9 +181,16 @@ impl MpvClientHandle {
                         }
                     }
                 }
+                MPV_EVENT_START_FILE if self.replacing == Replacing::Taken => {
+                    self.replacing = Replacing::Started;
+                }
                 MPV_EVENT_FILE_LOADED => events.push(PlayerEvent::FileLoaded),
                 MPV_EVENT_END_FILE if !event.data.is_null() => {
                     let end_file = unsafe { &*(event.data as *const MpvEventEndFile) };
+                    if std::mem::take(&mut self.skip_end_error) {
+                        log::info!("mpv: the refused-audio file ended; the reopen goes on");
+                        continue;
+                    }
                     if end_file.reason == MPV_END_FILE_REASON_ERROR {
                         let details = self.error_log_details();
                         let base_message = self.api.error_string(end_file.error);
@@ -184,25 +207,15 @@ impl MpvClientHandle {
                                 }
                             }
                         }
-                        let mut message = self
-                            .get_string_property("last-error/message")
-                            .unwrap_or(base_message);
-                        if !details.is_empty() {
-                            message.push('\n');
-                            message.push_str(&details.join("\n"));
+                        self.failed = Some(FailedFile {
+                            message: base_message,
+                            details,
+                            error_code: end_file.error,
+                            url: self.current_url.clone(),
+                        });
+                        if !self.ask(LAST_ERROR_REPLY_ID, "last-error/message") {
+                            events.extend(self.tell_failure(None));
                         }
-                        let url = self.current_url.clone();
-                        let error_code = end_file.error;
-                        crate::report_playback_error(crate::PlaybackError {
-                            message: message.clone(),
-                            error_code,
-                            url,
-                            log_tail: details.join("\n"),
-                        });
-                        events.push(PlayerEvent::EndFile {
-                            eof: false,
-                            error: Some(message),
-                        });
                     } else if end_file.reason == MPV_END_FILE_REASON_EOF {
                         events.push(PlayerEvent::EndFile {
                             eof: true,
@@ -220,7 +233,14 @@ impl MpvClientHandle {
                         events.push(PlayerEvent::PauseChanged(paused));
                     }
                     if event.reply_userdata == TRACK_LIST_OBSERVE_ID {
-                        *self.track_list_cache.lock().unwrap() = None;
+                        let node = unsafe { tracks::read_property(property) };
+                        *self.tracks.lock().unwrap() = tracks::parse(&node);
+                        self.tracks_version.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if event.reply_userdata == CHAPTER_LIST_OBSERVE_ID {
+                        let node = unsafe { tracks::read_property(property) };
+                        self.chapters = tracks::parse_chapters(&node);
+                        self.chapters_changed = true;
                     }
                     if (STATIC_OBSERVE_BASE
                         ..STATIC_OBSERVE_BASE + STATIC_OBSERVE_PROPERTIES.len() as u64)
@@ -240,21 +260,72 @@ impl MpvClientHandle {
                             .insert(STATIC_OBSERVE_PROPERTIES[index].to_string(), value);
                     }
                 }
-                MPV_EVENT_COMMAND_REPLY if event.error < 0 => {
-                    log::debug!(
-                        "mpv async command failed: {}",
-                        self.api.error_string(event.error)
-                    );
+                MPV_EVENT_GET_PROPERTY_REPLY if !event.data.is_null() => {
+                    let property = unsafe { &*(event.data as *const MpvEventProperty) };
+                    let choice = self.choices.load(Ordering::Relaxed);
+                    if event.reply_userdata == TRACK_LIST_REPLY_BASE + choice && event.error >= 0 {
+                        let tracks = tracks::parse(&unsafe { tracks::read_property(property) });
+                        let mut shown = self.tracks.lock().unwrap();
+                        if *shown != tracks {
+                            *shown = tracks;
+                            self.tracks_version.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    if event.reply_userdata == LAST_ERROR_REPLY_ID {
+                        let said = (event.error >= 0
+                            && property.format == MPV_FORMAT_STRING
+                            && !property.data.is_null())
+                        .then(|| unsafe { *(property.data as *const *const c_char) })
+                        .map(|text| cstr_or(text, "").into_owned())
+                        .filter(|text| !text.is_empty());
+                        events.extend(self.tell_failure(said));
+                    }
+                    let name = event
+                        .reply_userdata
+                        .checked_sub(DIAGNOSTIC_REPLY_BASE)
+                        .and_then(|index| DIAGNOSTIC_PROPERTIES.get(index as usize));
+                    if let Some(name) = name {
+                        let text = (event.error >= 0
+                            && property.format == MPV_FORMAT_STRING
+                            && !property.data.is_null())
+                        .then(|| unsafe { *(property.data as *const *const c_char) })
+                        .filter(|text| !text.is_null())
+                        .map(|text| unsafe { CStr::from_ptr(text).to_string_lossy().into_owned() });
+                        self.diagnostics.insert(name, text);
+                    }
                 }
+                MPV_EVENT_COMMAND_REPLY => {
+                    let asked = self.asked.lock().unwrap().remove(&event.reply_userdata);
+                    match asked {
+                        Some(Asked::Thumbnail(time)) => {
+                            let picture = (event.error >= 0 && !event.data.is_null())
+                                .then(|| unsafe { &*(event.data as *const MpvEventCommand) })
+                                .and_then(|reply| unsafe {
+                                    super::commands::read_thumbnail(&reply.result)
+                                });
+                            self.thumbnails.push_back((time, picture));
+                        }
+                        Some(Asked::Load) if event.error >= 0 => {
+                            self.replacing = Replacing::Taken;
+                        }
+                        Some(Asked::Load) => events.push(PlayerEvent::EndFile {
+                            eof: false,
+                            error: Some(self.api.error_string(event.error)),
+                        }),
+                        Some(Asked::Command(name)) if event.error < 0 => log::warn!(
+                            "mpv command failed: {name}: {}",
+                            self.api.error_string(event.error)
+                        ),
+                        _ => {}
+                    }
+                }
+                MPV_EVENT_PLAYBACK_RESTART if self.replacing != Replacing::Started => {}
                 MPV_EVENT_PLAYBACK_RESTART => {
                     events.push(PlayerEvent::PlaybackRestart);
                     self.frame_state
                         .video_started
                         .store(true, Ordering::Release);
-                    if self.pending_unpause && !self.hold_unpause {
-                        self.pending_unpause = false;
-                        let _ = self.command_args(&["set", "pause", "no"]);
-                    }
+                    self.unpause_when_ready();
                 }
                 _ => {}
             }
@@ -293,82 +364,86 @@ impl MpvClientHandle {
     }
 
     pub(super) fn track_list_status(&self) -> (bool, bool) {
-        if let Some(status) = *self.track_list_cache.lock().unwrap() {
-            return status;
+        let tracks = self.tracks.lock().unwrap();
+        let video = tracks.iter().any(|track| track.kind == "video");
+        (video, !tracks.is_empty())
+    }
+
+    pub(super) fn unpause_when_ready(&mut self) {
+        if self.pending_unpause && !self.hold_unpause {
+            self.pending_unpause = false;
+            let _ = self.command_args(&["set", "pause", "no"]);
         }
-        let count = self
-            .get_i64_property("track-list/count")
-            .unwrap_or(0)
-            .max(0) as usize;
-        if count == 0 {
-            let status = (false, false);
-            *self.track_list_cache.lock().unwrap() = Some(status);
-            return status;
+    }
+
+    fn tell_failure(&mut self, said: Option<String>) -> Option<PlayerEvent> {
+        let failed = self.failed.take()?;
+        let mut message = said.unwrap_or(failed.message);
+        let log_tail = failed.details.join("\n");
+        if !log_tail.is_empty() {
+            message.push('\n');
+            message.push_str(&log_tail);
         }
-        let mut has_video_track = false;
-        for index in 0..count {
-            if self
-                .get_string_property(&format!("track-list/{index}/type"))
-                .as_deref()
-                == Some("video")
-            {
-                has_video_track = true;
-                break;
-            }
-        }
-        let status = (has_video_track, true);
-        *self.track_list_cache.lock().unwrap() = Some(status);
-        status
+        crate::report_playback_error(crate::PlaybackError {
+            message: message.clone(),
+            error_code: failed.error_code,
+            url: failed.url,
+            log_tail,
+        });
+        Some(PlayerEvent::EndFile {
+            eof: false,
+            error: Some(message),
+        })
     }
 
     pub fn status(&self) -> PlayerStatus {
         let (has_video_track, track_list_ready) = self.track_list_status();
         PlayerStatus {
             loaded: self.frame_state.loaded.load(Ordering::Acquire),
-            path: self.get_string_property("path"),
-            media_title: self.get_string_property("media-title"),
-            time_pos: self.get_string_property("time-pos"),
-            duration: self.get_string_property("duration"),
-            percent_pos: self.get_string_property("percent-pos"),
-            pause: self.get_string_property("pause"),
-            mute: self.get_string_property("mute"),
-            volume: self.get_string_property("volume"),
-            core_idle: self.get_string_property("core-idle"),
-            eof_reached: self.get_string_property("eof-reached"),
-            vo_configured: self.get_string_property("vo-configured"),
-            video_codec: self.get_string_property("video-codec"),
-            video_format: self.get_string_property("video-format"),
-            width: self.get_string_property("width"),
-            height: self.get_string_property("height"),
-            cache_speed: self.get_string_property("cache-speed"),
-            demuxer_cache_duration: self.get_string_property("demuxer-cache-duration"),
-            hwdec_current: self.get_string_property("hwdec-current"),
-            fps: self.get_string_property("estimated-vf-fps"),
-            frame_drop_count: self.get_string_property("frame-drop-count"),
-            decoder_frame_drop_count: self.get_string_property("decoder-frame-drop-count"),
-            avsync: self.get_string_property("avsync"),
-            video_bitrate: self.get_string_property("video-bitrate"),
-            audio_bitrate: self.get_string_property("audio-bitrate"),
-            audio_codec: self.get_string_property("audio-codec-name"),
-            audio_samplerate: self.get_string_property("audio-params/samplerate"),
-            audio_channels: self.get_string_property("audio-params/channels"),
+            path: self.observed("path"),
+            media_title: self.observed("media-title"),
+            time_pos: self.observed("time-pos"),
+            duration: self.observed("duration"),
+            percent_pos: self.observed("percent-pos"),
+            pause: self.observed("pause"),
+            mute: self.observed("mute"),
+            volume: self.observed("volume"),
+            core_idle: self.observed("core-idle"),
+            eof_reached: self.observed("eof-reached"),
+            vo_configured: self.observed("vo-configured"),
+            video_codec: self.observed("video-codec"),
+            video_format: self.observed("video-format"),
+            width: self.observed("width"),
+            height: self.observed("height"),
+            cache_speed: self.observed("cache-speed"),
+            demuxer_cache_duration: self.observed("demuxer-cache-duration"),
+            hwdec_current: self.observed("hwdec-current"),
+            fps: self.observed("estimated-vf-fps"),
+            frame_drop_count: self.answer("frame-drop-count"),
+            decoder_frame_drop_count: self.answer("decoder-frame-drop-count"),
+            avsync: self.answer("avsync"),
+            video_bitrate: self.answer("video-bitrate"),
+            audio_bitrate: self.answer("audio-bitrate"),
+            audio_codec: self.observed("audio-codec-name"),
+            audio_samplerate: self.observed("audio-params/samplerate"),
+            audio_channels: self.observed("audio-params/channels"),
             audio_output_mode: Some(self.audio_output_mode()),
-            color_primaries: self.get_string_property("video-params/primaries"),
-            color_matrix: self.get_string_property("video-params/colormatrix"),
-            color_gamma: self.get_string_property("video-params/gamma"),
-            video_out_primaries: self.get_string_property("video-out-params/primaries"),
-            video_out_matrix: self.get_string_property("video-out-params/colormatrix"),
-            video_out_gamma: self.get_string_property("video-out-params/gamma"),
-            sig_peak: self.get_string_property("video-params/sig-peak"),
+            color_primaries: self.observed("video-params/primaries"),
+            color_matrix: self.observed("video-params/colormatrix"),
+            color_gamma: self.observed("video-params/gamma"),
+            video_out_primaries: self.observed("video-out-params/primaries"),
+            video_out_matrix: self.observed("video-out-params/colormatrix"),
+            video_out_gamma: self.observed("video-out-params/gamma"),
+            sig_peak: self.observed("video-params/sig-peak"),
             hdr_active: false,
-            container_fps: self.get_string_property("container-fps"),
-            display_fps: self.get_string_property("display-fps"),
-            mistimed_frame_count: self.get_string_property("mistimed-frame-count"),
-            vo_delayed_frame_count: self.get_string_property("vo-delayed-frame-count"),
-            paused_for_cache: self.get_string_property("paused-for-cache"),
-            cache_buffering_state: self.get_string_property("cache-buffering-state"),
-            seeking: self.get_string_property("seeking"),
-            file_format: self.get_string_property("file-format"),
+            container_fps: self.observed("container-fps"),
+            display_fps: self.observed("display-fps"),
+            mistimed_frame_count: self.answer("mistimed-frame-count"),
+            vo_delayed_frame_count: self.answer("vo-delayed-frame-count"),
+            paused_for_cache: self.observed("paused-for-cache"),
+            cache_buffering_state: self.observed("cache-buffering-state"),
+            seeking: self.observed("seeking"),
+            file_format: self.observed("file-format"),
             frames_rendered: self.frame_state.frames_rendered.load(Ordering::Relaxed),
             first_frame_presented: self
                 .frame_state
@@ -379,12 +454,106 @@ impl MpvClientHandle {
         }
     }
 
+    pub(super) fn observed(&self, name: &str) -> Option<String> {
+        self.static_properties.get(name).cloned().flatten()
+    }
+
+    fn ask(&self, id: u64, name: &str) -> bool {
+        self.ask_as(id, name, MPV_FORMAT_STRING)
+    }
+
+    pub(super) fn ask_as(&self, id: u64, name: &str, format: c_int) -> bool {
+        let Ok(name) = CString::new(name) else {
+            return false;
+        };
+        unsafe { (self.api.mpv_get_property_async)(self.handle, id, name.as_ptr(), format) >= 0 }
+    }
+
+    pub fn ask_diagnostics(&self) {
+        self.ask_for(LOG_DIAGNOSTICS);
+    }
+
+    pub fn ask_stats(&mut self) {
+        let now = std::time::Instant::now();
+        let before = self.stats_asked.lock().unwrap().replace(now);
+        if before.is_none_or(|at| now - at > std::time::Duration::from_secs(5)) {
+            for name in &DIAGNOSTIC_PROPERTIES[LOG_DIAGNOSTICS..] {
+                self.diagnostics.remove(name);
+            }
+        }
+        self.ask_for(DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES - 1);
+    }
+
+    fn ask_for(&self, count: usize) {
+        for (index, name) in DIAGNOSTIC_PROPERTIES[..count].iter().enumerate() {
+            self.ask(DIAGNOSTIC_REPLY_BASE + index as u64, name);
+        }
+    }
+
+    pub fn answer(&self, name: &str) -> Option<String> {
+        self.diagnostic(name).map(str::to_owned)
+    }
+
+    pub fn dialogue(&self) -> Option<String> {
+        let from = DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES;
+        let names = &DIAGNOSTIC_PROPERTIES[from..];
+        for (index, name) in names.iter().enumerate() {
+            self.ask(DIAGNOSTIC_REPLY_BASE + (from + index) as u64, name);
+        }
+        names
+            .iter()
+            .filter_map(|name| self.answer(name))
+            .find(|text| !text.is_empty())
+    }
+
+    pub fn subtitle_lines(&mut self) -> Option<String> {
+        let now = std::time::Instant::now();
+        let waited = self.lines_asked.map(|at| now - at);
+        let long_ago = waited.is_none_or(|waited| waited > std::time::Duration::from_secs(2));
+        if let Some(Some(lines)) = self.diagnostics.remove(SUBTITLE_LINES)
+            && !long_ago
+        {
+            self.lines_asked = None;
+            return Some(lines);
+        }
+        if long_ago {
+            self.lines_asked = Some(now);
+            let index = DIAGNOSTIC_PROPERTIES.len() - DIALOGUE_PROPERTIES - 1;
+            self.ask(DIAGNOSTIC_REPLY_BASE + index as u64, SUBTITLE_LINES);
+        }
+        None
+    }
+
+    pub fn secondary_subtitle(&self) -> Option<String> {
+        self.observed("secondary-sid")
+    }
+
+    pub fn track_count(&self) -> usize {
+        self.tracks.lock().unwrap().len()
+    }
+
+    pub fn diagnostic(&self, name: &str) -> Option<&str> {
+        self.diagnostics.get(name)?.as_deref()
+    }
+
+    pub fn film_rate(&self) -> Option<f64> {
+        self.static_number("film-fps")
+    }
+
+    pub fn told_rate(&self) -> Option<f64> {
+        self.static_number("container-fps")
+    }
+
+    fn static_number(&self, name: &str) -> Option<f64> {
+        self.static_properties.get(name)?.as_deref()?.parse().ok()
+    }
+
     pub fn fast_position_status(&self) -> PlayerPositionStatus {
         PlayerPositionStatus {
-            time_pos: self.get_string_property("time-pos"),
-            percent_pos: self.get_string_property("percent-pos"),
-            cache_speed: self.get_string_property("cache-speed"),
-            demuxer_cache_duration: self.get_string_property("demuxer-cache-duration"),
+            time_pos: self.observed("time-pos"),
+            percent_pos: self.observed("percent-pos"),
+            cache_speed: self.observed("cache-speed"),
+            demuxer_cache_duration: self.observed("demuxer-cache-duration"),
             frame_drop_count: None,
             decoder_frame_drop_count: None,
             avsync: None,
@@ -392,22 +561,22 @@ impl MpvClientHandle {
             audio_bitrate: None,
             mistimed_frame_count: None,
             vo_delayed_frame_count: None,
-            paused_for_cache: self.get_string_property("paused-for-cache"),
-            cache_buffering_state: self.get_string_property("cache-buffering-state"),
-            seeking: self.get_string_property("seeking"),
+            paused_for_cache: self.observed("paused-for-cache"),
+            cache_buffering_state: self.observed("cache-buffering-state"),
+            seeking: self.observed("seeking"),
             frames_rendered: self.frame_state.frames_rendered.load(Ordering::Relaxed),
         }
     }
 
     pub fn stats_position_status(&self) -> PlayerPositionStatus {
         let mut status = self.fast_position_status();
-        status.frame_drop_count = self.get_string_property("frame-drop-count");
-        status.decoder_frame_drop_count = self.get_string_property("decoder-frame-drop-count");
-        status.avsync = self.get_string_property("avsync");
-        status.video_bitrate = self.get_string_property("video-bitrate");
-        status.audio_bitrate = self.get_string_property("audio-bitrate");
-        status.mistimed_frame_count = self.get_string_property("mistimed-frame-count");
-        status.vo_delayed_frame_count = self.get_string_property("vo-delayed-frame-count");
+        status.frame_drop_count = self.answer("frame-drop-count");
+        status.decoder_frame_drop_count = self.answer("decoder-frame-drop-count");
+        status.avsync = self.answer("avsync");
+        status.video_bitrate = self.answer("video-bitrate");
+        status.audio_bitrate = self.answer("audio-bitrate");
+        status.mistimed_frame_count = self.answer("mistimed-frame-count");
+        status.vo_delayed_frame_count = self.answer("vo-delayed-frame-count");
         status
     }
 
@@ -455,193 +624,49 @@ impl MpvClientHandle {
         }
     }
 
+    pub fn tracks_version(&self) -> u64 {
+        self.tracks_version.load(Ordering::Relaxed)
+    }
+
     pub fn track_options(&self, track_type: &str) -> Vec<PlayerTrackOption> {
-        let count = self
-            .get_i64_property("track-list/count")
-            .unwrap_or(0)
-            .max(0) as usize;
-        log::warn!(
-            "mpv track query: requested={track_type:?}, loaded={}, count={count}, path={:?}",
-            self.frame_state.loaded.load(Ordering::Acquire),
-            self.get_string_property("path")
-        );
-        let mut tracks = Vec::new();
-        for index in 0..count {
-            let kind = self.get_string_property(&format!("track-list/{index}/type"));
-            log::warn!(
-                "mpv track query: index={index}, type={kind:?}, id={:?}, title={:?}, lang={:?}, codec={:?}, selected={:?}, external={:?}",
-                self.get_i64_property(&format!("track-list/{index}/id")),
-                self.get_string_property(&format!("track-list/{index}/title")),
-                self.get_string_property(&format!("track-list/{index}/lang")),
-                self.get_string_property(&format!("track-list/{index}/codec")),
-                self.get_flag_property(&format!("track-list/{index}/selected")),
-                self.get_flag_property(&format!("track-list/{index}/external")),
-            );
-            let Some(kind) = kind else {
-                continue;
-            };
-            if kind != track_type {
-                continue;
-            }
-            let id = self
-                .get_i64_property(&format!("track-list/{index}/id"))
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| (index + 1).to_string());
-            let title = self
-                .get_string_property(&format!("track-list/{index}/title"))
-                .filter(|value| !value.trim().is_empty())
-                .filter(|value| track_type != "audio" || !is_encoder_tag(value));
-            let lang = self
-                .get_string_property(&format!("track-list/{index}/lang"))
-                .filter(|value| !value.trim().is_empty());
-            let external_filename = self
-                .get_string_property(&format!("track-list/{index}/external-filename"))
-                .and_then(|value| {
-                    std::path::Path::new(&value)
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .map(str::to_string)
-                })
-                .filter(|value| !value.trim().is_empty());
-            let external = self
-                .get_flag_property(&format!("track-list/{index}/external"))
-                .unwrap_or(false);
-            let codec = self
-                .get_string_property(&format!("track-list/{index}/codec"))
-                .filter(|value| !value.trim().is_empty());
-            let hidden =
-                self.get_i64_property(&format!("track-list/{index}/main-selection")) == Some(1);
-            let selected = !hidden
-                && self
-                    .get_flag_property(&format!("track-list/{index}/selected"))
-                    .unwrap_or(false);
-            let forced = self
-                .get_flag_property(&format!("track-list/{index}/forced"))
-                .unwrap_or(false);
-            let fallback = if track_type == "audio" {
-                format!("Audio {}", tracks.len() + 1)
-            } else {
-                format!("Subtitle {}", tracks.len() + 1)
-            };
-            let source = if external {
-                title.clone().or_else(|| external_filename.clone())
-            } else {
-                title.clone()
-            };
-            let format = if track_type == "audio" {
-                let channels = self
-                    .get_string_property(&format!("track-list/{index}/demux-channel-count"))
-                    .and_then(|value| value.parse::<u32>().ok());
-                let channel_label = audio_channel_label(channels);
-                match (channel_label, codec.as_deref()) {
-                    (Some(ch), Some(c)) => Some(format!("{ch} · {}", c.to_uppercase())),
-                    (Some(ch), None) => Some(ch),
-                    (None, Some(c)) => Some(c.to_uppercase()),
-                    (None, None) => None,
-                }
-            } else {
-                codec.as_deref().map(subtitle_format_label)
-            };
-            tracks.push(PlayerTrackOption {
-                id,
-                label: title
-                    .clone()
-                    .or(external_filename)
-                    .or(lang.clone())
-                    .unwrap_or(fallback),
-                selected,
-                lang,
-                source,
-                external,
-                forced,
-                format,
-            });
-        }
-        tracks
+        tracks::options(&self.tracks.lock().unwrap(), track_type)
     }
 
     pub fn query_property(&self, name: &str) -> Option<String> {
         self.get_string_property(name)
     }
 
-    pub fn chapters_json(&self) -> Option<String> {
-        let count = self.get_i64_property("chapter-list/count")?;
-        if count <= 0 {
-            return None;
-        }
-
-        let chapters = (0..count)
-            .filter_map(|index| {
-                let start_seconds = self.get_f64_property(&format!("chapter-list/{index}/time"))?;
-                if !start_seconds.is_finite() || start_seconds < 0.0 {
-                    return None;
-                }
-                let title = self
-                    .get_string_property(&format!("chapter-list/{index}/title"))
-                    .filter(|value| !value.trim().is_empty())
-                    .unwrap_or_else(|| format!("Chapter {}", index + 1));
-                Some(serde_json::json!({
-                    "title": title,
-                    "startMs": (start_seconds * 1000.0).round() as u64,
-                }))
-            })
-            .collect::<Vec<_>>();
-
-        (!chapters.is_empty()).then(|| serde_json::json!({ "chapters": chapters }).to_string())
+    pub fn take_chapters(&mut self) -> Option<Vec<(f64, String)>> {
+        std::mem::take(&mut self.chapters_changed).then(|| {
+            self.chapters
+                .iter()
+                .enumerate()
+                .map(|(index, (start, title))| {
+                    let title = title
+                        .clone()
+                        .unwrap_or_else(|| format!("Chapter {}", index + 1));
+                    (*start, title)
+                })
+                .collect()
+        })
     }
 
-    pub(super) fn get_i64_property(&self, name: &str) -> Option<i64> {
-        let c_name = CString::new(name).ok()?;
-        let mut value = 0i64;
-        let result = unsafe {
-            (self.api.mpv_get_property)(
-                self.handle,
-                c_name.as_ptr(),
-                4,
-                (&mut value as *mut i64).cast(),
-            )
-        };
-        (result >= 0).then_some(value)
-    }
-
-    fn get_f64_property(&self, name: &str) -> Option<f64> {
-        let c_name = CString::new(name).ok()?;
-        let mut value = 0.0f64;
-        let result = unsafe {
-            (self.api.mpv_get_property)(
-                self.handle,
-                c_name.as_ptr(),
-                5,
-                (&mut value as *mut f64).cast(),
-            )
-        };
-        (result >= 0).then_some(value)
-    }
-
-    fn get_flag_property(&self, name: &str) -> Option<bool> {
-        let c_name = CString::new(name).ok()?;
-        let mut value = 0i32;
-        let result = unsafe {
-            (self.api.mpv_get_property)(
-                self.handle,
-                c_name.as_ptr(),
-                3,
-                (&mut value as *mut i32).cast(),
-            )
-        };
-        (result >= 0).then_some(value != 0)
-    }
     pub fn get_string_property(&self, name: &str) -> Option<String> {
         let c_name = CString::new(name).ok()?;
         let mut value: *mut c_char = ptr::null_mut();
-        let result = unsafe {
+        let began = std::time::Instant::now();
+        let result = blocking(|| unsafe {
             (self.api.mpv_get_property)(
                 self.handle,
                 c_name.as_ptr(),
                 1,
                 (&mut value as *mut *mut c_char).cast(),
             )
-        };
+        });
+        let took = began.elapsed().as_millis();
+        if took >= 10 {
+            log::warn!("mpv: reading {name} waited {took} ms");
+        }
         if result < 0 || value.is_null() {
             return None;
         }
@@ -725,13 +750,4 @@ mod tests {
         let bytes = b"ab\xffcd\0";
         assert_eq!(cstr_or(bytes.as_ptr().cast(), ""), "ab\u{fffd}cd");
     }
-}
-
-fn is_encoder_tag(title: &str) -> bool {
-    let title = title.trim();
-    !title.contains(' ')
-        && title.contains('_')
-        && title
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }

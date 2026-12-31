@@ -53,6 +53,16 @@ pub fn set_input_focus_listener(listener: fn()) {
     let _ = INPUT_FOCUS.set(listener);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn flush_log(limit: Duration) {
+    fluxa_crash::flush_log(limit);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod session_log {
+    pub use fluxa_crash::{open_session_log as open, session_log_is_open as is_open, stamped, write};
+}
+
 pub fn set_notifier(shell: fn(&Value), schedules_releases: bool) {
     system::notices::connect(shell, schedules_releases);
 }
@@ -163,6 +173,8 @@ mod system;
 pub use images::dom_images;
 #[cfg(feature = "gl-video")]
 pub use playback::gl_video;
+#[cfg(feature = "gl-video")]
+pub use playback::video_path;
 #[cfg(not(target_arch = "wasm32"))]
 pub use playback::threaded::{ThreadedVideo, Wake};
 pub use playback::hdr;
@@ -987,6 +999,13 @@ impl FluxaHost {
     /// Whether the player covers the page, unlike the mini player.
     pub fn player_fills_window(&self) -> bool {
         self.peek(|state| state.player_full()).unwrap_or(false)
+    }
+
+    pub fn moving_picture(&self) -> bool {
+        self.peek(|state| {
+            state.player.as_ref().is_some_and(|player| !player.status.paused) || state.ambient.visible()
+        })
+        .unwrap_or(false)
     }
 
     pub fn keep_awake(&self) -> bool {

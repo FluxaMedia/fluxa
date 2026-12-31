@@ -1,6 +1,8 @@
 use crate::*;
 
 const HERO_REST: Duration = Duration::from_millis(250);
+const BESIDE_POLL: Duration = Duration::from_millis(25);
+const BESIDE_CONTROLS: Duration = Duration::from_millis(50);
 
 pub(crate) fn next_redraw(state: &mut RendererState) -> Option<Instant> {
     let now = Instant::now();
@@ -34,7 +36,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
     }
     let busy = [
         (video_closing(state), "video-closing"),
-        (state.player.is_some(), "player"),
+        (player_frame_due(state), "player"),
         (state.touch_start.is_some(), "touch"),
         (state.scroll_motion.is_active(), "scroll-motion"),
         (state.pack_job.is_some(), "pack-job"),
@@ -51,6 +53,7 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         return Some((now, name));
     }
     let since = state.last_frame;
+    let beside = beside_window(state);
     let revision = state.session.as_ref().map(SessionHandle::revision);
     if revision.is_some() && revision != state.session_revision {
         return Some((now, "session-revision"));
@@ -140,6 +143,17 @@ fn wake(state: &RendererState, artwork_polling: bool) -> Option<(Instant, &'stat
         (notice, "notice"),
         (settling, "settling"),
         (state.redraw_at, "ui"),
+        (
+            state
+                .player
+                .is_some()
+                .then(|| now + if beside { BESIDE_POLL } else { Duration::from_millis(4) }),
+            "player-poll",
+        ),
+        (
+            (beside && player_controls_shown(state)).then(|| since + BESIDE_CONTROLS),
+            "player",
+        ),
     ]
     .into_iter()
     .filter_map(|(at, name)| Some((at?, name)))
@@ -382,6 +396,32 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
     });
 }
 
+fn player_frame_due(state: &RendererState) -> bool {
+    let Some(player) = state.player.as_ref() else {
+        return false;
+    };
+    if player_controls_shown(state) && !beside_window(state) {
+        return true;
+    }
+    state
+        .video
+        .as_ref()
+        .and_then(|video| video.picture_ready())
+        .unwrap_or(true)
+}
+
+fn player_controls_shown(state: &RendererState) -> bool {
+    state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.controls_visible() || player.stats_visible)
+}
+
+fn beside_window(state: &RendererState) -> bool {
+    state.player.as_ref().is_some_and(|player| player.status.has_frame)
+        && state.video.as_ref().is_some_and(|video| video.beside_window())
+}
+
 fn video_closing(state: &RendererState) -> bool {
     state.video.as_ref().is_some_and(|video| video.closing())
 }
@@ -420,9 +460,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
     crate::menus::stream_badges::poll(state);
     crate::screens::collections::poll(state);
     crate::playback::player::pump(state);
+    timer.mark("p-pump");
     crate::screens::watch_together::tick(state);
     crate::system::downloads::tick(state);
     crate::menus::stream_menu::tick(state);
+    timer.mark("p-ticks");
     crate::playback::player::upload_frame(state);
     timer.mark("player");
     if state.gpu.is_none() {
@@ -538,6 +580,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         crate::render::preview::decorate_player(&mut model);
         model
     });
+    timer.mark("pmodel");
     let library_tab = state.library_tab;
     if state.home.form_factor == UiFormFactorJson::Tv {
         state.keyboard_focus_visible = true;
@@ -585,9 +628,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
             ArtworkFetchPriority::Hero,
         );
     }
+    timer.mark("scroll");
     let presence = current_presence(state);
     crate::state::script_bridge::sync(state);
     crate::state::script_bridge::apply(state);
+    timer.mark("bridge");
     crate::system::presence::update(presence);
     timer.mark("prepare");
     let menu = crate::menus::card_menu::view(state);
