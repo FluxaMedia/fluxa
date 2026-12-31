@@ -62,9 +62,7 @@ pub(crate) fn native_action_for_node(
                 item_type: card.item_type.clone()?,
             });
         }
-        let mut item = playback_target(&card.raw, Some(card), None, None);
-        item.as_object_mut()?
-            .insert("pickUnlessSaved".to_owned(), true.into());
+        let item = playback_target(&card.raw, Some(card), None, None);
         return Some(NativeAction::StartPlayback { item });
     }
     let destination = match node {

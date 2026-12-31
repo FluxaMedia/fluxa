@@ -1381,6 +1381,23 @@ mod tests {
     }
 
     #[test]
+    fn continue_watching_follows_the_stream_selection_setting() {
+        let picks = |mode: &str| {
+            let snapshot = Snapshot::from_value(json!({
+                "profile": {"active": {"streamSourceSelectionMode": mode}},
+            }));
+            let mut player = playback::player::PlayerSession::new(
+                json!({"id": "tt1", "type": "series"}),
+            );
+            player.pick_manually(Some(&snapshot));
+            !player.wants_landscape()
+        };
+        assert!(picks("manual"));
+        assert!(!picks("first"));
+        assert!(!picks("regex"));
+    }
+
+    #[test]
     fn a_touch_the_system_takes_over_is_not_a_tap() {
         let host = FluxaHost::new(1.0, None);
         host.with_state(|state| state.player = Some(playback::player::PlayerSession::new(json!({}))));
