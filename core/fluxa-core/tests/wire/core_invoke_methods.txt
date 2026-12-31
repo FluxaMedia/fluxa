@@ -142,7 +142,6 @@ moveMetadataFeedOrder
 nextUnairedEpisode
 nextProgressInfoPlan
 normalizeAddonSubtitles
-normalizeCloudstreamRepoUrl
 normalizeContentType
 normalizeSeriesLookupId
 normalizeHomeCatalogItems
