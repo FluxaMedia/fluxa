@@ -95,7 +95,7 @@ pub(in super::super) const SOURCES_GROUPS: [(usize, &str); 2] = [
     (5, "settings.group.stream_reuse"),
 ];
 
-pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 11] = [
+pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 12] = [
     row(
         "Dolby Vision",
         "dolbyVisionMode",
@@ -110,6 +110,11 @@ pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 11] = [
         "Display peak brightness",
         "displayPeakNits",
         &["0", "300", "400", "600", "1000", "1500", "4000"],
+    ),
+    row(
+        "TV audio",
+        "tvAudio",
+        &["auto", "surround", "dolby", "stereo"],
     ),
     row("Anime upscaling", "animeUpscalingMode", &["off", "auto"]),
     row("Anime4K mode", "animeUpscalingModePreset", &["a", "b", "c"]),
@@ -145,8 +150,9 @@ pub(in super::super) const VIDEO_SETTINGS: [SettingsRow; 11] = [
     ),
 ];
 
-pub(in super::super) const VIDEO_GROUPS: [(usize, &str); 3] = [
+pub(in super::super) const VIDEO_GROUPS: [(usize, &str); 4] = [
     (3, "settings.group.dolby_vision"),
+    (1, "settings.group.sources_video"),
     (4, "settings.group.upscaling_motion"),
     (4, "settings.group.player_advanced"),
 ];

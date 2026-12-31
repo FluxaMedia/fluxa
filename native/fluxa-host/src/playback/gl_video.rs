@@ -1071,7 +1071,180 @@ impl VideoBackend for GlVideo {
 
 #[cfg(test)]
 mod tests {
-    use super::cover;
+    use super::*;
+
+    #[test]
+    fn sound_goes_out_untouched_where_the_output_can_carry_it() {
+        let hdmi = serde_json::json!({"passthrough": ["eac3", "ac3"], "maxChannels": 8});
+        let optical = serde_json::json!(
+            {"passthrough": ["eac3", "ac3"], "maxChannels": 2, "ac3Encode": true}
+        );
+        let of = |chosen: &str, output: &Value| {
+            let settings = serde_json::json!({ "tvAudio": chosen });
+            sound_options(&settings, output, true)
+                .into_iter()
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        let sent = |options: &std::collections::HashMap<String, String>, name: &str| {
+            options.get(name).cloned().unwrap_or_default()
+        };
+        let auto = of("auto", &hdmi);
+        assert_eq!(sent(&auto, "audio-spdif"), "eac3,ac3");
+        assert_eq!(sent(&auto, "audio-channels"), "auto");
+        assert_eq!(sent(&auto, "af"), "");
+        let auto = of("auto", &optical);
+        assert_eq!(sent(&auto, "audio-spdif"), "eac3,ac3");
+        assert_eq!(sent(&auto, "af"), "lavcac3enc");
+        let dolby = of("dolby", &hdmi);
+        assert_eq!(sent(&dolby, "audio-spdif"), "ac3");
+        assert_eq!(sent(&dolby, "af"), "lavcac3enc");
+        assert_eq!(of("surround", &optical), of("auto", &hdmi));
+        let stereo = of("stereo", &hdmi);
+        assert_eq!(sent(&stereo, "audio-spdif"), "");
+        assert_eq!(sent(&stereo, "audio-channels"), "stereo");
+    }
+
+    #[test]
+    #[ignore = "needs libmpv and GLES"]
+    fn a_picture_of_the_drawing_thread_reaches_the_ui() {
+        let file = std::env::temp_dir().join(format!("fluxa-grey-{}.y4m", std::process::id()));
+        let mut film = b"YUV4MPEG2 W64 H64 F25:1 Ip A1:1 C420jpeg\n".to_vec();
+        for _ in 0..100 {
+            film.extend_from_slice(b"FRAME\n");
+            film.resize(film.len() + 64 * 64, 200);
+            film.resize(film.len() + 64 * 32, 128);
+        }
+        std::fs::write(&file, film).unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::GL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let limits = wgpu::Limits::downlevel_webgl2_defaults();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .unwrap();
+        let size = [64, 64];
+        let mut video = GlVideo::new(size, vec![("ao", "null".into())]);
+        video.threaded = true;
+        video.load(&instance, &device, file.to_str().unwrap());
+        let began = Instant::now();
+        let mut shown = 0;
+        while shown < 20 {
+            assert!(
+                began.elapsed().as_secs() < 20,
+                "{shown} pictures, {:?}",
+                video.error
+            );
+            let _ = video.status();
+            let Some(view) = video.render(&device) else {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                continue;
+            };
+            shown += 1;
+            let grey = pixel(&device, &queue, &view);
+            assert!(
+                grey[0].abs_diff(214) < 4 && grey[3] == 255,
+                "picture {shown}: {grey:?}"
+            );
+        }
+        assert!(video.player.as_ref().unwrap().thread.is_some());
+        video.stop();
+        let _ = std::fs::remove_file(file);
+    }
+
+    fn pixel(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureView) -> [u8; 4] {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@group(0) @binding(0) var t: texture_2d<f32>;
+                 @vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+                     return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
+                 @fragment fn f() -> @location(0) vec4f { return textureLoad(t, vec2i(32, 32), 0); }"
+                    .into(),
+            ),
+        });
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: None,
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: None,
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(view),
+            }],
+        });
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.create_view(&Default::default()),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Default::default(),
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d::default(),
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap();
+        [bytes[0], bytes[1], bytes[2], bytes[3]]
+    }
 
     #[test]
     fn wide_hero_grows_downwards_instead_of_leaving_side_gaps() {

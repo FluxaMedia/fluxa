@@ -450,6 +450,13 @@
       "category": "playback"
     },
     {
+      "key": "tvAudio",
+      "type": "string",
+      "default": "auto",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "gifAutoplayEnabled",
       "type": "boolean",
       "default": false,

@@ -6,12 +6,34 @@ use serde_json::{Value, json};
 const MIXER: c_int = 2;
 
 pub(crate) fn output() -> Value {
+    let earc = unsafe { switched_on(c"earc out enable") };
     let arc = unsafe { switched_on(c"arc out enable") };
-    eprintln!("fluxa: audio output arc={arc:?}");
-    if arc == Some(true) {
+    let route = unsafe { speaker_selection() };
+    eprintln!("fluxa: audio output earc={earc:?} arc={arc:?} route={route:?}");
+    if route.is_some_and(is_optical) {
         json!({"passthrough": ["eac3", "ac3"], "maxChannels": 2, "ac3Encode": true})
+    } else if arc == Some(true) && earc != Some(true) {
+        json!({"passthrough": ["eac3", "ac3"], "maxChannels": 2, "eac3Encode": true})
     } else {
         json!({"passthrough": ["eac3", "ac3"], "maxChannels": 8})
+    }
+}
+
+fn is_optical(route: c_int) -> bool {
+    matches!(route, 1 | 9 | 11)
+}
+
+unsafe fn speaker_selection() -> Option<c_int> {
+    type Get = unsafe extern "C" fn(*mut c_int) -> c_int;
+    unsafe {
+        let sound = Library::new("libcapi-media-sound-manager-tv.so.0").ok()?;
+        let get = sound
+            .get::<Get>(b"sound_manager_get_speaker_selection\0")
+            .ok()?;
+        let mut route = -1;
+        let chosen = (get(&mut route) == 0 && route >= 0).then_some(route);
+        std::mem::forget(sound);
+        chosen
     }
 }
 

@@ -143,6 +143,7 @@ pub(crate) fn row_applies(key: &str, viewport: Viewport) -> bool {
         "navLayout" | "navSidebarMode" | "homeCategoryBar" | "interfaceDensity" => {
             !viewport.is_compact()
         }
+        "tvAudio" => viewport.is_tv() && viewport.platform == UiPlatform::Linux,
         "preferredPlayer" | "externalPlayer" => external_player_applies(viewport),
         "automaticUpdates" | "notificationsEnabled" => matches!(
             viewport.platform,
@@ -580,6 +581,20 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             _ => format!("{value}h"),
         },
         "holdSpeed" => format!("{value}x"),
+        "tvAudio" if value == "stereo" => {
+            localized_or("settings.option.stereo", "Stereo", language)
+        }
+        "tvAudio" if value == "auto" => localized("settings.option.auto", language),
+        "tvAudio" if value == "dolby" => localized_or(
+            "settings.option.dolby_digital",
+            "Dolby Digital 5.1",
+            language,
+        ),
+        "tvAudio" => localized_or(
+            "settings.option.surround_lossless",
+            "Surround (lossless)",
+            language,
+        ),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
         "playerBufferCacheMb" => format!("{value} MB"),
         _ => localized_or(&format!("settings.option.{value}"), value, language),
