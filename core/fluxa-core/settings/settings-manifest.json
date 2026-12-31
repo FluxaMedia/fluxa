@@ -67,7 +67,7 @@
     {
       "key": "appIcon",
       "type": "string",
-      "default": "ember",
+      "default": "classic",
       "scope": "profile",
       "category": "appearance"
     },
