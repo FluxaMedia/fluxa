@@ -4,6 +4,33 @@ use fluxa_core::stream_pipeline;
 use fluxa_streamkit::types::RequestContext;
 
 impl EffectExecutor {
+    async fn with_details(&self, content_type: &str, meta: &Value) -> Value {
+        let mut meta = meta.clone();
+        let listed = meta
+            .get("videos")
+            .and_then(Value::as_array)
+            .is_some_and(|videos| !videos.is_empty());
+        if listed || !matches!(content_type, "series" | "show") {
+            return meta;
+        }
+        let Some(id) = meta.get("id").and_then(Value::as_str) else {
+            return meta;
+        };
+        let wanted = json!({"contentType": content_type, "id": id});
+        let Ok(Value::Object(details)) = self.fetch_meta_detail(&wanted).await else {
+            return meta;
+        };
+        if let Some(fields) = meta.as_object_mut() {
+            for (key, value) in details {
+                let known = fields.get(&key).is_some_and(|value| !value.is_null());
+                if !known {
+                    fields.insert(key, value);
+                }
+            }
+        }
+        meta
+    }
+
     async fn direct_streams_request(&self, meta: &Value) -> Result<Value, String> {
         let content_type = meta.get("type").and_then(Value::as_str).unwrap_or("movie");
         let id = meta
@@ -13,7 +40,8 @@ impl EffectExecutor {
             .or_else(|| meta.get("id").and_then(Value::as_str))
             .or_else(|| meta.get("imdb_id").and_then(Value::as_str))
             .ok_or_else(|| "direct playback meta is missing id".to_owned())?;
-        let request_ids = stream_request_ids(content_type, id, Some(meta))?;
+        let meta = self.with_details(content_type, meta).await;
+        let request_ids = stream_request_ids(content_type, id, Some(&meta))?;
         let mut request = json!({
             "kind": "streams",
             "resource": "stream",
@@ -402,6 +430,68 @@ impl EffectExecutor {
         query
     }
 
+    async fn with_imdb_id(&self, request: &Value) -> Value {
+        let mut request = request.clone();
+        let ids: Vec<String> = request["requestIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.as_str().map(ToOwned::to_owned))
+            .collect();
+        let Some((base, episode)) = tmdb_only(&ids) else {
+            return request;
+        };
+        let content_type = request["contentType"]
+            .as_str()
+            .unwrap_or("movie")
+            .to_owned();
+        let imdb = match imdb_id_of(&request["detail"]) {
+            Some(imdb) => Some(imdb),
+            None => self.imdb_id_for_tmdb(&content_type, base).await,
+        };
+        match imdb {
+            Some(imdb) => {
+                let by_imdb = format!("{imdb}{episode}");
+                if let Some(ids) = request["requestIds"].as_array_mut() {
+                    ids.push(json!(by_imdb));
+                }
+            }
+            None => crate::log!(
+                "[fluxa-native] no IMDb number for {base}: add-ons that need one are not asked"
+            ),
+        }
+        request
+    }
+
+    async fn imdb_id_for_tmdb(&self, content_type: &str, base: &str) -> Option<String> {
+        let wanted = json!({"contentType": content_type, "id": base});
+        if let Ok(meta) = self.fetch_meta_detail(&wanted).await
+            && let Some(imdb) = imdb_id_of(&meta)
+        {
+            return Some(imdb);
+        }
+        let number: u64 = base.strip_prefix("tmdb:")?.parse().ok()?;
+        let prefs = self.stream_prefs();
+        let api_key = prefs.get("tmdbApiKey")?.as_str()?.trim();
+        if api_key.is_empty() {
+            return None;
+        }
+        let client = Client::builder()
+            .bundled_roots()
+            .user_agent("Fluxa/1.0")
+            .native_timeout(Duration::from_secs(10))
+            .build()
+            .ok()?;
+        let kind = if content_type == "movie" {
+            "movie"
+        } else {
+            "tv"
+        };
+        let url =
+            format!("https://api.themoviedb.org/3/{kind}/{number}/external_ids?api_key={api_key}");
+        imdb_id_of(&fetch_json(&client, &url).await.ok()?)
+    }
+
     pub(super) async fn fetch_streams(&self, request: &Value) -> Result<Vec<Value>, String> {
         self.fetch_streams_into(request, None).await
     }
@@ -411,6 +501,7 @@ impl EffectExecutor {
         request: &Value,
         progress: Option<Progress>,
     ) -> Result<Vec<Value>, String> {
+        let request = &self.with_imdb_id(request).await;
         let policy = core_value("resourceFetchExecutionPolicy", request.clone())
             .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
         if let Some(streams) = policy.get("embeddedStreams").and_then(Value::as_array) {
@@ -676,6 +767,30 @@ impl EffectExecutor {
     }
 }
 
+fn is_imdb_number(id: &str) -> bool {
+    id.strip_prefix("tt")
+        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn imdb_id_of(meta: &Value) -> Option<String> {
+    ["imdb_id", "imdbId", "id"]
+        .iter()
+        .filter_map(|key| meta.get(*key)?.as_str())
+        .find(|id| is_imdb_number(id))
+        .map(ToOwned::to_owned)
+}
+
+fn tmdb_only(ids: &[String]) -> Option<(&str, &str)> {
+    let imdb = |id: &String| is_imdb_number(id.split(':').next().unwrap_or_default());
+    if ids.iter().any(imdb) {
+        return None;
+    }
+    let id = ids.iter().find(|id| id.starts_with("tmdb:"))?;
+    let number = &id["tmdb:".len()..];
+    let end = number.find(':').map_or(id.len(), |at| "tmdb:".len() + at);
+    Some(id.split_at(end))
+}
+
 /// An episode numbered by another service (`kitsu:6165:3` in a `tt` show) goes out
 /// as the add-on gave it. The show's own id with the listed season and episode is
 /// for add-ons that only take that kind.
@@ -854,5 +969,66 @@ mod tests {
         let ids = |id: &str| stream_request_ids("series", id, Some(&show)).unwrap();
         assert_eq!(ids("kitsu:6165:3"), ["kitsu:6165:3", "tt1655610:2:3"]);
         assert_eq!(ids("tt1655610:1:1"), ["tt1655610:1:1"]);
+    }
+
+    #[test]
+    fn the_title_and_the_episode_of_a_tmdb_id_are_told_apart() {
+        let of = |ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+            tmdb_only(&ids).map(|(base, episode)| (base.to_owned(), episode.to_owned()))
+        };
+        assert_eq!(
+            of(&["tmdb:969681"]),
+            Some(("tmdb:969681".into(), "".into()))
+        );
+        assert_eq!(
+            of(&["tmdb:1396:1:3"]),
+            Some(("tmdb:1396".into(), ":1:3".into()))
+        );
+        assert_eq!(of(&["tmdb:969681", "tt22084616"]), None);
+        assert_eq!(of(&["tt2703720:0:3"]), None);
+        assert_eq!(of(&["kitsu:7469:2"]), None);
+    }
+
+    #[test]
+    fn the_imdb_number_comes_from_any_field_that_holds_one() {
+        assert_eq!(
+            imdb_id_of(&json!({"imdb_id": "tt1"})).as_deref(),
+            Some("tt1")
+        );
+        assert_eq!(
+            imdb_id_of(&json!({"id": "tmdb:5", "imdb_id": "", "imdbId": "tt2"})).as_deref(),
+            Some("tt2")
+        );
+        assert_eq!(imdb_id_of(&json!({"id": "tmdb:5", "imdb_id": null})), None);
+        assert_eq!(imdb_id_of(&json!({"id": "ttx"})), None);
+    }
+
+    #[test]
+    fn an_addon_for_imdb_numbers_is_asked_about_a_tmdb_movie() {
+        let addon = |host: &str, prefix: &str| {
+            json!({"transportUrl": format!("https://{host}/manifest.json"), "manifest": {
+                "id": host, "name": host, "types": ["movie"],
+                "resources": [{"name": "stream", "types": ["movie"], "idPrefixes": [prefix]}],
+            }})
+        };
+        let urls = |ids: Value| {
+            let plan = core_value(
+                "resourceFetchPlan",
+                json!({"kind": "streams", "contentType": "movie", "requestIds": ids,
+                    "addons": [addon("imdb.test", "tt"), addon("tmdb.test", "tmdb:")]}),
+            )
+            .unwrap();
+            let requests = plan["requests"].as_array().unwrap().clone();
+            requests
+                .iter()
+                .map(|request| request["url"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(urls(json!(["tmdb:969681"])).len(), 1);
+        let both = urls(json!(["tmdb:969681", "tt22084616"]));
+        assert_eq!(both.len(), 2);
+        assert!(both[0].contains("imdb.test") && both[0].contains("tt22084616"));
+        assert!(both[1].contains("tmdb.test") && both[1].contains("969681"));
     }
 }
