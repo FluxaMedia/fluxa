@@ -658,6 +658,9 @@ pub async fn files<F: Fetcher>(
     key: &str,
     stream: &Value,
 ) -> Result<(String, Vec<(String, u64)>), DebridError> {
+    if !from_streamkit(stream) {
+        return Err(DebridError::NotCached);
+    }
     if let (None, Some(id)) = (
         hash_of(stream),
         target_of_link(stream).and_then(|to| to.item),
@@ -884,6 +887,9 @@ pub fn target_from(url: &str, stream: &Value) -> Option<Target> {
 }
 
 pub fn target_of_link(stream: &Value) -> Option<Target> {
+    if !from_streamkit(stream) {
+        return None;
+    }
     let url = stream.get("url").and_then(Value::as_str)?;
     let (scheme, rest) = url.split_once("://")?;
     if !matches!(scheme, "http" | "https") {
@@ -923,6 +929,12 @@ pub fn resolves_link(prefs: &Value, stream: &Value) -> bool {
     text("debridProvider") == "torbox"
         && !text("debridApiKey").is_empty()
         && target_of_link(stream).is_some()
+}
+
+pub const FROM_STREAMKIT: &str = "fromStreamKit";
+
+pub fn from_streamkit(stream: &Value) -> bool {
+    stream.get(FROM_STREAMKIT).and_then(Value::as_bool) == Some(true)
 }
 
 fn hash_from(url: &str) -> Option<String> {
@@ -1255,7 +1267,31 @@ mod tests {
         json!({
             "url": format!("https://addon.example/cfg/play/{}/0/s1e1/x", "AB".repeat(20)),
             "behaviorHints": {"filename": filename},
+            "fromStreamKit": true,
         })
+    }
+
+    #[test]
+    fn links_of_add_ons_outside_streamkit_are_left_alone() {
+        let mut stream = addon_link("e1.mkv");
+        stream.as_object_mut().unwrap().remove(FROM_STREAMKIT);
+        assert!(target_of_link(&stream).is_none());
+        assert!(torrent_of(&stream).is_none());
+        assert!(!resolves_link(
+            &json!({"debridProvider": "torbox", "debridApiKey": "k"}),
+            &stream
+        ));
+        let fetcher = Fake {
+            routes: Vec::new(),
+            hits: RefCell::new(Vec::new()),
+        };
+        for stream in [stream, json!({"infoHash": "cd".repeat(20)})] {
+            assert_eq!(
+                block_on(files(&fetcher, "k", &stream)),
+                Err(DebridError::NotCached)
+            );
+        }
+        assert!(fetcher.hits.borrow().is_empty());
     }
 
     #[test]
@@ -1270,10 +1306,10 @@ mod tests {
             "https://a.example/ABCD/x",
             "nzb:x",
         ] {
-            assert!(target_of_link(&json!({ "url": url })).is_none());
+            assert!(target_of_link(&json!({ "url": url, "fromStreamKit": true })).is_none());
         }
         let host = format!("https://{}/x", "ab".repeat(20));
-        assert!(target_of_link(&json!({ "url": host })).is_none());
+        assert!(target_of_link(&json!({ "url": host, "fromStreamKit": true })).is_none());
 
         let details = json!({"download_present": true, "files": [
             {"id": 1, "name": "pack/e1.mkv", "size": 9}, {"id": 2, "name": "pack/e2.mkv", "size": 5}]});
@@ -1317,7 +1353,11 @@ mod tests {
             Ok((hash, vec![("P/e1.mkv".to_owned(), 5)]))
         );
         assert_eq!(
-            block_on(files(&fetcher, "k", &json!({"infoHash": "cd".repeat(20)}))),
+            block_on(files(
+                &fetcher,
+                "k",
+                &json!({"infoHash": "cd".repeat(20), "fromStreamKit": true})
+            )),
             Err(DebridError::NotCached)
         );
     }
@@ -1326,7 +1366,7 @@ mod tests {
     fn a_link_into_the_own_library_is_asked_for_by_its_number() {
         let link = |name: &str| {
             json!({"url": "https://a.example/cfg/play-library/188/7/a1/x.mkv",
-                   "behaviorHints": {"filename": name}})
+                   "behaviorHints": {"filename": name}, "fromStreamKit": true})
         };
         let item = json!({"data": {"hash": "AB".repeat(20), "download_finished": true, "files": [
             {"id": 7, "name": "P/e1.mkv", "size": 5}]}});

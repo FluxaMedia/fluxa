@@ -569,10 +569,8 @@ impl EffectExecutor {
             let storage = self.storage.clone();
             let request_resource = request.get("resource").cloned();
             let progress = progress.clone();
-            let debrid = kit_range
-                .contains(&index)
-                .then(|| debrid_account(&prefs))
-                .flatten();
+            let in_kit = kit_range.contains(&index);
+            let debrid = in_kit.then(|| debrid_account(&prefs)).flatten();
             jobs.push(Box::pin(async move {
                 let Some(url) = item.get("url").and_then(Value::as_str) else {
                     return (index, Vec::new());
@@ -626,6 +624,11 @@ impl EffectExecutor {
                 })
                 .unwrap_or_default();
                 let mut streams = streams;
+                if !in_kit {
+                    for fields in streams.iter_mut().filter_map(Value::as_object_mut) {
+                        fields.remove(fluxa_core::debrid::FROM_STREAMKIT);
+                    }
+                }
                 if let Some((provider, key)) = &debrid {
                     let hashes: Vec<String> = streams
                         .iter()

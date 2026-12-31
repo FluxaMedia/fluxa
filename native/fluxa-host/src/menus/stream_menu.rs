@@ -185,6 +185,7 @@ pub(crate) fn lists_files(state: &RendererState, stream: &Value) -> bool {
     cfg!(not(target_arch = "wasm32"))
         && text("debridProvider") == "torbox"
         && !text("debridApiKey").is_empty()
+        && fluxa_core::debrid::from_streamkit(stream)
         && (fluxa_core::debrid::torrent_of(stream).is_some()
             || fluxa_core::debrid::target_of_link(stream).is_some())
 }
@@ -287,6 +288,7 @@ mod tests {
         let stream = json!({
             "url": format!("https://a.example/play/{}/0/s1e1/x", "ab".repeat(20)),
             "behaviorHints": {"filename": "e1.mkv"},
+            "fromStreamKit": true,
         });
         let mut player = crate::playback::player::PlayerSession::new(json!({
             "id": "tt1", "type": kind, "lastVideoId": "tt1:1:1", "timeOffset": 300,

@@ -372,6 +372,7 @@ pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -
         .into_iter()
         .filter_map(|stream| {
             let mut value = normalize_stream(stream.original.clone()?, &stream.addon.name);
+            value[crate::debrid::FROM_STREAMKIT] = json!(true);
             if is_unsupported_source(&value, usenet) {
                 return None;
             }
@@ -435,6 +436,7 @@ mod tests {
             vec![stream("a", "1080p", "A.1080p.mkv")],
         );
         assert_eq!(outcome.streams[0]["addonName"], "My Streams");
+        assert!(crate::debrid::from_streamkit(&outcome.streams[0]));
     }
 
     #[test]
