@@ -28,35 +28,42 @@ unsafe extern "C" {
     fn fluxa_video_path_stop();
     fn fluxa_video_path_refresh() -> f64;
     fn fluxa_video_path_window_changes() -> u32;
+    #[cfg(feature = "tv-tests")]
     fn fluxa_video_path_handover(us: c_int);
+    #[cfg(feature = "tv-tests")]
     fn fluxa_video_path_kick(on: c_int);
+    #[cfg(feature = "tv-tests")]
     fn fluxa_video_path_wait_elsewhere(on: c_int);
+    #[cfg(feature = "tv-tests")]
     fn fluxa_plane_watch();
+    #[cfg(feature = "tv-tests")]
     fn fluxa_video_path_rate(fps_x100: c_int);
-    fn fluxa_plane2_start(window: *mut c_void, width: c_int, height: c_int) -> c_int;
-    fn fluxa_plane2_working() -> c_int;
-    fn fluxa_plane2_stop();
 }
 
+#[cfg(feature = "tv-tests")]
 /// For tests: how far into its refresh (ms) a picture is handed to the TV.
 pub fn set_handover(ms: f64) {
     unsafe { fluxa_video_path_handover((ms * 1000.0).round() as c_int) }
 }
 
+#[cfg(feature = "tv-tests")]
 /// For tests: whether the thread that hands pictures over waits for the GPU.
 pub fn set_wait_elsewhere(on: bool) {
     unsafe { fluxa_video_path_wait_elsewhere(c_int::from(on)) }
 }
 
+#[cfg(feature = "tv-tests")]
 pub fn set_kick(on: bool) {
     unsafe { fluxa_video_path_kick(c_int::from(on)) }
 }
 
+#[cfg(feature = "tv-tests")]
 /// For tests: the frame rate the picture chip is told, 0 for the film's own.
 pub fn set_rate(fps: f64) {
     unsafe { fluxa_video_path_rate((fps * 100.0 + 0.001) as c_int) }
 }
 
+#[cfg(feature = "tv-tests")]
 /// For tests: logs for 30 s which picture the display has on each plane.
 pub fn watch_planes() {
     unsafe { fluxa_plane_watch() }
@@ -97,14 +104,6 @@ pub fn register() {
         },
         window_changes: || unsafe { fluxa_video_path_window_changes() },
         stop: || unsafe { fluxa_video_path_stop() },
-        start_probe: |width, height| {
-            let window = crate::ffi::WINDOW.load(std::sync::atomic::Ordering::Relaxed);
-            unsafe {
-                fluxa_plane2_start(window as *mut c_void, width as c_int, height as c_int) != 0
-            }
-        },
-        probe_works: || unsafe { fluxa_plane2_working() != 0 },
-        stop_probe: || unsafe { fluxa_plane2_stop() },
         refresh: || {
             let rate = unsafe { fluxa_video_path_refresh() };
             (rate > 0.0).then_some(rate)

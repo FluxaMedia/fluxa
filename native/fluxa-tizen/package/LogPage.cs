@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-/// Fluxa's log on the local network, read only: http://TV:8098/ (this run),
+/// In test builds only (TvTests=true): Fluxa's log and test commands on the local network: http://TV:8098/ (this run),
 /// /previous and /older (the two runs before), /storage (what Fluxa keeps on the
 /// TV), /threads (where every thread is), /freeze (the same, saved while Fluxa was
 /// last frozen; kept after a restart). Links are cut to their host,
@@ -180,6 +180,7 @@ internal static class LogPage
             case "/cmd/gpukick": kind = "gpukick"; value = Param(query, "on"); break;
             case "/cmd/planes": kind = "planes"; value = ""; break;
             case "/cmd/rate": kind = "rate"; value = Param(query, "fps"); break;
+            case "/cmd/screensaver": kind = "screensaver"; value = ""; break;
             case "/cmd/partial": kind = "partial"; value = Param(query, "value"); break;
             case "/cmd/exit": kind = "exit"; value = ""; break;
             default: return "commands: /cmd/play /cmd/profile /cmd/mpv /cmd/surface /cmd/key /cmd/media /cmd/action /cmd/exit";

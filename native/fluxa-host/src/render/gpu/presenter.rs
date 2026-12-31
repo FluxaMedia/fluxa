@@ -89,12 +89,6 @@ impl Output {
         }
         copied();
         let drawn = web_time::Instant::now();
-        if let Some((due, on_tv_plane)) = frame
-            .picture
-            .and_then(|picture| Some((picture.due?, picture.on_tv_plane)))
-        {
-            crate::render::refresh::hold(due, on_tv_plane);
-        }
         let held = web_time::Instant::now();
         {
             let _queue = fluxa_renderer::queue_gate::guard();

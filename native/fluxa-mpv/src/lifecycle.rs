@@ -200,8 +200,7 @@ impl MpvClientHandle {
             return Ok((client, render));
         }
 
-        // FLUXA_MPV_LOG raises it for a test (the TV app sets "v" while the
-        // Hi10P direct rendering switch is on, to show whether it is used).
+        // FLUXA_MPV_LOG raises it, to look into a problem.
         let level = std::env::var("FLUXA_MPV_LOG")
             .ok()
             .filter(|level| ["info", "v", "debug"].contains(&level.as_str()))

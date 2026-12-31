@@ -4,7 +4,11 @@
     <TargetFramework>tizen80</TargetFramework>
     <AssemblyName>FluxaTv</AssemblyName>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TvTests)' == 'true'">
+    <DefineConstants>$(DefineConstants);TV_TESTS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="LogPage.cs" Condition="'$(TvTests)' != 'true'" />
     <PackageReference Include="Tizen.NET" Version="8.0.0.15631">
       <ExcludeAssets>Runtime</ExcludeAssets>
     </PackageReference>

@@ -115,7 +115,6 @@ fn start(app: App) -> Result<Tv, String> {
     crate::stall::start();
     fluxa_host::set_thread_clock(crate::stall::thread_cpu);
     unsafe { std::env::set_var("FLUXA_DATA_DIR", &data) };
-    crate::gpu::write_load_shaders(&data);
     fluxa_host::set_logger(|message| eprintln!("{message}"));
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
     gl_video::prepare_config(
@@ -137,12 +136,9 @@ fn start(app: App) -> Result<Tv, String> {
             ("tls-ca-file", "/etc/ssl/ca-bundle.pem".into()),
             // Hi10P, decoded and drawn by mpv: three decoder threads, which leaves a
             // core for drawing and the GPU's driver (four: 15 uneven pictures in 72 s
-            // of the heaviest opening, three: 6), no
-            // direct rendering (it hung on the first picture), late pictures
-            // dropped in the decoder, the cheapest drawing. Nothing here
+            // of the heaviest opening, three: 6), late pictures dropped in the decoder, the cheapest drawing. Nothing here
             // touches a video the TV decodes.
             ("vd-lavc-threads", "3".into()),
-            ("vd-lavc-dr", "no".into()),
             ("framedrop", "decoder+vo".into()),
             // Picture times come from how much sound the TV has left, and that
             // reading jumps by 35 ms about every other second with FLAC (Hi10P):
@@ -330,9 +326,11 @@ fn schedule(ecore: &Ecore, delay: f64) {
 
 unsafe extern "C" fn on_tick(_: *mut c_void) -> u8 {
     TICK.set(null_mut());
+    #[cfg(feature = "tv-tests")]
     let _busy = crate::remote::Busy::new();
     with(|tv| {
         crate::screensaver::hold_off(&tv.host);
+        #[cfg(feature = "tv-tests")]
         crate::remote::run(tv, || unsafe { (tv.app.ui_app_exit)() });
         let due = |at: Instant| at <= Instant::now();
         if tv.host.presentable() && tv.host.next_redraw().is_some_and(due) {

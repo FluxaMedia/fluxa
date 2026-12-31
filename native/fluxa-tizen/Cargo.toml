@@ -8,6 +8,11 @@ license = "GPL-3.0-only"
 name = "fluxa"
 crate-type = ["cdylib"]
 
+[features]
+# The log and test commands on the local network (package/LogPage.cs). Anyone in the
+# network can then drive the app: only for test builds.
+tv-tests = ["fluxa-host/tv-tests"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 libloading = "0.9"

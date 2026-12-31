@@ -1,5 +1,4 @@
-//! The screen's refreshes: measures how many of them each video picture gets,
-//! and can hand every picture over at a safe point of its refresh.
+//! The screen's refreshes: measures how many of them each video picture gets.
 //!
 //! A 24 fps video on a 60 Hz screen shows its pictures for 3, 2, 3, 2, ...
 //! refreshes. The frame loop runs on a timer, so where a handover falls within
@@ -7,7 +6,6 @@
 //! ms of jitter turn 3-2 into 4-1 or 2-2: uneven motion with no picture
 //! dropped and no frame slow.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -52,9 +50,6 @@ pub struct Refresh {
 
 static READER: OnceLock<fn() -> Option<Refresh>> = OnceLock::new();
 
-/// "Picture timing: Follow the screen refresh".
-pub(crate) static FOLLOW: AtomicBool = AtomicBool::new(false);
-
 /// The platform's way to read the latest refresh, where it has one.
 pub fn set_reader(reader: fn() -> Option<Refresh>) {
     let _ = READER.set(reader);
@@ -63,18 +58,6 @@ pub fn set_reader(reader: fn() -> Option<Refresh>) {
 fn read() -> Option<Refresh> {
     READER.get().and_then(|reader| reader())
 }
-
-/// How long before they are due pictures go out: subtitles over the TV's own
-/// video as with the usual Picture timing, ...
-const LEAD_ON_TV_PLANE: f64 = 0.005;
-/// ... and pictures mpv draws whole (Hi10P), shown at once otherwise (58 to
-/// 84 ms early on an S95C), at the late end of that, so they keep their timing
-/// against the sound within about a refresh.
-const LEAD_DRAWN_WHOLE: f64 = 0.055;
-/// How far into its refresh a held picture is handed over.
-const INTO_REFRESH: f64 = 0.003;
-/// Never hold a picture longer than this.
-const LONGEST_HOLD: Duration = Duration::from_millis(24);
 
 fn seconds_between(from: Instant, to: Instant) -> f64 {
     if to >= from {
@@ -93,81 +76,6 @@ fn is_three_two(refreshes: f64) -> bool {
 
 /// Steps between two pictures next to each other, none lost between them.
 const ONE_FRAME: std::ops::RangeInclusive<f64> = 1.5..=3.5;
-
-/// Assigns pictures to refreshes. For 24 fps, the due times fall on two points
-/// of the refresh, half a refresh apart; `bias` moves both as far from the
-/// edges as they go and then stays, so the pattern cannot flip.
-#[derive(Default)]
-struct Pacer {
-    bias: f64,
-    settled: bool,
-    /// Refreshes a frame lasts, averaged.
-    frame: Option<f64>,
-}
-
-impl Pacer {
-    /// The refresh for a picture `at` refreshes after a known one and `step`
-    /// refreshes after the picture before it.
-    fn place(&mut self, at: f64, step: Option<f64>) -> f64 {
-        match step {
-            Some(step) if ONE_FRAME.contains(&step) => {
-                self.frame = Some(self.frame.map_or(step, |frame| frame + (step - frame) / 16.0));
-            }
-            // A lost picture keeps the pattern.
-            Some(step) if (0.0..=20.0).contains(&step) => {}
-            // A start or a seek does not.
-            _ => *self = Self::default(),
-        }
-        if !self.frame.is_some_and(is_three_two) {
-            self.settled = false;
-            self.bias = 0.0;
-            return at.floor();
-        }
-        let room = (at + self.bias).rem_euclid(0.5);
-        if !self.settled || (room - 0.25).abs() > 0.2 {
-            self.bias = 0.25 - at.rem_euclid(0.5);
-            self.settled = true;
-        }
-        (at + self.bias).floor()
-    }
-}
-
-static PACER: Mutex<(Pacer, Option<Instant>)> = Mutex::new((
-    Pacer {
-        bias: 0.0,
-        settled: false,
-        frame: None,
-    },
-    None,
-));
-
-/// Waits until the safe point of the refresh this picture belongs to.
-pub(crate) fn hold(due: Instant, on_tv_plane: bool) {
-    if !FOLLOW.load(Ordering::Relaxed) {
-        return;
-    }
-    let Some(refresh) = read() else {
-        return;
-    };
-    let period = refresh.period.as_secs_f64();
-    let mut state = PACER.lock().unwrap_or_else(PoisonError::into_inner);
-    let step = state
-        .1
-        .replace(due)
-        .map(|before| seconds_between(before, due) / period);
-    let lead = if on_tv_plane {
-        LEAD_ON_TV_PLANE
-    } else {
-        LEAD_DRAWN_WHOLE
-    };
-    let at = (seconds_between(refresh.last, due) - lead) / period;
-    let slot = state.0.place(at, step);
-    drop(state);
-    let wait = slot * period + INTO_REFRESH - seconds_between(refresh.last, Instant::now());
-    if wait > 0.0 {
-        std::thread::sleep(Duration::from_secs_f64(wait).min(LONGEST_HOLD));
-    }
-}
 
 /// What ten seconds of pictures looked like on the screen.
 #[derive(Default, Debug, PartialEq)]
@@ -323,7 +231,7 @@ fn note_cadence(due: Instant) {
         log.phases.sort_by(f64::total_cmp);
         let at = |tenths: usize| log.phases[(log.phases.len() - 1) * tenths / 10];
         eprintln!(
-            "cadence 10s: {} pictures, {} uneven, {} repeated | handed over {:.1}/{:.1}/{:.1} ms (p10/p50/p90) into a {:.2} ms refresh | follow {}",
+            "cadence 10s: {} pictures, {} uneven, {} repeated | handed over {:.1}/{:.1}/{:.1} ms (p10/p50/p90) into a {:.2} ms refresh",
             cadence.pictures,
             cadence.uneven,
             cadence.repeated,
@@ -331,7 +239,6 @@ fn note_cadence(due: Instant) {
             at(5),
             at(9),
             period * 1000.0,
-            if FOLLOW.load(Ordering::Relaxed) { "on" } else { "off" },
         );
     }
     log.steps.clear();
@@ -341,62 +248,6 @@ fn note_cadence(due: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Refreshes between 24 fps pictures starting at `phase`, each due time
-    /// off by up to `jitter` refreshes.
-    fn slots(phase: f64, jitter: f64) -> Vec<u64> {
-        let mut pacer = Pacer::default();
-        let mut before = None;
-        let placed: Vec<f64> = (0..200)
-            .map(|n| {
-                let noise = if n % 3 == 0 { jitter } else { -jitter };
-                let at = 100.0 + phase + n as f64 * 2.5 + noise;
-                let step = before.replace(at).map(|before| at - before);
-                pacer.place(at, step)
-            })
-            .collect();
-        // The first ones only teach it the frame rate.
-        placed[24..].windows(2).map(|w| (w[1] - w[0]) as u64).collect()
-    }
-
-    #[test]
-    fn every_phase_keeps_three_two() {
-        for tenth in 0..20 {
-            let steps = slots(tenth as f64 / 20.0, 0.08);
-            assert!(
-                steps.windows(2).all(|w| w[0] + w[1] == 5 && w[0] != w[1]),
-                "phase {tenth}: {steps:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn other_frame_rates_are_left_alone() {
-        for frame in [2.0, 2.4] {
-            let mut pacer = Pacer::default();
-            for n in 0..50 {
-                let at = 7.9 + n as f64 * frame;
-                assert_eq!(pacer.place(at, (n > 0).then_some(frame)), at.floor());
-            }
-            assert_eq!(pacer.bias, 0.0);
-        }
-    }
-
-    #[test]
-    fn a_seek_starts_the_pattern_anew_and_a_lost_picture_does_not() {
-        let mut pacer = Pacer::default();
-        let mut at = 0.1;
-        for _ in 0..40 {
-            at += 2.5;
-            pacer.place(at, Some(2.5));
-        }
-        let bias = pacer.bias;
-        assert!(pacer.settled && bias != 0.0);
-        pacer.place(at + 5.0, Some(5.0));
-        assert!(pacer.settled && pacer.bias == bias);
-        pacer.place(at + 500.0, Some(500.0));
-        assert!(!pacer.settled);
-    }
 
     #[test]
     fn a_late_picture_is_logged_with_the_step_that_took_long() {

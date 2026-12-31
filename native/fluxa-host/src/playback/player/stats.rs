@@ -40,6 +40,8 @@ pub struct PlaybackStats {
     pub dovi: Option<Value>,
     pub output_width: Option<u32>,
     pub output_height: Option<u32>,
+    /// Only while the TV shows the video itself, on its own plane behind the window.
+    pub tv_plane: Option<Value>,
     pub shaders: Option<bool>,
 }
 
@@ -134,7 +136,8 @@ impl PlaybackStats {
             video_codec: self.video_codec.clone(),
             gamma: self.gamma.clone(),
             dolby_vision: dovi.is_some_and(|map| map["profile"].as_i64().is_some_and(|p| p > 0)),
-            hdr10_plus: dovi.is_some_and(|map| map["hdr10-plus"]["peak"].is_number()),
+            hdr10_plus: self.tv_hdr10_plus()
+                || dovi.is_some_and(|map| map["hdr10-plus"]["peak"].is_number()),
             audio_codec: self.audio_codec.clone(),
             audio_profile: self
                 .audio
@@ -143,6 +146,12 @@ impl PlaybackStats {
                 .map(str::to_owned),
             channels: self.channels.clone(),
         }
+    }
+
+    fn tv_hdr10_plus(&self) -> bool {
+        self.tv_plane
+            .as_ref()
+            .is_some_and(|plane| plane["hdr10-plus"].as_bool() == Some(true))
     }
 
     pub(super) fn drops(&self) -> u64 {
@@ -179,15 +188,26 @@ impl PlaybackStats {
             frame_rate,
             self.video_bitrate.filter(|b| *b > 0.0).map(bitrate),
         ]);
-        let color_in = colors(&self.primaries, &self.gamma, self.peak);
-        let color_out = colors(&self.out_primaries, &self.out_gamma, None);
+        let mut color_in = colors(&self.primaries, &self.gamma, self.peak);
+        if self.tv_hdr10_plus() {
+            color_in = color_in.map(|color| color.replacen("HDR (PQ)", "HDR10+", 1));
+        }
+        // mpv only draws the window above the TV's plane: its colors and size are not
+        // those of the video.
+        let on_tv_plane = self.tv_plane.is_some();
+        let color_out = (!on_tv_plane)
+            .then(|| colors(&self.out_primaries, &self.out_gamma, None))
+            .flatten();
+        let shown = match on_tv_plane {
+            true => self.width.zip(self.height),
+            false => self.output_width.zip(self.output_height),
+        };
         let color = match (color_in, color_out) {
             (Some(from), Some(to)) if from != to => Some(format!("{from} → {to}")),
             (from, to) => from.or(to),
         };
         let display = join(vec![
-            self.output_width
-                .zip(self.output_height)
+            shown
                 .filter(|(width, height)| *width > 0 && *height > 0)
                 .map(|(width, height)| format!("{width}×{height}")),
             self.display_fps
@@ -463,6 +483,35 @@ mod tests {
             .flat_map(|section| &section.rows)
             .find(|(name, _)| name == label)
             .map(|(_, value)| value.clone())
+    }
+
+    #[test]
+    fn a_film_on_the_tvs_own_plane_is_not_described_by_the_window() {
+        let mut stats = PlaybackStats {
+            width: Some(3840),
+            height: Some(2160),
+            gamma: Some("pq".to_owned()),
+            primaries: Some("bt.2020".to_owned()),
+            out_gamma: Some("srgb".to_owned()),
+            out_primaries: Some("bt.709".to_owned()),
+            output_width: Some(1920),
+            output_height: Some(1080),
+            tv_plane: Some(json!({"hdr10-plus": true})),
+            ..PlaybackStats::default()
+        };
+        let row = |stats: &PlaybackStats, label: &str| {
+            let rows = stats.rows(&Session::default()).video;
+            rows.into_iter().find(|row| row.0 == label).and_then(|row| row.1).unwrap()
+        };
+        assert_eq!(row(&stats, "player.stats_display"), "3840×2160");
+        assert!(row(&stats, "player.stats_color").starts_with("HDR10+ · BT.2020"));
+        assert!(!row(&stats, "player.stats_color").contains('→'));
+        assert!(stats.playing().hdr10_plus);
+
+        stats.tv_plane = None;
+        assert_eq!(row(&stats, "player.stats_display"), "1920×1080");
+        assert!(row(&stats, "player.stats_color").contains("→ SDR"));
+        assert!(!stats.playing().hdr10_plus);
     }
 
     #[test]

@@ -32,9 +32,18 @@ fn audio_output(settings: &Value, mode: &str) -> AudioOutput {
             .is_some_and(|codecs| codecs.iter().any(|value| value == codec))
     };
     let max_channels = device["maxChannels"].as_u64().filter(|count| *count > 0);
-    let encode = device["ac3Encode"] == true
-        && max_channels.is_some_and(|count| count <= 2)
-        && accepts("ac3");
+    let stereo_pcm = max_channels.is_some_and(|count| count <= 2);
+    // ARC takes E-AC3 at more than AC3's 640 kbps, S/PDIF only AC3.
+    let encoder = if !stereo_pcm {
+        ""
+    } else if device["eac3Encode"] == true && accepts("eac3") {
+        "lavcac3enc=encoder=eac3:bitrate=1024"
+    } else if device["ac3Encode"] == true && accepts("ac3") {
+        "lavcac3enc"
+    } else {
+        ""
+    };
+    let encode = !encoder.is_empty();
     let channels = match max_channels {
         _ if encode => "5.1,stereo",
         Some(8..) => "7.1,5.1,stereo",
@@ -47,7 +56,7 @@ fn audio_output(settings: &Value, mode: &str) -> AudioOutput {
         .filter(|codec| accepts(codec) && (mode == "reference" || encode && *codec == "ac3"))
         .collect::<Vec<_>>()
         .join(",");
-    let filter = [audio_filter(mode), if encode { "lavcac3enc" } else { "" }]
+    let filter = [audio_filter(mode), encoder]
         .into_iter()
         .filter(|filter| !filter.is_empty())
         .collect::<Vec<_>>()
@@ -204,6 +213,15 @@ mod tests {
                 .unwrap()
                 .ends_with(",lavcac3enc")
         );
+    }
+
+    #[test]
+    fn a_link_that_takes_eac3_gets_that_instead_of_ac3() {
+        let plan = plan(json!({
+            "audioOutput": {"passthrough": ["ac3", "eac3"], "maxChannels": 2, "eac3Encode": true}
+        }));
+        assert_eq!(plan["audioSpdif"], "eac3,ac3");
+        assert_eq!(plan["audioFilter"], "lavcac3enc=encoder=eac3:bitrate=1024");
     }
 
     #[test]

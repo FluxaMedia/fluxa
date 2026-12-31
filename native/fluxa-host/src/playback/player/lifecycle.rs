@@ -177,7 +177,7 @@ pub(crate) fn saved_video_belongs_to(video: &str, meta: &Value) -> bool {
 }
 
 pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, snapshot: &Snapshot) {
-    if player.local || player.status.duration <= 0.0 || player.status.position < 5.0 {
+    if player.untracked() || player.status.duration <= 0.0 || player.status.position < 5.0 {
         return;
     }
     let began = Instant::now();
@@ -237,7 +237,7 @@ pub(super) fn scrobble(
         .or_else(|| player.meta.get("id"))
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if player.local || item_id.is_empty() || player.status.duration <= 0.0 {
+    if player.untracked() || item_id.is_empty() || player.status.duration <= 0.0 {
         return;
     }
     let command = json!({

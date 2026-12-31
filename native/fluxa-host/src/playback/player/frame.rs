@@ -19,7 +19,7 @@ pub(crate) fn upload_frame(state: &mut RendererState) {
         .as_ref()
         .and_then(|stats| stats.gamma.as_deref())
         .is_some_and(|gamma| matches!(gamma, "pq" | "hlg"));
-    let began = std::time::Instant::now();
+    let began = web_time::Instant::now();
     use_look(
         gpu,
         settings.values.get("tvColors").and_then(Value::as_str),

@@ -6,6 +6,7 @@ license = "GPL-3.0-only"
 description = "Platform-neutral host for the Fluxa renderer: screen state, input, artwork, frame loop and core session."
 
 [features]
+tv-tests = []
 gl-video = ["dep:glow", "dep:khronos-egl", "dep:libloading", "wgpu/gles"]
 
 [dependencies]

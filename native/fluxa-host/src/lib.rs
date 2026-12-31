@@ -247,6 +247,8 @@ struct RendererState {
     backdrop_prefetch: Option<String>,
     keyboard_focus_visible: bool,
     ime_engaged: Option<u64>,
+    /// The QR code of the page on which a phone can fill the open field.
+    phone_entry: Option<Value>,
     expanded_seen: Option<u64>,
     load_more_requested_counts: HashMap<String, usize>,
     discover_background_skip: Option<i64>,
@@ -376,6 +378,7 @@ struct RendererState {
     external_play: Option<String>,
     cast_scan: playback::cast::Cast,
     cast_next: Option<playback::cast::Device>,
+    source_files: Option<menus::stream_menu::FilesPending>,
     cast_pending: Option<(
         std::sync::mpsc::Receiver<Result<String, String>>,
         playback::cast::Device,
@@ -556,6 +559,7 @@ impl FluxaHost {
             backdrop_prefetch: None,
             keyboard_focus_visible: false,
             ime_engaged: None,
+            phone_entry: None,
             expanded_seen: None,
             load_more_requested_counts: HashMap::new(),
             discover_background_skip: None,
@@ -685,6 +689,7 @@ impl FluxaHost {
             external_play: None,
             cast_scan: Default::default(),
             cast_next: None,
+            source_files: None,
             cast_pending: None,
             profiles: None,
             welcome: None,
@@ -938,6 +943,7 @@ impl FluxaHost {
 
     /// For test commands: sets an mpv property on the playing video, such as
     /// `sid` to pick a subtitle track.
+    #[cfg(feature = "tv-tests")]
     pub fn mpv_set(&self, name: &str, value: &str) {
         self.with_state(|state| {
             crate::playback::player::command(
@@ -950,6 +956,7 @@ impl FluxaHost {
     /// For test commands: when "Who's watching?" is open, pick the profile
     /// that was active last (never one with a PIN), as pressing it would.
     /// Returns the profile id it picked.
+    #[cfg(feature = "tv-tests")]
     pub fn pick_last_profile(&self) -> Option<String> {
         self.with_state(|state| {
             state.profiles.as_ref()?;

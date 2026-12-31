@@ -1,4 +1,4 @@
-//! Test commands from the log page on port 8098 (LogPage.cs), so a computer
+//! In test builds only (feature tv-tests): commands from the log page on port 8098 (LogPage.cs), so a computer
 //! can open a stream and drive the app while it reads the log:
 //!
 //! - `/cmd/play?url=<url>` plays a stream URL (as "open file")
@@ -161,6 +161,10 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
             },
             "key" => {
                 eprintln!("network command: key {value}");
+                if let "hold" | "letgo" = value.as_str() {
+                    tv.host.confirm_key(value == "hold");
+                    continue;
+                }
                 let key = match value.as_str() {
                     "up" => Key::Up,
                     "down" => Key::Down,

@@ -131,9 +131,10 @@ pub unsafe fn owned(text: *mut c_char) -> Option<String> {
     Some(value)
 }
 
-/// The app's Wayland window, for test commands (set once at start).
+/// The app's Wayland window, set once at start.
 pub static WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+#[cfg(feature = "tv-tests")]
 /// Test command: the window's video sub-surface, which the TV's player puts
 /// on the app's window for videos it decodes. "get" reports it; "destroy"
 /// removes it (only while no video plays).

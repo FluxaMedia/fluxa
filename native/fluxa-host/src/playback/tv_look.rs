@@ -10,6 +10,7 @@
 //!
 //! The arithmetic repeats the TV's own (17 points per axis, 512 = full light).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 /// Points per axis of the TV's tables.
@@ -899,6 +900,17 @@ pub(crate) fn for_second_plane(match_tv: bool) -> (u32, Option<Arc<TvLook>>) {
         Some(look) if match_tv => (slot.0, Some(look.clone())),
         _ => (u32::MAX, ALONE.clone()),
     }
+}
+
+/// Whether this TV is one whose colours can be matched, whatever its picture settings say now.
+static KNOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_colours_known(known: bool) {
+    KNOWN.store(known, Ordering::Relaxed);
+}
+
+pub(crate) fn colours_known() -> bool {
+    KNOWN.load(Ordering::Relaxed)
 }
 
 /// Hands the table over; a running video takes it at its next picture.

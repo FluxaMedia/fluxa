@@ -429,8 +429,8 @@ fn record_stats(timer: &FrameTimer, total: Duration) {
     });
 }
 
-/// Whether the player needs a frame now: always, unless the "Video redraw"
-/// test setting is on new pictures only, the controls and stats are hidden
+/// Whether the player needs a frame now: always, unless the window is drawn for
+/// new pictures only, the controls and stats are hidden
 /// and no new picture is waiting (then it checks again every 4 ms).
 fn player_frame_due(state: &RendererState) -> bool {
     let Some(player) = state.player.as_ref() else {
@@ -809,6 +809,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 pre_present.as_ref(),
                 menu.as_ref(),
                 search.as_ref(),
+                state.phone_entry.as_ref(),
                 ambient_view.as_ref(),
                 watch_view.as_mut().filter(|_| !watch_modal_hidden),
                 &mut timer,

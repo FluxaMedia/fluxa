@@ -12,6 +12,8 @@ pub struct VideoStatus {
     pub chapters: Vec<(f64, String)>,
     pub buffering: Option<f32>,
     pub stalled: bool,
+    /// A jump has not reached its place yet.
+    pub seeking: bool,
     pub buffered: f64,
     pub ended: bool,
 }
@@ -134,7 +136,7 @@ pub trait VideoBackend: Send {
     /// The renderer's queue, before render (the TV's video drawing thread
     /// clears its textures with it).
     fn set_queue(&mut self, _queue: &wgpu::Queue) {}
-    /// With the "Video redraw" test setting on new pictures only: whether a
+    /// Where the window is drawn for new pictures only: whether a
     /// new video picture is waiting. None redraws on every screen refresh.
     fn picture_ready(&self) -> Option<bool> {
         None

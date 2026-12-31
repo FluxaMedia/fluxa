@@ -261,6 +261,7 @@ impl LookSource {
         match read_gamut(panel) {
             Ok(gamut) => {
                 eprintln!("avoc: gamut table {panel} read for model {model}");
+                tv_look::set_colours_known(true);
                 Some(Self { gamut })
             }
             Err(error) => {

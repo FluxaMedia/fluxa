@@ -286,6 +286,7 @@ pub fn status(
         chapters: chapters.list().to_vec(),
         buffering: buffering(&position),
         stalled: position.paused_for_cache.as_deref() == Some("yes"),
+        seeking: position.seeking.as_deref() == Some("yes"),
         buffered: number(position.demuxer_cache_duration.as_deref()).unwrap_or(0.0),
         ended: status.eof_reached.as_deref() == Some("yes"),
     }
@@ -342,6 +343,7 @@ pub fn stats(client: &mut fluxa_mpv::MpvClientHandle) -> PlaybackStats {
         audio: node("audio-status").map(serde_json::Value::Object),
         output_width: size("osd-width"),
         output_height: size("osd-height"),
+        tv_plane: node("tizen-video").map(serde_json::Value::Object),
         shaders: client
             .answer("glsl-shaders")
             .map(|list| !list.trim_matches(['[', ']', '"', ' ']).is_empty()),

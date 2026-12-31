@@ -14,11 +14,13 @@ mod gpu;
 mod ime;
 #[cfg(any(target_os = "linux", test))]
 mod memory;
+#[cfg(any(target_os = "linux", test))]
+mod phone;
 #[cfg(target_os = "linux")]
 mod prof;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tv-tests"))]
 mod who;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tv-tests"))]
 mod remote;
 #[cfg(target_os = "linux")]
 mod screensaver;

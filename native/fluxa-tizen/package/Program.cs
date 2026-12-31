@@ -15,7 +15,9 @@ internal static class Program
     private static int Main(string[] args)
     {
         var data = app_get_data_path();
+#if TV_TESTS
         LogPage.Start(data);
+#endif
         var library = LoadUpdate(data);
         if (library == IntPtr.Zero)
         {

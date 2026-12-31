@@ -428,7 +428,7 @@ static int conflict(int handle, int type, void *request, void *data)
 }
 
 static void show_pictures(void *gfx, void *egl);
-int fluxa_on_second_plane(const char *when, int *on_top); /* plane2.c */
+int fluxa_on_second_plane(const char *when, int *on_top); /* planes.c */
 
 static int since_asked(int64_t at)
 {
@@ -1181,10 +1181,8 @@ static void show_pictures(void *gfx, void *egl)
     crop(0, 0, P.w, P.second ? P.h : P.h / 2);
     geometry(0, 0, P.w, P.h);
 #define busy(i) (*(volatile unsigned char *)(wayland + 88 + 12 * (i)))
-    /* The setting's value "chip": past the window system (chip.c). */
-    const char *straight = getenv("FLUXA_VIDEO_CHIP");
-    int chip = straight && *straight == '1' &&
-               fluxa_chip_open(wayland, count, P.second, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
+    /* Past the window system if the display takes it (chip.c). */
+    int chip = fluxa_chip_open(wayland, count, P.second, P.fps_x100, P.direct ? keep_buffer : (void (*)(int))release);
     /* In the middle of the refresh, for the window system and the chip alike. For the
      * chip it was 14 ms, which left 2.7: one picture in 200 came too late, when both
      * threads woke late. The slips once seen at 8 to 12 ms were the watcher's own

@@ -187,7 +187,7 @@ fn format_code(value: &str) -> String {
     }
 }
 
-fn qr(url: &str) -> Option<WelcomeQr> {
+pub(crate) fn qr(url: &str) -> Option<WelcomeQr> {
     let code = qrcode::QrCode::new(url.as_bytes()).ok()?;
     Some(WelcomeQr {
         width: code.width(),

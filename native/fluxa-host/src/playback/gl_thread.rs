@@ -1,4 +1,4 @@
-//! mpv drawing on its own thread (the "Video drawing thread" test setting).
+//! mpv drawing on its own thread.
 //!
 //! Normally Fluxa's UI thread draws each new mpv picture itself (about 10 ms
 //! for Hi10P on the TV) inside its own frame, and mpv's video thread waits
@@ -69,14 +69,11 @@ struct Slots {
     made: [Option<glow::NativeTexture>; SLOTS],
 }
 
-/// "Picture timing": hold a finished picture until this long before its
-/// frame is due (microseconds), so pictures reach the screen at the same
-/// point of their frame however long they took to draw. Below 0: show each
-/// picture as soon as it is drawn. Subtitles over the TV's own video then
-/// land early in light scenes and late in heavy ones. Only for video the TV
-/// shows itself: pictures mpv draws whole (Hi10P) are finished about 100 ms
-/// before they are due and are shown at once, as they always were.
-pub(crate) static PRESENT_LEAD_US: AtomicI64 = AtomicI64::new(-1);
+/// Hold a finished picture until this long before its frame is due, so pictures reach the
+/// screen at the same point of their frame however long they took to draw. Only for video
+/// the TV shows itself: subtitles over it land early in light scenes and late in heavy
+/// ones otherwise. Pictures mpv draws whole (Hi10P) are shown at once.
+const PRESENT_LEAD_US: i64 = 16_000;
 
 /// Finished pictures that were replaced without being shown.
 static UNSEEN: AtomicU32 = AtomicU32::new(0);
@@ -97,7 +94,7 @@ fn time_of(due: Option<Due>, drawn_at: Instant, lead_us: i64) -> Instant {
 
 impl Picture {
     fn time(&self) -> Instant {
-        time_of(self.due, self.drawn_at, PRESENT_LEAD_US.load(Ordering::Relaxed))
+        time_of(self.due, self.drawn_at, PRESENT_LEAD_US)
     }
 
     fn held(&self) -> bool {
@@ -562,8 +559,6 @@ fn run(
         size,
         framebuffers: [None; SLOTS],
     };
-    #[cfg(target_os = "linux")]
-    super::tbm_probe::run(instance, display, &gl);
     step("mpv render context");
     if let Err(error) = render.create_opengl_context_with(proc_address, true) {
         let _ = started.send(Err((error, render)));
@@ -588,8 +583,6 @@ fn run(
     let mut colors = 0;
     let mut one_pass_failed = false;
     let mut untold = 0;
-    let mut probe = None;
-    let mut probe_tried = !super::video_path::Probe::wanted();
     while !stop.load(Ordering::Acquire) {
         update |= render.take_opengl_update();
         if covered && path.as_ref().is_some_and(|path| path.shown()) {
@@ -602,34 +595,6 @@ fn run(
         if !update && !gone {
             std::thread::park_timeout(Duration::from_millis(20));
             continue;
-        }
-        if !probe_tried
-            && let Some((_, on_tv_plane)) = render.next_frame_due_in()
-        {
-            probe_tried = true;
-            if !on_tv_plane {
-                probe = super::video_path::Probe::start(size);
-            }
-            if probe.is_some() {
-                outside.store(true, Ordering::Relaxed);
-                see_through(&gl, targets.get(0), &slots);
-            }
-        }
-        if let Some(running) = &probe {
-            if running.works() {
-                // Drawn as ever, for the load, but into a target nobody shows.
-                update = false;
-                let hidden = targets.get(1).0.get();
-                if let Err(error) =
-                    render.render_opengl_frame(hidden, size[0] as i32, size[1] as i32)
-                {
-                    eprintln!("video drawing thread: {error}");
-                }
-                render.report_swap();
-                continue;
-            }
-            probe = None;
-            outside.store(false, Ordering::Relaxed);
         }
         // The first frame of a video the TV decodes is always late: its pictures only come
         // once the sound runs. Waiting for one in time opened the plane 0.7 s after the sound.
@@ -659,7 +624,11 @@ fn run(
                     let set = render.set_yuv_levels(0.0, 212.0);
                     eprintln!("video path: levels of the second plane ({set:?})");
                 }
-            } else if !on_tv_plane && super::video_path::wanted() {
+            } else if !on_tv_plane
+                && super::video_path::wanted()
+                // Decoded by the TV, the main plane is its decoder's: into the window.
+                && !render.next_frame_decoded_by_tv()
+            {
                 path = super::video_path::VideoPath::open(instance, display, &gl, size);
             }
             if path.is_some() && !covered {
@@ -805,7 +774,6 @@ fn run(
     if let Some(path) = path.take() {
         path.close(&gl);
     }
-    drop(probe);
     render.wake_on_update(None);
     drop(render);
     if let Ok(mut slots) = slots.lock() {

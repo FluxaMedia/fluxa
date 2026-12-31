@@ -55,24 +55,11 @@ pub struct Platform {
     pub stop: fn(),
     /// How often the display got another picture on the layer of the windows.
     pub window_changes: fn() -> u32,
-    /// The second plane probe (fluxa-tizen plane2.c): starts it for a window of
-    /// this size, whether it still works, ends it.
-    pub start_probe: fn(u32, u32) -> bool,
-    pub probe_works: fn() -> bool,
-    pub stop_probe: fn(),
     /// The screen's refreshes a second, once measured.
     pub refresh: fn() -> Option<f64>,
 }
 
 static PLATFORM: OnceLock<Platform> = OnceLock::new();
-/// The setting, for the next video.
-pub(crate) static WANTED: AtomicBool = AtomicBool::new(false);
-/// Whether the TV is told the frame rate, for the next video.
-pub(crate) static ANNOUNCE: AtomicBool = AtomicBool::new(true);
-/// Whether mpv draws into the TV's own buffers, for the next video.
-pub(crate) static ONE_PASS: AtomicBool = AtomicBool::new(false);
-/// Whether the next video runs the second plane probe instead.
-pub(crate) static PROBE: AtomicBool = AtomicBool::new(false);
 /// Whether videos the TV decodes for mpv go to its second video plane.
 pub(crate) static SECOND_PLANE: AtomicBool = AtomicBool::new(false);
 /// Whether our pictures there get the TV's colour space (the TV colours setting).
@@ -184,35 +171,11 @@ impl Calm {
 }
 
 pub(crate) fn wanted() -> bool {
-    WANTED.load(Ordering::Relaxed) && PLATFORM.get().is_some()
+    PLATFORM.get().is_some()
 }
 
 pub(crate) fn second_plane_wanted() -> bool {
     SECOND_PLANE.load(Ordering::Relaxed) && PLATFORM.get().is_some()
-}
-
-/// The second plane probe while it runs; the window is empty meanwhile.
-pub(super) struct Probe(&'static Platform);
-
-impl Probe {
-    pub(super) fn wanted() -> bool {
-        PROBE.load(Ordering::Relaxed) && PLATFORM.get().is_some()
-    }
-
-    pub(super) fn start(size: [u32; 2]) -> Option<Self> {
-        let platform = PLATFORM.get()?;
-        (platform.start_probe)(size[0], size[1]).then_some(Self(platform))
-    }
-
-    pub(super) fn works(&self) -> bool {
-        (self.0.probe_works)()
-    }
-}
-
-impl Drop for Probe {
-    fn drop(&mut self) {
-        (self.0.stop_probe)();
-    }
 }
 
 pub(crate) fn set_frame_rate(fps: f64) {
@@ -220,13 +183,6 @@ pub(crate) fn set_frame_rate(fps: f64) {
 }
 
 /// The frame rate to announce; waits a moment for mpv to tell it.
-fn announced_rate() -> f64 {
-    if !ANNOUNCE.load(Ordering::Relaxed) {
-        return 0.0;
-    }
-    frame_rate()
-}
-
 fn frame_rate() -> f64 {
     for _ in 0..60 {
         let rate = FRAME_RATE.load(Ordering::Relaxed);
@@ -341,17 +297,17 @@ impl VideoPath {
         gl: &glow::Context,
         size: [u32; 2],
     ) -> Option<Self> {
-        let rate = announced_rate();
+        let rate = frame_rate();
         // The TV has four buffers: at 50 or 60 pictures a second too few are
         // free while mpv draws ahead.
-        if ONE_PASS.load(Ordering::Relaxed) && rate > 1.0 && rate < 30.5 {
+        if rate > 1.0 && rate < 30.5 {
             if let Some(path) =
                 Self::open_as(instance, display, gl, size, rate, Route::OnePass)
             {
                 return Some(path);
             }
             eprintln!("video path: not in one pass, drawing twice instead");
-        } else if ONE_PASS.load(Ordering::Relaxed) {
+        } else {
             eprintln!("video path: one pass only up to 30 fps, this is {rate:.2}");
         }
         Self::open_as(instance, display, gl, size, rate, Route::TwoPass)
@@ -382,7 +338,7 @@ impl VideoPath {
         gl: &glow::Context,
         size: [u32; 2],
     ) -> Option<Self> {
-        Self::open_as(instance, display, gl, size, announced_rate(), Route::TwoPass)
+        Self::open_as(instance, display, gl, size, frame_rate(), Route::TwoPass)
     }
 
     fn open_as(

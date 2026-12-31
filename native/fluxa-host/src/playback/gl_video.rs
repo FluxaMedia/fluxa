@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::thread::JoinHandle;
 
 use fluxa_mpv::{MpvClientHandle, MpvRenderState};
 use glow::HasContext;
@@ -17,8 +18,10 @@ use crate::{
     VideoBackend, VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 
-const OPTIONS: [(&str, &str); 9] = [
+const OPTIONS: [(&str, &str); 10] = [
+    ("network-timeout", "15"),
     ("hwdec", "no"),
+    ("video-timing-offset", "0"),
     ("vd-queue-enable", "yes"),
     ("vd-queue-max-secs", "2"),
     ("gapless-audio", "no"),
@@ -26,9 +29,6 @@ const OPTIONS: [(&str, &str); 9] = [
     ("sub-font-provider", "none"),
     ("cache-secs", "20"),
     ("demuxer-max-bytes", "48MiB"),
-    // Of what was played, more than this many seconds only while the TV has memory to spare.
-    // By size alone (below, and mpv adds what is not used ahead) it was 90 s of a Hi10P video.
-    ("demuxer-spare-back-secs", "30"),
 ];
 
 const PREVIEW_OPTIONS: [(&str, &str); 2] = [("mute", "yes"), ("loop-file", "inf")];
@@ -373,7 +373,8 @@ impl Player {
         Ok((texture, framebuffer))
     }
 
-    fn close(self) {
+    /// Ends mpv on a thread of its own, which is returned.
+    fn close(self) -> Option<JoinHandle<()>> {
         let Self {
             render,
             thread,
@@ -396,7 +397,14 @@ impl Player {
                 gl.delete_query(query);
             }
         });
-        drop(session);
+        let began = Instant::now();
+        std::thread::Builder::new()
+            .name("mpv-end".into())
+            .spawn(move || {
+                drop(session);
+                eprintln!("fluxa: mpv ended in {:?}", began.elapsed());
+            })
+            .ok()
     }
 
     fn draw(&mut self, device: &wgpu::Device) -> Result<Option<wgpu::TextureView>, String> {
@@ -467,11 +475,24 @@ impl Player {
     }
 }
 
+struct Waiting {
+    device: wgpu::Device,
+    url: String,
+    extra: Vec<(String, String)>,
+    start_at: Option<f64>,
+    preview: bool,
+    commands: Vec<VideoCommand>,
+}
+
 pub struct GlVideo {
     options: Vec<(&'static str, String)>,
     size: [u32; 2],
     player: Option<Player>,
     retired: Option<Player>,
+    /// The last player's mpv, while it ends. A stuck connection may hold it for seconds.
+    ending: Option<JoinHandle<()>>,
+    /// The video to open once it has ended: the TV has one decoder.
+    waiting: Option<Waiting>,
     error: Option<String>,
     blocked: Option<String>,
     playing: Arc<AtomicBool>,
@@ -488,8 +509,6 @@ pub struct GlVideo {
     /// The "Video drawing thread" setting, for the next video.
     threaded: bool,
     calm: super::video_path::Calm,
-    /// The "Video redraw" setting: redraw only when a new picture is ready.
-    redraw_on_pictures: bool,
     /// The speed chosen in the player menu.
     speed: f64,
 }
@@ -587,6 +606,8 @@ impl GlVideo {
             size,
             player: None,
             retired: None,
+            ending: None,
+            waiting: None,
             error: None,
             blocked: None,
             playing: Arc::default(),
@@ -594,7 +615,6 @@ impl GlVideo {
             plan: ThumbnailPlan::default(),
             subtitles: Vec::new(),
             threaded: false,
-            redraw_on_pictures: false,
             calm: Default::default(),
             speed: 1.0,
             rect: None,
@@ -625,6 +645,22 @@ impl GlVideo {
     ) {
         self.close();
         self.reap();
+        if self.ending.as_ref().is_some_and(|ending| !ending.is_finished()) {
+            self.error = None;
+            self.waiting = Some(Waiting {
+                device: device.clone(),
+                url: url.to_owned(),
+                extra: extra
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect(),
+                start_at,
+                preview,
+                commands: Vec::new(),
+            });
+            return;
+        }
+        self.ending = None;
         self.error = None;
         self.speed = 1.0;
         super::video_path::set_frame_rate(0.0);
@@ -653,6 +689,24 @@ impl GlVideo {
         }
     }
 
+    fn open_waiting(&mut self) {
+        if self.ending.as_ref().is_some_and(|ending| !ending.is_finished()) {
+            return;
+        }
+        let Some(next) = self.waiting.take() else {
+            return;
+        };
+        let extra: Vec<_> = next
+            .extra
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        self.open(&next.device, &next.url, &extra, next.start_at, next.preview);
+        for command in next.commands {
+            VideoBackend::command(self, command);
+        }
+    }
+
     pub fn blocked(mut self, reason: Option<String>) -> Self {
         self.blocked = reason;
         self
@@ -670,12 +724,14 @@ impl GlVideo {
 
     fn close(&mut self) {
         self.playing.store(false, Ordering::Relaxed);
+        self.waiting = None;
         let Some(player) = self.player.take() else {
             return;
         };
         super::video_path::set_outside(false);
         if !self.plane {
-            return player.close();
+            self.ending = player.close();
+            return;
         }
         if let Err(error) = player
             .session
@@ -688,7 +744,18 @@ impl GlVideo {
     }
 }
 
-/// Environment read by mpv and libass when a video opens.
+impl Drop for GlVideo {
+    fn drop(&mut self) {
+        self.close();
+        VideoBackend::reap(self);
+        if let Some(ending) = self.ending.take() {
+            // The TV needs its main loop to let the player go.
+            let _ = fluxa_mpv::while_serving(|| ending.join());
+        }
+    }
+}
+
+/// Environment read by mpv when a video opens.
 fn set_env(name: &str, value: &str) {
     if std::env::var(name).as_deref() != Ok(value) {
         unsafe { std::env::set_var(name, value) };
@@ -706,203 +773,83 @@ fn set_hi10p(settings: &Value) {
     set_env("MPV_ESPLUS_HI10P", mode);
 }
 
-/// libass's drawing mode: exact, or with lighter edges for busy scenes.
-fn set_subtitle_engine(settings: &Value) {
-    let mode = match settings.get("subtitleEngine").and_then(Value::as_str) {
-        Some("exact") => "0",
-        Some("ultra") => "2",
-        _ => "1",
-    };
-    set_env("LIBASS_EXPERIMENTAL_EDGES", mode);
-}
-
-/// Test switches for the subtitle renderer: Nuvio's engine and its split
-/// render (read by mpv when a video opens), and mpv's render-ahead options.
-fn subtitle_renderer(settings: &Value) -> Vec<(&'static str, String)> {
-    let get = |key: &str| settings.get(key).and_then(Value::as_str);
-    let nuvio = get("subtitleRenderer") != Some("standard");
-    set_env("MPV_NV_ENGINE", if nuvio { "1" } else { "0" });
-    let split = get("subtitleSplit") != Some("off");
-    set_env("MPV_NV_ASS_SPLIT", if split { "1" } else { "0" });
-    let threads = match get("subtitleThreads") {
-        Some("off") => "0",
-        Some(n @ ("1" | "2" | "3")) => n,
-        _ => "-1",
-    };
-    let late = match get("subtitleLateFrames") {
-        Some(s @ ("0" | "0.1" | "0.25" | "0.5")) => s,
-        _ => "-1",
-    };
-    let adaptive = get("subtitleAdaptiveScale") == Some("on");
-    // How far back mpv reads a subtitle track you pick during playback. mpv
-    // drops what it read ahead and downloads again from there, so 10 s
-    // stalled video for about half a second; 0 s did not stall and still
-    // showed the new track at once (tested on the TV).
-    let lookback = match get("subtitleSwitchLookback") {
-        Some(s @ ("0" | "1" | "3" | "5" | "10")) => s,
-        _ => "0",
-    };
-    set_env("MPV_SUB_SWITCH_LOOKBACK", lookback);
-    // Subtitles over the TV's own video plane (HEVC, 8-bit H.264): how much
-    // later Fluxa's picture reaches the screen than the TV's video, so mpv
-    // draws the subtitles of the frame the TV shows when they appear. Off
-    // keeps mpv's timing (about one frame ahead). Videos mpv draws itself
-    // (Hi10P) are not affected.
-    let tv_lead = match get("tvSubtitleLead") {
-        Some(ms @ ("auto" | "-300" | "-250" | "-200" | "-150" | "-100" | "-50" | "0" | "20" | "40" | "60" | "80"
-            | "100" | "120" | "160" | "200")) => ms,
-        // TV sync: the TV holds Fluxa's window back itself, so no shift. The same
-        // with the pictures on the second video plane: the subtitles are in them.
-        Some("sync" | "plane2") => "off",
-        _ => "auto",
-    };
-    set_env("MPV_ESPLUS_SUB_LEAD", tv_lead);
-    // Picture timing: hold each finished picture until this long before its
-    // frame is due, so pictures (and subtitles over the TV's own video) reach
-    // the screen at the same point of their frame in light and heavy scenes.
-    let present_lead_us = match get("videoPresentLead") {
-        Some("asap") => -1,
-        // Follow the screen refresh: taken early, then held by the presenter
-        // until a safe point of its refresh.
-        Some("refresh") => 26_000,
-        Some(ms @ ("0" | "8" | "24" | "33")) => ms.parse::<i64>().unwrap_or(16) * 1000,
-        _ => 16_000,
-    };
-    super::gl_thread::PRESENT_LEAD_US.store(present_lead_us, std::sync::atomic::Ordering::Relaxed);
-    crate::render::refresh::FOLLOW.store(
-        get("videoPresentLead") == Some("refresh"),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    // "TV sync" test: the window gets a synced video surface, so the TV may
-    // hold Fluxa's picture back by its own video processing delay (GV Sync).
-    set_env(
-        "MPV_ESPLUS_VIDEO_SYNC",
-        if matches!(get("tvSubtitleLead"), Some("sync" | "plane2")) { "1" } else { "0" },
-    );
-    vec![
-        ("sub-ass-render-threads", threads.to_owned()),
-        ("sub-ass-late-frames", late.to_owned()),
-        ("sub-ass-adaptive-scale", if adaptive { "yes" } else { "no" }.to_owned()),
-    ]
-}
-
-/// Test switches for how a picture mpv decodes (Hi10P) reaches the GPU:
-/// through a pixel buffer (opengl-pbo) instead of a direct copy, and decoded
-/// straight into memory the renderer uploads from (vd-lavc-dr; it hung on the
-/// first picture in nuvioNL, so off unless asked).
-fn video_upload(settings: &Value) -> Vec<(&'static str, String)> {
-    let get = |key: &str| settings.get(key).and_then(Value::as_str);
-    let buffered = get("hi10pUpload") == Some("buffer");
-    let direct = matches!(get("hi10pDirect"), Some("on" | "cached"));
-    // Cached: the decoder's buffers are mapped CPU-cached and flushed before
-    // each upload, instead of uncached (slow for the decoder to read back).
-    set_env("MPV_GL_MAP_CACHED", if get("hi10pDirect") == Some("cached") { "1" } else { "0" });
-    // Zero-copy: the decoder writes into the TV's own buffers and the GPU reads those. It is
-    // the normal way; without the TV's functions mpv uses ordinary memory by itself.
-    let zero_copy = matches!(get("hi10pDirect"), None | Some("zerocopy" | "zcheck"));
-    set_env("MPV_TBM_DR", if zero_copy { "1" } else { "0" });
-    set_env("MPV_TBM_CHECK", if get("hi10pDirect") == Some("zcheck") { "1" } else { "0" });
-    // mpv says whether direct rendering is used only in its verbose log.
-    set_env("FLUXA_MPV_LOG", if direct { "v" } else { "info" });
-    // Decoded frames mpv queues before playback starts after a seek or at
-    // the start. Off by default: on the TV it cut few drops and made every
-    // seek start about 0.3 s later.
-    let lead = match get("restartLead") {
-        Some(n @ ("0" | "6" | "12" | "24")) => n,
-        _ => "0",
-    };
-    set_env("MPV_RESTART_LEAD", lead);
-    // Test settings for Hi10P: Tizen CPU boosting of the decoder threads (read
-    // by fluxa-tizen every 2 s), mpv uploading 16-bit planes as byte pairs, and
-    // which libmpv build loads after the next restart.
-    set_env("FLUXA_CPU_BOOST", get("hi10pBoost").unwrap_or("off"));
-    set_env("MPV_TEX16_BYTES", if get("hi10pTextures") == Some("integer") { "0" } else { "1" });
-    super::video_path::WANTED.store(
-        matches!(get("hi10pScreen"), Some("tv" | "tvplain" | "chip" | "chiponce" | "onepass")),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    // mpv starts the sound when the first picture is drawn, not before the path is open.
-    set_env("MPV_START_DRAWN", if super::video_path::wanted() { "1" } else { "0" });
-    super::video_path::ANNOUNCE.store(
-        get("hi10pScreen") != Some("tvplain"),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    super::video_path::ONE_PASS.store(
-        matches!(get("hi10pScreen"), Some("onepass" | "chiponce")),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    // Read by fluxa-tizen when it opens the path (chip.c).
-    set_env("FLUXA_VIDEO_CHIP", if matches!(get("hi10pScreen"), Some("chip" | "chiponce")) { "1" } else { "0" });
-    // Videos the TV decodes for mpv: shown on the second video plane, with the
-    // subtitles in the picture. The TV's decoder must then leave the second
-    // scaler alone. The probe, not in the menu, only tries that plane.
-    let second = get("tvSubtitleLead") == Some("plane2");
-    super::video_path::SECOND_PLANE.store(second, std::sync::atomic::Ordering::Relaxed);
-    super::video_path::TV_COLORS
-        .store(get("tvColors") == Some("on"), std::sync::atomic::Ordering::Relaxed);
-    let probe = !second && get("hi10pScreen") == Some("plane2");
-    super::video_path::PROBE.store(probe, std::sync::atomic::Ordering::Relaxed);
-    set_env("MPV_ESPLUS_VIDEO_RESOURCE", if second || probe { "0" } else { "3" });
-    set_env("MPV_CATCHUP_SKIP", if get("hi10pCatchup") == Some("on") { "1" } else { "0" });
-    // TV audio: Surround (lossless PCM, up to 7.1, the track's own rate; mpv
-    // steps down when the TV refuses a format) or Stereo 16-bit 48 kHz.
-    let surround = get("tvAudio") != Some("stereo");
-    set_env("MPV_ESPLUS_AUDIO", if surround { "surround" } else { "stereo" });
-    if let Ok(dir) = std::env::var("FLUXA_DATA_DIR") {
-        let marker = std::path::Path::new(&dir).join("libmpv-variant");
-        let _ = match get("decoderBuild") {
-            Some("tuned") => std::fs::write(&marker, "tuned"),
-            _ => std::fs::remove_file(&marker),
-        };
+/// Where the subtitles of a video the TV decodes go. "auto": into the picture on a TV whose
+/// colours are known, as only there the picture mpv draws looks like the TV's own.
+fn subtitle_mode(setting: Option<&str>, colours_known: bool) -> &'static str {
+    match setting {
+        Some("overlay") => "overlay",
+        Some("picture") => "picture",
+        Some("reference") => "reference",
+        _ if colours_known => "picture",
+        _ => "overlay",
     }
+}
+
+/// What mpv and the video path need to know on a TV, set before a video opens.
+fn tv_options(settings: &Value) -> Vec<(&'static str, String)> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let get = |key: &str| settings.get(key).and_then(Value::as_str);
+    // Videos the TV decodes: it shows its own picture, with the subtitles in the app's
+    // window above it. Or the pictures come to mpv, which draws the subtitles into them and
+    // shows them on the second video plane ("picture") or in the window ("reference", which
+    // the TV refreshes at 50 Hz).
+    let subtitles = subtitle_mode(get("tvSubtitles"), super::tv_look::colours_known());
+    let second_plane = subtitles == "picture";
+    let in_picture = second_plane || subtitles == "reference";
+    super::video_path::SECOND_PLANE.store(second_plane, Relaxed);
+    super::video_path::TV_COLORS.store(get("tvColors") != Some("off"), Relaxed);
+    // The window reaches the screen later than the TV's own video.
+    set_env("MPV_ESPLUS_SUB_LEAD", if in_picture { "off" } else { "auto" });
+    set_env("MPV_ESPLUS_VIDEO_SYNC", if in_picture { "1" } else { "0" });
+    // The TV's decoder must leave the second scaler alone.
+    set_env("MPV_ESPLUS_VIDEO_RESOURCE", if second_plane { "0" } else { "3" });
+    // The sound starts when the first picture is drawn, not before the path is open.
+    set_env("MPV_START_DRAWN", if super::video_path::wanted() { "1" } else { "0" });
+    // Lossless PCM up to 7.1, or 16-bit stereo at 48 kHz.
+    let stereo = get("tvAudio") == Some("stereo");
+    set_env("MPV_ESPLUS_AUDIO", if stereo { "stereo" } else { "surround" });
+    set_env("MPV_TBM_DR", "1");
+    // 16-bit planes go up as byte pairs: this GPU has no such textures.
+    set_env("MPV_TEX16_BYTES", "1");
+    // Reading back for a newly picked subtitle track stalled the video.
+    set_env("MPV_SUB_SWITCH_LOOKBACK", "0");
     let mut options = vec![
-        ("opengl-pbo", if buffered { "yes" } else { "no" }.to_owned()),
-        // Without it the decoder never asks for the TV's buffers. "auto" leaves other videos
-        // in ordinary memory where mapped memory is slow to read.
-        ("vd-lavc-dr", if direct { "yes" } else if zero_copy { "auto" } else { "no" }.to_owned()),
-        // The second plane shows each picture at its time by itself, so mpv may
-        // let go of one 20 ms early. The next is then drawn that much sooner;
-        // until its own time mpv held it, never more than 42 ms ahead at 24 fps.
-        ("video-queue-offset", if second { "0.02" } else { "0" }.to_owned()),
+        // The decoder writes into the TV's own buffers and the GPU reads those. "auto"
+        // leaves other videos in ordinary memory where mapped memory is slow to read.
+        ("vd-lavc-dr", "auto".to_owned()),
+        // Of what was played, more than this many seconds only while the TV has memory to
+        // spare. By size alone it was 90 s of a Hi10P video.
+        ("demuxer-spare-back-secs", "30".to_owned()),
+        // mpv draws on its own thread, so it may begin before the picture is due.
+        ("video-timing-offset", "0.05".to_owned()),
+        // A 1080p 10-bit picture is about 6 MB.
+        ("vd-queue-max-secs", "1".to_owned()),
+        // The second plane shows each picture at its time by itself, so mpv may let go of
+        // one 20 ms early. The next is then drawn that much sooner.
+        ("video-queue-offset", if second_plane { "0.02" } else { "0" }.to_owned()),
     ];
-    // A shader cache mpv can write to (its default is under HOME, which the
-    // TV app may not have), so the GPU does not compile them at every start.
+    // mpv's default is under HOME, which the app may not have. Without a cache the GPU
+    // compiles the shaders at every start.
     if let Ok(dir) = std::env::var("FLUXA_DATA_DIR") {
         let shaders = std::path::Path::new(&dir).join("mpv-shaders");
         let _ = std::fs::create_dir_all(&shaders);
         options.push(("gpu-shader-cache-dir", shaders.to_string_lossy().into_owned()));
     }
-    // Decoder threads for videos mpv decodes (Hi10P); the TV app sets 3.
-    if let Some(threads) = get("hi10pThreads").filter(|n| ["2", "3", "4", "5", "6"].contains(n)) {
-        eprintln!("decoder threads: {threads}");
-        options.push(("vd-lavc-threads", threads.to_owned()));
-    }
-    // Seconds of decoded pictures mpv keeps ready (2 by default; a 1080p
-    // 10-bit picture is about 6 MB, so 2 s of 24 fps is about 290 MB).
-    if let Some(secs) = Some(get("hi10pQueue").unwrap_or("1")).filter(|s| ["1", "0.5"].contains(s)) {
-        eprintln!("decoded frame queue: {secs} s");
-        options.push(("vd-queue-max-secs", secs.to_owned()));
-    }
-    // GPU load test: extra deblocking-like passes over every picture mpv
-    // draws (shaders written at start by the Tizen app), to find the GPU
-    // time left over while a video plays.
-    let passes = get("gpuLoadTest")
-        .filter(|n| ["1", "2", "4", "8", "16", "c1", "c2", "c4"].contains(n));
-    if let (Some(passes), Ok(dir)) = (passes, std::env::var("FLUXA_GPU_LOAD_DIR")) {
-        eprintln!("GPU load test: +{passes} passes on every picture");
-        options.push(("glsl-shaders", format!("{dir}/load-{passes}.glsl")));
-    }
     options
 }
 
 /// Of the plan only what is about the sound: the buffers are this file's, made for
-/// a TV with little memory. "Stereo" in "TV audio" stays stereo on every output.
+/// a TV with little memory. "TV audio" by itself takes the best the output carries;
+/// each other choice stays on every output.
 fn sound_options(settings: &Value, output: &Value, tv: bool) -> Vec<(String, String)> {
-    let stereo = tv && settings.get("tvAudio").and_then(Value::as_str) == Some("stereo");
-    let output = if stereo {
-        serde_json::json!({ "maxChannels": 2 })
-    } else {
-        output.clone()
+    let chosen = settings.get("tvAudio").and_then(Value::as_str).filter(|_| tv);
+    let output = match chosen {
+        Some("stereo") => serde_json::json!({ "maxChannels": 2 }),
+        Some("surround") => serde_json::json!({"passthrough": ["eac3", "ac3"], "maxChannels": 8}),
+        Some("dolby") => {
+            serde_json::json!({"passthrough": ["ac3"], "maxChannels": 2, "ac3Encode": true})
+        }
+        _ => output.clone(),
     };
     let Some(plan) = video_plan(settings, &output) else {
         return Vec::new();
@@ -927,12 +874,8 @@ impl VideoBackend for GlVideo {
         self.audio = sound_options(settings, &(self.device_audio)(), self.plane);
         if self.plane {
             set_hi10p(settings);
-            set_subtitle_engine(settings);
-            self.subtitles = subtitle_renderer(settings);
-            self.subtitles.extend(video_upload(settings));
-            self.threaded = settings.get("videoDrawThread").and_then(Value::as_str) != Some("off");
-            self.redraw_on_pictures =
-                settings.get("videoRedraw").and_then(Value::as_str) != Some("refresh");
+            self.subtitles = tv_options(settings);
+            self.threaded = true;
         }
     }
 
@@ -944,7 +887,7 @@ impl VideoBackend for GlVideo {
             .then_some(("alang", languages.as_str()))
             .into_iter()
             .chain(subtitles.iter().map(|(k, v)| (*k, v.as_str())))
-            .chain(more_behind().then_some(("demuxer-max-back-bytes", "90MiB")))
+            .chain((self.plane && more_behind()).then_some(("demuxer-max-back-bytes", "90MiB")))
             .collect();
         self.open(device, url, &extra, start, false);
     }
@@ -1000,7 +943,7 @@ impl VideoBackend for GlVideo {
     fn reap(&mut self) {
         if let Some(player) = self.retired.take() {
             let started = Instant::now();
-            player.close();
+            self.ending = player.close();
             eprintln!("fluxa: player torn down in {:?}", started.elapsed());
         }
     }
@@ -1015,6 +958,10 @@ impl VideoBackend for GlVideo {
                 return self.set_speed(*speed, true);
             }
         }
+        if let Some(waiting) = self.waiting.as_mut() {
+            waiting.commands.push(command);
+            return;
+        }
         let Some(player) = self.player.as_mut() else {
             return;
         };
@@ -1025,7 +972,7 @@ impl VideoBackend for GlVideo {
     }
 
     fn picture_ready(&self) -> Option<bool> {
-        if !self.redraw_on_pictures {
+        if !self.plane {
             return None;
         }
         let player = self.player.as_ref()?;
@@ -1068,6 +1015,7 @@ impl VideoBackend for GlVideo {
     }
 
     fn status(&mut self) -> VideoStatus {
+        self.open_waiting();
         let on_plane = self.plane;
         let status = match self.player.as_mut() {
             Some(player) => {
@@ -1208,6 +1156,48 @@ impl VideoBackend for GlVideo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitles_go_into_the_picture_by_themselves_only_on_a_known_tv() {
+        assert_eq!(subtitle_mode(None, true), "picture");
+        assert_eq!(subtitle_mode(Some("auto"), true), "picture");
+        assert_eq!(subtitle_mode(Some("auto"), false), "overlay");
+        assert_eq!(subtitle_mode(Some("overlay"), true), "overlay");
+        assert_eq!(subtitle_mode(Some("picture"), false), "picture");
+    }
+
+    #[test]
+    fn sound_goes_out_untouched_where_the_output_can_carry_it() {
+        let hdmi = serde_json::json!({"passthrough": ["eac3", "ac3"], "maxChannels": 8});
+        let optical = serde_json::json!(
+            {"passthrough": ["eac3", "ac3"], "maxChannels": 2, "ac3Encode": true}
+        );
+        let of = |chosen: &str, output: &Value| {
+            let settings = serde_json::json!({ "tvAudio": chosen });
+            sound_options(&settings, output, true)
+                .into_iter()
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        let sent = |options: &std::collections::HashMap<String, String>, name: &str| {
+            options.get(name).cloned().unwrap_or_default()
+        };
+        let auto = of("auto", &hdmi);
+        assert_eq!(sent(&auto, "audio-spdif"), "eac3,ac3");
+        assert_eq!(sent(&auto, "audio-channels"), "auto");
+        assert_eq!(sent(&auto, "af"), "");
+        // Dolby tracks stay as they are; others with more than two channels become AC3.
+        let auto = of("auto", &optical);
+        assert_eq!(sent(&auto, "audio-spdif"), "eac3,ac3");
+        assert_eq!(sent(&auto, "af"), "lavcac3enc");
+        // For a TV that does not convert Dolby Digital Plus: that becomes AC3 here too.
+        let dolby = of("dolby", &hdmi);
+        assert_eq!(sent(&dolby, "audio-spdif"), "ac3");
+        assert_eq!(sent(&dolby, "af"), "lavcac3enc");
+        assert_eq!(of("surround", &optical), of("auto", &hdmi));
+        let stereo = of("stereo", &hdmi);
+        assert_eq!(sent(&stereo, "audio-spdif"), "");
+        assert_eq!(sent(&stereo, "audio-channels"), "stereo");
+    }
 
     /// A grey video through the drawing thread, shown by wgpu.
     /// Needs a libmpv and a GLES driver (Mesa's software one will do).

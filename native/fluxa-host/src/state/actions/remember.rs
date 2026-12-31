@@ -657,6 +657,10 @@ pub(crate) fn submit_field(state: &mut RendererState, node: u64) -> bool {
                 .any(|field| field.key == name)
         }) =>
         {
+            // With a remote OK first opens the keyboard; only a field being typed in is done.
+            if logical_viewport(state).is_tv() && state.ime_engaged != Some(node) {
+                return false;
+            }
             state.access.field = None;
             state.focus_hint = None;
             let _ = state.ui.set_focus(None);

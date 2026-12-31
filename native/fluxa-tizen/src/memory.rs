@@ -1,9 +1,11 @@
-//! `/cmd/memory`: what this process holds, by kind, and how much of it is freed
-//! memory that the C library keeps. `?value=trim` then gives that back to the TV and
-//! measures again. For tests: reading the maps takes a moment.
+//! Brings back what the TV swapped out. Test builds also say what this process holds
+//! (`/cmd/memory`), by kind, and how much of it is freed memory that the C library keeps;
+//! `?value=trim` gives that back to the TV and measures again.
 
+#[cfg(any(feature = "tv-tests", test))]
 use std::collections::BTreeMap;
 
+#[cfg(any(feature = "tv-tests", test))]
 /// Which kind a mapping belongs to, by its name in /proc/self/smaps.
 fn kind(name: &str) -> &'static str {
     match name {
@@ -18,6 +20,7 @@ fn kind(name: &str) -> &'static str {
     }
 }
 
+#[cfg(any(feature = "tv-tests", test))]
 /// Resident and swapped-out kB per kind, from the text of /proc/self/smaps. The TV swaps
 /// parts of a paused app out: resident alone then falls though nothing was freed.
 fn by_kind(smaps: &str) -> BTreeMap<&'static str, (u64, u64)> {
@@ -129,6 +132,7 @@ pub(crate) fn bring_back(all: bool) {
     });
 }
 
+#[cfg(any(feature = "tv-tests", test))]
 /// The unnamed areas by their size, from the text of /proc/self/smaps: size of one, how
 /// many, resident and swapped-out kB together. The most first. Thread stacks, the memory
 /// of Rust, .NET and the C library each have sizes of their own.
@@ -154,13 +158,13 @@ fn unnamed(smaps: &str) -> Vec<(usize, usize, u64)> {
     sizes
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tv-tests"))]
 unsafe extern "C" {
     // Of mimalloc, Rust's allocator here (lib.rs).
     fn mi_collect(force: bool);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tv-tests"))]
 fn report(when: &str) {
     let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default();
     let sums = by_kind(&smaps);
@@ -182,7 +186,7 @@ fn report(when: &str) {
     eprintln!("memory {when}: unnamed areas by size, with what is in use of them: {}", areas.join(", "));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tv-tests"))]
 pub(crate) fn show(value: &str) {
     if value == "who" {
         return crate::who::look();

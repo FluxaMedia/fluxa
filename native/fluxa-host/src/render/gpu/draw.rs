@@ -8,6 +8,7 @@ pub(super) struct Overlays<'a> {
     pub(super) menu: Option<&'a crate::menus::card_menu::MenuView>,
     pub(super) search: Option<&'a serde_json::Value>,
     pub(super) watch_together: Option<&'a mut fluxa_ui::WatchTogetherModel>,
+    pub(super) phone_entry: Option<&'a serde_json::Value>,
     pub(super) over_player: bool,
     pub(super) over_welcome: bool,
     pub(super) window_fullscreen: bool,
