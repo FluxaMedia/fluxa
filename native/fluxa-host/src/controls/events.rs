@@ -114,6 +114,11 @@ impl FluxaHost {
                 && crate::menus::card_menu::outside(state, position)
             {
                 crate::menus::card_menu::dismiss(state);
+                state.menu_closed_by_press = true;
+                return;
+            }
+            if std::mem::take(&mut state.menu_closed_by_press) && !pressed {
+                crate::controls::input::drop_press(state);
                 return;
             }
             if matches!(button, MouseButton::Primary) {
