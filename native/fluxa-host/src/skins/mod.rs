@@ -208,6 +208,7 @@ fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::Libra
         "origin": origin,
         "card": card,
         "episode": view.episode,
+        "files": view.files,
         "focus": view.card.is_some() || view.episode.is_some(),
         "short": items.len() <= 9,
         "long": items.len() > 9,

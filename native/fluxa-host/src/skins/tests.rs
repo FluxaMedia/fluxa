@@ -122,6 +122,36 @@ fn default_menu_lists_every_item_on_each_form() {
 }
 
 #[test]
+fn the_files_of_a_source_get_their_own_window_on_each_form() {
+    let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();
+    let data = json!({
+        "const": skin.constants(),
+        "menu": {
+            "title": "Files in this source", "short": true, "long": false, "x": 0.0, "y": 0.0,
+            "items": [],
+            "files": {
+                "source": "S", "message": null, "tabbed": true,
+                "tabs": [{"index": 100_000, "label": "Episodes (2)", "open": true},
+                         {"index": 100_001, "label": "Extras (1)", "open": false}],
+                "rows": [
+                    {"index": 0, "heading": "Season 1", "number": "E1", "name": "a", "size": "1 GB", "linked": true, "selected": true},
+                    {"index": 1, "heading": null, "number": null, "name": "b", "size": "1 GB", "linked": false, "selected": false},
+                ],
+            },
+        },
+    });
+    for form in [FormFactor::Desktop, FormFactor::Mobile, FormFactor::Tv] {
+        let tree = skin
+            .resolve("menu", &data, &mut Default::default())
+            .unwrap()
+            .unwrap();
+        let mut picks = Vec::new();
+        count_actions(&tree, "menu_pick", form, &mut picks);
+        assert_eq!(picks.len(), 4, "{form:?}");
+    }
+}
+
+#[test]
 fn player_panel_rows_activate_by_index() {
     use fluxa_ui::{PanelRow, PanelStep, PlayerModel, PlayerPanel};
     let skin = fluxa_skin::load_embedded(DEFAULT_FILES).unwrap();

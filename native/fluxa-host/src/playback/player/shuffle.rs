@@ -32,7 +32,7 @@ impl Shuffle {
         self.played.push(id.clone());
         let mut item = self.item.clone();
         let fields = item.as_object_mut()?;
-        fields.retain(|key, _| !key.starts_with("last") && key != "timeOffset");
+        fields.retain(|key, _| !key.starts_with("last") && key != "timeOffset" && key != "untracked");
         fields.insert("lastVideoId".to_owned(), id.into());
         Some(item)
     }

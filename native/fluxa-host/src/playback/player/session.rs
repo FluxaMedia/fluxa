@@ -14,7 +14,7 @@ pub(crate) struct PlayerSession {
     /// Where the seek bar shows the loaded part to end.
     pub(super) loaded_to: std::cell::Cell<f64>,
     pub(super) speakers: speakers::Speakers,
-    pub(super) meta: Value,
+    pub(crate) meta: Value,
     pub(super) local: bool,
     pub(super) started: bool,
     pub(super) loaded_url: Option<String>,
@@ -173,6 +173,110 @@ impl PlayerSession {
         self.send_outside = true;
         self.chosen = Some(index);
         self.sources = None;
+    }
+
+    /// Still in the list of sources, nothing picked.
+    pub(crate) fn choosing_source(&self) -> bool {
+        self.manual && self.chosen.is_none()
+    }
+
+    /// Plays one video of a source's torrent, instead of the one the add-on had picked.
+    pub(crate) fn play_file(&mut self, stream: &Value, file: &fluxa_core::source_files::SourceFile) {
+        let Some(hash) = fluxa_core::debrid::torrent_of(stream) else {
+            return;
+        };
+        let mut stream = stream.clone();
+        if let Some(fields) = stream.as_object_mut() {
+            fields.retain(|key, _| {
+                !matches!(key.as_str(), "url" | "playableUrl" | "fileIdx" | "effectiveFilename")
+            });
+            fields.insert("infoHash".to_owned(), json!(hash));
+            fields.insert("title".to_owned(), json!(file.name()));
+        }
+        if !stream["behaviorHints"].is_object() {
+            stream["behaviorHints"] = json!({});
+        }
+        stream["behaviorHints"]["filename"] = json!(file.path);
+        stream["behaviorHints"]["videoSize"] = json!(file.size);
+        self.track_file(file);
+        let mut streams = self.listed_streams();
+        streams.push(stream);
+        self.chosen = Some(streams.len() - 1);
+        self.stream_parts = std::iter::once((0, streams)).collect();
+        self.sources = None;
+    }
+
+    /// The episode of this title that the file is, by its number or by its name.
+    fn episode_of(&self, file: &fluxa_core::source_files::SourceFile) -> Option<Value> {
+        use fluxa_core::source_files::Kind;
+        if file.kind == Kind::Extra {
+            return None;
+        }
+        let videos = self.meta.get("videos").and_then(Value::as_array)?;
+        let number = |video: &Value, key: &str| {
+            let number = video.get(key).and_then(Value::as_u64)?;
+            u32::try_from(number).ok()
+        };
+        let playing = self.meta.get("lastVideoId");
+        let season = file.season.or_else(|| {
+            let of_playing = videos.iter().find(|video| video.get("id") == playing);
+            let season = of_playing.and_then(|video| number(video, "season")).unwrap_or(1);
+            (file.kind == Kind::Episode).then_some(season)
+        });
+        let by_number = file.episode.zip(season).and_then(|(episode, season)| {
+            videos.iter().find(|video| {
+                number(video, "season") == Some(season)
+                    && number(video, "episode").or_else(|| number(video, "number")) == Some(episode)
+            })
+        });
+        let plain = |text: &str| -> String {
+            text.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+        };
+        let name = plain(&file.label());
+        let title = |video: &Value| {
+            let title = video.get("title").or_else(|| video.get("name"))?.as_str()?;
+            Some(plain(title)).filter(|title| {
+                title.chars().count() >= 8
+                    && !["episode", "special", "ova"].iter().any(|word| title.starts_with(word))
+                    && name.contains(title.as_str())
+            })
+        };
+        by_number
+            .or_else(|| {
+                let named = videos.iter().filter_map(|video| Some((title(video)?.len(), video)));
+                named.max_by_key(|(length, _)| *length).map(|(_, video)| video)
+            })?
+            .get("id")
+            .cloned()
+    }
+
+    /// The progress belongs to the episode in the file. A film's file is the film; what is
+    /// no episode of this title goes by its own name and is not kept at all.
+    fn track_file(&mut self, file: &fluxa_core::source_files::SourceFile) {
+        use fluxa_core::source_files::Kind;
+        let series = self.meta.get("type").and_then(Value::as_str) != Some("movie");
+        let known = self.episode_of(file);
+        let Some(meta) = self.meta.as_object_mut() else {
+            return;
+        };
+        if known.is_none() && !series && file.kind == Kind::Episode
+            || known.is_some() && meta.get("lastVideoId") == known.as_ref()
+        {
+            return;
+        }
+        meta.retain(|key, _| !key.starts_with("last") && key != "timeOffset" && key != "untracked");
+        self.resume_at = None;
+        match known {
+            Some(id) => meta.insert("lastVideoId".to_owned(), id),
+            None => {
+                meta.insert("lastEpisodeName".to_owned(), file.label().into());
+                meta.insert("untracked".to_owned(), true.into())
+            }
+        };
+    }
+
+    pub(super) fn untracked(&self) -> bool {
+        self.local || self.meta.get("untracked").is_some()
     }
 
     pub(super) fn external_url(&self) -> Option<&str> {
@@ -749,7 +853,8 @@ impl PlayerSession {
             .seek_previews
             .as_ref()
             .is_some_and(|p| p.holding().is_some());
-        let waiting = self.status.stalled && self.recovery.stalled_for() >= BUFFERING_SHOWN_AFTER;
+        let waiting = (self.status.stalled || self.status.seeking)
+            && self.recovery.stalled_for() >= BUFFERING_SHOWN_AFTER;
         let showing = self.had_frame && (self.texture.is_some() || self.passthrough);
         let status = if self
             .external

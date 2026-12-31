@@ -1,9 +1,11 @@
 use crate::*;
 use fluxa_aggmeta::search::encode_component;
+use fluxa_core::source_files::SourceFile;
 use fluxa_ui::localized;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Entry {
+    Files,
     PlayOnTv,
     Download,
     CopyUrl,
@@ -66,6 +68,7 @@ pub(crate) fn entries(stream: &Value, p2p: bool) -> Vec<Entry> {
 
 pub(crate) fn item(entry: Entry, language: &str) -> (&'static str, String) {
     let (icon, key) = match entry {
+        Entry::Files => ("List", "sources.files"),
         Entry::PlayOnTv => ("Cast", "sources.play_on_tv"),
         Entry::Download => ("Downloads", "sources.download_stream"),
         Entry::CopyUrl => ("Copy", "sources.copy_stream_url"),
@@ -89,6 +92,7 @@ pub(crate) fn title(stream: &Value) -> String {
 pub(crate) fn run(state: &mut RendererState, stream: &Value, index: usize, entry: Entry) {
     match entry {
         Entry::PlayOnTv => {}
+        Entry::Files => load_files(state, stream),
         Entry::Download => crate::playback::player::download_stream(state, index),
         Entry::CopyUrl => {
             state.copied = http_url(stream).map(ToOwned::to_owned);
@@ -173,10 +177,64 @@ fn tick_cast(state: &mut RendererState) {
 
 pub(crate) fn tick(state: &mut RendererState) {
     tick_cast(state);
+    tick_files(state);
 }
 
+/// Only TorBox tells what is inside a torrent without adding it to the account.
+pub(crate) fn lists_files(state: &RendererState, stream: &Value) -> bool {
+    let text = |key: &str| state.settings.str_value(key).unwrap_or("").trim();
+    cfg!(not(target_arch = "wasm32"))
+        && text("debridProvider") == "torbox"
+        && !text("debridApiKey").is_empty()
+        && (fluxa_core::debrid::torrent_of(stream).is_some()
+            || fluxa_core::debrid::target_of_link(stream).is_some())
+}
+
+pub(crate) type FilesPending =
+    std::sync::mpsc::Receiver<Option<(String, Vec<SourceFile>)>>;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_files(_: &mut RendererState, _: &Value) {}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_files(state: &mut RendererState, stream: &Value) {
+    let Some(executor) = state.session.as_ref().map(|session| session.executor()) else {
+        return;
+    };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let source = stream.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(executor.source_files(&source));
+    });
+    state.source_files = Some(receiver);
+    crate::menus::card_menu::open_files(state, stream.clone());
+}
+
+fn tick_files(state: &mut RendererState) {
+    let Some(receiver) = state.source_files.as_ref() else {
+        return;
+    };
+    let answer = match receiver.try_recv() {
+        Err(std::sync::mpsc::TryRecvError::Empty) => return,
+        answer => answer.ok().flatten(),
+    };
+    state.source_files = None;
+    let count = |kind| {
+        let files = answer.iter().flat_map(|(_, files)| files);
+        files.filter(|file| file.kind == kind).count()
+    };
+    use fluxa_core::source_files::Kind;
+    crate::host_log(format!(
+        "files in source: {} episodes, {} specials, {} extras",
+        count(Kind::Episode),
+        count(Kind::Special),
+        count(Kind::Extra)
+    ));
+    crate::menus::card_menu::fill_files(state, answer);
+}
 #[cfg(test)]
 mod tests {
+    use fluxa_core::source_files::Kind;
     use super::*;
     use serde_json::json;
 
@@ -215,5 +273,57 @@ mod tests {
             ]
         );
         assert!(entries(&json!({"externalUrl": "x"}), true).is_empty());
+    }
+
+    fn file(path: &str, kind: Kind, season: Option<u32>, episode: Option<u32>) -> SourceFile {
+        SourceFile {
+            path: path.to_owned(),
+            size: 1_400_000_000,
+            kind,
+            season,
+            episode,
+        }
+    }
+
+    fn picked(kind: &str, file: &SourceFile) -> (Value, Value) {
+        let stream = json!({
+            "url": format!("https://a.example/play/{}/0/s1e1/x", "ab".repeat(20)),
+            "behaviorHints": {"filename": "e1.mkv"},
+        });
+        let mut player = crate::playback::player::PlayerSession::new(json!({
+            "id": "tt1", "type": kind, "lastVideoId": "tt1:1:1", "timeOffset": 300,
+            "videos": [{"id": "tt1:1:1", "season": 1, "episode": 1},
+                       {"id": "tt1:2:11", "season": 2, "number": 11},
+                       {"id": "tt1:0:4", "season": 0, "episode": 4, "title": "Me, Maids and a New Start"}],
+        }));
+        player.play_file(&stream, file);
+        (player.listed_stream(0).unwrap(), player.meta)
+    }
+
+    #[test]
+    fn a_picked_file_plays_as_its_own_episode() {
+        let (stream, meta) = picked("series", &file("P/e.mkv", Kind::Episode, Some(2), Some(11)));
+        assert_eq!(stream["infoHash"], "ab".repeat(20));
+        assert_eq!(stream["behaviorHints"]["filename"], "P/e.mkv");
+        assert!(stream.get("url").is_none());
+        assert_eq!(meta["lastVideoId"], "tt1:2:11");
+        assert!(meta.get("timeOffset").is_none() && meta.get("untracked").is_none());
+    }
+
+    #[test]
+    fn progress_is_kept_only_for_what_belongs_to_the_title() {
+        let same = picked("series", &file("P/a.mkv", Kind::Episode, Some(1), Some(1))).1;
+        assert_eq!(same["timeOffset"], 300);
+        let extra = picked("series", &file("P/NCOP.mkv", Kind::Extra, None, None)).1;
+        assert_eq!(extra["untracked"], true);
+        assert!(extra.get("lastVideoId").is_none() && extra["lastEpisodeName"] == "NCOP");
+        let ova = |name: &str| picked("series", &file(name, Kind::Special, None, Some(1))).1;
+        let named = ova("P/[KH] Baka - OVA - 01 - Me, Maids, and a New Start.mkv");
+        assert_eq!(named["lastVideoId"], "tt1:0:4");
+        let unknown = ova("P/[KH] Baka - OVA - 01.mkv");
+        assert_eq!(unknown["lastEpisodeName"], "OVA - 01");
+        assert!(unknown["untracked"] == true && unknown.get("timeOffset").is_none());
+        let film = picked("movie", &file("P/film.mkv", Kind::Episode, None, None)).1;
+        assert!(film.get("untracked").is_none() && film["timeOffset"] == 300);
     }
 }

@@ -387,6 +387,7 @@ impl Gpu {
                 };
                 let blocks = layers::modal(&tree);
                 overlay.skin.refresh_logos(&assets);
+                overlay.skin.hold(spec.held);
                 overlay.skin.arrange(
                     &tree,
                     if spec.slot == layers::UNDER {
@@ -399,7 +400,9 @@ impl Gpu {
                     mounted.wordmark.unwrap_or(1.0),
                 );
                 overlay.skin.set_glide_scroll(true);
-                if let Some(node) = focused {
+                if !overlay.skin.reveal_held()
+                    && let Some(node) = focused
+                {
                     overlay.skin.reveal(node);
                 }
                 let behind = spec.slot == layers::UNDER;
@@ -445,7 +448,7 @@ impl Gpu {
                 .chain(fluxa_ui::player_video(&self.ui))
                 // With the video on a plane of the TV its place in the window stays the
                 // same: drawing it again made every change of the controls a full screen.
-                .filter(|_| !crate::playback::video_path::window_is_clear())
+                .filter(|_| !crate::playback::window_is_clear())
                 .chain(fluxa_ui::playing_video(&self.ui).map(|playing| playing.texture));
             for id in live {
                 mounted.scene.invalidate_texture(id.key());

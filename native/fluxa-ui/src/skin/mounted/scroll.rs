@@ -116,6 +116,37 @@ impl MountedSkin {
         }
     }
 
+    /// Keeps this item of a long list mounted, wherever the list is scrolled to.
+    pub fn hold(&mut self, item: Option<(&str, usize)>) {
+        self.revealed = item
+            .map(|(list, index)| (list.to_owned(), index))
+            .into_iter()
+            .collect();
+    }
+
+    /// Scrolls to the held item. False without one, or when it is not there.
+    pub fn reveal_held(&mut self) -> bool {
+        let [(list, index)] = self.revealed.as_slice() else {
+            return false;
+        };
+        let held = self
+            .members
+            .iter()
+            .filter(|(id, (key, line))| {
+                self.placed.contains_key(*id)
+                    && self.tracks.get(key).is_some_and(|track| {
+                        track.source == *list && *line == index / track.per_line.max(1)
+                    })
+            })
+            .map(|(id, _)| *id)
+            .min();
+        let Some(id) = held else {
+            return false;
+        };
+        self.reveal(NODE_SKIN_BASE + id as u64);
+        true
+    }
+
     pub fn reveal_chain(&self, node: u64) -> Vec<crate::Reveal> {
         fn find<'a>(widgets: &'a [Widget], id: usize, path: &mut Vec<&'a Widget>) -> bool {
             widgets.iter().any(|widget| {

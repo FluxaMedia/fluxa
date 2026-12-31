@@ -1,4 +1,5 @@
 use crate::*;
+use fluxa_core::source_files::SourceFile;
 use fluxa_ui::{ActionMenuItem, HomeCard, localized};
 
 const LONG_PRESS: Duration = Duration::from_millis(450);
@@ -70,6 +71,7 @@ enum Target {
         index: usize,
         entries: Vec<crate::menus::stream_menu::Entry>,
     },
+    Files(crate::menus::source_window::Window),
     Choice(fluxa_ui::ChoiceRequest),
     Profiles {
         entries: Vec<fluxa_ui::ProfileEntry>,
@@ -90,11 +92,33 @@ impl Target {
             Target::Source { count, .. } => *count,
             Target::QuitDownloads => 2,
             Target::Stream { entries, .. } => entries.len(),
+            Target::Files(window) => window.len(),
             Target::Choice(request) => request.options.len(),
             Target::Profiles { entries, .. } => entries.len(),
             Target::CastDevices { count, .. } => (*count).max(1),
         }
     }
+}
+
+pub(crate) fn open_files(state: &mut RendererState, stream: Value) {
+    state.card_menu = Some(CardMenu {
+        target: Target::Files(crate::menus::source_window::Window::new(stream)),
+        selected: state.keyboard_focus_visible.then_some(0),
+        anchor: Pos2::ZERO,
+        back: state.ui.focused(),
+    });
+}
+
+/// Hands the files over to the window that waits for them, if it is still open.
+pub(crate) fn fill_files(state: &mut RendererState, answer: Option<(String, Vec<SourceFile>)>) {
+    let Some(menu) = state.card_menu.as_mut() else {
+        return;
+    };
+    let Target::Files(window) = &mut menu.target else {
+        return;
+    };
+    let first = window.fill(answer);
+    menu.selected = menu.selected.map(|_| first);
 }
 
 struct Focus {
@@ -119,6 +143,8 @@ pub(crate) struct MenuView {
     pub(crate) card: Option<HomeCard>,
     pub(crate) origin: Option<[f32; 4]>,
     pub(crate) episode: Option<Value>,
+    /// What the window with a source's files shows.
+    pub(crate) files: Option<Value>,
 }
 
 fn skin_card(state: &RendererState, node: u64) -> Option<HomeCard> {
@@ -483,6 +509,7 @@ fn open_mark(state: &mut RendererState, raw: u64, anchor: Pos2, keyboard: bool) 
 }
 
 fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: bool) -> bool {
+    let node = crate::skins::canonical(node);
     let range = fluxa_ui::NODE_PLAYER_SOURCE_BASE..fluxa_ui::NODE_PLAYER_SOURCE_BASE + 1000;
     if !range.contains(&node) {
         return false;
@@ -497,6 +524,14 @@ fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: boo
     };
     let mut entries =
         crate::menus::stream_menu::entries(&stream, state.settings.bool_value("p2pEnabled"));
+    if crate::menus::stream_menu::lists_files(state, &stream) {
+        // A TV has little use for the rest of the menu: straight to the files.
+        if crate::controls::input::logical_viewport(state).is_tv() {
+            crate::menus::stream_menu::load_files(state, &stream);
+            return true;
+        }
+        entries.insert(0, crate::menus::stream_menu::Entry::Files);
+    }
     if !fluxa_ui::external_player_applies(crate::controls::input::logical_viewport(state)) {
         entries.retain(|entry| *entry != crate::menus::stream_menu::Entry::External);
     }
@@ -695,6 +730,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: None,
                 episode: None,
+                files: None,
             });
         }
         Target::Card {
@@ -727,6 +763,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: focus.as_ref().and_then(|focus| focus.origin),
                 episode: focus.as_ref().map(|focus| focus.episode.clone()),
+                files: None,
             });
         }
         Target::Setting(row) => {
@@ -752,6 +789,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: None,
                 episode: None,
+                files: None,
             });
         }
         Target::Choice(request) => {
@@ -776,6 +814,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: None,
                 episode: None,
+                files: None,
             });
         }
         Target::QuitDownloads => {
@@ -800,6 +839,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: None,
                 episode: None,
+                files: None,
             });
         }
         Target::Stream {
@@ -824,6 +864,19 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: None,
                 episode: None,
+                files: None,
+            });
+        }
+        Target::Files(window) => {
+            return Some(MenuView {
+                title: localized("sources.files", language),
+                items: Vec::new(),
+                selected: menu.selected,
+                anchor: menu.anchor,
+                card: None,
+                origin: None,
+                episode: None,
+                files: Some(window.view(menu.selected, language)),
             });
         }
         Target::CastDevices { then, .. } => {
@@ -863,6 +916,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: None,
                 episode: None,
+                files: None,
             });
         }
         Target::Source { key, title, .. } => {
@@ -883,6 +937,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
                 card: None,
                 origin: None,
                 episode: None,
+                files: None,
             });
         }
     };
@@ -920,6 +975,7 @@ pub(crate) fn view(state: &RendererState) -> Option<MenuView> {
         card: Some(card.clone()),
         origin,
         episode: None,
+        files: None,
     })
 }
 
@@ -1038,6 +1094,23 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
             }
             return;
         }
+        Target::Files(mut window) => {
+            if let Some(tab) = index.checked_sub(crate::menus::source_window::TAB) {
+                let selected = window.show_tab(tab);
+                state.card_menu = Some(CardMenu {
+                    target: Target::Files(window),
+                    selected: menu.selected.map(|_| selected),
+                    ..menu
+                });
+                return;
+            }
+            if let (Some((stream, file)), Some(player)) =
+                (window.picked(index), state.player.as_mut())
+            {
+                player.play_file(&stream, &file);
+            }
+            return;
+        }
         Target::CastDevices { then, .. } => {
             if let Some(device) = state.cast_scan.device(index) {
                 if let Some(session) = state.session.as_ref() {
@@ -1147,7 +1220,17 @@ pub(crate) fn key(state: &mut RendererState, input: KeyInput) -> bool {
     let Some(menu) = state.card_menu.as_mut() else {
         return false;
     };
-    let count = menu.target.len();
+    let count = menu.target.len().max(1);
+    if let (Target::Files(window), KeyInput::Key(Key::Left | Key::Right)
+        | KeyInput::Gamepad(GamepadButton::DPadLeft | GamepadButton::DPadRight)) =
+        (&mut menu.target, &input)
+    {
+        let back = matches!(
+            input,
+            KeyInput::Key(Key::Left) | KeyInput::Gamepad(GamepadButton::DPadLeft)
+        );
+        menu.selected = Some(window.next_tab(back));
+    }
     let selected = menu.selected.unwrap_or(0);
     match input {
         KeyInput::Key(Key::Up)
