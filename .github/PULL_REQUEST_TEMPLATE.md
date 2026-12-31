@@ -2,6 +2,10 @@
 
 What changed and why?
 
+## Screenshots
+
+Required for UI changes: before and after, naming the platform. Write "No UI change" otherwise.
+
 ## Scope
 
 - [ ] Core/domain logic
