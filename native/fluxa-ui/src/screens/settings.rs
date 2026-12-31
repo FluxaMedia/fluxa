@@ -581,6 +581,13 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             _ => format!("{value}h"),
         },
         "holdSpeed" => format!("{value}x"),
+        "signsOnlySubtitles" if value == "auto" => {
+            localized("settings.option.signs_auto", language)
+        }
+        "signsOnlySubtitles" if value == "always" => {
+            localized("settings.option.signs_always", language)
+        }
+        "signsOnlySubtitles" if value == "off" => localized("settings.option.off", language),
         "tvAudio" if value == "stereo" => {
             localized_or("settings.option.stereo", "Stereo", language)
         }

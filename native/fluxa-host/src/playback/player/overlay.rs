@@ -818,6 +818,7 @@ fn load_addon_subtitles(
                 "preferredSubtitleLanguage": field("preferredSubtitleLanguage"),
                 "secondarySubtitleLanguage": field("secondarySubtitleLanguage"),
                 "autoEnableSubtitles": field("autoEnableSubtitles"),
+                "signsOnlySubtitles": field("signsOnlySubtitles"),
             },
             "lastSubtitleLanguage": player.meta.get("lastSubtitleLanguage"),
         }),

@@ -450,6 +450,13 @@
       "category": "playback"
     },
     {
+      "key": "signsOnlySubtitles",
+      "type": "string",
+      "default": "auto",
+      "scope": "profile",
+      "category": "subtitles"
+    },
+    {
       "key": "tvAudio",
       "type": "string",
       "default": "auto",
