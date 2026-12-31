@@ -1125,6 +1125,15 @@ mod tests {
         assert_eq!(row.choices(), ids.as_slice());
     }
 
+    /// Android installs the default icon and closes the app when another one replaces it.
+    #[test]
+    fn a_fresh_install_keeps_the_default_app_icon() {
+        assert_eq!(
+            fluxa_ui::SettingsModel::default().app_icon(),
+            Some(fluxa_core::app_icon::default_app_icon().id.as_str())
+        );
+    }
+
     #[test]
     fn opening_detail_navigates_then_loads_in_the_chosen_language() {
         let profile = json!({"id": "p1"});
