@@ -513,7 +513,7 @@ impl VideoBackend for NativeVideo {
                 if let VideoCommand::Fit(mode) = &command {
                     stage.fit.clone_from(mode);
                 }
-                if let Some(player) = stage.player.as_ref()
+                if let Some(player) = stage.player.as_mut()
                     && let Err(error) = player.session.command(command)
                 {
                     eprintln!("fluxa: mpv command failed: {error}");
