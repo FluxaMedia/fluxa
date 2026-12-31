@@ -59,6 +59,9 @@ impl HomeAssets for HostAssets<'_> {
         fluxa_ui::capture::mark_dirty();
         self.artwork.texture(url)
     }
+    fn keep_texture(&mut self, texture: fluxa_ui::gfx::TextureId) -> bool {
+        self.artwork.mark_used(texture)
+    }
     fn has_native_emoji(&self) -> bool {
         crate::EMOJI_RASTERIZER.get().is_some()
     }
@@ -128,7 +131,7 @@ impl HomeAssets for HostAssets<'_> {
     fn artwork_tones(&self, url: Option<&str>) -> Option<[[u8; 3]; 2]> {
         self.artwork.tones(url)
     }
-    fn artwork_focus(&self, url: Option<&str>) -> Option<std::sync::Arc<[f32]>> {
+    fn artwork_focus(&self, url: Option<&str>) -> Option<std::sync::Arc<fluxa_artwork::Framing>> {
         self.artwork.focus(url)
     }
     fn texture_size(&self, url: Option<&str>) -> Option<[u32; 2]> {

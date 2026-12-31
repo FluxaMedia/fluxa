@@ -10,7 +10,7 @@
       "action": {
         "name": "menu_dismiss"
       },
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "column",
@@ -18,7 +18,7 @@
       "props": {
         "modal": true
       },
-      "when": "menu.card",
+      "when": "menu.focus",
       "action": {
         "name": "menu_dismiss"
       }
@@ -95,7 +95,7 @@
         }
       ],
       "class": "desktop-only",
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "fixed",
@@ -150,7 +150,7 @@
         }
       ],
       "class": "compact-only",
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "fixed",
@@ -191,11 +191,11 @@
         }
       ],
       "class": "tv-only",
-      "when": "!menu.card"
+      "when": "!menu.focus"
     },
     {
       "type": "fixed",
-      "when": "menu.card",
+      "when": "menu.focus",
       "children": [
         {
           "type": "column",
@@ -224,92 +224,58 @@
               ]
             },
             {
-              "type": "stack",
-              "when": "!menu.card.continue",
-              "class": "menu-focus-art",
+              "type": "column",
+              "class": "poster {menu.card.collectionShape} {menu.card.shape} menu-focus-card",
+              "props": {
+                "flyFrom": "{menu.origin}"
+              },
+              "when": "menu.card && !menu.card.continue",
               "children": [
                 {
-                  "type": "image",
-                  "src": "{menu.card.previewArt}",
-                  "class": "continue-img fill-space"
+                  "include": "poster_art",
+                  "with": {
+                    "card": "menu.card"
+                  }
                 },
                 {
-                  "type": "column",
-                  "class": "continue-scrim fill-space"
+                  "include": "poster_art_folder",
+                  "with": {
+                    "card": "menu.card"
+                  }
                 },
                 {
-                  "type": "row",
-                  "tag": "header",
-                  "class": "badges fill-space",
-                  "children": [
-                    {
-                      "type": "spacer",
-                      "class": "grow"
-                    },
-                    {
-                      "type": "row",
-                      "when": "menu.card.detail",
-                      "class": "card-badge",
-                      "children": [
-                        {
-                          "type": "text",
-                          "class": "badge-text",
-                          "text": "{menu.card.detail}"
-                        }
-                      ]
-                    }
-                  ]
+                  "type": "text",
+                  "when": "!menu.card.hideTitle",
+                  "class": "card-title",
+                  "text": "{menu.card.title}",
+                  "props": {
+                    "lines": 1
+                  }
                 },
                 {
-                  "type": "column",
-                  "tag": "footer",
-                  "class": "layer bottom fill-space",
-                  "children": [
-                    {
-                      "when": "menu.card.episodes",
-                      "type": "text",
-                      "class": "menu-focus-kicker",
-                      "text": "{menu.card.episodes}",
-                      "props": {
-                        "lines": 1
-                      }
-                    },
-                    {
-                      "when": "menu.card.logoArt",
-                      "type": "image",
-                      "src": "{menu.card.logoArt}",
-                      "class": "menu-focus-logo",
-                      "props": {
-                        "fit": "contain",
-                        "position": "start"
-                      }
-                    },
-                    {
-                      "type": "text",
-                      "when": "!menu.card.logoArt",
-                      "class": "menu-focus-title",
-                      "text": "{menu.card.title}",
-                      "props": {
-                        "lines": 2
-                      }
-                    },
-                    {
-                      "when": "menu.card.subtitle",
-                      "type": "text",
-                      "class": "card-subtitle",
-                      "text": "{menu.card.subtitle}",
-                      "props": {
-                        "lines": 1
-                      }
-                    },
-                    {
-                      "include": "progress_wide",
-                      "with": {
-                        "value": "menu.card.percent"
-                      },
-                      "when": "menu.card.hasProgress"
-                    }
-                  ]
+                  "type": "text",
+                  "when": "menu.card.subtitle && !menu.card.collectionShape",
+                  "class": "card-subtitle",
+                  "text": "{menu.card.subtitle}",
+                  "props": {
+                    "lines": 1
+                  }
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "class": "episode menu-focus-card",
+              "props": {
+                "flyFrom": "{menu.origin}"
+              },
+              "when": "menu.episode",
+              "children": [
+                {
+                  "include": "episode_art",
+                  "with": {
+                    "ep": "menu.episode"
+                  }
                 }
               ]
             },

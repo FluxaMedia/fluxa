@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["fluxa-crash", "fluxa-geom", "fluxa-input", "fluxa-text", "fluxa-scene", "fluxa-renderer", "fluxa-theme", "fluxa-skin", "fluxa-ui", "fluxa-app", "fluxa-artwork", "fluxa-desktop", "fluxa-android-renderer", "fluxa-host", "fluxa-effects", "fluxa-mpv", "fluxa-web", "fluxa-apple-renderer", "fluxa-updater", "fluxa-trickplay-gen", "fluxa-webos", "fluxa-tizen"]
+members = ["fluxa-crash", "fluxa-geom", "fluxa-input", "fluxa-text", "fluxa-scene", "fluxa-renderer", "fluxa-theme", "fluxa-skin", "fluxa-ui", "fluxa-app", "fluxa-artwork", "fluxa-desktop", "fluxa-android-renderer", "fluxa-host", "fluxa-effects", "fluxa-mpv", "fluxa-web", "fluxa-apple-renderer", "fluxa-updater", "fluxa-webos", "fluxa-tizen"]
 
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }
@@ -17,9 +17,81 @@ debug = "line-tables-only"
 [profile.release.package."*"]
 debug = false
 
+[profile.android]
+inherits = "release"
+opt-level = "s"
+codegen-units = 1
+
+[profile.android.package]
+fluxa-geom = { opt-level = 3 }
+fluxa-scene = { opt-level = 3 }
+fluxa-text = { opt-level = 3 }
+fluxa-renderer = { opt-level = 3 }
+fluxa-theme = { opt-level = 3 }
+fluxa-skin = { opt-level = 3 }
+fluxa-ui = { opt-level = 3 }
+fluxa-artwork = { opt-level = 3 }
+fluxa-host = { opt-level = 3 }
+fluxa-android-renderer = { opt-level = 3 }
+image = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+gif = { opt-level = 3 }
+weezl = { opt-level = 3 }
+simd-adler32 = { opt-level = 3 }
+resvg = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }
+rustface = { opt-level = 3 }
+taffy = { opt-level = 3 }
+parley = { opt-level = 3 }
+parley_engine = { opt-level = 3 }
+harfrust = { opt-level = 3 }
+read-fonts = { opt-level = 3 }
+skrifa = { opt-level = 3 }
+swash = { opt-level = 3 }
+zeno = { opt-level = 3 }
+kurbo = { opt-level = 3 }
+wgpu = { opt-level = 3 }
+wgpu-core = { opt-level = 3 }
+wgpu-hal = { opt-level = 3 }
+wgpu-types = { opt-level = 3 }
+gpu-allocator = { opt-level = 3 }
+ash = { opt-level = 3 }
+glow = { opt-level = 3 }
+smallvec = { opt-level = 3 }
+bytemuck = { opt-level = 3 }
+clru = { opt-level = 3 }
+hashbrown = { opt-level = 3 }
+indexmap = { opt-level = 3 }
+serde_json = { opt-level = 3 }
+memchr = { opt-level = 3 }
+rquickjs-sys = { opt-level = 3 }
+libmimalloc-sys = { opt-level = 3 }
+mimalloc = { opt-level = 3 }
+tokio = { opt-level = 3 }
+bytes = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+aes = { opt-level = 3 }
+polyval = { opt-level = 3 }
+ghash = { opt-level = 3 }
+aes-gcm = { opt-level = 3 }
+sha1 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+yenc-simd = { opt-level = 3 }
+nzb-decode = { opt-level = 3 }
+lzma-rust2 = { opt-level = 3 }
+fluxa_streaming_engine = { opt-level = 3 }
+librqbit = { opt-level = 3 }
+librqbit-utp = { opt-level = 3 }
+librqbit-peer-protocol = { opt-level = 3 }
+
 [profile.dev]
 debug = "line-tables-only"
-opt-level = 2
 
 # Keep CPU-heavy artwork decoding representative of release performance while
 # running the native app in the dev profile. Animated WebP decoding is handled

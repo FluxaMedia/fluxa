@@ -45,6 +45,7 @@ pub(crate) fn apply_options(model: &mut PlayerModel, settings: &SettingsModel) {
         mark_segment: on("playerShowMarkSegment"),
         segments: on("playerShowSegments"),
         chapters: on("playerShowChapters"),
+        speakers: on("playerShowSpeakers"),
         gestures: on("playerGestures"),
         double_tap: on("playerDoubleTapSeek"),
         center_controls: on("playerCenterControls"),

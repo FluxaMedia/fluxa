@@ -1,4 +1,5 @@
 use super::*;
+use fluxa_core::player::theme_prints::ready_sources;
 use fluxa_core::stream_pipeline;
 use fluxa_streamkit::types::RequestContext;
 
@@ -176,6 +177,31 @@ impl EffectExecutor {
         wasm_bindgen_futures::spawn_local(task);
         #[cfg(not(target_arch = "wasm32"))]
         super::runtime().spawn(task);
+    }
+
+    pub fn nearby_sources(
+        &self,
+        meta: Value,
+        duration: f64,
+    ) -> std::sync::mpsc::Receiver<Vec<String>> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let executor = self.clone();
+        let task = async move {
+            let Ok(request) = executor.direct_streams_request(&meta).await else {
+                return;
+            };
+            let streams = match executor.take_prefetched(&request) {
+                Some(streams) => streams,
+                None => executor.fetch_streams(&request).await.unwrap_or_default(),
+            };
+            let video = meta["lastVideoId"].as_str().unwrap_or_default();
+            let _ = sender.send(ready_sources(streams, video, duration));
+        };
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(task);
+        #[cfg(not(target_arch = "wasm32"))]
+        super::runtime().spawn(task);
+        receiver
     }
 
     fn claim_prefetch(&self, key: &str) -> bool {

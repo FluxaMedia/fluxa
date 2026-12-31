@@ -14,6 +14,14 @@
   .sidebar .rail-update .rail-icon { color: var(--background); }
   .sidebar .rail-update, .sidebar .rail-update:hover { background: var(--ink-full); color: var(--background); }
 
+  .navbar { background: #141414E6; }
+  .navbar a { height: 44px; gap: 0; padding: 0 var(--space-4); align-items: center; }
+  .navbar .navbar-item-active, .navbar .navbar-item-active:selected, .navbar .me.active, .navbar .me.active:selected { background: var(--ink-full); color: var(--background); }
+  .navbar .navbar-item-active .nav-icon, .navbar .nav-label.active { color: var(--background); }
+  .navbar .nav-label.active { max-width: 160px; opacity: 1; }
+  .navbar .nav-label.wide, .navbar .nav-label.active { padding: 0 0 0 var(--space-3); }
+  .navbar .nav-avatar, .navbar .nav-avatar .avatar-img, .navbar .nav-avatar .avatar-blank { width: 28px; height: 28px; }
+
   .hero .actions button,
   .detail-hero .actions .primary,
   .detail-hero .action-row .act,
@@ -31,7 +39,8 @@
   .player .icon-btn:hover { scale: 1.14; }
 
   .episodes-head { flex-direction: row; align-items: center; gap: var(--space-4); }
-  .episodes-head .season-pills { flex-grow: 1; }
+  .season-card { width: 160px; }
+  .season-art { width: 160px; height: 240px; }
 
   .episode-grid { display: flex; }
   .episode-grid .episode { width: 100%; padding: 0; }
@@ -85,9 +94,10 @@
 
   .no-desktop { display: none; }
 
-  .settings-wide { justify-content: center; gap: calc(40px * var(--spacing)); }
-  .settings-wide .settings-rail { width: 240px; }
-  .settings-wide .settings-pane { width: 640px; flex-grow: 0; }
+  .settings-wide { justify-content: start; gap: 0; }
+  .settings-wide .settings-rail { width: 264px; padding: 0 var(--step-12); background: var(--ink-faint); }
+  .settings-wide .settings-pane { flex-grow: 1; padding: 0 var(--step-32); }
+  .rows .settings-wide main { max-width: 4000px; }
   .settings-wide nav {
     width: 240px;
     padding: calc(72px * var(--spacing)) 0 var(--step-24);
@@ -107,7 +117,8 @@
     color: var(--text-soft);
   }
   .settings-wide nav a:selected span { color: var(--background); }
-  .settings-wide .settings-body { padding: calc(72px * var(--spacing)) 0 calc(40px * var(--spacing)); }
+  .settings-wide .settings-body { padding: calc(72px * var(--spacing)) 0 calc(40px * var(--spacing)); align-items: center; }
+  .settings-wide .settings-body .page { width: 100%; max-width: 1000px; }
 
   .downloads-true { align-items: center; }
   .downloads-true .listing { width: 900px; }
@@ -138,12 +149,7 @@
 
   .page-count { font-size: calc(15px * var(--text-scale)); font-weight: 700; color: var(--ink-subtle); }
 
-  .choice-chips, .chip-filters { gap: var(--step-8); align-items: center; }
-
-  .chip-sep { width: 1px; height: 22px; background: #3D3D3D; margin: 0 4px; }
-
-  .choice-chips .chip, .choice-chips .chip-active { height: 36px; }
-  .choice-chips .chip { background: var(--surface-raised); }
+  .chip-filters { gap: var(--step-8); align-items: center; }
 
   .discover .poster-grid, .library .poster-grid { column-width: 160px; gap: var(--step-16); }
   .discover .poster-grid .poster,
@@ -160,7 +166,7 @@
   }
 
   .sidebar { justify-content: flex-start; padding: var(--step-20) var(--step-12); gap: var(--step-4); }
-  .sidebar .rail-strut { width: 52px; }
+  .sidebar .rail-strut { width: 52px; height: 46px; }
   .sidebar .rail-strut.wide { width: 232px; }
   .sidebar .rail-item { height: 46px; padding: 0 calc(15px * var(--spacing)); }
   .sidebar .rail-icon { width: 22px; height: 22px; }
@@ -195,6 +201,7 @@
 
   .player .icon-btn { width: 50px; height: 50px; }
   .player .icon-btn.small { width: 40px; height: 40px; }
+  .player .overlay-fade .icon-btn icon { width: 32px; height: 32px; }
   .player h1 { font-size: calc(var(--text-xl) * 1.25); }
   .player h4 { font-size: calc(var(--text-lg) * 1.25); }
   .player p, .player small, .player button, .player .player-time { font-size: calc(var(--text-sm) * 1.25); }

@@ -40,10 +40,10 @@ fn push_text(parts: &mut Vec<String>, value: Option<&Value>) {
 }
 
 pub(crate) fn should_attempt_anime_tracking(meta: &Value) -> bool {
-    if meta.get("type").and_then(Value::as_str) != Some("series") {
-        return false;
-    }
+    meta.get("type").and_then(Value::as_str) == Some("series") && is_anime(meta)
+}
 
+pub(crate) fn is_anime(meta: &Value) -> bool {
     let link_text = meta
         .get("links")
         .and_then(Value::as_array)

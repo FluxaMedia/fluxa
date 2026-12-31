@@ -26,8 +26,8 @@ pub enum BlockFormat {
 impl BlockFormat {
     pub(super) fn cache_magic(self) -> &'static [u8] {
         match self {
-            Self::Etc2 => b"FXAE3",
-            Self::Bc1 => b"FXAB3",
+            Self::Etc2 => b"FXAE4",
+            Self::Bc1 => b"FXAB4",
         }
     }
 }

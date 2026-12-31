@@ -223,8 +223,6 @@ jobs:
             os: ubuntu-24.04
           - name: windows-x86_64
             os: windows-latest
-          - name: macos-arm64
-            os: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -251,10 +249,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libudev-dev librsvg2-bin rpm desktop-file-utils libwebkit2gtk-4.1-dev libgtk-3-dev
-
-      - name: Install macOS packaging tools
-        if: runner.os == 'macOS'
-        run: brew install librsvg
 
       - name: Install Windows packaging tools
         if: runner.os == 'Windows'
@@ -291,7 +285,6 @@ jobs:
           path: dist/fluxa-*
 
   apple:
-    name: apple (${{ matrix.name }})
     runs-on: macos-latest
     env:
       FLUXA_TRAKT_CLIENT_ID: ${{ secrets.FLUXA_TRAKT_CLIENT_ID }}
@@ -303,21 +296,7 @@ jobs:
       FLUXA_SYNC_URL: ${{ secrets.FLUXA_SYNC_URL }}
       FLUXA_SYNC_KEY: ${{ secrets.FLUXA_SYNC_KEY }}
       FLUXA_SENTRY_DSN: ${{ secrets.FLUXA_SENTRY_DSN }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: ios
-            scheme: FluxaIos
-            sdk: iphoneos
-            destination: generic/platform=iOS
-            rust_target: aarch64-apple-ios
-          - name: tvos
-            scheme: FluxaTvos
-            sdk: appletvos
-            destination: generic/platform=tvOS
-            rust_target: aarch64-apple-tvos
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
         with:
@@ -327,37 +306,84 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios
-
       - name: Set up nightly Rust for tvOS
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.TVOS_NIGHTLY }}
           components: rust-src
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios,x86_64-apple-darwin
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
           save-if: false
-          key: release-apple-${{ matrix.name }}-${{ hashFiles('native/Cargo.toml') }}
+          key: release-apple-${{ hashFiles('native/Cargo.toml') }}
+
+      - name: Install macOS packaging tools
+        run: brew install librsvg
 
       - name: Stamp version
         run: node scripts/set-version.mjs "$RELEASE_TAG"
 
+      - name: Fetch libmpv for macOS
+        run: native/fluxa-mpv/fetch-libmpv.sh
+
+      - name: Package macOS
+        run: scripts/package-desktop.sh "$RELEASE_TAG"
+
+      - name: Upload macOS debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: fluxamedia
+          SENTRY_PROJECT: rust
+        run: npx --yes @sentry/cli@2 debug-files upload native/target/release/fluxa-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-arm64
+          path: dist/fluxa-*
+
+      - name: Fetch libmpv for Intel macOS
+        env:
+          FLUXA_LIBMPV_ARCH: x86_64
+        run: |
+          rm -rf native/fluxa-mpv/lib
+          native/fluxa-mpv/fetch-libmpv.sh
+
+      - name: Package Intel macOS
+        env:
+          FLUXA_DESKTOP_TARGET: x86_64-apple-darwin
+        run: scripts/package-desktop.sh "$RELEASE_TAG"
+
+      - name: Upload Intel macOS debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: fluxamedia
+          SENTRY_PROJECT: rust
+        run: npx --yes @sentry/cli@2 debug-files upload native/target/x86_64-apple-darwin/release/fluxa-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-x86_64
+          path: dist/fluxa-*
+
       - name: Build Rust renderer
         env:
           CONFIGURATION: Release
-          FLUXA_APPLE_TARGETS: ${{ matrix.rust_target }}
+          FLUXA_APPLE_TARGETS: aarch64-apple-ios aarch64-apple-tvos
           FLUXA_IOS_TOOLCHAIN: ${{ env.RUST_VERSION }}
           FLUXA_TVOS_TOOLCHAIN: ${{ env.TVOS_NIGHTLY }}
         run: apps/apple/scripts/build-rust-core-xcframework.sh
 
-      - name: Fetch libmpv
+      - name: Fetch libmpv for iOS and tvOS
         run: apps/apple/scripts/fetch-libmpv.sh
 
       - name: Set up XcodeGen
@@ -367,16 +393,16 @@ jobs:
         working-directory: apps/apple
         run: xcodegen generate
 
-      - name: Build unsigned app
+      - name: Build unsigned iOS app
         env:
           FLUXA_SKIP_RUST_CORE_BUILD: "1"
         working-directory: apps/apple
         run: >-
           xcodebuild
           -project FluxaApple.xcodeproj
-          -scheme ${{ matrix.scheme }}
-          -sdk ${{ matrix.sdk }}
-          -destination '${{ matrix.destination }}'
+          -scheme FluxaIos
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
           -configuration Release
           -derivedDataPath build
           MARKETING_VERSION="${RELEASE_TAG#v}"
@@ -384,20 +410,50 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
           build
 
-      - name: Package unsigned ipa
+      - name: Package unsigned iOS ipa
         run: |
-          app="$(find apps/apple/build/Build/Products -maxdepth 2 -name '*.app' | head -n 1)"
-          mkdir -p out/Payload
-          cp -R "$app" out/Payload/
-          (cd out && zip -qry "fluxa-${RELEASE_TAG#v}-${{ matrix.name }}-unsigned.ipa" Payload)
-          rm -rf out/Payload
+          app="$(find apps/apple/build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
+          mkdir -p out/ios/Payload
+          cp -R "$app" out/ios/Payload/
+          (cd out/ios && zip -qry "fluxa-${RELEASE_TAG#v}-ios-unsigned.ipa" Payload)
+          rm -rf out/ios/Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: apple-${{ matrix.name }}
-          path: out/*.ipa
+          name: apple-ios
+          path: out/ios/*.ipa
 
-  webos-native:
+      - name: Build unsigned tvOS app
+        env:
+          FLUXA_SKIP_RUST_CORE_BUILD: "1"
+        working-directory: apps/apple
+        run: >-
+          xcodebuild
+          -project FluxaApple.xcodeproj
+          -scheme FluxaTvos
+          -sdk appletvos
+          -destination 'generic/platform=tvOS'
+          -configuration Release
+          -derivedDataPath build
+          MARKETING_VERSION="${RELEASE_TAG#v}"
+          CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}"
+          CODE_SIGNING_ALLOWED=NO
+          build
+
+      - name: Package unsigned tvOS ipa
+        run: |
+          app="$(find apps/apple/build/Build/Products/Release-appletvos -maxdepth 1 -name '*.app' | head -n 1)"
+          mkdir -p out/tvos/Payload
+          cp -R "$app" out/tvos/Payload/
+          (cd out/tvos && zip -qry "fluxa-${RELEASE_TAG#v}-tvos-unsigned.ipa" Payload)
+          rm -rf out/tvos/Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-tvos
+          path: out/tvos/*.ipa
+
+  webos:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -424,7 +480,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-webos-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-webos-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
@@ -471,10 +527,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: webos-native
+          name: webos
           path: out/*.ipk
 
-  tizen-native:
+  tizen:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -505,7 +561,7 @@ jobs:
         with:
           workspaces: native
           save-if: false
-          key: release-tizen-native-${{ hashFiles('native/Cargo.toml') }}
+          key: release-tizen-${{ hashFiles('native/Cargo.toml') }}
 
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev
@@ -545,11 +601,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tizen-native
+          name: tizen
           path: out/*
 
   publish:
-    needs: [notes, android, desktop, apple, webos-native, tizen-native]
+    needs: [notes, android, desktop, apple, webos, tizen]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -562,7 +618,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{notes,desktop-*,apple-*,webos-native,tizen-native,android-mobile,android-tv}"
+          pattern: "{notes,desktop-*,apple-*,webos,tizen,android-mobile,android-tv}"
           path: artifacts
 
       - name: Gather release files

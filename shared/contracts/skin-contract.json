@@ -46,7 +46,8 @@
       "margin",
       "corner",
       "overlay",
-      "beneath"
+      "beneath",
+      "keyboard"
     ],
     "input": [
       "key",

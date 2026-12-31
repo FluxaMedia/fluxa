@@ -22,11 +22,8 @@ pub fn profiles_data(model: &ProfilesModel, form: UiFormFactor) -> serde_json::V
             })
         })
         .collect();
-    let columns = if form == UiFormFactor::Mobile {
-        2
-    } else {
-        (model.profiles.len() + usize::from(model.manage || empty)).clamp(1, 6)
-    };
+    let tiles = model.profiles.len() + usize::from(model.manage || empty);
+    let columns = tiles.clamp(1, if form == UiFormFactor::Mobile { 2 } else { 6 });
     let packs: Vec<_> = {
         let selected = model.draft.avatar_url.as_deref();
         let mut index = 0;

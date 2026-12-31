@@ -54,6 +54,7 @@ wasm-bindgen-futures = "0.4"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 discord-rich-presence = "1"
+rusty-chromaprint = "0.3"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", target_os = "android"))'.dependencies]
 fluxa-updater = { path = "../fluxa-updater" }

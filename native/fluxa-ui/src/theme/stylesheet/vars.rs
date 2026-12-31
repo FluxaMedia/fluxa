@@ -29,17 +29,6 @@ static RESOLVED: Mutex<Option<Resolved>> = Mutex::new(None);
 
 fn build(texts: &[&str], personal: &str) -> Result<Table, String> {
     let mut table = Table::default();
-    for (key, vars) in super::defaults::layers() {
-        let queries = match key {
-            Some(key) => vec![Query::parse(&format!("@{key}"))?],
-            None => Vec::new(),
-        };
-        table.layers.push(Layer {
-            personal: false,
-            queries,
-            vars,
-        });
-    }
     let texts = texts.iter().map(|text| (false, *text));
     for (personal, text) in texts.chain([(true, personal)]) {
         for (keys, vars) in css::root_layers(&names::modernize(text)) {
@@ -241,7 +230,10 @@ mod tests {
     #[test]
     fn root_font_size_is_a_root_layer_and_html_is_an_alias() {
         let table = build(
-            &[":root { font-size: 18px; }\n@media (size: compact) { html { font-size: 12px; } }"],
+            &[
+                super::SHEET,
+                ":root { font-size: 18px; }\n@media (size: compact) { html { font-size: 12px; } }",
+            ],
             "",
         )
         .expect("table");
@@ -266,7 +258,7 @@ mod tests {
 
     #[test]
     fn skin_declarations_override_engine_defaults() {
-        let table = build(&[":root { --button-border: 30px; }"], "").expect("table");
+        let table = build(&[super::SHEET, ":root { --button-border: 30px; }"], "").expect("table");
         let last = |name: &str| {
             table
                 .layers

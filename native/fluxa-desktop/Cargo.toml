@@ -20,6 +20,7 @@ fluxa-renderer = { path = "../fluxa-renderer", default-features = false }
 fluxa-input = { path = "../fluxa-input" }
 gilrs = "0.11.2"
 log = "0.4"
+mimalloc = { version = "3", default-features = false }
 serde_json = "1.0"
 sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls-no-provider"] }
 winit = "0.30.13"
@@ -39,6 +40,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 rustybuzz = "0.20"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 zbus = "6"
 pollster = "1"
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }

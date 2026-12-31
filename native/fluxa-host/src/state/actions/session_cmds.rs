@@ -6,7 +6,14 @@ pub(crate) fn session_commands(
     saved: &Value,
 ) -> Option<Vec<Value>> {
     let commands = match action {
-        NativeAction::CoreCommand { command } => vec![command.clone()],
+        NativeAction::CoreCommand { command } => {
+            if command["type"] == "clearPlaybackProgressRequested"
+                && let Some(id) = command.pointer("/meta/id").and_then(Value::as_str)
+            {
+                fluxa_ui::crumble(id);
+            }
+            vec![command.clone()]
+        }
         NativeAction::LoadMore { .. } => Vec::new(),
         NativeAction::Folder { .. }
         | NativeAction::DetailModal { .. }
@@ -99,6 +106,9 @@ pub(crate) fn session_commands(
             }),
         ],
         NativeAction::ToggleWatchlist { item } => {
+            if let Some(id) = item.get("id").and_then(Value::as_str) {
+                fluxa_ui::crumble(id);
+            }
             vec![json!({"type": "toggleWatchlistRequested", "item": item, "profile": profile})]
         }
         NativeAction::ToggleFavorite { item } => {

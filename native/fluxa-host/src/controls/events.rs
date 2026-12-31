@@ -342,6 +342,14 @@ impl FluxaHost {
         });
     }
 
+    pub fn pointer_cancelled(&self, x: f32, y: f32) {
+        self.with_state(|state| {
+            state.pointer_slid = true;
+            state.nav_drag = None;
+        });
+        self.pointer(PointerPhase::Up, x, y);
+    }
+
     pub fn key_down(&self, input: KeyInput) {
         self.with_state(|state| {
             if crate::screens::ambient::input(state) {

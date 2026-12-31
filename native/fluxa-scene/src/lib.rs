@@ -1105,7 +1105,24 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
         node.clip.bottom() * scale,
     ];
     let rounded = node.rounded.as_deref().map(|shapes| rounded_row(shapes, scale));
-    build_primitive(&node.primitive, clip, rounded, scale, glass, atlas)
+    let mut built = build_primitive(&node.primitive, clip, rounded, scale, glass, atlas);
+    if let Primitive::Quad { border: None, radii: [0.0, 0.0, 0.0, 0.0], .. } = node.primitive {
+        for quad in &mut built.instances {
+            quad.rect = whole_pixels(quad.rect);
+        }
+    }
+    built
+}
+
+fn whole_pixels([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    let span = |start: f32, length: f32| {
+        let from = start.round();
+        let least = if length > 0.0 { 1.0 } else { 0.0 };
+        (from, ((start + length).round() - from).max(least))
+    };
+    let (left, width) = span(x, w);
+    let (top, height) = span(y, h);
+    [left, top, width, height]
 }
 
 fn build_primitive(
@@ -1400,6 +1417,17 @@ mod tests {
         scene.prepare(1.0, &mut atlas);
         assert!(!scene.take_damage().is_empty());
         assert_eq!(scene.instances()[0].clip, [0.0, 0.0, 200.0, 100.0]);
+    }
+
+    #[test]
+    fn square_quads_meet_on_whole_pixels() {
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        scene.set(1, panel(Rect::new(0.0, 0.0, 390.0, 590.8)));
+        scene.set(2, panel(Rect::new(0.0, 590.8, 390.0, 0.4)));
+        scene.prepare(1.0, &mut atlas);
+        let rects: Vec<_> = scene.instances().iter().map(|quad| quad.rect).collect();
+        assert_eq!(rects, [[0.0, 0.0, 390.0, 591.0], [0.0, 591.0, 390.0, 1.0]]);
     }
 
     #[test]

@@ -29,6 +29,34 @@ fn centered_subject_stays_centered() {
     assert_eq!(framing_center(&profile, 0.4), 0.5);
 }
 
+fn face(left: f32, right: f32) -> crate::faces::Face {
+    crate::faces::Face { left, right }
+}
+
+#[test]
+fn crop_holds_the_faces_that_fit_together() {
+    let near = [face(0.1, 0.2), face(0.3, 0.4), face(0.8, 0.9)];
+    let center = crate::faces::center_on(&near, 0.36).unwrap();
+    assert!((center - 0.25).abs() < 1e-4);
+}
+
+#[test]
+fn larger_face_wins_when_two_are_far_apart() {
+    let center = crate::faces::center_on(&[face(0.1, 0.2), face(0.7, 0.9)], 0.36).unwrap();
+    assert!((center - 0.8).abs() < 1e-4);
+}
+
+#[test]
+fn face_wider_than_the_crop_is_still_centered() {
+    let center = crate::faces::center_on(&[face(0.3, 0.8)], 0.36).unwrap();
+    assert!((center - 0.55).abs() < 1e-4);
+}
+
+#[test]
+fn flat_artwork_has_no_faces() {
+    assert!(crate::faces::scan(&subject_image(157)).is_empty());
+}
+
 #[test]
 fn transparent_margins_are_cropped_to_content() {
     let mut image = RgbaImage::new(20, 10);

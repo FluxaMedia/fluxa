@@ -11,11 +11,14 @@ use taffy::{AlignItems, AlignSelf, JustifyContent};
 
 mod arrange;
 mod art;
+mod crumble;
 mod dissolve;
 mod draw;
 mod ghost;
+mod kept;
 mod measure;
 mod paint;
+mod pager;
 mod painted;
 mod reconcile;
 mod scroll;
@@ -24,9 +27,11 @@ mod tween;
 
 use self::arrange::{AHEAD, SolverSlot};
 pub use self::arrange::prime;
-use self::art::{art_request, backdrop_id, card_art, episode_still_id, expanded_target, ready_logo, video_texture};
+pub use self::crumble::crumble;
+use self::art::{art_request, backdrop_id, card_art, episode_still_id, expanded_target, ready_logo, video_texture, warm_pages};
 pub use self::art::{backdrop_size, episode_still_size};
 use self::ghost::Ghost;
+use self::kept::{Kept, Moment, Recorder, Shown, keeps, unstill};
 use self::measure::{corner, margins};
 use self::paint::holds;
 pub use self::paint::{EditView, PaintInput, set_edit_view};
@@ -45,7 +50,23 @@ struct Link {
     inherited: Style,
 }
 
-struct Widget {
+struct Widget(Box<Block>);
+
+impl std::ops::Deref for Widget {
+    type Target = Block;
+
+    fn deref(&self) -> &Block {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Widget {
+    fn deref_mut(&mut self) -> &mut Block {
+        &mut self.0
+    }
+}
+
+struct Block {
     id: usize,
     skin: Resolved,
     style: Style,
@@ -55,7 +76,10 @@ struct Widget {
     target: Anim,
     tween: Option<Tween>,
     natural: Cell<f32>,
-    painted: RefCell<Option<Painted>>,
+    painted: RefCell<Option<Box<Painted>>>,
+    kept: RefCell<Option<Box<Kept>>>,
+    keeps: bool,
+    flight: Option<u64>,
     order: Cell<i32>,
     spec: RefCell<Option<([u32; 6], Option<Spec>)>>,
     page: Cell<usize>,
@@ -65,10 +89,10 @@ struct Widget {
     list: Option<Box<str>>,
     role: u16,
     within: u32,
-    look: Cell<Option<(u64, Style)>>,
+    look: RefCell<Option<Box<(u64, Style)>>>,
     room: f32,
     reveals: bool,
-    shift: Cell<Option<Shift>>,
+    shift: RefCell<Option<Box<Shift>>>,
     drawn: Cell<u64>,
     born: Cell<f64>,
 }
@@ -108,13 +132,17 @@ const EASES: u32 = 1 << 17;
 const TRAVELS: u32 = 1 << 18;
 const INDICATES: u32 = 1 << 19;
 const MARKS: u32 = 1 << 20;
+const UNSTILL: u32 = 1 << 21;
+const REFLOWS: u32 = 1 << 22;
 
 fn within(role: u16, skin: &Resolved, style: &Style, children: &[Widget]) -> u32 {
     let own = u32::from(role)
         | u32::from(skin.kind == "grid") * GRID
         | u32::from(style.transition > 0.0) * EASES
         | u32::from(skin.props.contains_key("flight")) * (TRAVELS | MARKS)
-        | u32::from(skin.props.contains_key("indicator")) * INDICATES;
+        | u32::from(skin.props.contains_key("indicator")) * INDICATES
+        | u32::from(style.reflow > 0.0) * REFLOWS
+        | u32::from(unstill(skin)) * UNSTILL;
     children.iter().fold(own, |all, child| all | child.within & !(INDICATES | MARKS))
 }
 
@@ -123,7 +151,7 @@ fn role(skin: &Resolved) -> u16 {
     let scrolls = skin.kind == "scroll";
     let column = scrolls && prop(skin, "axis") == "y";
     u16::from(skin.kind == "fixed") * FIXED
-        | u16::from(group == "sidebar") * RAIL
+        | u16::from(matches!(group.as_ref(), "sidebar" | "navbar")) * RAIL
         | u16::from(group == "pane") * PANE
         | u16::from(skin.props.get("selected").is_some_and(truthy)) * CHOSEN
         | u16::from(skin.props.get("modal").is_some_and(truthy)) * MODAL
@@ -157,7 +185,7 @@ pub struct MountedSkin {
     placed: Placed,
     solver: SolverSlot,
     catalog: Catalog,
-    ids: HashMap<String, usize>,
+    ids: HashMap<String, usize, crate::util::fast::Build>,
     tracks: HashMap<String, Track>,
     members: IdMap<(String, usize)>,
     pins: RefCell<Vec<(String, usize)>>,
@@ -166,6 +194,7 @@ pub struct MountedSkin {
     float: Cell<Option<usize>>,
     invalid: RefCell<Vec<usize>>,
     frame: Cell<u64>,
+    arranged: u64,
     scrolled: HashMap<String, Vec2>,
     glides: RefCell<HashMap<String, Glide>>,
     states: std::cell::RefCell<IdMap<(Rect, u8)>>,
@@ -177,7 +206,9 @@ pub struct MountedSkin {
     rail_open: Cell<bool>,
     unseen: bool,
     rail_surface: Cell<Option<Rect>>,
-    pagers: RefCell<HashMap<usize, web_time::Instant>>,
+    dock: Cell<Option<(f32, f32)>>,
+    pagers: RefCell<HashMap<usize, pager::Pager>>,
+    page_solver: SolverSlot,
     travel: RefCell<Travel>,
     ghosts: RefCell<Vec<Ghost>>,
     asked: RefCell<HashMap<String, serde_json::Value>>,

@@ -1,10 +1,17 @@
 use crate::model::HomeCard;
 use std::collections::HashMap;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 static HOME: RwLock<Option<CardIndex>> = RwLock::new(None);
 static SCREENS: RwLock<Vec<(String, CardIndex)>> = RwLock::new(Vec::new());
+
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
 
 #[derive(Default)]
 pub struct CardIndex {
@@ -40,10 +47,11 @@ pub fn index_cards<'a>(lists: impl IntoIterator<Item = &'a Arc<[HomeCard]>>) -> 
     CardIndex { by_id, lists }
 }
 
-pub fn publish_cards(index: CardIndex) {
-    if let Ok(mut slot) = HOME.write() {
-        *slot = Some(index);
-    }
+pub fn publish_cards(index: CardIndex) -> Option<CardIndex> {
+    let mut slot = HOME.write().ok()?;
+    let old = slot.replace(index);
+    REVISION.fetch_add(1, Ordering::Release);
+    old
 }
 
 pub fn publish_screen_cards(screen: &str, lists: &[&[HomeCard]]) {
@@ -52,6 +60,7 @@ pub fn publish_screen_cards(screen: &str, lists: &[&[HomeCard]]) {
     if let Ok(mut screens) = SCREENS.write() {
         screens.retain(|(name, _)| name != screen);
         screens.push((screen.to_owned(), index));
+        REVISION.fetch_add(1, Ordering::Release);
     }
 }
 

@@ -8,7 +8,9 @@ pub(crate) struct PlayerSession {
     pub(crate) stale: Option<Value>,
     pub(super) stale_until: Instant,
     pub(super) snapshot_logo: Option<String>,
-    pub(super) logo_requested: bool,
+    pub(super) meta_requested: bool,
+    pub(super) people: Vec<fluxa_ui::DetailCastMember>,
+    pub(super) speakers: speakers::Speakers,
     pub(super) meta: Value,
     pub(super) local: bool,
     pub(super) started: bool,
@@ -72,9 +74,6 @@ pub(crate) struct PlayerSession {
     pub(super) opened_ms: u128,
     pub(super) feed_version: u64,
     pub(super) stream_parts: std::collections::BTreeMap<usize, Vec<Value>>,
-    /// Add-ons in the order they answered, so a slow one lands below the list
-    /// and never moves another source under the button being pressed.
-    pub(super) stream_order: Vec<usize>,
     pub(super) streams_requested: bool,
     pub(super) streams_done: bool,
     pub(super) chosen: Option<usize>,
@@ -96,8 +95,10 @@ pub(crate) struct PlayerSession {
     pub(super) sleep: usize,
     pub(super) sleep_at: Option<Instant>,
     pub(super) tracks_restored: bool,
+    pub(super) shown_applied: bool,
     pub(super) recovery: recover::Recovery,
     pub(super) resume_at: Option<f64>,
+    pub(super) load_started: Option<Instant>,
     pub(super) start_paused: bool,
     pub(crate) anime4k: bool,
     pub(crate) upscaling: String,
@@ -133,6 +134,17 @@ impl Panel {
             Self::Menu(Menu::Settings | Menu::UpscalingModes) => "settings",
             Self::Menu(Menu::Chapters) | Self::Submit(_) | Self::External => return None,
         })
+    }
+}
+
+const SLOW_CONNECT: Duration = Duration::from_secs(4);
+
+fn connect_stage(opened: bool, resuming: bool, slow: bool) -> &'static str {
+    match (opened, resuming, slow) {
+        (true, true, _) => "player.status_resuming",
+        (true, false, _) => "player.status_first_frame",
+        (false, _, true) => "player.status_waiting_source",
+        (false, _, false) => "player.status_connecting_source",
     }
 }
 
@@ -183,7 +195,9 @@ impl PlayerSession {
             stale: None,
             stale_until: Instant::now() + STALE_GRACE,
             snapshot_logo: None,
-            logo_requested: false,
+            meta_requested: false,
+            people: Vec::new(),
+            speakers: speakers::Speakers::default(),
             meta,
             local: false,
             started: false,
@@ -241,7 +255,6 @@ impl PlayerSession {
                 .map_or(0, |elapsed| elapsed.as_millis()),
             feed_version: 0,
             stream_parts: std::collections::BTreeMap::new(),
-            stream_order: Vec::new(),
             streams_requested: false,
             streams_done: false,
             chosen: None,
@@ -269,8 +282,10 @@ impl PlayerSession {
             sleep: 0,
             sleep_at: None,
             tracks_restored: false,
+            shown_applied: false,
             recovery: recover::Recovery::new(),
             resume_at: None,
+            load_started: None,
             start_paused: false,
             anime4k: false,
             upscaling: String::new(),
@@ -460,10 +475,10 @@ impl PlayerSession {
                 let season = parts.next()?.parse::<i64>().ok()?;
                 Some((season, episode))
             });
-        match (numbers, self.episode_title.as_deref()) {
-            (Some((season, episode)), Some(title)) => Some(format!("S{season}:E{episode} {title}")),
-            (Some((season, episode)), None) => Some(format!("S{season}:E{episode}")),
-            (None, title) => title.map(ToOwned::to_owned),
+        let code = numbers.map(|(season, episode)| fluxa_ui::episode_code(season, episode, ":"));
+        match (code, self.episode_title.as_deref()) {
+            (Some(code), Some(title)) => Some(format!("{code} {title}")),
+            (code, title) => code.or_else(|| title.map(ToOwned::to_owned)),
         }
     }
 
@@ -533,9 +548,8 @@ impl PlayerSession {
 
     pub(super) fn listed_streams(&self) -> Vec<Value> {
         let mut streams: Vec<Value> = self
-            .stream_order
-            .iter()
-            .filter_map(|part| self.stream_parts.get(part))
+            .stream_parts
+            .values()
             .flatten()
             .cloned()
             .collect();
@@ -557,11 +571,6 @@ impl PlayerSession {
         };
         self.feed_version = feed.version;
         self.stream_parts = feed.parts;
-        for (part, streams) in &self.stream_parts {
-            if !streams.is_empty() && !self.stream_order.contains(part) {
-                self.stream_order.push(*part);
-            }
-        }
         self.streams_done = feed.done;
         let listed = self.listed_streams();
         self.pending_addons = self.pending_for(&listed);
@@ -618,11 +627,18 @@ impl PlayerSession {
                 None => label,
             };
         }
-        match self.status.buffering {
-            Some(fraction) => text("player.status_buffering_percent")
-                .replace("%s", &((fraction * 100.0).round() as u32).to_string()),
-            None => text("player.status_connecting_source"),
+        if let Some(fraction) = self.status.buffering.filter(|fraction| *fraction > 0.0) {
+            return text("player.status_buffering_percent")
+                .replace("%s", &((fraction * 100.0).round() as u32).to_string());
         }
+        let slow = self
+            .load_started
+            .is_some_and(|since| since.elapsed() >= SLOW_CONNECT);
+        text(connect_stage(
+            self.status.duration > 0.0,
+            self.resume_at.is_some_and(|at| at > 0.0),
+            slow,
+        ))
     }
 
     pub(super) fn torrent_unresponsive(&self) -> bool {
@@ -745,6 +761,8 @@ impl PlayerSession {
             season_episode: self.season_episode,
             synopsis: self.synopsis.clone(),
             description: self.description.clone(),
+            people: self.people.clone(),
+            speakers: self.speakers.shown.clone(),
             chapters: self.status.chapters.clone(),
             buffered: self.status.buffered,
             chapter_spans: self.overlay.chapter_spans(),
@@ -798,6 +816,7 @@ impl PlayerSession {
             } else {
                 Vec::new()
             },
+            addon_order: self.stream_addons.clone(),
             source_filter: self.source_filter.clone(),
             source_chips_offset: self.source_chips_offset,
             toast: self.toast_model(),
@@ -813,6 +832,7 @@ impl PlayerSession {
             minimized: self.minimized,
             minimizable: false,
             pip: false,
+            external: false,
             has_episodes: menu::has_episodes(self),
             can_change_source: !self.local && self.trailer.is_none(),
             can_open_externally: self.external_supported

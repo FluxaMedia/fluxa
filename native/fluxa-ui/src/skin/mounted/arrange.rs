@@ -242,6 +242,8 @@ impl MountedSkin {
             self.viewport = Some(viewport);
             return false;
         }
+        self.dock.set(None);
+        self.arranged += 1;
         if restyle {
             self.tracks.clear();
         }
@@ -260,6 +262,7 @@ impl MountedSkin {
             let seen = if rebuild {
                 rebuilt = true;
                 let pins = self.pins.borrow().clone();
+                let doomed = crumble::doomed(&self.roots, self.frame.get());
                 let mut pass = Pass {
                     next_id: &mut self.next_id,
                     ids: &mut self.ids,
@@ -308,6 +311,7 @@ impl MountedSkin {
                 short = pass.short;
                 let seen = std::mem::take(&mut pass.seen);
                 self.animating |= pass.tweening;
+                crumble::settle(&self.roots, doomed, self.ghosts.get_mut());
                 restyle = false;
                 moved |= changed;
                 if changed || unsolved || self.viewport.is_none() {
@@ -508,10 +512,16 @@ impl MountedSkin {
                 shift(child, target - bounds.min, &mut self.placed);
             }
         }
+        for node in pinned.iter().filter(|node| prop(&node.skin, "keyboard") == "over") {
+            for child in &node.children {
+                shift(child, Vec2::new(0.0, viewport.keyboard), &mut self.placed);
+            }
+        }
         for node in pinned {
             self.placed
                 .insert(node.id, Rect::from_min_size(Pos2::ZERO, total));
         }
+        self.place_turning_pages(view, shaper, scale, wordmark_aspect, safe);
         fn measure(nodes: &[Widget], placed: &Placed) {
             for node in nodes.iter().filter(|node| node.within & EASES != 0) {
                 if node.style.transition > 0.0

@@ -37,6 +37,15 @@ nzb-nntp
   Copyright Copyright (c) 2026 TheDancingDeveloper
   Location  core/fluxa-core/vendor/nzb-nntp (LICENSE)
 
+SeetaFace frontal face model
+  Project   https://github.com/atomashpolskiy/rustface
+  Version   seeta_fd_frontal_v1.0, from the rustface 0.2.0 crate
+  License   BSD-2-Clause
+  Copyright Copyright (c) 2016, Visual Information Processing and Learning
+            (VIPL) group, Institute of Computing Technology, Chinese Academy
+            of Sciences, Beijing, China
+  Location  native/fluxa-artwork/data (seeta_fd_frontal_v1.0.LICENSE)
+
 ==============================================================================
 2. Code derived from third-party sources
 ==============================================================================
@@ -483,8 +492,8 @@ Apache-2.0 WITH LLVM-exception (1)
 Apache-2.0 WITH LLVM-exception OR BSL-1.0 (1)
   dragonbox_ecma 0.1.12
 
-BSD-2-Clause (1)
-  arrayref 0.3.9
+BSD-2-Clause (2)
+  arrayref 0.3.9, rustface 0.2.0
 
 BSD-3-Clause AND MIT (1)
   brotli 8.0.4

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::playback::audio::video_plan;
 use crate::{
-    PlaybackStats, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend, VideoCommand,
-    VideoStatus, VideoTrack, VoiceActivity,
+    ExtractedSubtitle, PlaybackStats, Thumbnail, ThumbnailPlan, ThumbnailProgress, VideoBackend,
+    VideoCommand, VideoStatus, VideoTrack, VoiceActivity,
 };
 use serde_json::{Value, json};
 
@@ -18,6 +18,7 @@ pub struct VideoBridge {
     status: VideoStatus,
     tracks: Vec<VideoTrack>,
     subtitle: Option<String>,
+    dialogue: Option<String>,
     stats: Option<PlaybackStats>,
     thumbnail: Option<Thumbnail>,
     thumbnail_progress: Option<ThumbnailProgress>,
@@ -26,7 +27,7 @@ pub struct VideoBridge {
     #[cfg(target_arch = "wasm32")]
     voices: HashMap<u32, std::sync::mpsc::Sender<Option<VoiceActivity>>>,
     #[cfg(target_arch = "wasm32")]
-    captions: HashMap<u32, std::sync::mpsc::Sender<Option<String>>>,
+    captions: HashMap<u32, std::sync::mpsc::Sender<Option<ExtractedSubtitle>>>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -52,7 +53,7 @@ impl VideoBridge {
         track: &str,
         start: f64,
         length: f64,
-    ) -> Receiver<Option<String>> {
+    ) -> Receiver<Option<ExtractedSubtitle>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         self.asked += 1;
         self.captions.insert(self.asked, sender);
@@ -80,8 +81,11 @@ impl VideoBridge {
             return;
         };
         let lines: Vec<(f64, f64, String)> = serde_json::from_str(json).unwrap_or_default();
-        let text = (!lines.is_empty()).then(|| crate::playback::voice::timed_text(&lines));
-        let _ = sender.send(text);
+        let found = (!lines.is_empty()).then(|| ExtractedSubtitle {
+            text: crate::playback::voice::timed_text(&lines),
+            dialogue: Vec::new(),
+        });
+        let _ = sender.send(found);
     }
 
     fn forget_questions(&mut self) {
@@ -187,6 +191,10 @@ impl VideoBridge {
         self.subtitle = text;
     }
 
+    pub fn set_dialogue(&mut self, text: String) {
+        self.dialogue = Some(text).filter(|text| !text.is_empty());
+    }
+
     pub fn set_tracks(&mut self, tracks: Vec<VideoTrack>) {
         self.tracks = tracks;
     }
@@ -259,6 +267,7 @@ impl VideoBackend for BridgeVideo {
             bridge.status = VideoStatus::default();
             bridge.tracks.clear();
             bridge.subtitle = None;
+            bridge.dialogue = None;
             bridge.stats = None;
             bridge.thumbnail = None;
             bridge.thumbnail_progress = None;
@@ -286,6 +295,7 @@ impl VideoBackend for BridgeVideo {
             bridge.status = VideoStatus::default();
             bridge.tracks.clear();
             bridge.subtitle = None;
+            bridge.dialogue = None;
             bridge.stats = None;
             bridge.thumbnail = None;
             bridge.thumbnail_progress = None;
@@ -359,6 +369,15 @@ impl VideoBackend for BridgeVideo {
         self.0.lock().ok()?.subtitle.clone()
     }
 
+    fn dialogue(&mut self) -> Vec<String> {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|bridge| bridge.dialogue.clone())
+            .into_iter()
+            .collect()
+    }
+
     fn tracks(&mut self) -> Vec<VideoTrack> {
         self.0
             .lock()
@@ -384,7 +403,7 @@ impl VideoBackend for BridgeVideo {
         track: &str,
         start: f64,
         length: f64,
-    ) -> Option<Receiver<Option<String>>> {
+    ) -> Option<Receiver<Option<ExtractedSubtitle>>> {
         #[cfg(target_arch = "wasm32")]
         return Some(
             self.0
@@ -408,6 +427,7 @@ impl VideoBackend for BridgeVideo {
             "sheet": plan.sheet,
             "keyframesOnly": plan.keyframes,
             "hold": plan.hold && plan.enabled,
+            "cache": plan.cache,
         }));
     }
 

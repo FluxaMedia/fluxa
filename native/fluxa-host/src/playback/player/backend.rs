@@ -45,12 +45,19 @@ pub struct ThumbnailPlan {
     pub sheet: bool,
     pub keyframes: bool,
     pub hold: bool,
+    pub cache: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct ThumbnailProgress {
     pub done: usize,
     pub count: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ExtractedSubtitle {
+    pub text: String,
+    pub dialogue: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -153,7 +160,7 @@ pub trait VideoBackend: Send {
         _track: &str,
         _start: f64,
         _length: f64,
-    ) -> Option<Receiver<Option<String>>> {
+    ) -> Option<Receiver<Option<ExtractedSubtitle>>> {
         None
     }
     fn thumbnails(&mut self, _plan: &ThumbnailPlan) {}
@@ -182,5 +189,8 @@ pub trait VideoBackend: Send {
     }
     fn subtitle(&mut self) -> Option<String> {
         None
+    }
+    fn dialogue(&mut self) -> Vec<String> {
+        Vec::new()
     }
 }

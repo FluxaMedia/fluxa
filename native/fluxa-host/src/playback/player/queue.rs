@@ -133,7 +133,9 @@ pub(super) fn source_error<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -
         .and_then(Value::as_str)
         .filter(|code| {
             player.loaded_url.is_none()
-                && (code.starts_with("usenet_") || *code == stream_policy::P2P_DISABLED)
+                && (code.starts_with("usenet_")
+                    || *code == stream_policy::P2P_DISABLED
+                    || *code == fluxa_core::preferences::transfers::WIFI_ONLY_BLOCKED)
         })
 }
 
@@ -173,7 +175,9 @@ pub(super) fn load_resolved(
         }
         match (video.as_mut(), gpu.as_mut()) {
             (Some(video), Some(gpu)) => {
-                let trickplay = trickplay::from_snapshot(snapshot);
+                let trickplay = seek_previews::wanted(settings)
+                    .then(|| trickplay::from_snapshot(snapshot))
+                    .flatten();
                 let previews = player.seek_previews.get_or_insert_with(|| {
                     seek_previews::SeekPreviews::begin(
                         settings,
@@ -194,6 +198,16 @@ pub(super) fn load_resolved(
                         .unwrap_or("?")
                 ));
                 video.configure(&settings.values);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(session) = session {
+                    crate::playback::mpv::keep_index_in(
+                        session.storage().dir().join("stream-index"),
+                    );
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                previews.keep_in(session.and_then(|session| {
+                    thumbnail_cache::file(session, snapshot, &player.meta, url)
+                }));
                 video.thumbnails(&previews.initial_plan(url));
                 #[cfg(not(target_arch = "wasm32"))]
                 fluxa_effects::set_stream_headers(
@@ -203,10 +217,8 @@ pub(super) fn load_resolved(
                     ),
                 );
                 gpu.set_hdr_wanted(true);
-                if let Some(at) = player.resume_at.filter(|at| *at > 0.0)
-                    && video.start_at(at)
-                {
-                    player.resume_at = None;
+                if let Some(at) = player.resume_at.filter(|at| *at > 0.0) {
+                    video.start_at(at);
                 }
                 video.load(&gpu.instance, &gpu.device, url);
                 video.command(VideoCommand::Shaders(shader_chain(settings)));
@@ -215,6 +227,7 @@ pub(super) fn load_resolved(
                 sent_style.send_again();
                 apply_subtitle_style(video.as_mut(), &settings.values, fonts, sent_style);
                 player.loaded_url = Some(url.to_owned());
+                player.load_started = Some(Instant::now());
                 previews.loaded();
                 player.trickplay = trickplay;
             }

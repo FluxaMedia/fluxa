@@ -18,7 +18,7 @@ const SEEK_BIG: f64 = 60.0;
 const VOLUME_STEP: f32 = 0.05;
 const SPEED_STEP: f64 = 0.25;
 
-fn overrides(state: &RendererState) -> Value {
+pub(crate) fn overrides(state: &RendererState) -> Value {
     state
         .settings
         .values
@@ -27,7 +27,7 @@ fn overrides(state: &RendererState) -> Value {
         .unwrap_or(Value::Null)
 }
 
-pub(crate) fn refresh(state: &mut RendererState) {
+fn refresh(state: &mut RendererState) {
     let Some(plan) = core_value("shortcutBindings", json!({"overrides": overrides(state)})) else {
         return;
     };
@@ -42,6 +42,14 @@ pub(crate) fn refresh(state: &mut RendererState) {
             custom: action["custom"].as_bool().unwrap_or(false),
         })
         .collect();
+    state.settings.shortcut_recording = state.shortcut_recording.clone();
+}
+
+pub(crate) fn carry(state: &mut RendererState, rows: Vec<ShortcutRow>, from: &Value) {
+    if rows.is_empty() || overrides(state) != *from {
+        return refresh(state);
+    }
+    state.settings.shortcuts = rows;
     state.settings.shortcut_recording = state.shortcut_recording.clone();
 }
 

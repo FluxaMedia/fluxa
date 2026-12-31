@@ -201,7 +201,7 @@ impl MountedSkin {
                 axis: crate::ScrollAxis::Vertical,
                 view: Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height)),
                 target: framed,
-                max: (self.content_height() - self.dock_top(viewport.height)).max(0.0),
+                max: (self.content_height() - self.dock_top(viewport)).max(0.0),
             });
         }
         steps
@@ -253,7 +253,7 @@ impl MountedSkin {
             id: crate::ScrollId::Screen,
             axis: crate::ScrollAxis::Vertical,
             rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(viewport.width, viewport.height)),
-            max: (self.content_height() - self.dock_top(viewport.height)).max(0.0),
+            max: (self.content_height() - self.dock_top(viewport)).max(0.0),
             lead: 0.0,
         }];
         for (index, widget) in self.panes().into_iter().enumerate() {
@@ -270,7 +270,7 @@ impl MountedSkin {
                 id: crate::ScrollId::Pane(index),
                 axis: crate::ScrollAxis::Vertical,
                 rect: laid.translate(page),
-                max: (content - laid.bottom().min(self.dock_top(viewport.height))).max(0.0),
+                max: (content - laid.bottom().min(self.dock_top(viewport))).max(0.0),
                 lead: 0.0,
             });
         }
@@ -311,28 +311,34 @@ impl MountedSkin {
         regions
     }
 
-    fn dock_top(&self, view: f32) -> f32 {
-        fn docked(widgets: &[Widget], placed: &Placed, view: f32, top: &mut f32) {
+    fn dock_top(&self, viewport: Viewport) -> f32 {
+        let view = viewport.height;
+        fn docked(widgets: &[Widget], placed: &Placed, layer: f32, top: &mut f32) {
             for widget in widgets.iter().filter(|widget| !widget.style.hidden) {
                 match placed.get(&widget.id) {
-                    Some(rect) if rect.height() > 0.0 && rect.height() < view => {
+                    Some(rect) if rect.height() > 0.0 && rect.height() < layer => {
                         *top = top.min(rect.top());
                     }
-                    _ => docked(&widget.children, placed, view, top),
+                    _ => docked(&widget.children, placed, layer, top),
                 }
             }
         }
-        fn walk(widgets: &[Widget], placed: &Placed, view: f32, top: &mut f32) {
+        fn walk(widgets: &[Widget], placed: &Placed, layer: f32, top: &mut f32) {
             for widget in widgets.iter().filter(|widget| !widget.style.hidden) {
                 if widget.skin.kind == "fixed" && prop(&widget.skin, "anchor") == "bottom" {
-                    docked(&widget.children, placed, view, top);
+                    docked(&widget.children, placed, layer, top);
                 } else {
-                    walk(&widget.children, placed, view, top);
+                    walk(&widget.children, placed, layer, top);
                 }
             }
         }
+        if let Some((_, top)) = self.dock.get().filter(|(known, _)| *known == view) {
+            return top;
+        }
         let mut top = view;
-        walk(&self.roots, &self.placed, view, &mut top);
+        let layer = view - viewport.safe_area().bottom - 0.5;
+        walk(&self.roots, &self.placed, layer, &mut top);
+        self.dock.set(Some((view, top)));
         top
     }
 

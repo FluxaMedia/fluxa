@@ -15,7 +15,7 @@ impl EffectExecutor {
         Ok(enriched.unwrap_or(meta))
     }
 
-    async fn tmdb_enriched(&self, payload: &Value, meta: &Value) -> Option<Value> {
+    pub(super) async fn tmdb_enriched(&self, payload: &Value, meta: &Value) -> Option<Value> {
         let profile = payload.get("profile").cloned().unwrap_or(Value::Null);
         let prefs = self.tmdb_prefs(&profile);
         let api_key = self.provider_pref(&profile, "tmdbApiKey");

@@ -140,10 +140,10 @@ pub use challenge::{
 };
 pub use executor::ActionSink;
 #[cfg(not(target_arch = "wasm32"))]
-pub use executor::cached_stream_headers;
+pub use executor::{cached_stream_headers, free_bytes};
 pub use executor::{
     EffectCompletion, EffectExecutor, NUVIO_OFFLINE, core_value, follows_primary, media_servers,
-    remove_media_server, set_simkl_rewatch_intent, set_youtube_proxy, simkl_plan_lacks_rewatch,
+    remove_media_server, set_network_metered, set_simkl_rewatch_intent, set_youtube_proxy, simkl_plan_lacks_rewatch,
 };
 pub use executor::{ScriptRequest, SkinHost, SkinOutcome, run_skin_script};
 pub use fetch_text::fetch_text;

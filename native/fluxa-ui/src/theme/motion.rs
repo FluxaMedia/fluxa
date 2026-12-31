@@ -193,12 +193,20 @@ pub(crate) fn moving() {
     MOVING.set(true);
 }
 
-pub(crate) fn settling<R>(body: impl FnOnce() -> R) -> (R, bool) {
-    let before = MOVING.replace(false);
-    let result = body();
-    let moved = MOVING.replace(before);
+pub(crate) fn watch() -> bool {
+    MOVING.replace(false)
+}
+
+pub(crate) fn unwatch(before: bool) -> bool {
+    let moved = MOVING.get();
     MOVING.set(before || moved);
-    (result, !moved)
+    moved
+}
+
+pub(crate) fn settling<R>(body: impl FnOnce() -> R) -> (R, bool) {
+    let before = watch();
+    let result = body();
+    (result, !unwatch(before))
 }
 
 pub(crate) fn ease(

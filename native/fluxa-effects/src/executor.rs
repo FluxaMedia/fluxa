@@ -1,5 +1,6 @@
 use crate::storage::{Storage, sanitize_key};
 use fluxa_core::player::stream_policy::P2P_DISABLED;
+use fluxa_core::preferences::transfers::WIFI_ONLY_BLOCKED;
 use reqwest::{Client, ClientBuilder};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -9,6 +10,7 @@ use std::time::Duration;
 pub(crate) mod account;
 mod addons;
 mod catalog;
+mod cw_tmdb;
 #[cfg(not(target_arch = "wasm32"))]
 mod downloads;
 mod enrich;
@@ -41,6 +43,8 @@ pub use account::follows_primary;
 use account::*;
 use addons::*;
 use catalog::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use downloads::free_bytes;
 pub use mediaserver::{media_servers, remove_media_server};
 pub use nuvio_settings::NuvioSettingsPull;
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,6 +54,7 @@ pub(crate) use plugins::stream_request_headers;
 pub use providers::{set_simkl_rewatch_intent, simkl_plan_lacks_rewatch};
 pub use tmdb::set_youtube_proxy;
 use tmdb::*;
+pub use torrent::set_network_metered;
 use torrent::*;
 pub(crate) use watch_together::{sleep, spawn};
 pub use welcome::OFFLINE as NUVIO_OFFLINE;
@@ -527,8 +532,11 @@ impl EffectExecutor {
             self.push_nuvio_collections(&active_id, &settings["libraryCollections"])
                 .await;
         }
-        if key == "p2pEnabled" {
+        if key == "p2pEnabled" || key == "torrentWifiOnly" {
             self.apply_p2p_setting();
+        }
+        if key == "torrentSpeedPreset" || key == "torrentCachePreset" {
+            self.apply_torrent_presets();
         }
         if key == "notificationsEnabled" {
             self.apply_notifications_setting()?;
@@ -711,7 +719,7 @@ pub fn core_value(method: &str, args: Value) -> Option<Value> {
 
 fn effect_error(message: String) -> Value {
     let usenet = message.starts_with("usenet_") && message != "usenet_superseded";
-    let code = if usenet || message == P2P_DISABLED {
+    let code = if usenet || message == P2P_DISABLED || message == WIFI_ONLY_BLOCKED {
         message.as_str()
     } else {
         "native_effect_error"

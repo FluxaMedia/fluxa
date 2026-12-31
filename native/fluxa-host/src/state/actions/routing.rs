@@ -35,6 +35,8 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     let mut files = Vec::new();
     let mut media = Vec::new();
     let mut searched = false;
+    let mut reshown = false;
+    let mut notice = None;
     for action in std::mem::take(&mut state.pending_native_actions) {
         let action = match action {
             NativeAction::OpenLink { url } => {
@@ -102,6 +104,48 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
         if let NativeAction::OauthCallback { url } = action {
             callbacks.push(url);
             continue;
+        }
+        if let NativeAction::SettingsSection { index } = action {
+            state.settings.active_section = index.min(fluxa_ui::SETTINGS_SECTIONS.len() - 1);
+            state.settings.section_open = true;
+            state.settings.page_open = true;
+            state.settings.search.clear();
+            crate::skins::set_field("settingsSearch", String::new());
+            state.scroll.reset(ScrollKey::Screen(Route::Settings));
+            crate::skins::close_page();
+            if let Err(error) = session.dispatch(navigation(Route::Settings)) {
+                host_log(format!("core dispatch failed: {error}"));
+            }
+            reshown = true;
+            continue;
+        }
+        if state.route == Route::Settings
+            && matches!(&action, NativeAction::Navigate { destination } if *destination == Route::Settings)
+        {
+            state.settings.section_open = false;
+            state.settings.page_open = false;
+            state.scroll.reset(ScrollKey::Screen(Route::Settings));
+            reshown = true;
+            continue;
+        }
+        if let NativeAction::ToggleWatchlist { item } = &action
+            && let Some(id) = item.get("id").and_then(Value::as_str)
+        {
+            let listed = state
+                .core_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.pointer("/library/watchlist"))
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item.get("id").and_then(Value::as_str) == Some(id))
+                });
+            notice = Some(if listed {
+                "toast.watchlist_removed"
+            } else {
+                "toast.watchlist_added"
+            });
         }
         if matches!(&action, NativeAction::Navigate { destination } if *destination == Route::Profiles)
         {
@@ -244,6 +288,12 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
     state.pending_native_actions = unhandled;
     for (id, item_type, preview) in detail_loads {
         crate::screens::detail_modal::begin_load(state, &id, &item_type, &preview);
+    }
+    if reshown {
+        reset_ui(state);
+    }
+    if let Some(key) = notice {
+        crate::state::sync::show_notice(state, key);
     }
     if searched {
         crate::screens::recent_searches::refresh(state);

@@ -47,7 +47,8 @@ use self::nodes::*;
 pub(crate) use self::nodes::{
     Local, action_for_node, canonical, detail_node, edit_field, field_name, field_text,
     field_value, fill_for_node, home_card_node, home_card_position, is_field, item_for_node,
-    local_for_node, remember, remember_more, set_field, skin_action, submit_for_node, take_field,
+    local_for_node, menu_dismissers, remember, remember_more, set_field, skin_action,
+    submit_for_node, take_field,
 };
 pub(crate) use self::safe::resume as leave_safe_mode;
 use self::theme::*;
@@ -200,13 +201,14 @@ fn menu_data(view: &crate::menus::card_menu::MenuView, library: &fluxa_ui::Libra
     });
     let origin = view
         .origin
-        .filter(|_| card.as_ref().is_some_and(|card| card["continue"] == true))
         .map(|[x, y, width, height]| format!("{x} {y} {width} {height}"));
     json!({
         "title": view.title,
         "motion": if origin.is_some() { "menu-fly" } else { "menu-settle" },
         "origin": origin,
         "card": card,
+        "episode": view.episode,
+        "focus": view.card.is_some() || view.episode.is_some(),
         "short": items.len() <= 9,
         "long": items.len() > 9,
         "items": items,
@@ -229,11 +231,7 @@ pub(crate) fn canvas(form: UiFormFactorJson) -> Option<f32> {
 }
 
 fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, personal: &fluxa_ui::PersonalIndex) {
-    let personal = source
-        .id
-        .as_deref()
-        .and_then(|id| personal.get(id))
-        .unwrap_or_default();
+    decorate_personal(card, source, personal);
     let still = (source.row_kind == fluxa_ui::HomeRowKind::Continue)
         .then(|| {
             source
@@ -243,8 +241,6 @@ fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, personal: &fluxa_ui::
                 .filter(|url| !url.is_empty())
         })
         .flatten();
-    card["saved"] = json!(personal.saved);
-    card["watched"] = json!(personal.watched);
     card["previewArt"] = json!(
         still
             .or(source.backdrop_url.as_deref())
@@ -252,8 +248,34 @@ fn decorate(card: &mut Value, source: &fluxa_ui::HomeCard, personal: &fluxa_ui::
     );
     card["continue"] = json!(source.row_kind == fluxa_ui::HomeRowKind::Continue);
     card["logoArt"] = source.preview().get("logo").cloned().unwrap_or_default();
-    card["percent"] = json!(source.progress.max(personal.progress));
-    card["hasProgress"] = json!(source.progress > 0.0 || personal.progress > 0.0);
+}
+
+fn decorate_personal(
+    card: &mut Value,
+    source: &fluxa_ui::HomeCard,
+    personal: &fluxa_ui::PersonalIndex,
+) -> bool {
+    let personal = source
+        .id
+        .as_deref()
+        .and_then(|id| personal.get(id))
+        .unwrap_or_default();
+    let mut changed = false;
+    for (name, value) in [
+        ("saved", json!(personal.saved)),
+        ("watched", json!(personal.watched)),
+        ("percent", json!(source.progress.max(personal.progress))),
+        (
+            "hasProgress",
+            json!(source.progress > 0.0 || personal.progress > 0.0),
+        ),
+    ] {
+        if card.get(name) != Some(&value) {
+            card[name] = value;
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn decorate_list(list: &mut Value, cards: &[fluxa_ui::HomeCard], library: &fluxa_ui::LibraryModel) {

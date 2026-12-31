@@ -828,6 +828,13 @@
       "category": "playback"
     },
     {
+      "key": "playerShowSpeakers",
+      "type": "boolean",
+      "default": true,
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "streamBadgesEnabled",
       "type": "boolean",
       "default": false,
@@ -1389,20 +1396,6 @@
       "category": "system"
     },
     {
-      "key": "trickplayInterval",
-      "type": "string",
-      "default": "10",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "trickplayKeyframesOnly",
-      "type": "boolean",
-      "default": false,
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
       "key": "trickplayMode",
       "type": "string",
       "default": "async",
@@ -1420,13 +1413,6 @@
       "key": "trickplayServerUrl",
       "type": "string",
       "default": "",
-      "scope": "profile",
-      "category": "playback"
-    },
-    {
-      "key": "trickplaySheet",
-      "type": "boolean",
-      "default": true,
       "scope": "profile",
       "category": "playback"
     },
@@ -1611,6 +1597,13 @@
       "default": true,
       "scope": "profile",
       "category": "general"
+    },
+    {
+      "key": "compareNearbyEpisode",
+      "type": "boolean",
+      "default": false,
+      "scope": "profile",
+      "category": "playback"
     },
     {
       "key": "useSkipSegments",

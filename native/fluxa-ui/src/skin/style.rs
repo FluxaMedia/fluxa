@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 
 pub(super) fn class_name(class: &str) -> std::sync::Arc<str> {
     thread_local! {
@@ -22,12 +23,13 @@ pub(super) fn class_parts(node: &Resolved, position: Option<(usize, usize)>) -> 
     struct Entry {
         class: Box<str>,
         kind: Box<str>,
-        position: Option<(usize, usize)>,
+        place: Place,
         parts: Option<ClassParts>,
     }
     #[derive(Default)]
     struct Cache {
         generation: u64,
+        places: HashSet<String>,
         entries: HashMap<u64, Vec<Entry>, crate::util::fast::Build>,
     }
     thread_local! {
@@ -35,35 +37,59 @@ pub(super) fn class_parts(node: &Resolved, position: Option<(usize, usize)>) -> 
     }
     let class = node.class.as_deref()?;
     let generation = crate::theme::stylesheet::generation();
-    let key = crate::util::fast::hash((class, &node.kind, position));
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.generation != generation {
             cache.entries.clear();
+            cache.places = crate::theme::stylesheet::places();
             cache.generation = generation;
         }
+        let place = place_in(&cache.places, position);
+        let key = crate::util::fast::hash((class, &node.kind, &place));
         let bucket = cache.entries.entry(key).or_default();
         if let Some(found) = bucket.iter().find(|entry| {
-            *entry.class == *class && *entry.kind == *node.kind && entry.position == position
+            *entry.class == *class && *entry.kind == *node.kind && entry.place == place
         }) {
             return found.parts;
         }
         crate::util::stats::count(&crate::util::stats::CLASS_MISSES);
-        let parts = compute_class_parts(class, &node.kind, position);
+        let parts = compute_class_parts(class, &node.kind, &place);
         bucket.push(Entry {
             class: class.into(),
             kind: node.kind.as_str().into(),
-            position,
+            place,
             parts,
         });
         parts
     })
 }
 
+type Place = Vec<String>;
+
+fn place_in(places: &HashSet<String>, position: Option<(usize, usize)>) -> Place {
+    let Some((at, count)) = position.filter(|_| !places.is_empty()) else {
+        return Vec::new();
+    };
+    let edges = [
+        (at == 0, "first-child"),
+        (at + 1 == count, "last-child"),
+        (count == 1, "only-child"),
+        (at % 2 == 0, "nth-child(odd)"),
+        (at % 2 == 1, "nth-child(even)"),
+    ];
+    edges
+        .into_iter()
+        .filter(|(met, _)| *met)
+        .map(|(_, name)| name.to_owned())
+        .chain([format!("nth-child({})", at + 1)])
+        .filter(|name| places.contains(name))
+        .collect()
+}
+
 pub(super) fn compute_class_parts(
     class: &str,
     kind: &str,
-    position: Option<(usize, usize)>,
+    place: &[String],
 ) -> Option<ClassParts> {
     let classes: Vec<&str> = class.split_whitespace().collect();
     let index = classes
@@ -79,22 +105,7 @@ pub(super) fn compute_class_parts(
     if crate::theme::stylesheet::has_rule(&default) {
         modifiers.push(default);
     }
-    if let Some((at, count)) = position {
-        if at == 0 {
-            modifiers.push("first-child".to_owned());
-        }
-        if at + 1 == count {
-            modifiers.push("last-child".to_owned());
-        }
-        if count == 1 {
-            modifiers.push("only-child".to_owned());
-        }
-        modifiers.push(format!("nth-child({})", at + 1));
-        modifiers.push(format!(
-            "nth-child({})",
-            if at % 2 == 0 { "odd" } else { "even" }
-        ));
-    }
+    modifiers.extend_from_slice(place);
     let leaked: Vec<&'static str> = modifiers
         .into_iter()
         .map(|modifier| &*Box::leak(modifier.into_boxed_str()))

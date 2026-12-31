@@ -70,13 +70,6 @@ class PlaybackMediaSession(
         publish(plan)
     }
 
-    fun moved(paused: Boolean, position: Double) {
-        val plan = plan ?: return
-        plan.put("state", if (paused) "paused" else "playing")
-        plan.put("positionMs", (position * 1000).toLong())
-        publish(plan)
-    }
-
     private fun loadArt(url: String) {
         if (url == artUrl) return
         artUrl = url

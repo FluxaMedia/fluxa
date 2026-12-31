@@ -29,6 +29,7 @@ struct TrackPrefs {
     preferred_subtitle_language: Option<String>,
     secondary_subtitle_language: Option<String>,
     auto_enable_subtitles: Option<bool>,
+    anime_prefer_japanese_audio: Option<bool>,
 }
 
 #[derive(Default, Deserialize)]
@@ -43,6 +44,7 @@ struct TrackInput {
     language: Option<String>,
     country: Option<String>,
     device_languages: Vec<String>,
+    meta: Value,
 }
 
 #[derive(Serialize)]
@@ -152,8 +154,11 @@ fn pick_audio(input: &TrackInput) -> Option<String> {
             .or(input.language.as_deref()),
         input.country.as_deref(),
     );
+    let japanese = crate::catalog::anime::is_anime(&input.meta)
+        && input.prefs.anime_prefer_japanese_audio == Some(true);
     let primary = match (remembered, input.prefs.preferred_audio_language.as_deref()) {
         (Some(last), _) => vec![canonical_language(last)],
+        (None, _) if japanese => vec!["ja".to_owned()],
         (None, Some("default")) => Vec::new(),
         (None, Some("device")) => device_languages(input),
         (None, Some("original")) => original

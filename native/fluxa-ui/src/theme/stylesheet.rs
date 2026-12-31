@@ -16,7 +16,6 @@ use serde_json::Value;
 use std::sync::{Arc, RwLock};
 
 mod css;
-mod defaults;
 pub(crate) mod math;
 mod names;
 mod parse;
@@ -25,6 +24,8 @@ pub(crate) mod vars;
 pub use names::{ThemePart, ThemeToken, TokenKind, read_theme, theme_code};
 
 pub const DEFAULT_SHEET: &str = concat!(
+    include_str!("../../../../shared/skins/default/styles/metrics.css"),
+    "\n",
     include_str!("../../../../shared/skins/default/styles/tokens.css"),
     "\n",
     include_str!("../../../../shared/skins/default/styles/base.css"),
@@ -368,8 +369,10 @@ struct Layer {
 enum Query {
     Platform(String),
     Form(String),
+    Os(String),
     Input(String),
     Theme(String),
+    Pref(String),
     Window(String),
     MinWidth(f32),
     MaxWidth(f32),
@@ -384,8 +387,10 @@ impl Query {
         match self {
             Query::Platform(name) => metrics.platform == name,
             Query::Form(name) => metrics.form == name,
+            Query::Os(name) => metrics.os == name,
             Query::Input(name) => crate::geometry::metrics::input() == name,
             Query::Theme(id) => fluxa_theme::theme::selected_theme_id() == *id,
+            Query::Pref(flag) => fluxa_theme::theme::style_flag(flag),
             Query::Window(name) => metrics.window_class == name,
             Query::MinWidth(width) => metrics.width >= *width,
             Query::MaxWidth(width) => metrics.width <= *width,
@@ -914,15 +919,26 @@ fn canonical(name: &str) -> &str {
 }
 
 pub(crate) fn reveals(rule: &str, modifiers: &[&str]) -> bool {
-    cascade::stateful(&sheet(), rule, modifiers)
-        .iter()
-        .any(|block| {
-            block
-                .layer
-                .base
-                .opacity
-                .is_some_and(|opacity| opacity > 0.0)
-        })
+    thread_local! {
+        static REVEALS: std::cell::RefCell<Memo<bool>> = Default::default();
+    }
+    memoized(&REVEALS, rule, modifiers, |sheet| {
+        cascade::stateful(sheet, rule, modifiers)
+            .iter()
+            .any(|block| block.layer.base.opacity.is_some_and(|opacity| opacity > 0.0))
+    })
+}
+
+pub(crate) fn places() -> std::collections::HashSet<String> {
+    sheet()
+        .rules
+        .values()
+        .flat_map(|rule| &rule.blocks)
+        .flat_map(|block| &block.modifiers)
+        .map(|wanted| wanted.trim_start_matches('!'))
+        .filter(|wanted| wanted.ends_with("-child") || wanted.starts_with("nth-child("))
+        .map(str::to_owned)
+        .collect()
 }
 
 pub(crate) fn has_rule(rule: &str) -> bool {

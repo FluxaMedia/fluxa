@@ -37,12 +37,12 @@ pub(crate) fn cover_uv(size: [u32; 2], destination: Rect) -> Rect {
     cover_uv_focus(size, destination, [0.5, 0.5])
 }
 
-pub(crate) fn framed_focus(size: [u32; 2], destination: Rect, profile: Option<&[f32]>) -> [f32; 2] {
+pub(crate) fn framed_focus(size: [u32; 2], destination: Rect, framing: Option<&fluxa_artwork::Framing>) -> [f32; 2] {
     let image_aspect = size[0] as f32 / size[1].max(1) as f32;
     let destination_aspect = destination.width() / destination.height().max(1.0);
-    match profile {
-        Some(profile) if image_aspect > destination_aspect => [
-            fluxa_artwork::framing_center(profile, destination_aspect / image_aspect),
+    match framing {
+        Some(framing) if image_aspect > destination_aspect => [
+            framing.center(destination_aspect / image_aspect),
             0.5,
         ],
         _ => [0.5, 0.5],

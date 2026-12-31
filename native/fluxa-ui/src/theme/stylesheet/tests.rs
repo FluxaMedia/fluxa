@@ -1099,7 +1099,7 @@ fn one_public_variable_reaches_the_scales_built_on_it() {
     ]);
     assert_eq!(problems, []);
     let radius = |name: &str| cascade::base_in(&sheet, name, &[]).radius;
-    assert_eq!(radius("poster-art"), Corner::Px(20.0));
+    assert_eq!(radius("expanded-scrim"), Corner::Px(20.0));
     assert_eq!(radius("menu-sheet"), Corner::Px(32.0));
     assert!(cascade::base_in(&sheet, "card-title", &[]).hidden);
 }
@@ -1184,4 +1184,16 @@ fn a_part_is_found_by_its_class_and_by_what_holds_it() {
     assert_eq!(at("icon-btn", &[]), Some("icon-button"));
     assert_eq!(at("icon-btn", &["player"]), Some("player-button"));
     assert_eq!(at("synopsis-nothing", &[]), None);
+}
+
+#[test]
+fn outline_none_applies_on_the_first_frame_of_a_focus_fade() {
+    let sheet = Sheet::parse(".row { background: #111111; transition: fast; }\n.row:focus { outline: none; }")
+        .expect("parses");
+    let context = crate::gfx::Context::default();
+    let look = |focused| {
+        resolve_in(&context, &sheet, "row", Id::new("row"), State { focused, ..LIVE }, &[])
+    };
+    assert!(!look(false).ringless);
+    assert!(look(true).ringless);
 }
