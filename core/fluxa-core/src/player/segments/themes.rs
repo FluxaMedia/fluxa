@@ -131,7 +131,13 @@ mod tests {
         let theme = segment("outro", 1301, 1389, 0);
         let settle = |known: Value| {
             let online = [known.clone()];
-            settle_with_themes(vec![known], &online, &[theme.clone()], &[], LENGTH)
+            settle_with_themes(
+                vec![known],
+                &online,
+                std::slice::from_ref(&theme),
+                &[],
+                LENGTH,
+            )
         };
         let fixed = settle(segment("outro", 1264, 1354, 0));
         assert_eq!(fixed.len(), 1);

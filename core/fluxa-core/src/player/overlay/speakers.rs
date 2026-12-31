@@ -7,8 +7,23 @@ const JUMP_SECONDS: f64 = 5.0;
 const NAMELESS_LIMIT: usize = 12;
 const SHOWN: usize = 4;
 const SIGN_NAMES: [&str; 17] = [
-    "caption", "chptr", "ed", "karaoke", "lyrics", "note", "op", "screen", "sign", "signs", "song",
-    "songs", "text", "title", "titolo", "type", "надпись",
+    "caption",
+    "chptr",
+    "ed",
+    "karaoke",
+    "lyrics",
+    "note",
+    "op",
+    "screen",
+    "sign",
+    "signs",
+    "song",
+    "songs",
+    "text",
+    "title",
+    "titolo",
+    "type",
+    "надпись",
 ];
 const SONG_AND_SIGN_STYLES: [&str; 11] = [
     "ed", "ending", "karaoke", "lyrics", "op", "opening", "sign", "signs", "song", "songs", "title",
@@ -201,7 +216,11 @@ fn dialogue(raw: &str) -> Option<Line<'_>> {
         return None;
     };
     let name = name.split('(').next().unwrap_or_default().trim();
-    let name = if name.eq_ignore_ascii_case("ntp") { "" } else { name };
+    let name = if name.eq_ignore_ascii_case("ntp") {
+        ""
+    } else {
+        name
+    };
     if typeset(text)
         || !visible(text)
         || song_or_sign(style)

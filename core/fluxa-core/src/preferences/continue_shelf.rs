@@ -30,8 +30,7 @@ pub fn placement(
         && airs_at_ms.is_some_and(|airs| airs <= now_ms + WEEK_MS);
     let later = !this_week && flag(values, "showUpcomingRow", false);
     Placement {
-        continuing: (!this_week && !later)
-            || flag(values, "continueWatchingKeepScheduled", false),
+        continuing: (!this_week && !later) || flag(values, "continueWatchingKeepScheduled", false),
         this_week,
         upcoming: later,
     }
@@ -115,7 +114,12 @@ mod tests {
     #[test]
     fn a_later_episode_stays_unless_upcoming_has_its_own_row() {
         assert!(placement(&json!({}), true, Some(WEEK_MS + 1), 0).continuing);
-        let placed = placement(&json!({"showUpcomingRow": true}), true, Some(WEEK_MS + 1), 0);
+        let placed = placement(
+            &json!({"showUpcomingRow": true}),
+            true,
+            Some(WEEK_MS + 1),
+            0,
+        );
         assert!(placed.upcoming && !placed.continuing);
     }
 }

@@ -33,9 +33,8 @@ pub fn download_subtitle<'a>(
     if choice(prefs, "downloadSubtitleLanguage") == Some("off") {
         return None;
     }
-    let canonical = |language: &str| {
-        iso_639_1_of(&normalize_language_preference(language)).to_string()
-    };
+    let canonical =
+        |language: &str| iso_639_1_of(&normalize_language_preference(language)).to_string();
     let preferred = match choice(prefs, "preferredSubtitleLanguage") {
         Some("none") => return None,
         Some("device" | "forced") | None => app_language,
@@ -71,14 +70,21 @@ mod tests {
         );
         assert_eq!(download_subtitle(&json!({}), &subtitles, "en"), None);
         assert_eq!(
-            download_subtitle(&json!({"downloadSubtitleLanguage": "off"}), &subtitles, "de"),
+            download_subtitle(
+                &json!({"downloadSubtitleLanguage": "off"}),
+                &subtitles,
+                "de"
+            ),
             None
         );
     }
 
     #[test]
     fn automatic_cache_is_small_on_android() {
-        assert_eq!(torrent_engine_settings(&json!({}), true)["CacheLimitMb"], 256);
+        assert_eq!(
+            torrent_engine_settings(&json!({}), true)["CacheLimitMb"],
+            256
+        );
         assert_eq!(
             torrent_engine_settings(&json!({"torrentCachePreset": "unlimited"}), true)["CacheLimitMb"],
             0

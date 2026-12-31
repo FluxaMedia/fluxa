@@ -18,8 +18,8 @@ pub(crate) use feed_selection::{
     ordered_metadata_feed_keys,
 };
 pub(crate) use helpers::imdb_regex;
-pub use id::{first_episode_id, parse_episode_locator};
 pub(crate) use id::{anime_episode, base_content_id, imdb_id, parse_video_id_json};
+pub use id::{first_episode_id, parse_episode_locator};
 pub(crate) use playback_plan::{split_channel_schedule, stream_request_ids};
 pub(crate) use rating_link::rating_page_url_json;
 #[cfg(any(test, feature = "fuzzing"))]
