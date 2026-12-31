@@ -27,7 +27,8 @@ const MAX_IDLE_ANIMATION_BYTES: usize = 48 * 1024 * 1024;
 const MIN_REEL_BYTES: usize = 32 * 1024 * 1024;
 const MAX_REEL_BYTES: usize = 192 * 1024 * 1024;
 const TILES_TOGETHER: Duration = Duration::from_millis(8);
-const LOW_MEMORY_TEXTURE_SHARE: u64 = 10;
+const TEXTURE_MEMORY_SHARE: u64 = 10;
+const MAX_ARTWORK_TEXTURE_BYTES: u64 = 512 * 1024 * 1024;
 const LOW_MEMORY_DECODED_SHARE: u64 = 7;
 
 fn pixels(prepared: &mut fluxa_artwork::PreparedArtwork) -> (Pixels, u32, u32) {
@@ -73,6 +74,12 @@ fn texture_cap(total_kb: Option<u64>) -> usize {
             (kb / (1024 * 1024) * 64) as usize
         })
         .clamp(MIN_ARTWORK_TEXTURES, MAX_ARTWORK_TEXTURES)
+}
+
+fn texture_byte_budget(total_kb: Option<u64>) -> u64 {
+    total_kb.map_or(MAX_ARTWORK_TEXTURE_BYTES, |kb| {
+        (kb * 1024 / TEXTURE_MEMORY_SHARE).min(MAX_ARTWORK_TEXTURE_BYTES)
+    })
 }
 
 struct ImageWeight;
@@ -700,11 +707,9 @@ impl ArtworkLoader {
     }
 
     fn over_texture_budget(&self) -> bool {
-        if !fluxa_artwork::low_memory() {
-            return self.textures.len() > texture_cap(total_memory_kb());
-        }
-        let budget = total_memory_kb().map_or(0, |kb| kb * 1024 / LOW_MEMORY_TEXTURE_SHARE);
-        self.resident_bytes().0 as u64 > budget
+        let count_cap = (!fluxa_artwork::low_memory()).then(|| texture_cap(total_memory_kb()));
+        count_cap.is_some_and(|cap| self.textures.len() > cap)
+            || self.resident_bytes().0 as u64 > texture_byte_budget(total_memory_kb())
     }
 
     fn oldest_idle(&self, wanted: impl Fn(&String) -> bool) -> Option<String> {
@@ -1120,6 +1125,13 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(shown, [2, 3, 1, 2, 3]);
         assert_eq!(reel.bytes, 12);
+    }
+
+    #[test]
+    fn large_devices_do_not_keep_gigabytes_of_artwork() {
+        let sixteen_gb = Some(16 * 1024 * 1024);
+        assert_eq!(texture_byte_budget(sixteen_gb), MAX_ARTWORK_TEXTURE_BYTES);
+        assert!(texture_byte_budget(Some(2 * 1024 * 1024)) < MAX_ARTWORK_TEXTURE_BYTES);
     }
 
     #[test]
