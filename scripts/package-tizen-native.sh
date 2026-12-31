@@ -30,6 +30,6 @@ cp "$src/FluxaTv.csproj" "$src"/*.cs "$app/"
 cp "$src/icon.png" "$app/shared/res/"
 sed "s/__VERSION__/$version/" "$src/tizen-manifest.xml" > "$app/tizen-manifest.xml"
 DOTNET_CLI_TELEMETRY_OPTOUT=1 "$dotnet" build "$app/FluxaTv.csproj" -c Release -p:Version="$version" \
-    -p:TvTests="$([[ "${FLUXA_TV_TESTS:-0}" == 1 ]] && echo true || echo false)" -nologo -v:q
+    -p:TvTests="$([[ "${FLUXA_TV_TESTS:-1}" == 1 ]] && echo true || echo false)" -nologo -v:q
 cp "$(find "$app/bin/Release" -name '*.tpk' | head -1)" "$out"
 ls -l "$out" "$update"

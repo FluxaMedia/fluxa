@@ -92,6 +92,7 @@ pub(crate) fn open(data_dir: &Path, backlog: &[String]) {
         return;
     }
     let _ = fs::rename(dir.join("session.log"), dir.join("previous.log"));
+    let _ = fs::remove_file(dir.join("session.1.log"));
     let Some(mut file) = create(&dir) else {
         return;
     };
@@ -111,9 +112,13 @@ pub(crate) fn open(data_dir: &Path, backlog: &[String]) {
     }
 }
 
+pub(crate) fn is_open() -> bool {
+    DIR.lock().is_ok_and(|dir| dir.is_some())
+}
+
 /// Never waits for the storage.
 pub(crate) fn append(line: &str) {
-    if DIR.lock().map_or(true, |dir| dir.is_none()) {
+    if !is_open() {
         return;
     }
     let Some(writer) = writer() else {

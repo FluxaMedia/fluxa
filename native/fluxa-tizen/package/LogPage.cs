@@ -7,11 +7,12 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-/// In test builds only (TvTests=true): Fluxa's log and test commands on the local network: http://TV:8098/ (this run),
-/// /previous and /older (the two runs before), /storage (what Fluxa keeps on the
-/// TV), /threads (where every thread is), /freeze (the same, saved while Fluxa was
-/// last frozen; kept after a restart). Links are cut to their host,
-/// because stream links can hold an account key.
+/// The app's session log on the local network, to read only: http://TV:8098/ (this run)
+/// and /previous (the last one). Links are cut to their host, because stream links can
+/// hold an account key.
+/// Unless built with FLUXA_TV_TESTS=0 also /storage (what Fluxa keeps on the TV), /threads
+/// (where every thread is), /freeze (the same, saved while Fluxa was last frozen; kept
+/// after a restart), /top and the commands under /cmd/.
 internal static class LogPage
 {
     private const int Port = 8098;
@@ -21,21 +22,13 @@ internal static class LogPage
     public static void Start(string directory)
     {
         data = directory;
-        try
-        {
-            // libfluxa moves fluxa.log to fluxa.previous.log when it starts.
-            var previous = Path.Combine(data, "fluxa.previous.log");
-            if (File.Exists(previous))
-                File.Copy(previous, Path.Combine(data, "fluxa.older.log"), true);
-        }
-        catch (Exception error)
-        {
-            Console.Error.WriteLine(error);
-        }
         new Thread(Serve) { IsBackground = true, Name = "log-page" }.Start();
+#if TV_TESTS
         new Thread(WatchForFreeze) { IsBackground = true, Name = "freeze-watch" }.Start();
+#endif
     }
 
+#if TV_TESTS
     [DllImport("fluxa")]
     private static extern int fluxa_busy_ms();
 
@@ -72,6 +65,10 @@ internal static class LogPage
             Console.Error.WriteLine(error);
         }
     }
+#endif
+
+    [DllImport("fluxa")]
+    private static extern void fluxa_log_show();
 
     private static void Serve()
     {
@@ -104,17 +101,23 @@ internal static class LogPage
                 var read = stream.Read(buffer, 0, buffer.Length);
                 var words = Encoding.ASCII.GetString(buffer, 0, read).Split(' ');
                 var path = words.Length > 1 ? words[1] : "/";
+#if TV_TESTS
                 if (path.StartsWith("/cmd/"))
                 {
                     Reply(stream, Command(path));
                     return;
                 }
-                var name = path.StartsWith("/previous") ? "fluxa.previous.log"
-                    : path.StartsWith("/older") ? "fluxa.older.log"
-                    : path.StartsWith("/freeze") ? "fluxa.freeze.txt" : "fluxa.log";
-                var body = Encoding.UTF8.GetBytes(path.StartsWith("/storage") ? Storage()
+#endif
+                var name = path.StartsWith("/previous") ? "logs/previous.log" : "logs/session.log";
+#if TV_TESTS
+                var text = path.StartsWith("/storage") ? Storage()
                     : path.StartsWith("/threads") ? Threads()
-                    : path.StartsWith("/top") ? Top() : Read(name));
+                    : path.StartsWith("/top") ? Top()
+                    : Read(path.StartsWith("/freeze") ? "fluxa.freeze.txt" : name);
+#else
+                var text = Read(name);
+#endif
+                var body = Encoding.UTF8.GetBytes(text);
                 var head = Encoding.ASCII.GetBytes(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
                     "Cache-Control: no-store\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n");
@@ -128,6 +131,7 @@ internal static class LogPage
         }
     }
 
+#if TV_TESTS
     [DllImport("fluxa")]
     private static extern int fluxa_command(string kind, string value);
 
@@ -177,6 +181,7 @@ internal static class LogPage
             case "/cmd/handover": kind = "handover"; value = Param(query, "ms"); break;
             case "/cmd/memory": kind = "memory"; value = Param(query, "value"); break;
             case "/cmd/gpumeter": kind = "gpumeter"; value = Param(query, "ms"); break;
+            case "/cmd/details": kind = "details"; value = Param(query, "on"); break;
             case "/cmd/gpukick": kind = "gpukick"; value = Param(query, "on"); break;
             case "/cmd/planes": kind = "planes"; value = ""; break;
             case "/cmd/rate": kind = "rate"; value = Param(query, "fps"); break;
@@ -367,18 +372,52 @@ internal static class LogPage
         }
         return text.ToString();
     }
+#endif
 
     private static string Read(string name)
     {
+        // Routine lines wait in memory (log.rs).
+        try { fluxa_log_show(); }
+        catch (Exception) { /* libfluxa is not loaded yet */ }
         var file = Path.Combine(data, name);
         if (!File.Exists(file))
             return "no " + name + " yet\n";
+        var text = name == "logs/session.log" ? Whole(Path.Combine(data, "logs/session.1.log")) + Whole(file) : Whole(file);
+        return name + ", now " + DateTime.UtcNow.ToString("HH:mm:ss") + " UTC\n\n" + Link.Replace(ByTime(text), "$1$2/...");
+    }
+
+    private static string Whole(string file)
+    {
+        if (!File.Exists(file))
+            return "";
         using (var log = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var reader = new StreamReader(log, Encoding.UTF8))
+            return reader.ReadToEnd();
+    }
+
+    /// Lines that waited are written later than they were said: "12:34:56.789 INFO ...".
+    private static string ByTime(string text)
+    {
+        var lines = text.Split('\n');
+        var times = new double[lines.Length];
+        double last = 0, day = 0;
+        for (var at = 0; at < lines.Length; at++)
         {
-            var header = name + ", written " + File.GetLastWriteTime(file) + ", now " + DateTime.Now +
-                "\nCA file /etc/ssl/ca-bundle.pem: " + File.Exists("/etc/ssl/ca-bundle.pem") + "\n\n";
-            return header + Link.Replace(reader.ReadToEnd(), "$1$2/...");
+            if (lines[at].Length > 12 && TimeSpan.TryParse(lines[at].Substring(0, 12),
+                System.Globalization.CultureInfo.InvariantCulture, out var time))
+            {
+                var now = time.TotalSeconds + day;
+                if (now < last - 43200)
+                {
+                    day += 86400;
+                    now += 86400;
+                }
+                last = now;
+            }
+            times[at] = last;
         }
+        // A stable sort, unlike Array.Sort.
+        var order = System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Range(0, lines.Length), at => times[at]);
+        return string.Join("\n", System.Linq.Enumerable.Select(order, at => lines[at]));
     }
 }

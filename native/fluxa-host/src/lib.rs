@@ -71,6 +71,12 @@ pub fn flush_log(limit: Duration) {
     fluxa_crash::flush_log(limit);
 }
 
+/// The session log, for shells with lines of their own.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod session_log {
+    pub use fluxa_crash::{open_session_log as open, session_log_is_open as is_open, stamped, write};
+}
+
 pub fn set_notifier(shell: fn(&Value), schedules_releases: bool) {
     system::notices::connect(shell, schedules_releases);
 }

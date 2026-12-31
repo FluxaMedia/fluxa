@@ -9,8 +9,8 @@ name = "fluxa"
 crate-type = ["cdylib"]
 
 [features]
-# The log and test commands on the local network (package/LogPage.cs). Anyone in the
-# network can then drive the app: only for test builds.
+# The test commands of the log page (package/LogPage.cs) on the local network. Anyone in the
+# network can then drive the app. The build script turns it on unless FLUXA_TV_TESTS=0.
 tv-tests = ["fluxa-host/tv-tests"]
 
 [target.'cfg(target_os = "linux")'.dependencies]

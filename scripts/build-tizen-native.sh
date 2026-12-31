@@ -32,8 +32,9 @@ case "${TIZEN_BUILD:-ship}" in
         exit 1
         ;;
 esac
-# With the log and test commands on the local network: never for a release.
-if [[ "${FLUXA_TV_TESTS:-0}" == 1 ]]; then
+# The log page also takes test commands (native/fluxa-tizen/src/remote.rs): anyone in the
+# home network can then drive the app. FLUXA_TV_TESTS=0 leaves them out.
+if [[ "${FLUXA_TV_TESTS:-1}" == 1 ]]; then
     flags+=(--features tv-tests)
 fi
 export TMPDIR="${TMPDIR:-$HOME/.cache/claude-tmp}"

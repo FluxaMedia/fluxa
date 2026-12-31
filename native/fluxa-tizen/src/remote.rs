@@ -1,4 +1,4 @@
-//! In test builds only (feature tv-tests): commands from the log page on port 8098 (LogPage.cs), so a computer
+//! With the feature tv-tests: commands from the log page on port 8098 (LogPage.cs), so a computer
 //! can open a stream and drive the app while it reads the log:
 //!
 //! - `/cmd/play?url=<url>` plays a stream URL (as "open file")
@@ -75,7 +75,7 @@ pub extern "C" fn fluxa_busy_ms() -> c_int {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fluxa_command(kind: *const c_char, value: *const c_char) -> c_int {
     let (kind, value) = (text(kind), text(value));
-    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "handover", "planes", "rate", "partial", "gpumeter", "gpukick", "memory", "screensaver", "exit"]
+    let known = ["play", "profile", "mpv", "surface", "key", "media", "action", "handover", "planes", "rate", "partial", "gpumeter", "details", "gpukick", "memory", "screensaver", "exit"]
         .contains(&kind.as_str());
     if !known || (kind == "play" && !value.contains("://")) {
         return -1;
@@ -129,6 +129,10 @@ pub(crate) fn run(tv: &Tv, exit: impl Fn()) -> bool {
                 eprintln!("network command: window copying mode {value}");
                 #[cfg(target_os = "linux")]
                 wgpu::hal::gles::partial::set_mode(value.parse().unwrap_or(0));
+            }
+            "details" => {
+                #[cfg(target_os = "linux")]
+                crate::log::details(value == "1");
             }
             "gpumeter" => {
                 #[cfg(target_os = "linux")]

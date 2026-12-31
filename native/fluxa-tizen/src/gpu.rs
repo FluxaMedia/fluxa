@@ -1,4 +1,4 @@
-//! GPU and CPU load in fluxa.log every 10 s, to see how much room the TV's GPU
+//! GPU and CPU load in the log every 10 s for a while after trouble (log.rs), to see how much room the TV's GPU
 //! has during playback. The GPU load is the Mali driver's own reading for its
 //! clock controller, as a percentage of the GPU's current clock; the TV does
 //! not show the clock itself. Each reading starts the controller's 20 ms
@@ -64,6 +64,13 @@ fn run() {
     let mut since = Instant::now();
     let (mut last_cpu, mut last_own) = (cpu(), own());
     loop {
+        if !crate::log::measure() {
+            std::thread::sleep(Duration::from_secs(1));
+            loads.clear();
+            since = Instant::now();
+            (last_cpu, last_own) = (cpu(), own());
+            continue;
+        }
         if let Some(load) = std::fs::read_to_string(LOAD)
             .ok()
             .and_then(|text| text.trim().parse::<u32>().ok())

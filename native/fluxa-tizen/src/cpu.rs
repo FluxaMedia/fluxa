@@ -1,5 +1,5 @@
 //! The CPU during playback: keeps Tizen's real-time priority to the threads that show
-//! pictures, and says every 10 s which threads were busy.
+//! pictures, and after trouble (log.rs) says every 10 s which threads were busy.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_int;
@@ -66,7 +66,11 @@ fn watch() {
     let mut usage = ThreadUsage::default();
     loop {
         std::thread::sleep(Duration::from_secs(2));
-        usage.tick();
+        if crate::log::measure() {
+            usage.tick();
+        } else {
+            usage = ThreadUsage::default();
+        }
         unsafe { fluxa_calm_the_rest() };
     }
 }

@@ -13,6 +13,8 @@ mod gpu;
 #[cfg(target_os = "linux")]
 mod ime;
 #[cfg(any(target_os = "linux", test))]
+mod log;
+#[cfg(any(target_os = "linux", test))]
 mod memory;
 #[cfg(any(target_os = "linux", test))]
 mod phone;

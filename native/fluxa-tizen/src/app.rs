@@ -1,6 +1,5 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::Arc;
@@ -26,12 +25,8 @@ pub(crate) struct Tv {
 const SOONEST_TICK: f64 = 0.004;
 static SERVE_CALLS: std::sync::OnceLock<unsafe extern "C" fn(f64)> = std::sync::OnceLock::new();
 const IDLE_TICK: f64 = 0.1;
-/// Log lines kept while the storage stands still.
-const LOG_WAITING: usize = 4096;
-/// The last line, whose writing `on_terminate` waits for, at most this long.
-const LAST_LINE: &str = "fluxa: closed";
+/// How long the end of the app waits for the log's last lines.
 const LAST_LINES: std::time::Duration = std::time::Duration::from_millis(150);
-static LAST_LINE_WRITTEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 thread_local! {
     static TICK: Cell<*mut c_void> = const { Cell::new(null_mut()) };
@@ -107,7 +102,12 @@ fn start(app: App) -> Result<Tv, String> {
     let data = unsafe { ffi::owned((app.app_get_data_path)()) }
         .map(PathBuf::from)
         .ok_or("no data directory")?;
-    redirect_stderr(&data.join("fluxa.log"));
+    redirect_stderr();
+    crate::log::DATA.set(data.clone()).ok();
+    // The app keeps one log: what older versions left goes.
+    for old in ["fluxa.log", "fluxa.previous.log", "fluxa.older.log"] {
+        let _ = std::fs::remove_file(data.join(old));
+    }
     crate::vblank::start();
     crate::video_path::register();
     crate::gpu::start();
@@ -115,7 +115,7 @@ fn start(app: App) -> Result<Tv, String> {
     crate::stall::start();
     fluxa_host::set_thread_clock(crate::stall::thread_cpu);
     unsafe { std::env::set_var("FLUXA_DATA_DIR", &data) };
-    fluxa_host::set_logger(|message| eprintln!("{message}"));
+    fluxa_host::set_logger(crate::log::app);
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
     gl_video::prepare_config(
         &data.join("mpv"),
@@ -182,66 +182,25 @@ fn start(app: App) -> Result<Tv, String> {
     Ok(Tv { app, host, ecore })
 }
 
-fn redirect_stderr(path: &Path) {
-    use std::io::{BufRead, BufReader, Write};
+/// Everything on stderr, also from C and the TV's libraries, goes to log.rs.
+fn redirect_stderr() {
+    use std::io::{BufRead, BufReader};
     use std::os::fd::FromRawFd;
 
-    let _ = std::fs::rename(path, path.with_extension("previous.log"));
-    let Ok(mut file) = std::fs::File::create(path) else {
-        return;
-    };
     let mut ends = [0; 2];
     if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
-        unsafe { libc::dup2(file.as_raw_fd(), 2) };
         return;
     }
     unsafe {
         libc::dup2(ends[1], 2);
         libc::close(ends[1]);
     }
-    let reader = unsafe { std::fs::File::from_raw_fd(ends[0]) };
-    // Reading and writing are apart: while the storage stands still, a full pipe
-    // would hold every thread that logs, and the times would be wrong.
-    let start = Instant::now();
-    let (lines, waiting) = std::sync::mpsc::sync_channel::<Vec<u8>>(LOG_WAITING);
+    let mut reader = BufReader::new(unsafe { std::fs::File::from_raw_fd(ends[0]) });
     std::thread::spawn(move || {
-        let mut reader = BufReader::new(reader);
-        let mut missed = 0;
-        loop {
-            let mut line = format!("[{:9.3}] ", 0.0).into_bytes();
-            let head = line.len();
-            if !reader
-                .read_until(b'\n', &mut line)
-                .is_ok_and(|read| read > 0)
-            {
-                break;
-            }
-            let stamp = format!("[{:9.3}] ", start.elapsed().as_secs_f64());
-            line.splice(..head, stamp.bytes());
-            if missed > 0
-                && lines
-                    .try_send(format!("{stamp}log: {missed} lines not written\n").into_bytes())
-                    .is_ok()
-            {
-                missed = 0;
-            }
-            if lines.try_send(line).is_err() {
-                missed += 1;
-            }
-        }
-    });
-    std::thread::spawn(move || {
-        for line in waiting {
-            let began = Instant::now();
-            let _ = file.write_all(&line);
-            if line.trim_ascii_end().ends_with(LAST_LINE.as_bytes()) {
-                LAST_LINE_WRITTEN.store(true, std::sync::atomic::Ordering::Release);
-            }
-            let took = began.elapsed().as_millis();
-            if took >= 30 {
-                let at = start.elapsed().as_secs_f64();
-                let _ = writeln!(file, "[{at:9.3}] storage: a line of the log waited {took} ms");
-            }
+        let mut line = Vec::new();
+        while reader.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+            crate::log::ours(String::from_utf8_lossy(&line).trim_end());
+            line.clear();
         }
     });
 }
@@ -367,7 +326,7 @@ unsafe extern "C" fn on_create(data: *mut c_void) -> bool {
             true
         }
         Err(error) => {
-            eprintln!("fluxa: {error}");
+            crate::log::failed(&error);
             false
         }
     }
@@ -385,13 +344,9 @@ unsafe extern "C" fn on_terminate(_: *mut c_void) {
     if let Some(tv) = TV.with(|slot| slot.borrow_mut().take()) {
         tv.host.surface_destroyed();
     }
-    // The threads that write the logs end with the process.
-    let began = Instant::now();
-    eprintln!("{LAST_LINE}");
+    // The thread that writes the log ends with the process.
+    crate::log::ours("fluxa: closed");
     fluxa_host::flush_log(LAST_LINES);
-    while !LAST_LINE_WRITTEN.load(std::sync::atomic::Ordering::Acquire) && began.elapsed() < LAST_LINES {
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
 }
 
 unsafe extern "C" fn on_control(_: *mut c_void, _: *mut c_void) {}
