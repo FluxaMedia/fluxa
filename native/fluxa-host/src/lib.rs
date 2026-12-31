@@ -1140,6 +1140,18 @@ mod tests {
         assert_eq!(row.choices(), ids.as_slice());
     }
 
+    #[test]
+    fn the_screensaver_starts_off_on_phones_only() {
+        let enabled = |form| {
+            let mut settings = fluxa_ui::SettingsModel::default();
+            settings.apply_form_defaults(form);
+            settings.bool_value("ambientModeEnabled")
+        };
+        assert!(!enabled(fluxa_ui::UiFormFactorJson::Mobile));
+        assert!(enabled(fluxa_ui::UiFormFactorJson::Tv));
+        assert!(enabled(fluxa_ui::UiFormFactorJson::Desktop));
+    }
+
     /// Android installs the default icon and closes the app when another one replaces it.
     #[test]
     fn a_fresh_install_keeps_the_default_app_icon() {

@@ -1181,6 +1181,7 @@
       "key": "ambientModeEnabled",
       "type": "boolean",
       "default": true,
+      "mobileDefault": false,
       "scope": "profile",
       "category": "appearance"
     },

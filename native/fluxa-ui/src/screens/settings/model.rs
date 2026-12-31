@@ -212,17 +212,21 @@ impl SettingsModel {
     }
 
     pub fn apply_form_defaults(&mut self, form_factor: crate::UiFormFactorJson) {
-        if form_factor != crate::UiFormFactorJson::Tv
-            || self
-                .values
-                .get("followFocusHero")
-                .is_some_and(|value| !value.is_null())
-            || !crate::tv_default("followFocusHero")
-        {
+        let variant = match form_factor {
+            crate::UiFormFactorJson::Tv => "tvDefault",
+            crate::UiFormFactorJson::Mobile => "mobileDefault",
+            crate::UiFormFactorJson::Desktop => return,
+        };
+        let unset = crate::form_defaults(variant)
+            .filter(|(key, _)| self.values.get(*key).is_none_or(serde_json::Value::is_null))
+            .collect::<Vec<_>>();
+        if unset.is_empty() {
             return;
         }
         let mut values = (*self.values).clone();
-        values["followFocusHero"] = true.into();
+        for (key, value) in unset {
+            values[key] = value.clone();
+        }
         self.values = values.into();
     }
 

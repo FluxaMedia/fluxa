@@ -186,7 +186,9 @@ pub fn home_model_with_rows(
             .pointer("/settings/values/followFocusHero")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or_else(|| {
-                form_factor == UiFormFactorJson::Tv && crate::tv_default("followFocusHero")
+                form_factor == UiFormFactorJson::Tv
+                    && crate::form_defaults("tvDefault")
+                        .any(|(key, value)| key == "followFocusHero" && value == true)
             }),
         hero_color_background: snapshot
             .pointer("/settings/values/heroColorBackground")

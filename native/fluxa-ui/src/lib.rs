@@ -252,10 +252,12 @@ fn snapshot_language(snapshot: &impl Root) -> String {
         .to_owned()
 }
 
-fn tv_default(key: &str) -> bool {
+fn form_defaults(
+    variant: &'static str,
+) -> impl Iterator<Item = (&'static str, &'static serde_json::Value)> {
     manifest_settings()
         .iter()
-        .any(|entry| entry["key"] == key && entry["tvDefault"] == true)
+        .filter_map(move |entry| Some((entry["key"].as_str()?, entry.get(variant)?)))
 }
 
 fn manifest_settings() -> &'static [serde_json::Value] {
