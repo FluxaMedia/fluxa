@@ -115,12 +115,17 @@ pub(crate) fn provider_library_snapshot_json(args_json: &str) -> Option<String> 
                         / 1000
                 ),
             );
-            if let Some(video_id) = entry.get("video_id") {
-                out.insert("videoId".into(), video_id.clone());
-                out.insert("lastVideoId".into(), video_id.clone());
+            let (video_id, season) = crate::catalog::identity::repair_episode_ref(
+                entry.get("video_id").and_then(Value::as_str),
+                entry.get("season").and_then(Value::as_i64),
+                entry.get("episode").and_then(Value::as_i64),
+            );
+            if let Some(video_id) = video_id {
+                out.insert("videoId".into(), json!(video_id));
+                out.insert("lastVideoId".into(), json!(video_id));
             }
-            if let Some(season) = entry.get("season").filter(|value| !value.is_null()) {
-                out.insert("lastEpisodeSeason".into(), season.clone());
+            if let Some(season) = season {
+                out.insert("lastEpisodeSeason".into(), json!(season));
             }
             if let Some(episode) = entry.get("episode").filter(|value| !value.is_null()) {
                 out.insert("lastEpisodeNumber".into(), episode.clone());
@@ -142,7 +147,16 @@ pub(crate) fn provider_library_snapshot_json(args_json: &str) -> Option<String> 
                 item.get("season").and_then(Value::as_i64),
                 item.get("episode").and_then(Value::as_i64),
             ) {
-                (Some(season), Some(episode)) => format!("{id}:{season}:{episode}"),
+                (Some(season), Some(episode)) => {
+                    match crate::catalog::identity::repair_episode_ref(
+                        None,
+                        Some(season),
+                        Some(episode),
+                    ) {
+                        (Some(kitsu), None) => kitsu,
+                        _ => format!("{id}:{season}:{episode}"),
+                    }
+                }
                 _ => id.to_owned(),
             };
             Some((key, Value::Bool(true)))
