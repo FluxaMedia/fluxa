@@ -96,7 +96,6 @@ impl MountedSkin {
         }
     }
 
-    /// Scrolls the list under `at`. Returns its new offset, or none when nothing there scrolls.
     pub fn scroll_pane(&mut self, at: Pos2, delta: f32) -> Option<f32> {
         let (key, max) = self
             .scroll_regions()

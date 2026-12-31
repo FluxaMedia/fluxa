@@ -1190,7 +1190,6 @@ pub(crate) fn wheel(state: &mut RendererState, delta: f32) {
     if !scrolled {
         return;
     }
-    // A focused item is kept in view, which would undo the scroll.
     if let Some(menu) = state.card_menu.as_mut() {
         menu.selected = None;
     }
