@@ -203,20 +203,26 @@ pub(crate) fn complete(
         }
         "fetchMetaDetailLookup" => {
             if generation == engine.state.runtime.get(GenerationKey::Lookup) {
+                let characters = std::mem::take(&mut engine.state.lookup.characters);
                 if result.status.is_ok() {
                     *engine.state.lookup = LookupState {
                         trailers: normalize_meta_trailers(&result.value),
                         meta_detail: result.value.clone(),
+                        characters,
                         error: Value::Null,
                     };
                 } else {
                     *engine.state.lookup = LookupState {
                         trailers: serde_json::json!([]),
                         meta_detail: Value::Null,
+                        characters,
                         error: normalize_error(result.error.clone()),
                     };
                 }
             }
+        }
+        "fetchCharacters" if result.status.is_ok() => {
+            engine.state.lookup.characters = result.value.clone();
         }
         "fetchSeasonEpisodes" if generation == engine.state.runtime.get(GenerationKey::Detail) => {
             engine.state.detail.season_loading = Value::Null;

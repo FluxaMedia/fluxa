@@ -29,6 +29,7 @@ impl HeadlessEngine {
             | EffectKind::PrefetchDetailStreams
             | EffectKind::FetchDetailStreams
             | EffectKind::FetchMetaDetailLookup
+            | EffectKind::FetchCharacters
             | EffectKind::FetchSeasonEpisodes => {
                 detail::complete(self, effect_type, generation, &result)
             }
