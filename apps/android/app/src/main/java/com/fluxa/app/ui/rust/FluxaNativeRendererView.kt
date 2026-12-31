@@ -105,7 +105,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         if (nativeHandle == 0L || !rendering) return
         NativeRenderer.awaitPresentableNative(nativeHandle)
         val started = System.nanoTime()
-        if (NativeRenderer.renderNative(nativeHandle)) {
+        if (NativeRenderer.renderNative(nativeHandle) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             frameHints?.report(System.nanoTime() - started, frameRate, NativeRenderer.presenterThreadNative())
         }
         val actions = NativeRenderer.pollActionsNative(nativeHandle)
@@ -339,7 +339,7 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         rendering = false
         Choreographer.getInstance().removeFrameCallback(vsync)
         renderHandler?.removeCallbacksAndMessages(null)
-        renderHandler?.post { frameHints?.close() }
+        renderHandler?.post { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) frameHints?.close() }
         renderHandler = null
         renderThread?.quitSafely()
         renderThread = null
