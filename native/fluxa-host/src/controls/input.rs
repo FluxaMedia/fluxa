@@ -431,7 +431,18 @@ pub(crate) fn logical_viewport(state: &RendererState) -> Viewport {
         state.home.form_factor.into(),
     )
     .with_platform(state.home.platform)
+    .with_safe_area(window_top(state), 0.0, 0.0)
     .with_safe_bottom(state.safe_bottom)
+}
+
+/// The room a desktop window needs for its own buttons. Phones and TVs lay out their pages without
+/// the top inset.
+pub(crate) fn window_top(state: &RendererState) -> f32 {
+    if state.home.form_factor == UiFormFactorJson::Desktop {
+        state.safe_top
+    } else {
+        0.0
+    }
 }
 
 fn forward_pointer(state: &mut RendererState, phase: PointerPhase, pos: Pos2) {
