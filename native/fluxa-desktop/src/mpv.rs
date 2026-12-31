@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, TryRecvError},
 };
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ash::vk::Handle as _;
@@ -21,8 +22,7 @@ fn frame_size(aspect: f32) -> [u32; 2] {
         return FRAME_SIZE;
     }
     let area = (FRAME_SIZE[0] * FRAME_SIZE[1]) as f32;
-    [(area * aspect).sqrt(), (area / aspect).sqrt()]
-        .map(|side| (side.round() as u32 + 1) & !1)
+    [(area * aspect).sqrt(), (area / aspect).sqrt()].map(|side| (side.round() as u32 + 1) & !1)
 }
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -30,6 +30,8 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub struct MpvBackend {
     wake: Wake,
     pending: Option<Receiver<Result<MpvPlayer, String>>>,
+    openers: Vec<JoinHandle<()>>,
+    resume: Option<f64>,
     player: Option<MpvPlayer>,
     error: Option<String>,
     url: Option<String>,
@@ -47,6 +49,8 @@ impl MpvBackend {
         Self {
             wake,
             pending: None,
+            openers: Vec::new(),
+            resume: None,
             player: None,
             error: None,
             url: None,
@@ -67,6 +71,7 @@ impl MpvBackend {
         url: &str,
         preview: bool,
     ) {
+        let resume = self.resume.take().filter(|_| !preview);
         self.stop();
         let (sender, receiver) = mpsc::channel();
         let instance = instance.clone();
@@ -76,11 +81,13 @@ impl MpvBackend {
         let plan = self.plan.clone();
         let audio = self.audio.clone();
         let wake = self.wake.clone();
-        std::thread::spawn(move || {
+        self.openers.retain(|opener| !opener.is_finished());
+        self.openers.push(std::thread::spawn(move || {
             let player = MpvPlayer::new(
                 &instance,
                 &device,
                 &target,
+                resume,
                 preview,
                 &plan,
                 &audio,
@@ -88,10 +95,19 @@ impl MpvBackend {
             );
             let _ = sender.send(player);
             wake();
-        });
+        }));
         self.url = Some(url.clone());
         self.pending = Some(receiver);
         self.preview = preview;
+    }
+}
+
+impl Drop for MpvBackend {
+    fn drop(&mut self) {
+        self.stop();
+        for opener in self.openers.drain(..) {
+            let _ = opener.join();
+        }
     }
 }
 
@@ -116,6 +132,15 @@ impl VideoBackend for MpvBackend {
 
     fn load(&mut self, instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
         self.start(instance, device, url, false);
+    }
+
+    fn starts_at(&self) -> bool {
+        true
+    }
+
+    fn start_at(&mut self, seconds: f64) -> bool {
+        self.resume = Some(seconds);
+        true
     }
 
     fn load_preview(&mut self, instance: &wgpu::Instance, device: &wgpu::Device, url: &str) {
@@ -256,8 +281,10 @@ impl VideoBackend for MpvBackend {
         track: &str,
         start: f64,
         length: f64,
-    ) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
-        Some(crate::mpv_common::extract_subtitle(url, track, start, length))
+    ) -> Option<std::sync::mpsc::Receiver<Option<fluxa_host::ExtractedSubtitle>>> {
+        Some(crate::mpv_common::extract_subtitle(
+            url, track, start, length,
+        ))
     }
 
     fn tracks(&mut self) -> Vec<fluxa_host::VideoTrack> {
@@ -281,6 +308,13 @@ impl VideoBackend for MpvBackend {
 
     fn stats(&mut self) -> Option<PlaybackStats> {
         Some(self.player.as_ref()?.session.stats())
+    }
+
+    fn dialogue(&mut self) -> Vec<String> {
+        self.player
+            .as_ref()
+            .map(|player| player.session.dialogue())
+            .unwrap_or_default()
     }
 
     fn thumbnails(&mut self, plan: &ThumbnailPlan) {
@@ -485,6 +519,7 @@ impl MpvPlayer {
         instance: &wgpu::Instance,
         device: &wgpu::Device,
         url: &str,
+        resume: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
         audio: &[(String, String)],
@@ -500,7 +535,9 @@ impl MpvPlayer {
         };
         #[cfg(target_os = "windows")]
         if crate::mpv_d3d11::is_dx12(device) {
-            return Self::new_d3d11(device, client, render, url, preview, plan, audio, wake, hdr);
+            return Self::new_d3d11(
+                device, client, render, url, resume, preview, plan, audio, wake, hdr,
+            );
         }
         let handles = vulkan_handles(instance, device)?;
         if let Err(error) = render.create_vulkan_context(
@@ -526,7 +563,7 @@ impl MpvPlayer {
             .map(|_| Target::new(device, FRAME_SIZE, hdr))
             .collect::<Result<Vec<_>, _>>()?;
         let sync = VulkanSync::new(device)?;
-        let session = Self::begin(client, url, preview, plan, audio, hdr)?;
+        let session = Self::begin(client, url, resume, preview, plan, audio, hdr)?;
         let frames = Arc::new(FrameSlot::default());
         let thread = {
             let frames = frames.clone();
@@ -553,6 +590,7 @@ impl MpvPlayer {
     fn begin(
         mut client: fluxa_mpv::MpvClientHandle,
         url: &str,
+        resume: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
         audio: &[(String, String)],
@@ -574,7 +612,7 @@ impl MpvPlayer {
                 ),
             ])?;
         }
-        MpvSession::open(client, url, None, preview, plan)
+        MpvSession::open(client, url, resume, preview, plan)
     }
 
     /// DX12 host: mpv draws on its own D3D11 device and `hwdec=d3d11va` stays
@@ -585,6 +623,7 @@ impl MpvPlayer {
         mut client: fluxa_mpv::MpvClientHandle,
         mut render: fluxa_mpv::MpvRenderState,
         url: &str,
+        resume: Option<f64>,
         preview: bool,
         plan: &ThumbnailPlan,
         audio: &[(String, String)],
@@ -603,7 +642,7 @@ impl MpvPlayer {
             }
             return Err(error);
         }
-        let session = Self::begin(client, url, preview, plan, audio, hdr)?;
+        let session = Self::begin(client, url, resume, preview, plan, audio, hdr)?;
         let frames = Arc::new(FrameSlot::default());
         let thread = {
             let frames = frames.clone();
@@ -745,7 +784,11 @@ fn render_loop(
                     size = wanted;
                 }
                 Err(error) => {
-                    frames.latest.lock().unwrap_or_else(|e| e.into_inner()).error = Some(error);
+                    frames
+                        .latest
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .error = Some(error);
                     wake();
                     break;
                 }
@@ -816,7 +859,11 @@ fn render_loop_d3d11(
                     size = wanted;
                 }
                 Err(error) => {
-                    frames.latest.lock().unwrap_or_else(|e| e.into_inner()).error = Some(error);
+                    frames
+                        .latest
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .error = Some(error);
                     wake();
                     break;
                 }

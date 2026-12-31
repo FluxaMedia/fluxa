@@ -11,12 +11,14 @@ use taffy::{AlignItems, AlignSelf, JustifyContent};
 
 mod arrange;
 mod art;
+mod crumble;
 mod dissolve;
 mod draw;
 mod ghost;
 mod kept;
 mod measure;
 mod paint;
+mod pager;
 mod painted;
 mod reconcile;
 mod scroll;
@@ -25,7 +27,8 @@ mod tween;
 
 use self::arrange::{AHEAD, SolverSlot};
 pub use self::arrange::prime;
-use self::art::{art_request, backdrop_id, card_art, episode_still_id, expanded_target, ready_logo, video_texture};
+pub use self::crumble::crumble;
+use self::art::{art_request, backdrop_id, card_art, episode_still_id, expanded_target, ready_logo, video_texture, warm_pages};
 pub use self::art::{backdrop_size, episode_still_size};
 use self::ghost::Ghost;
 use self::kept::{Kept, Moment, Recorder, Shown, keeps, unstill};
@@ -148,7 +151,7 @@ fn role(skin: &Resolved) -> u16 {
     let scrolls = skin.kind == "scroll";
     let column = scrolls && prop(skin, "axis") == "y";
     u16::from(skin.kind == "fixed") * FIXED
-        | u16::from(group == "sidebar") * RAIL
+        | u16::from(matches!(group.as_ref(), "sidebar" | "navbar")) * RAIL
         | u16::from(group == "pane") * PANE
         | u16::from(skin.props.get("selected").is_some_and(truthy)) * CHOSEN
         | u16::from(skin.props.get("modal").is_some_and(truthy)) * MODAL
@@ -204,7 +207,8 @@ pub struct MountedSkin {
     unseen: bool,
     rail_surface: Cell<Option<Rect>>,
     dock: Cell<Option<(f32, f32)>>,
-    pagers: RefCell<HashMap<usize, web_time::Instant>>,
+    pagers: RefCell<HashMap<usize, pager::Pager>>,
+    page_solver: SolverSlot,
     travel: RefCell<Travel>,
     ghosts: RefCell<Vec<Ghost>>,
     asked: RefCell<HashMap<String, serde_json::Value>>,

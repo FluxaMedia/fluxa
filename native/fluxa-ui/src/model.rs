@@ -93,6 +93,7 @@ pub struct Viewport {
     /// Vertical content offset supplied by the platform input adapter.
     /// Headers and navigation remain fixed while the screen body scrolls.
     pub scroll_y: f32,
+    pub keyboard: f32,
     pub nav_lead: f32,
     pub side_inset: f32,
 }
@@ -111,6 +112,7 @@ impl Viewport {
             safe_left: Self::min_safe(form_factor).left,
             safe_right: Self::min_safe(form_factor).right,
             scroll_y: 0.0,
+            keyboard: 0.0,
             nav_lead: 0.0,
         }
     }
@@ -164,6 +166,12 @@ impl Viewport {
         } else {
             floor
         };
+        self
+    }
+
+    pub fn with_keyboard(mut self, inset: f32) -> Self {
+        self.keyboard = inset.clamp(0.0, self.height);
+        self.height -= self.keyboard;
         self
     }
 
@@ -640,6 +648,22 @@ pub(crate) fn first_episode(meta: &serde_json::Value) -> Option<(i64, i64, Strin
     Some((first.season, first.number, first.title.clone()))
 }
 
+pub fn episode_code(season: i64, number: i64, between: &str) -> String {
+    match season {
+        0 => format!("E{number}"),
+        _ => format!("S{season}{between}E{number}"),
+    }
+}
+
+pub fn numbered_episode(language: &str, season: i64, number: i64) -> String {
+    if season == 0 {
+        return format!("{}{number}", localized("format.episode_abbrev", language));
+    }
+    localized("player.next_episode_number_format", language)
+        .replacen("%s", &season.to_string(), 1)
+        .replacen("%s", &number.to_string(), 1)
+}
+
 pub fn play_label(
     language: &str,
     resume: Option<&HomeCard>,
@@ -664,10 +688,14 @@ pub fn play_label(
     let Some((season, number, name)) = resumed.or(episode) else {
         return action;
     };
-    let label = localized("format.play_episode", language)
-        .replacen("%s", &action, 1)
-        .replacen("%s", &season.to_string(), 1)
-        .replacen("%s", &number.to_string(), 1);
+    let label = if season == 0 {
+        format!("{action}: {}", numbered_episode(language, season, number))
+    } else {
+        localized("format.play_episode", language)
+            .replacen("%s", &action, 1)
+            .replacen("%s", &season.to_string(), 1)
+            .replacen("%s", &number.to_string(), 1)
+    };
     match name.map(str::trim).filter(|name| !name.is_empty()) {
         Some(name) => format!("{label}: {name}"),
         None => label,
@@ -968,7 +996,7 @@ fn slide_data(home: &HomeModel, hero: &HomeHero, resume: Option<&HomeCard>) -> s
 }
 
 fn resume_line(card: &HomeCard) -> String {
-    let episode = resume_episode(card).map(|(season, number)| format!("S{season} E{number}"));
+    let episode = resume_episode(card).map(|(season, number)| episode_code(season, number, " "));
     let name = card.raw.get("lastEpisodeName").and_then(|name| name.as_str());
     episode
         .as_deref()
@@ -1060,6 +1088,20 @@ impl HomeModel {
         hero.item_id.clone_from(&card.id);
         hero.item_type.clone_from(&card.item_type);
         Some(hero)
+    }
+}
+
+impl HomeHero {
+    pub fn preview(&self) -> serde_json::Value {
+        let mut preview = self.raw.clone();
+        if let Some(fields) = preview.as_object_mut() {
+            for (key, shown) in [("background", &self.background_url), ("logo", &self.logo_url)] {
+                if let Some(url) = shown {
+                    fields.insert(key.to_owned(), url.as_str().into());
+                }
+            }
+        }
+        preview
     }
 }
 

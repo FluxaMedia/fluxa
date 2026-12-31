@@ -162,6 +162,7 @@ impl Travel {
         widget: &Widget,
         (parent, at): (usize, Vec2),
         still: bool,
+        hold: f64,
         now: f64,
         drawn: u64,
     ) -> Vec2 {
@@ -182,12 +183,13 @@ impl Travel {
             spot.from * (1.0 - widget.style.easing.at(t))
         };
         if spot.at != at {
-            spot.from = if still || crate::theme::motion::reduced() {
+            let held = hold > now;
+            spot.from = if (still && !held) || crate::theme::motion::reduced() {
                 Vec2::ZERO
             } else {
                 left(&spot) + (spot.at - at)
             };
-            spot.start = now;
+            spot.start = hold.max(now);
             spot.at = at;
         }
         spot.seen = drawn;

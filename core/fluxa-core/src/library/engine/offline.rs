@@ -130,7 +130,7 @@ fn start_effect(engine: &mut HeadlessEngine, item: &DownloadItem) -> EffectEnvel
         url: item.url.clone(),
         dir: item.dir.clone(),
         stream: item.stream.clone(),
-        meta: json!({"id": item.meta_id, "name": item.name}),
+        meta: json!({"id": item.meta_id, "name": item.name, "type": item.content_type}),
         video_id: item.video_id.clone(),
         video: None,
         subtitle: None,

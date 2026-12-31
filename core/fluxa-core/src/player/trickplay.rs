@@ -125,26 +125,15 @@ pub fn plan_json(args_json: &str) -> Option<String> {
         }
         _ => ("stream", ""),
     };
-    let keyframes_only = flag("trickplayKeyframesOnly", false);
-    let interval = if keyframes_only {
-        5.0
-    } else {
-        text("trickplayInterval")
-            .parse::<f64>()
-            .ok()
-            .filter(|value| value.is_finite())
-            .map_or(10.0, |value| value.clamp(5.0, 3600.0))
-    };
-    let sheet = keyframes_only || flag("trickplaySheet", true);
     Some(
         json!({
             "enabled": flag("seekThumbnailEnabled", true),
             "source": {"kind": kind, "id": id},
             "regex": text("trickplayRegex"),
-            "interval": interval,
-            "sheet": sheet,
-            "keyframesOnly": keyframes_only,
-            "pregenerate": !keyframes_only && sheet && text("trickplayMode") == "pregenerate",
+            "interval": 5.0,
+            "sheet": true,
+            "keyframesOnly": true,
+            "pregenerate": text("trickplayMode") == "pregenerate",
         })
         .to_string(),
     )
@@ -422,33 +411,12 @@ mod tests {
         };
         let defaults = plan(json!({}));
         assert_eq!(defaults["source"]["kind"], "stream");
-        assert_eq!(defaults["interval"], 10.0);
+        assert_eq!(defaults["keyframesOnly"], true);
         assert_eq!(defaults["pregenerate"], false);
         let custom = plan(json!({
-            "trickplaySource": "plugin:trickplay", "trickplayInterval": "0.2",
-            "trickplayMode": "pregenerate", "trickplaySheet": true
+            "trickplaySource": "plugin:trickplay", "trickplayMode": "pregenerate"
         }));
         assert_eq!(custom["source"]["id"], "trickplay");
-        assert_eq!(custom["interval"], 5.0);
         assert_eq!(custom["pregenerate"], true);
-        let no_sheet = plan(json!({"trickplayMode": "pregenerate", "trickplaySheet": false}));
-        assert_eq!(no_sheet["pregenerate"], false);
-    }
-
-    #[test]
-    fn keyframes_only_ignores_interval_and_mode() {
-        let plan = plan_json(
-            &json!({"settings": {
-                "trickplayKeyframesOnly": true, "trickplayInterval": "60",
-                "trickplayMode": "pregenerate", "trickplaySheet": false
-            }})
-            .to_string(),
-        )
-        .unwrap();
-        let plan: Value = serde_json::from_str(&plan).unwrap();
-        assert_eq!(plan["keyframesOnly"], true);
-        assert_eq!(plan["interval"], 5.0);
-        assert_eq!(plan["sheet"], true);
-        assert_eq!(plan["pregenerate"], false);
     }
 }

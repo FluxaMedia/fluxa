@@ -126,6 +126,7 @@ static METHODS: &[(&str, Router)] = &[
     ("playerOverlayPlan", route_player_overlay),
     ("playerSegmentsStep", route_segments),
     ("playerSegmentsSubmitPlan", route_segments),
+    ("playerSpeakersStep", route_player_overlay),
     ("playerTickPlan", route_player_overlay),
     ("playerToastPlan", route_player_overlay),
     ("playerTrackPlan", route_player_overlay),

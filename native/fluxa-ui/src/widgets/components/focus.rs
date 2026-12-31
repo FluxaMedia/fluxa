@@ -17,7 +17,7 @@ pub(crate) fn ring_look(
     let seconds = f64::from(crate::vars::px("focus-ring-slide"));
     let (rect, radius) = slide(
         context,
-        Id::new("fluxa-focus-ring"),
+        ring_id(),
         node,
         scope,
         rect,
@@ -25,6 +25,25 @@ pub(crate) fn ring_look(
         seconds,
     );
     (rect.expand(width), radius + width, width, color)
+}
+
+fn ring_id() -> Id {
+    Id::new("fluxa-focus-ring")
+}
+
+pub(crate) fn drop_ring(context: &crate::gfx::Context, scope: u64) {
+    forget(context, ring_id(), scope);
+}
+
+fn forget(context: &crate::gfx::Context, id: Id, scope: u64) {
+    context.data_mut(|data| {
+        if data
+            .get_temp::<RingState>(id)
+            .is_some_and(|state| state.scope == scope)
+        {
+            data.remove::<RingState>(id);
+        }
+    });
 }
 
 fn ring_style() -> Option<crate::theme::stylesheet::Style> {
@@ -160,5 +179,7 @@ mod tests {
         assert!(midway.min.x > first.min.x && midway.min.x < second.min.x);
         assert_eq!(shown_after(&context, 3.0, 2, 7, second), second);
         assert_eq!(shown_after(&context, 4.0, 1, 8, first), first);
+        forget(&context, Id::new("ring"), 8);
+        assert_eq!(shown_after(&context, 5.0, 2, 8, second), second);
     }
 }

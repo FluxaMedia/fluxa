@@ -100,12 +100,7 @@ impl MpvClientHandle {
 
     pub fn release_start(&mut self) {
         self.hold_unpause = false;
-        if self.pending_unpause
-            && !self
-                .frame_state
-                .waiting_for_seek_restart
-                .load(Ordering::Acquire)
-        {
+        if self.pending_unpause {
             self.pending_unpause = false;
             let _ = self.command_args(&["set", "pause", "no"]);
         }

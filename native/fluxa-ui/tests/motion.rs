@@ -44,6 +44,7 @@ struct Stage {
     layout: fluxa_ui::HomeLayout,
     scroll: f32,
     pointer: Option<Pos2>,
+    viewport: Viewport,
     _turn: Option<MutexGuard<'static, ()>>,
 }
 
@@ -70,6 +71,7 @@ impl Stage {
             layout: fluxa_ui::HomeLayout::default(),
             scroll: 0.0,
             pointer: None,
+            viewport: Viewport::new(400, 300, UiFormFactor::Desktop),
             _turn: None,
         }
     }
@@ -82,7 +84,7 @@ impl Stage {
         let node: fluxa_skin::Node = serde_json::from_value(root).expect("node");
         let tree = fluxa_skin::resolve(&node, &BTreeMap::new(), &json!({}), &mut Default::default())
             .expect("resolves");
-        let viewport = Viewport { scroll_y: self.scroll, ..Viewport::new(400, 300, UiFormFactor::Desktop) };
+        let viewport = Viewport { scroll_y: self.scroll, ..self.viewport };
         let mut next = HashMap::new();
         let Self { skin, context, shaper, shown, requested, layout, pointer, .. } = self;
         let input = FrameInput { time, ..Default::default() };
@@ -119,6 +121,26 @@ impl Stage {
 
 fn close(value: f32, wanted: f32) {
     assert!((value - wanted).abs() < 0.02, "{value} is not {wanted}");
+}
+
+#[test]
+fn a_dismissed_card_breaks_into_pieces_while_its_neighbour_stays() {
+    let mut stage = Stage::new(CSS);
+    let card = |id: &str| json!({"type": "column", "class": "box", "props": {"flight": id}});
+    let both = json!([{"type": "row", "children": [card("kept"), card("gone")]}]);
+    let one = json!([{"type": "row", "children": [card("kept")]}]);
+    stage.frame(1.0, both.clone());
+    stage.frame(2.0, both);
+    fluxa_ui::crumble("gone");
+    stage.frame(2.1, one.clone());
+    stage.frame(2.5, one.clone());
+    let pieces = stage.boxes().len();
+    assert!(pieces > 10, "{pieces}");
+    assert!(stage.skin.moving());
+    stage.frame(3.7, one.clone());
+    stage.frame(3.8, one);
+    assert_eq!(stage.boxes().len(), 1);
+    assert!(!stage.skin.moving());
 }
 
 #[test]
@@ -351,4 +373,38 @@ fn scrolled_tiles_match_a_page_drawn_from_scratch() {
         assert_eq!(stage.layout.focusable, fresh.layout.focusable, "scrolled to {scroll}");
         assert_eq!(stage.layout.clipped, fresh.layout.clipped, "scrolled to {scroll}");
     }
+}
+
+#[test]
+fn a_page_ends_at_the_bottom_bar_above_a_navigation_inset() {
+    let mut stage = Stage::new(".page { width: 100px; height: 500px; } .holder { width: 100vw; height: 100vh; justify-content: flex-end; } .bar { width: 100px; height: 60px; }");
+    stage.viewport = Viewport::new(400, 300, UiFormFactor::Mobile).with_safe_bottom(48.0);
+    stage.frame(1.0, json!([{"type": "column", "class": "page"}]));
+    let ends_at = |stage: &Stage| stage.skin.scroll_regions()[0].max;
+    let without_bar = ends_at(&stage);
+    stage.root(1.1, json!({"type": "column", "children": [
+        {"type": "column", "class": "page"},
+        {"type": "fixed", "props": {"anchor": "bottom"}, "children": [
+            {"type": "column", "class": "holder", "children": [{"type": "column", "class": "bar"}]}
+        ]}
+    ]}));
+    close(ends_at(&stage) - without_bar, 108.0);
+}
+
+#[test]
+fn a_dragged_pager_brings_the_next_page_in_beside_it() {
+    let mut stage = Stage::new(".box { width: 100px; height: 50px; background: #ffffff; } .turns { width: 100px; height: 50px; transition: 1s linear; }");
+    let pager = json!([{"type": "pager", "class": "turns", "children": [
+        {"type": "column", "class": "box"}, {"type": "column", "class": "box"}
+    ]}]);
+    stage.frame(1.0, pager.clone());
+    let at = Pos2::new(50.0, 25.0);
+    assert!(fluxa_ui::pager_at(&stage.context, at));
+    fluxa_ui::drag_pager(&stage.context, -40.0);
+    stage.frame(1.1, pager.clone());
+    stage.frame(1.2, pager);
+    let mut places: Vec<f32> = stage.boxes().iter().map(|(x, _)| *x).collect();
+    places.sort_by(f32::total_cmp);
+    assert_eq!(places.len(), 2);
+    close(places[1] - places[0], 100.0);
 }

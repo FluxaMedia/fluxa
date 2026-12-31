@@ -1,5 +1,29 @@
 use super::*;
 
+const SHOWN_ARTWORK: [&[&str]; 2] = [
+    &["background", "backgroundUrl", "backdrop", "backdropUrl"],
+    &["logo", "logoUrl", "clearLogo"],
+];
+
+fn keep_shown_artwork(shown: &Value, meta: &mut Value) {
+    let Some(meta) = meta.as_object_mut() else {
+        return;
+    };
+    for keys in SHOWN_ARTWORK {
+        let Some(url) = keys
+            .iter()
+            .filter_map(|key| shown.get(key)?.as_str())
+            .find(|url| !url.trim().is_empty())
+        else {
+            continue;
+        };
+        for key in keys {
+            meta.remove(*key);
+        }
+        meta.insert(keys[0].to_owned(), url.into());
+    }
+}
+
 pub(crate) fn complete(
     engine: &mut HeadlessEngine,
     effect_type: &str,
@@ -11,7 +35,7 @@ pub(crate) fn complete(
             if generation == engine.state.runtime.get(GenerationKey::Detail) {
                 engine.state.detail.is_loading = false;
                 if result.status.is_ok() {
-                    let meta = crate::catalog::identity::split_channel_schedule(
+                    let mut meta = crate::catalog::identity::split_channel_schedule(
                         result.value.get("meta").cloned().unwrap_or(Value::Null),
                     );
                     if let Some(kind) = meta.get("type").and_then(Value::as_str)
@@ -21,6 +45,7 @@ pub(crate) fn complete(
                     {
                         engine.state.detail.content_type = kind.to_owned();
                     }
+                    keep_shown_artwork(&engine.state.detail.meta, &mut meta);
                     engine.state.detail.meta = meta;
                     engine.state.detail.error = Value::Null;
                     merge_trailers(engine);

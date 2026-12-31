@@ -151,7 +151,10 @@ pub(crate) fn tree(
             .and_then(Value::as_str)
             .unwrap_or("hover")
     };
-    let behavior = if behavior == "hover" && fluxa_ui::nav_hot() {
+    let behavior = if behavior == "hover"
+        && fluxa_ui::nav_hot()
+        && home.form_factor != UiFormFactorJson::Mobile
+    {
         "expanded"
     } else {
         behavior
@@ -179,6 +182,8 @@ pub(crate) fn tree(
     );
     nav["expanded"] = json!(behavior == "expanded");
     nav["collapsed"] = json!(behavior == "collapsed");
+    nav["tabLabels"] =
+        json!(settings.values.get("navLabels").and_then(Value::as_bool) != Some(false));
     nav["width"] = json!(if behavior == "expanded" { "wide" } else { "" });
     nav["hover"] = json!(
         home.form_factor == UiFormFactorJson::Desktop
@@ -537,7 +542,7 @@ fn rows_identity(
 ) -> RowsKey {
     (
         home.rows.as_ptr() as usize,
-        home.rows.digest(|rows| rows_key(rows)),
+        home_cards_key(home),
         Arc::as_ptr(personal) as usize,
         landscape,
         fluxa_ui::top_numbers_key(),

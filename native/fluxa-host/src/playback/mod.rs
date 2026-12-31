@@ -7,6 +7,8 @@ pub mod gl_video;
 pub mod hdr;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mpv;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod native_video;
 pub(crate) mod player;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod threaded;

@@ -915,3 +915,25 @@ fn season_opens_on_the_one_being_resumed() {
     detail.selected_season = Some(2);
     assert_eq!(detail.current_season(), 2);
 }
+
+#[test]
+fn source_chips_follow_the_addon_list_not_the_reply_order() {
+    let source = |addon: &str| PlayerSource {
+        addon: addon.to_owned(),
+        ..Default::default()
+    };
+    let player = PlayerModel {
+        sources: Some(std::sync::Arc::new(vec![source("Second"), source("Third")])),
+        sources_loading: true,
+        sources_pending: vec!["First".to_owned()],
+        addon_order: ["First", "Second", "Third"].map(str::to_owned).to_vec(),
+        ..Default::default()
+    };
+    assert_eq!(player.addons(), ["First", "Second", "Third"]);
+}
+
+#[test]
+fn specials_show_only_the_episode_number() {
+    let label = crate::play_label("en", None, Some((0, 1, Some("Finding Harry"))));
+    assert_eq!(label, "Play: E1: Finding Harry");
+}

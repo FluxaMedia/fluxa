@@ -101,25 +101,6 @@ fn prefetch_meta(state: &mut RendererState, node: u64, since: Instant) {
     }
 }
 
-pub(crate) fn name_focused(state: &mut RendererState, focusable: &[(u64, fluxa_geom::Rect)]) {
-    let named = state
-        .player
-        .as_ref()
-        .filter(|player| player.controls_visible() && !player.panel_open() && !state.watch_panel)
-        .and_then(|_| state.ui.focused())
-        .filter(|node| !is_bar(*node))
-        .and_then(|node| {
-            let rect = focusable.iter().find(|(id, _)| *id == node)?.1;
-            let rect = rect.shrink(rect.height() * 0.25);
-            let text = semantics::tooltip_label(state, node)?;
-            Some(fluxa_ui::HoverTip { rect, text })
-        });
-    if state.home.hover_tip != named {
-        state.home.hover_tip = named;
-        state.redraw_at = Some(Instant::now());
-    }
-}
-
 pub(crate) fn update(state: &mut RendererState, hovered: Option<(u64, fluxa_geom::Rect)>) {
     let node = hovered
         .map(|(node, _)| node)

@@ -32,6 +32,8 @@ pub struct DetailModel {
     pub similar: Vec<HomeCard>,
     pub franchise: Vec<HomeCard>,
     pub logo_url: Option<String>,
+    pub text_title: bool,
+    pub hero_trailer: bool,
     pub facts: Vec<String>,
     pub episodes: Vec<DetailEpisode>,
     pub cast: Vec<DetailCastMember>,
@@ -612,7 +614,7 @@ pub(crate) fn detail_show_info(meta: &serde_json::Value, language: &str) -> Vec<
     .collect()
 }
 
-pub(crate) fn detail_cast(meta: &serde_json::Value) -> Vec<DetailCastMember> {
+pub fn detail_cast(meta: &serde_json::Value) -> Vec<DetailCastMember> {
     let mut cast = Vec::<DetailCastMember>::new();
     let sources = [
         meta.get("cast"),
@@ -671,6 +673,9 @@ pub(crate) fn detail_facts(
 }
 
 pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailModel {
+    let settings = snapshot
+        .pointer("/settings/values")
+        .unwrap_or(&serde_json::Value::Null);
     let detail = snapshot.get("detail").unwrap_or(&serde_json::Value::Null);
     let meta = detail.get("meta").unwrap_or(&serde_json::Value::Null);
     let id = value_string(detail, "id").unwrap_or_default();
@@ -739,10 +744,10 @@ pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailMod
         background_url: first_value_string(
             meta,
             &[
-                "backdrop",
-                "backdropUrl",
                 "background",
                 "backgroundUrl",
+                "backdrop",
+                "backdropUrl",
                 "fanart",
             ],
         ),
@@ -798,16 +803,19 @@ pub fn detail_model_from_core_snapshot(snapshot: &impl crate::Root) -> DetailMod
             .and_then(serde_json::Value::as_array)
             .map(|items| items.iter().take(24).map(core_home_card).collect())
             .unwrap_or_default(),
-        logo_url: detail
-            .pointer("/fanartArtwork/hdLogo")
-            .and_then(serde_json::Value::as_str)
-            .filter(|url| !url.is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| value_string(meta, "logo")),
+        logo_url: first_value_string(meta, &["logo", "logoUrl", "clearLogo"]).or_else(|| {
+            detail
+                .pointer("/fanartArtwork/hdLogo")
+                .and_then(serde_json::Value::as_str)
+                .filter(|url| !url.is_empty())
+                .map(ToOwned::to_owned)
+        }),
         facts,
         cast: detail_cast(meta),
         crew: detail_crew(meta, &language),
         season_posters: detail_season_posters(meta),
+        text_title: !fluxa_core::preferences::look::detail_clearlogo(settings),
+        hero_trailer: fluxa_core::preferences::look::detail_hero_trailer(settings),
         season_selector: SeasonSelector::from_setting(
             snapshot
                 .pointer("/settings/values/detailSeasonSelectorMode")

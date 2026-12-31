@@ -133,7 +133,9 @@ pub(super) fn source_error<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -
         .and_then(Value::as_str)
         .filter(|code| {
             player.loaded_url.is_none()
-                && (code.starts_with("usenet_") || *code == stream_policy::P2P_DISABLED)
+                && (code.starts_with("usenet_")
+                    || *code == stream_policy::P2P_DISABLED
+                    || *code == fluxa_core::preferences::transfers::WIFI_ONLY_BLOCKED)
         })
 }
 
@@ -197,6 +199,12 @@ pub(super) fn load_resolved(
                 ));
                 video.configure(&settings.values);
                 #[cfg(not(target_arch = "wasm32"))]
+                if let Some(session) = session {
+                    crate::playback::mpv::keep_index_in(
+                        session.storage().dir().join("stream-index"),
+                    );
+                }
+                #[cfg(not(target_arch = "wasm32"))]
                 previews.keep_in(session.and_then(|session| {
                     thumbnail_cache::file(session, snapshot, &player.meta, url)
                 }));
@@ -209,10 +217,8 @@ pub(super) fn load_resolved(
                     ),
                 );
                 gpu.set_hdr_wanted(true);
-                if let Some(at) = player.resume_at.filter(|at| *at > 0.0)
-                    && video.start_at(at)
-                {
-                    player.resume_at = None;
+                if let Some(at) = player.resume_at.filter(|at| *at > 0.0) {
+                    video.start_at(at);
                 }
                 video.load(&gpu.instance, &gpu.device, url);
                 video.command(VideoCommand::Shaders(shader_chain(settings)));
@@ -221,6 +227,7 @@ pub(super) fn load_resolved(
                 sent_style.send_again();
                 apply_subtitle_style(video.as_mut(), &settings.values, fonts, sent_style);
                 player.loaded_url = Some(url.to_owned());
+                player.load_started = Some(Instant::now());
                 previews.loaded();
                 player.trickplay = trickplay;
             }

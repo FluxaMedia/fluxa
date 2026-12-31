@@ -47,7 +47,7 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         .resume
         .as_ref()
         .filter(|_| resume_ratio > 0.0)
-        .map(|card| crate::model::continue_detail(&card.raw, language, false).0)
+        .map(|card| crate::model::continue_detail(&card.raw, language, Default::default()).0)
         .unwrap_or_default();
     let seasons: Vec<_> = detail
         .seasons()
@@ -66,7 +66,8 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
                     .season_posters
                     .iter()
                     .find(|(number, _)| *number == season)
-                    .map(|(_, url)| url),
+                    .map(|(_, url)| url)
+                    .or(detail.poster_url.as_ref()),
             })
         })
         .collect();
@@ -89,7 +90,7 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
             let view = detail.episode_view(episode);
             serde_json::json!({
                 "index": index.to_string(),
-                "label": format!("S{}E{}", episode.season, episode.number),
+                "label": crate::episode_code(episode.season, episode.number, ""),
                 "title": view.title,
                 "overview": view.overview.unwrap_or_default(),
                 "thumb": if view.hide_still { None } else { episode.thumbnail.clone() },
@@ -172,7 +173,8 @@ pub fn detail_data(detail: &DetailModel) -> serde_json::Value {
         "error": detail.streams_error.as_ref().or(detail.error.as_ref()),
         "id": detail.id,
         "title": detail.title,
-        "logo": detail.logo_url,
+        "logo": detail.logo_url.as_ref().filter(|_| !detail.text_title),
+        "heroTrailer": detail.hero_trailer,
         "backdrop": detail.background_url,
         "trailerUrls": detail.trailers,
         "trailerPlaying": detail.trailer.is_some(),

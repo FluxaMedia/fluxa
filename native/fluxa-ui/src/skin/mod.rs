@@ -16,7 +16,7 @@ mod layout;
 mod lazy;
 mod media;
 mod mounted;
-pub use mounted::{
+pub use mounted::{crumble, 
     EditView, MountedSkin, PaintInput, SharedShaper, backdrop_size, episode_still_size, prime,
     set_edit_view,
 };
@@ -28,7 +28,7 @@ mod typography;
 pub use self::inspect::{Inspected, InspectedStyle, inspected, inspecting, set_inspecting, settle_inspected};
 pub use self::reveal::{grid_windows, reveal_shelf_card};
 pub use self::lazy::set_realizer;
-pub use self::media::pager_swipe;
+pub use self::media::{drag_pager, pager_at, release_pager};
 use self::media::*;
 pub use self::media::{
     PlayingVideo, VideoRequest, expanded_trailer, playing_video, set_expanded_trailer, player_video, set_player_video, SeekPreview, set_seek_preview,

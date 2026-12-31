@@ -251,10 +251,13 @@ fn ticket(watch: &Value) -> fluxa_ui::WatchTicket {
             .map(ToOwned::to_owned)
     };
     let episode = match (artwork["season"].as_u64(), artwork["episode"].as_u64()) {
-        (Some(season), Some(episode)) => Some(match text(&artwork["episodeTitle"]) {
-            Some(title) => format!("S{season} · E{episode} · {title}"),
-            None => format!("S{season} · E{episode}"),
-        }),
+        (Some(season), Some(episode)) => {
+            let code = fluxa_ui::episode_code(season as i64, episode as i64, " · ");
+            Some(match text(&artwork["episodeTitle"]) {
+                Some(title) => format!("{code} · {title}"),
+                None => code,
+            })
+        }
         _ => None,
     };
     let members = member_views(watch);

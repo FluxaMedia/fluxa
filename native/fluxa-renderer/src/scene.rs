@@ -62,6 +62,7 @@ pub struct SceneRenderer {
     srgb: bool,
     backdrop: Option<backdrop::Backdrop>,
     presentation: crate::present::Presentation,
+    damage: Option<Vec<[u32; 4]>>,
 }
 
 impl SceneRenderer {
@@ -211,6 +212,7 @@ impl SceneRenderer {
             srgb: format.is_srgb(),
             backdrop: None,
             presentation: Default::default(),
+            damage: None,
         };
         renderer.upload_rgba(device, queue, 0, [1, 1], &[255; 4]);
         renderer.adopt(device, GLYPH_TEXTURE, glyphs);
@@ -291,6 +293,10 @@ impl SceneRenderer {
         self.stats
     }
 
+    pub fn damage(&self) -> Option<Vec<[u32; 4]>> {
+        self.damage.clone()
+    }
+
     pub fn frame(&self) -> Option<&wgpu::Texture> {
         self.frame.as_ref().map(|frame| &frame.texture)
     }
@@ -301,7 +307,10 @@ impl SceneRenderer {
 
     pub fn present(&self, device: &wgpu::Device, target: &wgpu::Texture) -> Option<wgpu::CommandBuffer> {
         let frame = self.frame.as_ref()?;
-        Some(self.presentation.encode(device, &frame.texture, target))
+        Some(
+            self.presentation
+                .encode(device, &frame.texture, target, None),
+        )
     }
 
     pub fn render(
@@ -580,6 +589,7 @@ impl SceneRenderer {
             pass.present(&mut encoder, view, clear, if whole { &[] } else { &scissors });
         }
         self.glass_drawn = backdrop.is_some();
+        self.damage = (!whole).then(|| scissors.clone());
         self.backdrop = backdrop;
         self.stats = Stats {
             pixels: fluxa_scene::area(&scissors),

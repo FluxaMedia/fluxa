@@ -37,10 +37,11 @@ use render::paint::*;
 pub use screens::home::*;
 pub use screens::home_category::{HomeCategory, home_category, set_home_category};
 pub use skin::{
+    crumble,
     EditView, Inspected, InspectedStyle, MountedSkin, PaintInput, PlayingVideo, SeekPreview,
     SharedShaper, SkinFrame, SkinTarget, VideoRequest, backdrop_size, episode_still_size,
-    expanded_trailer, grid_windows, inspected, inspecting, over_video, pager_swipe, player_video,
-    playing_video, prime, reveal_shelf_card, set_edit_view, set_expanded_trailer, set_inspecting,
+    drag_pager, expanded_trailer, grid_windows, inspected, inspecting, over_video, pager_at, player_video,
+    playing_video, prime, release_pager, reveal_shelf_card, set_edit_view, set_expanded_trailer, set_inspecting,
     set_player_video, set_playing_video, set_realizer, set_seek_preview, settle_inspected,
     take_video_request, video_playing,
 };
@@ -99,7 +100,7 @@ pub use screens::guide::{
 };
 pub use screens::player::{
     CONTENT_WARNING_SECONDS, ChapterSpan, NextEpisodeCard, PanelRow, PanelStep, PlayerLit, PlayerModel,
-    PlayerOptions, PlayerPanel, PlayerSource, PlayerToast, SegmentSpan, SkipCard, SkipKind,
+    PlayerOptions, PlayerPanel, PlayerSource, PlayerSpeaker, PlayerToast, SegmentSpan, SkipCard, SkipKind,
     SourceBadge, StatsSection, SyncRole, ToastGauge, format_time, has_recommendations_view,
     has_sources_view, is_sources_modal, player_base, player_cue, player_data, player_data_for,
     player_skinnable, player_toast_data, recommendations_data, set_skin_cue, sources_data,

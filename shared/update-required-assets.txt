@@ -5,6 +5,7 @@ linux-x86_64-rpm
 windows-x86_64
 windows-x86_64-setup
 macos-arm64
+macos-x86_64
 android-mobile-arm64-v8a
 android-mobile-armeabi-v7a
 android-mobile-x86_64

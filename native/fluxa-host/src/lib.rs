@@ -173,6 +173,10 @@ use controls::scroll::*;
 use images::artwork::*;
 pub use playback::audio::{mpv_options, video_plan};
 pub use playback::bridge_video::{BridgeVideo, VideoBridge};
+#[cfg(target_os = "android")]
+pub use playback::native_video::set_java_vm;
+#[cfg(not(target_arch = "wasm32"))]
+pub use playback::native_video::{MediaListener, NativeStage, NativeVideo};
 use render::frame::*;
 use render::gpu::*;
 use render::layout::*;
@@ -187,7 +191,7 @@ pub type PrePresent = Arc<dyn Fn() + Send + Sync>;
 pub use controls::semantics::{AccessNode, AccessTree, Role};
 pub use playback::player::{
     DeviceOpener, PlaybackStats, SpeechEnergy, Thumbnail, ThumbnailPlan, ThumbnailProgress, VoiceActivity,
-    TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack,
+    ExtractedSubtitle, TrackSelection, VideoBackend, VideoCommand, VideoStatus, VideoTrack,
 };
 
 static GPU_WAIT_LOGS: AtomicU32 = AtomicU32::new(0);
@@ -231,6 +235,7 @@ struct RendererState {
     prefetched: Option<String>,
     touch_start: Option<[f32; 2]>,
     pointer_down_at: [f32; 2],
+    pointer_slid: bool,
     player_tap: Option<(Instant, bool, bool)>,
     touch_last: Option<[f32; 2]>,
     touch_last_at: Option<Instant>,
@@ -239,6 +244,7 @@ struct RendererState {
     touch_anchor_ms: Option<u64>,
     pointer_event_ms: Option<u64>,
     touch_scrolled: bool,
+    pager_grabbed: bool,
     mouse_pan: bool,
     nav_drag: Option<controls::input::NavDrag>,
     touch_down_at: Option<Instant>,
@@ -335,6 +341,7 @@ struct RendererState {
     watch_panel: bool,
     window_fullscreen: bool,
     pip: bool,
+    external_display: bool,
     stream_badges: menus::stream_badges::State,
     applied_app_icon: Option<String>,
     updates: system::updates::State,
@@ -496,6 +503,10 @@ pub fn take_haptic() -> u8 {
     fluxa_ui::take_haptic()
 }
 
+pub fn set_network_metered(metered: bool) {
+    fluxa_effects::set_network_metered(metered);
+}
+
 pub fn set_reduce_motion(reduced: bool) {
     fluxa_ui::set_reduce_motion(reduced);
 }
@@ -537,6 +548,7 @@ impl FluxaHost {
             prefetched: None,
             touch_start: None,
             pointer_down_at: [0.0; 2],
+            pointer_slid: false,
             player_tap: None,
             touch_last: None,
             touch_last_at: None,
@@ -545,6 +557,7 @@ impl FluxaHost {
             touch_anchor_ms: None,
             pointer_event_ms: None,
             touch_scrolled: false,
+            pager_grabbed: false,
             mouse_pan: false,
             nav_drag: None,
             touch_down_at: None,
@@ -641,6 +654,7 @@ impl FluxaHost {
             watch_panel: false,
             window_fullscreen: false,
             pip: false,
+            external_display: false,
             stream_badges: Default::default(),
             applied_app_icon: None,
             updates: Default::default(),
@@ -723,11 +737,15 @@ impl FluxaHost {
 
     pub fn set_keyboard_inset(&self, inset_dp: f32) {
         self.with_state(|state| {
+            let before = state.keyboard_inset;
             state.keyboard_inset = if inset_dp.is_finite() {
                 inset_dp.max(0.0)
             } else {
                 0.0
             };
+            if state.keyboard_inset > before {
+                render::layout::reveal_field(state);
+            }
         });
     }
 
@@ -777,7 +795,9 @@ impl FluxaHost {
     }
 
     pub fn set_platform(&self, platform: &str) {
-        let Some(platform) = fluxa_ui::UiPlatform::parse(platform) else {
+        let Some(platform) =
+            render::preview::platform().or_else(|| fluxa_ui::UiPlatform::parse(platform))
+        else {
             return;
         };
         self.with_state(|state| {
@@ -861,6 +881,7 @@ impl FluxaHost {
     pub fn start_session(&self, data_dir: PathBuf) -> Result<(), String> {
         load_user_theme(&data_dir);
         skins::load(&data_dir);
+        playback::player::themes::keep_in(data_dir.join("theme-prints"));
         #[cfg(target_os = "android")]
         fluxa_mpv::set_scratch_dir(data_dir.clone());
         let storage = Storage::open(data_dir.clone())?;
@@ -928,6 +949,11 @@ impl FluxaHost {
         self.with_state(|state| state.video = Some(backend));
     }
 
+    pub fn close_video(&self) {
+        let video = self.with_state(|state| state.video.take());
+        drop(video);
+    }
+
     pub fn wants_landscape(&self) -> bool {
         self.peek(|state| {
             state
@@ -955,7 +981,7 @@ impl FluxaHost {
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(true);
             match state.player.as_ref() {
-                Some(player) if enabled && player.can_pip() => 1 + player.status.paused as i32,
+                Some(player) if enabled && !state.external_display && player.can_pip() => 1 + player.status.paused as i32,
                 _ => 0,
             }
         })
@@ -964,6 +990,10 @@ impl FluxaHost {
 
     pub fn set_pip(&self, on: bool) {
         self.peek(|state| state.pip = on);
+    }
+
+    pub fn set_external_display(&self, on: bool) {
+        self.peek(|state| state.external_display = on);
     }
 
     pub fn set_window_fullscreen(&self, on: bool) {
@@ -1225,6 +1255,68 @@ mod tests {
             assert_eq!(controls::input::active_route(state), Route::Library);
             playback::player::expand(state);
             assert_eq!(controls::input::active_route(state), Route::Player);
+        });
+    }
+
+    fn released_on(host: &FluxaHost, path: &[f32], list_max: f32) -> Vec<f32> {
+        host.with_state(|state| {
+            state.player = Some(playback::player::PlayerSession::new(json!({})));
+            state.scroll_regions = (
+                Route::Player,
+                vec![fluxa_ui::ScrollRegion {
+                    id: fluxa_ui::ScrollId::Pane(0),
+                    axis: fluxa_ui::ScrollAxis::Vertical,
+                    rect: fluxa_ui::gfx::Rect::from_min_max(Pos2::ZERO, Pos2::new(400.0, 800.0)),
+                    max: list_max,
+                    lead: 0.0,
+                }],
+            );
+        });
+        host.pointer(PointerPhase::Down, 200.0, path[0]);
+        for y in &path[1..] {
+            host.pointer(PointerPhase::Move, 200.0, *y);
+        }
+        host.pointer(PointerPhase::Up, 200.0, path[path.len() - 1]);
+        host.with_state(|state| {
+            state
+                .input_events
+                .iter()
+                .filter_map(|event| match event {
+                    fluxa_input::Event::PointerButton { pos, pressed: false, .. } => Some(pos.y),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn dragging_the_source_list_never_picks_a_source() {
+        for list_max in [500.0, 0.0] {
+            let host = FluxaHost::new(1.0, None);
+            assert_eq!(released_on(&host, &[400.0, 380.0, 340.0], list_max), [-1.0]);
+            let host = FluxaHost::new(1.0, None);
+            assert_eq!(released_on(&host, &[400.0, 380.0, 400.0], list_max), [-1.0]);
+        }
+    }
+
+    #[test]
+    fn a_slightly_shaky_tap_still_picks_a_source() {
+        let host = FluxaHost::new(1.0, None);
+        assert_eq!(released_on(&host, &[400.0, 404.0], 500.0), [404.0]);
+    }
+
+    #[test]
+    fn a_touch_the_system_takes_over_is_not_a_tap() {
+        let host = FluxaHost::new(1.0, None);
+        host.with_state(|state| state.player = Some(playback::player::PlayerSession::new(json!({}))));
+        host.pointer(PointerPhase::Down, 200.0, 400.0);
+        host.pointer_cancelled(200.0, 400.0);
+        host.with_state(|state| {
+            assert!(!state.input_events.iter().any(|event| matches!(
+                event,
+                fluxa_input::Event::PointerButton { pos, pressed: false, .. } if pos.y == 400.0
+            )));
         });
     }
 }

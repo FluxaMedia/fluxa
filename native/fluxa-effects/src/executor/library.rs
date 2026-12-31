@@ -48,6 +48,7 @@ impl EffectExecutor {
             .raw_continue_watching(profile_id, profile, prefs, source)
             .await?;
         let items = self.with_card_basics(items);
+        let items = self.with_tmdb_cards(profile_id, profile, items).await;
         Ok(self.annotate_episode_status(profile_id, items).await)
     }
 
@@ -224,11 +225,17 @@ impl EffectExecutor {
             .or_else(|| effect_profile?.get("integrationLibrarySource")?.as_str())
             .unwrap_or("local");
         if source == "nuvio" {
-            return self
+            let library = self
                 .read_nuvio_library(profile_id, effect_profile)
                 .await?
-                .map(|library| self.with_library_basics(library))
-                .ok_or_else(|| "Nuvio account is not connected to the active profile".to_owned());
+                .ok_or_else(|| "Nuvio account is not connected to the active profile".to_owned())?;
+            let profile = match effect_profile {
+                Some(profile) => profile.clone(),
+                None => self.stored_profile(profile_id),
+            };
+            return Ok(self
+                .with_library_basics(profile_id, &profile, library)
+                .await);
         }
         if providers::is_provider(source) {
             let profile = match effect_profile {
@@ -238,9 +245,11 @@ impl EffectExecutor {
             let snapshot = self
                 .read_provider_library(source, profile_id, &profile)
                 .await?;
-            return core_value("normalizeLibraryDocument", snapshot)
-                .map(|library| self.with_library_basics(library))
-                .ok_or_else(|| "Something went wrong. Please try again.".to_owned());
+            let library = core_value("normalizeLibraryDocument", snapshot)
+                .ok_or_else(|| "Something went wrong. Please try again.".to_owned())?;
+            return Ok(self
+                .with_library_basics(profile_id, &profile, library)
+                .await);
         }
         let stored_library = self
             .storage
@@ -262,12 +271,24 @@ impl EffectExecutor {
                 object.insert("continueWatching".to_owned(), continue_watching);
             }
         }
-        Ok(self.with_library_basics(library))
+        let profile = match effect_profile {
+            Some(profile) => profile.clone(),
+            None => self.stored_profile(profile_id),
+        };
+        Ok(self
+            .with_library_basics(profile_id, &profile, library)
+            .await)
     }
 
-    fn with_library_basics(&self, mut library: Value) -> Value {
+    async fn with_library_basics(
+        &self,
+        profile_id: &str,
+        profile: &Value,
+        mut library: Value,
+    ) -> Value {
         if let Some(items) = library.get_mut("continueWatching") {
-            *items = self.with_card_basics(items.take());
+            let basics = self.with_card_basics(items.take());
+            *items = self.with_tmdb_cards(profile_id, profile, basics).await;
         }
         library
     }
@@ -443,6 +464,8 @@ impl EffectExecutor {
                     .collect::<Vec<_>>();
                 json!({
                     "watchlist": updated.get("watchlist").cloned().unwrap_or_else(|| json!([])),
+                    "completed": updated.get("completed").cloned().unwrap_or_else(|| json!([])),
+                    "watched": updated.get("watched").cloned().unwrap_or_else(|| json!({})),
                     "localWatchedVideoIds": local_watched_video_ids,
                 })
             }

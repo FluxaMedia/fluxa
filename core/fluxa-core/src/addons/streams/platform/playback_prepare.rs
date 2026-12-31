@@ -91,7 +91,10 @@ fn playback_title(meta: Option<&Value>, episode: Option<&Value>, stream: &Value)
         .and_then(Value::as_str);
     let episode_line = match (season, episode_number) {
         (Some(season), Some(number)) => {
-            let prefix = format!("S{season}:E{number}");
+            let prefix = match season {
+                0 => format!("E{number}"),
+                _ => format!("S{season}:E{number}"),
+            };
             Some(
                 match episode_name.filter(|value| !value.trim().is_empty()) {
                     Some(name) => format!("{prefix} {}", name.trim()),

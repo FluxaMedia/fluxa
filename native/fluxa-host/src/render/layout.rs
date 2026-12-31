@@ -729,6 +729,17 @@ pub(crate) fn sync_expanded(state: &mut RendererState) {
     }
 }
 
+pub(crate) fn reveal_field(state: &mut RendererState) {
+    let typing = state
+        .ui
+        .focused()
+        .and_then(|node| state.ui.node(node))
+        .is_some_and(|node| node.kind == UiNodeKind::Input);
+    if typing {
+        ensure_focused_visible(state);
+    }
+}
+
 pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
     let Some(focused) = state.ui.focused() else {
         return;
@@ -761,7 +772,8 @@ pub(crate) fn ensure_focused_visible(state: &mut RendererState) {
         state.home.form_factor.into(),
     )
     .with_platform(state.home.platform)
-    .with_safe_bottom(state.safe_bottom);
+    .with_safe_bottom(state.safe_bottom)
+    .with_keyboard(state.keyboard_inset);
     if crate::skins::canonical(focused) == fluxa_ui::NODE_DETAIL_BACK
         && state.route == Route::Detail
     {

@@ -73,12 +73,20 @@ pub fn record(url: &str, start: f64, length: f64) -> Option<Vec<i16>> {
     Some(samples)
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubtitleLine {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+    pub ass: Option<String>,
+}
+
 pub fn subtitle_lines(
     url: &str,
     track: &str,
     start: f64,
     length: f64,
-) -> Option<Vec<(f64, f64, String)>> {
+) -> Option<Vec<SubtitleLine>> {
     let options = [
         ("sid", track),
         ("ao", "null"),
@@ -114,7 +122,7 @@ fn finished(api: &MpvApi, handle: *mut MpvHandle) -> bool {
     code >= 0 && eof != 0
 }
 
-fn lines(api: &MpvApi, handle: *mut MpvHandle) -> Option<Vec<(f64, f64, String)>> {
+fn lines(api: &MpvApi, handle: *mut MpvHandle) -> Option<Vec<SubtitleLine>> {
     let mut node = MpvNode {
         data: MpvNodeData { int64: 0 },
         format: 0,
@@ -151,23 +159,30 @@ unsafe fn children(node: &MpvNode, format: c_int) -> &[MpvNode] {
     unsafe { std::slice::from_raw_parts(list.values, list.count.max(0) as usize) }
 }
 
-unsafe fn line(entry: &MpvNode) -> Option<(f64, f64, String)> {
+unsafe fn line(entry: &MpvNode) -> Option<SubtitleLine> {
     let values = unsafe { children(entry, MPV_FORMAT_NODE_MAP) };
     let keys = unsafe { entry.data.list.as_ref() }?.keys;
-    let (mut start, mut end, mut text) = (None, None, None);
+    let (mut start, mut end, mut text, mut ass) = (None, None, None, None);
+    let string = |value: &MpvNode| {
+        let value = unsafe { CStr::from_ptr(value.data.string) };
+        value.to_string_lossy().into_owned()
+    };
     for (index, value) in values.iter().enumerate() {
         let key = unsafe { CStr::from_ptr(*keys.add(index)) };
         match (key.to_bytes(), value.format) {
             (b"start", MPV_FORMAT_DOUBLE) => start = Some(unsafe { value.data.double }),
             (b"end", MPV_FORMAT_DOUBLE) => end = Some(unsafe { value.data.double }),
-            (b"text", MPV_FORMAT_STRING) => {
-                let value = unsafe { CStr::from_ptr(value.data.string) };
-                text = Some(value.to_string_lossy().into_owned());
-            }
+            (b"text", MPV_FORMAT_STRING) => text = Some(string(value)),
+            (b"ass-full", MPV_FORMAT_STRING) => ass = Some(string(value)),
             _ => {}
         }
     }
-    Some((start?, end?, text?))
+    Some(SubtitleLine {
+        start: start?,
+        end: end?,
+        text: text?,
+        ass,
+    })
 }
 
 fn run(url: &str, start: f64, length: f64) -> Option<SpeechEnergy> {
