@@ -56,7 +56,8 @@ pub fn faces() -> Vec<Face> {
             data: bytes.to_vec(),
         });
     }
-    #[cfg(windows)]
+    // Current Noto Color Emoji packages on Linux hold COLRv1 glyphs, which the text renderer cannot draw.
+    #[cfg(any(windows, all(target_os = "linux", not(target_arch = "arm"))))]
     faces.push(Face {
         family: None,
         weight: 400.0,

@@ -668,3 +668,22 @@ fn scene_stats_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("FLUXA_SCENE_STATS").is_some())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emoji_are_drawn_in_colour() {
+        let style = fluxa_text::Style {
+            size: 16.0,
+            weight: 400.0,
+            line_height: 1.2,
+            align: fluxa_text::Align::Start,
+            lines: 1,
+        };
+        let shaped = build_shaper().shape("🔥", style, None);
+        let slot = GlyphAtlas::new().slot(&shaped.glyphs[0], 1.0, 0);
+        assert!(slot.is_some_and(|slot| slot.color));
+    }
+}
