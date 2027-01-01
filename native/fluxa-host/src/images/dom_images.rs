@@ -20,6 +20,8 @@ static LATEST: Mutex<Published> = Mutex::new(Published {
     dirty: false,
 });
 
+static LAUNCH: Mutex<Option<([f32; 4], f32)>> = Mutex::new(None);
+
 struct Published {
     json: String,
     dirty: bool,
@@ -34,6 +36,8 @@ struct DomImage<'a> {
     contain: bool,
     anchor: [f32; 2],
     video: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launch: Option<f32>,
 }
 
 pub fn set_enabled(enabled: bool) {
@@ -83,8 +87,15 @@ pub fn take() -> Option<String> {
     Some(latest.json.clone())
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn show_launch(clip: Option<([f32; 4], f32)>) {
+    if let Ok(mut launch) = LAUNCH.lock() {
+        *launch = clip;
+    }
+}
+
 pub(crate) fn lift(scene: &Scene) {
-    let list: Vec<DomImage> = scene
+    let mut list: Vec<DomImage> = scene
         .holes()
         .map(|(rect, radius, clip, plane)| DomImage {
             url: &plane.url,
@@ -94,8 +105,23 @@ pub(crate) fn lift(scene: &Scene) {
             contain: plane.contain,
             anchor: plane.anchor,
             video: plane.video,
+            launch: None,
         })
         .collect();
+    if let Ok(launch) = LAUNCH.lock()
+        && let Some((rect, opacity)) = *launch
+    {
+        list.push(DomImage {
+            url: "",
+            rect,
+            clip: rect,
+            radius: 0.0,
+            contain: true,
+            anchor: [0.5, 0.5],
+            video: false,
+            launch: Some(opacity),
+        });
+    }
     let Ok(json) = serde_json::to_string(&list) else {
         return;
     };

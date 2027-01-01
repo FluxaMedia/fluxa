@@ -9,10 +9,7 @@ struct Decoded {
     image: fluxa_ui::gfx::ColorImage,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 type Frames = std::sync::mpsc::Receiver<Decoded>;
-#[cfg(target_arch = "wasm32")]
-type Frames = Box<dyn Iterator<Item = Decoded> + Send>;
 
 #[derive(Default)]
 pub(crate) struct LaunchClip {
@@ -40,7 +37,6 @@ fn clip() -> impl Iterator<Item = Decoded> {
     .fuse()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn decode_ahead() -> Frames {
     let (sender, receiver) = std::sync::mpsc::sync_channel(4);
     std::thread::spawn(move || {
@@ -53,19 +49,8 @@ fn decode_ahead() -> Frames {
     receiver
 }
 
-#[cfg(target_arch = "wasm32")]
-fn decode_ahead() -> Frames {
-    Box::new(clip())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn ready(frames: &mut Frames) -> Option<Decoded> {
     frames.try_recv().ok()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn ready(frames: &mut Frames) -> Option<Decoded> {
-    frames.next()
 }
 
 impl LaunchClip {

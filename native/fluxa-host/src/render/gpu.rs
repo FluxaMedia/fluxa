@@ -1,4 +1,5 @@
 mod assets;
+#[cfg_attr(target_arch = "wasm32", path = "gpu/launch_web.rs")]
 mod launch;
 mod layers;
 use crate::skins::Screens;
@@ -119,4 +120,3 @@ impl Gpu {
         self.ui.request_repaint();
     }
 }
-

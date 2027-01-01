@@ -27,6 +27,7 @@ scripts/build-betterass-web.sh
 rm -rf "$out"
 mkdir -p "$out"
 cp -r "$www"/. "$out"/
+cp native/fluxa-host/assets/launch.webp "$out"/
 rm -f "$out/pkg/.gitignore" "$out/pkg/betterass.stamp"
 mkdir -p "$out/fonts"
 cp native/fluxa-ui/fonts/{manrope_regular,manrope_bold,noto_sans_arabic_*,noto_sans_hebrew_*,twemoji_colr}.ttf "$out/fonts/"

@@ -281,6 +281,14 @@ impl Gpu {
             launching = fluxa_ui::launch_holds(elapsed);
             if elapsed < fluxa_ui::LAUNCH_SECONDS {
                 let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, elapsed);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let clip = fluxa_ui::launch_clip_rect(viewport);
+                    crate::images::dom_images::show_launch(Some((
+                        [clip.min.x, clip.min.y, clip.width(), clip.height()],
+                        fluxa_ui::launch_veil(elapsed),
+                    )));
+                }
                 updates.push((
                     LAUNCH,
                     Some(fluxa_ui::launch_nodes(viewport, frame, elapsed)),
@@ -288,6 +296,8 @@ impl Gpu {
                 context.request_repaint();
             } else {
                 fluxa_ui::HomeAssets::release_launch(&mut assets);
+                #[cfg(target_arch = "wasm32")]
+                crate::images::dom_images::show_launch(None);
             }
             let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> =
                 specs.iter().map(layers::Spec::shown).collect();
