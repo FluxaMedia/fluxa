@@ -72,6 +72,7 @@ namespace EsProbe
             string file = parts.Length > 0 ? (parts[0].StartsWith("/") || parts[0].Contains("://") ? parts[0] : Path.Combine(data, parts[0])) : Path.Combine(data, "test.mkv");
             int seconds = parts.Length > 1 ? int.Parse(parts[1]) : 30;
             string extra = parts.Length > 2 ? string.Join(" ", parts.Skip(2)) : "";
+            if (parts.Length > 0 && parts[0] == "none") { Control(res, data, seconds, extra, gl); return; }
 
             try
             {
@@ -254,6 +255,34 @@ namespace EsProbe
             Mem("destroyed +10s");
             GC.KeepAlive(onUpdate);
             GC.KeepAlive(proc);
+            Log.Line("mpv RESULT done");
+        }
+
+        private static void Control(string res, string data, int seconds, string extra, GlSink gl)
+        {
+            IntPtr crash = NativeLibrary.Load(Path.Combine(res, "libcrash.so"));
+            var install = Marshal.GetDelegateForFunctionPointer<CrashInstall>(NativeLibrary.GetExport(crash, "crash_install"));
+            string crashFile = Path.Combine(data, "crash.txt");
+            if (File.Exists(crashFile)) Log.Line("mpv previous crash: " + File.ReadAllText(crashFile).Replace('\n', '|'));
+            File.Delete(crashFile);
+            install(crashFile);
+            int size = extra.StartsWith("ballast=") ? int.Parse(extra.Substring(8)) << 20 : 0;
+            IntPtr ballast = size > 0 ? Marshal.AllocHGlobal(size) : IntPtr.Zero;
+            for (int at = 0; at < size; at += 4096) Marshal.WriteByte(ballast, at, (byte)(at >> 12));
+            Mem("control playing");
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < seconds * 1000L)
+            {
+                gl.Invoke(() => gl.Swap());
+                Thread.Sleep(40);
+            }
+            if (size > 0) Marshal.FreeHGlobal(ballast);
+            Mem("destroyed");
+            for (int tick = 1; tick <= 100; tick++)
+            {
+                Thread.Sleep(100);
+                Mem("destroyed +" + tick * 100 + "ms");
+            }
             Log.Line("mpv RESULT done");
         }
 
