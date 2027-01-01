@@ -389,7 +389,6 @@ fn newest(requests: &std::sync::mpsc::Receiver<Request>) -> Option<Request> {
     Some(request)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 const HOME_BURST: std::time::Duration = std::time::Duration::from_millis(200);
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -505,6 +504,8 @@ pub(crate) struct Projector {
     discover_cache: DiscoverCache,
     provider_cache: ProviderCache,
     ready: Option<Projected>,
+    deferred: Option<Request>,
+    partial_sent: Option<web_time::Instant>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -516,30 +517,46 @@ impl Projector {
             discover_cache: DiscoverCache::default(),
             provider_cache: ProviderCache::default(),
             ready: None,
+            deferred: None,
+            partial_sent: None,
         }
     }
 
     pub fn submit(&mut self, request: Request) {
-        let home = project_home(&request, &mut self.hero_cache, &mut self.home_memo);
+        self.deferred = Some(request.clone());
         let light = project_light(request, &mut self.discover_cache, &mut self.provider_cache);
-        let mut next = self.ready.take().unwrap_or_default();
-        next.light = Some(light);
-        if home.is_some() {
-            next.home = home;
-        }
-        self.ready = Some(next);
+        self.ready.get_or_insert_default().light = Some(light);
     }
 
     pub fn take(&mut self) -> Option<Projected> {
+        if self.home_due()
+            && let Some(request) = self.deferred.take()
+        {
+            let home = project_home(&request, &mut self.hero_cache, &mut self.home_memo);
+            self.partial_sent = home
+                .as_ref()
+                .filter(|projected| projected.home.is_loading || projected.home.pending_feeds > 0)
+                .map(|_| web_time::Instant::now());
+            if home.is_some() {
+                self.ready.get_or_insert_default().home = home;
+            }
+        }
         self.ready.take()
     }
 
     pub fn pending(&self) -> bool {
-        false
+        self.deferred.is_some()
     }
 
     pub fn ready(&self) -> bool {
-        self.ready.is_some()
+        self.ready.is_some() || self.home_due()
+    }
+
+    fn home_due(&self) -> bool {
+        self.deferred.is_some()
+            && self
+                .partial_sent
+                .is_none_or(|sent| sent.elapsed() >= HOME_BURST)
     }
 }
 
