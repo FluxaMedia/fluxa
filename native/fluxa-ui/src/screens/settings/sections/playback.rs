@@ -64,7 +64,7 @@ pub(in super::super) const SOURCES_SETTINGS: [SettingsRow; 9] = [
     row(
         "Stream selection",
         "streamSourceSelectionMode",
-        &["manual", "first", "regex"],
+        &["manual", "best", "first", "regex"],
     ),
     row("Prefer binge group", "tryBingeGroup", &[]),
     row("Retry next source", "autoRetryNextSource", &[]),

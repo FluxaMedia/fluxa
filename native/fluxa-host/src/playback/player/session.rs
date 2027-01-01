@@ -4,6 +4,7 @@ use crate::Snapshot;
 pub(crate) struct PlayerSession {
     pub(crate) external: Option<handoff::Handoff>,
     pub(crate) external_supported: bool,
+    pub(crate) screen_height: u32,
     pub(crate) send_outside: bool,
     pub(crate) stale: Option<Value>,
     pub(super) stale_until: Instant,
@@ -170,14 +171,21 @@ impl PlayerSession {
         self.sources = None;
     }
 
-    pub(crate) fn play_file(&mut self, stream: &Value, file: &fluxa_core::source_files::SourceFile) {
+    pub(crate) fn play_file(
+        &mut self,
+        stream: &Value,
+        file: &fluxa_core::source_files::SourceFile,
+    ) {
         let Some(hash) = fluxa_core::debrid::torrent_of(stream) else {
             return;
         };
         let mut stream = stream.clone();
         if let Some(fields) = stream.as_object_mut() {
             fields.retain(|key, _| {
-                !matches!(key.as_str(), "url" | "playableUrl" | "fileIdx" | "effectiveFilename")
+                !matches!(
+                    key.as_str(),
+                    "url" | "playableUrl" | "fileIdx" | "effectiveFilename"
+                )
             });
             fields.insert("infoHash".to_owned(), json!(hash));
             fields.insert("title".to_owned(), json!(file.name()));
@@ -208,7 +216,9 @@ impl PlayerSession {
         let playing = self.meta.get("lastVideoId");
         let season = file.season.or_else(|| {
             let of_playing = videos.iter().find(|video| video.get("id") == playing);
-            let season = of_playing.and_then(|video| number(video, "season")).unwrap_or(1);
+            let season = of_playing
+                .and_then(|video| number(video, "season"))
+                .unwrap_or(1);
             (file.kind == Kind::Episode).then_some(season)
         });
         let by_number = file.episode.zip(season).and_then(|(episode, season)| {
@@ -218,21 +228,30 @@ impl PlayerSession {
             })
         });
         let plain = |text: &str| -> String {
-            text.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+            text.chars()
+                .filter(|letter| letter.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect()
         };
         let name = plain(&file.label());
         let title = |video: &Value| {
             let title = video.get("title").or_else(|| video.get("name"))?.as_str()?;
             Some(plain(title)).filter(|title| {
                 title.chars().count() >= 8
-                    && !["episode", "special", "ova"].iter().any(|word| title.starts_with(word))
+                    && !["episode", "special", "ova"]
+                        .iter()
+                        .any(|word| title.starts_with(word))
                     && name.contains(title.as_str())
             })
         };
         by_number
             .or_else(|| {
-                let named = videos.iter().filter_map(|video| Some((title(video)?.len(), video)));
-                named.max_by_key(|(length, _)| *length).map(|(_, video)| video)
+                let named = videos
+                    .iter()
+                    .filter_map(|video| Some((title(video)?.len(), video)));
+                named
+                    .max_by_key(|(length, _)| *length)
+                    .map(|(_, video)| video)
             })?
             .get("id")
             .cloned()
@@ -294,6 +313,7 @@ impl PlayerSession {
         Self {
             external: None,
             external_supported: false,
+            screen_height: 1080,
             send_outside: false,
             stale: None,
             stale_until: Instant::now() + STALE_GRACE,
@@ -674,12 +694,7 @@ impl PlayerSession {
     }
 
     pub(super) fn listed_streams(&self) -> Vec<Value> {
-        let mut streams: Vec<Value> = self
-            .stream_parts
-            .values()
-            .flatten()
-            .cloned()
-            .collect();
+        let mut streams: Vec<Value> = self.stream_parts.values().flatten().cloned().collect();
         if let Some(source) = self.meta.get("partySource").and_then(|source| {
             serde_json::from_value::<fluxa_core::player::party::PartySource>(source.clone()).ok()
         }) {

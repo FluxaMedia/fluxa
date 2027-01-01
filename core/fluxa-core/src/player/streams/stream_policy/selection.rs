@@ -13,6 +13,7 @@ pub(crate) struct StreamSelectionItem {
     binge_group: Option<String>,
     filename: Option<String>,
     effective_filename: Option<String>,
+    uncached: bool,
 }
 impl StreamSelectionItem {
     pub(crate) fn matches_episode(&self, video_id: &str) -> bool {
@@ -78,6 +79,7 @@ fn stream_selection_item_from_value(v: &Value) -> StreamSelectionItem {
             .get("effectiveFilename")
             .and_then(Value::as_str)
             .map(str::to_string),
+        uncached: v["behaviorHints"]["cached"] == false,
     }
 }
 pub(crate) fn index_of_first_playable<F>(
@@ -92,6 +94,109 @@ where
         .iter()
         .position(|stream| stream.is_playable_for_episode(video_id) && predicate(stream))
 }
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Device {
+    pub(crate) max_height: Option<u32>,
+    pub(crate) max_channels: Option<u32>,
+}
+
+impl Device {
+    pub(crate) fn from_value(value: &Value) -> Self {
+        let number = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+        };
+        Self {
+            max_height: number("maxHeight"),
+            max_channels: number("maxChannels"),
+        }
+    }
+}
+
+const QUALITY_ORDER: [&str; 9] = [
+    "BluRay REMUX",
+    "BluRay",
+    "WEB-DL",
+    "WEBRip",
+    "HDRip",
+    "HC HD-Rip",
+    "DVD REMUX",
+    "DVDRip",
+    "HDTV",
+];
+const CAMERA_COPIES: [&str; 4] = ["CAM", "TS", "TC", "SCR"];
+
+fn device_rank(
+    stream: &StreamSelectionItem,
+    device: Device,
+) -> (bool, bool, bool, u32, usize, bool) {
+    let parsed = fluxa_streamkit::parse::parse_file(
+        stream
+            .effective_filename
+            .as_deref()
+            .or(stream.filename.as_deref())
+            .unwrap_or(&stream.selection_text()),
+    );
+    let label = fluxa_streamkit::parse::parse_file(&stream.selection_text());
+    let height = parsed
+        .resolution
+        .or(label.resolution)
+        .and_then(|text| text.trim_end_matches('p').parse::<u32>().ok())
+        .unwrap_or(0);
+    let quality = parsed.quality.or(label.quality);
+    let camera = quality
+        .as_deref()
+        .is_some_and(|q| CAMERA_COPIES.contains(&q));
+    let quality = quality
+        .and_then(|q| QUALITY_ORDER.iter().position(|name| *name == q))
+        .map_or(0, |at| QUALITY_ORDER.len() - at);
+    let too_big = device.max_height.is_some_and(|max| height > max);
+    let channels_fit = device.max_channels.is_none_or(|max| {
+        max > 2
+            || !parsed
+                .audio_channels
+                .iter()
+                .any(|c| c == "7.1" || c == "5.1")
+    });
+    (
+        !stream.uncached,
+        !camera,
+        !too_big,
+        if too_big { u32::MAX - height } else { height },
+        quality,
+        channels_fit,
+    )
+}
+
+fn best_index(streams: &[StreamSelectionItem], video_id: &str, device: Device) -> Option<usize> {
+    let mut best: Option<(usize, _)> = None;
+    for (index, stream) in streams.iter().enumerate() {
+        if !stream.is_playable_for_episode(video_id) {
+            continue;
+        }
+        let rank = device_rank(stream, device);
+        if best.as_ref().is_none_or(|(_, top)| rank > *top) {
+            best = Some((index, rank));
+        }
+    }
+    best.map(|(index, _)| index)
+}
+
+pub(crate) fn best_stream_index(
+    streams: &[Value],
+    video_id: &str,
+    device: &Value,
+) -> Option<usize> {
+    let items: Vec<StreamSelectionItem> = streams
+        .iter()
+        .map(stream_selection_item_from_value)
+        .collect();
+    best_index(&items, video_id, Device::from_value(device))
+}
+
 pub(crate) fn manual_stream_index(
     streams: &[StreamSelectionItem],
     video_id: &str,
@@ -199,6 +304,11 @@ fn select_stream_index_inner(
                 return index as i32;
             }
         }
+        SourceSelectionMode::Best => {
+            if let Some(index) = best_index(streams, current_video_id, Device::default()) {
+                return index as i32;
+            }
+        }
         SourceSelectionMode::Manual | SourceSelectionMode::Picked => {}
     }
 
@@ -248,6 +358,20 @@ mod tests {
             json!({"title": "Show (Japanese)", "playableUrl": "https://a/2", "bingeGroup": "jp"}),
         ];
         select_stream_index_values(&streams, video_id, 0, None, title, mode.into(), None, group)
+    }
+
+    #[test]
+    fn best_pick_stays_within_the_screen_and_skips_uncached() {
+        let streams = [
+            json!({"title": "Film.2001.2160p.WEB-DL", "playableUrl": "https://a/1"}),
+            json!({"title": "Film.2001.1080p.BluRay", "playableUrl": "https://a/2", "behaviorHints": {"cached": false}}),
+            json!({"title": "Film.2001.1080p.WEB-DL", "playableUrl": "https://a/3"}),
+            json!({"title": "Film.2001.720p.BluRay", "playableUrl": "https://a/4"}),
+        ];
+        let pick = |device| best_stream_index(&streams, "tt0000001", &device);
+        assert_eq!(pick(json!({"maxHeight": 1080})), Some(2));
+        assert_eq!(pick(json!({"maxHeight": 2160})), Some(0));
+        assert_eq!(pick(json!({})), Some(0));
     }
 
     #[test]

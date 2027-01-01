@@ -34,14 +34,24 @@ pub(super) fn pick_another_source(state: &mut RendererState) {
         .push(NativeAction::StartPlayback { item });
 }
 
+fn screen_height(size: [u32; 2]) -> u32 {
+    match size[0].max(size[1]) {
+        3500.. => 2160,
+        2500.. => 1440,
+        _ => 1080,
+    }
+}
+
 pub(crate) fn pump(state: &mut RendererState) {
     fall_back_to_sources(state);
     input::keep_seek_focus(state);
     handoff::tick(state);
     let external_supported =
         fluxa_ui::external_player_applies(crate::controls::input::logical_viewport(state));
+    let screen_height = screen_height(state.size);
     if let Some(player) = state.player.as_mut() {
         player.external_supported = external_supported;
+        player.screen_height = screen_height;
     }
     let scrub_wait = if seek_previews::wanted(&state.settings) {
         SCRUB_COMMIT_PICTURES

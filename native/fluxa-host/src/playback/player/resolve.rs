@@ -133,6 +133,29 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
             meta.get("lastStreamUrl").cloned().unwrap_or(Value::Null),
         ),
     };
+    let (initial_index, mode) = match (mode, player.chosen) {
+        (_, Some(_)) => (initial_index, "picked"),
+        ("best", None) if !group_match && saved_url.is_null() => {
+            let stereo = saved.get("tvAudio").and_then(Value::as_str) == Some("stereo");
+            let best = core_value(
+                "bestStreamIndex",
+                json!({
+                    "streams": streams,
+                    "videoId": video_id,
+                    "device": {
+                        "maxHeight": player.screen_height,
+                        "maxChannels": stereo.then_some(2),
+                    },
+                }),
+            )
+            .filter(Value::is_u64);
+            match best {
+                Some(index) => (index, "picked"),
+                None => (initial_index, mode),
+            }
+        }
+        _ => (initial_index, mode),
+    };
     Some(json!({
         "type": "playerLoadStreamsRequested",
         "contentType": meta.get("type").and_then(Value::as_str).unwrap_or("movie"),
@@ -143,7 +166,7 @@ pub(super) fn resolution_command(snapshot: &Snapshot, player: &mut PlayerSession
         "initialStreamIndex": initial_index,
         "savedUrl": saved_url,
         "savedTitle": meta.get("lastStreamTitle").cloned().unwrap_or(Value::Null),
-        "sourceSelectionMode": if player.chosen.is_some() { "picked" } else { mode },
+        "sourceSelectionMode": mode,
         "regexPattern": saved.get("streamSourceRegexPattern"),
         "preferredBingeGroup": preferred_group,
         "title": meta.get("name").or_else(|| meta.get("title")),

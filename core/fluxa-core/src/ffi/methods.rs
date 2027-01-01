@@ -20,6 +20,7 @@ static METHODS: &[(&str, Router)] = &[
     ("animeImdbIds", route_provider_library),
     ("annotateCatalogItems", route_library_state),
     ("baseUrl", route_addon_protocol),
+    ("bestStreamIndex", route_resource_plan),
     ("buildContentWarnings", route_content_warnings),
     ("buildContinueWatchingFromProgress", route_library_state),
     ("buildHomeCollectionShelves", route_library_state),

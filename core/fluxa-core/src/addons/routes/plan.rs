@@ -28,6 +28,16 @@ pub(crate) fn route_resource_plan(method: &str, args_json: &str) -> Outcome {
             crate::addons::streams::platform::resource_fetch_execution_policy_json(args_json),
         ),
         // Platform plan — args_json IS the request object
+        "bestStreamIndex" => {
+            let args = object(args_json)?;
+            Ok(serde_json::json!(
+                crate::player::streams::stream_policy::best_stream_index(
+                    args["streams"].as_array().map_or(&[][..], Vec::as_slice),
+                    args["videoId"].as_str().unwrap_or_default(),
+                    &args["device"],
+                )
+            ))
+        }
         "playbackPreparePlan" => {
             opt_json(crate::addons::streams::platform::playback_prepare_plan_json(args_json))
         }

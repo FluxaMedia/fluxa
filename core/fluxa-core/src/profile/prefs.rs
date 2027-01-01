@@ -10,6 +10,7 @@ pub(crate) fn safe_stream_source_selection_mode(mode: Option<&str>) -> &'static 
     match mode {
         Some("first") => "first",
         Some("regex") => "regex",
+        Some("best") => "best",
         _ => "manual",
     }
 }

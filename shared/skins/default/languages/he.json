@@ -249,6 +249,7 @@
   "settings.option.mpv": "mpv",
   "settings.option.external": "נגן חיצוני",
   "settings.option.manual": "ידני",
+  "settings.option.best": "המתאים ביותר למכשיר",
   "settings.option.first": "הראשון הזמין",
   "settings.option.regex": "ביטוי רגולרי",
   "settings.option.default": "ברירת מחדל",

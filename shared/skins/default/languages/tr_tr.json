@@ -325,6 +325,7 @@
   "settings.option.mpv": "mpv",
   "settings.option.external": "Harici oynatıcı",
   "settings.option.manual": "Elle seç",
+  "settings.option.best": "Bu cihaza en uygun",
   "settings.option.first": "İlk uygun",
   "settings.option.regex": "Düzenli ifade",
   "settings.option.default": "Varsayılan",

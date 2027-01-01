@@ -11,6 +11,7 @@ pub(crate) enum SourceSelectionMode {
     First,
     /// The viewer pressed this source: nothing else may be chosen instead.
     Picked,
+    Best,
     #[default]
     Manual,
 }
@@ -20,6 +21,7 @@ impl From<&str> for SourceSelectionMode {
             "regex" => SourceSelectionMode::Regex,
             "first" => SourceSelectionMode::First,
             "picked" => SourceSelectionMode::Picked,
+            "best" => SourceSelectionMode::Best,
             _ => SourceSelectionMode::Manual,
         }
     }

@@ -249,6 +249,7 @@
   "settings.option.mpv": "mpv",
   "settings.option.external": "مشغّل خارجي",
   "settings.option.manual": "يدوي",
+  "settings.option.best": "الأنسب لهذا الجهاز",
   "settings.option.first": "أول متاح",
   "settings.option.regex": "تعبير نمطي",
   "settings.option.default": "افتراضي",

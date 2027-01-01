@@ -19,7 +19,7 @@ pub(in super::super) const GENERAL_SETTINGS: [SettingsRow; 10] = [
     row(
         "Download source",
         "downloadSourceSelectionMode",
-        &["manual", "first", "regex"],
+        &["manual", "best", "first", "regex"],
     ),
     row(
         "Download subtitle",

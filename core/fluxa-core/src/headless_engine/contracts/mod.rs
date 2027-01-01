@@ -547,6 +547,7 @@ pub(crate) enum SourceSelectionMode {
     Picked,
     First,
     Regex,
+    Best,
 }
 
 impl SourceSelectionMode {
@@ -556,6 +557,7 @@ impl SourceSelectionMode {
             Self::Picked => "picked",
             Self::First => "first",
             Self::Regex => "regex",
+            Self::Best => "best",
         }
     }
 }

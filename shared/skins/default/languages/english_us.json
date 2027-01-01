@@ -325,6 +325,7 @@
   "settings.option.mpv": "mpv",
   "settings.option.external": "External player",
   "settings.option.manual": "Manual",
+  "settings.option.best": "Best for this device",
   "settings.option.first": "First available",
   "settings.option.regex": "Regex",
   "settings.option.default": "Default",
