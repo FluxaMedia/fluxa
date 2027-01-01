@@ -356,13 +356,7 @@ pub fn home_model_with_rows(
                     catalog_page: Some(std::sync::Arc::clone(category)),
                     title,
                     type_label,
-                    cards: cards
-                        .iter()
-                        .enumerate()
-                        .map(|(at, item)| {
-                            core_home_card_with_raw(item, kind, CardRaw::item(category, at))
-                        })
-                        .collect(),
+                    cards: row_cards(category, cards, kind),
                     kind,
                     can_load_more: category
                         .get("canLoadMore")
@@ -371,6 +365,7 @@ pub fn home_model_with_rows(
                 })
             })
             .collect();
+        forget_row_cards(categories);
     }
     finish_continue_cards(&mut model, snapshot);
     apply_row_layout(&mut model);
@@ -397,6 +392,46 @@ pub fn home_model_with_rows(
         setting("homeCategoryBar") && sidebar && form_factor != UiFormFactorJson::Mobile,
     );
     model
+}
+
+type RowCards = std::collections::HashMap<
+    usize,
+    (std::sync::Arc<serde_json::Value>, std::sync::Arc<[HomeCard]>),
+>;
+
+thread_local! {
+    static ROW_CARDS: std::cell::RefCell<RowCards> = Default::default();
+}
+
+fn row_cards(
+    category: &std::sync::Arc<serde_json::Value>,
+    items: &[serde_json::Value],
+    kind: HomeRowKind,
+) -> std::sync::Arc<[HomeCard]> {
+    ROW_CARDS.with_borrow_mut(|built| {
+        built
+            .entry(std::sync::Arc::as_ptr(category) as usize)
+            .or_insert_with(|| {
+                let cards = items
+                    .iter()
+                    .enumerate()
+                    .map(|(at, item)| {
+                        core_home_card_with_raw(item, kind, CardRaw::item(category, at))
+                    })
+                    .collect();
+                (category.clone(), cards)
+            })
+            .1
+            .clone()
+    })
+}
+
+fn forget_row_cards(categories: &[std::sync::Arc<serde_json::Value>]) {
+    let current: std::collections::HashSet<usize> = categories
+        .iter()
+        .map(|category| std::sync::Arc::as_ptr(category) as usize)
+        .collect();
+    ROW_CARDS.with_borrow_mut(|built| built.retain(|key, _| current.contains(key)));
 }
 
 fn row_matches(row: &HomeRow, key: &str) -> bool {
@@ -634,4 +669,33 @@ pub(crate) fn hover_preview_delay(snapshot: &impl crate::Root) -> f64 {
         })
         .unwrap_or(0.5)
         .max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_replaced_rows_are_rebuilt() {
+        let row = |id: &str, name: &str| {
+            std::sync::Arc::new(serde_json::json!({
+                "id": id,
+                "title": id,
+                "items": [{"id": name, "name": name}],
+            }))
+        };
+        let snapshot = serde_json::json!({"home": {}});
+        let build = |rows: &[std::sync::Arc<serde_json::Value>]| {
+            home_model_with_rows(&snapshot, rows, UiFormFactorJson::Desktop, None, None)
+        };
+        let mut rows = vec![row("first", "One"), row("second", "Two")];
+        let before = build(&rows);
+        rows[1] = row("second", "Three");
+        let after = build(&rows);
+        assert!(std::sync::Arc::ptr_eq(
+            &before.rows[0].cards,
+            &after.rows[0].cards
+        ));
+        assert_eq!(after.rows[1].cards[0].title, "Three");
+    }
 }
