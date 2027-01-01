@@ -178,6 +178,9 @@
 
   .feed { overlap: 0vh; padding-top: 0; }
 
+  .source-row .setting-label { font-size: var(--text-lg); }
+  .source-row .setting-hint { font-size: var(--text-md); }
+
   .hero-clear { height: 0; }
   .hero .hero-content { padding: 0 gutter var(--step-16) gutter-start; gap: var(--step-16); }
   .hero-dots {

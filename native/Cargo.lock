@@ -2256,7 +2256,6 @@ dependencies = [
  "fluxa-mpv",
  "fluxa-renderer",
  "fluxa-theme",
- "fontdb",
  "gilrs",
  "image",
  "libc",
