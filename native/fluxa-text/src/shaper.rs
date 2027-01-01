@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::sync::Arc;
 
 use parley::fontique::FontInfoOverride;
@@ -81,6 +82,7 @@ impl Laid {
 
 const MEMO_CAP: usize = 8192;
 const EMOJI_ADVANCE: f32 = 1.15;
+const BOLD: f32 = 700.0;
 const REUSED_PROBE: usize = 64;
 
 struct Memo<V> {
@@ -140,6 +142,44 @@ fn unwrapped_key(text: &str, style: Style) -> u64 {
     style.size.to_bits().hash(&mut hasher);
     style.weight.to_bits().hash(&mut hasher);
     hasher.finish()
+}
+
+fn math_letter(c: char) -> Option<(char, bool)> {
+    let code = u32::from(c);
+    let (base, offset, bold) = match code {
+        0x1D400..=0x1D6A3 => {
+            let (style, at) = ((code - 0x1D400) / 52, (code - 0x1D400) % 52);
+            let (base, at) = if at < 26 { ('A', at) } else { ('a', at - 26) };
+            (base, at, matches!(style, 0 | 2 | 4 | 7 | 9 | 11))
+        }
+        0x1D7CE..=0x1D7FF => {
+            let (style, at) = ((code - 0x1D7CE) / 10, (code - 0x1D7CE) % 10);
+            ('0', at, matches!(style, 0 | 3))
+        }
+        _ => return None,
+    };
+    Some((char::from_u32(u32::from(base) + offset)?, bold))
+}
+
+fn plain_letters(text: &str, emoji: &mut Emoji) -> (String, Vec<Range<usize>>) {
+    let mut plain = String::with_capacity(text.len());
+    let mut bold: Vec<Range<usize>> = Vec::new();
+    let mut boxes = emoji.iter_mut().peekable();
+    for (at, c) in text.char_indices() {
+        if let Some((index, _)) = boxes.next_if(|(index, _)| *index == at) {
+            *index = plain.len();
+        }
+        let (letter, heavy) = math_letter(c).unwrap_or((c, false));
+        let from = plain.len();
+        plain.push(letter);
+        if heavy {
+            match bold.last_mut() {
+                Some(run) if run.end == from => run.end = plain.len(),
+                _ => bold.push(from..plain.len()),
+            }
+        }
+    }
+    (plain, bold)
 }
 
 fn variable_dashes(text: &str) -> impl Iterator<Item = usize> {
@@ -251,7 +291,7 @@ impl Shaper {
         let Some(end) = end else {
             return size;
         };
-        let end = if split_system(text).1.is_empty() {
+        let end = if split_system(text).1.is_empty() && !text.chars().any(|c| math_letter(c).is_some()) {
             end.min(text.len())
         } else {
             text.len()
@@ -288,7 +328,8 @@ impl Shaper {
     }
 
     fn build(&mut self, text: &str, style: Style) -> Layout<()> {
-        let (plain, emoji) = split_system(text);
+        let (plain, mut emoji) = split_system(text);
+        let (plain, bold) = plain_letters(&plain, &mut emoji);
         let text = plain.as_str();
         let mut builder = self
             .layouts
@@ -299,6 +340,9 @@ impl Shaper {
         builder.push_default(StyleProperty::FontSize(style.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
         builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
+        for run in bold {
+            builder.push(StyleProperty::FontWeight(FontWeight::new(BOLD)), run);
+        }
         for at in variable_dashes(text) {
             builder.push(
                 StyleProperty::FontFeatures(FontFeatures::Source("\"liga\" 0".into())),
@@ -321,7 +365,9 @@ impl Shaper {
     fn fit(&mut self, text: &str, style: Style, max_width: Option<f32>, glyphs: bool) -> Shaped {
         let base = unwrapped_key(text, style);
         let mut layout = self.unwrapped(base, text, style);
-        let shaped = place(&mut layout, &split_system(text).1, style, max_width, glyphs);
+        let (plain, mut emoji) = split_system(text);
+        plain_letters(&plain, &mut emoji);
+        let shaped = place(&mut layout, &emoji, style, max_width, glyphs);
         self.laid.put(base, text, layout);
         if style.lines == 0 || shaped.lines <= style.lines {
             return shaped;
@@ -439,5 +485,25 @@ fn clipped(chars: &[char], length: usize) -> String {
 impl Default for Shaper {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn math_bold_reads_as_bold_plain_letters() {
+        let mut emoji = Vec::new();
+        let (plain, bold) = plain_letters("\u{1D5EA}\u{1D5D8}\u{1D5D5} \u{1D5E7}\u{1D7ED} +", &mut emoji);
+        assert_eq!(plain, "WEB T1 +");
+        assert_eq!(bold, [0..3, 4..6]);
+    }
+
+    #[test]
+    fn an_emoji_after_math_letters_keeps_its_place() {
+        let mut emoji = vec![(8, "\u{1F680}".into())];
+        let (plain, _) = plain_letters("\u{1D5EA}\u{1D5D8}\u{FFFC}", &mut emoji);
+        assert_eq!(&plain[emoji[0].0..], "\u{FFFC}");
     }
 }
