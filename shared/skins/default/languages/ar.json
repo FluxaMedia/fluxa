@@ -1909,7 +1909,7 @@
   "settings.frame_interpolation_display_resample": "إعادة أخذ عينات العرض",
   "settings.frame_interpolation_smooth": "سلس",
   "settings.auto_play_countdown": "مدة العد التنازلي",
-  "settings.still_watching_after": "بعد %s حلقات",
+  "settings.still_watching_after": "عدد الحلقات: %s",
   "settings.updates_managed_by_package_manager": "تُدار التحديثات عبر مدير الحزم لديك",
   "settings.buffer_cache_infinite": "لا نهائي",
   "settings.ffmpeg_audio": "مفكك ترميز الصوت FFmpeg",

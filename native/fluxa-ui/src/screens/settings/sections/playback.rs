@@ -43,7 +43,7 @@ pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 12] = [
     row(
         "Still watching",
         "stillWatchingEpisodes",
-        &["0", "3", "5", "10"],
+        &["0", "2", "3", "5", "10", "20"],
     ),
     row(
         "Mark watched at",
