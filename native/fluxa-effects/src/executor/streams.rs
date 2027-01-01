@@ -161,7 +161,12 @@ impl EffectExecutor {
                 .and_then(Value::as_str)
                 .unwrap_or("manual")
                 == "manual";
-        let streams = if let Some(streams) = cached {
+        let listed = self
+            .listed_sources(meta)
+            .filter(|streams| !streams.is_empty());
+        let streams = if let Some(streams) = listed {
+            streams
+        } else if let Some(streams) = cached {
             if manual {
                 let generation = self.begin_stream_feed();
                 self.feed_progress(generation)(0, streams.clone());
@@ -195,6 +200,32 @@ impl EffectExecutor {
             "failedAddons": [],
             "hasStreamProviders": has_stream_providers,
         }))
+    }
+
+    /// Fills the stream feed without touching what plays.
+    pub fn list_sources(&self, meta: Value) {
+        let executor = self.clone();
+        let task = async move {
+            if let Err(error) = executor
+                .prepare_direct_playback(&json!({"meta": meta}))
+                .await
+            {
+                crate::write_log(format!("listing sources failed: {error}"));
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(task);
+        #[cfg(not(target_arch = "wasm32"))]
+        super::runtime().spawn(task);
+    }
+
+    /// The sources of the last list, for a viewer who just chose one of them.
+    fn listed_sources(&self, meta: &Value) -> Option<Vec<Value>> {
+        if meta.get("pickSource").and_then(Value::as_str) != Some("listed") {
+            return None;
+        }
+        let feed = self.stream_feed_since(0, 0)?;
+        Some(feed.parts.into_values().flatten().collect())
     }
 
     pub fn prefetch_direct_streams(&self, meta: Value) {

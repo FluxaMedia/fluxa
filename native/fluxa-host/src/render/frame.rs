@@ -584,6 +584,11 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         crate::render::preview::decorate_player(&mut model);
         model
     });
+    let sources_model = state
+        .player
+        .as_ref()
+        .and_then(|player| player.picking())
+        .map(|list| list.model());
     timer.mark("pmodel");
     let library_tab = state.library_tab;
     if state.home.form_factor == UiFormFactorJson::Tv {
@@ -767,6 +772,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
                 welcome.as_mut(),
                 picker_background.as_deref(),
                 player_model.as_ref(),
+                sources_model.as_ref(),
                 focused,
                 safe_bottom,
                 safe_top,

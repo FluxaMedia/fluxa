@@ -514,7 +514,7 @@ fn open_stream(state: &mut RendererState, node: u64, anchor: Pos2, keyboard: boo
     let Some(stream) = state
         .player
         .as_ref()
-        .and_then(|player| player.listed_stream(index))
+        .and_then(|player| player.source_list().listed_stream(index))
     else {
         return false;
     };
@@ -1102,7 +1102,7 @@ pub(crate) fn pick(state: &mut RendererState, index: usize) {
             if let (Some((stream, file)), Some(player)) =
                 (window.picked(index), state.player.as_mut())
             {
-                player.play_file(&stream, &file);
+                player.source_list_mut().play_file(&stream, &file);
             }
             return;
         }

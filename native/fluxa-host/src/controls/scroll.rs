@@ -151,7 +151,7 @@ impl RendererState {
         }
         let chips = self.scroll.get(ScrollKey::Chips);
         if let Some(player) = self.player.as_mut() {
-            player.source_chips_offset = chips;
+            player.source_list_mut().source_chips_offset = chips;
         }
     }
 
@@ -188,7 +188,7 @@ impl RendererState {
             }
             ScrollKey::Chips => {
                 if let Some(player) = self.player.as_mut() {
-                    player.source_chips_offset = value;
+                    player.source_list_mut().source_chips_offset = value;
                 }
             }
             _ => {}

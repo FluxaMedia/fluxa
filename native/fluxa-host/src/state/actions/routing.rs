@@ -252,6 +252,9 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
             let mut player = crate::playback::player::PlayerSession::new(item.clone())
                 .with_logo_hint(known_logo(state, item));
             player.pick_manually(state.core_snapshot.as_ref());
+            if let Some(list) = state.picked_source.take() {
+                player.take_pick(*list);
+            }
             player.cast_target = state.cast_next.take();
             player.autoplayed = std::mem::take(&mut state.autoplayed);
             player.stale = session.snapshot().get("player").cloned();

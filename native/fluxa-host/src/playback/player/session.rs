@@ -82,9 +82,9 @@ pub(crate) struct PlayerSession {
     pub(super) opened_ms: u128,
     pub(super) feed_version: u64,
     pub(super) stream_parts: std::collections::BTreeMap<usize, Vec<Value>>,
-    hidden: Vec<(&'static str, Value)>,
+    pub(super) hidden: Vec<(&'static str, Value)>,
     failed_addons: Vec<String>,
-    show_hidden: bool,
+    pub(super) show_hidden: bool,
     pub(super) streams_requested: bool,
     pub(super) streams_done: bool,
     pub(super) chosen: Option<usize>,
@@ -134,6 +134,7 @@ pub(super) enum Panel {
     Cast,
     External,
     Menu(menu::Menu),
+    Sources(Box<PlayerSession>),
 }
 
 impl Panel {
@@ -145,7 +146,9 @@ impl Panel {
             Self::Menu(Menu::Speed) => "speed",
             Self::Menu(Menu::Episodes) => "episodes",
             Self::Menu(Menu::Settings | Menu::UpscalingModes) => "settings",
-            Self::Menu(Menu::Chapters) | Self::Submit(_) | Self::External => return None,
+            Self::Menu(Menu::Chapters) | Self::Submit(_) | Self::External | Self::Sources(_) => {
+                return None;
+            },
         })
     }
 }
@@ -1023,12 +1026,13 @@ impl PlayerSession {
             source_filter: self.source_filter.clone(),
             source_chips_offset: self.source_chips_offset,
             toast: self.toast_model(),
-            panel: self.panel.as_ref().map(|panel| match panel {
+            panel: self.panel.as_ref().and_then(|panel| Some(match panel {
                 Panel::Submit(submit) => submit.model(&self.language),
                 Panel::Cast => self.cast.model(&self.language),
                 Panel::External => handoff::model(&self.language),
                 Panel::Menu(menu) => menu::model(self, *menu),
-            }),
+                Panel::Sources(_) => return None,
+            })),
             has_next: self.overlay.upcoming().is_some(),
             has_previous: menu::has_previous(self),
             trailer: self.trailer.is_some(),

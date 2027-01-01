@@ -764,6 +764,10 @@ impl SessionHandle {
         self.executor.fetch_epg_guide(from_ms, to_ms, now_ms)
     }
 
+    pub fn list_sources(&self, meta: Value) {
+        self.executor.list_sources(meta);
+    }
+
     pub fn stream_feed_since(
         &self,
         opened_ms: u128,
