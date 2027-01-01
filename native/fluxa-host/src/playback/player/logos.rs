@@ -82,11 +82,39 @@ pub(super) fn seek_episodes(
     session: &SessionHandle,
     snapshot: &Snapshot,
 ) {
-    let series = player.meta.get("type").and_then(Value::as_str) == Some("series");
-    if !series || player.local || lists_episodes(&player.meta) {
+    if !expects_episodes(player) || lists_episodes(&player.meta) {
         return;
     }
-    if !adopt_episodes(player, snapshot) {
+    let asked = player.meta_requested;
+    if adopt_episodes(player, snapshot) {
+        player.episodes_failed = false;
+    } else {
+        player.episodes_failed = asked && answered_without_episodes(player, snapshot);
+        request_meta(player, session, snapshot);
+    }
+}
+
+pub(super) fn expects_episodes(player: &PlayerSession) -> bool {
+    player.meta.get("type").and_then(Value::as_str) == Some("series")
+        && !player.local
+        && player.trailer.is_none()
+}
+
+fn answered_without_episodes(player: &PlayerSession, snapshot: &Snapshot) -> bool {
+    snapshot
+        .pointer("/lookup/error")
+        .is_some_and(|error| !error.is_null())
+        || looked_up(player, snapshot).is_some()
+}
+
+/// Opening the list asks again when the first try brought nothing.
+pub(super) fn retry_episodes(
+    player: &mut PlayerSession,
+    session: &SessionHandle,
+    snapshot: &Snapshot,
+) {
+    if std::mem::take(&mut player.episodes_failed) {
+        player.meta_requested = false;
         request_meta(player, session, snapshot);
     }
 }
@@ -160,9 +188,30 @@ mod tests {
     #[test]
     fn a_resumed_show_offers_its_episode_list() {
         let mut player = resumed();
-        assert!(!menu::has_episodes(&player));
+        let note = |player: &PlayerSession| menu::model(player, menu::Menu::Episodes).message;
+        assert!(menu::offers_episodes(&player));
+        let loading = note(&player);
+        player.episodes_failed = true;
+        assert!(loading.is_some() && note(&player).is_some() && note(&player) != loading);
         assert!(adopt_episodes(&mut player, &snapshot("tt1")));
-        assert!(menu::has_episodes(&player));
+        assert_eq!(note(&player), None);
+        assert_eq!(menu::model(&player, menu::Menu::Episodes).rows.len(), 2);
+    }
+
+    #[test]
+    fn only_shows_offer_an_episode_list() {
+        let film = PlayerSession::new(json!({"id": "tt1", "type": "movie"}));
+        assert!(!menu::offers_episodes(&film));
+    }
+
+    #[test]
+    fn an_answer_without_episodes_counts_as_failed() {
+        let player = resumed();
+        let lookup = |value: Value| Snapshot::from_value(json!({"lookup": value}));
+        assert!(!answered_without_episodes(&player, &lookup(json!({"error": null}))));
+        assert!(answered_without_episodes(&player, &lookup(json!({"error": {"message": "offline"}}))));
+        let empty = json!({"metaDetail": {"id": "tt1", "type": "series", "videos": []}});
+        assert!(answered_without_episodes(&player, &lookup(empty)));
     }
 
     #[test]

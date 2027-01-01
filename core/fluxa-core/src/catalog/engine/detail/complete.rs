@@ -209,7 +209,12 @@ pub(crate) fn complete(
                         trailers: normalize_meta_trailers(&result.value),
                         meta_detail: result.value.clone(),
                         characters,
-                        error: Value::Null,
+                        // No addon knew the title, or none could be reached.
+                        error: if result.value.is_null() {
+                            normalize_error(Value::Null)
+                        } else {
+                            Value::Null
+                        },
                     };
                 } else {
                     *engine.state.lookup = LookupState {

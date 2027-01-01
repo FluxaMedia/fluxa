@@ -244,6 +244,9 @@ pub(crate) fn dispatch_meta_detail(
     profile: Option<Value>,
 ) -> Vec<EffectEnvelope> {
     let generation = engine.bump_generation(GenerationKey::Lookup);
+    if !engine.state.lookup.error.is_null() {
+        engine.state.lookup.error = Value::Null;
+    }
     vec![engine.effect(
         EffectKind::FetchMetaDetailLookup,
         generation,

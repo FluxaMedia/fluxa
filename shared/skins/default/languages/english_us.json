@@ -1034,6 +1034,8 @@
   "player.audio_and_subtitles": "Audio & Subtitles",
   "player.speed": "Speed",
   "player.episodes": "Episodes",
+  "player.episodes_loading": "Loading episodes…",
+  "player.episodes_failed": "Episodes could not be loaded. Open the list again to retry.",
   "player.expand": "Expand player",
   "player.turkish": "Turkish",
   "player.trying_source": "TRYING SOURCE",

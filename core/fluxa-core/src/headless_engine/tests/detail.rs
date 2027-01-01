@@ -25,3 +25,20 @@ fn fetched_detail_keeps_the_artwork_already_on_screen() {
     assert_eq!(meta["logo"], "https://example.com/logo.png");
     assert_eq!(meta["description"], "Fetched");
 }
+
+#[test]
+fn a_lookup_without_an_answer_is_an_error_until_it_is_asked_again() {
+    let mut engine = HeadlessEngine::default();
+    let action = json!({
+        "type": "metaDetailRequested", "contentType": "series", "id": "tt1", "language": "en",
+    });
+    let error = |engine: &HeadlessEngine| {
+        serde_json::to_value(&*engine.state.lookup).unwrap()["error"].clone()
+    };
+    let effects = engine.dispatch(serde_json::from_value(action.clone()).unwrap());
+    let result = json!({"effectId": effects[0].id, "status": "ok", "value": null});
+    engine.complete_effect(serde_json::from_value(result).unwrap());
+    assert!(!error(&engine).is_null());
+    engine.dispatch(serde_json::from_value(action).unwrap());
+    assert!(error(&engine).is_null());
+}

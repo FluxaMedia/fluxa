@@ -10,6 +10,7 @@ pub(crate) struct PlayerSession {
     pub(super) stale_until: Instant,
     pub(super) snapshot_logo: Option<String>,
     pub(super) meta_requested: bool,
+    pub(super) episodes_failed: bool,
     pub(super) people: Vec<fluxa_ui::DetailCastMember>,
     pub(super) mentions: mentions::Mentions,
     pub(super) loaded_to: std::cell::Cell<f64>,
@@ -323,6 +324,7 @@ impl PlayerSession {
             stale_until: Instant::now() + STALE_GRACE,
             snapshot_logo: None,
             meta_requested: false,
+            episodes_failed: false,
             people: Vec::new(),
             mentions: Default::default(),
             loaded_to: Default::default(),
@@ -1036,7 +1038,7 @@ impl PlayerSession {
             minimizable: false,
             pip: false,
             external: false,
-            has_episodes: menu::has_episodes(self),
+            has_episodes: menu::offers_episodes(self),
             can_change_source: !self.local && self.trailer.is_none(),
             can_open_externally: self.external_supported
                 && self.external_url().is_some()
