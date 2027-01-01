@@ -212,6 +212,7 @@ pub(super) fn save_progress(session: &SessionHandle, player: &PlayerSession, sna
         "lastEpisodeThumbnail": player.episode_image,
         "lastEpisodeOverview": player.synopsis,
         "lastStreamIndex": snapshot.pointer("/player/currentStreamIndex"),
+        "lastStream": stream,
         "lastStreamUrl": stream.and_then(|stream| stream.get("playableUrl").or_else(|| stream.get("url"))),
         "lastStreamTitle": stream.and_then(|stream| stream.get("title").or_else(|| stream.get("name"))),
     });

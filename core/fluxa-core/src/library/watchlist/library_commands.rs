@@ -414,8 +414,49 @@ pub(crate) fn clear_progress_plan_json(request_json: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::library_command_plan_json;
-    use serde_json::Value;
+    use super::{library_command_plan_json, playback_progress_write_plan_json};
+    use serde_json::{Value, json};
+
+    fn saved(progress: Value) -> Value {
+        let first = json!({
+            "meta": {"id": "tt1", "type": "series"}, "lastVideoId": "tt1:1:1",
+            "lastStreamUrl": "http://a/1.mkv", "lastStream": {"url": "http://a/1.mkv"},
+        });
+        let request = json!({
+            "library": {"progress": {"tt1": first}}, "progress": progress, "nowIso": "2027-01-01T00:00:00Z",
+        });
+        let plan = playback_progress_write_plan_json(&request.to_string()).expect("a plan");
+        let plan: Value = serde_json::from_str(&plan).expect("valid plan");
+        plan.pointer("/library/progress/tt1")
+            .cloned()
+            .expect("the saved entry")
+    }
+
+    #[test]
+    fn the_next_episode_does_not_keep_the_source_of_the_one_before() {
+        let next = saved(json!({
+            "meta": {"id": "tt1", "type": "series"}, "lastVideoId": "tt1:1:2",
+            "timeOffset": 275, "duration": 709, "lastStreamUrl": "http://a/2.mkv",
+        }));
+        assert_eq!(next["lastStreamUrl"], "http://a/2.mkv");
+        assert!(next["lastStream"].is_null());
+    }
+
+    #[test]
+    fn the_same_episode_keeps_its_source_until_another_one_plays() {
+        let entry = |url: Value| {
+            saved(json!({
+                "meta": {"id": "tt1", "type": "series"}, "lastVideoId": "tt1:1:1",
+                "timeOffset": 275, "duration": 709, "lastStreamUrl": url,
+            }))
+        };
+        assert_eq!(entry(Value::Null)["lastStream"]["url"], "http://a/1.mkv");
+        assert_eq!(
+            entry(json!("http://a/1.mkv"))["lastStream"]["url"],
+            "http://a/1.mkv"
+        );
+        assert!(entry(json!("http://b/1.mkv"))["lastStream"].is_null());
+    }
 
     #[test]
     fn liked_toggle_keeps_other_lists_and_asks_the_provider_to_add_then_remove() {
