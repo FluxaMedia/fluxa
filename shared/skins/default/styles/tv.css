@@ -32,6 +32,7 @@
   }
 
   .player .layer { inset: none; padding: var(--space-4) var(--space-5); }
+  .player .player-heading h4 { font-size: calc(var(--text-lg) * 0.9); }
   .player .speakers-layer { padding-top: calc(80px * var(--spacing)); }
   .player .cue-layer, .player .panel-layer { padding-bottom: var(--space-9); }
   .panel-list.tuning { width: 480px; }

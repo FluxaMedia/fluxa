@@ -257,7 +257,7 @@
     },
     {
       "type": "column",
-      "class": "overlay-fade scrim-top fullscreen fill-space",
+      "class": "overlay-fade scrim-top fullscreen fill-space no-tv",
       "when": "player.mounted",
       "props": {
         "selected": "{player.visible}"
@@ -506,11 +506,29 @@
       "props": {
         "selected": "{player.visible}"
       },
-      "class": "overlay-fade fullscreen layer {player.aside}"
+      "class": "overlay-fade fullscreen layer no-tv {player.aside}"
     },
     {
       "type": "column",
       "children": [
+        {
+          "type": "column",
+          "class": "tv-only player-heading",
+          "when": "player.buttonsOn",
+          "children": [
+            {
+              "type": "text",
+              "tag": "h4",
+              "text": "{player.title}"
+            },
+            {
+              "type": "text",
+              "tag": "small",
+              "text": "{player.episode}",
+              "when": "player.episode"
+            }
+          ]
+        },
         {
           "type": "row",
           "tag": "section",
@@ -748,6 +766,41 @@
               },
               "class": "no-tv",
               "when": "player.fullscreen"
+            },
+            {
+              "type": "row",
+              "class": "tv-only",
+              "when": "player.changeSource",
+              "children": [
+                {
+                  "include": "player_button",
+                  "with": {
+                    "icon": "\"Swap\"",
+                    "op": "\"change_source\""
+                  }
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "tv-only",
+              "when": "player.canWatch",
+              "children": [
+                {
+                  "include": "player_button",
+                  "with": {
+                    "icon": "\"WatchParty\"",
+                    "op": "\"watch\"",
+                    "state": "player.buttons.watch"
+                  }
+                },
+                {
+                  "type": "text",
+                  "class": "button-note",
+                  "text": "{player.partyLabel}",
+                  "when": "player.partyLabel"
+                }
+              ]
             }
           ],
           "class": "pointer-bar"
@@ -853,7 +906,7 @@
         }
       ],
       "when": "player.trailer",
-      "class": "fullscreen layer top-left"
+      "class": "fullscreen layer top-left no-tv"
     },
     {
       "type": "column",
