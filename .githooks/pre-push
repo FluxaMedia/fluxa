@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+cd "$root/core/fluxa-core"
+
+if ! git diff --quiet HEAD -- .; then
+  echo "pre-push: commit or stash your changes in core/fluxa-core first" >&2
+  exit 1
+fi
+
+lints=(
+  -D warnings
+  -A dead_code
+  -A clippy::indexing_slicing
+  -A clippy::type_complexity
+  -A clippy::too_many_arguments
+  -A clippy::unwrap_used
+  -A clippy::expect_used
+  -A clippy::module_inception
+  -A clippy::should_implement_trait
+  -A clippy::result_large_err
+)
+
+cargo clippy --quiet --workspace --all-targets --fix --allow-dirty -- "${lints[@]:2}"
+cargo fmt
+
+if ! git diff --quiet -- .; then
+  git commit --quiet -m "style: apply fmt and clippy fixes" -- .
+  echo "pre-push: fixed and committed; run git push again" >&2
+  exit 1
+fi
+
+cargo clippy --quiet --workspace --all-targets -- "${lints[@]}"
