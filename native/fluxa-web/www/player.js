@@ -1,5 +1,6 @@
 
 import { assFormat, assLine, assToVtt, createAss, isAss } from "./ass.js";
+import { createPgs } from "./pgs.js";
 import { openEngine } from "./engine.js";
 import { createSync } from "./sync.js";
 
@@ -62,6 +63,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
   };
 
   const sync = createSync({ app, wrap, isHls, loadHls });
+  const pgs = createPgs({ video });
   const ass = createAss({
     video,
     onFail: () => {
@@ -94,6 +96,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     subtitleSpeed = 1;
     ass.hide();
     ass.retime(0, 1);
+    pgs.hide();
+    pgs.retime(0, 1);
     clearInterval(timer);
     timer = 0;
     if (hls) {
@@ -218,8 +222,9 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     const index = id === null ? -1 : Number(id.slice(1));
     const tracks = subtitleTracks();
     const script = scripts.get(tracks[index]);
-    if (script === undefined) ass.hide();
-    const drawn = script !== undefined && ass.show(script);
+    if (!script?.bitmap) pgs.hide();
+    if (script === undefined || script.bitmap) ass.hide();
+    const drawn = script !== undefined && (script.bitmap ? pgs.show(script) : ass.show(script));
     tracks.forEach((track, i) => {
       track.mode = i !== index ? "disabled" : drawn ? "hidden" : "showing";
     });
@@ -291,6 +296,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
   const applyFit = () => {
     video.style.objectFit = fit === "fill" ? "cover" : fit === "stretch" ? "fill" : "contain";
     ass.setFit(fit);
+    pgs.setFit(fit);
   };
 
   const fail = (message) => {
@@ -382,9 +388,14 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       });
       element.track.mode = "hidden";
       formats.set(element.track, track);
-      const stream = track.format === "ass" ? { header: track.header, fonts: [], events: [] } : null;
+      const stream =
+        track.format === "ass"
+          ? { header: track.header, fonts: [], events: [] }
+          : track.format === "pgs"
+            ? { bitmap: true, events: [] }
+            : null;
       if (stream) scripts.set(element.track, stream);
-      const spokenAt = stream && assFormat(track.header).filter((field) => field !== "Start" && field !== "End").length;
+      const spokenAt = track.format === "ass" && assFormat(track.header).filter((field) => field !== "Start" && field !== "End").length;
       byNumber.set(track.number, { element, stream, spokenAt });
       return loaded.then(() => {
         element.track.mode = "disabled";
@@ -395,11 +406,15 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
 
   const bindSubtitles = ({ fonts, listen }) => {
     const byNumber = embedded;
-    for (const { stream } of byNumber.values()) if (stream) stream.fonts = fonts;
+    for (const { stream } of byNumber.values()) if (stream?.fonts) stream.fonts = fonts;
     listen((event) => {
       const target = byNumber.get(event.track);
       if (!target?.element.isConnected) return;
       const { element, stream, spokenAt } = target;
+      if (stream?.bitmap) {
+        const after = stream.events.findLastIndex((other) => other.start <= event.start);
+        return void stream.events.splice(after + 1, 0, event);
+      }
       if (stream) {
         stream.events.push(event);
         ass.feed(stream, event);
@@ -486,6 +501,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     else if (rest[0] === "sub-speed") subtitleSpeed = value;
     else return;
     ass.retime(subtitleDelay, subtitleSpeed);
+    pgs.retime(subtitleDelay, subtitleSpeed);
     retimeCues();
   };
 

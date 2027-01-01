@@ -23,7 +23,7 @@ const LARGEST = 128 * 1024 * 1024;
 const UNTIMED = 5000;
 const LONGEST = 60000;
 const PREROLL_LINES = 60;
-const FORMATS = { "S_TEXT/ASS": "ass", "S_TEXT/SSA": "ass", "S_ASS": "ass", "S_SSA": "ass", "S_TEXT/UTF8": "subrip" };
+const FORMATS = { "S_TEXT/ASS": "ass", "S_TEXT/SSA": "ass", "S_ASS": "ass", "S_SSA": "ass", "S_TEXT/UTF8": "subrip", "S_HDMV/PGS": "pgs" };
 const FONT = /font|truetype|opentype|\.(ttf|otf|ttc)$/i;
 
 const text = new TextDecoder();
@@ -87,6 +87,78 @@ const decoder = (entry) => {
 const matches = (bytes, at, magic) => magic.every((byte, i) => bytes[at + i] === byte);
 
 const field = (bytes, id) => [...children(bytes)].find(([child]) => child === id)?.[1];
+
+const rgba = (y, cr, cb, alpha, hd) => {
+  const luma = 1.164 * (y - 16);
+  const [red, green, blue, cross] = hd ? [1.793, 0.533, 2.112, 0.213] : [1.596, 0.813, 2.017, 0.392];
+  const clamp = (value) => Math.max(0, Math.min(255, Math.round(value)));
+  const r = clamp(luma + red * (cr - 128));
+  const g = clamp(luma - green * (cr - 128) - cross * (cb - 128));
+  const b = clamp(luma + blue * (cb - 128));
+  return ((alpha << 24) | (b << 16) | (g << 8) | r) >>> 0;
+};
+
+const displaySets = () => {
+  const objects = new Map();
+  const palettes = new Map();
+  return (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let composition = null;
+    for (let at = 0; at + 3 <= bytes.length; ) {
+      const type = bytes[at];
+      const body = at + 3;
+      at = body + view.getUint16(at + 1);
+      if (type === 0x16) {
+        if (bytes[body + 7] & 0x80) {
+          objects.clear();
+          palettes.clear();
+        }
+        composition = { plane: [view.getUint16(body), view.getUint16(body + 2)], palette: bytes[body + 9], places: [] };
+        let next = body + 11;
+        for (let i = 0; i < bytes[body + 10]; i++) {
+          const cropped = bytes[next + 3] & 0x80;
+          composition.places.push({
+            id: view.getUint16(next),
+            x: view.getUint16(next + 4),
+            y: view.getUint16(next + 6),
+            crop: cropped ? [8, 10, 12, 14].map((offset) => view.getUint16(next + offset)) : null,
+          });
+          next += cropped ? 16 : 8;
+        }
+      } else if (type === 0x14) {
+        const palette = palettes.get(bytes[body])?.slice() ?? new Uint32Array(256);
+        const hd = !composition || composition.plane[1] > 576;
+        for (let next = body + 2; next + 5 <= at; next += 5) {
+          palette[bytes[next]] = rgba(bytes[next + 1], bytes[next + 2], bytes[next + 3], bytes[next + 4], hd);
+        }
+        palettes.set(bytes[body], palette);
+      } else if (type === 0x15) {
+        const id = view.getUint16(body);
+        if (bytes[body + 3] & 0x80) {
+          const size = { width: view.getUint16(body + 7), height: view.getUint16(body + 9) };
+          objects.set(id, { ...size, rle: bytes.slice(body + 11, at) });
+        } else {
+          const object = objects.get(id);
+          if (!object) continue;
+          const rle = new Uint8Array(object.rle.length + at - body - 4);
+          rle.set(object.rle);
+          rle.set(bytes.subarray(body + 4, at), object.rle.length);
+          object.rle = rle;
+        }
+      }
+    }
+    const palette = composition && palettes.get(composition.palette);
+    if (!composition) return null;
+    return {
+      plane: composition.plane,
+      palette,
+      objects: composition.places.flatMap(({ id, x, y, crop }) => {
+        const object = palette && objects.get(id);
+        return object?.width && object.height ? [{ ...object, x, y, crop }] : [];
+      }),
+    };
+  };
+};
 
 export const createSubtitles = (address) => {
   const tracks = [];
@@ -192,7 +264,7 @@ export const createSubtitles = (address) => {
     const number = vint(block, 0, false);
     const relative = ((block[number.length] << 24) >> 16) | block[number.length + 1];
     const length = found.id === BLOCK_GROUP ? field(body, BLOCK_DURATION) : null;
-    await emit(block, cue.ticks - relative, length ? uint(length) : null);
+    await emit(block, cue.ticks - relative, length ? uint(length) : null, newReader());
   };
 
   const preroll = async (seconds) => {
@@ -200,14 +272,19 @@ export const createSubtitles = (address) => {
     if (!track || !cuesAt || !address) return;
     const time = seconds * 1000;
     const mine = (await (cues ??= loadCues())).filter((cue) => cue.number === track.number && cue.time < time);
-    const showing = mine.filter((cue) =>
-      cue.duration === null ? cue.time > time - LONGEST : cue.time + cue.duration > time,
-    );
+    const showing =
+      track.format === "pgs"
+        ? mine.slice(-1)
+        : mine.filter((cue) =>
+            cue.duration === null ? cue.time > time - LONGEST : cue.time + cue.duration > time,
+          );
     const clusters = new Map();
     await Promise.all(showing.slice(-PREROLL_LINES).map((cue) => fetchBlock(cue, clusters)));
   };
 
-  const emit = async (block, cluster, duration) => {
+  const newReader = () => ({ sets: new Map(), order: Promise.resolve() });
+
+  const emit = async (block, cluster, duration, reader) => {
     const number = vint(block, 0, false);
     const track = wanted.get(number.value);
     if (!track) return;
@@ -218,8 +295,19 @@ export const createSubtitles = (address) => {
     const key = `${track.number}:${start}:${payload.length}:${payload.slice(0, 16)}`;
     if (seen.has(key)) return;
     seen.add(key);
-    const line = text.decode(await track.decode(payload)).replace(/\0+$/, "");
-    const event = { track: track.number, start, duration: length, text: line };
+    const unpacked = track.decode(payload);
+    let event;
+    if (track.format === "pgs") {
+      const compose = reader.sets.get(track.number) ?? displaySets();
+      reader.sets.set(track.number, compose);
+      reader.order = reader.order.then(async () => compose(await unpacked));
+      const set = await reader.order;
+      if (!set) return;
+      event = { track: track.number, start, ...set };
+    } else {
+      const line = text.decode(await unpacked).replace(/\0+$/, "");
+      event = { track: track.number, start, duration: length, text: line };
+    }
     events.push(event);
     for (const listener of listeners) listener(event);
   };
@@ -239,7 +327,7 @@ export const createSubtitles = (address) => {
     };
     const flush = () => {
       if (state.group && base + at >= state.group.end) {
-        if (state.group.block) emit(state.group.block, state.cluster, state.group.duration);
+        if (state.group.block) emit(state.group.block, state.cluster, state.group.duration, state.reader);
         state.group = null;
       }
     };
@@ -302,14 +390,14 @@ export const createSubtitles = (address) => {
       else if (id === ATTACHMENTS && !fonts.length) addFonts(body);
       else if (id === BLOCK_DURATION && state.group) state.group.duration = uint(body);
       else if (id === BLOCK && state.group) state.group.block = body.slice();
-      else if (id === SIMPLE_BLOCK) emit(body.slice(), state.cluster, null);
+      else if (id === SIMPLE_BLOCK) emit(body.slice(), state.cluster, null, state.reader);
     }
   };
 
   const watch = (start) => {
     let state = parked.get(start);
     parked.delete(start);
-    state ??= { end: start, rest: new Uint8Array(), skip: 0, cluster: 0, group: null, lost: start > 0, fresh: start === 0 };
+    state ??= { end: start, rest: new Uint8Array(), skip: 0, cluster: 0, group: null, reader: newReader(), lost: start > 0, fresh: start === 0 };
     return new TransformStream({
       transform(chunk, controller) {
         controller.enqueue(chunk);
