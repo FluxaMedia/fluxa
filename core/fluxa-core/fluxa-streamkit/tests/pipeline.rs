@@ -321,3 +321,28 @@ fn blocked_hash_removed() {
             .is_empty()
     );
 }
+
+#[test]
+fn preferred_audio_channels_sort_first() {
+    let mut cfg = PipelineConfig::default();
+    cfg.filters.audio_channels.preferred = vec!["7.1".into(), "5.1".into()];
+    cfg.sort.global.global = vec![Criterion {
+        key: SortKey::AudioChannel,
+        direction: Direction::Desc,
+    }];
+    let stream = |id: &str, channels: &str| {
+        let mut s = ParsedStream::blank(id, addon("a"), StreamType::Http);
+        s.parsed.audio_channels = vec![channels.into()];
+        s
+    };
+    let out = Pipeline::new(cfg).run(
+        &RequestContext::default(),
+        vec![
+            stream("stereo", "2.0"),
+            stream("five", "5.1"),
+            stream("seven", "7.1"),
+        ],
+    );
+    let ids: Vec<_> = out.streams.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["seven", "five", "stereo"]);
+}

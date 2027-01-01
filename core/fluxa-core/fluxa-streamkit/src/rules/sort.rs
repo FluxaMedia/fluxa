@@ -95,7 +95,7 @@ fn score(cfg: &PipelineConfig, s: &ParsedStream, key: SortKey) -> f64 {
             Some(_) => 1.0,
             None => 0.0,
         },
-        SortKey::AudioChannel => 0.0,
+        SortKey::AudioChannel => multi_score(&f.audio_channels.preferred, &p.audio_channels),
     }
 }
 
