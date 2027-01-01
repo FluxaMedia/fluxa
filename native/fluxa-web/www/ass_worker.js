@@ -25,17 +25,28 @@ const open = async (target) => {
   stage = module;
 };
 
-const load = (script) => {
-  const bytes = new TextEncoder().encode(script);
+const lend = (bytes, use) => {
   const pointer = stage._malloc(bytes.length + 1);
   stage.HEAPU8.set(bytes, pointer);
   stage.HEAPU8[pointer + bytes.length] = 0;
-  const loaded = stage._stage_load(pointer, bytes.length);
+  const result = use(pointer, bytes.length);
   stage._free(pointer);
-  if (!loaded) throw new Error("not an ASS script");
+  return result;
+};
+
+const encode = (text) => new TextEncoder().encode(text);
+
+const load = (script, open) => {
+  if (!lend(encode(script), open)) throw new Error("not an ASS script");
   context.clearRect(0, 0, canvas.width, canvas.height);
   resized = true;
 };
+
+const attach = ({ name, data }) =>
+  lend(encode(name), (title) => lend(data, (pointer, size) => stage._stage_font(title, pointer, size)));
+
+const add = ({ text, start, duration }) =>
+  lend(encode(text), (pointer, size) => stage._stage_event(pointer, size, start, duration));
 
 const resize = ({ width, height, videoWidth, videoHeight, top, bottom, left, right }) => {
   canvas.width = width;
@@ -56,9 +67,17 @@ const draw = (time) => {
   context.putImageData(new ImageData(area, width, height), x, y);
 };
 
-const handle = async ({ canvas: target, script, size, time }) => {
+const handle = async ({ canvas: target, script, header, fonts, events, size, time }) => {
   if (target) await open(target);
-  if (script !== undefined) load(script);
+  if (script !== undefined) load(script, stage._stage_load);
+  if (header !== undefined) {
+    load(header, stage._stage_stream);
+    if (fonts.length) {
+      fonts.forEach(attach);
+      stage._stage_fonts();
+    }
+  }
+  events?.forEach(add);
   if (size) resize(size);
   if (time !== undefined) draw(time);
 };
@@ -66,7 +85,6 @@ const handle = async ({ canvas: target, script, size, time }) => {
 let queue = Promise.resolve();
 self.onmessage = ({ data }) => {
   queue = queue
-    .then(() => handle(data))
-    .then(() => self.postMessage({ done: true }))
+    .then(() => (data.line ? add(data.line) : handle(data).then(() => self.postMessage({ done: true }))))
     .catch((error) => self.postMessage({ error: String(error) }));
 };

@@ -1,5 +1,5 @@
 
-import { assToVtt, createAss, isAss } from "./ass.js";
+import { assFormat, assLine, assToVtt, createAss, isAss } from "./ass.js";
 import { openEngine } from "./engine.js";
 import { createSync } from "./sync.js";
 
@@ -47,7 +47,9 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
   let subtitleDelay = 0;
   let subtitleSpeed = 1;
   const cueTimes = new WeakMap();
+  const emptyVtt = URL.createObjectURL(new Blob(["WEBVTT\n"], { type: "text/vtt" }));
   const scripts = new WeakMap();
+  const formats = new WeakMap();
 
   const wrap = (target) => (proxy ? `${proxy}/proxy?url=${encodeURIComponent(target)}` : target);
 
@@ -147,6 +149,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
         title: track.label,
         selected: track.mode === "showing" || (scripts.has(track) && track.mode === "hidden"),
         external: externalTracks.has(track),
+        format: formats.get(track)?.format,
+        forced: formats.get(track)?.forced,
       }));
 
   const subtitleTracks = () =>
@@ -199,21 +203,22 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     retimeCues();
   };
 
+  const retime = (cue) => {
+    let times = cueTimes.get(cue);
+    if (!times) {
+      if (subtitleDelay === 0 && subtitleSpeed === 1) return;
+      times = [cue.startTime, cue.endTime];
+      cueTimes.set(cue, times);
+    }
+    const [start, end] = times.map((time) => Math.max(0, time * subtitleSpeed + subtitleDelay));
+    if (cue.startTime === start && cue.endTime === end) return;
+    cue.startTime = start;
+    cue.endTime = end;
+  };
+
   const retimeCues = () => {
     for (const track of subtitleTracks()) {
-      if (track.mode !== "showing") continue;
-      for (const cue of [...(track.cues ?? [])]) {
-        let times = cueTimes.get(cue);
-        if (!times) {
-          if (subtitleDelay === 0 && subtitleSpeed === 1) continue;
-          times = [cue.startTime, cue.endTime];
-          cueTimes.set(cue, times);
-        }
-        const [start, end] = times.map((time) => Math.max(0, time * subtitleSpeed + subtitleDelay));
-        if (cue.startTime === start && cue.endTime === end) continue;
-        cue.startTime = start;
-        cue.endTime = end;
-      }
+      if (track.mode === "showing") for (const cue of [...(track.cues ?? [])]) retime(cue);
     }
   };
 
@@ -292,8 +297,50 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     });
     if (load !== loads) return opened?.destroy();
     engine = opened;
-    if (!engine) video.src = source;
-    else reportTracks(true);
+    if (!engine) return void (video.src = source);
+    await addEmbeddedSubtitles(engine.subtitles);
+    if (load === loads) reportTracks(true);
+  };
+
+  const addEmbeddedSubtitles = async ({ tracks, fonts, listen }) => {
+    const byNumber = new Map();
+    const ready = tracks.map((track) => {
+      const element = document.createElement("track");
+      element.kind = "subtitles";
+      element.label = track.title;
+      element.srclang = language(track.language);
+      element.src = emptyVtt;
+      video.append(element);
+      const loaded = new Promise((resolve) => {
+        element.addEventListener("load", resolve, { once: true });
+        element.addEventListener("error", resolve, { once: true });
+      });
+      element.track.mode = "hidden";
+      formats.set(element.track, track);
+      const stream = track.format === "ass" ? { header: track.header, fonts, events: [] } : null;
+      if (stream) scripts.set(element.track, stream);
+      const spokenAt = stream && assFormat(track.header).filter((field) => field !== "Start" && field !== "End").length;
+      byNumber.set(track.number, { element, stream, spokenAt });
+      return loaded.then(() => {
+        element.track.mode = "disabled";
+      });
+    });
+    await Promise.all(ready);
+    listen((event) => {
+      const target = byNumber.get(event.track);
+      if (!target?.element.isConnected) return;
+      const { element, stream, spokenAt } = target;
+      if (stream) {
+        stream.events.push(event);
+        ass.feed(stream, event);
+      }
+      const plain = stream ? assLine(event.text.split(",").slice(spokenAt).join(",")) : event.text;
+      if (!plain) return;
+      const from = event.start / 1000;
+      const cue = new VTTCue(from, from + event.duration / 1000, plain);
+      element.track.addCue(cue);
+      if (element.track.mode === "showing") retime(cue);
+    });
   };
 
   const load = async (source) => {

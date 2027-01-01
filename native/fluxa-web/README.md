@@ -18,6 +18,8 @@ Playback uses the page's `<video>` element behind the transparent canvas. HLS go
 
 When `<video>` cannot play a file as it is and the host allows Range requests from other origins, `www/engine.js` remuxes it into fragmented MP4 for Media Source Extensions. Video is copied. Audio the browser cannot decode (AC-3, E-AC-3, DTS, TrueHD) is decoded in WebAssembly and encoded to FLAC. Video the browser cannot decode is not converted. The libraries come from `package.json` and are copied into `vendor/` by the build.
 
+An MKV with ASS or SRT subtitles inside also goes through the engine. `www/mkv.js` reads them, and the attached fonts, from the bytes the engine already downloads, so lines appear as that part of the file is fetched.
+
 ASS and SSA subtitles from addons are drawn by [betterass](https://github.com/KhooLy/betterass), compiled to wasm by `scripts/build-betterass-web.sh`. It runs on one thread in a worker (`www/ass_worker.js`) and draws on a canvas between the video and the UI. Text falls back to the fonts the site ships, so scripts without embedded CJK fonts miss those letters. If the renderer cannot start, the browser shows the same lines as plain text.
 
 Subtitle sync reads the video a second time from the page, so it only works when the video host sends CORS headers.

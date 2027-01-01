@@ -13,6 +13,25 @@ const vttTime = (time) => {
   return `${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}.${pad(milliseconds, 3)}`;
 };
 
+export const assLine = (spoken) =>
+  /\\p[1-9]/.test(spoken)
+    ? ""
+    : spoken
+        .replace(/\{[^}]*\}/g, "")
+        .replace(/\\[Nn]/g, "\n")
+        .replace(/\\h/g, " ")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/\n\s*\n/g, "\n")
+        .trim();
+
+export const assFormat = (script) => {
+  const events = script.slice(script.indexOf("[Events]"));
+  return (/^Format:(.*)$/m.exec(events)?.[1] ?? "Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text")
+    .split(",")
+    .map((field) => field.trim());
+};
+
 export const assToVtt = (text) => {
   const events = text.slice(Math.max(0, text.search(/^\[events\]/im)));
   const format = /^Format:(.*)$/im.exec(events)?.[1].split(",").map((name) => name.trim().toLowerCase());
@@ -20,16 +39,7 @@ export const assToVtt = (text) => {
   const [start, end, line] = ["start", "end", "text"].map((name) => format.indexOf(name));
   const cues = [...events.matchAll(/^Dialogue:(.*)$/gim)].flatMap(([, body]) => {
     const fields = body.split(",");
-    const spoken = fields.slice(line).join(",");
-    if (/\\p[1-9]/.test(spoken)) return [];
-    const plain = spoken
-      .replace(/\{[^}]*\}/g, "")
-      .replace(/\\[Nn]/g, "\n")
-      .replace(/\\h/g, " ")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/\n\s*\n/g, "\n")
-      .trim();
+    const plain = assLine(fields.slice(line).join(","));
     const [from, to] = [seconds(fields[start]), seconds(fields[end])];
     return plain && to > from ? [`${vttTime(from)} --> ${vttTime(to)}\n${plain}`] : [];
   });
@@ -132,11 +142,18 @@ export const createAss = ({ video, onFail }) => {
       if (script === text) return true;
       script = text;
       canvas.style.display = "block";
-      worker.postMessage({ script: text });
+      worker.postMessage(
+        typeof text === "string" ? { script: text } : { header: text.header, fonts: text.fonts, events: text.events },
+      );
       busy = true;
       stale = true;
       watch(++watching);
       return true;
+    },
+    feed(stream, event) {
+      if (script !== stream) return;
+      worker.postMessage({ line: event });
+      stale = true;
     },
     setFit(mode) {
       fit = mode;

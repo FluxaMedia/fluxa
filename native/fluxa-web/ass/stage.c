@@ -80,6 +80,34 @@ EMSCRIPTEN_KEEPALIVE int stage_load(char *script, int size)
     return track != NULL;
 }
 
+EMSCRIPTEN_KEEPALIVE int stage_stream(char *header, int size)
+{
+    if (track)
+        ass_free_track(track);
+    ass_clear_fonts(library);
+    track = ass_new_track(library);
+    if (track)
+        ass_process_codec_private(track, header, size);
+    ass_set_fonts(renderer, NULL, NULL, ASS_FONTPROVIDER_AUTODETECT, NULL, 1);
+    return track != NULL;
+}
+
+EMSCRIPTEN_KEEPALIVE void stage_event(char *line, int size, double start, double duration)
+{
+    if (track)
+        ass_process_chunk(track, line, size, (long long) start, (long long) duration);
+}
+
+EMSCRIPTEN_KEEPALIVE void stage_font(char *name, char *data, int size)
+{
+    ass_add_font(library, name, data, size);
+}
+
+EMSCRIPTEN_KEEPALIVE void stage_fonts(void)
+{
+    ass_set_fonts(renderer, NULL, NULL, ASS_FONTPROVIDER_AUTODETECT, NULL, 1);
+}
+
 EMSCRIPTEN_KEEPALIVE void stage_resize(int w, int h, int video_w, int video_h, int top,
                                        int bottom, int left, int right)
 {

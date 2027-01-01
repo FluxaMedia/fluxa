@@ -1,3 +1,5 @@
+import { createSubtitles } from "./mkv.js";
+
 const AHEAD = 30;
 const BEHIND = 20;
 const POLL = 200;
@@ -103,8 +105,10 @@ export const openEngine = async ({ url, video, language, onError }) => {
   if (!address) return null;
   const mb = await import("mediabunny");
   let offline = false;
+  const subtitles = createSubtitles();
   const source = new mb.UrlSource(address, {
     maxCacheSize: CACHE_BYTES,
+    fetchFn: subtitles.fetch,
     getRetryDelay: (attempt) => {
       if (attempt < RETRIES) return 2 ** attempt / 2;
       offline = true;
@@ -113,7 +117,7 @@ export const openEngine = async ({ url, video, language, onError }) => {
   });
   const input = new mb.Input({ source, formats: mb.ALL_FORMATS });
   try {
-    const engine = await build(mb, input, { video, language, onError: () => onError(offline) });
+    const engine = await build(mb, input, { subtitles, video, language, onError: () => onError(offline) });
     if (!engine) input.dispose();
     return engine;
   } catch (error) {
@@ -123,11 +127,11 @@ export const openEngine = async ({ url, video, language, onError }) => {
   }
 };
 
-const build = async (mb, input, { video, language, onError }) => {
+const build = async (mb, input, { subtitles, video, language, onError }) => {
   if (!(await input.canRead())) return null;
   const picture = await input.getPrimaryVideoTrack();
   const sounds = await input.getAudioTracks();
-  if (!picture || (await playsAsIs(video, input, picture, sounds))) return null;
+  if (!picture || (!subtitles.tracks.length && (await playsAsIs(video, input, picture, sounds)))) return null;
 
   const pictureCodec = await picture.getCodec();
   const pictureParameter = await picture.getCodecParameterString();
@@ -149,6 +153,8 @@ const build = async (mb, input, { video, language, onError }) => {
       break;
     }
   }
+
+  if (sounds.length && !plan && (await playsAsIs(video, input, picture, sounds))) return null;
 
   const duration =
     (await input.getDurationFromMetadata()) ?? (await input.computeDuration());
@@ -337,6 +343,7 @@ const build = async (mb, input, { video, language, onError }) => {
   let switching = 0;
 
   return {
+    subtitles,
     position: () => pending ?? video.currentTime,
     seek,
     audioTracks: () => tracks.map((track, index) => ({ ...track, selected: index === selected })),
