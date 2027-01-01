@@ -749,9 +749,10 @@ impl SessionHandle {
         content_type: String,
         id: String,
         extra: String,
+        listed: Vec<Value>,
     ) -> Receiver<Option<Value>> {
         self.executor
-            .fetch_addon_subtitles(content_type, id, extra)
+            .fetch_addon_subtitles(content_type, id, extra, listed)
     }
 
     pub fn fetch_epg_guide(

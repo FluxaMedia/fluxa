@@ -776,6 +776,11 @@ fn load_addon_subtitles(
     snapshot: &Snapshot,
     profile: &Value,
 ) {
+    let listed = current_stream(player, snapshot)
+        .filter(|_| !player.overlay.addon_subtitles_started)
+        .and_then(|stream| stream["subtitles"].as_array())
+        .cloned()
+        .unwrap_or_default();
     let overlay = &mut player.overlay;
     if !overlay.addon_subtitles_started {
         overlay.addon_subtitles_started = true;
@@ -789,6 +794,7 @@ fn load_addon_subtitles(
                 content_type.to_owned(),
                 id.to_owned(),
                 subtitle_hints(snapshot),
+                listed,
             ));
         }
         return;

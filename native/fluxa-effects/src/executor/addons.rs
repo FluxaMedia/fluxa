@@ -6,11 +6,17 @@ impl EffectExecutor {
         content_type: String,
         id: String,
         extra: String,
+        mut listed: Vec<Value>,
     ) -> std::sync::mpsc::Receiver<Option<Value>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let executor = self.clone();
         let task = async move {
-            let _ = sender.send(executor.addon_subtitles(&content_type, &id, &extra).await);
+            if let Some(Value::Array(found)) =
+                executor.addon_subtitles(&content_type, &id, &extra).await
+            {
+                listed.extend(found);
+            }
+            let _ = sender.send(core_value("subtitleTracks", json!({ "subtitles": listed })));
         };
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(task);
