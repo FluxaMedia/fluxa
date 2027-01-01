@@ -554,28 +554,124 @@ fn build_rows(
     personal: &fluxa_ui::PersonalIndex,
     landscape: bool,
 ) -> Option<Value> {
-    let mut rows = serde_json::to_value(&*home.rows).ok()?;
-    for (row_index, (row, data)) in home.rows.iter().zip(rows.as_array_mut()?).enumerate() {
-        for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
-            card["homeRow"] = json!(row_index + 1);
-            card["homeColumn"] = json!(index);
-            card["folder"] = json!(if row.kind == fluxa_ui::HomeRowKind::Collection {
-                "true"
-            } else {
-                ""
-            });
-            if landscape && row.kind != fluxa_ui::HomeRowKind::Collection {
-                card["shape"] = json!("landscape");
-            }
-            if let Some(rank) = fluxa_ui::poster_rank(&row.title, row.kind, index) {
-                card["rank"] = json!(rank);
-            }
-            decorate(card, &row.cards[index], personal);
-            fluxa_skin::sign(card);
+    home.rows
+        .iter()
+        .enumerate()
+        .map(|(row_index, row)| build_row(row_index, row, personal, landscape))
+        .collect::<Option<Vec<_>>>()
+        .map(Value::Array)
+}
+
+fn build_row(
+    row_index: usize,
+    row: &fluxa_ui::HomeRow,
+    personal: &fluxa_ui::PersonalIndex,
+    landscape: bool,
+) -> Option<Value> {
+    let mut data = serde_json::to_value(row).ok()?;
+    for (index, card) in data["cards"].as_array_mut()?.iter_mut().enumerate() {
+        card["homeRow"] = json!(row_index + 1);
+        card["homeColumn"] = json!(index);
+        card["folder"] = json!(if row.kind == fluxa_ui::HomeRowKind::Collection {
+            "true"
+        } else {
+            ""
+        });
+        if landscape && row.kind != fluxa_ui::HomeRowKind::Collection {
+            card["shape"] = json!("landscape");
         }
-        fluxa_skin::sign(data);
+        if let Some(rank) = fluxa_ui::poster_rank(&row.title, row.kind, index) {
+            card["rank"] = json!(rank);
+        }
+        decorate(card, &row.cards[index], personal);
+        fluxa_skin::sign(card);
     }
-    Some(rows)
+    fluxa_skin::sign(&mut data);
+    Some(data)
+}
+
+struct Shapes {
+    key: RowsKey,
+    _personal: Arc<fluxa_ui::PersonalIndex>,
+    rows: Vec<fluxa_ui::HomeRow>,
+}
+
+static SHAPES: Mutex<Option<Shapes>> = Mutex::new(None);
+
+fn remember_shapes(home: &HomeModel, personal: &Arc<fluxa_ui::PersonalIndex>, key: RowsKey) {
+    if let Ok(mut shapes) = SHAPES.lock() {
+        *shapes = Some(Shapes {
+            key,
+            _personal: personal.clone(),
+            rows: home.rows.to_vec(),
+        });
+    }
+}
+
+fn same_header(a: &fluxa_ui::HomeRow, b: &fluxa_ui::HomeRow) -> bool {
+    Arc::ptr_eq(&a.cards, &b.cards)
+        && a.id == b.id
+        && a.title == b.title
+        && a.type_label == b.type_label
+        && a.kind == b.kind
+        && a.can_load_more == b.can_load_more
+}
+
+fn merge_rows(
+    old: Value,
+    shapes: &Shapes,
+    home: &HomeModel,
+    personal: &fluxa_ui::PersonalIndex,
+    landscape: bool,
+    key: RowsKey,
+) -> Option<(Value, bool)> {
+    let Value::Array(mut old) = old else {
+        return None;
+    };
+    if (shapes.key.3, shapes.key.4) != (key.3, key.4) || old.len() != shapes.rows.len() {
+        return None;
+    }
+    let repersonalized = shapes.key.2 != key.2;
+    let mut kept: std::collections::HashMap<usize, usize> = shapes
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(at, row)| (row.cards.as_ptr() as usize, at))
+        .collect();
+    let mut changed = home.rows.len() != shapes.rows.len();
+    let mut rows = Vec::with_capacity(home.rows.len());
+    for (row_index, row) in home.rows.iter().enumerate() {
+        let reused = kept
+            .remove(&(row.cards.as_ptr() as usize))
+            .filter(|&at| same_header(&shapes.rows[at], row));
+        let Some(at) = reused else {
+            changed = true;
+            rows.push(build_row(row_index, row, personal, landscape)?);
+            continue;
+        };
+        let mut data = std::mem::take(&mut old[at]);
+        let moved = at != row_index;
+        changed |= moved;
+        if moved || repersonalized {
+            let mut touched = false;
+            for (card, source) in data["cards"].as_array_mut()?.iter_mut().zip(row.cards.iter()) {
+                if moved {
+                    card["homeRow"] = json!(row_index + 1);
+                    fluxa_skin::restamp(card, row_index as u64 + 1);
+                    touched = true;
+                }
+                if repersonalized && decorate_personal(card, source, personal) {
+                    fluxa_skin::sign(card);
+                    touched = true;
+                }
+            }
+            if touched {
+                fluxa_skin::sign(&mut data);
+            }
+        }
+        rows.push(data);
+    }
+    Some((Value::Array(rows), changed))
 }
 
 fn index_home(home: &HomeModel) -> fluxa_ui::CardIndex {
@@ -590,6 +686,9 @@ pub(crate) fn prepare_home(
     landscape: bool,
 ) {
     slides_digest(home);
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let key = rows_identity(home, personal, landscape);
     let Some(rows) = build_rows(home, personal, landscape) else {
         return;
@@ -655,28 +754,30 @@ fn home_rows(
             redecorate(&mut ready.rows, home, personal);
         }
         crate::state::sync::retire(fluxa_ui::publish_cards(ready.cards));
+        remember_shapes(home, personal, key);
         return Some(ready.rows);
     }
-    let old = DATA.lock().ok().and_then(|mut cache| {
-        cache
-            .get(screen)
-            .filter(|entry| same_rows(entry.rows, key))?;
-        cache.remove(screen)
-    });
+    let old = DATA.lock().ok().and_then(|mut cache| cache.remove(screen));
     if let Some(mut old) = old {
         let kept = old.rows;
         let rows = Arc::get_mut(&mut old.value)
             .and_then(|data| data.get_mut("home")?.get_mut("rows").map(Value::take));
         crate::state::sync::retire(old);
-        if let Some(mut rows) = rows.filter(Value::is_array) {
-            if kept != key {
-                redecorate(&mut rows, home, personal);
+        let merged = SHAPES.lock().ok().and_then(|shapes| {
+            let shapes = shapes.as_ref().filter(|shapes| shapes.key == kept)?;
+            merge_rows(rows?, shapes, home, personal, landscape, key)
+        });
+        if let Some((rows, changed)) = merged {
+            if changed {
+                crate::state::sync::retire(fluxa_ui::publish_cards(index_home(home)));
             }
+            remember_shapes(home, personal, key);
             return Some(rows);
         }
     }
     let rows = build_rows(home, personal, landscape)?;
     crate::state::sync::retire(fluxa_ui::publish_cards(index_home(home)));
+    remember_shapes(home, personal, key);
     Some(rows)
 }
 
@@ -970,4 +1071,73 @@ pub(super) fn prefs_data(
         }
     }
     data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: &str, cards: usize) -> Arc<Value> {
+        let items: Vec<Value> = (0..cards)
+            .map(|at| json!({"id": format!("{id}{at}"), "name": format!("{id} {at}")}))
+            .collect();
+        Arc::new(json!({"id": id, "title": id, "items": items}))
+    }
+
+    fn model(rows: &[Arc<Value>]) -> HomeModel {
+        let snapshot = json!({"home": {}});
+        fluxa_ui::home_model_with_rows(
+            &snapshot,
+            rows,
+            fluxa_ui::UiFormFactorJson::Desktop,
+            None,
+            None,
+        )
+    }
+
+    fn unsigned(mut value: Value) -> Value {
+        match &mut value {
+            Value::Object(map) => {
+                map.remove("@signature");
+                for item in map.values_mut() {
+                    *item = unsigned(std::mem::take(item));
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    *item = unsigned(std::mem::take(item));
+                }
+            }
+            _ => {}
+        }
+        value
+    }
+
+    #[test]
+    fn reused_rows_match_a_full_build() {
+        let nobody = Arc::new(fluxa_ui::PersonalIndex::default());
+        let first = [row("a", 3), row("b", 2), row("c", 2)];
+        let before = model(&first);
+        let old = build_rows(&before, &nobody, false).unwrap();
+        let shapes = Shapes {
+            key: rows_identity(&before, &nobody, false),
+            _personal: nobody.clone(),
+            rows: before.rows.to_vec(),
+        };
+        let second = [
+            row("new", 2),
+            first[0].clone(),
+            first[2].clone(),
+            row("b", 4),
+        ];
+        let after = model(&second);
+        let key = rows_identity(&after, &nobody, false);
+        let (merged, changed) =
+            merge_rows(old, &shapes, &after, &nobody, false, key).unwrap();
+        assert!(changed);
+        assert_eq!(
+            unsigned(merged),
+            unsigned(build_rows(&after, &nobody, false).unwrap())
+        );
+    }
 }

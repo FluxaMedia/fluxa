@@ -138,6 +138,16 @@ pub fn sign(value: &mut Value) {
     value[SIGNATURE] = Value::from(hasher.finish());
 }
 
+pub fn restamp(value: &mut Value, seed: u64) {
+    use std::hash::{Hash, Hasher};
+    let Some(signed) = value.get(SIGNATURE).and_then(Value::as_u64) else {
+        return sign(value);
+    };
+    let mut hasher = Fx::default();
+    (signed, seed).hash(&mut hasher);
+    value[SIGNATURE] = Value::from(hasher.finish());
+}
+
 fn hash_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
     match value {
