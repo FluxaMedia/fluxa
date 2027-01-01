@@ -122,10 +122,12 @@ namespace EsProbe
             Set(h, "osd-level", "3");
             Set(h, "osd-duration", "100000");
             Set(h, "sub-font-provider", "none");
+            string renderer = "gpu";
             foreach (string kv in extra.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 int eq = kv.IndexOf('=');
-                if (eq > 0 && kv.StartsWith("env.")) setenv(kv.Substring(4, eq - 4), kv.Substring(eq + 1), 1);
+                if (kv.StartsWith("renderer=")) renderer = kv.Substring(9);
+                else if (eq > 0 && kv.StartsWith("env.")) setenv(kv.Substring(4, eq - 4), kv.Substring(eq + 1), 1);
                 else if (eq > 0) Set(h, kv.Substring(0, eq), kv.Substring(eq + 1));
             }
             mpv_request_log_messages(h, "v");
@@ -159,12 +161,16 @@ namespace EsProbe
                 GCHandle initPin = GCHandle.Alloc(initParams, GCHandleType.Pinned);
                 IntPtr api = Marshal.StringToHGlobalAnsi("opengl");
                 IntPtr ctx;
+                IntPtr backend = Marshal.StringToHGlobalAnsi(renderer);
                 int r = mpv_render_context_create(out ctx, h, new[]
                 {
                     new RenderParam { Type = 1, Data = api },
                     new RenderParam { Type = 2, Data = initPin.AddrOfPinnedObject() },
+                    new RenderParam { Type = 27, Data = backend },
                     new RenderParam(),
                 });
+                Marshal.FreeHGlobal(backend);
+                Log.Line("mpv renderer " + renderer);
                 initPin.Free();
                 Marshal.FreeHGlobal(api);
                 Log.Line("mpv render_context_create -> " + r + " " + Err(r));
