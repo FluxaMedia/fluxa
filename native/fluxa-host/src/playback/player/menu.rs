@@ -7,10 +7,13 @@ pub(crate) use style::{
 pub(super) use style::{saved_style, tick_subtitle_lift};
 mod tracks;
 use tracks::*;
-pub(super) use tracks::{language_key, remembered_audio, restore_tracks};
+pub(super) use tracks::{
+    language_key, names_forced, remembered_audio, remembered_subtitle, restore_tracks, same_language,
+};
 mod build;
 use build::*;
 
+use super::overlay::SubtitleChoice;
 use super::*;
 use fluxa_ui::{PanelRow, PanelStep, PlayerPanel, localized};
 
@@ -234,6 +237,17 @@ pub(super) fn activate_row(state: &mut RendererState, menu: Menu, index: usize) 
             if let (Some(video), Some(player)) = (state.video.as_mut(), state.player.as_mut()) {
                 super::overlay::load_addon_subtitle(player, video.as_mut(), index, true);
                 player.tracks = video.tracks();
+                let picked = player.overlay.addon_subtitles.get(index).map(|track| {
+                    let label = track["label"].as_str();
+                    SubtitleChoice {
+                        language: track["lang"].as_str().map(str::to_lowercase),
+                        title: label.unwrap_or_default().to_owned(),
+                        forced: names_forced(label),
+                    }
+                });
+                if let Some(picked) = picked.filter(|picked| picked.language.is_some()) {
+                    remember_subtitle(state, picked);
+                }
             }
         }
         Item::Subtitle(Some(id)) => select(
@@ -323,6 +337,41 @@ fn select(state: &mut RendererState, selection: TrackSelection) {
         player.tracks = video.tracks();
     }
     remember_tracks(state, audio);
+}
+
+/// The key switches tracks inside the player, so the new one has to be worked out here
+/// to be remembered like a pick from the menu.
+pub(crate) fn cycle_tracks(state: &mut RendererState, subtitles: bool) {
+    let Some(tracks) = state.video.as_mut().map(|video| video.tracks()) else {
+        return;
+    };
+    let ids: Vec<_> = tracks
+        .iter()
+        .filter(|track| track.subtitle == subtitles)
+        .collect();
+    let selected = ids.iter().position(|track| track.selected);
+    let next = match selected {
+        Some(at) if subtitles => ids.get(at + 1),
+        Some(at) => ids.get((at + 1) % ids.len()),
+        None => ids.first(),
+    }
+    .map(|track| track.id.clone());
+    if next.is_none() && !subtitles {
+        return;
+    }
+    let selection = if subtitles {
+        TrackSelection {
+            subtitles_off: next.is_none(),
+            subtitle: next,
+            ..Default::default()
+        }
+    } else {
+        TrackSelection {
+            audio: next,
+            ..Default::default()
+        }
+    };
+    select(state, selection);
 }
 
 fn start_episode(state: &mut RendererState, id: &str) {

@@ -521,6 +521,11 @@ mod tests {
         ]);
         assert_eq!(picked("en", Value::Null, flagged.clone()), "forced");
         assert_eq!(picked("ja", Value::Null, flagged), "full");
+        let mislabelled = json!([
+            {"id": "full", "label": "Full", "language": "en", "forced": true},
+            {"id": "sdh", "label": "English SDH", "language": "en", "forced": true}
+        ]);
+        assert_eq!(picked("en", json!("always"), mislabelled), Value::Null);
         let full = json!([{"id": "full", "label": "Design by X", "language": "en"}]);
         assert_eq!(picked("en", Value::Null, full.clone()), Value::Null);
         assert_eq!(picked("ja", Value::Null, full), "full");

@@ -38,6 +38,7 @@ pub(super) struct Overlay {
     dismissed: Vec<String>,
     tracks_applied: bool,
     pub(super) chosen_audio: Option<String>,
+    pub(super) chosen_subtitle: Option<SubtitleChoice>,
     last_scrobble: Option<String>,
     last_saved_at_ms: i64,
     last_paused: Option<bool>,
@@ -46,6 +47,14 @@ pub(super) struct Overlay {
     heard: Vec<String>,
     listening: Option<Receiver<Option<Value>>>,
     nearby_urls: Arc<OnceLock<Vec<String>>>,
+}
+
+/// What the viewer picked for this show. Without a language, subtitles stay off.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct SubtitleChoice {
+    pub(super) language: Option<String>,
+    pub(super) title: String,
+    pub(super) forced: bool,
 }
 
 struct Lookup {
@@ -111,6 +120,10 @@ impl Overlay {
 
     fn card_visible_next(&self) -> bool {
         self.plan.get("next").is_some_and(|next| !next.is_null())
+    }
+
+    pub(super) fn tracks_applied(&self) -> bool {
+        self.tracks_applied
     }
 
     pub(super) fn card_node(&self) -> Option<u64> {
@@ -501,6 +514,13 @@ fn apply_tracks(player: &mut PlayerSession, video: &mut dyn VideoBackend, profil
         return;
     };
     let id = |key: &str| plan.get(key).and_then(Value::as_str).map(ToOwned::to_owned);
+    match subtitles.iter().find(|track| track["id"] == plan["subtitleId"]) {
+        Some(track) => host_log(format!(
+            "subtitles picked: {} {} forced={}",
+            track["language"], track["label"], track["forced"]
+        )),
+        None => host_log(format!("subtitles picked: none of {}", subtitles.len())),
+    }
     video.command(VideoCommand::SelectTracks(TrackSelection {
         audio: id("audioId"),
         subtitle: id("subtitleId"),
@@ -850,13 +870,31 @@ fn load_addon_subtitles(
         .tracks()
         .iter()
         .any(|track| track.subtitle && track.selected);
-    let Some(index) = plan["subtitleId"]
+    let planned = plan["subtitleId"]
         .as_str()
-        .and_then(|id| id.parse::<usize>().ok())
-    else {
+        .and_then(|id| id.parse::<usize>().ok());
+    let Some(index) = addon_choice(&player.overlay, planned) else {
         return;
     };
     load_addon_subtitle(player, video, index, !embedded_selected);
+}
+
+/// The viewer's pick for the show goes before the automatic one.
+fn addon_choice(overlay: &Overlay, planned: Option<usize>) -> Option<usize> {
+    let Some(choice) = overlay.chosen_subtitle.as_ref() else {
+        return planned;
+    };
+    let language = choice.language.as_deref()?;
+    overlay
+        .addon_subtitles
+        .iter()
+        .position(|track| {
+            track["lang"]
+                .as_str()
+                .is_some_and(|lang| super::menu::same_language(lang, language))
+                && super::menu::names_forced(track["label"].as_str()) == choice.forced
+        })
+        .or(planned)
 }
 
 pub(super) fn load_addon_subtitle(

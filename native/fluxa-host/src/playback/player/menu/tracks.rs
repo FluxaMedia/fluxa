@@ -266,30 +266,70 @@ pub(super) fn language_of(track: &VideoTrack) -> Option<String> {
         .map(str::to_lowercase)
 }
 
+/// Releases tag the same language as `de`, `ger` or `deu`.
+pub(in super::super) fn same_language(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+        || track_language(a)
+            .zip(track_language(b))
+            .is_some_and(|(a, b)| a == b)
+}
+
+pub(in super::super) fn names_forced(title: Option<&str>) -> bool {
+    title.is_some_and(|title| title.to_lowercase().contains("forced"))
+}
+
+fn is_forced(track: &VideoTrack) -> bool {
+    track.forced || names_forced(track.title.as_deref())
+}
+
 pub(super) fn remember_tracks(state: &mut RendererState, audio: bool) {
     let Some(player) = state.player.as_ref() else {
         return;
     };
-    let Some(id) = player.meta.get("id").and_then(Value::as_str) else {
-        return;
-    };
-    let selected = |subtitle: bool| {
-        player
-            .tracks
-            .iter()
-            .find(|track| track.subtitle == subtitle && track.selected)
-            .and_then(language_of)
-    };
-    let (title, forced) = player
+    let selected = player
         .tracks
         .iter()
-        .find(|track| track.subtitle && track.selected)
-        .map(|track| (track.title.clone().unwrap_or_default(), track.forced))
-        .unwrap_or_default();
-    let picked = if audio {
-        json!(selected(false))
-    } else {
-        json!(selected(true).unwrap_or_else(|| "off".to_owned()))
+        .find(|track| track.subtitle != audio && track.selected);
+    if audio {
+        let language = json!(selected.and_then(language_of));
+        remember(state, |entry| entry["audio"] = language);
+        return;
+    }
+    let choice = match selected {
+        // Nothing to find it by in the next episode.
+        Some(track) if language_of(track).is_none() => return,
+        Some(track) => SubtitleChoice {
+            language: language_of(track),
+            title: track.title.clone().unwrap_or_default(),
+            forced: is_forced(track),
+        },
+        None => SubtitleChoice {
+            language: None,
+            title: String::new(),
+            forced: false,
+        },
+    };
+    remember_subtitle(state, choice);
+}
+
+pub(super) fn remember_subtitle(state: &mut RendererState, choice: SubtitleChoice) {
+    remember(state, |entry| {
+        entry["subtitle"] = json!(choice.language.as_deref().unwrap_or("off"));
+        entry["subtitleTitle"] = json!(choice.title);
+        entry["subtitleForced"] = json!(choice.forced);
+    });
+    if let Some(player) = state.player.as_mut() {
+        player.overlay.chosen_subtitle = Some(choice);
+    }
+}
+
+fn remember(state: &mut RendererState, write: impl FnOnce(&mut Value)) {
+    let Some(id) = state
+        .player
+        .as_ref()
+        .and_then(|player| player.meta.get("id")?.as_str())
+    else {
+        return;
     };
     let mut memory = state
         .settings
@@ -308,11 +348,7 @@ pub(super) fn remember_tracks(state: &mut RendererState, audio: bool) {
         if !entry.is_object() {
             *entry = json!({});
         }
-        entry[if audio { "audio" } else { "subtitle" }] = picked;
-        if !audio {
-            entry["subtitleTitle"] = json!(title);
-            entry["subtitleForced"] = json!(forced);
-        }
+        write(entry);
     }
     if let Some(values) = state.settings.values.as_object_mut() {
         values.insert(MEMORY_KEY.to_owned(), memory.clone());
@@ -336,58 +372,119 @@ pub(in super::super) fn remembered_audio(
         .map(ToOwned::to_owned)
 }
 
+pub(in super::super) fn remembered_subtitle(
+    meta: &Value,
+    settings: &fluxa_ui::SettingsModel,
+) -> Option<SubtitleChoice> {
+    let id = meta.get("id").and_then(Value::as_str)?;
+    let entry = settings.values.get(MEMORY_KEY)?.get(id)?;
+    let language = entry["subtitle"].as_str().filter(|code| !code.is_empty())?;
+    let title = entry["subtitleTitle"].as_str()?;
+    Some(SubtitleChoice {
+        language: (language != "off").then(|| language.to_owned()),
+        title: title.to_owned(),
+        forced: entry["subtitleForced"] == true,
+    })
+}
+
+/// A track of the other kind is no stand-in: whoever picked forced subtitles does not want
+/// full ones when an episode has none.
+fn subtitle_like(tracks: &[VideoTrack], choice: &SubtitleChoice) -> Option<String> {
+    let language = choice.language.as_deref()?;
+    let like = |track: &&VideoTrack| {
+        track.subtitle
+            && !track.commentary
+            && is_forced(track) == choice.forced
+            && language_of(track).is_some_and(|code| same_language(&code, language))
+    };
+    tracks
+        .iter()
+        .filter(like)
+        .find(|track| track.title.as_deref().unwrap_or_default() == choice.title)
+        .or_else(|| tracks.iter().find(like))
+        .map(|track| track.id.clone())
+}
+
 pub(in super::super) fn restore_tracks(
     player: &mut PlayerSession,
     video: &mut dyn VideoBackend,
     settings: &fluxa_ui::SettingsModel,
 ) {
-    let Some(entry) = player
-        .meta
-        .get("id")
-        .and_then(Value::as_str)
-        .and_then(|id| settings.values.get(MEMORY_KEY)?.get(id))
-    else {
-        return;
-    };
     let tracks = video.tracks();
-    let pick = |subtitle: bool, language: &str| {
-        tracks
+    let mut selection = TrackSelection::default();
+    if let Some(language) = remembered_audio(&player.meta, settings) {
+        selection.audio = tracks
             .iter()
             .filter(|track| {
-                track.subtitle == subtitle
+                !track.subtitle
                     && !track.commentary
-                    && language_of(track).as_deref() == Some(language)
+                    && language_of(track).is_some_and(|code| same_language(&code, &language))
             })
             .min_by_key(|track| !track.selected)
-            .map(|track| track.id.clone())
-    };
-    let mut selection = TrackSelection::default();
-    if let Some(language) = entry["audio"].as_str() {
-        selection.audio = pick(false, language);
+            .map(|track| track.id.clone());
     }
-    if let Some(title) = entry["subtitleTitle"].as_str() {
-        match entry["subtitle"].as_str() {
-            Some("off") => selection.subtitles_off = true,
-            Some(language) => {
-                let forced = entry["subtitleForced"] == true;
-                let like = |track: &&VideoTrack| {
-                    track.subtitle
-                        && track.forced == forced
-                        && language_of(track).as_deref() == Some(language)
-                };
-                selection.subtitle = tracks
-                    .iter()
-                    .filter(like)
-                    .find(|track| track.title.as_deref().unwrap_or_default() == title)
-                    .or_else(|| tracks.iter().find(like))
-                    .map(|track| track.id.clone())
-                    .or_else(|| pick(true, language));
-            }
-            None => {}
-        }
+    if let Some(choice) = remembered_subtitle(&player.meta, settings) {
+        selection.subtitles_off = choice.language.is_none();
+        selection.subtitle = subtitle_like(&tracks, &choice);
     }
     if selection.audio.is_some() || selection.subtitle.is_some() || selection.subtitles_off {
         video.command(VideoCommand::SelectTracks(selection));
         player.tracks = video.tracks();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: &str, language: &str, title: &str, forced: bool) -> VideoTrack {
+        VideoTrack {
+            id: id.to_owned(),
+            subtitle: true,
+            language: Some(language.to_owned()),
+            title: Some(title.to_owned()),
+            forced,
+            ..Default::default()
+        }
+    }
+
+    fn choice(language: Option<&str>, forced: bool) -> SubtitleChoice {
+        SubtitleChoice {
+            language: language.map(str::to_owned),
+            title: String::new(),
+            forced,
+        }
+    }
+
+    #[test]
+    fn a_remembered_subtitle_finds_its_kind_in_the_next_episode() {
+        let tracks = [
+            track("1", "ger", "Full", false),
+            track("2", "deu", "Forced", false),
+            track("3", "eng", "", true),
+        ];
+        let like = |choice| subtitle_like(&tracks, &choice);
+        assert_eq!(like(choice(Some("de"), false)).as_deref(), Some("1"));
+        assert_eq!(like(choice(Some("de"), true)).as_deref(), Some("2"));
+        assert_eq!(like(choice(Some("en"), false)), None);
+        assert_eq!(like(choice(None, false)), None);
+    }
+
+    #[test]
+    fn a_pick_is_remembered_for_the_show() {
+        let host = crate::FluxaHost::new(1.0, None);
+        let remembered = |picked: SubtitleChoice| {
+            host.with_state(|state| {
+                let meta = json!({"id": "tt1", "type": "series"});
+                state.settings.values = json!({}).into();
+                state.player = Some(PlayerSession::new(meta.clone()));
+                remember_subtitle(state, picked);
+                remembered_subtitle(&meta, &state.settings)
+            })
+            .flatten()
+        };
+        for picked in [choice(None, false), choice(Some("ger"), true)] {
+            assert_eq!(remembered(picked.clone()), Some(picked));
+        }
     }
 }
