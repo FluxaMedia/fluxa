@@ -594,12 +594,13 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
                 },
             ];
         }
-        "next" => {
+        "next" | "still-watching" => {
             model.next_episode = Some(fluxa_ui::NextEpisodeCard {
                 label: "S1:E4".to_owned(),
                 title: "Fixture Episode Four".to_owned(),
                 thumbnail: None,
-                countdown: Some(7),
+                countdown: (scene == "next").then_some(7),
+                still_watching: scene == "still-watching",
             });
         }
         _ => {}

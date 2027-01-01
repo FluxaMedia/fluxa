@@ -603,6 +603,9 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             language,
         ),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
+        "stillWatchingEpisodes" if value != "0" => {
+            localized("settings.still_watching_after", language).replace("%s", value)
+        }
         "playerBufferCacheMb" => format!("{value} MB"),
         _ => localized_or(&format!("settings.option.{value}"), value, language),
     }

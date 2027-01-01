@@ -57,6 +57,7 @@ struct OverlayPrefs {
     auto_play_next_episode: bool,
     next_episode_threshold_percent: f64,
     auto_play_countdown_secs: i64,
+    still_watching_episodes: i64,
     use_skip_segments: bool,
     use_chapter_skip: bool,
 }
@@ -68,6 +69,7 @@ impl Default for OverlayPrefs {
             auto_play_next_episode: true,
             next_episode_threshold_percent: 90.0,
             auto_play_countdown_secs: 7,
+            still_watching_episodes: 0,
             use_skip_segments: true,
             use_chapter_skip: true,
         }
@@ -85,6 +87,7 @@ struct OverlayInput {
     prefs: OverlayPrefs,
     dismissed: Vec<String>,
     next_dismissed: bool,
+    autoplayed: i64,
     anime: bool,
     themes: Vec<Value>,
 }
@@ -127,6 +130,7 @@ struct NextCard {
     remaining_ms: i64,
     countdown_secs: i64,
     auto_play: bool,
+    still_watching: bool,
 }
 
 #[derive(Serialize)]
@@ -293,6 +297,7 @@ fn next_card(input: &OverlayInput, duration: i64) -> Option<NextCard> {
         Some(outro) => outro.start_time,
         None => fallback,
     };
+    let still_watching = asks_still_watching(input);
     (input.position_ms >= show_at).then(|| NextCard {
         title: next.title.clone(),
         season: next.season,
@@ -300,8 +305,14 @@ fn next_card(input: &OverlayInput, duration: i64) -> Option<NextCard> {
         thumbnail: next.thumbnail.clone(),
         remaining_ms: (duration - input.position_ms).max(0),
         countdown_secs: input.prefs.auto_play_countdown_secs.clamp(1, 60),
-        auto_play: input.prefs.auto_play_next_episode,
+        auto_play: input.prefs.auto_play_next_episode && !still_watching,
+        still_watching,
     })
+}
+
+fn asks_still_watching(input: &OverlayInput) -> bool {
+    let limit = input.prefs.still_watching_episodes;
+    input.prefs.auto_play_next_episode && limit > 0 && input.autoplayed >= limit
 }
 
 #[cfg(test)]
@@ -469,5 +480,25 @@ mod tests {
             "nextEpisode": {"title": "Pilot"}
         }));
         assert_eq!(late["next"]["countdownSecs"], 7);
+    }
+
+    #[test]
+    fn next_card_asks_after_enough_untouched_episodes() {
+        let next = |autoplayed: i64, prefs: Value| {
+            plan(json!({
+                "positionMs": 1460000, "durationMs": 1500000,
+                "nextEpisode": {"title": "Pilot"},
+                "autoplayed": autoplayed, "prefs": prefs
+            }))["next"]
+                .clone()
+        };
+        let asks = json!({"stillWatchingEpisodes": 3});
+        assert_eq!(next(2, asks.clone())["autoPlay"], true);
+        assert_eq!(next(2, asks.clone())["stillWatching"], false);
+        assert_eq!(next(3, asks.clone())["autoPlay"], false);
+        assert_eq!(next(3, asks)["stillWatching"], true);
+        assert_eq!(next(50, json!({}))["autoPlay"], true);
+        let manual = json!({"stillWatchingEpisodes": 3, "autoPlayNextEpisode": false});
+        assert_eq!(next(3, manual)["stillWatching"], false);
     }
 }

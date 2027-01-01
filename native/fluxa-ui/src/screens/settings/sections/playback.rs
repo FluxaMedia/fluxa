@@ -20,7 +20,7 @@ const EXTERNAL_PLAYERS: &[&str] = &["auto", "mpv", "iina", "vlc"];
 )))]
 const EXTERNAL_PLAYERS: &[&str] = &["auto", "mpv", "vlc"];
 
-pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 11] = [
+pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 12] = [
     row(
         "Playback destination",
         "preferredPlayer",
@@ -41,6 +41,11 @@ pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 11] = [
         &["5", "7", "10", "15"],
     ),
     row(
+        "Still watching",
+        "stillWatchingEpisodes",
+        &["0", "3", "5", "10"],
+    ),
+    row(
         "Mark watched at",
         "scrobbleWatchedPercent",
         &["50", "60", "70", "80", "90", "95", "100"],
@@ -56,7 +61,7 @@ pub(in super::super) const BASICS_SETTINGS: [SettingsRow; 11] = [
 
 pub(in super::super) const BASICS_GROUPS: [(usize, &str); 3] = [
     (5, "settings.group.playback"),
-    (3, "settings.group.episodes"),
+    (4, "settings.group.episodes"),
     (3, "settings.group.player_controls"),
 ];
 
