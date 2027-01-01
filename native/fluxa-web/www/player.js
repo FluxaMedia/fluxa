@@ -1,5 +1,6 @@
 
 import { assToVtt, createAss, isAss } from "./ass.js";
+import { openEngine } from "./engine.js";
 import { createSync } from "./sync.js";
 
 const HLS_MODULE = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.mjs";
@@ -8,6 +9,7 @@ const TRACK_INTERVAL = 1000;
 const PROBE_AFTER_SECONDS = 3;
 const NO_VIDEO = "browser:video";
 const NO_AUDIO = "browser:audio";
+const NETWORK = "browser:network";
 
 const isHls = (url) => /\.m3u8(\?|#|$)/i.test(url) || /[?&]type=hls\b/i.test(url);
 
@@ -27,6 +29,8 @@ const decode = (bytes) => {
 
 export const createPlayer = ({ app, video, proxy, trailer }) => {
   let hls = null;
+  let engine = null;
+  let loads = 0;
   let hlsModule = null;
   let url = null;
   let triedProxy = false;
@@ -63,7 +67,12 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
   });
 
   const destroy = () => {
+    loads++;
     sync.stop();
+    if (engine) {
+      engine.destroy();
+      engine = null;
+    }
     subtitleDelay = 0;
     subtitleSpeed = 1;
     ass.hide();
@@ -81,9 +90,26 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     video.load();
   };
 
-  const language = (value) => (value || "").toLowerCase().split(/[-_]/)[0];
+  const language = (value) => {
+    try {
+      return new Intl.Locale(value).language;
+    } catch {
+      return (value || "").toLowerCase().split(/[-_]/)[0];
+    }
+  };
 
   const audioList = () => {
+    if (engine) {
+      return engine.audioTracks().map((track, index) => ({
+        id: `a${index}`,
+        subtitle: false,
+        language: track.language,
+        title: track.title,
+        format: track.codec,
+        commentary: track.commentary,
+        selected: track.selected,
+      }));
+    }
     if (hls) {
       return hls.audioTracks.map((track, index) => ({
         id: `a${index}`,
@@ -141,6 +167,10 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
 
   const selectAudio = (id) => {
     const index = Number(id.slice(1));
+    if (engine) {
+      engine.selectAudio(index).then(() => reportTracks(true));
+      return;
+    }
     if (hls) {
       hls.audioTrack = index;
       return;
@@ -229,7 +259,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     error = message;
   };
 
-  const start = async (source) => {
+  const start = async (source, load) => {
     const native = !!video.canPlayType("application/vnd.apple.mpegurl");
     if (isHls(source) && !native) {
       const Hls = await loadHls().catch(() => null);
@@ -244,7 +274,19 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       hls.attachMedia(video);
       return;
     }
-    video.src = source;
+    const opened = await openEngine({
+      url: source,
+      video,
+      language: language(preferred.audio),
+      onError: () => fail(NETWORK),
+    }).catch((reason) => {
+      console.warn(`[fluxa] engine did not load: ${reason}`);
+      return null;
+    });
+    if (load !== loads) return opened?.destroy();
+    engine = opened;
+    if (!engine) video.src = source;
+    else reportTracks(true);
   };
 
   const load = async (source) => {
@@ -256,10 +298,12 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     lastTracks = "";
     triedProxy = false;
     applyFit();
-    await start(source);
-    video.play().catch(() => {});
+    const load = loads;
     timer = setInterval(report, STATUS_INTERVAL);
     report();
+    await start(source, load);
+    if (load !== loads) return;
+    video.play().catch(() => {});
   };
 
   const stop = () => {
@@ -274,8 +318,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
   video.addEventListener("waiting", () => (waiting = true));
   for (const name of ["playing", "canplay", "seeked"]) video.addEventListener(name, () => (waiting = false));
   video.addEventListener("error", () => {
-    if (!url) return;
-    if (proxy && !triedProxy) {
+    if (!url || !video.getAttribute("src")) return;
+    if (proxy && !triedProxy && !engine) {
       triedProxy = true;
       video.src = wrap(url);
       video.play().catch(() => {});

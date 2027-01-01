@@ -7,12 +7,18 @@ use crate::{Snapshot, VideoStatus};
 
 const NO_VIDEO: &str = "browser:video";
 pub(super) const NO_AUDIO: &str = "browser:audio";
+const NETWORK: &str = "browser:network";
 
 pub(super) fn explain(
     player: &mut PlayerSession,
     status: &mut VideoStatus,
     snapshot: &Snapshot,
 ) -> Option<String> {
+    if status.error.as_deref() == Some(NETWORK) {
+        status.error = None;
+        player.error = Some(localized("player.error_network", &player.language));
+        return None;
+    }
     let audio = match status.error.as_deref() {
         Some(NO_VIDEO) => false,
         Some(NO_AUDIO) => true,

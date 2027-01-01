@@ -23,6 +23,18 @@ canvas { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: block; 
 <canvas id="fluxa" tabindex="0"></canvas>
 <div id="artwork-top"></div>
 <div id="a11y"></div>
+<script type="importmap">
+{
+  "imports": {
+    "mediabunny": "./vendor/mediabunny.min.mjs",
+    "@mediabunny/aac-encoder": "./vendor/mediabunny-aac-encoder.min.mjs",
+    "@mediabunny/ac3": "./vendor/mediabunny-ac3.min.mjs",
+    "@mediabunny/dts": "./vendor/mediabunny-dts.min.mjs",
+    "@mediabunny/flac-encoder": "./vendor/mediabunny-flac-encoder.min.mjs",
+    "@mediabunny/truehd": "./vendor/mediabunny-truehd.min.mjs"
+  }
+}
+</script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

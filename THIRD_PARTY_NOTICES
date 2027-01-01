@@ -131,6 +131,22 @@ epaint_default_fonts 0.37.0
   Copyright Copyright (c) 2018-2021 Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
   Notes     Ubuntu Light is used as the fallback subtitle font.
 
+mediabunny, @mediabunny/ac3, dts, truehd, aac-encoder, flac-encoder 1.66.8
+  https://github.com/Vanilagy/mediabunny
+  License   MPL-2.0
+  Copyright Copyright (c) 2026-present, Vanilagy and contributors
+  Used by   the web app only, to remux and transcode what the browser cannot
+            play. The codec packages contain WebAssembly builds of:
+
+FFmpeg (AC-3, E-AC-3, DTS, TrueHD and AAC coders)
+  https://github.com/FFmpeg/FFmpeg
+  License   LGPL-2.1-or-later
+  Source    revision and build steps are in each package's README on npm
+
+libFLAC
+  https://github.com/xiph/flac
+  License   BSD-3-Clause
+
 ==============================================================================
 4. All Rust dependencies by license
 ==============================================================================

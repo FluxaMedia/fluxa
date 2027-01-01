@@ -1,0 +1,12 @@
+{
+  "name": "fluxa-web",
+  "private": true,
+  "dependencies": {
+    "@mediabunny/aac-encoder": "1.66.8",
+    "@mediabunny/ac3": "1.66.8",
+    "@mediabunny/dts": "1.66.8",
+    "@mediabunny/flac-encoder": "1.66.8",
+    "@mediabunny/truehd": "1.66.8",
+    "mediabunny": "1.66.8"
+  }
+}
