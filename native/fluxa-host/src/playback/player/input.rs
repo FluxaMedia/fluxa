@@ -39,7 +39,8 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
         }
         fluxa_ui::NODE_PLAYER_CONTROLS | fluxa_ui::NODE_PLAYER_HIDE_CONTROLS => {
             let shown = node == fluxa_ui::NODE_PLAYER_HIDE_CONTROLS;
-            if double_tap_seek(state, shown) {
+            let locked = state.player.as_ref().is_some_and(|player| player.locked);
+            if !locked && double_tap_seek(state, shown) {
                 return;
             }
             if let Some(player) = state.player.as_mut() {
@@ -194,7 +195,7 @@ fn double_tap_seek(state: &mut RendererState, was_shown: bool) -> bool {
 }
 
 pub(crate) fn gesture(state: &mut RendererState, gesture: fluxa_ui::PlayerGesture) {
-    let Some(player) = state.player.as_mut() else {
+    let Some(player) = state.player.as_mut().filter(|player| !player.locked) else {
         return;
     };
     match gesture {

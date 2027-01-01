@@ -62,6 +62,7 @@ pub struct PlayerPanel {
     pub rows: Vec<PanelRow>,
     pub list: bool,
     pub tuning: bool,
+    pub split: bool,
     pub look: Option<crate::SubtitleLook>,
     pub chips: bool,
 }

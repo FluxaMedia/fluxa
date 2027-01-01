@@ -147,9 +147,17 @@ pub(super) fn has_previous(player: &PlayerSession) -> bool {
 fn items(player: &PlayerSession, menu: Menu) -> (String, Vec<(PanelRow, Item)>) {
     let (title, mut rows) = build_items(player, menu);
     if menu == Menu::Tracks {
-        subtitle_chips(player, &mut rows);
+        if splits(player, menu) {
+            split_notes(player, &mut rows);
+        } else {
+            subtitle_chips(player, &mut rows);
+        }
     }
     (title, rows)
+}
+
+fn splits(player: &PlayerSession, menu: Menu) -> bool {
+    menu == Menu::Tracks && player.compact && player.track_lang.is_none()
 }
 
 pub(super) fn model(player: &PlayerSession, menu: Menu) -> PlayerPanel {
@@ -162,6 +170,7 @@ pub(super) fn model(player: &PlayerSession, menu: Menu) -> PlayerPanel {
         rows: rows.into_iter().map(|(row, _)| row).collect(),
         list: true,
         tuning: menu == Menu::Style,
+        split: splits(player, menu),
         chips: player.compact && menu == Menu::Speed,
         look: (menu == Menu::Style)
             .then(|| style_sample(player))

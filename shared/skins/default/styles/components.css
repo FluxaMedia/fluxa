@@ -379,6 +379,7 @@ button:focus { scale: 1.04; }
 .layer.bottom-left { place: bottom left; }
 .layer.expanded-layer { padding: var(--space-3); }
 .layer.bottom-center { place: bottom center; }
+.layer.middle { place: center; }
 .layer.bottom-right { place: bottom right; }
 
 .continue .layer { gap: var(--step-8); padding: var(--space-3); }

@@ -6352,6 +6352,32 @@
       }
     ]
   },
+  "player_action": {
+    "type": "row",
+    "class": "player-action",
+    "action": {
+      "name": "player",
+      "args": {
+        "op": "{op}"
+      }
+    },
+    "children": [
+      {
+        "type": "icon",
+        "props": {
+          "name": "{icon}",
+          "size": 20
+        }
+      },
+      {
+        "type": "text",
+        "text": "{label}",
+        "props": {
+          "lines": 1
+        }
+      }
+    ]
+  },
   "player_button": {
     "type": "row",
     "class": "icon-btn {state.tone}",
@@ -6425,6 +6451,19 @@
         },
         "when": "row.plain",
         "children": [
+          {
+            "type": "icon",
+            "when": "row.marked",
+            "props": {
+              "name": "Check",
+              "size": 18
+            }
+          },
+          {
+            "type": "column",
+            "class": "mark-gap",
+            "when": "row.unmarked"
+          },
           {
             "type": "image",
             "when": "row.thumb",
@@ -6521,7 +6560,7 @@
           },
           {
             "type": "icon",
-            "when": "row.selected",
+            "when": "row.trailing",
             "props": {
               "name": "Check",
               "size": 18

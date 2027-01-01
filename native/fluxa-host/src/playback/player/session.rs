@@ -907,6 +907,7 @@ impl PlayerSession {
             subtitle: self.subtitle.clone(),
             watch_button: false,
             locked: self.locked,
+            seek_step: self.seek_step(),
             watch: None,
             status,
             error: self.error.clone().or_else(|| self.status.error.clone()),

@@ -104,6 +104,7 @@ pub struct PlayerModel {
     pub background: Option<String>,
     pub load_progress: Option<f32>,
     pub scrub: Option<f64>,
+    pub seek_step: f64,
     pub sources: Option<std::sync::Arc<Vec<PlayerSource>>>,
     pub playing_badges: Vec<SourceBadge>,
     pub source_filter: Option<String>,
@@ -595,15 +596,15 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         serde_json::json!({"on": on || open, "tone": tone})
     };
     let heard = if player.muted { 0.0 } else { player.volume };
-    serde_json::json!({
+    let mut data = serde_json::json!({
         "cue": player.subtitle.clone().unwrap_or_default(),
         "cueSkin": SKIN_CUE.load(std::sync::atomic::Ordering::Relaxed),
         "title": player.title,
         "episode": episode,
-        "visible": player.overlay_shown() && !player.bar_only,
-        "barVisible": player.overlay_shown(),
+        "visible": player.overlay_shown() && !player.bar_only && !player.locked,
+        "barVisible": player.overlay_shown() && !player.locked,
         "buttonsOn": !player.bar_only,
-        "mounted": player.overlay_shown() || player.overlay_mounted,
+        "mounted": !player.locked && (player.overlay_shown() || player.overlay_mounted),
         "hasVideo": player.has_video(),
         "trailer": player.trailer,
         "controlsOn": player.controls_visible,
@@ -680,7 +681,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "info": !player.title.is_empty(),
         "panel": player.panel.as_ref().map(|panel| panel_data(panel, mobile, language)),
         "watch": player.watch.as_ref().map(crate::watch_data),
-        "skip": player.skip.as_ref().map(|card| serde_json::json!({
+        "skip": player.skip.as_ref().filter(|_| !player.locked).map(|card| serde_json::json!({
             "label": t(card.kind.label_key()),
             "progress": card.progress,
         })),
@@ -756,7 +757,28 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         "labels": {
             "close": t("common.close"),
         },
-    })
+    });
+    extend(
+        &mut data,
+        serde_json::json!({
+            "locked": player.locked && player.controls_visible,
+            "lockLabel": t("player.lock"),
+            "unlockLabel": t("player.unlock"),
+            "centerControls": player.options.center_controls,
+            "seekStep": format!("{}", player.seek_step),
+            "speedText": t("player.speed_label").replace("%s", &format!("{}x", player.speed)),
+            "tracksLabel": t("player.audio_and_subtitles"),
+            "episodesLabel": t("player.episodes"),
+            "nextLabel": t("a11y.next_episode"),
+        }),
+    );
+    if player.panel.as_ref().is_some_and(|panel| panel.split) {
+        extend(
+            &mut data,
+            serde_json::json!({"visible": false, "barVisible": false}),
+        );
+    }
+    data
 }
 
 pub fn player_toast_data(player: &PlayerModel, mobile: bool) -> Option<(serde_json::Value, f32)> {
@@ -973,6 +995,12 @@ fn sync_data(panel: &PlayerPanel) -> serde_json::Value {
     })
 }
 
+fn extend(data: &mut serde_json::Value, more: serde_json::Value) {
+    if let (Some(data), serde_json::Value::Object(more)) = (data.as_object_mut(), more) {
+        data.extend(more);
+    }
+}
+
 fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::Value {
     let row_data = |index: usize, row: &PanelRow| {
         let kind = match row.step {
@@ -1000,6 +1028,9 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
             .get(index + 1)
             .is_some_and(|next| next.step == Some(PanelStep::Remove));
         let mut value = serde_json::Map::new();
+        value.insert("trailing".into(), (!panel.split && row.selected).into());
+        value.insert("marked".into(), (panel.split && row.selected).into());
+        value.insert("unmarked".into(), (panel.split && !row.selected).into());
         value.insert("index".into(), index.into());
         value.insert("label".into(), row.label.clone().into());
         value.insert("value".into(), row.value.clone().into());
@@ -1031,6 +1062,7 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
     };
     let mut back = None;
     let mut reset = None;
+    let mut links = Vec::new();
     let mut columns: Vec<(Option<String>, Vec<serde_json::Value>)> = Vec::new();
     for (index, row) in panel.rows.iter().enumerate().take(PLAYER_PANEL_ROW_LIMIT) {
         if row.back {
@@ -1041,6 +1073,8 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
             columns.push((Some(row.label.clone()), Vec::new()));
         } else if row.step.is_some_and(PanelStep::follows_lead) {
             continue;
+        } else if panel.split && row.chevron {
+            links.push(serde_json::json!({"index": index, "label": row.label, "value": row.value}));
         } else {
             if columns.is_empty() {
                 columns.push((None, Vec::new()));
@@ -1051,9 +1085,11 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         }
     }
     let tall = columns.iter().any(|(_, rows)| rows.len() > 9);
+    let last = columns.len().saturating_sub(1);
     let columns: Vec<_> = columns
         .into_iter()
-        .map(|(heading, rows)| serde_json::json!({"heading": heading, "rows": rows}))
+        .enumerate()
+        .map(|(at, (heading, rows))| serde_json::json!({"heading": heading, "rows": rows, "last": at == last}))
         .collect();
     serde_json::json!({
         "tall": tall,
@@ -1070,6 +1106,8 @@ fn panel_data(panel: &PlayerPanel, mobile: bool, language: &str) -> serde_json::
         "hasBack": back.is_some(),
         "reset": reset,
         "columns": columns,
+        "split": panel.split,
+        "links": links,
         "sync": sync_data(panel),
         "chipsSheet": panel.chips && mobile,
         "current": panel

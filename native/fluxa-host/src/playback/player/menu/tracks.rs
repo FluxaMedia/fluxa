@@ -188,6 +188,72 @@ pub(super) fn subtitle_chips(player: &PlayerSession, rows: &mut [(PanelRow, Item
     }
 }
 
+pub(super) fn split_notes(player: &PlayerSession, rows: &mut [(PanelRow, Item)]) {
+    let language = player.language.as_str();
+    let tracks = menu_tracks(player);
+    let found = |item: &Item| {
+        let (id, subtitles) = match item {
+            Item::Audio(id) => (id, false),
+            Item::Subtitle(Some(id)) => (id, true),
+            _ => return None,
+        };
+        tracks
+            .iter()
+            .find(|track| track.subtitle == subtitles && &track.id == id)
+    };
+    for (entry, item) in rows.iter_mut() {
+        let Some(track) = found(item) else {
+            continue;
+        };
+        let label = group_label(track, language);
+        let title = track.title.as_deref().filter(|title| {
+            !title.is_empty()
+                && !title.eq_ignore_ascii_case(&label)
+                && track
+                    .language
+                    .as_deref()
+                    .is_none_or(|code| !title.eq_ignore_ascii_case(code))
+        });
+        let mut notes: Vec<String> = Vec::new();
+        if track.external {
+            let addon = player
+                .overlay
+                .addon_subtitles
+                .iter()
+                .find(|listed| listed["label"].as_str() == track.title.as_deref())
+                .and_then(|listed| listed["addonName"].as_str());
+            notes.push(addon.map_or_else(|| localized("player.external", language), str::to_owned));
+        } else if let Some(title) = title {
+            notes.push(title.to_owned());
+        } else if !track.subtitle {
+            notes.extend(track.format.clone());
+        }
+        if player.sync.auto.contains(&track.id) {
+            notes.push(localized("player.auto_synced", language));
+        }
+        entry.label = label;
+        entry.value = (!notes.is_empty()).then(|| notes.join(", "));
+        entry.subline = None;
+        entry.badge = None;
+    }
+    let keys: Vec<_> = rows
+        .iter()
+        .map(|(entry, item)| {
+            found(item).map(|track| (track.subtitle, entry.label.clone(), entry.value.clone()))
+        })
+        .collect();
+    for (index, (entry, item)) in rows.iter_mut().enumerate() {
+        let twin =
+            keys[index].is_some() && keys.iter().filter(|key| **key == keys[index]).count() > 1;
+        if let Some(format) = found(item).filter(|_| twin).and_then(|t| t.format.clone()) {
+            entry.value = Some(match entry.value.take() {
+                Some(value) => format!("{value}, {format}"),
+                None => format,
+            });
+        }
+    }
+}
+
 pub(super) const MEMORY_KEY: &str = "playerTrackMemory";
 
 pub(super) const MEMORY_LIMIT: usize = 200;

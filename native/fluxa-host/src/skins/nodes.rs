@@ -18,7 +18,10 @@ pub(crate) fn remember_more(frame: SkinFrame) -> HomeLayout {
 
 fn find(targets: &[(u64, SkinTarget)], node: u64) -> Option<&SkinTarget> {
     let at = targets.partition_point(|(id, _)| *id < node);
-    targets.get(at).filter(|(id, _)| *id == node).map(|(_, target)| target)
+    targets
+        .get(at)
+        .filter(|(id, _)| *id == node)
+        .map(|(_, target)| target)
 }
 
 pub(crate) fn skin_action(node: u64) -> Option<fluxa_skin::ResolvedAction> {
@@ -118,9 +121,9 @@ fn local(action: &fluxa_skin::ResolvedAction) -> Option<Local> {
             json!({}),
         )),
         "page" => Some(Local::Page(text(action, "name")?)),
-        "navigate" if text(action, "screen").as_deref() == Some("downloads") => Some(
-            Local::Node(fluxa_ui::NODE_SIDEBAR_DOWNLOADS, String::new()),
-        ),
+        "navigate" if text(action, "screen").as_deref() == Some("downloads") => {
+            Some(Local::Node(fluxa_ui::NODE_SIDEBAR_DOWNLOADS, String::new()))
+        }
         "navigate" if text(action, "screen").as_deref() == Some("library") => {
             Some(Local::Node(fluxa_ui::NODE_LIBRARY, String::new()))
         }
@@ -265,6 +268,9 @@ pub(crate) fn detail_node(node: u64) -> Option<u64> {
         return Some(match op.as_str() {
             "close" => NODE_PLAYER_CLOSE,
             "toggle" => NODE_PLAYER_TOGGLE,
+            "lock" => NODE_PLAYER_LOCK,
+            "rewind" => NODE_PLAYER_REWIND,
+            "forward" => NODE_PLAYER_FORWARD,
             "seek" => NODE_PLAYER_SEEK,
             "mute" => NODE_PLAYER_MUTE,
             "volume" => NODE_PLAYER_VOLUME,
@@ -316,7 +322,12 @@ pub(crate) fn item_for_node(node: u64) -> Option<String> {
     let targets = TARGETS.lock().ok()?;
     let target = find(&targets, node)?;
     match target {
-        SkinTarget::Action(action) if matches!(action.name.as_str(), "open_detail" | "play" | "resume" | "card_menu") => {
+        SkinTarget::Action(action)
+            if matches!(
+                action.name.as_str(),
+                "open_detail" | "play" | "resume" | "card_menu"
+            ) =>
+        {
             text(action, "id")
         }
         _ => None,

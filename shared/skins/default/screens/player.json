@@ -273,6 +273,113 @@
     },
     {
       "type": "column",
+      "class": "overlay-fade fullscreen layer middle mobile-only {player.aside}",
+      "when": "player.mounted && player.hasVideo && !player.trailer && player.centerControls && !player.panel",
+      "props": {
+        "selected": "{player.visible}"
+      },
+      "children": [
+        {
+          "type": "row",
+          "class": "center-controls",
+          "children": [
+            {
+              "type": "stack",
+              "class": "skip-step",
+              "action": {
+                "name": "player",
+                "args": {
+                  "op": "rewind"
+                }
+              },
+              "children": [
+                {
+                  "type": "column",
+                  "class": "fill-space centered",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "props": {
+                        "name": "Rewind10",
+                        "size": 46
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "column",
+                  "class": "fill-space centered",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "{player.seekStep}",
+                      "class": "skip-count"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "icon-btn center-play",
+              "action": {
+                "name": "player",
+                "args": {
+                  "op": "toggle"
+                }
+              },
+              "children": [
+                {
+                  "type": "icon",
+                  "props": {
+                    "name": "{player.playIcon}",
+                    "size": 40
+                  }
+                }
+              ]
+            },
+            {
+              "type": "stack",
+              "class": "skip-step",
+              "action": {
+                "name": "player",
+                "args": {
+                  "op": "forward"
+                }
+              },
+              "children": [
+                {
+                  "type": "column",
+                  "class": "fill-space centered",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "props": {
+                        "name": "Forward10",
+                        "size": 46
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "column",
+                  "class": "fill-space centered",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "{player.seekStep}",
+                      "class": "skip-count"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "column",
       "children": [
         {
           "type": "row",
@@ -363,6 +470,34 @@
               "class": "button-note",
               "text": "{player.partyLabel}",
               "when": "player.partyLabel"
+            },
+            {
+              "include": "player_button",
+              "with": {
+                "icon": "\"Info\"",
+                "op": "\"info\"",
+                "state": "player.buttons.info"
+              },
+              "class": "mobile-only"
+            },
+            {
+              "include": "player_button",
+              "with": {
+                "icon": "\"Settings\"",
+                "op": "\"settings\"",
+                "state": "player.buttons.settings"
+              },
+              "class": "mobile-only",
+              "when": "player.settings"
+            },
+            {
+              "include": "player_button",
+              "with": {
+                "icon": "\"CornersOut\"",
+                "op": "\"fullscreen\""
+              },
+              "class": "mobile-only",
+              "when": "player.fullscreen"
             }
           ]
         }
@@ -614,6 +749,59 @@
               "class": "no-tv",
               "when": "player.fullscreen"
             }
+          ],
+          "class": "pointer-bar"
+        },
+        {
+          "type": "row",
+          "tag": "section",
+          "class": "mobile-only action-bar",
+          "when": "player.buttonsOn",
+          "children": [
+            {
+              "include": "player_action",
+              "with": {
+                "icon": "\"Lock\"",
+                "op": "\"lock\"",
+                "label": "player.lockLabel"
+              }
+            },
+            {
+              "include": "player_action",
+              "with": {
+                "icon": "\"Gauge\"",
+                "op": "\"speed\"",
+                "label": "player.speedText"
+              },
+              "when": "player.speed"
+            },
+            {
+              "include": "player_action",
+              "with": {
+                "icon": "\"AudioSubtitles\"",
+                "op": "\"tracks\"",
+                "label": "player.tracksLabel"
+              },
+              "when": "player.audioSubtitles"
+            },
+            {
+              "include": "player_action",
+              "with": {
+                "icon": "\"Queue\"",
+                "op": "\"episodes\"",
+                "label": "player.episodesLabel"
+              },
+              "when": "player.hasEpisodes"
+            },
+            {
+              "include": "player_action",
+              "with": {
+                "icon": "\"SkipForward\"",
+                "op": "\"next\"",
+                "label": "player.nextLabel"
+              },
+              "when": "player.hasNext"
+            }
           ]
         }
       ],
@@ -622,6 +810,36 @@
         "selected": "{player.barVisible}"
       },
       "class": "overlay-fade fullscreen layer bottom {player.aside}"
+    },
+    {
+      "type": "column",
+      "class": "fullscreen layer bottom-center",
+      "when": "player.locked",
+      "children": [
+        {
+          "type": "row",
+          "class": "player-action unlock",
+          "action": {
+            "name": "player",
+            "args": {
+              "op": "lock"
+            }
+          },
+          "children": [
+            {
+              "type": "icon",
+              "props": {
+                "name": "Unlock",
+                "size": 20
+              }
+            },
+            {
+              "type": "text",
+              "text": "{player.unlockLabel}"
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "column",
@@ -694,8 +912,101 @@
       }
     },
     {
+      "type": "stack",
+      "class": "fullscreen fill-space tracks-sheet",
+      "when": "player.panel.split",
+      "props": {
+        "surface": true
+      },
+      "children": [
+        {
+          "type": "row",
+          "class": "track-columns fill-space",
+          "children": [
+            {
+              "each": "player.panel.columns",
+              "as": "column",
+              "template": {
+                "type": "column",
+                "class": "track-column",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "{column.heading}",
+                    "tag": "h4",
+                    "class": "track-heading"
+                  },
+                  {
+                    "type": "scroll",
+                    "class": "track-list",
+                    "props": {
+                      "axis": "y"
+                    },
+                    "children": [
+                      {
+                        "type": "column",
+                        "children": [
+                          {
+                            "each": "column.rows",
+                            "as": "row",
+                            "template": {
+                              "include": "panel_row"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "row",
+                    "class": "track-links",
+                    "when": "column.last && player.panel.links",
+                    "children": [
+                      {
+                        "each": "player.panel.links",
+                        "as": "link",
+                        "template": {
+                          "type": "row",
+                          "class": "player-action",
+                          "action": {
+                            "name": "player_row",
+                            "args": {
+                              "index": "{link.index}"
+                            }
+                          },
+                          "children": [
+                            {
+                              "type": "text",
+                              "text": "{link.label}"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "column",
+          "class": "fill-space layer top-right",
+          "children": [
+            {
+              "include": "player_button",
+              "with": {
+                "icon": "\"Close\"",
+                "op": "\"panel_close\""
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "type": "row",
-      "when": "player.panel && !player.panel.sync && !player.panel.chipsSheet",
+      "when": "player.panel && !player.panel.sync && !player.panel.chipsSheet && !player.panel.split",
       "children": [
         {
           "type": "column",

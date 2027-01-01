@@ -479,9 +479,22 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
             ] {
                 rows.push(row(name, Some(count), false));
             }
+            let split = setting("FLUXA_PREVIEW_FORM").as_deref() == Some("mobile");
+            if split {
+                for label in ["Subtitle sync", "Subtitle style"] {
+                    let mut link = row(label, None, false);
+                    link.chevron = true;
+                    rows.push(link);
+                }
+            }
             model.panel = Some(fluxa_ui::PlayerPanel {
-                title: "Audio and subtitles".to_owned(),
+                title: if split {
+                    String::new()
+                } else {
+                    "Audio and subtitles".to_owned()
+                },
                 rows,
+                split,
                 ..Default::default()
             });
         }

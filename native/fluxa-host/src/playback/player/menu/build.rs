@@ -35,18 +35,19 @@ pub(super) fn build_items(player: &PlayerSession, menu: Menu) -> (String, Vec<(P
             rows.extend(external_audio_row(player, language));
             rows.push(heading(text("player.subtitles")));
             let subtitles: Vec<&VideoTrack> = tracks.iter().filter(|t| t.subtitle).collect();
-            let mut off = row(
+            let off = row(
                 text("player.off"),
                 None,
                 !subtitles.iter().any(|track| track.selected),
                 Item::Subtitle(None),
             );
-            off.0.badge = Some("–".to_owned());
             rows.push(off);
             flat_tracks(&mut rows, subtitles, language, true);
             let mut style = row(text("player.subtitle_style"), None, false, Item::OpenStyle);
-            style.0.icon = Some("Settings".to_owned());
             style.0.chevron = true;
+            let mut sync = row(text("player.subtitle_sync"), None, false, Item::OpenSync);
+            sync.0.chevron = true;
+            rows.push(sync);
             rows.push(style);
             (String::new(), rows)
         }
