@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    - cron: "29 3 * * 1"
   workflow_dispatch:
 
 concurrency:
@@ -41,6 +43,7 @@ jobs:
         run: node scripts/generate-headless-contracts.mjs --check
 
   web:
+    if: github.event_name != 'push'
     name: web cargo check
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -59,6 +62,7 @@ jobs:
         run: cargo check --manifest-path native/Cargo.toml -p fluxa-web --target wasm32-unknown-unknown
 
   check:
+    if: github.event_name != 'push'
     name: native cargo check (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
