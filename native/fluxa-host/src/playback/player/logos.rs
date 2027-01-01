@@ -51,6 +51,46 @@ pub(super) fn seek_logo(player: &mut PlayerSession, session: &SessionHandle, sna
     }
 }
 
+fn opened<'a>(player: &PlayerSession, snapshot: &'a Snapshot) -> Option<&'a Value> {
+    snapshot
+        .pointer("/detail/meta")
+        .filter(|meta| title_id(meta).is_some_and(|id| title_id(&player.meta) == Some(id)))
+}
+
+pub(super) fn lists_episodes(meta: &Value) -> bool {
+    meta.get("videos")
+        .and_then(Value::as_array)
+        .is_some_and(|videos| !videos.is_empty())
+}
+
+fn adopt_episodes(player: &mut PlayerSession, snapshot: &Snapshot) -> bool {
+    let videos = [opened(player, snapshot), looked_up(player, snapshot)]
+        .into_iter()
+        .flatten()
+        .find(|meta| lists_episodes(meta))
+        .map(|meta| meta["videos"].clone());
+    let Some(videos) = videos else {
+        return false;
+    };
+    player.meta["videos"] = videos;
+    true
+}
+
+/// A Continue Watching card carries no episode list, and without one there is no next episode.
+pub(super) fn seek_episodes(
+    player: &mut PlayerSession,
+    session: &SessionHandle,
+    snapshot: &Snapshot,
+) {
+    let series = player.meta.get("type").and_then(Value::as_str) == Some("series");
+    if !series || player.local || lists_episodes(&player.meta) {
+        return;
+    }
+    if !adopt_episodes(player, snapshot) {
+        request_meta(player, session, snapshot);
+    }
+}
+
 pub(super) fn seek_people(
     player: &mut PlayerSession,
     session: &SessionHandle,
@@ -59,10 +99,7 @@ pub(super) fn seek_people(
     if !player.people.is_empty() || player.local {
         return;
     }
-    let opened = snapshot
-        .pointer("/detail/meta")
-        .filter(|meta| title_id(meta).is_some_and(|id| title_id(&player.meta) == Some(id)));
-    let found = [Some(&player.meta), opened, looked_up(player, snapshot)]
+    let found = [Some(&player.meta), opened(player, snapshot), looked_up(player, snapshot)]
         .into_iter()
         .flatten()
         .map(fluxa_ui::detail_cast)
@@ -90,4 +127,40 @@ pub(super) fn detail_logo(snapshot: &Snapshot, meta: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|url| !url.is_empty())
         .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resumed() -> PlayerSession {
+        PlayerSession::new(json!({"id": "tt1", "type": "series", "lastVideoId": "tt1:3:7"}))
+    }
+
+    fn snapshot(id: &str) -> Snapshot {
+        Snapshot::from_value(json!({
+            "player": {"currentVideoId": "tt1:3:7"},
+            "lookup": {"metaDetail": {"id": id, "type": "series", "videos": [
+                {"id": "tt1:3:7", "season": 3, "episode": 7, "released": "2002-01-01T00:00:00.000Z"},
+                {"id": "tt1:3:8", "season": 3, "episode": 8, "released": "2002-01-08T00:00:00.000Z"},
+            ]}},
+        }))
+    }
+
+    #[test]
+    fn a_resumed_show_learns_its_next_episode() {
+        let mut player = resumed();
+        let snapshot = snapshot("tt1");
+        assert_eq!(overlay::resolve_next(&player.meta, &snapshot), None);
+        assert!(adopt_episodes(&mut player, &snapshot));
+        let next = overlay::resolve_next(&player.meta, &snapshot).unwrap();
+        assert_eq!(next["id"], "tt1:3:8");
+    }
+
+    #[test]
+    fn episodes_of_another_show_are_ignored() {
+        let mut player = resumed();
+        assert!(!adopt_episodes(&mut player, &snapshot("tt2")));
+        assert!(!lists_episodes(&player.meta));
+    }
 }
