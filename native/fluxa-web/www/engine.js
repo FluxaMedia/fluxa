@@ -58,7 +58,7 @@ const planAudio = async (mb, track) => {
   for (const encoder of ENCODERS) {
     const mime = mp4("audio", encoder.type);
     if (!Source.isTypeSupported(mime)) continue;
-    if (!(await mb.canEncodeAudio(encoder.codec, shape))) await register(encoder.module, encoder.register);
+    await register(encoder.module, encoder.register);
     if (await mb.canEncodeAudio(encoder.codec, shape)) return { track, codec: encoder.codec, mime, copy: false };
   }
   return null;
@@ -102,13 +102,18 @@ export const openEngine = async ({ url, video, language, onError }) => {
   const address = Source && (await ranged(url));
   if (!address) return null;
   const mb = await import("mediabunny");
+  let offline = false;
   const source = new mb.UrlSource(address, {
     maxCacheSize: CACHE_BYTES,
-    getRetryDelay: (attempt) => (attempt < RETRIES ? 2 ** attempt / 2 : null),
+    getRetryDelay: (attempt) => {
+      if (attempt < RETRIES) return 2 ** attempt / 2;
+      offline = true;
+      return null;
+    },
   });
   const input = new mb.Input({ source, formats: mb.ALL_FORMATS });
   try {
-    const engine = await build(mb, input, { video, language, onError });
+    const engine = await build(mb, input, { video, language, onError: () => onError(offline) });
     if (!engine) input.dispose();
     return engine;
   } catch (error) {
@@ -160,8 +165,8 @@ const build = async (mb, input, { video, language, onError }) => {
 
   const fail = (error) => {
     if (closed) return;
-    console.warn(`[fluxa] engine failed: ${error?.stack ?? error}`);
-    onError(error);
+    console.warn(`[fluxa] engine failed: ${error} ${error?.stack ?? ""}`);
+    onError();
   };
 
   const createLane = (mime) => {
@@ -340,9 +345,10 @@ const build = async (mb, input, { video, language, onError }) => {
       const request = ++switching;
       const next = await planAudio(mb, sounds[index]).catch(fail);
       if (!next || closed || request !== switching) return;
+      if (next.mime !== plan.mime && !soundLane.buffer.changeType) return;
       selected = index;
       plan = next;
-      await seek(pending ?? video.currentTime, () => soundLane.run(() => soundLane.buffer.changeType(next.mime)));
+      await seek(pending ?? video.currentTime, () => soundLane.run(() => soundLane.buffer.changeType?.(next.mime)));
     },
     destroy() {
       closed = true;

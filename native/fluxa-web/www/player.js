@@ -285,7 +285,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       url: source,
       video,
       language: language(preferred.audio),
-      onError: () => fail(NETWORK),
+      onError: (offline) => fail(offline ? NETWORK : NO_VIDEO),
     }).catch((reason) => {
       console.warn(`[fluxa] engine did not load: ${reason}`);
       return null;
