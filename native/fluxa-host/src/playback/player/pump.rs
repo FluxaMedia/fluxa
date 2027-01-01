@@ -340,9 +340,13 @@ pub(crate) fn pump(state: &mut RendererState) {
         .player
         .as_ref()
         .is_some_and(|player| player.overlay.autoplays());
+    let awaits_answer = state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.overlay.awaits_answer());
     if advance || (ended && autoplays) {
         autoplay_next(state);
-    } else if ended {
+    } else if ended && !awaits_answer {
         close(state);
     }
 }

@@ -940,6 +940,7 @@ impl PlayerSession {
             overlay_mounted: false,
             loading_mounted: false,
             show_pause_info: self.status.paused
+                && !self.status.ended
                 && self.status.has_frame
                 && !self.controls_visible(),
             logo: ["logo", "logoUrl", "clearLogo", "titleLogo", "titleLogoUrl"]
