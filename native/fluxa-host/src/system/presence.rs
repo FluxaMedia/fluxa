@@ -159,10 +159,9 @@ fn worker(rx: Receiver<Presence>) {
                 if *paused {
                     let _ = ipc.clear_activity();
                 }
-                let details = format!("{title} · {}", if *paused { "Paused" } else { "Watching" });
                 let mut act = activity::Activity::new()
                     .name("on Fluxa")
-                    .details(&details)
+                    .details(title)
                     .activity_type(activity::ActivityType::Watching)
                     .status_display_type(activity::StatusDisplayType::Details)
                     .assets(
