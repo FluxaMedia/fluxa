@@ -208,7 +208,7 @@ namespace EsProbe
                     if (clock.ElapsedMilliseconds - lastStat >= 2000)
                     {
                         lastStat = clock.ElapsedMilliseconds;
-                        Log.Line("mpv rendered " + frames + " frames, time-pos=" + Prop(h, "time-pos") + " sub-text=" + Prop(h, "sub-text") + " decoder=" + Prop(h, "video-codec") + " hwdec=" + Prop(h, "hwdec-current") + " ao=" + Prop(h, "current-ao") + " avsync=" + Prop(h, "avsync"));
+                        Log.Line("mpv rendered " + frames + " frames, time-pos=" + Prop(h, "time-pos") + " sub-text=" + Prop(h, "sub-text") + " decoder=" + Prop(h, "video-codec") + " hwdec=" + Prop(h, "hwdec-current") + " ao=" + Prop(h, "current-ao") + " avsync=" + Prop(h, "avsync") + " sub-start=" + Prop(h, "sub-start") + " sub-end=" + Prop(h, "sub-end") + " drop=" + Prop(h, "frame-drop-count") + " decoder-drop=" + Prop(h, "decoder-frame-drop-count") + " delayed=" + Prop(h, "vo-delayed-frame-count") + " mistimed=" + Prop(h, "mistimed-frame-count") + " fps=" + Prop(h, "estimated-vf-fps"));
                     }
                 }
                 Log.Line("mpv render loop end after " + clock.ElapsedMilliseconds + "ms, " + frames + " frames");
