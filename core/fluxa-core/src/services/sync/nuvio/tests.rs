@@ -410,6 +410,39 @@ fn up_next_skips_an_episode_history_watched_after_the_progress_row() {
 }
 
 #[test]
+fn up_next_goes_on_where_that_episode_was_left() {
+    let row = |episode: i64, position: i64, last_watched: i64| {
+        json!({"content_id": "tt5", "content_type": "series", "video_id": format!("tt5:1:{episode}"),
+            "season": 1, "episode": episode, "position": position, "duration": 700_000,
+            "last_watched": last_watched})
+    };
+    let card = |third: i64| -> Value {
+        let snapshot: Value = serde_json::from_str(
+            &provider_library_snapshot_json(
+                &json!({
+                    "library": [],
+                    "progress": [row(3, third, 100), row(2, 650_000, 200)],
+                    "watched": [{"content_id": "tt5", "content_type": "series", "season": 1,
+                        "episode": 2, "watched_at": 200}],
+                    "metas": {"tt5": {"name": "Show", "videos": [
+                        {"id": "tt5:1:2", "season": 1, "episode": 2},
+                        {"id": "tt5:1:3", "season": 1, "episode": 3}
+                    ]}}
+                })
+                .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        snapshot["continueWatching"][0].clone()
+    };
+    assert_eq!(card(64_000)["videoId"], "tt5:1:3");
+    assert_eq!(card(64_000)["timeOffset"], 64);
+    assert_eq!(card(64_000)["duration"], 700);
+    assert_eq!(card(690_000)["timeOffset"], 0);
+}
+
+#[test]
 fn every_episode_keeps_its_own_position() {
     let row = |video: &str, position: i64| {
         json!({"content_id": "tt1", "content_type": "series", "video_id": video,
