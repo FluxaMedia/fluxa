@@ -217,6 +217,19 @@ fn toned(color: vec4<f32>, row: i32) -> vec4<f32> {
     return to_linear(vec4<f32>(mapped * alpha, alpha));
 }
 
+// A long dark fade has fewer 8-bit steps than pixels and shows as bands. Half a
+// step of fixed noise hides them. Translucent colors stay premultiplied.
+fn dithered(color: vec4<f32>, pixel: vec2<f32>) -> vec4<f32> {
+    let noise = (fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    if (color.a < 0.002) {
+        return color;
+    }
+    if (color.a > 0.998) {
+        return vec4<f32>(clamp(color.rgb + noise, vec3<f32>(0.0), vec3<f32>(1.0)), color.a);
+    }
+    return color * (clamp(color.a + noise, 0.0, 1.0) / color.a);
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4<f32> {
     let color = paint(in);
@@ -297,7 +310,7 @@ fn paint(in: Varying) -> vec4<f32> {
         if (in.sweep.x > 0.5) {
             at_ramp = swept(in.ramp_at, in.rect, in.sweep);
         }
-        color = textureSampleLevel(gradients, samp, at_ramp, 0.0);
+        color = dithered(textureSampleLevel(gradients, samp, at_ramp, 0.0), in.position.xy);
     }
     if (IMAGE && mode > 0.5 && mode < 1.5) {
         color = vec4<f32>(sampled.rgb * color.rgb, sampled.a * color.a);
