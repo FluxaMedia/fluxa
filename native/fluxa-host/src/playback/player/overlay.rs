@@ -197,6 +197,7 @@ impl Overlay {
             title: next["title"].as_str().unwrap_or_default().to_owned(),
             thumbnail: next["thumbnail"].as_str().map(ToOwned::to_owned),
             countdown,
+            still_watching: self.asks_still_watching(),
         })
     }
 
@@ -212,6 +213,16 @@ impl Overlay {
                 .plan
                 .get("next")
                 .is_some_and(|next| next["autoPlay"].as_bool() == Some(true))
+    }
+
+    #[cfg(test)]
+    pub(super) fn show_next(&mut self, video: Value, still_watching: bool) {
+        self.next_episode = Some(video);
+        self.plan = json!({"next": {"stillWatching": still_watching}});
+    }
+
+    pub(super) fn asks_still_watching(&self) -> bool {
+        self.plan.pointer("/next/stillWatching") == Some(&Value::Bool(true))
     }
 
     fn countdown_done(&self) -> bool {
@@ -531,6 +542,7 @@ fn refresh_plan(player: &mut PlayerSession) {
             "prefs": overlay.prefs,
             "dismissed": overlay.dismissed,
             "nextDismissed": overlay.next_dismissed,
+            "autoplayed": player.autoplayed,
             "anime": overlay
                 .lookup
                 .as_ref()

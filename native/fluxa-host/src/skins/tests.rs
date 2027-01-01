@@ -365,6 +365,7 @@ fn skip_next_and_warning_layers_resolve() {
             title: "Second".to_owned(),
             thumbnail: Some("https://example.com/t.jpg".to_owned()),
             countdown: Some(5),
+            still_watching: false,
         }),
         warnings: vec![(
             "Violence".to_owned(),

@@ -59,6 +59,11 @@ const TTL_HOURS: [f64; 53] = [
     552.0, 576.0, 600.0, 624.0, 648.0, 672.0, 696.0, 720.0,
 ];
 
+const STILL_WATCHING: [f64; 20] = [
+    0.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0,
+    18.0, 19.0, 20.0,
+];
+
 #[derive(Clone, Copy, Debug)]
 pub struct SettingsRange {
     pub min: f64,
@@ -83,6 +88,7 @@ pub fn slider_range(key: &str) -> Option<SettingsRange> {
         "subtitleSize" => (50.0, 200.0, 5.0, &[50.0, 100.0, 200.0]),
         "scrobbleWatchedPercent" => (50.0, 100.0, 1.0, &[50.0, 75.0, 100.0]),
         "autoPlayCountdownSecs" => (1.0, 30.0, 1.0, &[1.0, 10.0, 20.0, 30.0]),
+        "stillWatchingEpisodes" => (0.0, 20.0, 1.0, &[0.0, 2.0, 3.0, 5.0, 10.0, 20.0]),
         "reuseLastStreamTtlHours" => (1.0, 720.0, 1.0, &[1.0, 12.0, 24.0, 168.0, 720.0]),
         "autoplayTrailerDelaySecs" => (0.0, 10.0, 1.0, &[0.0, 5.0, 10.0]),
         "playerForwardBufferSeconds" => (10.0, 600.0, 10.0, &[10.0, 300.0, 600.0]),
@@ -93,10 +99,10 @@ pub fn slider_range(key: &str) -> Option<SettingsRange> {
         "posterHoverPreviewDelay" => (0.0, 5.0, 0.1, &[0.0, 2.5, 5.0]),
         _ => return None,
     };
-    let stops: &'static [f64] = if key == "reuseLastStreamTtlHours" {
-        &TTL_HOURS
-    } else {
-        &[]
+    let stops: &'static [f64] = match key {
+        "reuseLastStreamTtlHours" => &TTL_HOURS,
+        "stillWatchingEpisodes" => &STILL_WATCHING,
+        _ => &[],
     };
     Some(SettingsRange {
         min,

@@ -22,6 +22,7 @@ mod pager;
 mod painted;
 mod reconcile;
 mod scroll;
+mod slide;
 mod travel;
 mod tween;
 
@@ -155,7 +156,7 @@ fn role(skin: &Resolved) -> u16 {
         | u16::from(group == "pane") * PANE
         | u16::from(skin.props.get("selected").is_some_and(truthy)) * CHOSEN
         | u16::from(skin.props.get("modal").is_some_and(truthy)) * MODAL
-        | u16::from(matches!(prop(skin, "drag").as_ref(), "seek" | "volume")) * SEEKS
+        | u16::from(matches!(prop(skin, "drag").as_ref(), "seek" | "volume" | "setting")) * SEEKS
         | u16::from(prop(skin, "float") == "true") * FLOATS
         | u16::from(scrolls && !column) * ROW
         | u16::from(column) * COLUMN
@@ -202,6 +203,7 @@ pub struct MountedSkin {
     hover: RefCell<Hovers>,
     was_down: Cell<bool>,
     held: Cell<Option<usize>>,
+    slid: Cell<Option<f64>>,
     float_solver: SolverSlot,
     rail_open: Cell<bool>,
     unseen: bool,

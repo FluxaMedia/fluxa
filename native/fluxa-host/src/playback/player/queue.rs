@@ -38,6 +38,14 @@ pub(super) fn play_next(state: &mut RendererState) {
     start_next(state, false);
 }
 
+pub(super) fn autoplay_next(state: &mut RendererState) {
+    let autoplayed = state.player.as_ref().map_or(0, |player| player.autoplayed);
+    play_next(state);
+    if state.player.is_none() {
+        state.autoplayed = autoplayed + 1;
+    }
+}
+
 pub(super) fn current_binge_group(state: &RendererState) -> Option<String> {
     let snapshot = state.session.as_ref()?.snapshot();
     let index = snapshot.pointer("/player/currentStreamIndex")?.as_u64()? as usize;
@@ -253,5 +261,45 @@ pub(super) fn load_resolved(
             (None, _) => player.error = Some("No video backend on this platform".to_owned()),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FluxaHost;
+
+    fn near_the_end(autoplayed: u32) -> FluxaHost {
+        let host = FluxaHost::new(1.0, None);
+        host.with_state(|state| {
+            let mut player = PlayerSession::new(json!({"id": "tt1", "type": "series"}));
+            player.autoplayed = autoplayed;
+            player.overlay.show_next(json!({"id": "tt1:1:2"}), autoplayed >= 3);
+            state.player = Some(player);
+        });
+        host
+    }
+
+    #[test]
+    fn only_episodes_that_start_by_themselves_count() {
+        let host = near_the_end(1);
+        host.with_state(autoplay_next);
+        assert_eq!(host.with_state(|state| state.autoplayed), Some(2));
+        let host = near_the_end(1);
+        host.with_state(play_next);
+        assert_eq!(host.with_state(|state| state.autoplayed), Some(0));
+    }
+
+    #[test]
+    fn input_starts_the_count_over_until_the_question_is_up() {
+        let count_after_touch = |autoplayed| {
+            near_the_end(autoplayed).with_state(|state| {
+                let player = state.player.as_mut().unwrap();
+                player.touch();
+                player.autoplayed
+            })
+        };
+        assert_eq!(count_after_touch(2), Some(0));
+        assert_eq!(count_after_touch(3), Some(3));
     }
 }

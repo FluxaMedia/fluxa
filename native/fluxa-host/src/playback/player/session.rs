@@ -102,6 +102,7 @@ pub(crate) struct PlayerSession {
     pub(super) subtitle_delay: f64,
     pub(super) sleep: usize,
     pub(super) sleep_at: Option<Instant>,
+    pub(crate) autoplayed: u32,
     pub(super) tracks_restored: bool,
     pub(super) shown_applied: bool,
     pub(super) recovery: recover::Recovery,
@@ -392,6 +393,7 @@ impl PlayerSession {
             subtitle_delay: 0.0,
             sleep: 0,
             sleep_at: None,
+            autoplayed: 0,
             tracks_restored: false,
             shown_applied: false,
             recovery: recover::Recovery::new(),
@@ -595,6 +597,9 @@ impl PlayerSession {
 
     pub(crate) fn touch(&mut self) {
         self.last_activity = Instant::now();
+        if !self.overlay.asks_still_watching() {
+            self.autoplayed = 0;
+        }
     }
 
     pub(super) fn episode_detail(&self) -> Option<String> {

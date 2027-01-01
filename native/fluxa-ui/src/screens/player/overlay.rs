@@ -50,4 +50,5 @@ pub struct NextEpisodeCard {
     pub title: String,
     pub thumbnail: Option<String>,
     pub countdown: Option<u32>,
+    pub still_watching: bool,
 }

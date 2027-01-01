@@ -603,6 +603,9 @@ pub fn option_label(key: &str, value: &str, language: &str) -> String {
             language,
         ),
         "ambientModeTimeoutMinutes" => localized("ambient.minutes", language).replace("%s", value),
+        "stillWatchingEpisodes" if value != "0" => {
+            localized("settings.still_watching_after", language).replace("%s", value)
+        }
         "playerBufferCacheMb" => format!("{value} MB"),
         _ => localized_or(&format!("settings.option.{value}"), value, language),
     }
@@ -739,6 +742,27 @@ mod setup_tests {
         let data = settings_data(&settings, UiFormFactor::Desktop);
         assert!(data.to_string().contains(r#"{"label":"7s","value":"7"}"#));
     }
+
+    #[test]
+    fn still_watching_slides_from_off_past_one_to_twenty() {
+        let range = slider_range("stillWatchingEpisodes").unwrap();
+        assert_eq!(range.stops[..3], [0.0, 2.0, 3.0]);
+        assert_eq!(range.stops.last(), Some(&20.0));
+        let shown = |value: &str| {
+            let settings = SettingsModel {
+                values: serde_json::json!({"stillWatchingEpisodes": value}).into(),
+                active_section: SETTINGS_SECTIONS
+                    .iter()
+                    .position(|section| section.title == "Basics")
+                    .unwrap(),
+                page_open: true,
+                ..Default::default()
+            };
+            settings_data(&settings, UiFormFactor::Desktop).to_string()
+        };
+        assert!(shown("0").contains(r#""shown":"Off""#));
+        assert!(shown("4").contains(r#""shown":"4""#));
+    }
 }
 
 pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json::Value {
@@ -864,6 +888,11 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                             (range.min, range.max, range.step, *ratio, stops.clone())
                         },
                     );
+                    let shown = if row.key == "stillWatchingEpisodes" && raw == "0" {
+                        option_label(row.key, &raw, language)
+                    } else {
+                        raw.clone()
+                    };
                     serde_json::json!({
                         "key": row.key,
                         "description": localized_or(
@@ -875,6 +904,7 @@ pub fn settings_data(settings: &SettingsModel, form: UiFormFactor) -> serde_json
                         "toggle": toggle,
                         "on": settings.bool_value(row.key),
                         "value": raw,
+                        "shown": shown,
                         "options": options,
                         "slider": bar.is_some(),
                         "min": min,

@@ -331,7 +331,7 @@ pub(crate) fn pump(state: &mut RendererState) {
         .as_ref()
         .is_some_and(|player| player.overlay.autoplays());
     if advance || (ended && autoplays) {
-        play_next(state);
+        autoplay_next(state);
     } else if ended {
         close(state);
     }
