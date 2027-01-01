@@ -261,7 +261,15 @@ impl PlayerModel {
         let tuning = self.panel.as_ref().is_some_and(|panel| panel.tuning);
         !self.pip
             && !tuning
-            && (!self.has_video() || self.controls_visible || self.paused || self.panel.is_some())
+            && (!self.has_video()
+                || self.controls_visible
+                || (self.paused && !self.pause_info_shown())
+                || self.panel.is_some())
+    }
+
+    /// The pause screen takes the place of the controls, which would shine through it.
+    fn pause_info_shown(&self) -> bool {
+        self.show_pause_info && !self.pip && !self.external
     }
 }
 
@@ -706,7 +714,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
             Vec::new()
         },
         "episodeTitle": player.episode_title,
-        "pause": player.show_pause_info && !player.pip && !player.external,
+        "pause": player.pause_info_shown(),
         "pauseLabel": t("player.youre_watching"),
         "chapter": player
             .chapter_at(player.position)
