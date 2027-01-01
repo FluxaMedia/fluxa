@@ -44,6 +44,7 @@ struct Stage {
     layout: fluxa_ui::HomeLayout,
     scroll: f32,
     pointer: Option<Pos2>,
+    down: bool,
     viewport: Viewport,
     data: serde_json::Value,
     held: Option<(&'static str, usize)>,
@@ -80,6 +81,7 @@ impl Stage {
             layout: fluxa_ui::HomeLayout::default(),
             scroll: 0.0,
             pointer: None,
+            down: false,
             viewport: Viewport::new(400, 300, UiFormFactor::Desktop),
             data: json!({}),
             held: None,
@@ -100,13 +102,13 @@ impl Stage {
         let held = self.held;
         let viewport = Viewport { scroll_y: self.scroll, ..self.viewport };
         let mut next = HashMap::new();
-        let Self { skin, context, shaper, shown, requested, layout, pointer, .. } = self;
+        let Self { skin, context, shaper, shown, requested, layout, pointer, down, .. } = self;
         let input = FrameInput { time, ..Default::default() };
         context.run(input, |context| {
             skin.hold(held);
             skin.arrange(&Arc::new(tree.clone()), viewport, shaper, 1.0, 1.0);
             let _ = skin.reveal_held();
-            let input = PaintInput { context, pointer: *pointer, down: false, opacity: 1.0 };
+            let input = PaintInput { context, pointer: *pointer, down: *down, opacity: 1.0 };
             let frame = skin.paint(shaper, 1.0, None, None, &mut Blank, input, |id, parts| {
                 let parts = parts.or_else(|| shown.remove(&id)).expect("known node");
                 next.insert(id, parts);
@@ -497,4 +499,31 @@ fn the_held_row_of_a_long_list_is_shown_wherever_the_cursor_jumps() {
     stage.held = Some(("menu.rows", 0));
     list(&mut stage, 3.1, 3, 0);
     assert!(list(&mut stage, 5.0, 3, 0));
+}
+
+#[test]
+fn a_settings_bar_follows_a_held_pointer_and_reports_each_value_once() {
+    let mut stage = Stage::new(CSS);
+    let bar = |ratio: f32| json!([{"type": "stack", "class": "box", "props": {
+        "drag": "setting", "setting": "episodes", "min": "0", "max": "4", "step": "1", "stops": "0,2,3,4"
+    }, "children": [{"type": "column", "class": "fill-space", "props": {"span": ratio.to_string()}}]}]);
+    let mut at = |stage: &mut Stage, time: f64, x: f32, y: f32, down: bool, ratio: f32| {
+        stage.pointer = Some(Pos2::new(x, y));
+        stage.down = down;
+        stage.frame(time, bar(ratio));
+        stage.layout.setting_change.take().map(|(key, value)| {
+            assert_eq!(key, "episodes");
+            value
+        })
+    };
+    assert_eq!(at(&mut stage, 1.0, 34.0, 25.0, false, 0.0), None, "hovering changes nothing");
+    assert_eq!(stage.layout.sliders.len(), 1);
+    assert!(stage.layout.sliders[0].contains(Pos2::new(34.0, 25.0)));
+    assert_eq!(stage.layout.seek_hover, None);
+    assert_eq!(at(&mut stage, 1.1, 34.0, 25.0, true, 0.0), Some(json!(2)));
+    assert_eq!(at(&mut stage, 1.2, 36.0, 25.0, true, 0.33), None, "the same value is not sent again");
+    assert_eq!(at(&mut stage, 1.3, 300.0, 200.0, true, 0.33), Some(json!(4)), "the bar stays held outside");
+    assert_eq!(at(&mut stage, 1.4, 300.0, 200.0, false, 1.0), None);
+    assert_eq!(at(&mut stage, 1.5, 300.0, 25.0, true, 1.0), None, "a press beside the bar");
+    assert_eq!(at(&mut stage, 1.6, 50.0, 25.0, true, 1.0), None, "does not grab it on the way over");
 }

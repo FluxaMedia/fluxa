@@ -397,7 +397,11 @@ pub(crate) fn mouse_pan(state: &mut RendererState, phase: PointerPhase, position
                         position,
                     )
                 });
-            if blocked || !pan_enabled(state, at) {
+            let on_slider = state
+                .rendered_layout
+                .as_ref()
+                .is_some_and(|(_, layout)| layout.sliders.iter().any(|bar| bar.contains(position)));
+            if blocked || on_slider || !pan_enabled(state, at) {
                 return false;
             }
             state.mouse_pan = true;
