@@ -35,7 +35,6 @@ ash = "0.38"
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-fontdb = "0.24"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 rustybuzz = "0.20"
 

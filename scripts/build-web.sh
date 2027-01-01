@@ -37,7 +37,7 @@ for package in native/fluxa-web/node_modules/{mediabunny,@mediabunny/*}; do
   [ ! -d "$package/licenses" ] || cp -r "$package/licenses"/. "$out/vendor/licenses"
 done
 mkdir -p "$out/fonts"
-cp native/fluxa-ui/fonts/{manrope_regular,manrope_bold,noto_sans_arabic_*,noto_sans_hebrew_*,twemoji_colr}.ttf "$out/fonts/"
+cp native/fluxa-ui/fonts/{manrope_regular,manrope_bold,noto_sans_arabic_*,noto_sans_hebrew_*,noto_sans_math_regular,twemoji_colr}.ttf "$out/fonts/"
 version="$(cat "$out"/*.js "$out"/pkg/*.js "$out"/pkg/*.wasm "$out"/vendor/*.mjs | sha1sum | cut -c1-10)"
 sed -i -E "s#from \"\./([a-z0-9_/]+\.js)\"#from \"./\1?v=$version\"#; s#await init\(\)#await init({ module_or_path: \"./pkg/fluxa_web_bg.wasm?v=$version\" })#" "$out"/*.js
 sed -i -E "s#(\./vendor/[a-z0-9.-]+\.mjs)\"#\1?v=$version\"#" "$out/index.html"

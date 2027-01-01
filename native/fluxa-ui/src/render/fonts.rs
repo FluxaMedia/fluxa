@@ -49,6 +49,7 @@ pub fn faces() -> Vec<Face> {
         &include_bytes!("../../fonts/noto_sans_hebrew_regular.ttf")[..],
         &include_bytes!("../../fonts/noto_sans_hebrew_medium.ttf")[..],
         &include_bytes!("../../fonts/noto_sans_hebrew_bold.ttf")[..],
+        &include_bytes!("../../fonts/noto_sans_math_regular.ttf")[..],
     ] {
         faces.push(Face {
             family: None,
@@ -56,7 +57,7 @@ pub fn faces() -> Vec<Face> {
             data: bytes.to_vec(),
         });
     }
-    #[cfg(windows)]
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "tvos", target_arch = "wasm32")))]
     faces.push(Face {
         family: None,
         weight: 400.0,

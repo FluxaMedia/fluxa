@@ -48,7 +48,7 @@ fn build_shaper() -> Shaper {
         shaper.register(data.clone());
     }
     shaper.set_stack(
-        "Manrope, Noto Sans Arabic, Noto Sans Hebrew, Twemoji Mozilla, emoji, system-ui, sans-serif",
+        "Manrope, Noto Sans Arabic, Noto Sans Hebrew, Noto Sans Math, Twemoji Mozilla, emoji, system-ui, sans-serif",
     );
     shaper.warm();
     shaper
@@ -693,9 +693,22 @@ fn scene_stats_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("FLUXA_SCENE_STATS").is_some())
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn styled_math_letters_have_glyphs() {
+        let style = fluxa_text::Style {
+            size: 16.0,
+            weight: 400.0,
+            line_height: 1.2,
+            align: fluxa_text::Align::Start,
+            lines: 1,
+        };
+        let shaped = build_shaper().shape("\u{1D5EA}\u{1D4D0}\u{1D538}", style, None);
+        assert!(shaped.glyphs.len() == 3 && shaped.glyphs.iter().all(|glyph| matches!(glyph.ink, fluxa_text::Ink::Font { id, .. } if id != 0)));
+    }
 
     #[test]
     fn emoji_are_drawn_in_colour() {

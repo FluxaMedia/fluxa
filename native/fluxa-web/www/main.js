@@ -13,6 +13,7 @@ const formFactor = /smart-tv|smarttv/i.test(navigator.userAgent)
 const FONTS = [
   ...["arabic", "hebrew"].flatMap((script) =>
     ["regular", "medium", "bold"].map((weight) => `noto_sans_${script}_${weight}`)),
+  "noto_sans_math_regular",
   "twemoji_colr",
 ];
 const query = new URLSearchParams(location.search);

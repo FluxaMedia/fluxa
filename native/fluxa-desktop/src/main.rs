@@ -28,7 +28,6 @@ mod apple_video;
 mod cf_solver;
 mod deeplink;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-mod emoji;
 #[cfg(target_os = "linux")]
 mod mpris;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -691,11 +690,6 @@ impl ApplicationHandler<LoopEvent> for App {
                 .as_ref()
                 .map(|directory| directory.join("artwork-cache")),
         );
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            emoji::warm_up();
-            fluxa_host::set_emoji_rasterizer(emoji::rasterize);
-        }
         fluxa_host::set_notifier(notify::deliver, false);
         host.set_form_factor("desktop");
         host.set_platform(std::env::consts::OS);
