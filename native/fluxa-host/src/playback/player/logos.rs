@@ -158,6 +158,14 @@ mod tests {
     }
 
     #[test]
+    fn a_resumed_show_offers_its_episode_list() {
+        let mut player = resumed();
+        assert!(!menu::has_episodes(&player));
+        assert!(adopt_episodes(&mut player, &snapshot("tt1")));
+        assert!(menu::has_episodes(&player));
+    }
+
+    #[test]
     fn episodes_of_another_show_are_ignored() {
         let mut player = resumed();
         assert!(!adopt_episodes(&mut player, &snapshot("tt2")));

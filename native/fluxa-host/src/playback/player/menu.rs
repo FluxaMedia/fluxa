@@ -117,6 +117,10 @@ pub(super) fn back(player: &mut PlayerSession) -> bool {
 }
 
 fn episodes(player: &PlayerSession) -> &[Value] {
+    // A resumed card learns its episodes a moment later, so an empty list is not kept.
+    if !super::logos::lists_episodes(&player.meta) {
+        return &[];
+    }
     player.episodes.get_or_init(|| {
         let videos = player.meta.get("videos").cloned().unwrap_or(Value::Null);
         match core_value("playerEpisodes", json!({"videos": videos})) {
