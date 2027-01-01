@@ -25,7 +25,9 @@ const toggleFullscreen = () => {
   const toggle = fullscreenElement()
     ? (document.exitFullscreen ?? document.webkitExitFullscreen).call(document)
     : (page.requestFullscreen ?? page.webkitRequestFullscreen).call(page);
-  toggle?.catch(() => {});
+  toggle
+    ?.then(() => formFactor === "mobile" && fullscreenElement() && screen.orientation?.lock?.("landscape"))
+    .catch(() => {});
 };
 
 const setFavicon = (source) => {
@@ -77,6 +79,7 @@ const main = async () => {
   window.fluxaOnAction = (handler) => actionHandlers.push(handler);
 
   let accessAt = 0;
+  let watching = false;
   const tick = (now) => {
     if (now - accessAt > 250) {
       accessAt = now;
@@ -86,7 +89,10 @@ const main = async () => {
     player.poll();
     app.set_window_fullscreen(Boolean(fullscreenElement()));
     const actions = app.frame();
-    if (app.take_fullscreen_toggle()) toggleFullscreen();
+    const playing = app.player_open();
+    const left = watching && !playing && formFactor === "mobile" && fullscreenElement();
+    watching = playing;
+    if (app.take_fullscreen_toggle() || left) toggleFullscreen();
     syncArtwork();
     const cursor = app.cursor();
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;

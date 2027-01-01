@@ -1046,6 +1046,10 @@ impl FluxaHost {
         self.peek(|state| state.window_fullscreen = on);
     }
 
+    pub fn player_open(&self) -> bool {
+        self.peek(|state| state.player.is_some()).unwrap_or(false)
+    }
+
     pub fn set_fullscreen_available(&self, on: bool) {
         self.peek(|state| state.fullscreen_unavailable = !on);
     }

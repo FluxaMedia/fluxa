@@ -261,6 +261,10 @@ impl FluxaWeb {
         self.host.set_safe_bottom_inset(bottom);
     }
 
+    pub fn player_open(&self) -> bool {
+        self.host.player_open()
+    }
+
     pub fn set_fullscreen_available(&self, on: bool) {
         self.host.set_fullscreen_available(on);
     }
