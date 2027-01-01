@@ -48,6 +48,35 @@ pub(crate) fn playback_target(
     )
 }
 
+/// Every episode goes on where it was left, not only the one shown in Continue Watching.
+pub(crate) fn episode_target(
+    detail: &fluxa_ui::DetailModel,
+    episode: &fluxa_ui::DetailEpisode,
+) -> Value {
+    let mut item = playback_target(
+        &detail.item,
+        detail.resume.as_ref(),
+        Some(&episode.id),
+        None,
+    );
+    resume_at(&mut item, episode.resume);
+    item
+}
+
+pub(crate) fn resume_at(item: &mut Value, position: Option<(i64, i64)>) {
+    let (Some((offset, duration)), Some(fields)) = (position, item.as_object_mut()) else {
+        return;
+    };
+    let placed = fields
+        .get("timeOffset")
+        .and_then(Value::as_f64)
+        .is_some_and(|offset| offset > 0.0);
+    if !placed {
+        fields.insert("timeOffset".to_owned(), offset.into());
+        fields.insert("duration".to_owned(), duration.into());
+    }
+}
+
 pub(crate) fn first_playable_episode(detail: &fluxa_ui::DetailModel) -> Option<String> {
     detail
         .episodes

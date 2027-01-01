@@ -99,6 +99,8 @@ pub struct DetailEpisode {
     pub thumbnail: Option<String>,
     pub watched: bool,
     pub progress: f32,
+    /// Seconds reached and length of an episode that was left unfinished.
+    pub resume: Option<(i64, i64)>,
     pub runtime: String,
 }
 
@@ -319,6 +321,7 @@ pub(crate) fn detail_episodes(
                             .and_then(serde_json::Value::as_bool)
                             .unwrap_or(false),
                         progress: episode_progress(library, &id),
+                        resume: saved_position(library, &id),
                         runtime: episode_runtime(video),
                     })
                 })
@@ -337,7 +340,25 @@ fn episode_runtime(video: &serde_json::Value) -> String {
     }
 }
 
+const MIN_RESUME_SECONDS: f64 = 5.0;
+const FINISHED_RATIO: f64 = 0.95;
+
 fn episode_progress(library: &serde_json::Value, id: &str) -> f32 {
+    position(library, id).map_or(0.0, |(offset, duration)| {
+        (offset / duration).clamp(0.0, 1.0) as f32
+    })
+}
+
+/// Where an episode goes on, or `None` when it was barely started or finished.
+pub fn saved_position(library: &serde_json::Value, id: &str) -> Option<(i64, i64)> {
+    position(library, id)
+        .filter(|(offset, duration)| {
+            *offset > MIN_RESUME_SECONDS && offset / duration < FINISHED_RATIO
+        })
+        .map(|(offset, duration)| (offset as i64, duration as i64))
+}
+
+fn position(library: &serde_json::Value, id: &str) -> Option<(f64, f64)> {
     let entry = library.get("progress").and_then(|progress| {
         progress.get(id).or_else(|| {
             progress
@@ -345,14 +366,9 @@ fn episode_progress(library: &serde_json::Value, id: &str) -> f32 {
                 .values()
                 .find(|entry| entry["lastVideoId"] == id)
         })
-    });
-    let number = |key: &str| entry?.get(key)?.as_f64();
-    match (number("timeOffset"), number("duration")) {
-        (Some(offset), Some(duration)) if duration > 0.0 => {
-            (offset / duration).clamp(0.0, 1.0) as f32
-        }
-        _ => 0.0,
-    }
+    })?;
+    let number = |key: &str| entry.get(key)?.as_f64();
+    Some((number("timeOffset")?, number("duration")?)).filter(|(_, duration)| *duration > 0.0)
 }
 
 fn cast_member(item: &serde_json::Value) -> DetailCastMember {

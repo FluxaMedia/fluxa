@@ -280,12 +280,7 @@ pub(crate) fn native_action_for_node(
                 .episodes
                 .get((node - fluxa_ui::NODE_DETAIL_EPISODE_BASE) as usize)?;
             return Some(NativeAction::StartPlayback {
-                item: playback_target(
-                    &detail.item,
-                    detail.resume.as_ref(),
-                    Some(&episode.id),
-                    None,
-                ),
+                item: episode_target(detail, episode),
             });
         }
         if node >= fluxa_ui::NODE_DETAIL_SEASON_BASE {
@@ -481,6 +476,35 @@ mod tests {
             video(&playback_item(&resumed, None, None)).as_deref(),
             Some("kitsu:6165:2")
         );
+    }
+
+    #[test]
+    fn a_picked_episode_goes_on_at_its_own_position() {
+        let position = |library: &Value, id: &str| {
+            let detail = DetailModel {
+                item: json!({"id": "tt1", "type": "series"}),
+                resume: Some(HomeCard {
+                    raw: json!({"lastVideoId": "tt1:1:3", "timeOffset": 23, "duration": 694}).into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let episode = fluxa_ui::DetailEpisode {
+                id: id.to_owned(),
+                resume: fluxa_ui::saved_position(library, id),
+                ..Default::default()
+            };
+            episode_target(&detail, &episode)["timeOffset"].as_i64()
+        };
+        let library = json!({"progress": {
+            "tt1:1:1": {"timeOffset": 682, "duration": 700},
+            "tt1:1:2": {"timeOffset": 412, "duration": 709},
+            "tt1:1:3": {"timeOffset": 20, "duration": 694},
+        }});
+        assert_eq!(position(&library, "tt1:1:1"), None);
+        assert_eq!(position(&library, "tt1:1:2"), Some(412));
+        assert_eq!(position(&library, "tt1:1:3"), Some(23));
+        assert_eq!(position(&library, "tt1:1:4"), None);
     }
 
     #[test]

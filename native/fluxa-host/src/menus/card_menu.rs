@@ -417,6 +417,7 @@ fn open_mark(state: &mut RendererState, raw: u64, anchor: Pos2, keyboard: bool) 
         if let Some(fields) = item.as_object_mut() {
             fields.insert("lastVideoId".to_owned(), episode.id.clone().into());
         }
+        crate::state::actions::resume_at(&mut item, episode.resume);
         entries.insert(0, manual_entry(item));
         (episode.title.clone(), entries)
     } else if (fluxa_ui::NODE_DETAIL_SEASON_BASE..fluxa_ui::NODE_DETAIL_EPISODE_BASE)

@@ -30,20 +30,10 @@ pub(crate) fn apply(state: &mut RendererState) {
                 })
         }
         DetailModalOutcome::Episode(index) => {
-            let Some(video) = state
-                .detail
-                .episodes
-                .get(index)
-                .map(|episode| episode.id.clone())
-            else {
+            let Some(episode) = state.detail.episodes.get(index) else {
                 return;
             };
-            let item = playback_target(
-                &state.detail.item,
-                state.detail.resume.as_ref(),
-                Some(&video),
-                None,
-            );
+            let item = episode_target(&state.detail, episode);
             close(state);
             state
                 .pending_native_actions

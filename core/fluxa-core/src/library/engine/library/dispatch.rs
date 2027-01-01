@@ -178,6 +178,7 @@ pub(crate) fn dispatch_save_progress(
         source: "local",
         refresh_external_continue_watching: refresh_external_continue_watching.unwrap_or(false),
     };
+    remember_position(&mut engine.state.library, &progress);
     engine.state.library.pending_playback_progress =
         serde_json::to_value(&progress).unwrap_or(Value::Null);
     vec![engine.effect(
@@ -190,6 +191,26 @@ pub(crate) fn dispatch_save_progress(
             progress,
         },
     )]
+}
+
+/// The library is only read again later, and until then an episode would start at an old position.
+fn remember_position(library: &mut LibraryState, progress: &PlaybackProgress) {
+    let id = progress
+        .last_video_id
+        .as_deref()
+        .or_else(|| progress.meta.get("id")?.as_str());
+    let Some(id) = id.filter(|id| !id.is_empty() && progress.duration > 0) else {
+        return;
+    };
+    if !library.progress.is_object() {
+        library.progress = serde_json::json!({});
+    }
+    let entry = &mut library.progress[id];
+    if !entry.is_object() {
+        *entry = serde_json::json!({});
+    }
+    entry["timeOffset"] = serde_json::json!(progress.time_offset);
+    entry["duration"] = serde_json::json!(progress.duration);
 }
 
 pub(crate) fn dispatch_mark_watched(

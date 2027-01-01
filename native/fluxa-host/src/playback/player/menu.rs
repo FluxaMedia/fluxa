@@ -335,6 +335,11 @@ fn start_episode(state: &mut RendererState, id: &str) {
             .retain(|key, _| !key.starts_with("last") && key != "timeOffset" && key != "untracked");
         fields.insert("lastVideoId".to_owned(), json!(id));
     }
+    let positions = state
+        .session
+        .as_ref()
+        .and_then(|session| fluxa_ui::saved_position(session.snapshot().get("library")?, id));
+    crate::state::actions::resume_at(&mut item, positions);
     close(state);
     state
         .pending_native_actions
