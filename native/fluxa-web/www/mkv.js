@@ -1,4 +1,9 @@
 const SEGMENT = 0x18538067;
+const SEEK_HEAD = 0x114d9b74;
+const SEEK = 0x4dbb;
+const CUES = 0x1c53bb6b;
+const CUE_POINT = 0xbb;
+const CUE_POSITIONS = 0xb7;
 const INFO = 0x1549a966;
 const TRACKS = 0x1654ae6b;
 const ATTACHMENTS = 0x1941a469;
@@ -16,6 +21,8 @@ const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3];
 const CLUSTER_MAGIC = [0x1f, 0x43, 0xb6, 0x75];
 const LARGEST = 128 * 1024 * 1024;
 const UNTIMED = 5000;
+const LONGEST = 60000;
+const PREROLL_LINES = 60;
 const FORMATS = { "S_TEXT/ASS": "ass", "S_TEXT/SSA": "ass", "S_ASS": "ass", "S_SSA": "ass", "S_TEXT/UTF8": "subrip" };
 const FONT = /font|truetype|opentype|\.(ttf|otf|ttc)$/i;
 
@@ -79,7 +86,9 @@ const decoder = (entry) => {
 
 const matches = (bytes, at, magic) => magic.every((byte, i) => bytes[at + i] === byte);
 
-export const createSubtitles = () => {
+const field = (bytes, id) => [...children(bytes)].find(([child]) => child === id)?.[1];
+
+export const createSubtitles = (address) => {
   const tracks = [];
   const fonts = [];
   const events = [];
@@ -88,6 +97,10 @@ export const createSubtitles = () => {
   const parked = new Map();
   let scale = 1000000;
   let foreign = false;
+  let segment = 0;
+  let cuesAt = 0;
+  let cues = null;
+  let following;
 
   const wanted = new Map();
 
@@ -123,6 +136,75 @@ export const createSubtitles = () => {
       const data = file.get(0x465c);
       if (data && (FONT.test(type) || FONT.test(name))) fonts.push({ name, data: data.slice() });
     }
+  };
+
+  const index = (bytes) => {
+    for (const [id, body] of children(bytes)) {
+      if (id === SEEK && uint(field(body, 0x53ab) ?? []) === CUES) cuesAt = segment + uint(field(body, 0x53ac) ?? []);
+    }
+  };
+
+  const range = async (from, length) => {
+    const response = await fetch(address, { headers: { Range: `bytes=${from}-${from + length - 1}` } });
+    if (response.status !== 206) throw new Error(`range refused: ${response.status}`);
+    return new Uint8Array(await response.arrayBuffer());
+  };
+
+  const element = async (at) => {
+    const start = await range(at, 16);
+    const found = header(start, 0);
+    if (!found || found.size < 0 || found.size > LARGEST) throw new Error("no element there");
+    return { ...found, at, body: () => range(at + found.data, found.size) };
+  };
+
+  const loadCues = async () => {
+    const list = [];
+    const found = await element(cuesAt);
+    if (found.id !== CUES) return list;
+    for (const [id, point] of children(await found.body())) {
+      if (id !== CUE_POINT) continue;
+      const time = uint(field(point, 0xb3) ?? []);
+      for (const [child, body] of children(point)) {
+        const number = child === CUE_POSITIONS && uint(field(body, 0xf7) ?? []);
+        const relative = number && field(body, 0xf0);
+        if (!relative || !wanted.has(number)) continue;
+        const duration = field(body, 0xb2);
+        list.push({
+          number,
+          time: (time * scale) / 1000000,
+          ticks: time,
+          cluster: segment + uint(field(body, 0xf1) ?? []),
+          relative: uint(relative),
+          duration: duration ? (uint(duration) * scale) / 1000000 : null,
+        });
+      }
+    }
+    return list;
+  };
+
+  const fetchBlock = async (cue, clusters) => {
+    if (!clusters.has(cue.cluster)) clusters.set(cue.cluster, element(cue.cluster));
+    const cluster = await clusters.get(cue.cluster);
+    const found = await element(cue.cluster + cluster.data + cue.relative);
+    const body = await found.body();
+    const block = found.id === BLOCK_GROUP ? field(body, BLOCK) : found.id === SIMPLE_BLOCK ? body : null;
+    if (!block) return;
+    const number = vint(block, 0, false);
+    const relative = ((block[number.length] << 24) >> 16) | block[number.length + 1];
+    const length = found.id === BLOCK_GROUP ? field(body, BLOCK_DURATION) : null;
+    await emit(block, cue.ticks - relative, length ? uint(length) : null);
+  };
+
+  const preroll = async (seconds) => {
+    const track = wanted.get(following);
+    if (!track || !cuesAt || !address) return;
+    const time = seconds * 1000;
+    const mine = (await (cues ??= loadCues())).filter((cue) => cue.number === track.number && cue.time < time);
+    const showing = mine.filter((cue) =>
+      cue.duration === null ? cue.time > time - LONGEST : cue.time + cue.duration > time,
+    );
+    const clusters = new Map();
+    await Promise.all(showing.slice(-PREROLL_LINES).map((cue) => fetchBlock(cue, clusters)));
   };
 
   const emit = async (block, cluster, duration) => {
@@ -183,6 +265,7 @@ export const createSubtitles = () => {
       if (!element) return keep();
       const { id, size, data } = element;
       if (id === SEGMENT || id === CLUSTER) {
+        if (id === SEGMENT) segment = base + data;
         at = data;
         continue;
       }
@@ -204,7 +287,7 @@ export const createSubtitles = () => {
           state.skip = size;
           continue;
         }
-      } else if (![INFO, TRACKS, ATTACHMENTS, TIMESTAMP, BLOCK_DURATION].includes(id)) {
+      } else if (![SEEK_HEAD, INFO, TRACKS, ATTACHMENTS, TIMESTAMP, BLOCK_DURATION].includes(id)) {
         at = data;
         state.skip = size;
         continue;
@@ -213,6 +296,7 @@ export const createSubtitles = () => {
       const body = bytes.subarray(data, data + size);
       at = data + size;
       if (id === TIMESTAMP) state.cluster = uint(body);
+      else if (id === SEEK_HEAD) index(body);
       else if (id === INFO) scale = uint(new Map(children(body)).get(TIMESTAMP_SCALE) ?? []) || scale;
       else if (id === TRACKS) addTracks(body);
       else if (id === ATTACHMENTS && !fonts.length) addFonts(body);
@@ -244,6 +328,14 @@ export const createSubtitles = () => {
   return {
     tracks,
     fonts,
+    preroll(seconds) {
+      preroll(seconds).catch((error) => console.warn(`[fluxa] earlier subtitle lines not read: ${error}`));
+    },
+    follow(number, seconds) {
+      if (number === following) return;
+      following = number;
+      this.preroll(seconds);
+    },
     async fetch(input, init) {
       const response = await fetch(input, init);
       const start = /bytes=(\d+)-/.exec(new Headers(init?.headers).get("range") ?? "");

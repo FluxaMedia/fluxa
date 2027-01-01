@@ -225,7 +225,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     });
     retimeCues();
     const number = formats.get(tracks[index])?.number;
-    if (!engine && number !== undefined) switchToEngine({});
+    if (engine) engine.subtitles.follow(number, position());
+    else if (number !== undefined) switchToEngine({});
   };
 
   const retime = (cue) => {
@@ -327,6 +328,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       probe = null;
       if (at !== video.currentTime && at !== undefined) engine.seek(at);
       bindSubtitles(engine.subtitles);
+      const selected = subtitleTracks().find((track) => track.mode !== "disabled");
+      engine.subtitles.follow(formats.get(selected)?.number, position());
       if (pending.audio) await engine.selectAudio(pending.audio);
     } else if (video.src !== native) {
       video.src = native;

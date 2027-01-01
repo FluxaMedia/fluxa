@@ -104,7 +104,7 @@ export const openEngine = async ({ url, video, language, onError, force, audio, 
   if (!address) return null;
   const mb = await import("mediabunny");
   let offline = false;
-  const subtitles = createSubtitles();
+  const subtitles = createSubtitles(address);
   const source = new mb.UrlSource(address, {
     maxCacheSize: CACHE_BYTES,
     fetchFn: subtitles.fetch,
@@ -341,11 +341,13 @@ const build = async (mb, input, { subtitles, video, language, onError, force, au
     const target = pending;
     pending = null;
     video.currentTime = target;
+    subtitles.preroll(target);
     begin(target);
   };
 
   if (from) {
     video.currentTime = from;
+    subtitles.preroll(from);
   }
   begin(from);
 
