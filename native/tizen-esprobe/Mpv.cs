@@ -246,6 +246,9 @@ namespace EsProbe
             while (!done.IsSet && wall.ElapsedMilliseconds < (seconds + 10) * 1000L) Thread.Sleep(100);
             Thread.Sleep(1500);
             var quit = Stopwatch.StartNew();
+            Command(h, "quit");
+            events.Join();
+            Log.Line("mpv shutdown events thread ended after " + quit.Elapsed.TotalMilliseconds.ToString("F0") + "ms");
             mpv_terminate_destroy(h);
             Log.Line("mpv shutdown terminate_destroy took " + quit.Elapsed.TotalMilliseconds.ToString("F0") + "ms");
             Mem("destroyed");
