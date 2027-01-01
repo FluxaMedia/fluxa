@@ -217,17 +217,20 @@ fn toned(color: vec4<f32>, row: i32) -> vec4<f32> {
     return to_linear(vec4<f32>(mapped * alpha, alpha));
 }
 
-// A long dark fade has fewer 8-bit steps than pixels and shows as bands. Half a
-// step of fixed noise hides them. Translucent colors stay premultiplied.
+fn noise(pixel: vec2<f32>) -> f32 {
+    return (fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+}
+
+// A long fade has fewer 8-bit steps than pixels and shows as bands. Half a step of
+// fixed noise hides them. The opacity alone does nothing over a dark picture, so the
+// color gets its own noise. Colors are premultiplied and stay below the opacity.
 fn dithered(color: vec4<f32>, pixel: vec2<f32>) -> vec4<f32> {
-    let noise = (fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     if (color.a < 0.002) {
         return color;
     }
-    if (color.a > 0.998) {
-        return vec4<f32>(clamp(color.rgb + noise, vec3<f32>(0.0), vec3<f32>(1.0)), color.a);
-    }
-    return color * (clamp(color.a + noise, 0.0, 1.0) / color.a);
+    let alpha = select(clamp(color.a + noise(pixel), 0.0, 1.0), color.a, color.a > 0.998);
+    let rgb = color.rgb * (alpha / color.a) + noise(pixel.yx + vec2<f32>(47.0, 17.0));
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(alpha)), alpha);
 }
 
 @fragment
