@@ -66,6 +66,61 @@ fn key_input(event: &KeyboardEvent) -> Option<KeyInput> {
     Some(KeyInput::Key(key))
 }
 
+fn shortcut_chord(event: &KeyboardEvent) -> Option<String> {
+    let key = event.key();
+    let mut chars = key.chars();
+    let first = chars.next()?;
+    let character = chars.next().is_none();
+    let name = if character {
+        match first {
+            ',' => "comma".to_owned(),
+            '+' => "plus".to_owned(),
+            '-' => "minus".to_owned(),
+            ' ' => "space".to_owned(),
+            other => other.to_lowercase().collect(),
+        }
+    } else {
+        match key.as_str() {
+            "ArrowUp" => "up",
+            "ArrowDown" => "down",
+            "ArrowLeft" => "left",
+            "ArrowRight" => "right",
+            "Enter" => "enter",
+            "Escape" => "escape",
+            "Tab" => "tab",
+            "Backspace" => "backspace",
+            "Delete" => "delete",
+            "Insert" => "insert",
+            "Home" => "home",
+            "End" => "end",
+            "PageUp" => "pageup",
+            "PageDown" => "pagedown",
+            "F11" | "F12" => return None,
+            other => {
+                other.strip_prefix('F')?.parse::<u8>().ok()?;
+                return Some(other.to_lowercase());
+            }
+        }
+        .to_owned()
+    };
+    let literal = character && !first.is_alphabetic() && first != ' ';
+    let mut parts = Vec::new();
+    if event.ctrl_key() {
+        parts.push("ctrl");
+    }
+    if event.alt_key() {
+        parts.push("alt");
+    }
+    if event.shift_key() && !literal {
+        parts.push("shift");
+    }
+    if event.meta_key() {
+        parts.push("meta");
+    }
+    parts.push(&name);
+    Some(parts.join("+"))
+}
+
 #[wasm_bindgen]
 pub struct FluxaWeb {
     host: FluxaHost,
@@ -487,6 +542,15 @@ impl FluxaWeb {
                 mac_cmd: event.meta_key(),
                 command: event.ctrl_key() || event.meta_key(),
             });
+            if let Some(chord) = shortcut_chord(&event)
+                && host.shortcut(&chord, event.repeat())
+            {
+                event.prevent_default();
+                return;
+            }
+            if host.shortcut_recording() {
+                return;
+            }
             if host.wants_keyboard() {
                 if let Some(key) = fluxa_input::Key::from_name(&event.key()) {
                     event.prevent_default();
