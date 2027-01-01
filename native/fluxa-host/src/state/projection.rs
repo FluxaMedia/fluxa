@@ -184,19 +184,11 @@ impl HeroCache {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn plan_hero(request: &Value, rows: &[Arc<Value>]) -> Option<Value> {
     Some(fluxa_core::home_hero_plan_over(
         request,
         rows.iter().map(|row| &**row),
     ))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn plan_hero(request: &Value, rows: &[Arc<Value>]) -> Option<Value> {
-    let mut request = request.clone();
-    request["categories"] = Value::Array(rows.iter().map(|row| (**row).clone()).collect());
-    core_value("homeHeroPlan", request)
 }
 
 use fluxa_ui::Root as _;
