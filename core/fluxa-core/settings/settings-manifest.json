@@ -1670,6 +1670,13 @@
       "category": "playback"
     },
     {
+      "key": "streamkitPreset",
+      "type": "string",
+      "default": "custom",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "streamLimit",
       "type": "string",
       "default": "off",

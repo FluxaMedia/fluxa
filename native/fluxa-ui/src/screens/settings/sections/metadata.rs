@@ -1,7 +1,12 @@
 use super::*;
 
-pub(in super::super) const STREAMKIT_SETTINGS: [SettingsRow; 13] = [
+pub(in super::super) const STREAMKIT_SETTINGS: [SettingsRow; 14] = [
     row("Enable Streamkit", "streamkitEnabled", &[]),
+    row(
+        "Quick setup",
+        "streamkitPreset",
+        &["custom", "quality", "instant", "data"],
+    ),
     row(
         "Sort order",
         "streamSortOrder",
@@ -49,7 +54,7 @@ pub(in super::super) const STREAMKIT_SETTINGS: [SettingsRow; 13] = [
 ];
 
 pub(in super::super) const STREAMKIT_GROUPS: [(usize, &str); 4] = [
-    (1, "settings.group.kit_status"),
+    (2, "settings.group.kit_status"),
     (8, "settings.group.source_rules"),
     (1, "settings.group.source_text"),
     (3, "settings.group.debrid_service"),

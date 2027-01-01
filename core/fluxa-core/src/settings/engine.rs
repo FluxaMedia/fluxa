@@ -30,17 +30,22 @@ pub(crate) fn dispatch(
     if !engine.state.settings.values.is_object() {
         engine.state.settings.values = serde_json::json!({});
     }
-    if let Some(values) = engine.state.settings.values.as_object_mut() {
-        values.insert(key.clone(), value.clone());
+    let leaves_preset = streamkit_preset("quality")
+        .iter()
+        .any(|(name, _)| *name == key && key != "streamkitEnabled")
+        && !matches!(
+            engine.state.settings.values["streamkitPreset"].as_str(),
+            None | Some("custom")
+        );
+    let mut effects = vec![write(engine, generation, &key, value.clone())];
+    if leaves_preset {
+        effects.push(write(
+            engine,
+            generation,
+            "streamkitPreset",
+            "custom".into(),
+        ));
     }
-    let mut effects = vec![engine.effect(
-        EffectKind::WriteSettings,
-        generation,
-        WriteSettingsPayload {
-            key: key.clone(),
-            value: value.clone(),
-        },
-    )];
     match key.as_str() {
         "integrationLibrarySource" => {
             effects.extend(crate::headless_engine::library::dispatch_hydrate(
@@ -54,9 +59,48 @@ pub(crate) fn dispatch(
                 ),
             );
         }
+        "streamkitPreset" => {
+            for (name, value) in streamkit_preset(value.as_str().unwrap_or_default()) {
+                effects.push(write(engine, generation, name, value));
+            }
+        }
         _ => {}
     }
     effects
+}
+
+fn write(engine: &mut HeadlessEngine, generation: u64, key: &str, value: Value) -> EffectEnvelope {
+    if let Some(values) = engine.state.settings.values.as_object_mut() {
+        values.insert(key.to_owned(), value.clone());
+    }
+    engine.effect(
+        EffectKind::WriteSettings,
+        generation,
+        WriteSettingsPayload {
+            key: key.to_owned(),
+            value,
+        },
+    )
+}
+
+fn streamkit_preset(name: &str) -> Vec<(&'static str, Value)> {
+    let (uncached_hidden, limit, max_size) = match name {
+        "quality" => (false, "off", ""),
+        "instant" => (true, "10", ""),
+        "data" => (false, "10", "5"),
+        _ => return Vec::new(),
+    };
+    vec![
+        ("streamkitEnabled", Value::Bool(true)),
+        ("streamSortOrder", "quality".into()),
+        ("streamMinResolution", "any".into()),
+        ("streamHideLowQuality", Value::Bool(true)),
+        ("streamDedupe", Value::Bool(true)),
+        ("streamPreferCached", Value::Bool(true)),
+        ("streamHideUncached", Value::Bool(uncached_hidden)),
+        ("streamLimit", limit.into()),
+        ("streamMaxSizeGb", max_size.into()),
+    ]
 }
 
 const SOURCE_KEYS: [&str; 2] = ["integrationLibrarySource", "continueWatchingSource"];
@@ -149,6 +193,16 @@ pub(crate) fn complete(
 #[cfg(test)]
 mod source_tests {
     use super::*;
+
+    #[test]
+    fn a_preset_writes_its_rows_until_one_is_changed_by_hand() {
+        let mut engine = HeadlessEngine::default();
+        dispatch(&mut engine, "streamkitPreset".into(), "data".into());
+        assert_eq!(engine.state.settings.values["streamMaxSizeGb"], "5");
+        assert_eq!(engine.state.settings.values["streamkitPreset"], "data");
+        dispatch(&mut engine, "streamLimit".into(), "20".into());
+        assert_eq!(engine.state.settings.values["streamkitPreset"], "custom");
+    }
 
     #[test]
     fn a_disconnected_tracker_falls_back_to_the_nuvio_login() {
