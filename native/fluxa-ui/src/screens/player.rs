@@ -110,6 +110,9 @@ pub struct PlayerModel {
     pub source_chips_offset: f32,
     pub sources_loading: bool,
     pub sources_pending: Vec<String>,
+    pub sources_hidden: Vec<(&'static str, usize)>,
+    pub sources_hidden_shown: bool,
+    pub sources_failed: Vec<String>,
     pub addon_order: Vec<String>,
     pub toast: Option<PlayerToast>,
     pub panel: Option<PlayerPanel>,
@@ -826,9 +829,32 @@ pub fn sources_data(player: &PlayerModel) -> serde_json::Value {
         crate::numbered_episode(&player.language, season.into(), episode.into())
     });
     let waiting = player.sources_loading && !player.sources_pending.is_empty();
+    let hidden_total: usize = player.sources_hidden.iter().map(|(_, count)| count).sum();
+    let hidden_label = if hidden_total == 0 {
+        String::new()
+    } else if player.sources_hidden_shown {
+        t("sources.hidden_hide")
+    } else {
+        let parts: Vec<String> = player
+            .sources_hidden
+            .iter()
+            .map(|(group, count)| format!("{count} {}", t(&format!("sources.hidden_{group}"))))
+            .collect();
+        t("sources.hidden_show")
+            .replacen("%s", &hidden_total.to_string(), 1)
+            .replacen("%s", &parts.join(", "), 1)
+    };
+    let failed = if player.sources_failed.is_empty() {
+        String::new()
+    } else {
+        t("sources.no_answer").replace("%s", &player.sources_failed.join(", "))
+    };
     serde_json::json!({
         "title": player.title,
         "logo": player.logo,
+        "hidden": hidden_label,
+        "hiddenNode": NODE_PLAYER_SOURCES_HIDDEN.to_string(),
+        "failed": failed,
         "backdrop": player.episode_image.as_deref().or(player.background.as_deref()),
         "season": season,
         "episode": player.episode_title,

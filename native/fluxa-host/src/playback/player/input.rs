@@ -128,6 +128,11 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
                     .push(crate::NativeAction::StartPlayback { item });
             }
         }
+        fluxa_ui::NODE_PLAYER_SOURCES_HIDDEN => {
+            if let Some(player) = state.player.as_mut() {
+                player.toggle_hidden();
+            }
+        }
         node if node >= fluxa_ui::NODE_PLAYER_SOURCE_BASE => {
             if let Some(player) = state.player.as_mut() {
                 player.chosen = Some((node - fluxa_ui::NODE_PLAYER_SOURCE_BASE) as usize);

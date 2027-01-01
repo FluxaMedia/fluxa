@@ -410,6 +410,8 @@ pub(crate) fn decorate_player(model: &mut fluxa_ui::PlayerModel) {
         "sources" => {
             model.passthrough = false;
             model.sources = Some(std::sync::Arc::new(sample_sources()));
+            model.sources_hidden = vec![("quality", 9), ("duplicate", 5)];
+            model.sources_failed = vec!["ExampleAddon".to_owned()];
         }
         "episodes" => {
             let rows = (1..=6)

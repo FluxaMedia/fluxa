@@ -82,6 +82,9 @@ pub(crate) struct PlayerSession {
     pub(super) opened_ms: u128,
     pub(super) feed_version: u64,
     pub(super) stream_parts: std::collections::BTreeMap<usize, Vec<Value>>,
+    hidden: Vec<(&'static str, Value)>,
+    failed_addons: Vec<String>,
+    show_hidden: bool,
     pub(super) streams_requested: bool,
     pub(super) streams_done: bool,
     pub(super) chosen: Option<usize>,
@@ -380,6 +383,9 @@ impl PlayerSession {
                 .map_or(0, |elapsed| elapsed.as_millis()),
             feed_version: 0,
             stream_parts: std::collections::BTreeMap::new(),
+            hidden: Vec::new(),
+            failed_addons: Vec::new(),
+            show_hidden: false,
             streams_requested: false,
             streams_done: false,
             chosen: None,
@@ -694,7 +700,18 @@ impl PlayerSession {
     }
 
     pub(super) fn listed_streams(&self) -> Vec<Value> {
-        let mut streams: Vec<Value> = self.stream_parts.values().flatten().cloned().collect();
+        let revealed = self
+            .hidden
+            .iter()
+            .filter(|_| self.show_hidden)
+            .map(|(_, stream)| stream);
+        let mut streams: Vec<Value> = self
+            .stream_parts
+            .values()
+            .flatten()
+            .chain(revealed)
+            .cloned()
+            .collect();
         if let Some(source) = self.meta.get("partySource").and_then(|source| {
             serde_json::from_value::<fluxa_core::player::party::PartySource>(source.clone()).ok()
         }) {
@@ -713,12 +730,31 @@ impl PlayerSession {
         };
         self.feed_version = feed.version;
         self.stream_parts = feed.parts;
+        self.hidden = feed.hidden;
+        self.failed_addons = feed.failed;
         self.streams_done = feed.done;
         let listed = self.listed_streams();
         self.pending_addons = self.pending_for(&listed);
         if !listed.is_empty() || self.streams_done {
             self.sources = Some(listed);
         }
+    }
+
+    pub(super) fn toggle_hidden(&mut self) {
+        self.show_hidden = !self.show_hidden;
+        self.sources = Some(self.listed_streams());
+    }
+
+    fn hidden_counts(&self) -> Vec<(&'static str, usize)> {
+        let mut counts: Vec<(&'static str, usize)> = Vec::new();
+        for (group, _) in &self.hidden {
+            match counts.iter_mut().find(|(name, _)| name == group) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((group, 1)),
+            }
+        }
+        counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        counts
     }
 
     pub(super) fn pending_for(&self, listed: &[Value]) -> Vec<String> {
@@ -975,6 +1011,9 @@ impl PlayerSession {
                 Vec::new()
             },
             addon_order: self.stream_addons.clone(),
+            sources_hidden: self.hidden_counts(),
+            sources_hidden_shown: self.show_hidden,
+            sources_failed: self.failed_addons.clone(),
             source_filter: self.source_filter.clone(),
             source_chips_offset: self.source_chips_offset,
             toast: self.toast_model(),

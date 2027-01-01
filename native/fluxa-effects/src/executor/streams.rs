@@ -64,6 +64,8 @@ impl EffectExecutor {
                     version: feed.version,
                     parts: feed.parts.clone(),
                     done: feed.done,
+                    hidden: Vec::new(),
+                    failed: feed.failed.clone(),
                 },
                 feed.context.clone(),
                 feed.kit.clone(),
@@ -79,10 +81,18 @@ impl EffectExecutor {
             .partition(|(index, _)| kit.contains(index));
         let mut streams: Vec<Value> = plain.into_iter().flat_map(|(_, part)| part).collect();
         let kit_parts = kit_parts.into_iter().map(|(_, part)| part).collect();
-        streams.extend(self.run_stream_kit(&context, kit_parts).streams);
+        let outcome = self.run_stream_kit(&context, kit_parts);
+        streams.extend(outcome.streams);
         Some(FeedSnapshot {
+            version: snapshot.version,
             parts: std::collections::BTreeMap::from([(0, streams)]),
-            ..snapshot
+            done: snapshot.done,
+            hidden: outcome
+                .removed
+                .into_iter()
+                .map(|(reason, stream)| (stream_pipeline::hidden_group(reason), stream))
+                .collect(),
+            failed: snapshot.failed,
         })
     }
 
@@ -102,6 +112,7 @@ impl EffectExecutor {
         feed.generation += 1;
         feed.version += 1;
         feed.parts.clear();
+        feed.failed.clear();
         feed.context = None;
         feed.processed = false;
         feed.done = false;
@@ -569,6 +580,10 @@ impl EffectExecutor {
             let storage = self.storage.clone();
             let request_resource = request.get("resource").cloned();
             let progress = progress.clone();
+            let failures = progress.is_some().then(|| {
+                let feed = self.feed.lock().unwrap_or_else(|error| error.into_inner());
+                (self.feed.clone(), feed.generation)
+            });
             let in_kit = kit_range.contains(&index);
             let debrid = in_kit.then(|| debrid_account(&prefs)).flatten();
             jobs.push(Box::pin(async move {
@@ -599,6 +614,16 @@ impl EffectExecutor {
                         (0, None)
                     }
                 };
+                if !(200..300).contains(&status_code)
+                    && let Some((feed, generation)) = &failures
+                    && let Some(name) = item.get("addonName").and_then(Value::as_str)
+                {
+                    let mut feed = feed.lock().unwrap_or_else(|error| error.into_inner());
+                    if feed.generation == *generation && !feed.failed.iter().any(|f| f == name) {
+                        feed.failed.push(name.to_owned());
+                        feed.version += 1;
+                    }
+                }
                 let streams = core_value(
                     "parseAndPlanAddonResource",
                     json!({
@@ -944,10 +969,13 @@ pub struct StreamFeed {
     kit: std::ops::Range<usize>,
     processed: bool,
     done: bool,
+    failed: Vec<String>,
 }
 
 pub struct FeedSnapshot {
     pub version: u64,
+    pub hidden: Vec<(&'static str, Value)>,
+    pub failed: Vec<String>,
     pub parts: std::collections::BTreeMap<usize, Vec<Value>>,
     pub done: bool,
 }

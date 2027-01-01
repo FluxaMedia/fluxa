@@ -5798,6 +5798,46 @@
         "class": "waiting"
       },
       {
+        "type": "row",
+        "when": "sources.failed",
+        "children": [
+          {
+            "type": "text",
+            "text": "{sources.failed}",
+            "class": "setting-hint grow",
+            "props": {
+              "lines": 2
+            }
+          }
+        ],
+        "class": "waiting"
+      },
+      {
+        "type": "row",
+        "when": "sources.hidden",
+        "class": "waiting",
+        "children": [
+          {
+            "type": "row",
+            "class": "chip",
+            "action": {
+              "name": "node",
+              "args": {
+                "id": "{sources.hiddenNode}"
+              }
+            },
+            "children": [
+              {
+                "type": "text",
+                "text": "{sources.hidden}",
+                "style": "meta",
+                "class": "chip-label"
+              }
+            ]
+          }
+        ]
+      },
+      {
         "type": "scroll",
         "props": {
           "axis": "y"

@@ -402,7 +402,24 @@ pub fn request_context(kind: &str, id: &str, meta: Option<&Meta>) -> RequestCont
 
 pub struct Outcome {
     pub streams: Vec<Value>,
-    pub removed: Vec<(String, Reason)>,
+    pub removed: Vec<(Reason, Value)>,
+}
+
+pub fn hidden_group(reason: Reason) -> &'static str {
+    match reason {
+        Reason::Duplicate => "duplicate",
+        Reason::Limit => "limit",
+        Reason::Resolution
+        | Reason::Quality
+        | Reason::Encode
+        | Reason::VisualTag
+        | Reason::AudioTag
+        | Reason::AudioChannel => "quality",
+        Reason::Language | Reason::Subtitle => "language",
+        Reason::Size | Reason::Bitrate => "size",
+        Reason::Uncached | Reason::Cached => "cache",
+        _ => "rules",
+    }
 }
 
 pub fn parse_values(streams: Vec<Value>, addon: &str) -> Vec<ParsedStream> {
@@ -453,6 +470,10 @@ fn user_lists(prefs: &Value, filters: &FilterConfig) -> UserLists {
 
 pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -> Outcome {
     let pipeline = Pipeline::new(config_from_prefs(prefs));
+    let originals: std::collections::HashMap<String, ParsedStream> = parsed
+        .iter()
+        .map(|stream| (stream.id.clone(), stream.clone()))
+        .collect();
     let output = pipeline.run(context, parsed);
     let format = formatting(prefs);
     let user = user_lists(prefs, &pipeline.config().filters);
@@ -462,43 +483,43 @@ pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|name| !name.is_empty());
-    let streams = output
-        .streams
-        .into_iter()
-        .filter_map(|stream| {
-            let mut value = normalize_stream(stream.original.clone()?, &stream.addon.name);
-            value[crate::debrid::FROM_STREAMKIT] = json!(true);
-            if is_unsupported_source(&value, usenet) {
-                return None;
-            }
-            if let Some(name) = kit_name {
-                value["addonName"] = json!(name);
-            }
-            if format {
-                let formatted = format_stream(
-                    template(prefs, "streamFormatName", NAME_TEMPLATE),
-                    template(prefs, "streamFormatDescription", DESCRIPTION_TEMPLATE),
-                    &FormatInput {
-                        stream: &stream,
-                        request: context,
-                        addon_name: &stream.addon.name,
-                        user: &user,
-                    },
-                );
-                value["name"] = json!(formatted.name.trim());
-                value["description"] = json!(formatted.description.trim());
-            }
-            if stream.is_cached() == Some(true) {
-                let name = value["name"].as_str().unwrap_or_default();
-                value["name"] = json!(format!("⚡ {name}").trim().to_owned());
-            }
-            Some(value)
-        })
-        .collect();
+    let present = |stream: &ParsedStream| -> Option<Value> {
+        let mut value = normalize_stream(stream.original.clone()?, &stream.addon.name);
+        value[crate::debrid::FROM_STREAMKIT] = json!(true);
+        if is_unsupported_source(&value, usenet) {
+            return None;
+        }
+        if let Some(name) = kit_name {
+            value["addonName"] = json!(name);
+        }
+        if format {
+            let formatted = format_stream(
+                template(prefs, "streamFormatName", NAME_TEMPLATE),
+                template(prefs, "streamFormatDescription", DESCRIPTION_TEMPLATE),
+                &FormatInput {
+                    stream,
+                    request: context,
+                    addon_name: &stream.addon.name,
+                    user: &user,
+                },
+            );
+            value["name"] = json!(formatted.name.trim());
+            value["description"] = json!(formatted.description.trim());
+        }
+        if stream.is_cached() == Some(true) {
+            let name = value["name"].as_str().unwrap_or_default();
+            value["name"] = json!(format!("⚡ {name}").trim().to_owned());
+        }
+        Some(value)
+    };
+    let streams = output.streams.iter().filter_map(&present).collect();
     let removed = output
         .removed
         .into_iter()
-        .map(|removal| (removal.stream_id, removal.reason))
+        .filter_map(|removal| {
+            let value = present(originals.get(&removal.stream_id)?)?;
+            Some((removal.reason, value))
+        })
         .collect();
     Outcome { streams, removed }
 }
@@ -547,6 +568,8 @@ mod tests {
         );
         assert_eq!(outcome.streams.len(), 1);
         assert_eq!(outcome.removed.len(), 1);
+        assert_eq!(outcome.removed[0].1["name"], "b");
+        assert_eq!(hidden_group(outcome.removed[0].0), "quality");
     }
 
     #[test]
