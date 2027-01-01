@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
 
 #[derive(Clone)]
 struct Recipe {
@@ -21,6 +22,7 @@ pub(super) struct Pipelines {
     ready: HashMap<u32, wgpu::RenderPipeline>,
     asked: HashSet<u32>,
     built: (Sender<(u32, wgpu::RenderPipeline)>, Receiver<(u32, wgpu::RenderPipeline)>),
+    builders: Vec<JoinHandle<()>>,
 }
 
 impl Pipelines {
@@ -42,6 +44,7 @@ impl Pipelines {
             ready: HashMap::new(),
             asked: HashSet::new(),
             built: channel(),
+            builders: Vec::new(),
         }
     }
 
@@ -66,7 +69,11 @@ impl Pipelines {
             self.ready.extend(self.built.1.try_iter());
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let _ = std::thread::Builder::new().name("fluxa-shaders".into()).spawn(build);
+        {
+            self.builders.retain(|builder| !builder.is_finished());
+            let spawned = std::thread::Builder::new().name("fluxa-shaders".into()).spawn(build);
+            self.builders.extend(spawned.ok());
+        }
     }
 
     pub(super) fn get(&self, features: u32) -> &wgpu::RenderPipeline {
@@ -77,6 +84,15 @@ impl Pipelines {
     pub(super) fn settle(&mut self) {
         while self.ready.len() < self.asked.len() {
             self.ready.extend(self.built.1.recv());
+        }
+    }
+}
+
+impl Drop for Pipelines {
+    fn drop(&mut self) {
+        drop(std::mem::replace(&mut self.built, channel()));
+        for builder in self.builders.drain(..) {
+            let _ = builder.join();
         }
     }
 }
