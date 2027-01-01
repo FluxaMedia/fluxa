@@ -249,7 +249,7 @@ fn episode_numbers(video: &Value) -> (i64, i64) {
     )
 }
 
-fn resolve_next(meta: &Value, snapshot: &Snapshot) -> Option<Value> {
+pub(super) fn resolve_next(meta: &Value, snapshot: &Snapshot) -> Option<Value> {
     let videos = meta.get("videos")?;
     let (season, episode) = episode_numbers(current_video(meta, snapshot)?);
     core_value(
@@ -717,7 +717,10 @@ pub(super) fn tick(
             .and_then(Value::as_str)
             .map(str::to_owned);
     }
-    if !player.overlay.next_resolved && player.status.duration > 0.0 {
+    if !player.overlay.next_resolved
+        && player.status.duration > 0.0
+        && super::logos::lists_episodes(&player.meta)
+    {
         player.overlay.next_resolved = true;
         player.overlay.next_episode = resolve_next(&player.meta, snapshot);
     }

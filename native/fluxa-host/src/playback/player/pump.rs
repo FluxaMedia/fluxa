@@ -343,6 +343,7 @@ pub(super) fn refresh_display(
     settings: &SettingsModel,
     snapshot: &Snapshot,
 ) {
+    seek_episodes(player, session, snapshot);
     player.episode_title = episode_title(&player.meta, snapshot);
     player.episode_image = episode_image(&player.meta, snapshot);
     player.season_episode = season_episode(&player.meta, snapshot);
