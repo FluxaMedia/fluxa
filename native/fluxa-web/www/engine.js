@@ -27,9 +27,9 @@ const ranged = async (url) => {
   const abort = new AbortController();
   try {
     const response = await fetch(url, { headers: { Range: "bytes=0-1" }, signal: abort.signal });
-    return response.status === 206;
+    return response.status === 206 ? response.url : null;
   } catch {
-    return false;
+    return null;
   } finally {
     abort.abort();
   }
@@ -99,9 +99,10 @@ const playsAsIs = async (video, input, picture, sounds) => {
 };
 
 export const openEngine = async ({ url, video, language, onError }) => {
-  if (!Source || !(await ranged(url))) return null;
+  const address = Source && (await ranged(url));
+  if (!address) return null;
   const mb = await import("mediabunny");
-  const source = new mb.UrlSource(url, {
+  const source = new mb.UrlSource(address, {
     maxCacheSize: CACHE_BYTES,
     getRetryDelay: (attempt) => (attempt < RETRIES ? 2 ** attempt / 2 : null),
   });
@@ -231,13 +232,13 @@ const build = async (mb, input, { video, language, onError }) => {
     }
   };
 
-  const copy = async ({ lane, track, sink, first, packets, output, stale }) => {
+  const copy = async ({ lane, track, sink, first, from, packets, output, stale }) => {
     await output.start();
     const meta = { decoderConfig: await track.getDecoderConfig() };
     for await (const packet of sink.packets(first)) {
       if (stale()) return;
       await room(lane, packet.timestamp, stale);
-      if (packet.timestamp >= 0) await packets.add(packet, meta);
+      if (packet.timestamp >= Math.max(0, from)) await packets.add(packet, meta);
     }
   };
 
@@ -245,8 +246,8 @@ const build = async (mb, input, { video, language, onError }) => {
     const sink = new mb.EncodedPacketSink(picture);
     const packets = new mb.EncodedVideoPacketSource(pictureCodec);
     output.addVideoTrack(packets);
-    const first = (await sink.getKeyPacket(from, { verifyKeyPackets: true })) ?? (await sink.getFirstPacket());
-    await copy({ lane, track: picture, sink, first, packets, output, stale });
+    const first = (await sink.getKeyPacket(from)) ?? (await sink.getFirstPacket());
+    await copy({ lane, track: picture, sink, first, from: first.timestamp, packets, output, stale });
   };
 
   const feedSound = (current) => async (lane, output, from, stale) => {
@@ -255,7 +256,7 @@ const build = async (mb, input, { video, language, onError }) => {
       const packets = new mb.EncodedAudioPacketSource(current.codec);
       output.addAudioTrack(packets);
       const first = (await sink.getPacket(from)) ?? (await sink.getFirstPacket());
-      return copy({ lane, track: current.track, sink, first, packets, output, stale });
+      return copy({ lane, track: current.track, sink, first, from: 0, packets, output, stale });
     }
     const encoded = new mb.AudioSampleSource({ codec: current.codec, bitrate: mb.QUALITY_HIGH });
     output.addAudioTrack(encoded);
@@ -305,33 +306,34 @@ const build = async (mb, input, { video, language, onError }) => {
     });
   };
 
-  const restart = (lane, feed, from) => {
-    clear(lane);
-    pump(lane, feed, from);
+  const begin = (from) => {
+    pump(pictureLane, feedPicture, from);
+    if (soundLane) pump(soundLane, feedSound(plan), from);
   };
 
-  const covered = (time) => {
-    const ranges = video.buffered;
-    for (let i = 0; i < ranges.length; i++) {
-      if (ranges.start(i) - 0.1 <= time && ranges.end(i) > time + 0.1) return true;
-    }
-    return false;
+  let pending = null;
+  let seeks = 0;
+
+  const seek = async (time, prepare) => {
+    const request = ++seeks;
+    pending = Math.min(Math.max(0, time), duration);
+    const cleared = lanes.map(clear);
+    if (prepare) cleared.push(prepare());
+    await Promise.all(cleared).catch(fail);
+    if (closed || request !== seeks) return;
+    const target = pending;
+    pending = null;
+    video.currentTime = target;
+    begin(target);
   };
 
-  const onSeeking = () => {
-    const time = video.currentTime;
-    if (covered(time)) return;
-    restart(pictureLane, feedPicture, time);
-    if (soundLane) restart(soundLane, feedSound(plan), time);
-  };
-
-  video.addEventListener("seeking", onSeeking);
-  pump(pictureLane, feedPicture, 0);
-  if (soundLane) pump(soundLane, feedSound(plan), 0);
+  begin(0);
 
   let switching = 0;
 
   return {
+    position: () => pending ?? video.currentTime,
+    seek,
     audioTracks: () => tracks.map((track, index) => ({ ...track, selected: index === selected })),
     async selectAudio(index) {
       if (!soundLane || index === selected || !sounds[index]) return;
@@ -340,13 +342,10 @@ const build = async (mb, input, { video, language, onError }) => {
       if (!next || closed || request !== switching) return;
       selected = index;
       plan = next;
-      await clear(soundLane);
-      await soundLane.run(() => soundLane.buffer.changeType(plan.mime));
-      video.currentTime = video.currentTime;
+      await seek(pending ?? video.currentTime, () => soundLane.run(() => soundLane.buffer.changeType(next.mime)));
     },
     destroy() {
       closed = true;
-      video.removeEventListener("seeking", onSeeking);
       URL.revokeObjectURL(address);
       input.dispose();
     },

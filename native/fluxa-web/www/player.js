@@ -66,6 +66,13 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     },
   });
 
+  const position = () => (engine ? engine.position() : video.currentTime);
+
+  const seek = (time) => {
+    if (engine) engine.seek(time);
+    else video.currentTime = Math.max(0, time);
+  };
+
   const destroy = () => {
     loads++;
     sync.stop();
@@ -379,12 +386,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       stop();
     },
     togglePause: () => (video.paused ? video.play().catch(() => {}) : video.pause()),
-    seek: (request) => {
-      video.currentTime = Math.max(0, video.currentTime + request.seconds);
-    },
-    seekTo: (request) => {
-      video.currentTime = Math.max(0, request.seconds);
-    },
+    seek: (request) => seek(position() + request.seconds),
+    seekTo: (request) => seek(request.seconds),
     toggleMute: () => {
       video.muted = !video.muted;
     },
