@@ -366,6 +366,7 @@ struct RendererState {
     watch_view: Option<fluxa_ui::WatchTogetherModel>,
     watch_panel: bool,
     window_fullscreen: bool,
+    fullscreen_unavailable: bool,
     pip: bool,
     external_display: bool,
     stream_badges: menus::stream_badges::State,
@@ -684,6 +685,7 @@ impl FluxaHost {
             watch_view: None,
             watch_panel: false,
             window_fullscreen: false,
+            fullscreen_unavailable: false,
             pip: false,
             external_display: false,
             stream_badges: Default::default(),
@@ -1042,6 +1044,10 @@ impl FluxaHost {
 
     pub fn set_window_fullscreen(&self, on: bool) {
         self.peek(|state| state.window_fullscreen = on);
+    }
+
+    pub fn set_fullscreen_available(&self, on: bool) {
+        self.peek(|state| state.fullscreen_unavailable = !on);
     }
 
     pub fn take_fullscreen_toggle(&self) -> bool {

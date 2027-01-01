@@ -18,6 +18,15 @@ const FONTS = [
 const query = new URLSearchParams(location.search);
 const crash = createCrashReporter();
 
+const page = document.documentElement;
+const fullscreenElement = () => document.fullscreenElement ?? document.webkitFullscreenElement;
+const toggleFullscreen = () => {
+  const toggle = fullscreenElement()
+    ? (document.exitFullscreen ?? document.webkitExitFullscreen).call(document)
+    : (page.requestFullscreen ?? page.webkitRequestFullscreen).call(page);
+  toggle?.catch(() => {});
+};
+
 const setFavicon = (source) => {
   const holder = document.createElement("div");
   holder.style.cssText = "position:absolute;visibility:hidden";
@@ -41,6 +50,7 @@ const main = async () => {
 
   await init();
   const app = new FluxaWeb("fluxa", formFactor, "web", webgpu, proxy);
+  app.set_fullscreen_available(Boolean(document.fullscreenEnabled ?? document.webkitFullscreenEnabled));
   const syncAccessibility = mountAccessibility(app, document.getElementById("fluxa"), document.getElementById("a11y"));
   for (const name of FONTS) {
     fetch(`fonts/${name}.ttf`)
@@ -67,7 +77,9 @@ const main = async () => {
     }
     crash.setEnabled(app.crash_reports_enabled());
     player.poll();
+    app.set_window_fullscreen(Boolean(fullscreenElement()));
     const actions = app.frame();
+    if (app.take_fullscreen_toggle()) toggleFullscreen();
     syncArtwork();
     const cursor = app.cursor();
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;

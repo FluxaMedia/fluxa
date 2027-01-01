@@ -201,6 +201,18 @@ impl FluxaWeb {
             .filter(|actions| actions != "[]")
     }
 
+    pub fn set_fullscreen_available(&self, on: bool) {
+        self.host.set_fullscreen_available(on);
+    }
+
+    pub fn set_window_fullscreen(&self, on: bool) {
+        self.host.set_window_fullscreen(on);
+    }
+
+    pub fn take_fullscreen_toggle(&self) -> bool {
+        self.host.take_fullscreen_toggle()
+    }
+
     pub fn take_external_play(&self) -> Option<String> {
         self.host.take_external_play()
     }

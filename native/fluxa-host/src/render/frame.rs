@@ -578,6 +578,7 @@ pub(crate) fn render_frame(state: &mut RendererState) {
         model.pip = state.pip;
         model.external = state.external_display;
         crate::playback::player::apply_options(&mut model, &state.settings);
+        model.options.fullscreen &= !state.fullscreen_unavailable;
         crate::render::preview::decorate_player(&mut model);
         model
     });
