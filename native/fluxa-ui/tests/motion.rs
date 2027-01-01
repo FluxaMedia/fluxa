@@ -588,7 +588,7 @@ fn a_css_grid_places_its_boxes_and_a_text_gets_a_pseudo_element() {
             _ => None,
         })
         .collect();
-    boxes.sort_by(|a, b| (a.1, a.0).partial_cmp(&(b.1, b.0)).unwrap());
+    boxes.sort_by(|a, b| (a.1, a.0, b.2).partial_cmp(&(b.1, b.0, a.2)).unwrap());
     assert_eq!(boxes[0], (0.0, 0.0, 300.0, 30.0));
     assert_eq!(boxes[1], (0.0, 40.0, 80.0, 60.0));
     assert_eq!(boxes[2], (90.0, 40.0, 210.0, 60.0));
