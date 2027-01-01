@@ -4,8 +4,8 @@ pub const LAUNCH_SOUND: &[u8] = include_bytes!("../../../../shared/brand/audio/r
 
 static SOUNDED: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn follow(launch: f32) {
-    if launch == f32::INFINITY {
+pub(crate) fn follow(picking: bool) {
+    if picking {
         SOUNDED.store(false, Ordering::Relaxed);
     } else if !SOUNDED.swap(true, Ordering::Relaxed) {
         ring();

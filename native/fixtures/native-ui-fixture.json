@@ -1,6 +1,7 @@
 {
   "navigation": { "route": "home", "params": null },
   "home": {
+    "generation": 1,
     "isLoading": false,
     "billboard": {
       "id": "fixture-featured",

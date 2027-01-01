@@ -1,8 +1,7 @@
 use super::*;
 use crate::gfx::{Color32, Pos2, Rect, Vec2};
 
-const FADE_AT: f32 = 2.8;
-pub const LAUNCH_SECONDS: f32 = FADE_AT + 0.3;
+const FADE_SECONDS: f32 = 0.3;
 const MAX_HOLD: f32 = 7.0;
 
 const CANVAS: Vec2 = Vec2::new(1280.0, 720.0);
@@ -10,51 +9,57 @@ const CLIP_ORIGIN: Vec2 = Vec2::new(332.0, 202.0);
 const CLIP_SIZE: Vec2 = Vec2::new(602.0, 256.0);
 const BACKDROP: Color32 = Color32::from_rgb(6, 6, 6);
 
+#[derive(Clone, Copy, Default)]
+struct Timeline {
+    started: Option<f32>,
+    released: Option<f32>,
+    settled: bool,
+}
+
 thread_local! {
-    static STARTED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
-    static RELEASED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+    static TIMELINE: std::cell::Cell<Timeline> = std::cell::Cell::default();
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Launch {
+    pub age: f32,
+    pub veil: f32,
+}
+
+impl Launch {
+    pub fn holds(self) -> bool {
+        self.veil >= 1.0
+    }
 }
 
 pub fn skip_launch() {
     let long_ago = Some(-1.0e6);
-    STARTED.with(|started| started.set(long_ago));
-    RELEASED.with(|released| released.set(long_ago));
+    TIMELINE.set(Timeline {
+        started: long_ago,
+        released: long_ago,
+        settled: true,
+    });
 }
 
-pub fn launch_elapsed(now: f32, picking: bool, ready: bool) -> f32 {
+pub fn launch_state(now: f32, picking: bool, ready: bool) -> Option<Launch> {
     if picking {
-        STARTED.with(|started| started.set(None));
-        RELEASED.with(|released| released.set(None));
-        return f32::INFINITY;
+        TIMELINE.take();
+        return None;
     }
-    STARTED.with(|started| {
-        let at = started.get().unwrap_or(now);
-        started.set(Some(at));
-        let age = now - at;
-        if age < FADE_AT {
-            return age;
-        }
-        RELEASED.with(|released| match released.get() {
-            Some(since) => FADE_AT + (now - since),
-            None if ready || age >= MAX_HOLD => {
-                released.set(Some(now));
-                FADE_AT
-            }
-            None => FADE_AT.next_down(),
-        })
+    let mut timeline = TIMELINE.get();
+    let age = now - *timeline.started.get_or_insert(now);
+    if timeline.released.is_none() && (ready && timeline.settled || age >= MAX_HOLD) {
+        timeline.released = Some(now);
+    }
+    timeline.settled = ready;
+    TIMELINE.set(timeline);
+    let veil = timeline
+        .released
+        .map_or(1.0, |since| 1.0 - (now - since) / FADE_SECONDS);
+    (veil > 0.0).then(|| Launch {
+        age,
+        veil: veil.min(1.0),
     })
-}
-
-pub fn launch_waiting(elapsed: f32) -> bool {
-    elapsed == FADE_AT.next_down()
-}
-
-pub fn launch_holds(elapsed: f32) -> bool {
-    elapsed < FADE_AT
-}
-
-pub fn launch_veil(elapsed: f32) -> f32 {
-    1.0 - ((elapsed - FADE_AT) / (LAUNCH_SECONDS - FADE_AT)).clamp(0.0, 1.0)
 }
 
 fn launch_screen(viewport: Viewport) -> Vec2 {
@@ -71,14 +76,10 @@ pub fn launch_clip_rect(viewport: Viewport) -> Rect {
 pub fn launch_nodes(
     viewport: Viewport,
     frame: Option<crate::gfx::TextureId>,
-    elapsed: f32,
+    veil: f32,
 ) -> Vec<(u32, fluxa_scene::Node)> {
     use fluxa_scene::{Fill, Rgba};
-    if elapsed >= LAUNCH_SECONDS {
-        return Vec::new();
-    }
     let layer = 1 << 30;
-    let veil = launch_veil(elapsed);
     let backdrop = Rect::from_min_max(Pos2::ZERO, launch_screen(viewport).to_pos2());
     let mut nodes = vec![(
         0,
@@ -103,4 +104,19 @@ pub fn launch_nodes(
         ));
     }
     nodes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fades_once_ready_holds_for_two_frames() {
+        assert!(launch_state(0.0, false, true).is_some_and(Launch::holds));
+        assert!(launch_state(0.1, false, false).is_some_and(Launch::holds));
+        assert!(launch_state(0.2, false, true).is_some_and(Launch::holds));
+        assert!(launch_state(0.3, false, true).is_some_and(Launch::holds));
+        assert!(launch_state(0.45, false, false).is_some_and(|launch| !launch.holds()));
+        assert_eq!(launch_state(0.7, false, false), None);
+    }
 }

@@ -272,26 +272,26 @@ impl Gpu {
                     )),
                 ));
             }
-            let elapsed = fluxa_ui::launch_elapsed(
+            let launch = fluxa_ui::launch_state(
                 context.input(|input| input.time()) as f32,
                 picking,
-                artwork_ready,
+                artwork_ready && home.arrived,
             );
-            crate::system::launch_sound::follow(elapsed);
-            launching = fluxa_ui::launch_holds(elapsed);
-            if elapsed < fluxa_ui::LAUNCH_SECONDS {
-                let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, elapsed);
+            crate::system::launch_sound::follow(picking);
+            launching = launch.is_some_and(fluxa_ui::Launch::holds);
+            if let Some(launch) = launch {
+                let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, launch.age);
                 #[cfg(target_arch = "wasm32")]
                 {
                     let clip = fluxa_ui::launch_clip_rect(viewport);
                     crate::images::dom_images::show_launch(Some((
                         [clip.min.x, clip.min.y, clip.width(), clip.height()],
-                        fluxa_ui::launch_veil(elapsed),
+                        launch.veil,
                     )));
                 }
                 updates.push((
                     LAUNCH,
-                    Some(fluxa_ui::launch_nodes(viewport, frame, elapsed)),
+                    Some(fluxa_ui::launch_nodes(viewport, frame, launch.veil)),
                 ));
                 context.request_repaint();
             } else {

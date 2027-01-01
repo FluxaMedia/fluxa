@@ -223,6 +223,8 @@ impl Viewport {
 pub struct HomeModel {
     #[serde(rename = "isLoading")]
     pub is_loading: bool,
+    #[serde(skip)]
+    pub arrived: bool,
     #[serde(rename = "pendingFeeds")]
     pub pending_feeds: u32,
     #[serde(rename = "continuePending")]
@@ -346,6 +348,7 @@ impl Default for HomeModel {
     fn default() -> Self {
         Self {
             is_loading: false,
+            arrived: false,
             pending_feeds: 0,
             continue_pending: false,
             title: "Recommended".to_owned(),
@@ -389,6 +392,7 @@ impl HomeModel {
     pub(crate) fn default_empty() -> Self {
         Self {
             is_loading: false,
+            arrived: false,
             pending_feeds: 0,
             continue_pending: false,
             title: String::new(),

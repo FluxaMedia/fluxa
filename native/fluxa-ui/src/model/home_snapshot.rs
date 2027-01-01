@@ -391,6 +391,12 @@ pub fn home_model_with_rows(
         &mut model,
         setting("homeCategoryBar") && sidebar && form_factor != UiFormFactorJson::Mobile,
     );
+    model.arrived = home
+        .get("generation")
+        .and_then(serde_json::Value::as_u64)
+        .is_some_and(|generation| generation > 0)
+        && !model.continue_pending
+        && (!model.rows.is_empty() || !model.is_loading);
     model
 }
 
