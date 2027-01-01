@@ -201,6 +201,11 @@ impl FluxaWeb {
             .filter(|actions| actions != "[]")
     }
 
+    pub fn set_safe_insets(&self, top: f32, bottom: f32) {
+        self.host.set_safe_top_inset(top);
+        self.host.set_safe_bottom_inset(bottom);
+    }
+
     pub fn set_fullscreen_available(&self, on: bool) {
         self.host.set_fullscreen_available(on);
     }

@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fluxa</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#070709">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
 html, body { margin: 0; height: 100%; background: #070709; overflow: hidden; }
 #a11y { position: fixed; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; overflow: hidden; }
@@ -14,6 +20,7 @@ video { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100vw; hei
 #artwork-top { z-index: 1; }
 #artwork > video { position: absolute; top: auto; left: auto; right: auto; bottom: auto; width: auto; height: auto; z-index: 1; display: none; object-fit: cover; background: transparent; }
 #artwork > img, #artwork-top > img { position: absolute; object-fit: cover; background: #1D1D1D; display: none; }
+#safe-area { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 canvas { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: block; width: 100vw; height: 100vh; touch-action: none; outline: none; }
 </style>
 </head>
@@ -23,6 +30,7 @@ canvas { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: block; 
 <canvas id="fluxa" tabindex="0"></canvas>
 <div id="artwork-top"></div>
 <div id="a11y"></div>
+<div id="safe-area"></div>
 <script type="importmap">
 {
   "imports": {

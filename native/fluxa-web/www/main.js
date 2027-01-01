@@ -62,7 +62,13 @@ const main = async () => {
   const artwork = document.getElementById("artwork");
   const trailer = createTrailer({ app, layer: artwork, place });
   const syncArtwork = mountArtwork(app, artwork, document.getElementById("artwork-top"), trailer);
-  addEventListener("resize", () => app.resize());
+  const safeArea = getComputedStyle(document.getElementById("safe-area"));
+  const fit = () => {
+    app.set_safe_insets(parseFloat(safeArea.paddingTop) || 0, parseFloat(safeArea.paddingBottom) || 0);
+    app.resize();
+  };
+  fit();
+  addEventListener("resize", fit);
   const player = createPlayer({ app, video: document.getElementById("video"), proxy, trailer });
   installRemote(app, () => app.back());
 
