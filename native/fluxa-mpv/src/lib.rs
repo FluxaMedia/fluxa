@@ -120,6 +120,7 @@ const STATIC_OBSERVE_PROPERTIES: &[&str] = &[
     "video-params/primaries",
     "video-params/colormatrix",
     "video-params/gamma",
+    "video-params/pixelformat",
     "video-out-params/primaries",
     "video-out-params/colormatrix",
     "video-out-params/gamma",

@@ -33,6 +33,7 @@ pub(super) struct Frame {
     pub(super) hook: Option<PrePresent>,
     pub(super) commands: Option<wgpu::CommandBuffer>,
     pub(super) damage: Option<Vec<[u32; 4]>>,
+    pub(super) dim: bool,
 }
 
 impl Frame {
@@ -75,6 +76,7 @@ impl Output {
             rects
                 .as_deref()
                 .map(|rects| (rects, unsafe { wgpu::LoadOpDontCare::enabled() })),
+            frame.dim,
         );
         {
             let _queue = fluxa_renderer::queue_gate::guard();
@@ -126,6 +128,7 @@ struct Slot {
     next: Option<Frame>,
     copying: bool,
     unsubmitted: bool,
+    dim: bool,
     closed: bool,
 }
 
@@ -249,6 +252,13 @@ impl Presenter {
     }
 
     pub(super) fn show(&self, mut frame: Frame) {
+        {
+            let mut slot = self.state.lock();
+            if slot.dim != frame.dim {
+                slot.dim = frame.dim;
+                frame.damage = None;
+            }
+        }
         if let Some(output) = &self.inline {
             output.submit(&mut frame);
             if !output.show(&frame, || {}) {

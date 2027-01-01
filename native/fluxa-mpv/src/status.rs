@@ -548,6 +548,13 @@ impl MpvClientHandle {
         self.static_properties.get(name)?.as_deref()?.parse().ok()
     }
 
+    pub fn hdr_on_tv_plane(&self) -> bool {
+        hdr_on_plane(
+            self.observed("video-params/pixelformat").as_deref(),
+            self.observed("video-params/gamma").as_deref(),
+        )
+    }
+
     pub fn fast_position_status(&self) -> PlayerPositionStatus {
         PlayerPositionStatus {
             time_pos: self.observed("time-pos"),
@@ -683,10 +690,24 @@ fn cstr_or<'a>(ptr: *const c_char, fallback: &'a str) -> std::borrow::Cow<'a, st
     unsafe { CStr::from_ptr(ptr) }.to_string_lossy()
 }
 
+fn hdr_on_plane(pixel_format: Option<&str>, gamma: Option<&str>) -> bool {
+    matches!(pixel_format, Some("esplus" | "starfish")) && matches!(gamma, Some("pq" | "hlg"))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{audio_output_mode_for_policy, audio_passthrough_failure_text, cstr_or};
+    use super::{
+        audio_output_mode_for_policy, audio_passthrough_failure_text, cstr_or, hdr_on_plane,
+    };
     use crate::MpvAudioPolicyState;
+
+    #[test]
+    fn only_hdr_video_the_tv_decodes_itself_counts() {
+        assert!(hdr_on_plane(Some("esplus"), Some("pq")));
+        assert!(hdr_on_plane(Some("starfish"), Some("hlg")));
+        assert!(!hdr_on_plane(Some("esplus"), Some("bt.1886")));
+        assert!(!hdr_on_plane(Some("yuv420p10"), Some("pq")));
+    }
 
     #[test]
     fn recognizes_audio_sink_bitstream_failures_only() {

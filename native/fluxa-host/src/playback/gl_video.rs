@@ -720,6 +720,7 @@ impl GlVideo {
             return;
         };
         super::video_path::set_outside(false);
+        super::hdr::set_tv_plane(false);
         if !self.plane {
             self.ending = player.close();
             return;
@@ -957,6 +958,9 @@ impl VideoBackend for GlVideo {
                     eprintln!("{}", player.perf_line());
                 }
                 let has_frame = player.presented(on_plane);
+                if on_plane {
+                    super::hdr::set_tv_plane(player.session.client().hdr_on_tv_plane());
+                }
                 let status = player.session.status(has_frame, self.error.clone());
                 if !player.first_frame {
                     let client = player.session.client();

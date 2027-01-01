@@ -6,6 +6,7 @@ use fluxa_renderer::hdr_compose::{HdrCompose, HdrEncoding, HdrFrame};
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static PEAK_NITS: AtomicU32 = AtomicU32::new(0);
+static TV_PLANE: AtomicBool = AtomicBool::new(false);
 static REPORTED: AtomicBool = AtomicBool::new(false);
 static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
 
@@ -34,6 +35,14 @@ pub fn active() -> bool {
 
 pub(crate) fn deactivate() {
     ACTIVE.store(false, Ordering::Release);
+}
+
+pub(crate) fn set_tv_plane(hdr: bool) {
+    TV_PLANE.store(hdr && probe_display() != Some(false), Ordering::Release);
+}
+
+pub(crate) fn on_tv_plane() -> bool {
+    TV_PLANE.load(Ordering::Acquire)
 }
 
 pub fn peak_nits() -> Option<f32> {

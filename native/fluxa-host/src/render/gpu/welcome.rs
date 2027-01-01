@@ -25,6 +25,7 @@ pub(super) struct MountedWelcome {
     pointer: Option<fluxa_geom::Pos2>,
     down: bool,
     pub(super) stale: bool,
+    dimmed: bool,
     idle: u32,
 }
 
@@ -170,6 +171,7 @@ impl MountedWelcome {
             pointer: None,
             down: false,
             stale: true,
+            dimmed: false,
             idle: 0,
         }
     }
@@ -634,6 +636,8 @@ impl Gpu {
         }
         timer.mark("submit");
         mounted.stale |= self.presenter.take_failure();
+        let dim = crate::playback::hdr::on_tv_plane();
+        mounted.stale |= mounted.dimmed != dim;
         let repaint = match free {
             true => repaint,
             false if presenter::woken() => Duration::ZERO,
@@ -689,10 +693,12 @@ impl Gpu {
                     hook: pre_present.cloned(),
                     commands: drawn.take(),
                     damage,
+                    dim,
                 });
             }
             timer.mark("present");
             mounted.stale = false;
+            mounted.dimmed = dim;
         }
         let cursor = match layout.hovered {
             Some((node, _)) if crate::skins::is_field(node) => fluxa_ui::gfx::CursorIcon::Text,

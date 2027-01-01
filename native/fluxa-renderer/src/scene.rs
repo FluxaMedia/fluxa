@@ -312,7 +312,7 @@ impl SceneRenderer {
         let frame = self.frame.as_ref()?;
         Some(
             self.presentation
-                .encode(device, &frame.texture, target, None),
+                .encode(device, &frame.texture, target, None, false),
         )
     }
 
