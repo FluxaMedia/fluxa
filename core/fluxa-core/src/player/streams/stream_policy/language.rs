@@ -219,6 +219,28 @@ pub(crate) fn is_forced_subtitle(track: &SubtitleSelectionTrack) -> bool {
         SubtitleKind::Forced | SubtitleKind::Signs
     )
 }
+pub fn track_language(code: &str) -> Option<(&'static str, &'static str)> {
+    let code = code.to_ascii_lowercase();
+    if code == "pob" {
+        return track_language("por");
+    }
+    let base = code.split(['-', '_']).next().unwrap_or_default();
+    let base = match base {
+        "jp" => "ja",
+        "kr" => "ko",
+        "sp" => "es",
+        "ge" => "de",
+        "tu" => "tr",
+        "pe" => "fa",
+        "po" => "pt",
+        "nob" | "nno" | "nb" | "nn" => "no",
+        "cmn" | "yue" | "zhs" | "zht" | "zhe" => "zh",
+        other => other,
+    };
+    language_entry(base)
+        .or_else(|| LANGUAGES.iter().find(|entry| entry.3 == base))
+        .map(|entry| (entry.0, entry.3))
+}
 // HLS EXT-X-MEDIA and most scrapers tag renditions with ISO 639-2 ("tur",
 // "eng"), while profile preferences are ISO 639-1 ("tr", "en").
 pub(crate) fn iso_639_1_of(code: &str) -> &str {

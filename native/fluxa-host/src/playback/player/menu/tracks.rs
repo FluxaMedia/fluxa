@@ -1,34 +1,15 @@
 use super::*;
+use fluxa_core::player::stream_policy::track_language;
 
-pub(in super::super) fn language_key(code: &str) -> Option<&'static str> {
-    let key = match code.to_ascii_lowercase().get(..2)? {
-        "tr" | "tu" => "language.turkish",
-        "en" => "language.english",
-        "ar" => "language.arabic",
-        "zh" | "ch" => "language.chinese",
-        "fr" => "language.french",
-        "de" | "ge" => "language.german",
-        "hi" => "language.hindi",
-        "it" => "language.italian",
-        "ja" | "jp" => "language.japanese",
-        "ko" | "kr" => "language.korean",
-        "pt" | "po" => "language.portuguese",
-        "ru" => "language.russian",
-        "es" | "sp" => "language.spanish",
-        "id" | "in" => "language.indonesian",
-        "fa" | "pe" => "language.persian",
-        "vi" => "language.vietnamese",
-        "hu" => "language.hungarian",
-        _ => return None,
-    };
-    Some(key)
+pub(in super::super) fn language_key(code: &str) -> Option<String> {
+    track_language(code).map(|(_, name)| format!("language.{name}"))
 }
 
 pub(super) fn group_label(track: &VideoTrack, language: &str) -> String {
     let code = track.language.as_deref().filter(|code| !code.is_empty());
     match code {
         Some(code) => match language_key(code) {
-            Some(key) => localized(key, language),
+            Some(key) => localized(&key, language),
             None => code.to_uppercase(),
         },
         None => localized("player.language_unknown", language),
@@ -81,22 +62,9 @@ pub(super) fn track_row(
 
 pub(super) fn language_badge(code: Option<&str>) -> Option<String> {
     let code = code?.to_ascii_lowercase();
-    let short = match code.as_str() {
-        "tur" => "tr",
-        "eng" => "en",
-        "jpn" => "ja",
-        "fre" | "fra" => "fr",
-        "ger" | "deu" => "de",
-        "spa" => "es",
-        "ita" => "it",
-        "por" => "pt",
-        "rus" => "ru",
-        "kor" => "ko",
-        "chi" | "zho" => "zh",
-        "ara" => "ar",
-        "heb" => "he",
-        other if other.len() == 2 => other,
-        other => other.get(..2)?,
+    let short = match track_language(&code) {
+        Some((short, _)) => short,
+        None => code.get(..2)?,
     };
     Some(short.to_ascii_uppercase())
 }

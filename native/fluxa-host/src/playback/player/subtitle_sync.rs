@@ -139,7 +139,7 @@ pub(super) fn references(player: &PlayerSession, language: &str) -> Vec<Referenc
     let named = |code: Option<&str>, title: Option<&str>| {
         let code = code.filter(|code| !code.is_empty());
         match code.and_then(menu::language_key) {
-            Some(key) => fluxa_ui::localized(key, language),
+            Some(key) => fluxa_ui::localized(&key, language),
             None => code.or(title).unwrap_or("Subtitle").to_uppercase(),
         }
     };

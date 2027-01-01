@@ -98,3 +98,14 @@ fn subtitle_label_matches_language_name_but_not_substring_of_a_word() {
         1
     );
 }
+
+#[test]
+fn codes_sharing_two_letters_stay_distinct() {
+    let name = |code| super::track_language(code).map(|(_, name)| name);
+    assert_eq!(name("slo"), Some("slovak"));
+    assert_eq!(name("slv"), Some("slovenian"));
+    assert_eq!(name("swe"), Some("swedish"));
+    assert_eq!(name("swa"), Some("swahili"));
+    assert_eq!(name("pt-BR"), Some("portuguese"));
+    assert_eq!(name("zzz"), None);
+}
