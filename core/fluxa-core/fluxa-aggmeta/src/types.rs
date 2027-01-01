@@ -94,6 +94,10 @@ pub struct Meta {
     #[serde(rename = "behaviorHints")]
     pub behavior_hints: BehaviorHints,
     pub app_extras: AppExtras,
+    #[serde(rename = "_originalName", skip_serializing_if = "Option::is_none")]
+    pub original_name: Option<String>,
+    #[serde(rename = "_originalLanguage", skip_serializing_if = "Option::is_none")]
+    pub original_language: Option<String>,
     pub keywords: Vec<String>,
     #[serde(rename = "_metaProvider", skip_serializing_if = "Option::is_none")]
     pub meta_provider: Option<String>,

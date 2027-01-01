@@ -152,6 +152,14 @@ impl Scope {
                 -1.0,
             ),
         );
+        s.set("hasNextEpisode", Value::Bool(ctx.has_next_episode));
+        s.set("ongoingSeason", Value::Bool(ctx.ongoing_season));
+        s.set(
+            "daysUntilNextEpisode",
+            opt(ctx.days_until_next_episode, -1.0),
+        );
+        s.set("daysSinceFirstAired", opt(ctx.days_since_first_aired, -1.0));
+        s.set("daysSinceLastAired", opt(ctx.days_since_last_aired, -1.0));
         s
     }
 

@@ -396,6 +396,8 @@ pub fn build_meta(kind: &str, detail: &Value, opts: &BuildOptions) -> Meta {
             ..Default::default()
         },
         meta_provider: Some("tmdb".into()),
+        original_name: Some(original_title.to_string()).filter(|t| !t.is_empty()),
+        original_language: Some(original_language.to_string()).filter(|l| !l.is_empty()),
         p_tmdb: tmdb_id,
         p_imdb: imdb,
         ..Default::default()

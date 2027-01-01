@@ -2,10 +2,13 @@ use crate::addons::sources::repository::{is_unsupported_source, normalize_stream
 use fluxa_aggmeta::types::Meta;
 use fluxa_streamkit::format::{FormatInput, UserLists, format_stream};
 use fluxa_streamkit::parse::{ParseEnv, ParseOutcome, parser_for};
-use fluxa_streamkit::rules::config::{Criterion, DedupKey, Direction, RankedExpression, SortKey};
+use fluxa_streamkit::rules::config::{
+    Criterion, DedupKey, Direction, FilterConfig, RankedExpression, SortKey,
+};
 use fluxa_streamkit::rules::{Pipeline, PipelineConfig, Reason};
 use fluxa_streamkit::types::{
-    AddonRef, MediaType, ParsedStream, RawStream, RequestContext, TitleEntry,
+    AddonRef, EpisodeTitle, MediaType, ParsedStream, RawStream, RequestContext, SeasonInfo,
+    TitleEntry,
 };
 use serde_json::{Value, json};
 
@@ -241,6 +244,23 @@ fn episode_ids(id: &str) -> (Option<u32>, Option<u32>) {
     })
 }
 
+fn runtime_minutes(text: &str) -> Option<u32> {
+    let mut total = 0u32;
+    let mut number = 0u32;
+    for c in text.chars() {
+        if let Some(digit) = c.to_digit(10) {
+            number = number.saturating_mul(10).saturating_add(digit);
+        } else if c == 'h' {
+            total = total.saturating_add(number.saturating_mul(60));
+            number = 0;
+        } else if c == 'm' {
+            total = total.saturating_add(number);
+            number = 0;
+        }
+    }
+    Some(total.saturating_add(number)).filter(|minutes| *minutes > 0)
+}
+
 pub fn request_context(kind: &str, id: &str, meta: Option<&Meta>) -> RequestContext {
     let series = matches!(kind, "series" | "tv" | "show" | "anime");
     let mut context = RequestContext {
@@ -270,6 +290,22 @@ pub fn request_context(kind: &str, id: &str, meta: Option<&Meta>) -> RequestCont
             language: None,
         });
     }
+    context.original_language = meta.original_language.clone();
+    if let Some(original) = meta
+        .original_name
+        .as_ref()
+        .filter(|name| **name != meta.name)
+    {
+        context.titles.push(TitleEntry {
+            title: original.clone(),
+            language: meta.original_language.clone(),
+        });
+    }
+    context.runtime = runtime_minutes(&meta.runtime);
+    context.year_end = meta
+        .release_info
+        .rsplit_once(['-', '–'])
+        .and_then(|(_, year)| year.trim().parse().ok());
     context.year = meta
         .year
         .get(..4)
@@ -303,17 +339,63 @@ pub fn request_context(kind: &str, id: &str, meta: Option<&Meta>) -> RequestCont
     {
         let mut ordered: Vec<_> = videos.iter().filter(|video| video.season > 0).collect();
         ordered.sort_by_key(|video| (video.season, video.episode));
-        context.absolute_episode = ordered
+        let aired: Vec<Option<i64>> = ordered
+            .iter()
+            .map(|video| video.released.as_deref().and_then(days_ago))
+            .collect();
+        for video in &ordered {
+            match context.seasons.last_mut() {
+                Some(last) if last.season_number == video.season => last.episode_count += 1,
+                _ => context.seasons.push(SeasonInfo {
+                    season_number: video.season,
+                    episode_count: 1,
+                }),
+            }
+        }
+        context.days_since_first_aired = aired.iter().flatten().copied().max();
+        context.days_since_last_aired = aired
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|days| *days >= 0)
+            .min();
+        let latest = context.seasons.last().map(|info| info.season_number);
+        context.ongoing_season = ordered
+            .iter()
+            .zip(&aired)
+            .any(|(video, days)| Some(video.season) == latest && days.is_some_and(|d| d < 0));
+        context.season_year = ordered
+            .iter()
+            .find(|video| video.season == season)
+            .and_then(|video| video.released.as_deref()?.get(..4)?.parse().ok());
+        if let Some(index) = ordered
             .iter()
             .position(|video| video.season == season && video.episode == episode)
-            .and_then(|index| u32::try_from(index + 1).ok());
-        let current = ordered
-            .iter()
-            .find(|video| video.season == season && video.episode == episode);
-        context.tvdb_season = current.and_then(|video| video.tvdb_season);
-        context.days_since_episode = current
-            .and_then(|video| video.released.as_deref())
-            .and_then(days_ago);
+        {
+            let current = ordered[index];
+            context.absolute_episode = u32::try_from(index + 1).ok();
+            context.tvdb_season = current.tvdb_season;
+            context.days_since_episode = aired[index];
+            context.has_next_episode = index + 1 < ordered.len();
+            context.days_until_next_episode = aired
+                .get(index + 1)
+                .copied()
+                .flatten()
+                .filter(|days| *days <= 0)
+                .map(|days| -days);
+            if let Some(minutes) = current.runtime.as_deref().and_then(runtime_minutes) {
+                context.runtime = Some(minutes);
+            }
+            if !current.title.is_empty() {
+                context.episode_titles.push(EpisodeTitle {
+                    title: current.title.clone(),
+                    language: None,
+                });
+            }
+            if let Some(date) = current.released.as_deref().and_then(|date| date.get(..10)) {
+                context.episode_air_dates.push(date.to_owned());
+            }
+        }
     }
     context
 }
@@ -356,11 +438,24 @@ pub fn parse_values(streams: Vec<Value>, addon: &str) -> Vec<ParsedStream> {
         .collect()
 }
 
+fn user_lists(prefs: &Value, filters: &FilterConfig) -> UserLists {
+    let own: PipelineConfig =
+        serde_json::from_str(text(prefs, "streamkitConfig")).unwrap_or_default();
+    UserLists {
+        languages: filters.languages.preferred.clone(),
+        resolutions: own.filters.resolutions.preferred,
+        qualities: own.filters.qualities.preferred,
+        visual_tags: filters.visual_tags.preferred.clone(),
+        audio_tags: filters.audio_tags.preferred.clone(),
+        audio_channels: filters.audio_channels.preferred.clone(),
+    }
+}
+
 pub fn run(prefs: &Value, context: &RequestContext, parsed: Vec<ParsedStream>) -> Outcome {
     let pipeline = Pipeline::new(config_from_prefs(prefs));
     let output = pipeline.run(context, parsed);
     let format = formatting(prefs);
-    let user = UserLists::default();
+    let user = user_lists(prefs, &pipeline.config().filters);
     let usenet = prefs.get("usenetReady").and_then(Value::as_bool) == Some(true);
     let kit_name = prefs
         .get("streamkitName")
@@ -558,6 +653,30 @@ mod tests {
     fn episode_comes_from_the_request_id() {
         let context = request_context("series", "tt0944947:2:5", None);
         assert_eq!((context.season, context.episode), (Some(2), Some(5)));
+    }
+
+    #[test]
+    fn context_describes_the_episode_and_what_follows() {
+        let meta: Meta = serde_json::from_value(json!({
+            "name": "Example Show",
+            "_originalName": "Ejemplo",
+            "_originalLanguage": "es",
+            "releaseInfo": "2001-2002",
+            "runtime": "1h 2min",
+            "videos": [
+                {"season": 1, "episode": 1, "title": "Pilot", "released": "2001-01-01T00:00:00Z"},
+                {"season": 1, "episode": 2, "title": "Second", "released": "2001-01-08T00:00:00Z"}
+            ]
+        }))
+        .unwrap();
+        let context = request_context("series", "tt0000001:1:1", Some(&meta));
+        assert_eq!(context.runtime, Some(62));
+        assert_eq!(context.original_language.as_deref(), Some("es"));
+        assert_eq!(context.titles.len(), 2);
+        assert_eq!(context.year_end, Some(2002));
+        assert_eq!(context.episode_titles[0].title, "Pilot");
+        assert!(context.has_next_episode);
+        assert!(!context.ongoing_season);
     }
 
     #[test]

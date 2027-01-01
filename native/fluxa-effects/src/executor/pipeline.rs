@@ -390,12 +390,20 @@ impl EffectExecutor {
             .filter(|detail| detail.is_object())
             .and_then(|detail| serde_json::from_value::<Meta>(detail.clone()).ok())
             .filter(|meta| !meta.name.trim().is_empty());
-        let meta = match detail {
-            Some(meta) => Some(meta),
-            None if stream_pipeline::metadatakit_enabled(prefs) => {
-                self.aggregated_meta(prefs, kind, id).await
+        let lacks_origin = detail
+            .as_ref()
+            .is_none_or(|meta| meta.original_language.is_none());
+        let kit = match lacks_origin && stream_pipeline::metadatakit_enabled(prefs) {
+            true => self.aggregated_meta(prefs, kind, id).await,
+            false => None,
+        };
+        let meta = match (detail, kit) {
+            (Some(mut detail), Some(kit)) => {
+                detail.original_language = kit.original_language;
+                detail.original_name = kit.original_name;
+                Some(detail)
             }
-            None => None,
+            (detail, kit) => detail.or(kit),
         };
         stream_pipeline::request_context(kind, id, meta.as_ref())
     }

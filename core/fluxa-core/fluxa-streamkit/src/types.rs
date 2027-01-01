@@ -435,6 +435,11 @@ pub struct RequestContext {
     pub days_since_release: Option<i64>,
     pub days_since_episode: Option<i64>,
     pub digital_release_days: Vec<i64>,
+    pub days_since_first_aired: Option<i64>,
+    pub days_since_last_aired: Option<i64>,
+    pub days_until_next_episode: Option<i64>,
+    pub has_next_episode: bool,
+    pub ongoing_season: bool,
 }
 
 impl Default for RequestContext {
@@ -464,6 +469,11 @@ impl Default for RequestContext {
             days_since_release: None,
             days_since_episode: None,
             digital_release_days: Vec::new(),
+            days_since_first_aired: None,
+            days_since_last_aired: None,
+            days_until_next_episode: None,
+            has_next_episode: false,
+            ongoing_season: false,
         }
     }
 }
