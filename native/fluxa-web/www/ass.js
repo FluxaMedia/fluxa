@@ -65,6 +65,7 @@ export const createAss = ({ video, onFail }) => {
   let canvas = null;
   let failed = false;
   let script = null;
+  let attached = 0;
   let fit = "fit";
   let toScriptTime = (time) => time;
   let sent = "";
@@ -141,6 +142,7 @@ export const createAss = ({ video, onFail }) => {
       if (failed) return false;
       if (script === text) return true;
       script = text;
+      attached = text.fonts?.length ?? 0;
       canvas.style.display = "block";
       worker.postMessage(
         typeof text === "string" ? { script: text } : { header: text.header, fonts: text.fonts, events: text.events },
@@ -152,6 +154,10 @@ export const createAss = ({ video, onFail }) => {
     },
     feed(stream, event) {
       if (script !== stream) return;
+      if (stream.fonts.length !== attached) {
+        script = null;
+        return void this.show(stream);
+      }
       worker.postMessage({ line: event });
       stale = true;
     },

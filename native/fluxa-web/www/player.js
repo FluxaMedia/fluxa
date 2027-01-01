@@ -30,6 +30,9 @@ const decode = (bytes) => {
 export const createPlayer = ({ app, video, proxy, trailer }) => {
   let hls = null;
   let engine = null;
+  let probe = null;
+  let upgrade = null;
+  let embedded = new Map();
   let loads = 0;
   let hlsModule = null;
   let url = null;
@@ -68,16 +71,21 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     },
   });
 
-  const position = () => (engine ? engine.position() : video.currentTime);
+  const position = () => (engine ? engine.position() : (upgrade?.frozen ?? video.currentTime));
 
   const seek = (time) => {
-    if (engine) engine.seek(time);
-    else video.currentTime = Math.max(0, time);
+    if (engine) return void engine.seek(time);
+    const target = Math.max(0, time);
+    if (upgrade?.frozen === undefined) video.currentTime = target;
+    else upgrade.frozen = target;
   };
 
   const destroy = () => {
     loads++;
     sync.stop();
+    probe = null;
+    upgrade = null;
+    embedded = new Map();
     if (engine) {
       engine.destroy();
       engine = null;
@@ -108,6 +116,17 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
   };
 
   const audioList = () => {
+    if (probe?.audioTracks.length) {
+      return probe.audioTracks.map((track, index) => ({
+        id: `a${index}`,
+        subtitle: false,
+        language: track.language,
+        title: track.title,
+        format: track.codec,
+        commentary: track.commentary,
+        selected: index === (upgrade?.audio ?? 0),
+      }));
+    }
     if (engine) {
       return engine.audioTracks().map((track, index) => ({
         id: `a${index}`,
@@ -182,6 +201,10 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       engine.selectAudio(index).then(() => reportTracks(true));
       return;
     }
+    if (probe?.audioTracks.length) {
+      if (index || upgrade) switchToEngine({ audio: index });
+      return;
+    }
     if (hls) {
       hls.audioTrack = index;
       return;
@@ -201,6 +224,8 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       track.mode = i !== index ? "disabled" : drawn ? "hidden" : "showing";
     });
     retimeCues();
+    const number = formats.get(tracks[index])?.number;
+    if (!engine && number !== undefined) switchToEngine({});
   };
 
   const retime = (cue) => {
@@ -245,7 +270,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     }
     const volume = video.muted ? 0 : video.volume * 100;
     app.video_status(
-      video.currentTime || 0,
+      position() || 0,
       duration,
       video.paused,
       volume,
@@ -271,6 +296,46 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
     error = message;
   };
 
+  const open = (source, load, options) =>
+    openEngine({
+      url: source,
+      video,
+      language: language(preferred.audio),
+      onError: (offline) => load === loads && fail(offline ? NETWORK : NO_VIDEO),
+      ...options,
+    }).catch((reason) => {
+      console.warn(`[fluxa] engine did not load: ${reason}`);
+      return null;
+    });
+
+  const switchToEngine = async (want) => {
+    if (upgrade) return void Object.assign(upgrade, want);
+    const pending = (upgrade = { audio: 0, ...want });
+    const load = loads;
+    const native = video.src;
+    const paused = video.paused;
+    const opened = await open(url, load, {
+      force: true,
+      audio: pending.audio,
+      at: () => (pending.frozen = video.currentTime),
+    });
+    if (load !== loads) return opened?.destroy();
+    const at = pending.frozen;
+    upgrade = null;
+    if (opened) {
+      engine = opened;
+      probe = null;
+      if (at !== video.currentTime && at !== undefined) engine.seek(at);
+      bindSubtitles(engine.subtitles);
+      if (pending.audio) await engine.selectAudio(pending.audio);
+    } else if (video.src !== native) {
+      video.src = native;
+      video.currentTime = at ?? 0;
+    }
+    if (!paused) video.play().catch(() => {});
+    reportTracks(true);
+  };
+
   const start = async (source, load) => {
     const native = !!video.canPlayType("application/vnd.apple.mpegurl");
     if (isHls(source) && !native) {
@@ -286,24 +351,21 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       hls.attachMedia(video);
       return;
     }
-    const opened = await openEngine({
-      url: source,
-      video,
-      language: language(preferred.audio),
-      onError: (offline) => fail(offline ? NETWORK : NO_VIDEO),
-    }).catch((reason) => {
-      console.warn(`[fluxa] engine did not load: ${reason}`);
-      return null;
-    });
-    if (load !== loads) return opened?.destroy();
-    engine = opened;
-    if (!engine) return void (video.src = source);
-    await addEmbeddedSubtitles(engine.subtitles);
-    if (load === loads) reportTracks(true);
+    const opened = await open(source, load);
+    if (load !== loads) return opened?.destroy?.();
+    if (!opened) return void (video.src = source);
+    if (opened.native) {
+      probe = opened;
+      video.src = source;
+    } else engine = opened;
+    await listSubtitles(opened.subtitles.tracks);
+    if (load !== loads) return;
+    if (engine) bindSubtitles(engine.subtitles);
+    reportTracks(true);
   };
 
-  const addEmbeddedSubtitles = async ({ tracks, fonts, listen }) => {
-    const byNumber = new Map();
+  const listSubtitles = async (tracks) => {
+    const byNumber = (embedded = new Map());
     const ready = tracks.map((track) => {
       const element = document.createElement("track");
       element.kind = "subtitles";
@@ -317,7 +379,7 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       });
       element.track.mode = "hidden";
       formats.set(element.track, track);
-      const stream = track.format === "ass" ? { header: track.header, fonts, events: [] } : null;
+      const stream = track.format === "ass" ? { header: track.header, fonts: [], events: [] } : null;
       if (stream) scripts.set(element.track, stream);
       const spokenAt = stream && assFormat(track.header).filter((field) => field !== "Start" && field !== "End").length;
       byNumber.set(track.number, { element, stream, spokenAt });
@@ -326,6 +388,11 @@ export const createPlayer = ({ app, video, proxy, trailer }) => {
       });
     });
     await Promise.all(ready);
+  };
+
+  const bindSubtitles = ({ fonts, listen }) => {
+    const byNumber = embedded;
+    for (const { stream } of byNumber.values()) if (stream) stream.fonts = fonts;
     listen((event) => {
       const target = byNumber.get(event.track);
       if (!target?.element.isConnected) return;

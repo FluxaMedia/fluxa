@@ -88,7 +88,6 @@ const describe = async (track) => {
 };
 
 const playsAsIs = async (video, input, picture, sounds) => {
-  if (sounds.length > 1 && !video.audioTracks) return false;
   const codecs = [];
   for (const track of [picture, sounds[0]]) {
     if (!track) continue;
@@ -100,7 +99,7 @@ const playsAsIs = async (video, input, picture, sounds) => {
   return video.canPlayType(`${container}; codecs="${codecs.join(",")}"`) === "probably";
 };
 
-export const openEngine = async ({ url, video, language, onError }) => {
+export const openEngine = async ({ url, video, language, onError, force, audio, at }) => {
   const address = Source && (await ranged(url));
   if (!address) return null;
   const mb = await import("mediabunny");
@@ -117,8 +116,9 @@ export const openEngine = async ({ url, video, language, onError }) => {
   });
   const input = new mb.Input({ source, formats: mb.ALL_FORMATS });
   try {
-    const engine = await build(mb, input, { subtitles, video, language, onError: () => onError(offline) });
-    if (!engine) input.dispose();
+    const options = { subtitles, video, language, force, audio, at, onError: () => onError(offline) };
+    const engine = await build(mb, input, options);
+    if (!engine || engine.native) input.dispose();
     return engine;
   } catch (error) {
     console.warn(`[fluxa] engine did not open: ${error}`);
@@ -127,11 +127,16 @@ export const openEngine = async ({ url, video, language, onError }) => {
   }
 };
 
-const build = async (mb, input, { subtitles, video, language, onError }) => {
+const build = async (mb, input, { subtitles, video, language, onError, force, audio, at }) => {
   if (!(await input.canRead())) return null;
   const picture = await input.getPrimaryVideoTrack();
   const sounds = await input.getAudioTracks();
-  if (!picture || (!subtitles.tracks.length && (await playsAsIs(video, input, picture, sounds)))) return null;
+  if (!picture) return null;
+  if (!force && (await playsAsIs(video, input, picture, sounds))) {
+    const switchable = sounds.length > 1 && !video.audioTracks;
+    if (!subtitles.tracks.length && !switchable) return null;
+    return { native: true, subtitles, audioTracks: switchable ? await Promise.all(sounds.map(describe)) : [] };
+  }
 
   const pictureCodec = await picture.getCodec();
   const pictureParameter = await picture.getCodecParameterString();
@@ -141,7 +146,7 @@ const build = async (mb, input, { subtitles, video, language, onError }) => {
   const order = tracks
     .map((track, index) => ({
       index,
-      rank: (language && track.language === language ? 4 : 0) + (track.commentary ? 0 : 2) + (track.default ? 1 : 0),
+      rank: (index === audio ? 8 : 0) + (language && track.language === language ? 4 : 0) + (track.commentary ? 0 : 2) + (track.default ? 1 : 0),
     }))
     .sort((a, b) => b.rank - a.rank || a.index - b.index);
   let selected = -1;
@@ -163,6 +168,7 @@ const build = async (mb, input, { subtitles, video, language, onError }) => {
   const address = URL.createObjectURL(media);
   const opened = new Promise((resolve) => media.addEventListener("sourceopen", resolve, { once: true }));
   if (globalThis.ManagedMediaSource === Source) video.disableRemotePlayback = true;
+  const from = Math.min(at?.() ?? 0, duration);
   video.src = address;
   await opened;
   media.duration = duration;
@@ -338,7 +344,10 @@ const build = async (mb, input, { subtitles, video, language, onError }) => {
     begin(target);
   };
 
-  begin(0);
+  if (from) {
+    video.currentTime = from;
+  }
+  begin(from);
 
   let switching = 0;
 
