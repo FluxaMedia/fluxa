@@ -151,7 +151,7 @@ pub trait VideoBackend: Send {
         0
     }
     fn track_count(&mut self) -> usize {
-        0
+        self.tracks().len()
     }
     fn analyze_audio(
         &mut self,
