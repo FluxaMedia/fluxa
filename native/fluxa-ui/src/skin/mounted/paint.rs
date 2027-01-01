@@ -1,6 +1,7 @@
 use super::draw::{Brush, Field, Subject, contains, seek_marks};
 use super::dissolve::{self, Dissolve};
 use super::painted::{OPEN, Pose, Zoom};
+use super::slide::SliderRange;
 use super::*;
 
 const PILL_IDS: u64 = 1 << 37;
@@ -673,7 +674,26 @@ impl MountedSkin {
                 }
                 continue;
             }
-            if widget.role & SEEKS != 0 && prop(node, "drag") == "volume" {
+            let slides = widget.role & SEEKS != 0 && prop(node, "drag") == "setting";
+            if slides {
+                let shown = rect.intersect(inherited);
+                frame.layout.sliders.push(shown);
+                if let Some(at) = input_state.pointer.filter(|_| input_state.down) {
+                    if !self.was_down.get() && pointer.is_some() && shown.contains(at) {
+                        self.held.set(Some(widget.id));
+                        self.slid.set(None);
+                    }
+                    if self.held.get() == Some(widget.id) {
+                        let share = ((at.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+                        let range = SliderRange::of(node);
+                        if let Some(value) = range.value_at(f64::from(share))
+                            && self.slid.replace(Some(value)) != Some(value)
+                        {
+                            frame.layout.setting_change = Some(range.change(value));
+                        }
+                    }
+                }
+            } else if widget.role & SEEKS != 0 && prop(node, "drag") == "volume" {
                 if let Some(at) = input_state.pointer.filter(|_| input_state.down) {
                     if !self.was_down.get() && rect.contains(at) {
                         self.held.set(Some(widget.id));
@@ -715,7 +735,7 @@ impl MountedSkin {
             let target = focus_target(node);
             let kept_target = target.clone().filter(|_| recorder.is_some());
             let focused = target.is_some() && focus == Some(id);
-            let seek = (widget.role & SEEKS != 0)
+            let seek = (widget.role & SEEKS != 0 && !slides)
                 .then(|| seek_marks(node, rect, input_state.pointer, focused))
                 .flatten()
                 .map(|mut marks| {

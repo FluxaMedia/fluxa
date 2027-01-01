@@ -1511,7 +1511,7 @@
                 "type": "text",
                 "tag": "small",
                 "class": "setting-value",
-                "text": "{row.value}"
+                "text": "{row.shown}"
               }
             ]
           }

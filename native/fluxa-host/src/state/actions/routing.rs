@@ -253,6 +253,7 @@ pub(crate) fn route_actions_to_session(state: &mut RendererState) {
                 .with_logo_hint(known_logo(state, item));
             player.pick_manually(state.core_snapshot.as_ref());
             player.cast_target = state.cast_next.take();
+            player.autoplayed = std::mem::take(&mut state.autoplayed);
             player.stale = session.snapshot().get("player").cloned();
             if let Some(video) = state.video.as_mut() {
                 video.stop();
@@ -363,6 +364,7 @@ pub(crate) fn start_playback_without_session(state: &mut RendererState) {
             .with_logo_hint(known_logo(state, item));
         player.pick_manually(state.core_snapshot.as_ref());
         player.cast_target = state.cast_next.take();
+        player.autoplayed = std::mem::take(&mut state.autoplayed);
         player.stale = state
             .core_snapshot
             .as_ref()

@@ -683,7 +683,7 @@ pub fn player_data_for(player: &PlayerModel, mobile: bool) -> serde_json::Value 
         })),
         "next": player.next_episode.as_ref().map(|card| serde_json::json!({
             "label": t("player.next_label").replace("%s", &card.label),
-            "title": card.title,
+            "title": if card.still_watching { t("player.still_watching") } else { card.title.clone() },
             "thumb": card.thumbnail,
             "play": match card.countdown {
                 Some(seconds) => t("player.playing_in_seconds").replace("%s", &seconds.to_string()),

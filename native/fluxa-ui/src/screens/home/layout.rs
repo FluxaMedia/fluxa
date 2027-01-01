@@ -31,6 +31,8 @@ pub struct HomeLayout {
     pub text_input: Option<String>,
     pub text_input_node: Option<u64>,
     pub setting_change: Option<(String, serde_json::Value)>,
+    /// Settings bars on screen. A press on one drags its value, not the page.
+    pub sliders: Vec<Rect>,
     pub filter_change: Option<(String, String)>,
     /// Core page requests generated when a shelf approaches its loaded end.
     pub load_more: Vec<serde_json::Value>,

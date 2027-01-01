@@ -22,6 +22,8 @@ pub(super) fn merge(layout: &mut HomeLayout, skin: HomeLayout) {
     layout.focusable.extend(skin.focusable);
     layout.clipped.extend(skin.clipped);
     layout.scrolled.extend(skin.scrolled);
+    layout.sliders.extend(skin.sliders);
+    layout.setting_change = skin.setting_change.or(layout.setting_change.take());
 }
 
 /// A video that plays behind the page shows through a hole in it.

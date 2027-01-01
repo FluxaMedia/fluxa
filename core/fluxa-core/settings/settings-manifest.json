@@ -114,6 +114,13 @@
       "category": "playback"
     },
     {
+      "key": "stillWatchingEpisodes",
+      "type": "string",
+      "default": "0",
+      "scope": "profile",
+      "category": "playback"
+    },
+    {
       "key": "autoplayMode",
       "type": "string",
       "default": null,

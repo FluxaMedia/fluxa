@@ -156,6 +156,7 @@ pub(crate) fn playback_preferences_plan_json(input: &str) -> Option<String> {
         "autoSkipIntro": safe.get("autoSkipIntro"),
         "seekSeconds": safe.get("seekSeconds"),
         "autoPlayCountdownSecs": crate::profile::prefs::int(&prefs, "autoPlayCountdownSecs").unwrap_or(7).clamp(1, 60),
+        "stillWatchingEpisodes": crate::profile::prefs::int(&prefs, "stillWatchingEpisodes").unwrap_or(0).max(0),
         "useSkipSegments": safe.get("useSkipSegments"),
         "useChapterSkip": prefs.get("useChapterSkip").and_then(Value::as_bool).unwrap_or(true),
         "compareNearbyEpisode": prefs.get("compareNearbyEpisode").and_then(Value::as_bool).unwrap_or(false),

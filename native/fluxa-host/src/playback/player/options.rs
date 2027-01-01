@@ -61,7 +61,7 @@ pub(crate) fn apply_options(model: &mut PlayerModel, settings: &SettingsModel) {
         model.warnings_elapsed = None;
     }
     if !options.up_next {
-        model.next_episode = None;
+        model.next_episode.take_if(|card| !card.still_watching);
     }
     model.options = options;
 }
