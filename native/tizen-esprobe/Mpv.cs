@@ -102,6 +102,7 @@ namespace EsProbe
             string errFile = Path.Combine(data, "mpv-stderr.txt");
             int fd = open(errFile, 0x241, 0x1a4);
             if (fd >= 0) dup2(fd, 2);
+            Mem("before create");
             IntPtr h = mpv_create();
             if (h == IntPtr.Zero)
             {
@@ -218,8 +219,24 @@ namespace EsProbe
                     }
                 }
                 Log.Line("mpv render loop end after " + clock.ElapsedMilliseconds + "ms, " + frames + " frames");
+                Mem("playing");
+                var step = Stopwatch.StartNew();
                 Command(h, "stop");
+                Log.Line("mpv shutdown stop returned in " + step.Elapsed.TotalMilliseconds.ToString("F0") + "ms");
+                while (!done.IsSet && step.ElapsedMilliseconds < 10000)
+                {
+                    update.WaitOne(1);
+                    if ((mpv_render_context_update(ctx) & 1) == 0) continue;
+                    mpv_render_context_render(ctx, renderParams);
+                    gl.Swap();
+                    mpv_render_context_report_swap(ctx);
+                }
+                Log.Line("mpv shutdown end-file after " + step.Elapsed.TotalMilliseconds.ToString("F0") + "ms");
+                Mem("stopped");
+                step.Restart();
                 mpv_render_context_free(ctx);
+                Log.Line("mpv shutdown render_context_free took " + step.Elapsed.TotalMilliseconds.ToString("F0") + "ms");
+                Mem("render context freed");
                 fboPin.Free();
                 flip.Free();
             });
@@ -227,10 +244,24 @@ namespace EsProbe
             var wall = Stopwatch.StartNew();
             while (!done.IsSet && wall.ElapsedMilliseconds < (seconds + 10) * 1000L) Thread.Sleep(100);
             Thread.Sleep(1500);
+            var quit = Stopwatch.StartNew();
             mpv_terminate_destroy(h);
+            Log.Line("mpv shutdown terminate_destroy took " + quit.Elapsed.TotalMilliseconds.ToString("F0") + "ms");
+            Mem("destroyed");
+            Thread.Sleep(2000);
+            Mem("destroyed +2s");
+            Thread.Sleep(8000);
+            Mem("destroyed +10s");
             GC.KeepAlive(onUpdate);
             GC.KeepAlive(proc);
             Log.Line("mpv RESULT done");
+        }
+
+        private static void Mem(string at)
+        {
+            var status = File.ReadAllLines("/proc/self/status")
+                .Where(l => l.StartsWith("VmRSS") || l.StartsWith("VmSwap") || l.StartsWith("Threads"));
+            Log.Line("mpv shutdown memory " + at + ": " + string.Join(" ", status).Replace("\t", " "));
         }
 
         private static void Events(IntPtr h, ManualResetEventSlim done)
