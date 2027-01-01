@@ -5632,6 +5632,10 @@
       },
       {
         "type": "column",
+        "class": "sources-logo-scrim fill-space"
+      },
+      {
+        "type": "column",
         "class": "scrim-bottom fill-space"
       },
       {
