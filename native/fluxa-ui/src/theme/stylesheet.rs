@@ -6,6 +6,7 @@ mod apply;
 use apply::*;
 mod blend;
 mod cascade;
+mod color;
 #[cfg(test)]
 use cascade::*;
 pub(crate) use cascade::{applied, base_with, color, leave, resolve, resolve_with};
@@ -58,13 +59,42 @@ pub(crate) struct Style {
     pub opacity: f32,
     pub min_width: Option<f32>,
     pub max_width: Option<f32>,
+    pub min_height: Option<f32>,
+    pub max_height: Option<f32>,
+    pub absolute: Option<bool>,
+    pub offsets: [Option<f32>; 4],
+    pub z: Option<i32>,
+    pub more_shadows: [Option<Glow>; 2],
+    pub content: Option<&'static str>,
+    pub container: Option<bool>,
+    pub container_name: Option<&'static str>,
+    pub grid: crate::skin::grid::GridRules,
+    pub layers: [Option<fluxa_scene::Filter>; LAYERS],
+    pub picture: Option<&'static str>,
+    pub picture_size: Option<&'static str>,
+    pub picture_at: Option<&'static str>,
+    pub picture_repeat: Option<&'static str>,
+    pub dash: Option<f32>,
+    pub corners: [Option<f32>; 4],
+    pub side_widths: [Option<f32>; 4],
+    pub side_colors: [Option<Color32>; 4],
+    pub letter: Lettering,
+    pub ellipsis: Option<bool>,
+    pub fit: Option<Fit>,
+    pub lines: Option<u32>,
+    pub align_self: Option<Alignment>,
+    pub shrink: Option<f32>,
+    pub wrap: Option<bool>,
+    pub row_gap: Option<f32>,
+    pub column_gap: Option<f32>,
+    pub bound_calc: [u32; 4],
     pub font_size: Option<f32>,
     pub direction: Option<Direction>,
     pub align: Option<Alignment>,
     pub text_declared: bool,
     pub gradient: Option<Gradient>,
     pub shadow: Option<Glow>,
-    pub margin: f32,
+    pub margin: [f32; 4],
     pub backdrop: f32,
     pub width: Option<f32>,
     pub height: Option<f32>,
@@ -74,6 +104,7 @@ pub(crate) struct Style {
     pub width_calc: u32,
     pub height_calc: u32,
     pub column_width: Option<f32>,
+    pub basis: Option<f32>,
     pub columns: Option<u32>,
     pub height_vh: Option<f32>,
     pub overlap_vh: f32,
@@ -121,12 +152,21 @@ pub(crate) const MAX_GRADIENT_STOPS: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Gradient {
     pub angle: f32,
+    pub sweep: Option<Round>,
     pub stops: [(f32, Color32); MAX_GRADIENT_STOPS],
     pub len: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Round {
+    Ellipse,
+    Circle,
+    Conic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Glow {
+    pub inset: bool,
     pub x: f32,
     pub y: f32,
     pub blur: f32,
@@ -179,13 +219,42 @@ impl Style {
             opacity: 1.0,
             min_width: None,
             max_width: None,
+            min_height: None,
+            max_height: None,
+            absolute: None,
+            offsets: [None; 4],
+            z: None,
+            more_shadows: [None; 2],
+            content: None,
+            container: None,
+            container_name: None,
+            grid: Default::default(),
+            layers: [None; LAYERS],
+            picture: None,
+            picture_size: None,
+            picture_at: None,
+            picture_repeat: None,
+            dash: None,
+            corners: [None; 4],
+            side_widths: [None; 4],
+            side_colors: [None; 4],
+            letter: Lettering::default(),
+            ellipsis: None,
+            fit: None,
+            lines: None,
+            align_self: None,
+            shrink: None,
+            wrap: None,
+            row_gap: None,
+            column_gap: None,
+            bound_calc: [0; 4],
             font_size: None,
             direction: None,
             align: None,
             text_declared: false,
             gradient: None,
             shadow: None,
-            margin: 0.0,
+            margin: [0.0; 4],
             backdrop: 0.0,
             width: None,
             height: None,
@@ -195,6 +264,7 @@ impl Style {
             width_calc: 0,
             height_calc: 0,
             column_width: None,
+            basis: None,
             columns: None,
             height_vh: None,
             overlap_vh: 0.0,
@@ -250,6 +320,27 @@ impl Corner {
     }
 }
 
+impl Style {
+    pub(crate) fn radii(&self, height: f32) -> [f32; 4] {
+        let all = self.radius.of(height);
+        self.corners.map(|corner| corner.unwrap_or(all))
+    }
+
+    pub(crate) fn sides(&self) -> Option<[(f32, Color32); 4]> {
+        let uneven = self.side_widths != [None; 4]
+            || self.side_colors != [None; 4]
+            || self.dash.is_some();
+        uneven.then(|| {
+            std::array::from_fn(|side| {
+                (
+                    self.side_widths[side].unwrap_or(self.stroke),
+                    self.side_colors[side].unwrap_or(self.border),
+                )
+            })
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct State {
     pub hovered: bool,
@@ -295,12 +386,42 @@ struct Patch {
     opacity: Option<f32>,
     min_width: Option<Length>,
     max_width: Option<Length>,
+    min_height: Option<Length>,
+    max_height: Option<Length>,
+    absolute: Option<bool>,
+    offsets: [Option<Length>; 4],
+    z: Option<i32>,
+    more_shadows: [Option<GlowSpec>; 2],
+    content: Option<&'static str>,
+    container: Option<bool>,
+    container_name: Option<&'static str>,
+    grid: crate::skin::grid::GridRules,
+    layers: Option<[Option<LayerSpec>; LAYERS]>,
+    picture: Option<&'static str>,
+    picture_size: Option<&'static str>,
+    picture_at: Option<&'static str>,
+    picture_repeat: Option<&'static str>,
+    dash: Option<f32>,
+    corners: [Option<Length>; 4],
+    side_widths: [Option<Length>; 4],
+    side_colors: [Option<Paint>; 4],
+    letter: Lettering,
+    tracking: Option<Length>,
+    ellipsis: Option<bool>,
+    fit: Option<Fit>,
+    lines: Option<u32>,
+    align_self: Option<Alignment>,
+    shrink: Option<f32>,
+    wrap: Option<bool>,
+    row_gap: Option<Length>,
+    column_gap: Option<Length>,
+    bound_calc: [u32; 4],
     font_size: Option<Length>,
     direction: Option<Direction>,
     align: Option<Alignment>,
     gradient: Option<GradientSpec>,
     shadow: Option<GlowSpec>,
-    margin: Option<Length>,
+    margin_sides: [Option<Length>; 4],
     backdrop: Option<f32>,
     width: Option<Length>,
     height: Option<Length>,
@@ -310,6 +431,7 @@ struct Patch {
     width_calc: u32,
     height_calc: u32,
     column_width: Option<Length>,
+    basis: Option<Length>,
     columns: Option<u32>,
     height_vh: Option<f32>,
     overlap_vh: Option<f32>,
@@ -343,16 +465,27 @@ struct Patch {
 #[derive(Clone, Debug, PartialEq)]
 struct GradientSpec {
     angle: f32,
+    sweep: Option<Round>,
     stops: Vec<(Option<f32>, Paint)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 struct GlowSpec {
+    inset: bool,
     x: f32,
     y: f32,
     blur: f32,
     spread: f32,
     color: Paint,
+}
+
+pub(crate) const LAYERS: usize = 3;
+
+#[derive(Clone, Debug, PartialEq)]
+struct LayerSpec {
+    offset: [f32; 2],
+    blur: f32,
+    shadow: Option<Paint>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -365,6 +498,115 @@ struct Layer {
     disabled: Patch,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum LineHeight {
+    Times(f32),
+    Px(f32),
+}
+
+impl LineHeight {
+    pub(crate) fn factor(self, size: f32) -> f32 {
+        match self {
+            Self::Times(factor) => factor,
+            Self::Px(px) => px / size.max(1.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Casing {
+    Keep,
+    Upper,
+    Lower,
+    Title,
+}
+
+impl Casing {
+    pub(crate) fn apply(self, text: String) -> String {
+        match self {
+            Self::Keep => text,
+            Self::Upper => text.to_uppercase(),
+            Self::Lower => text.to_lowercase(),
+            Self::Title => {
+                let mut start = true;
+                text.chars()
+                    .flat_map(|ch| {
+                        let first = std::mem::replace(&mut start, ch.is_whitespace());
+                        let upper = first.then(|| ch.to_uppercase());
+                        let same = (!first).then_some(ch);
+                        upper.into_iter().flatten().chain(same)
+                    })
+                    .collect()
+            }
+        }
+    }
+}
+
+pub(crate) fn interned(text: &str) -> &'static str {
+    static KNOWN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(found) = known.iter().find(|known| **known == text) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(text.into());
+    known.push(leaked);
+    leaked
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Fit {
+    Cover,
+    Contain,
+    Fill,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Lettering {
+    pub line_height: Option<LineHeight>,
+    pub casing: Option<Casing>,
+    pub tracking: Option<f32>,
+    pub family: Option<&'static str>,
+    pub underline: Option<bool>,
+    pub strike: Option<bool>,
+    pub nowrap: Option<bool>,
+    pub invisible: Option<bool>,
+    pub italic: Option<bool>,
+    pub tone: Option<fluxa_scene::Tone>,
+}
+
+impl Lettering {
+    pub(crate) fn or(self, parent: Self) -> Self {
+        Self {
+            line_height: self.line_height.or(parent.line_height),
+            casing: self.casing.or(parent.casing),
+            tracking: self.tracking.or(parent.tracking),
+            family: self.family.or(parent.family),
+            underline: self.underline.or(parent.underline),
+            strike: self.strike.or(parent.strike),
+            nowrap: self.nowrap.or(parent.nowrap),
+            invisible: self.invisible.or(parent.invisible),
+            italic: self.italic.or(parent.italic),
+            tone: self.tone.or(parent.tone),
+        }
+    }
+}
+
+impl std::hash::Hash for Lettering {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.line_height
+            .map(|line| match line {
+                LineHeight::Times(factor) => (0u8, factor.to_bits()),
+                LineHeight::Px(px) => (1u8, px.to_bits()),
+            })
+            .hash(state);
+        self.casing.map(|casing| casing as u8).hash(state);
+        self.tracking.map(f32::to_bits).hash(state);
+        self.family.hash(state);
+        (self.underline, self.strike, self.nowrap, self.invisible, self.italic).hash(state);
+        self.tone.map(|tone| tone.bits()).hash(state);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Query {
     Platform(String),
@@ -373,6 +615,9 @@ enum Query {
     Input(String),
     Theme(String),
     Pref(String),
+    Orientation(String),
+    ReducedMotion(bool),
+    Scheme(bool),
     Window(String),
     MinWidth(f32),
     MaxWidth(f32),
@@ -391,6 +636,13 @@ impl Query {
             Query::Input(name) => crate::geometry::metrics::input() == name,
             Query::Theme(id) => fluxa_theme::theme::selected_theme_id() == *id,
             Query::Pref(flag) => fluxa_theme::theme::style_flag(flag),
+            Query::Orientation(name) => (metrics.height >= metrics.width) == (name == "portrait"),
+            Query::ReducedMotion(wanted) => crate::theme::motion::reduced() == *wanted,
+            Query::Scheme(dark) => {
+                let [r, g, b, _] = crate::geometry::metrics::theme().background.to_array();
+                let light = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
+                (light < 128_000) == *dark
+            }
             Query::Window(name) => metrics.window_class == name,
             Query::MinWidth(width) => metrics.width >= *width,
             Query::MaxWidth(width) => metrics.width <= *width,
@@ -542,6 +794,10 @@ fn install(sources: &[(StyleOrigin, &str)]) -> Vec<StyleProblem> {
     problems
 }
 
+pub(crate) fn invalidate() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn reload_styles(text: &str) -> Vec<StyleProblem> {
     install(&[(StyleOrigin::App, text)])
 }
@@ -680,6 +936,7 @@ pub(crate) struct Frame {
     pub text: Option<Color32>,
     pub font_size: Option<f32>,
     pub weight: Option<f32>,
+    pub letter: Lettering,
     pub vars: u32,
     pub head: bool,
 }
@@ -693,6 +950,7 @@ impl Frame {
             text: None,
             font_size: None,
             weight: None,
+            letter: Lettering::default(),
             vars: 0,
         }
     }
@@ -708,6 +966,7 @@ impl Frame {
         self.text = style.text_declared.then_some(style.text);
         self.font_size = style.font_size;
         self.weight = style.weight;
+        self.letter = style.letter;
         self.vars = style.vars;
         self
     }
@@ -726,6 +985,7 @@ impl Scope {
             frame.text.map(|color| color.to_array()),
             frame.font_size.map(f32::to_bits),
             frame.weight.map(f32::to_bits),
+            frame.letter,
             frame.vars,
             frame.states,
             frame.head,
@@ -765,6 +1025,9 @@ fn inherit(style: &mut Style) {
         }
         if style.weight.is_none() {
             style.weight = stack.iter().rev().find_map(|scope| scope.frame.weight);
+        }
+        for scope in stack.iter().rev() {
+            style.letter = style.letter.or(scope.frame.letter);
         }
     });
 }
@@ -936,9 +1199,22 @@ pub(crate) fn places() -> std::collections::HashSet<String> {
         .flat_map(|rule| &rule.blocks)
         .flat_map(|block| &block.modifiers)
         .map(|wanted| wanted.trim_start_matches('!'))
-        .filter(|wanted| wanted.ends_with("-child") || wanted.starts_with("nth-child("))
+        .filter(|wanted| {
+            wanted.ends_with("-child")
+                || wanted.starts_with("nth-child(")
+                || wanted.starts_with(['+', '~', '[', '@'])
+        })
         .map(str::to_owned)
         .collect()
+}
+
+pub(crate) fn content_of(rule: &str) -> Option<&'static str> {
+    sheet()
+        .rules
+        .get(rule)?
+        .blocks
+        .iter()
+        .find_map(|block| block.layer.base.content)
 }
 
 pub(crate) fn has_rule(rule: &str) -> bool {

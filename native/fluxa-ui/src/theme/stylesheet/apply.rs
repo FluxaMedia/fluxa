@@ -68,21 +68,27 @@ fn apply_known(style: &mut Style, patch: &Patch) {
         }
         style.gradient = Some(Gradient {
             angle: spec.angle,
+            sweep: spec.sweep,
             stops,
             len: count,
         });
     }
     if let Some(spec) = &patch.shadow {
-        style.shadow = Some(Glow {
+        let glow = |spec: &GlowSpec| Glow {
+            inset: spec.inset,
             x: spec.x,
             y: spec.y,
             blur: spec.blur,
             spread: spec.spread,
             color: resolve_paint(&spec.color),
-        });
+        };
+        style.shadow = Some(glow(spec));
+        style.more_shadows = std::array::from_fn(|at| patch.more_shadows[at].as_ref().map(glow));
     }
-    if let Some(margin) = patch.margin {
-        style.margin = margin.at(em);
+    for (side, length) in patch.margin_sides.iter().enumerate() {
+        if let Some(length) = length {
+            style.margin[side] = length.at(em);
+        }
     }
     if let Some(blur) = patch.backdrop {
         style.backdrop = blur;
@@ -121,6 +127,9 @@ fn apply_known(style: &mut Style, patch: &Patch) {
     }
     if let Some(width) = patch.column_width {
         style.column_width = Some(width.at(em));
+    }
+    if let Some(basis) = patch.basis {
+        style.basis = Some(basis.at(em));
     }
     if let Some(columns) = patch.columns {
         style.columns = Some(columns);
@@ -161,15 +170,33 @@ fn apply_known(style: &mut Style, patch: &Patch) {
     }
     if let Some(paint) = &patch.border {
         style.border = resolve_paint(paint);
+        style.side_colors = [None; 4];
+    }
+    for (side, paint) in patch.side_colors.iter().enumerate() {
+        if let Some(paint) = paint {
+            style.side_colors[side] = Some(resolve_paint(paint));
+        }
     }
     if let Some(scale) = patch.scale {
         style.scale = scale;
     }
     if let Some(radius) = patch.radius {
         style.radius = radius;
+        style.corners = [None; 4];
+    }
+    for (corner, length) in patch.corners.iter().enumerate() {
+        if let Some(length) = length {
+            style.corners[corner] = Some(length.at(em));
+        }
     }
     if let Some(stroke) = patch.stroke {
         style.stroke = stroke;
+        style.side_widths = [None; 4];
+    }
+    for (side, length) in patch.side_widths.iter().enumerate() {
+        if let Some(length) = length {
+            style.side_widths[side] = Some(length.at(em));
+        }
     }
     if let Some(padding) = patch.padding {
         style.padding = padding.at(em);
@@ -186,15 +213,95 @@ fn apply_known(style: &mut Style, patch: &Patch) {
     if let Some(gap) = patch.gap {
         style.gap = gap.at(em);
         style.gap_set = Some(style.gap);
+        style.row_gap = None;
+        style.column_gap = None;
     }
     if let Some(opacity) = patch.opacity {
         style.opacity = opacity;
     }
-    if let Some(width) = patch.min_width {
-        style.min_width = Some(width.at(em));
+    let bounds = [
+        (patch.min_width, &mut style.min_width),
+        (patch.max_width, &mut style.max_width),
+        (patch.min_height, &mut style.min_height),
+        (patch.max_height, &mut style.max_height),
+    ];
+    for (index, (length, slot)) in bounds.into_iter().enumerate() {
+        if let Some(length) = length {
+            *slot = Some(length.at(em));
+            style.bound_calc[index] = 0;
+        } else if patch.bound_calc[index] != 0 {
+            *slot = None;
+            style.bound_calc[index] = patch.bound_calc[index];
+        }
     }
-    if let Some(width) = patch.max_width {
-        style.max_width = Some(width.at(em));
+    style.letter = patch.letter.or(style.letter);
+    if let Some(tracking) = patch.tracking {
+        style.letter.tracking = Some(tracking.at(em));
+    }
+    if let Some(value) = patch.ellipsis {
+        style.ellipsis = Some(value);
+    }
+    if let Some(value) = patch.fit {
+        style.fit = Some(value);
+    }
+    if let Some(value) = patch.absolute {
+        style.absolute = Some(value);
+    }
+    if let Some(value) = patch.content {
+        style.content = Some(value);
+    }
+    if let Some(value) = patch.container {
+        style.container = Some(value);
+    }
+    if let Some(value) = patch.picture {
+        style.picture = (!value.is_empty()).then_some(value);
+    }
+    style.picture_size = patch.picture_size.or(style.picture_size);
+    style.picture_at = patch.picture_at.or(style.picture_at);
+    style.picture_repeat = patch.picture_repeat.or(style.picture_repeat);
+    style.container_name = patch.container_name.or(style.container_name);
+    style.grid = patch.grid.over(style.grid);
+    if let Some(layers) = &patch.layers {
+        style.layers = std::array::from_fn(|at| {
+            let spec = layers[at].as_ref()?;
+            Some(match &spec.shadow {
+                Some(paint) => fluxa_scene::Filter::Shadow {
+                    offset: spec.offset,
+                    blur: spec.blur,
+                    color: crate::skin::rgba(resolve_paint(paint)),
+                },
+                None => fluxa_scene::Filter::Blur(spec.blur),
+            })
+        });
+    }
+    if let Some(value) = patch.dash {
+        style.dash = (value > 0.0).then_some(value);
+    }
+    if let Some(value) = patch.z {
+        style.z = Some(value);
+    }
+    for (side, length) in patch.offsets.iter().enumerate() {
+        if let Some(length) = length {
+            style.offsets[side] = Some(length.at(em));
+        }
+    }
+    if let Some(value) = patch.lines {
+        style.lines = Some(value);
+    }
+    if let Some(value) = patch.align_self {
+        style.align_self = Some(value);
+    }
+    if let Some(value) = patch.shrink {
+        style.shrink = Some(value);
+    }
+    if let Some(value) = patch.wrap {
+        style.wrap = Some(value);
+    }
+    if let Some(gap) = patch.row_gap {
+        style.row_gap = Some(gap.at(em));
+    }
+    if let Some(gap) = patch.column_gap {
+        style.column_gap = Some(gap.at(em));
     }
     if let Some(direction) = patch.direction {
         style.direction = Some(direction);

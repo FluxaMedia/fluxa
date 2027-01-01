@@ -2,6 +2,9 @@ struct Params {
     texel: vec2<f32>,
     offset: f32,
     pad: f32,
+    shift: vec2<f32>,
+    unused: vec2<f32>,
+    color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -50,4 +53,9 @@ fn up(in: Out) -> @location(0) vec4<f32> {
 @fragment
 fn blit(in: Out) -> @location(0) vec4<f32> {
     return textureSample(src, samp, in.uv);
+}
+
+@fragment
+fn tint(in: Out) -> @location(0) vec4<f32> {
+    return params.color * textureSample(src, samp, in.uv - params.shift).a;
 }

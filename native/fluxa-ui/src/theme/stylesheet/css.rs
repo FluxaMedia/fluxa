@@ -304,6 +304,44 @@ pub(super) fn parse(text: &str, vars: &Variables, guest: bool) -> Parsed {
             parsed
                 .keyframes
                 .push((name.trim().to_owned(), Value::Object(frames), at));
+        } else if let Some(query) = prelude.strip_prefix("@container") {
+            let Some(wanted) = container_keys(query) else {
+                problems.push((
+                    offset(text, prelude),
+                    format!("@container: expected a width or height condition, got {query}"),
+                ));
+                continue;
+            };
+            for (selectors, rule) in blocks(text, body, &mut problems) {
+                let from = parsed.entries.len();
+                add_rule(
+                    &mut parsed.entries,
+                    text,
+                    &[],
+                    (selectors, rule),
+                    vars,
+                    guest,
+                    &mut problems,
+                );
+                for entry in &mut parsed.entries[from..] {
+                    entry.selector.modifiers.extend_from_slice(&wanted);
+                }
+            }
+        } else if let Some(condition) = prelude.strip_prefix("@supports") {
+            if !supports(condition, vars) {
+                continue;
+            }
+            for (selectors, rule) in blocks(text, body, &mut problems) {
+                add_rule(
+                    &mut parsed.entries,
+                    text,
+                    &[],
+                    (selectors, rule),
+                    vars,
+                    guest,
+                    &mut problems,
+                );
+            }
         } else if let Some(query) = prelude.strip_prefix('@') {
             let keys = match media_keys(query.strip_prefix("media").unwrap_or(query)) {
                 Ok(keys) => keys,
@@ -341,6 +379,75 @@ pub(super) fn parse(text: &str, vars: &Variables, guest: bool) -> Parsed {
     }
     parsed.problems = problems;
     parsed
+}
+
+fn container_keys(query: &str) -> Option<Vec<String>> {
+    let query = query.trim();
+    let (name, query) = query.split_at(query.find('(')?);
+    let name = name.trim();
+    let prefix = if name.is_empty() {
+        String::new()
+    } else {
+        format!("{name}/")
+    };
+    query
+        .split(" and ")
+        .map(|part| {
+            let inner = part.trim().strip_prefix('(')?.strip_suffix(')')?;
+            let (feature, value) = match inner.split_once(':') {
+                Some((feature, value)) => (feature.trim().to_owned(), value),
+                None => {
+                    let (side, sign, value) = [">=", "<=", ">", "<"].iter().find_map(|sign| {
+                        let (side, value) = inner.split_once(sign)?;
+                        Some((side.trim(), *sign, value))
+                    })?;
+                    let bound = if sign.starts_with('>') { "min" } else { "max" };
+                    (format!("{bound}-{side}"), value)
+                }
+            };
+            if !matches!(
+                feature.as_str(),
+                "min-width" | "max-width" | "min-height" | "max-height"
+            ) {
+                return None;
+            }
+            let px: f32 = value.trim().trim_end_matches("px").parse().ok()?;
+            Some(format!("@{prefix}{feature}:{px}"))
+        })
+        .collect()
+}
+
+fn supports(condition: &str, vars: &Variables) -> bool {
+    let condition = condition.trim();
+    let all = split_words(condition);
+    if all.iter().any(|word| word == "or") {
+        return all
+            .split(|word| word == "or")
+            .any(|part| supports(&part.join(" "), vars));
+    }
+    if all.iter().any(|word| word == "and") {
+        return all
+            .split(|word| word == "and")
+            .all(|part| supports(&part.join(" "), vars));
+    }
+    if let Some(rest) = condition.strip_prefix("not ") {
+        return !supports(rest, vars);
+    }
+    let Some(inner) = condition
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return false;
+    };
+    match inner.split_once(':') {
+        Some((name, value)) if !name.contains('(') => {
+            let pair = (name.trim().to_owned(), value.trim().to_owned());
+            properties(std::slice::from_ref(&pair), vars)
+                .and_then(|props| super::parse::check(&props))
+                .is_ok()
+        }
+        _ => supports(inner, vars),
+    }
 }
 
 fn root_problems(text: &str, body: &str, guest: bool, problems: &mut Vec<(usize, String)>) {
@@ -388,7 +495,8 @@ fn media_key(part: &str) -> Result<String, String> {
     };
     let value = value.trim().trim_end_matches("px");
     match feature.trim() {
-        "min-width" | "max-width" | "min-height" | "max-height" | "input" | "theme" | "pref" | "form" => {
+        "min-width" | "max-width" | "min-height" | "max-height" | "input" | "theme" | "pref" | "form"
+        | "orientation" | "prefers-reduced-motion" | "prefers-color-scheme" => {
             Ok(format!("{}:{}", feature.trim(), value))
         }
         "platform" | "window" | "size" => Ok(value.to_owned()),
@@ -532,6 +640,12 @@ pub(super) const CLASS_WEIGHT: u32 = 1 << 8;
 
 fn compound(base: &str) -> (Vec<String>, u32) {
     if let Some((tag, listed)) = base.strip_suffix(']').and_then(|base| base.split_once('[')) {
+        if let Some((key, value)) = listed.split_once('=') {
+            let (mut names, weight) = compound(tag);
+            let value = value.trim_matches(['"', '\'']);
+            names.push(format!("[{}={value}]", key.trim()));
+            return (names, weight + CLASS_WEIGHT);
+        }
         return compound(&format!("{tag}.{listed}"));
     }
     let whole = super::canonical(base);
@@ -561,12 +675,34 @@ pub(super) fn known_state(pseudo: &str) -> Option<&'static str> {
 pub(super) fn translate_selector(
     selector: &str,
 ) -> Result<(Selector, Option<&'static str>), String> {
-    let spaced = selector.replace('>', " > ");
-    let parts = split_top(&spaced);
+    let lowered = pseudo_element(selector);
+    let selector = lowered.as_str();
+    let spaced = spaced_combinators(selector);
+    let mut parts = split_top(&spaced);
+    let mut weight = 0;
+    let mut sibling = None;
+    if parts.len() >= 3 && matches!(parts[parts.len() - 2], "+" | "~") {
+        let kind = parts[parts.len() - 2];
+        let last = parts[parts.len() - 1];
+        let (base, pseudos) = split_pseudos(parts[parts.len() - 3]);
+        let (classes, own) = compound(base);
+        let [class] = classes.as_slice() else {
+            return Err(format!("{selector}: the sibling before {kind} needs a single class"));
+        };
+        if !pseudos.is_empty() {
+            return Err(format!("{selector}: the sibling before {kind} cannot have a state"));
+        }
+        weight += own;
+        sibling = Some(format!("{kind}{class}"));
+        parts.truncate(parts.len() - 3);
+        parts.push(last);
+    }
+    if parts.iter().any(|part| matches!(*part, "+" | "~")) {
+        return Err(format!("{selector}: only one sibling selector, before the last part"));
+    }
     let Some((last, before)) = parts.split_last() else {
         return Err("empty selector".to_owned());
     };
-    let mut weight = 0;
     let mut ancestors: Vec<Ancestor> = Vec::new();
     for part in before {
         if *part == ">" {
@@ -625,6 +761,7 @@ pub(super) fn translate_selector(
     weight += own;
     let mut name = names.remove(0);
     modifiers.splice(0..0, names);
+    modifiers.extend(sibling);
     if !base.starts_with('.') && KINDS.contains(&name.as_str()) {
         name = format!("<{name}>");
     }
@@ -640,6 +777,46 @@ pub(super) fn translate_selector(
         },
         state,
     ))
+}
+
+fn pseudo_element(selector: &str) -> String {
+    let selector = selector.trim();
+    for name in ["before", "after"] {
+        let Some(owner) = selector
+            .strip_suffix(name)
+            .and_then(|rest| rest.strip_suffix(':'))
+            .map(|rest| rest.strip_suffix(':').unwrap_or(rest))
+        else {
+            continue;
+        };
+        let last = owner
+            .rsplit([' ', '>', '+', '~'])
+            .next()
+            .unwrap_or_default();
+        let (base, _) = split_pseudos(last);
+        if let Some(class) = base.strip_prefix('.').and_then(|base| base.split('.').next()) {
+            return format!("{owner} .{class}__{name}");
+        }
+    }
+    selector.to_owned()
+}
+
+fn spaced_combinators(selector: &str) -> String {
+    let mut depth = 0;
+    let mut out = String::with_capacity(selector.len());
+    for ch in selector.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '>' | '+' | '~' if depth == 0 => {
+                out.extend([' ', ch, ' ']);
+                continue;
+            }
+            _ => {}
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn functional<'a>(pseudo: &'a str, name: &str) -> Option<&'a str> {
@@ -713,13 +890,13 @@ fn properties(
         let colour = matches!(
             name.as_str(),
             "background" | "background-color" | "color" | "border-color"
-        );
+        ) || name.starts_with("border-") && name.ends_with("-color");
         let token = raw
             .trim()
             .strip_prefix("var(--")
             .and_then(|rest| rest.strip_suffix(')'));
         let background = matches!(name.as_str(), "background" | "background-image");
-        let is_gradient = |text: &str| text.trim_start().starts_with("linear-gradient(");
+        let is_gradient = is_gradient_text;
         let raw = match token.and_then(|token| vars.fixed.get(token)) {
             Some(value) if background && is_gradient(value) => value.clone(),
             _ => raw.clone(),
@@ -746,14 +923,82 @@ fn properties(
         } else {
             calc(
                 &substitute(&raw, &|name| vars.fixed.get(name).cloned())?,
-                matches!(name.as_str(), "width" | "height"),
+                matches!(
+                    name.as_str(),
+                    "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height"
+                ),
             )?
         };
+        if name == "line-height" {
+            let parsed = match value.trim().parse::<f64>() {
+                Ok(factor) => serde_json::json!(factor),
+                Err(_) => Value::String(value.trim().to_owned()),
+            };
+            props.insert(name.clone(), parsed);
+            continue;
+        }
+        if name == "-webkit-line-clamp" || name == "line-clamp" {
+            let lines = match value.trim() {
+                "none" => 0.0,
+                other => plain_number(name, other)?,
+            };
+            props.insert("line-clamp".to_owned(), serde_json::json!(lines));
+            continue;
+        }
+        if name == "gap" {
+            props.remove("row-gap");
+            props.remove("column-gap");
+            if let [row, column] = split_words(&value).as_slice() {
+                for (side, word) in [("row-gap", row), ("column-gap", column)] {
+                    let side_value = match word.trim_end_matches("px").parse::<f64>() {
+                        Ok(px) => serde_json::json!(px),
+                        Err(_) => Value::String(word.clone()),
+                    };
+                    props.insert(side.to_owned(), side_value);
+                }
+                continue;
+            }
+        }
+        if name == "flex" {
+            let (grow, shrink, basis) = match split_words(&value).as_slice() {
+                [word] if word == "none" => ("0".to_owned(), "0".to_owned(), None),
+                [word] if word == "auto" => ("1".to_owned(), "1".to_owned(), None),
+                [grow] => (grow.clone(), "1".to_owned(), Some("0".to_owned())),
+                [grow, shrink] => (grow.clone(), shrink.clone(), Some("0".to_owned())),
+                [grow, shrink, basis] => (grow.clone(), shrink.clone(), Some(basis.clone())),
+                _ => return Err(format!("flex: expected grow shrink basis, got {value}")),
+            };
+            props.insert("grow".to_owned(), serde_json::json!(plain_number(name, &grow)?));
+            props.insert("flex-shrink".to_owned(), serde_json::json!(plain_number(name, &shrink)?));
+            props.remove("flex-basis");
+            if let Some(basis) = basis.filter(|basis| basis != "auto") {
+                props.insert("flex-basis".to_owned(), length_value(&basis));
+            }
+            continue;
+        }
+        let grid_rule = name.starts_with("grid-") || matches!(name.as_str(), "justify-items" | "justify-self");
+        if grid_rule && crate::skin::grid::known(name, &value) {
+            if name == "grid-template-columns" {
+                props.remove("columns");
+                props.remove("column-width");
+                if let Some((key, columns)) = grid_columns(&value) {
+                    props.insert(key.to_owned(), columns);
+                }
+            }
+            props.insert(name.clone(), Value::String(value));
+            continue;
+        }
+        if grid_rule && crate::theme::stylesheet::parse::is_property(name) {
+            return Err(format!("{name}: cannot read {value}"));
+        }
         if name == "transition" {
             for word in split_words(&value.replace(',', " ")) {
                 let timed = word.ends_with("ms")
                     || word.ends_with('s') && word.trim_end_matches('s').parse::<f32>().is_ok();
-                if timed && !props.contains_key("transition") {
+                if timed && props.contains_key("transition") {
+                    return Err(format!("transition: a delay is not supported, got {word}"));
+                }
+                if timed {
                     props.insert("transition".to_owned(), Value::String(word));
                 } else if crate::theme::motion::Ease::parse(&word).is_some() {
                     props.insert("easing".to_owned(), Value::String(word));
@@ -763,7 +1008,18 @@ fn properties(
             }
             continue;
         }
-        if background && value.starts_with("linear-gradient(") {
+        if background && (value.starts_with("url(") || name == "background-image" && value == "none") {
+            props.insert("picture".to_owned(), Value::String(value));
+            continue;
+        }
+        if matches!(name.as_str(), "background-size" | "background-position" | "background-repeat") {
+            if !crate::skin::tiles::known(name, &value) {
+                return Err(format!("{name}: cannot read {value}"));
+            }
+            props.insert(name.clone(), Value::String(value));
+            continue;
+        }
+        if background && is_gradient_text(&value) {
             props.insert("gradient".to_owned(), Value::String(value));
             continue;
         }
@@ -815,8 +1071,8 @@ fn properties(
             props.insert(key.to_owned(), serde_json::json!(number));
             continue;
         }
-        if matches!(name.as_str(), "flex-grow" | "order") {
-            let key = if name == "flex-grow" { "grow" } else { "order" };
+        if matches!(name.as_str(), "flex-grow" | "flex-shrink" | "order") {
+            let key = if name == "flex-grow" { "grow" } else { name.as_str() };
             let number = plain_number(name, &value)?;
             props.insert(key.to_owned(), serde_json::json!(number));
             continue;
@@ -831,6 +1087,9 @@ fn properties(
                 None if value.trim() == "auto" => 0.0,
                 None => plain_number(name, &value)?,
             };
+            if ratio <= 0.0 && value.trim() != "auto" {
+                return Err(format!("aspect-ratio: expected a ratio like 2 / 3, got {value}"));
+            }
             props.insert("aspect".to_owned(), serde_json::json!(ratio));
             continue;
         }
@@ -864,25 +1123,85 @@ fn properties(
             }
         }
         if name == "margin" {
-            let first = split_words(&value).into_iter().next().unwrap_or_default();
-            match first.trim_end_matches("px").parse::<f64>() {
-                Ok(number) => props.insert("margin".to_owned(), serde_json::json!(number)),
-                Err(_) if first.ends_with("em") => {
-                    props.insert("margin".to_owned(), Value::String(first))
-                }
-                Err(_) => props.insert("margin".to_owned(), serde_json::json!(0.0)),
+            let words = split_words(&value);
+            let [top, right, bottom, left] = match words.as_slice() {
+                [all] => [all, all, all, all],
+                [vertical, horizontal] => [vertical, horizontal, vertical, horizontal],
+                [top, horizontal, bottom] => [top, horizontal, bottom, horizontal],
+                [top, right, bottom, left] => [top, right, bottom, left],
+                _ => return Err(format!("margin: expected 1 to 4 values, got {value}")),
             };
+            for (side, word) in ["top", "right", "bottom", "left"]
+                .iter()
+                .zip([top, right, bottom, left])
+            {
+                let side_value = match word.trim_end_matches("px").parse::<f64>() {
+                    Ok(px) => serde_json::json!(px),
+                    Err(_) => Value::String(word.clone()),
+                };
+                props.insert(format!("margin-{side}"), side_value);
+            }
             continue;
         }
         if name == "border" {
-            for word in split_words(&value) {
-                if let Ok(width) = word.trim_end_matches("px").parse::<f64>() {
-                    props.insert("stroke".to_owned(), serde_json::json!(width));
-                } else if !matches!(word.as_str(), "solid" | "none") {
-                    props.insert("border".to_owned(), Value::String(word));
-                }
+            for side in SIDES {
+                props.remove(&format!("border-{side}-width"));
+                props.remove(&format!("border-{side}-color"));
+            }
+            let (width, color, dash) = outline(&value)?;
+            props.insert("dash".to_owned(), serde_json::json!(dash));
+            if let Some(width) = width {
+                props.insert("stroke".to_owned(), serde_json::json!(width));
+            }
+            if let Some(color) = color {
+                props.insert("border".to_owned(), Value::String(color));
             }
             continue;
+        }
+        if let Some(side) = name.strip_prefix("border-").filter(|side| SIDES.contains(side)) {
+            let (width, color, dash) = outline(&value)?;
+            if dash > 0.0 {
+                props.insert("dash".to_owned(), serde_json::json!(dash));
+            }
+            if let Some(width) = width {
+                props.insert(format!("border-{side}-width"), serde_json::json!(width));
+            }
+            if let Some(color) = color {
+                props.insert(format!("border-{side}-color"), Value::String(color));
+            }
+            continue;
+        }
+        if name == "border-style" {
+            let dash = dash_of(value.trim())
+                .ok_or_else(|| format!("border-style: expected solid, dashed or dotted, got {value}"))?;
+            props.insert("dash".to_owned(), serde_json::json!(dash));
+            continue;
+        }
+        let words = split_words(&value);
+        if matches!(name.as_str(), "border-radius" | "border-width") && words.len() > 1 {
+            let [first, second, third, fourth] = match words.as_slice() {
+                [a, b] => [a, b, a, b],
+                [a, b, c] => [a, b, c, b],
+                [a, b, c, d] => [a, b, c, d],
+                _ => return Err(format!("{name}: expected 1 to 4 values, got {value}")),
+            };
+            let keys = match name.as_str() {
+                "border-radius" => CORNERS.map(|corner| format!("border-{corner}-radius")),
+                _ => SIDES.map(|side| format!("border-{side}-width")),
+            };
+            for (key, word) in keys.into_iter().zip([first, second, third, fourth]) {
+                let part = match word.trim_end_matches("px").parse::<f64>() {
+                    Ok(px) => serde_json::json!(px),
+                    Err(_) => Value::String(word.clone()),
+                };
+                props.insert(key, part);
+            }
+            continue;
+        }
+        if name == "border-radius" {
+            for corner in CORNERS {
+                props.remove(&format!("border-{corner}-radius"));
+            }
         }
         if !super::parse::is_property(property_name(name)) {
             return Err(format!(
@@ -906,6 +1225,74 @@ fn properties(
         props.insert("vars".to_owned(), Value::Object(scoped));
     }
     Ok(props)
+}
+
+const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
+const CORNERS: [&str; 4] = ["top-left", "top-right", "bottom-right", "bottom-left"];
+
+fn is_gradient_text(text: &str) -> bool {
+    ["linear-gradient(", "radial-gradient(", "conic-gradient("]
+        .iter()
+        .any(|function| text.trim_start().starts_with(function))
+}
+
+fn dash_of(style: &str) -> Option<f64> {
+    match style {
+        "solid" | "none" => Some(0.0),
+        "dashed" => Some(3.0),
+        "dotted" => Some(1.0),
+        _ => None,
+    }
+}
+
+fn outline(value: &str) -> Result<(Option<f64>, Option<String>, f64), String> {
+    let (mut width, mut color, mut dash) = (None, None, 0.0);
+    for word in split_words(value) {
+        if let Ok(px) = word.trim_end_matches("px").parse::<f64>() {
+            width = Some(px);
+        } else if word == "none" {
+            width = Some(0.0);
+        } else if let Some(style) = dash_of(&word) {
+            dash = style;
+        } else if word == "double" {
+            return Err("border: double is not drawn".to_owned());
+        } else {
+            color = Some(word);
+        }
+    }
+    Ok((width, color, dash))
+}
+
+fn length_value(word: &str) -> Value {
+    match word.trim_end_matches("px").parse::<f64>() {
+        Ok(px) => serde_json::json!(px),
+        Err(_) => Value::String(word.to_owned()),
+    }
+}
+
+fn grid_columns(value: &str) -> Option<(&'static str, Value)> {
+    let value = value.trim();
+    let Some(inner) = value
+        .strip_prefix("repeat(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        let tracks = split_words(value);
+        return (!tracks.is_empty() && tracks.iter().all(|track| track == "1fr"))
+            .then(|| ("columns", serde_json::json!(tracks.len())));
+    };
+    let (count, track) = inner.split_once(',')?;
+    let (count, track) = (count.trim(), track.trim());
+    if matches!(count, "auto-fill" | "auto-fit") {
+        let (low, high) = track
+            .strip_prefix("minmax(")?
+            .strip_suffix(')')?
+            .split_once(',')?;
+        return (high.trim() == "1fr").then(|| ("column-width", length_value(low.trim())));
+    }
+    (track == "1fr")
+        .then(|| count.parse::<u32>().ok())
+        .flatten()
+        .map(|count| ("columns", serde_json::json!(count)))
 }
 
 fn translation(words: &[String]) -> Option<[f64; 4]> {

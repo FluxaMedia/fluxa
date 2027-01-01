@@ -425,7 +425,10 @@ pub(crate) fn cue_node(
         fluxa_text::Style {
             size,
             weight: 500.0,
-            line_height: 1.2,
+            line_height: None,
+            italic: false,
+            tracking: 0.0,
+            family: None,
             align: fluxa_text::Align::Center,
             lines: 0,
         },

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use parley::FontData;
 use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Content};
-use swash::zeno::{Format, Vector};
+use swash::zeno::{Angle, Format, Transform, Vector};
 
 use crate::{Glyph, Ink, colr, emoji};
 
@@ -21,6 +21,7 @@ struct FontKey {
     glyph: u32,
     px: u32,
     step: u32,
+    slant: i8,
 }
 
 pub const SUBPIXELS: u32 = 4;
@@ -134,6 +135,7 @@ impl GlyphAtlas {
                 glyph: *id,
                 px,
                 step,
+                slant: glyph.slant,
             }),
             Ink::Emoji(cluster) => Key::Emoji(cluster.clone(), px),
         };
@@ -144,7 +146,7 @@ impl GlyphAtlas {
             return slot;
         }
         let slot = match &glyph.ink {
-            Ink::Font { font, id } => self.rasterize(font, *id, px, step),
+            Ink::Font { font, id } => self.rasterize(font, *id, px, step, glyph.slant),
             Ink::Emoji(cluster) => self.picture(cluster, px),
         }?;
         self.slots.insert(key, slot);
@@ -167,7 +169,14 @@ impl GlyphAtlas {
         self.store(true, width, height, 0, top, data)
     }
 
-    fn rasterize(&mut self, font: &FontData, id: u32, px: u32, step: u32) -> Option<Option<Slot>> {
+    fn rasterize(
+        &mut self,
+        font: &FontData,
+        id: u32,
+        px: u32,
+        step: u32,
+        slant: i8,
+    ) -> Option<Option<Slot>> {
         if let Some(picture) = colr::render(font.data.data(), font.index, id, px) {
             return self.store(
                 true,
@@ -194,6 +203,9 @@ impl GlyphAtlas {
         ])
         .format(Format::Alpha)
         .offset(Vector::new(step as f32 / SUBPIXELS as f32, 0.0))
+        .transform((slant != 0).then(|| {
+            Transform::skew(Angle::from_degrees(f32::from(slant)), Angle::ZERO)
+        }))
         .render(&mut scaler, id as u16);
         let Some(image) = image.filter(|image| image.placement.width > 0 && image.placement.height > 0)
         else {

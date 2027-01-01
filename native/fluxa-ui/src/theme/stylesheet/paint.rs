@@ -28,11 +28,11 @@ pub(super) fn parse_paint(text: &str) -> Option<Paint> {
     if let Some(color) = parse_function_color(text) {
         return Some(Paint::Rgba(color));
     }
-    match text {
-        "transparent" => return Some(Paint::Rgba(Color32::TRANSPARENT)),
-        "white" => return Some(Paint::Rgba(Color32::WHITE)),
-        "black" => return Some(Paint::Rgba(Color32::BLACK)),
-        _ => {}
+    if text == "transparent" {
+        return Some(Paint::Rgba(Color32::TRANSPARENT));
+    }
+    if let Some(color) = super::color::function(text).or_else(|| super::color::named(text)) {
+        return Some(Paint::Rgba(color));
     }
     if let Some(alpha) = text.strip_prefix("ink/") {
         let level = match alpha {

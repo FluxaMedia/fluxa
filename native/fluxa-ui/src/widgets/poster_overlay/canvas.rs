@@ -122,7 +122,10 @@ impl<'a> Canvas<'a> {
         let style = TextStyle {
             size,
             weight,
-            line_height: 1.2,
+            line_height: None,
+            italic: false,
+            tracking: 0.0,
+            family: None,
             align: Align::Start,
             lines: 1,
         };

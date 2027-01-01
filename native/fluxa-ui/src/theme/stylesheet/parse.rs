@@ -163,6 +163,27 @@ impl Selector {
 
 const PROPERTIES: &[&str] = &[
     "align",
+    "align-self",
+    "column-gap",
+    "flex-shrink",
+    "flex-wrap",
+    "filter",
+    "font-family",
+    "font-style",
+    "picture",
+    "background-size",
+    "background-position",
+    "background-repeat",
+    "letter-spacing",
+    "object-fit",
+    "text-decoration",
+    "text-overflow",
+    "visibility",
+    "white-space",
+    "line-clamp",
+    "line-height",
+    "row-gap",
+    "text-transform",
     "animation",
     "arrival",
     "reflow",
@@ -170,7 +191,41 @@ const PROPERTIES: &[&str] = &[
     "backdrop",
     "bleed",
     "border",
+    "bottom",
+    "left",
+    "position",
+    "right",
+    "top",
+    "z-index",
+    "border-top-color",
+    "border-top-width",
+    "border-right-color",
+    "border-right-width",
+    "border-bottom-color",
+    "border-bottom-width",
+    "border-left-color",
+    "border-left-width",
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-right-radius",
+    "border-bottom-left-radius",
     "column-width",
+    "container-type",
+    "container-name",
+    "grid-template-columns",
+    "grid-template-rows",
+    "grid-template-areas",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "grid-auto-flow",
+    "grid-column",
+    "grid-row",
+    "grid-area",
+    "justify-items",
+    "justify-self",
+    "content",
+    "dash",
+    "flex-basis",
     "columns",
     "direction",
     "display",
@@ -185,8 +240,13 @@ const PROPERTIES: &[&str] = &[
     "height",
     "inset",
     "justify",
-    "margin",
+    "margin-bottom",
+    "margin-left",
+    "margin-right",
+    "margin-top",
+    "max-height",
     "max-width",
+    "min-height",
     "min-width",
     "opacity",
     "order",
@@ -213,6 +273,14 @@ const PROPERTIES: &[&str] = &[
 
 pub(super) fn property_names() -> impl Iterator<Item = &'static str> {
     PROPERTIES.iter().copied().chain([
+        "margin",
+        "border-style",
+        "flex",
+        "border-top",
+        "border-right",
+        "border-bottom",
+        "border-left",
+        "-webkit-line-clamp",
         "background",
         "color",
         "border-radius",
@@ -286,6 +354,26 @@ impl Query {
         }
         if let Some(flag) = body.strip_prefix("pref:") {
             return Ok(Query::Pref(flag.to_owned()));
+        }
+        if let Some(side) = body.strip_prefix("orientation:") {
+            return match side {
+                "portrait" | "landscape" => Ok(Query::Orientation(side.to_owned())),
+                other => Err(format!("{key}: unknown orientation {other}")),
+            };
+        }
+        if let Some(wanted) = body.strip_prefix("prefers-reduced-motion:") {
+            return match wanted {
+                "reduce" => Ok(Query::ReducedMotion(true)),
+                "no-preference" => Ok(Query::ReducedMotion(false)),
+                other => Err(format!("{key}: unknown motion preference {other}")),
+            };
+        }
+        if let Some(scheme) = body.strip_prefix("prefers-color-scheme:") {
+            return match scheme {
+                "dark" => Ok(Query::Scheme(true)),
+                "light" => Ok(Query::Scheme(false)),
+                other => Err(format!("{key}: unknown color scheme {other}")),
+            };
         }
         match body {
             "mobile" | "desktop" | "tv" => Ok(Query::Platform(body.to_owned())),
@@ -419,10 +507,19 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
     };
     let length = |key: &str| -> Result<Option<Length>, String> {
         value.get(key).map_or(Ok(None), |raw| {
-            if raw.as_str().is_some_and(|text| {
+            if let Some(text) = raw.as_str().filter(|text| {
                 text.ends_with("vw") || text.ends_with("vh") || text.ends_with('%') || is_math(text)
             }) {
-                return Ok(None);
+                let relative = match key {
+                    "width" => !text.ends_with("vh"),
+                    "height" => !text.ends_with("vw"),
+                    "min-width" | "max-width" | "min-height" | "max-height" => !text.ends_with('%'),
+                    _ => false,
+                };
+                return match relative {
+                    true => Ok(None),
+                    false => Err(format!("{rule}.{key}: {text} is not supported here")),
+                };
             }
             Length::parse(raw).map(Some).ok_or_else(|| {
                 format!("{rule}.{key}: expected a px number or a space token like \"s12\"")
@@ -441,14 +538,49 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
             None => Ok(0),
         }
     };
+    let bound = |key: &str| -> Result<u32, String> {
+        let Some(text) = value.get(key).and_then(Value::as_str) else {
+            return Ok(0);
+        };
+        if !(text.ends_with("vw") || text.ends_with("vh") || is_math(text)) {
+            return Ok(0);
+        }
+        super::math::Expr::parse(text)
+            .map(super::math::intern)
+            .ok_or_else(|| format!("{rule}.{key}: cannot parse {text}"))
+    };
     let gradient = match value.get("gradient").and_then(Value::as_str) {
         Some(text) => Some(parse_gradient(rule, text)?),
         None => None,
     };
+    let mut more_shadows: [Option<super::GlowSpec>; 2] = Default::default();
     let shadow = match value.get("shadow").and_then(Value::as_str) {
-        Some(text) => Some(parse_shadow(rule, text)?),
+        Some(text) => {
+            let layers = split_commas(text);
+            if layers.len() > 3 {
+                return Err(format!("{rule}.shadow: at most 3 shadows are drawn"));
+            }
+            for (slot, layer) in more_shadows.iter_mut().zip(&layers[1..]) {
+                *slot = Some(parse_shadow(rule, layer)?);
+            }
+            Some(parse_shadow(rule, layers[0])?)
+        }
         None => None,
     };
+    for key in [
+        "opacity", "scale", "order", "dash", "z-index", "grow", "flex-shrink", "line-clamp", "flex-fill", "stretch", "squash", "magnify", "reach",
+        "backdrop", "rotate", "weight",
+    ] {
+        if let Some(found) = value.get(key).filter(|found| !found.is_number()) {
+            return Err(format!("{rule}.{key}: expected a number, got {found}"));
+        }
+    }
+    if let Some(found) = value
+        .get("outline")
+        .filter(|found| !matches!(found.as_str(), Some("none" | "auto")))
+    {
+        return Err(format!("{rule}.outline: expected none or auto, got {found}"));
+    }
     let custom: Vec<(String, String)> = value
         .get("vars")
         .and_then(Value::as_object)
@@ -463,7 +595,211 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
         Some(text) => Some(parse_clip(rule, text)?),
         None => None,
     };
+    let word = |key: &str| value.get(key).and_then(Value::as_str);
+    let unknown = |key: &str, found: &str| format!("{rule}.{key}: unknown {found}");
+    let line_height = match value.get("line-height") {
+        None => None,
+        Some(Value::Number(number)) => number.as_f64().map(|n| super::LineHeight::Times(n as f32)),
+        Some(found) => {
+            let text = found.as_str().unwrap_or_default();
+            let parsed = |suffix: &str| text.strip_suffix(suffix)?.trim().parse::<f32>().ok();
+            Some(if text == "normal" {
+                super::LineHeight::Times(1.2)
+            } else if let Some(px) = parsed("px") {
+                super::LineHeight::Px(px)
+            } else if let Some(percent) = parsed("%") {
+                super::LineHeight::Times(percent / 100.0)
+            } else {
+                return Err(unknown("line-height", text));
+            })
+        }
+    };
+    let casing = match word("text-transform") {
+        None => None,
+        Some("none") => Some(super::Casing::Keep),
+        Some("uppercase") => Some(super::Casing::Upper),
+        Some("lowercase") => Some(super::Casing::Lower),
+        Some("capitalize") => Some(super::Casing::Title),
+        Some(other) => return Err(unknown("text-transform", other)),
+    };
+    let align_self = match word("align-self") {
+        None => None,
+        Some("start" | "flex-start") => Some(super::Alignment::Start),
+        Some("center") => Some(super::Alignment::Center),
+        Some("end" | "flex-end") => Some(super::Alignment::End),
+        Some("stretch") => Some(super::Alignment::Stretch),
+        Some(other) => return Err(unknown("align-self", other)),
+    };
+    let wrap = match word("flex-wrap") {
+        None => None,
+        Some("wrap") => Some(true),
+        Some("nowrap") => Some(false),
+        Some(other) => return Err(unknown("flex-wrap", other)),
+    };
+    let flag = |key: &str, off: &str, on: &str| -> Result<Option<bool>, String> {
+        match word(key) {
+            None => Ok(None),
+            Some(found) if found == off => Ok(Some(false)),
+            Some(found) if found == on => Ok(Some(true)),
+            Some(other) => Err(unknown(key, other)),
+        }
+    };
+    let (mut underline, mut strike) = (None, None);
+    if let Some(words) = word("text-decoration") {
+        (underline, strike) = (Some(false), Some(false));
+        for found in words.split_whitespace() {
+            match found {
+                "none" | "solid" => {}
+                "underline" => underline = Some(true),
+                "line-through" => strike = Some(true),
+                other => return Err(unknown("text-decoration", other)),
+            }
+        }
+    }
+    let fit = match word("object-fit") {
+        None => None,
+        Some("cover") => Some(super::Fit::Cover),
+        Some("contain") => Some(super::Fit::Contain),
+        Some("fill") => Some(super::Fit::Fill),
+        Some(other) => return Err(unknown("object-fit", other)),
+    };
+    let tracking = match word("letter-spacing") {
+        Some("normal") => Some(Length::Px(0.0)),
+        _ => length("letter-spacing")?,
+    };
+    let italic = match word("font-style") {
+        None => None,
+        Some("italic" | "oblique") => Some(true),
+        Some("normal") => Some(false),
+        Some(other) => return Err(unknown("font-style", other)),
+    };
+    let (tone, layers) = match value.get("filter").and_then(Value::as_str) {
+        Some(text) => {
+            let (tone, layers) = parse_filter(rule, text)?;
+            (Some(tone), Some(layers))
+        }
+        None => (None, None),
+    };
+    let letter = super::Lettering {
+        italic,
+        tone,
+        line_height,
+        casing,
+        tracking: None,
+        family: word("font-family").map(super::interned),
+        underline,
+        strike,
+        nowrap: flag("white-space", "normal", "nowrap")?,
+        invisible: flag("visibility", "visible", "hidden")?,
+    };
+    let absolute = match word("position") {
+        None => None,
+        Some("absolute") => Some(true),
+        Some("relative" | "static") => Some(false),
+        Some(other) => return Err(unknown("position", other)),
+    };
+    let picture = match word("picture") {
+        None => None,
+        Some("none") => Some(""),
+        Some(text) => {
+            let url = text
+                .strip_prefix("url(")
+                .and_then(|rest| rest.strip_suffix(')'))
+                .map(|url| url.trim_matches(['"', '\'']))
+                .filter(|url| url.starts_with("file://"))
+                .ok_or_else(|| format!("{rule}.background-image: only a skin's own files, got {text}"))?;
+            Some(interned(url))
+        }
+    };
+    let container = match word("container-type") {
+        None => None,
+        Some("inline-size" | "size") => Some(true),
+        Some("normal") => Some(false),
+        Some(other) => return Err(unknown("container-type", other)),
+    };
+    let content = match value.get("content").and_then(Value::as_str) {
+        None | Some("none" | "normal") => None,
+        Some(text) => {
+            let quoted = ['"', '\'']
+                .iter()
+                .find_map(|&quote| text.strip_prefix(quote)?.strip_suffix(quote))
+                .ok_or_else(|| format!("{rule}.content: expected a quoted string, got {text}"))?;
+            Some(interned(quoted))
+        }
+    };
     Ok(Patch {
+        container,
+        container_name: word("container-name").map(interned),
+        layers,
+        grid: {
+            let rule = |key: &str| word(key).map(interned);
+            crate::skin::grid::GridRules {
+                display: word("display").map(|display| display == "grid"),
+                columns: rule("grid-template-columns"),
+                rows: rule("grid-template-rows"),
+                areas: rule("grid-template-areas"),
+                auto_columns: rule("grid-auto-columns"),
+                auto_rows: rule("grid-auto-rows"),
+                flow: rule("grid-auto-flow"),
+                column: rule("grid-column"),
+                row: rule("grid-row"),
+                area: rule("grid-area"),
+                justify_items: rule("justify-items"),
+                justify_self: rule("justify-self"),
+            }
+        },
+        content,
+        picture,
+        picture_size: word("background-size").map(interned),
+        picture_at: word("background-position").map(interned),
+        picture_repeat: word("background-repeat").map(interned),
+        dash: value.get("dash").and_then(Value::as_f64).map(|dash| dash as f32),
+        absolute,
+        more_shadows,
+        offsets: [
+            length("top")?,
+            length("right")?,
+            length("bottom")?,
+            length("left")?,
+        ],
+        z: value
+            .get("z-index")
+            .and_then(Value::as_f64)
+            .map(|z| z as i32),
+        corners: [
+            length("border-top-left-radius")?,
+            length("border-top-right-radius")?,
+            length("border-bottom-right-radius")?,
+            length("border-bottom-left-radius")?,
+        ],
+        side_widths: [
+            length("border-top-width")?,
+            length("border-right-width")?,
+            length("border-bottom-width")?,
+            length("border-left-width")?,
+        ],
+        side_colors: [
+            paint("border-top-color")?,
+            paint("border-right-color")?,
+            paint("border-bottom-color")?,
+            paint("border-left-color")?,
+        ],
+        letter,
+        tracking,
+        fit,
+        ellipsis: flag("text-overflow", "clip", "ellipsis")?,
+        align_self,
+        wrap,
+        lines: value
+            .get("line-clamp")
+            .and_then(Value::as_f64)
+            .map(|lines| lines as u32),
+        shrink: value
+            .get("flex-shrink")
+            .and_then(Value::as_f64)
+            .map(|shrink| shrink as f32),
+        row_gap: length("row-gap")?,
+        column_gap: length("column-gap")?,
         vars: super::scoped::intern(custom),
         deferred: value
             .get("deferred")
@@ -502,7 +838,12 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
         translate: value.get("translate").and_then(Value::as_array).map(|parts| {
             std::array::from_fn(|i| parts.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32)
         }),
-        margin: length("margin")?,
+        margin_sides: [
+            length("margin-top")?,
+            length("margin-right")?,
+            length("margin-bottom")?,
+            length("margin-left")?,
+        ],
         width: length("width")?,
         width_vw: view("width", "vw"),
         width_pct: view("width", "%"),
@@ -510,6 +851,7 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
         width_calc: calc("width")?,
         height_calc: calc("height")?,
         column_width: length("column-width")?,
+        basis: length("flex-basis")?,
         columns: value
             .get("columns")
             .and_then(|columns| match columns {
@@ -554,6 +896,14 @@ pub(super) fn parse_patch(rule: &str, value: &Value) -> Result<Patch, String> {
         gap: length("gap")?,
         min_width: length("min-width")?,
         max_width: length("max-width")?,
+        min_height: length("min-height")?,
+        max_height: length("max-height")?,
+        bound_calc: [
+            bound("min-width")?,
+            bound("max-width")?,
+            bound("min-height")?,
+            bound("max-height")?,
+        ],
         font_size: length("font-size")?,
         direction: match value.get("direction").and_then(Value::as_str) {
             Some("row") => Some(super::Direction::Row),
@@ -717,19 +1067,124 @@ fn parse_clip(rule: &str, text: &str) -> Result<Clip, String> {
     })
 }
 
+type Filtered = (fluxa_scene::Tone, [Option<super::LayerSpec>; super::LAYERS]);
+
+fn pixels(word: &str) -> Option<f32> {
+    word.strip_suffix("px").unwrap_or(word).parse().ok()
+}
+
+fn parse_layer(rule: &str, name: &str, argument: &str) -> Result<super::LayerSpec, String> {
+    let wrong = || format!("{rule}.filter: bad {name}({argument})");
+    if name == "blur" {
+        let blur = pixels(argument).filter(|blur| *blur >= 0.0).ok_or_else(wrong)?;
+        return Ok(super::LayerSpec {
+            offset: [0.0; 2],
+            blur,
+            shadow: None,
+        });
+    }
+    let mut lengths = Vec::new();
+    let mut color = None;
+    for word in top_level(argument, ' ') {
+        match pixels(&word) {
+            Some(length) => lengths.push(length),
+            None if color.is_none() => color = Some(parse_paint(&word).ok_or_else(wrong)?),
+            None => return Err(wrong()),
+        }
+    }
+    let (Some(color), 2..=3) = (color, lengths.len()) else {
+        return Err(wrong());
+    };
+    Ok(super::LayerSpec {
+        offset: [lengths[0], lengths[1]],
+        blur: lengths.get(2).copied().unwrap_or(0.0).max(0.0),
+        shadow: Some(color),
+    })
+}
+
+fn parse_filter(rule: &str, text: &str) -> Result<Filtered, String> {
+    let mut tone = fluxa_scene::Tone::IDENTITY;
+    let mut layers: [Option<super::LayerSpec>; super::LAYERS] = Default::default();
+    let mut used = 0;
+    if text.trim() == "none" {
+        return Ok((tone, layers));
+    }
+    for call in top_level(text.trim(), ' ') {
+        let (name, argument) = call
+            .strip_suffix(')')
+            .and_then(|call| call.split_once('('))
+            .ok_or_else(|| format!("{rule}.filter: expected functions, got {call}"))?;
+        let argument = argument.trim();
+        if matches!(name, "blur" | "drop-shadow") {
+            let slot = layers
+                .get_mut(used)
+                .ok_or_else(|| format!("{rule}.filter: at most {} blurs and shadows", super::LAYERS))?;
+            *slot = Some(parse_layer(rule, name, argument)?);
+            used += 1;
+            continue;
+        }
+        let amount = match argument.strip_suffix('%') {
+            Some(percent) => percent.parse::<f32>().map(|value| value / 100.0),
+            None => argument.strip_suffix("deg").unwrap_or(argument).parse(),
+        }
+        .map_err(|_| format!("{rule}.filter: bad amount {argument}"))?;
+        let step = match name {
+            "brightness" => fluxa_scene::Tone::brightness(amount),
+            "contrast" => fluxa_scene::Tone::contrast(amount),
+            "saturate" => fluxa_scene::Tone::saturate(amount),
+            "grayscale" => fluxa_scene::Tone::saturate(1.0 - amount.min(1.0)),
+            "sepia" => fluxa_scene::Tone::sepia(amount),
+            "invert" => fluxa_scene::Tone::invert(amount),
+            "hue-rotate" => fluxa_scene::Tone::hue_rotate(amount),
+            "opacity" => fluxa_scene::Tone::opacity(amount),
+            other => return Err(format!("{rule}.filter: {other} is not drawn")),
+        };
+        tone = tone.then(step);
+    }
+    Ok((tone, layers))
+}
+
 fn parse_gradient(rule: &str, text: &str) -> Result<GradientSpec, String> {
-    let inner = text
-        .trim()
-        .strip_prefix("linear-gradient(")
-        .and_then(|rest| rest.strip_suffix(')'))
-        .ok_or_else(|| format!("{rule}.gradient: expected linear-gradient(...)"))?;
+    let text = text.trim();
+    let (name, inner) = text
+        .strip_suffix(')')
+        .and_then(|rest| rest.split_once('('))
+        .ok_or_else(|| format!("{rule}.gradient: expected a gradient function"))?;
     let mut parts = top_level(inner, ',');
     let mut angle = 180.0;
-    if let Some(first) = parts.first()
-        && let Some(direction) = gradient_angle(first)
-    {
-        angle = direction;
-        parts.remove(0);
+    let mut sweep = None;
+    match name {
+        "linear-gradient" => {
+            if let Some(first) = parts.first()
+                && let Some(direction) = gradient_angle(first)
+            {
+                angle = direction;
+                parts.remove(0);
+            }
+        }
+        "radial-gradient" => {
+            sweep = Some(super::Round::Ellipse);
+            if let Some(first) = parts.first()
+                && matches!(first.trim(), "circle" | "ellipse")
+            {
+                if first.trim() == "circle" {
+                    sweep = Some(super::Round::Circle);
+                }
+                parts.remove(0);
+            }
+        }
+        "conic-gradient" => {
+            sweep = Some(super::Round::Conic);
+            angle = 0.0;
+            if let Some(first) = parts.first()
+                && let Some(from) = first.trim().strip_prefix("from ")
+            {
+                angle = gradient_angle(from.trim())
+                    .ok_or_else(|| format!("{rule}.gradient: bad angle {from}"))?;
+                parts.remove(0);
+            }
+        }
+        other => return Err(format!("{rule}.gradient: {other} is not supported")),
     }
     let stops: Vec<_> = parts
         .iter()
@@ -754,7 +1209,11 @@ fn parse_gradient(rule: &str, text: &str) -> Result<GradientSpec, String> {
             super::MAX_GRADIENT_STOPS
         ));
     }
-    Ok(GradientSpec { angle, stops })
+    Ok(GradientSpec {
+        angle,
+        sweep,
+        stops,
+    })
 }
 
 fn gradient_angle(word: &str) -> Option<f32> {
@@ -781,6 +1240,7 @@ fn parse_shadow(rule: &str, text: &str) -> Result<GlowSpec, String> {
     let text = text.trim();
     if text == "none" {
         return Ok(GlowSpec {
+            inset: false,
             x: 0.0,
             y: 0.0,
             blur: 0.0,
@@ -790,7 +1250,12 @@ fn parse_shadow(rule: &str, text: &str) -> Result<GlowSpec, String> {
     }
     let mut lengths = Vec::new();
     let mut color = None;
+    let mut inset = false;
     for word in top_level(text, ' ') {
+        if word == "inset" {
+            inset = true;
+            continue;
+        }
         match word.trim_end_matches("px").parse::<f32>() {
             Ok(number) => lengths.push(number),
             Err(_) => color = Some(word),
@@ -802,6 +1267,7 @@ fn parse_shadow(rule: &str, text: &str) -> Result<GlowSpec, String> {
         return Err(format!("{rule}.shadow: expected x y [blur [spread]] color"));
     }
     Ok(GlowSpec {
+        inset,
         x: lengths[0],
         y: lengths[1],
         blur: lengths.get(2).copied().unwrap_or(0.0),

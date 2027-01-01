@@ -1,4 +1,5 @@
 mod backdrop;
+mod layers;
 mod pipelines;
 
 use std::collections::HashMap;
@@ -61,6 +62,7 @@ pub struct SceneRenderer {
     pending: std::ops::Range<u32>,
     srgb: bool,
     backdrop: Option<backdrop::Backdrop>,
+    layered: Vec<[u32; 4]>,
     presentation: crate::present::Presentation,
     damage: Option<Vec<[u32; 4]>>,
 }
@@ -211,6 +213,7 @@ impl SceneRenderer {
             pending: 0..0,
             srgb: format.is_srgb(),
             backdrop: None,
+            layered: Vec::new(),
             presentation: Default::default(),
             damage: None,
         };
@@ -348,9 +351,11 @@ impl SceneRenderer {
         let mut damage = scene.take_damage();
         self.sync_glyphs(queue, atlas);
         let batches = scene.batches();
+        let plan = layers::Plan::of(batches, size_px, self.srgb);
         let mut backdrop = None;
-        let mut chains = Vec::new();
-        if batches.iter().any(|batch| batch.backdrop.is_some()) {
+        let mut frosted = Vec::new();
+        let mut layered = Vec::new();
+        if !plan.frosts.is_empty() || !plan.groups.is_empty() {
             let mut pass = self.backdrop.take().unwrap_or_else(|| {
                 backdrop::Backdrop::new(
                     device,
@@ -359,16 +364,31 @@ impl SceneRenderer {
                     &self.linear,
                 )
             });
-            chains = pass.prepare(device, queue, size_px, batches);
+            let blurs: Vec<_> = plan
+                .frosts
+                .iter()
+                .chain(plan.groups.iter().map(|group| &group.blur))
+                .copied()
+                .collect();
+            let mut chains = pass.prepare(device, queue, size_px, &blurs, plan.depth());
+            layered = chains.split_off(plan.frosts.len());
+            frosted = chains;
             backdrop = Some(pass);
         }
-        if backdrop.is_some() && !damage.is_empty() {
-            if self.glass_drawn {
-                let regions: Vec<_> = chains.iter().map(backdrop::Chain::region).collect();
-                widen_to_blur(&mut damage, &regions, size_px);
-            } else {
+        let regions: Vec<[u32; 4]> = frosted
+            .iter()
+            .map(backdrop::Chain::region)
+            .chain(plan.groups.iter().map(|group| group.region))
+            .collect();
+        if !damage.is_empty() {
+            if backdrop.is_some() && self.glass_drawn {
+                let mut stale = regions.clone();
+                stale.extend_from_slice(&self.layered);
+                widen_to_blur(&mut damage, &stale, size_px);
+            } else if backdrop.is_some() || !self.layered.is_empty() {
                 damage.add_all();
             }
+            self.layered = plan.groups.iter().map(|group| group.region).collect();
         }
         damage.settle(size_px);
         let scissors = damage.scissors(size_px);
@@ -500,26 +520,74 @@ impl SceneRenderer {
             .as_ref()
             .and_then(|pass| pass.screen.as_ref())
             .map_or(view, |screen| &screen.view);
-        let mut ranges = Vec::new();
-        let mut start = 0;
-        for (index, batch) in batches.iter().enumerate() {
-            if batch.backdrop.is_some() {
-                ranges.push(start..index);
-                start = index;
-            }
-        }
-        ranges.push(start..batches.len());
         self.pipelines
             .request(batches.iter().filter(|batch| !batch.erase).map(|batch| batch.features));
-        for (index, range) in ranges.into_iter().enumerate() {
-            if let (Some(pass), Some(chain)) = (
-                &backdrop,
-                index.checked_sub(1).and_then(|at| chains.get(at)),
-            ) && covers(&scissors, chain.region())
-            {
-                pass.blur(&mut encoder, chain);
+        let mut segments = vec![Segment::default()];
+        let mut open = Vec::new();
+        let mut skipped = 0;
+        for step in &plan.steps {
+            match *step {
+                layers::Step::Open(index) => {
+                    let group = &plan.groups[index];
+                    if skipped > 0 || !covers(&scissors, group.region) {
+                        skipped += 1;
+                        continue;
+                    }
+                    open.push(group.depth);
+                    segments.push(Segment {
+                        depth: Some(group.depth),
+                        fresh: true,
+                        ..Segment::default()
+                    });
+                }
+                layers::Step::Close(index) => {
+                    if skipped > 0 {
+                        skipped -= 1;
+                        continue;
+                    }
+                    open.pop();
+                    segments.push(Segment {
+                        depth: open.last().copied(),
+                        closed: Some(index),
+                        ..Segment::default()
+                    });
+                }
+                layers::Step::Frost(index) => {
+                    if skipped == 0 {
+                        segments.push(Segment {
+                            depth: open.last().copied(),
+                            frost: Some(index),
+                            ..Segment::default()
+                        });
+                    }
+                }
+                layers::Step::Draw(index) => {
+                    if skipped == 0
+                        && let Some(segment) = segments.last_mut()
+                    {
+                        segment.batches.push(index);
+                    }
+                }
             }
-            let load = if index == 0 && whole {
+        }
+        for (index, segment) in segments.iter().enumerate() {
+            if let Some(offscreen) = &backdrop {
+                if let Some(chain) = segment.frost.and_then(|at| frosted.get(at))
+                    && covers(&scissors, chain.region())
+                {
+                    offscreen.blur(&mut encoder, chain, None);
+                }
+                if let Some(at) = segment.closed {
+                    offscreen.blur(&mut encoder, &layered[at], Some(plan.groups[at].depth));
+                }
+            }
+            let target = match segment.depth {
+                Some(depth) => backdrop.as_ref().and_then(|offscreen| offscreen.layer(depth))?,
+                None => canvas,
+            };
+            let load = if segment.fresh {
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+            } else if index == 0 && whole {
                 wgpu::LoadOp::Clear(clear)
             } else {
                 wgpu::LoadOp::Load
@@ -527,7 +595,7 @@ impl SceneRenderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fluxa-scene-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: canvas,
+                    view: target,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -540,6 +608,11 @@ impl SceneRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if let (Some(offscreen), Some(at)) = (&backdrop, segment.closed) {
+                let group = &plan.groups[at];
+                offscreen.composite(&mut pass, &layered[at], group.depth, group.shadow, &scissors);
+                draws += 1;
+            }
             pass.set_bind_group(0, &self.globals_bind, &[]);
             pass.set_bind_group(2, &self.ramp_bind, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
@@ -552,7 +625,7 @@ impl SceneRenderer {
                     pass.draw(0..4, at..at + 1);
                     draws += 1;
                 }
-                for batch in &batches[range.clone()] {
+                for batch in segment.batches.iter().map(|&at| &batches[at]) {
                     let runs = if whole {
                         vec![batch.range.clone()]
                     } else {
@@ -720,6 +793,15 @@ fn contains(outer: [u32; 4], inner: [u32; 4]) -> bool {
         && outer[1] <= inner[1]
         && outer[0] + outer[2] >= inner[0] + inner[2]
         && outer[1] + outer[3] >= inner[1] + inner[3]
+}
+
+#[derive(Default)]
+struct Segment {
+    depth: Option<usize>,
+    fresh: bool,
+    closed: Option<usize>,
+    frost: Option<usize>,
+    batches: Vec<usize>,
 }
 
 fn widen_to_blur(damage: &mut Damage, regions: &[[u32; 4]], size: [u32; 2]) {
@@ -1004,7 +1086,10 @@ mod tests {
             Style {
                 size: 14.0,
                 weight: 500.0,
-                line_height: 1.2,
+                line_height: None,
+                italic: false,
+                tracking: 0.0,
+                family: None,
                 align: Align::Start,
                 lines: 0,
             },
@@ -1035,6 +1120,131 @@ mod tests {
                 backdrop: 6.0,
             },
         }
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn a_blurred_layer_bleeds_past_its_box_and_a_drop_shadow_falls_beside_it() {
+        use fluxa_scene::{Effect, Filter};
+        let (device, queue) = gpu();
+        let mut rig = Rig::new(&device, &queue);
+        let boxed = |x: f32, effects: Vec<Effect>| Node {
+            layer: 0,
+            clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
+            primitive: Primitive::Layered {
+                effects: effects.into(),
+                inner: Box::new(Primitive::Quad {
+                    rect: Rect::new(x, 20.0, 40.0, 40.0),
+                    radii: [0.0; 4],
+                    fill: Fill::Solid(Rgba([255, 255, 255, 255])),
+                    border: None,
+                    picture: None,
+                    backdrop: 0.0,
+                }),
+            },
+        };
+        let blur = Effect {
+            key: 1,
+            filter: Filter::Blur(6.0),
+        };
+        let shadow = Effect {
+            key: 2,
+            filter: Filter::Shadow {
+                offset: [50.0, 0.0],
+                blur: 0.0,
+                color: Rgba([255, 0, 0, 255]),
+            },
+        };
+        rig.scene.set(1, boxed(20.0, vec![blur]));
+        rig.scene.set(2, boxed(100.0, vec![shadow]));
+        rig.draw().unwrap();
+        let pixels = rig.pixels();
+        let at = |x: u32, y: u32| {
+            let from = ((y * WIDTH + x) * 4) as usize;
+            [pixels[from], pixels[from + 1]]
+        };
+        let edge = at(17, 40)[0];
+        assert!(edge > 40 && edge < 220, "{edge}");
+        assert!(at(40, 40)[0] > 240, "{:?}", at(40, 40));
+        assert_eq!(at(120, 40), [255, 255]);
+        assert_eq!(at(170, 40), [255, 0]);
+        assert_eq!(at(195, 40), [25, 51]);
+        rig.scene.remove(1);
+        rig.draw().unwrap();
+        let pixels = rig.pixels();
+        assert_eq!(pixels[((40 * WIDTH + 17) * 4) as usize], 25);
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter"]
+    fn rings_inset_shadows_and_conic_fills_reach_the_target() {
+        let (device, queue) = gpu();
+        let mut rig = Rig::new(&device, &queue);
+        let node = |primitive| Node {
+            layer: 0,
+            clip: Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            rounded: None,
+            primitive,
+        };
+        let white = Rgba([255, 255, 255, 255]);
+        rig.scene.set(
+            1,
+            node(Primitive::Ring {
+                rect: Rect::new(0.0, 0.0, 40.0, 40.0),
+                radii: [12.0; 4],
+                widths: [4.0; 4],
+                sides: 0b0001,
+                dash: 0.0,
+                color: white,
+            }),
+        );
+        rig.scene.set(
+            2,
+            node(Primitive::Inset {
+                rect: Rect::new(50.0, 0.0, 40.0, 40.0),
+                radii: [0.0; 4],
+                offset: [0.0, 0.0],
+                spread: 6.0,
+                blur: 0.0,
+                color: white,
+            }),
+        );
+        rig.scene.set(
+            3,
+            node(Primitive::Quad {
+                rect: Rect::new(100.0, 0.0, 40.0, 40.0),
+                radii: [0.0; 4],
+                fill: Fill::swept(
+                    &[(0.0, white), (0.5, white), (0.5, Rgba([0, 0, 0, 255]))],
+                    fluxa_scene::Sweep::Conic(0.0),
+                ),
+                border: None,
+                picture: None,
+                backdrop: 0.0,
+            }),
+        );
+        rig.scene.set(
+            4,
+            node(Primitive::Toned {
+                tone: fluxa_scene::Tone::brightness(0.2),
+                inner: Box::new(Primitive::Quad {
+                    rect: Rect::new(150.0, 0.0, 40.0, 40.0),
+                    radii: [0.0; 4],
+                    fill: Fill::Solid(white),
+                    border: None,
+                    picture: None,
+                    backdrop: 0.0,
+                }),
+            }),
+        );
+        rig.draw().unwrap();
+        let pixels = rig.pixels();
+        let red = |x: u32, y: u32| pixels[((y * WIDTH + x) * 4) as usize];
+        assert_eq!(red(170, 20), 51);
+        assert_eq!([red(20, 1), red(20, 20), red(20, 38)], [255, 25, 25]);
+        assert_eq!([red(52, 20), red(70, 20), red(88, 20)], [255, 25, 255]);
+        assert_eq!([red(135, 20), red(105, 20)], [255, 0]);
     }
 
     #[test]

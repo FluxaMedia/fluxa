@@ -99,6 +99,8 @@ pub(super) struct Pass<'a> {
     pub(super) float: Option<usize>,
     pub(super) stale: &'a [usize],
     pub(super) restyle: bool,
+    pub(super) containers: Vec<Container>,
+    pub(super) queried: Vec<(usize, Vec2)>,
     pub(super) ordinal: usize,
     pub(super) scroller: (Scroller, Option<usize>),
     pub(super) item: Option<(String, usize)>,
@@ -408,7 +410,8 @@ impl Widget {
             {
                 old.children.clear();
             }
-            let context = crate::util::fast::hash((signature, index, index + 1 == len));
+            let related = related_to(skin, &nodes[..position], &pass.containers);
+            let context = crate::util::fast::hash((signature, index, index + 1 == len, &related));
             let natural = old.as_ref().map_or(0.0, |old| old.natural.get());
             let carried = old
                 .as_ref()
@@ -454,7 +457,7 @@ impl Widget {
                 .unwrap_or_else(|| (kept_children.unwrap_or_default(), Default::default(), Default::default(), Default::default()));
             let chain = links.clone();
             let (parts, reveals, style) = styled.unwrap_or_else(|| {
-                let parts = class_parts(skin, Some((index, len)));
+                let parts = class_parts(skin, Some((index, len)), &related);
                 let (reveals, style) = stylesheet::within(ancestors, || match parts {
                     Some((rule, modifiers)) => (
                         stylesheet::reveals(rule, modifiers),
@@ -467,6 +470,10 @@ impl Widget {
                 });
                 (parts, reveals, style)
             });
+            let mut style = style;
+            if skin.key.ends_with(".__before") || skin.key.ends_with(".__after") {
+                style.hidden |= style.content.is_none();
+            }
             let depth = ancestors.len();
             let link_depth = links.len();
             let names: Vec<Shared<str>> = skin
@@ -517,6 +524,15 @@ impl Widget {
             let changed_before = std::mem::take(&mut pass.changed);
             let float = prop(skin, "float") == "true" && pass.float != Some(id);
             let shut = (style.hidden || float) && !children.is_empty();
+            let around = pass.containers.len();
+            if style.container == Some(true) {
+                let size = pass.view.placed.get(&id).map_or(Vec2::ZERO, |rect| rect.size());
+                pass.queried.push((id, size));
+                pass.containers.push(Container {
+                    name: style.container_name,
+                    size,
+                });
+            }
             let children = if style.hidden || float {
                 if shut {
                     Ghost::close(id, &style, &painted, &children, pass.drawn, pass.ghosts);
@@ -543,12 +559,12 @@ impl Widget {
                 }
                 children
             } else {
-                Self::reconcile(children, &skin.children, &[], pass, ancestors, links, inner)
+                Self::reconcile(children, &with_pseudo(skin), &[], pass, ancestors, links, inner)
             };
+            pass.containers.truncate(around);
             pass.scroller = scroller;
             ancestors.truncate(depth);
             links.truncate(link_depth);
-            let mut style = style;
             let target = Anim::of(&style);
             let eased = style.transition > 0.0 && !crate::theme::motion::reduced();
             let tween = carried.and_then(|(was, running, from)| {

@@ -527,3 +527,113 @@ fn a_settings_bar_follows_a_held_pointer_and_reports_each_value_once() {
     assert_eq!(at(&mut stage, 1.5, 300.0, 25.0, true, 1.0), None, "a press beside the bar");
     assert_eq!(at(&mut stage, 1.6, 50.0, 25.0, true, 1.0), None, "does not grab it on the way over");
 }
+
+#[test]
+fn a_container_query_and_a_pseudo_element_reach_the_screen() {
+    let css = "
+.panel { width: 300px; height: 100px; container-type: inline-size; }
+.chip { width: 100px; height: 40px; background: #ffffff; }
+.chip::before { content: ''; width: 7px; height: 7px; background: #ff0000; }
+@container (min-width: 200px) { .chip { width: 60px; } }
+@container (max-width: 100px) { .chip { height: 10px; } }
+";
+    let mut stage = Stage::new(css);
+    let tree = json!([{"type": "column", "class": "panel", "children": [{"type": "column", "class": "chip"}]}]);
+    for step in 0..3 {
+        stage.frame(1.0 + f64::from(step), tree.clone());
+    }
+    let mut sizes: Vec<(f32, f32)> = stage
+        .shown
+        .values()
+        .flatten()
+        .filter_map(|(_, node)| match &node.primitive {
+            Primitive::Quad { rect, fill: Fill::Solid(_), .. } => Some((rect.w, rect.h)),
+            _ => None,
+        })
+        .collect();
+    sizes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(sizes, [(7.0, 7.0), (60.0, 40.0)]);
+}
+
+#[test]
+fn a_css_grid_places_its_boxes_and_a_text_gets_a_pseudo_element() {
+    let css = "
+.page { display: grid; width: 300px; height: 100px; gap: 10px;
+    grid-template-columns: 80px 1fr; grid-template-rows: 30px 1fr;
+    grid-template-areas: 'head head' 'nav main'; }
+.head { grid-area: head; background: #ff0000; }
+.nav { grid-area: nav; background: #00ff00; }
+.main { grid-column: 2; grid-row: 2; background: #0000ff; }
+.label { font-size: 30px; color: #ff00ff; }
+.label::before { content: ''; width: 7px; height: 7px; background: #ffffff; }
+";
+    let mut stage = Stage::new(css);
+    let tree = json!([
+        {"type": "column", "class": "page", "children": [
+            {"type": "column", "class": "head"},
+            {"type": "column", "class": "nav"},
+            {"type": "column", "class": "main", "children": [
+                {"type": "text", "class": "label", "text": "Hello"}
+            ]}
+        ]}
+    ]);
+    for step in 0..3 {
+        stage.frame(1.0 + f64::from(step), tree.clone());
+    }
+    let nodes: Vec<_> = stage.shown.values().flatten().map(|(_, node)| &node.primitive).collect();
+    let mut boxes: Vec<(f32, f32, f32, f32)> = nodes
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad { rect, fill: Fill::Solid(_), .. } => Some((rect.x, rect.y, rect.w, rect.h)),
+            _ => None,
+        })
+        .collect();
+    boxes.sort_by(|a, b| (a.1, a.0).partial_cmp(&(b.1, b.0)).unwrap());
+    assert_eq!(boxes[0], (0.0, 0.0, 300.0, 30.0));
+    assert_eq!(boxes[1], (0.0, 40.0, 80.0, 60.0));
+    assert_eq!(boxes[2], (90.0, 40.0, 210.0, 60.0));
+    assert_eq!((boxes[3].2, boxes[3].3), (7.0, 7.0), "{boxes:?}");
+    let inks: Vec<_> = nodes
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Text { color, shaped, .. } => Some((*color, shaped.height)),
+            _ => None,
+        })
+        .collect();
+    let [(color, height)] = inks.as_slice() else {
+        panic!("{nodes:?}");
+    };
+    assert_eq!(*color, fluxa_scene::Rgba([255, 0, 255, 255]));
+    assert!(*height > 25.0, "{height}");
+}
+
+#[test]
+fn a_blur_and_a_drop_shadow_wrap_the_whole_subtree() {
+    use fluxa_scene::Filter;
+    let css = "
+.card { width: 100px; height: 100px; background: #ffffff; filter: blur(4px) drop-shadow(0 6px 8px #000000); }
+.dot { width: 10px; height: 10px; background: #ff0000; filter: blur(1px); }
+";
+    let mut stage = Stage::new(css);
+    let tree = json!([{"type": "column", "class": "card", "children": [{"type": "column", "class": "dot"}]}]);
+    for step in 0..3 {
+        stage.frame(1.0 + f64::from(step), tree.clone());
+    }
+    let mut paths: Vec<Vec<Filter>> = stage
+        .shown
+        .values()
+        .flatten()
+        .filter_map(|(_, node)| node.primitive.layers())
+        .map(|effects| effects.iter().map(|effect| effect.filter).collect())
+        .collect();
+    paths.sort_by_key(Vec::len);
+    let card = [
+        Filter::Shadow {
+            offset: [0.0, 6.0],
+            blur: 8.0,
+            color: fluxa_scene::Rgba([0, 0, 0, 255]),
+        },
+        Filter::Blur(4.0),
+    ];
+    assert_eq!(paths, [card.to_vec(), [card.as_slice(), &[Filter::Blur(1.0)]].concat()]);
+}

@@ -35,6 +35,7 @@ struct Varying {
     @location(8) @interpolate(flat, either) uv: vec4<f32>,
     @location(9) screen: vec2<f32>,
     @location(10) ramp_at: vec2<f32>,
+    @location(11) @interpolate(flat, either) sweep: vec3<f32>,
 };
 
 override GLYPH: bool = true;
@@ -82,14 +83,20 @@ fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Varying {
     out.params = instance.params;
     out.uv = instance.uv;
     out.ramp_at = vec2<f32>(0.0);
+    out.sweep = vec3<f32>(0.0);
     if (RAMP && instance.params.z > 0.5) {
         let row = i32(instance.params.z) - 1;
-        let dir = textureLoad(ramps, vec2<i32>(10, row), 0).xy;
+        let axis = textureLoad(ramps, vec2<i32>(10, row), 0);
+        let dir = axis.xy;
         let line = max(abs(instance.rect.z * dir.x) + abs(instance.rect.w * dir.y), 1.0);
         let unit = (pixel - instance.rect.xy) / max(instance.rect.zw, vec2<f32>(1.0));
         let t = dot((unit - vec2<f32>(0.5)) * instance.rect.zw, dir) / line + 0.5;
         let size = vec2<f32>(textureDimensions(gradients));
         out.ramp_at = vec2<f32>((t * (size.x - 1.0) + 0.5) / size.x, (f32(row) + 0.5) / size.y);
+        if (axis.z > 0.5) {
+            out.sweep = vec3<f32>(axis.z, axis.w, f32(row));
+            out.ramp_at = pixel - center;
+        }
     }
     return out;
 }
@@ -121,6 +128,54 @@ fn coverage_of(pixel: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> vec2<f32>
     return vec2<f32>(clamp(0.5 - distance, 0.0, 1.0), distance);
 }
 
+fn swept(arm: vec2<f32>, rect: vec4<f32>, sweep: vec3<f32>) -> vec2<f32> {
+    let half_size = max(rect.zw * 0.5, vec2<f32>(0.5));
+    var t = length(arm / half_size) / sqrt(2.0);
+    if (sweep.x > 1.5) {
+        t = length(arm) / length(half_size);
+    }
+    if (sweep.x > 2.5) {
+        t = fract((atan2(arm.x, -arm.y) - sweep.y) / 6.28318530718);
+    }
+    let size = vec2<f32>(textureDimensions(gradients));
+    return vec2<f32>((clamp(t, 0.0, 1.0) * (size.x - 1.0) + 0.5) / size.x, (sweep.z + 0.5) / size.y);
+}
+
+fn inner_coverage(pixel: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>, widths: vec4<f32>) -> f32 {
+    let low = rect.xy + widths.wx;
+    let high = rect.xy + rect.zw - widths.yz;
+    let local = pixel - (low + high) * 0.5;
+    let outer = corner_radius(pixel - rect.xy - rect.zw * 0.5, radii);
+    let near = vec2<f32>(select(widths.y, widths.w, local.x < 0.0), select(widths.z, widths.x, local.y < 0.0));
+    let curve = max(vec2<f32>(outer) - near, vec2<f32>(0.0));
+    let past = abs(local) - (high - low) * 0.5;
+    let corner = past + curve;
+    var distance = max(past.x, past.y);
+    if (corner.x > 0.0 && corner.y > 0.0 && curve.x > 0.0 && curve.y > 0.0) {
+        distance = (length(corner / curve) - 1.0) * min(curve.x, curve.y);
+    }
+    return clamp(0.5 - distance, 0.0, 1.0);
+}
+
+fn ring_side(local: vec2<f32>, size: vec2<f32>, widths: vec4<f32>) -> i32 {
+    let reach = vec4<f32>(local.y, size.x - local.x, size.y - local.y, local.x);
+    var side = 0;
+    var best = 1.0e9;
+    for (var k = 0; k < 4; k++) {
+        if (widths[k] > 0.0 && reach[k] / widths[k] < best) {
+            best = reach[k] / widths[k];
+            side = k;
+        }
+    }
+    return side;
+}
+
+fn dashed(along: f32, length: f32, dash: f32) -> f32 {
+    let count = max(round((length / dash + 1.0) * 0.5), 1.0);
+    let step = length / (count * 2.0 - 1.0);
+    return select(0.0, 1.0, i32(floor(along / step)) % 2 == 0);
+}
+
 fn rounded_clip(pixel: vec2<f32>, row: i32) -> f32 {
     if (row < 0) {
         return 1.0;
@@ -135,8 +190,43 @@ fn rounded_clip(pixel: vec2<f32>, row: i32) -> f32 {
     return coverage;
 }
 
+fn toned(color: vec4<f32>, row: i32) -> vec4<f32> {
+    if (row < 0 || color.a <= 0.0) {
+        return color;
+    }
+    let flags = textureLoad(ramps, vec2<i32>(8, row), 0);
+    if (flags.y < 0.5) {
+        return color;
+    }
+    var straight = color.rgb / color.a;
+    if (globals.srgb > 0.5) {
+        let bright = 1.055 * pow(straight, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+        straight = select(bright, straight * 12.92, straight <= vec3<f32>(0.0031308));
+    }
+    let source = vec4<f32>(straight, 1.0);
+    let mapped = clamp(
+        vec3<f32>(
+            dot(textureLoad(ramps, vec2<i32>(11, row), 0), source),
+            dot(textureLoad(ramps, vec2<i32>(12, row), 0), source),
+            dot(textureLoad(ramps, vec2<i32>(13, row), 0), source),
+        ),
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
+    let alpha = color.a * flags.z;
+    return to_linear(vec4<f32>(mapped * alpha, alpha));
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4<f32> {
+    let color = paint(in);
+    if (!ROUNDED) {
+        return color;
+    }
+    return toned(color, i32(in.params.w) - 1);
+}
+
+fn paint(in: Varying) -> vec4<f32> {
     var at = in.pixel;
     if (TURNED) {
         at = in.screen;
@@ -163,7 +253,24 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (IMAGE || GLYPH) {
         sampled = textureSample(tex, samp, sample_uv);
     }
-    if (GLYPH && mode > 4.5) {
+    if (EDGES && mode > 5.5 && mode < 6.5) {
+        let local = in.pixel - in.rect.xy;
+        let side = ring_side(local, in.rect.zw, in.uv);
+        var on = f32((i32(in.params.x) >> u32(side)) & 1);
+        if (in.border.x > 0.0) {
+            let level = side == 0 || side == 2;
+            on *= dashed(select(local.y, local.x, level), select(in.rect.w, in.rect.z, level), in.border.x);
+        }
+        let ring = clamp(shape.x - inner_coverage(in.pixel, in.rect, in.radii, in.uv), 0.0, 1.0);
+        return to_linear(in.color) * (ring * on * clipped);
+    }
+    if (SHADOW && EDGES && mode > 6.5) {
+        let hollow = vec4<f32>(in.rect.xy + in.uv.xy + vec2<f32>(in.uv.z), max(in.rect.zw - vec2<f32>(in.uv.z * 2.0), vec2<f32>(0.0)));
+        let depth = coverage_of(in.pixel, hollow, max(in.radii - vec4<f32>(in.uv.z), vec4<f32>(0.0))).y;
+        let soft = max(in.uv.w * 0.5, 0.5);
+        return to_linear(in.color) * (smoothstep(-soft, soft, depth) * coverage);
+    }
+    if (GLYPH && mode > 4.5 && mode < 5.5) {
         let glyph_color = textureSampleLevel(emoji, samp, quad_uv, 0.0);
         var inside = 1.0;
         if (EDGES) {
@@ -186,7 +293,11 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     }
     var color = in.color;
     if (RAMP && in.params.z > 0.5) {
-        color = textureSampleLevel(gradients, samp, in.ramp_at, 0.0);
+        var at_ramp = in.ramp_at;
+        if (in.sweep.x > 0.5) {
+            at_ramp = swept(in.ramp_at, in.rect, in.sweep);
+        }
+        color = textureSampleLevel(gradients, samp, at_ramp, 0.0);
     }
     if (IMAGE && mode > 0.5 && mode < 1.5) {
         color = vec4<f32>(sampled.rgb * color.rgb, sampled.a * color.a);

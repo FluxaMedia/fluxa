@@ -21,6 +21,7 @@ pub(super) struct MountedWelcome {
     route: Option<Route>,
     overlays: Vec<layers::Overlay>,
     wordmark: Option<f32>,
+    fonts: u64,
     pointer: Option<fluxa_geom::Pos2>,
     down: bool,
     pub(super) stale: bool,
@@ -55,6 +56,31 @@ fn build_shaper() -> Shaper {
 }
 
 static ADDED: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+
+static SKIN_FONTS: std::sync::Mutex<(u64, Vec<fluxa_skin::Font>)> =
+    std::sync::Mutex::new((0, Vec::new()));
+
+pub(crate) fn skin_fonts(fonts: &[fluxa_skin::Font]) {
+    let mut kept = SKIN_FONTS.lock().unwrap();
+    if kept.1 != fonts {
+        *kept = (kept.0 + 1, fonts.to_vec());
+    }
+}
+
+fn register_skin_fonts(shaper: &fluxa_ui::SharedShaper, known: &mut u64) -> bool {
+    let kept = SKIN_FONTS.lock().unwrap();
+    if *known == kept.0 {
+        return false;
+    }
+    let Ok(mut shaper) = shaper.lock() else {
+        return false;
+    };
+    for font in &kept.1 {
+        shaper.add_family(font.data.to_vec(), &font.family, font.weight);
+    }
+    *known = kept.0;
+    true
+}
 
 pub(crate) fn keep_font(data: Vec<u8>) {
     ADDED.lock().unwrap().push(data);
@@ -139,6 +165,7 @@ impl MountedWelcome {
             mounted: HashMap::default(),
             overlays: layers::Overlay::stack(),
             wordmark,
+            fonts: 0,
             route: None,
             pointer: None,
             down: false,
@@ -168,6 +195,11 @@ impl Gpu {
         timer: &mut FrameTimer,
     ) -> Result<FrameOutput, String> {
         timer.mark("specs");
+        if let Some(mounted) = self.mounted_welcome.as_mut()
+            && register_skin_fonts(&mounted.shaper, &mut mounted.fonts)
+        {
+            mounted.stale = true;
+        }
         let tree = crate::skins::tree(screens, route, extra);
         let bare = tree.is_none() && player.is_some();
         fluxa_ui::set_skin_cue(player.is_some() && !bare);
@@ -702,7 +734,10 @@ mod tests {
         let style = fluxa_text::Style {
             size: 16.0,
             weight: 400.0,
-            line_height: 1.2,
+            line_height: None,
+            italic: false,
+            tracking: 0.0,
+            family: None,
             align: fluxa_text::Align::Start,
             lines: 1,
         };
@@ -715,7 +750,10 @@ mod tests {
         let style = fluxa_text::Style {
             size: 16.0,
             weight: 400.0,
-            line_height: 1.2,
+            line_height: None,
+            italic: false,
+            tracking: 0.0,
+            family: None,
             align: fluxa_text::Align::Start,
             lines: 1,
         };

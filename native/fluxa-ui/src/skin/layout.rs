@@ -1,3 +1,4 @@
+use super::grid::{Cell, GridRules, Tracks};
 use crate::geometry::flex::Insets;
 use crate::gfx::{Pos2, Rect, Vec2};
 use std::collections::HashMap;
@@ -40,6 +41,7 @@ enum Kind {
     Row,
     Column,
     Stack,
+    Grid,
 }
 
 #[derive(Clone, Copy)]
@@ -77,11 +79,17 @@ pub(super) struct Spec {
     margin: Insets,
     padding: Insets,
     gap: f32,
+    gaps: (Option<f32>, Option<f32>),
     wrap: bool,
+    basis: Option<f32>,
+    absolute: bool,
+    offsets: [Option<f32>; 4],
     align: Option<AlignItems>,
     justify: Option<JustifyContent>,
     align_self: Option<AlignSelf>,
     placement: (Option<AlignSelf>, Option<AlignSelf>),
+    tracks: Option<GridRules>,
+    cell: Option<(Cell, Option<AlignSelf>)>,
     children: Arc<Vec<Spec>>,
 }
 
@@ -109,11 +117,17 @@ impl Spec {
             margin: Insets::default(),
             padding: Insets::default(),
             gap: 0.0,
+            gaps: (None, None),
             wrap: false,
+            basis: None,
+            absolute: false,
+            offsets: [None; 4],
             align: None,
             justify: None,
             align_self: None,
             placement: (None, None),
+            tracks: None,
+            cell: None,
             children: Arc::default(),
         }
     }
@@ -134,6 +148,17 @@ impl Spec {
 
     pub fn stack(children: impl IntoIterator<Item = Spec>) -> Self {
         Self::container(Kind::Stack, children)
+    }
+
+    pub fn grid(rules: GridRules, children: impl IntoIterator<Item = Spec>) -> Self {
+        let mut spec = Self::container(Kind::Grid, children);
+        spec.tracks = Some(rules);
+        spec
+    }
+
+    pub fn cell(mut self, cell: Cell, justify: Option<AlignSelf>) -> Self {
+        self.cell = Some((cell, justify));
+        self
     }
 
     pub fn leaf(size: Vec2) -> Self {
@@ -195,6 +220,11 @@ impl Spec {
         self
     }
 
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_size.height = Some(height);
+        self
+    }
+
     pub fn grow(mut self, grow: f32) -> Self {
         self.grow = grow;
         self
@@ -217,6 +247,22 @@ impl Spec {
 
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap.max(0.0);
+        self
+    }
+
+    pub fn gaps(mut self, row: Option<f32>, column: Option<f32>) -> Self {
+        self.gaps = (row, column);
+        self
+    }
+
+    pub fn positioned(mut self, absolute: bool, offsets: [Option<f32>; 4]) -> Self {
+        self.absolute = absolute;
+        self.offsets = offsets;
+        self
+    }
+
+    pub fn basis(mut self, basis: f32) -> Self {
+        self.basis = Some(basis);
         self
     }
 
@@ -270,8 +316,8 @@ impl Spec {
             margin: rect_of(self.margin, |value| LengthPercentageAuto::length(value)),
             padding: rect_of(self.padding, |value| LengthPercentage::length(value)),
             gap: Size {
-                width: LengthPercentage::length(self.gap),
-                height: LengthPercentage::length(self.gap),
+                width: LengthPercentage::length(self.gaps.1.unwrap_or(self.gap).max(0.0)),
+                height: LengthPercentage::length(self.gaps.0.unwrap_or(self.gap).max(0.0)),
             },
             align_items: self.align.unwrap_or(AlignItems::NORMAL),
             justify_content: self.justify.unwrap_or(JustifyContent::NORMAL),
@@ -297,7 +343,34 @@ impl Spec {
                 style.justify_items = AlignItems::START;
                 style.align_items = AlignItems::START;
             }
+            Kind::Grid => {
+                style.display = Display::Grid;
+                if let Some(tracks) = self.tracks.as_ref().map(Tracks::of) {
+                    style.grid_template_columns = tracks.columns;
+                    style.grid_template_rows = tracks.rows;
+                    style.grid_auto_columns = tracks.auto_columns;
+                    style.grid_auto_rows = tracks.auto_rows;
+                    style.grid_auto_flow = tracks.flow;
+                    style.justify_items = tracks.justify_items.unwrap_or(AlignItems::NORMAL);
+                }
+            }
         }
+        if let Some(basis) = self.basis {
+            style.flex_basis = taffy::Dimension::length(basis);
+        }
+        if self.absolute {
+            style.position = Position::Absolute;
+        }
+        let [top, right, bottom, left] = self.offsets.map(|offset| match offset {
+            Some(px) => LengthPercentageAuto::length(px),
+            None => LengthPercentageAuto::auto(),
+        });
+        style.inset = taffy::Rect {
+            left,
+            right,
+            top,
+            bottom,
+        };
         match parent {
             Some(Kind::Stack) => {
                 style.grid_row = line(1);
@@ -310,6 +383,14 @@ impl Spec {
                 if self.grow > 0.0 {
                     style.justify_self = Some(AlignSelf::STRETCH);
                     style.align_self = Some(AlignSelf::STRETCH);
+                }
+            }
+            Some(Kind::Grid) => {
+                style.align_self = self.align_self;
+                if let Some(((column, row), justify)) = &self.cell {
+                    style.grid_column = column.clone();
+                    style.grid_row = row.clone();
+                    style.justify_self = *justify;
                 }
             }
             _ => style.align_self = self.align_self,

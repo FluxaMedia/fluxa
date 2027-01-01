@@ -1,3 +1,6 @@
+use crate::theme::stylesheet::Round;
+use crate::theme::stylesheet::LAYERS;
+use fluxa_scene::{Effect, Filter, Sweep, Tone};
 use super::draw::{Brush, Field, Subject, contains, seek_marks};
 use super::dissolve::{self, Dissolve};
 use super::painted::{OPEN, Pose, Zoom};
@@ -98,6 +101,10 @@ fn stencil(fill: Fill) -> Fill {
     let white = |Rgba([.., alpha]): Rgba| Rgba([255, 255, 255, alpha]);
     match fill {
         Fill::Solid(color) => Fill::Solid(white(color)),
+        Fill::Swept { stops, sweep } => Fill::Swept {
+            stops: stops.map(|(at, color)| (at, white(color))),
+            sweep,
+        },
         Fill::Linear { stops, dir } => Fill::Linear {
             stops: stops.map(|(at, color)| (at, white(color))),
             dir,
@@ -162,6 +169,7 @@ impl MountedSkin {
         style.text_declared.then(|| style.text.to_array()).hash(&mut hasher);
         style.font_size.map(f32::to_bits).hash(&mut hasher);
         style.weight.map(f32::to_bits).hash(&mut hasher);
+        style.letter.hash(&mut hasher);
         style.vars.hash(&mut hasher);
         let key = hasher.finish();
         memo.insert(link.id, key);
@@ -417,6 +425,7 @@ impl MountedSkin {
         let mut deferred: Vec<(&Widget, Vec2, Rect, Option<usize>)> = Vec::new();
         let mut alphas: IdMap<f32> = IdMap::default();
         let mut rounds: IdMap<Shared<[Rounded]>> = IdMap::default();
+        let mut softened: IdMap<Shared<[Effect]>> = IdMap::default();
         let mut zooms: IdMap<Zoom> = IdMap::default();
         let mut plain: IdMap<()> = IdMap::default();
         let mut ring: Option<(u64, Rect, f32)> = None;
@@ -663,7 +672,7 @@ impl MountedSkin {
                 {
                     assets.prefetch_for(Some(source), *target, ArtworkPriority::Prefetch);
                 }
-                let target = focus_target(node);
+                let target = focus_target(node).filter(|_| widget.style.letter.invisible != Some(true));
                 if let Some(recorder) = &mut recorder {
                     recorder.piece(widget, parent, laid, target.clone(), wanted, None);
                 }
@@ -732,7 +741,7 @@ impl MountedSkin {
             if input {
                 fields.push((id, kind));
             }
-            let target = focus_target(node);
+            let target = focus_target(node).filter(|_| widget.style.letter.invisible != Some(true));
             let kept_target = target.clone().filter(|_| recorder.is_some());
             let focused = target.is_some() && focus == Some(id);
             let seek = (widget.role & SEEKS != 0 && !slides)
@@ -911,11 +920,15 @@ impl MountedSkin {
             };
             let corner = style.radius.of(resting_rect.height());
             let corner_now = corner * zoom.scale;
-            let inner = if style.clips_children && corner > 0.0 {
+            let corners = style.radii(resting_rect.height());
+            let inner = if style.clips_children && (corner > 0.0 || style.corners != [None; 4]) {
                 let mut shapes = rounded.as_deref().map_or_else(Vec::new, <[_]>::to_vec);
                 shapes.push(Rounded {
                     rect: scene_rect(rect),
-                    radii: [corner_now; 4],
+                    radii: match style.corners {
+                        [None, None, None, None] => [corner_now; 4],
+                        _ => corners.map(|corner| corner * zoom.scale),
+                    },
                 });
                 Some(Shared::from(shapes))
             } else {
@@ -923,6 +936,22 @@ impl MountedSkin {
             };
             if let Some(inner) = inner {
                 rounds.insert(widget.id, inner);
+            }
+            let inherited = parent.and_then(|id| softened.get(&id).cloned());
+            let effects = if style.layers.iter().any(Option::is_some) {
+                let mut path = inherited.as_deref().map_or_else(Vec::new, <[_]>::to_vec);
+                path.extend(style.layers.iter().enumerate().rev().filter_map(|(at, filter)| {
+                    Some(Effect {
+                        key: widget.id as u64 * LAYERS as u64 + at as u64,
+                        filter: (*filter)?,
+                    })
+                }));
+                Some(Shared::from(path))
+            } else {
+                inherited
+            };
+            if let Some(effects) = &effects {
+                softened.insert(widget.id, effects.clone());
             }
             let fade = input_state.opacity * alpha;
             let art = if node.kind == "image" {
@@ -957,6 +986,15 @@ impl MountedSkin {
                     }
                 }
                 (texture, source, target)
+            } else if let Some(url) = style.picture {
+                let fitted = matches!(style.picture_size, Some("cover" | "contain"));
+                let target = if fitted {
+                    crate::artwork_target_size(laid.size(), scale)
+                } else {
+                    [2048, 2048]
+                };
+                let texture = assets.texture_for(Some(url), target, ArtworkPriority::Visible);
+                (texture, Some(url.into()), target)
             } else {
                 (None, None, [0, 0])
             };
@@ -1147,6 +1185,7 @@ impl MountedSkin {
                 art_key,
                 edit_key,
                 (dressing_key, [tint, ink, edge], video_key),
+                effect_key(effects.as_deref()),
             );
             if let Some(pill) = pill {
                 let under = group.map_or(widget.order.get(), |(_, under, _)| under);
@@ -1266,12 +1305,18 @@ impl MountedSkin {
             } else {
                 look.radius.of(rect.height())
             };
+            let radii = if input {
+                [radius; 4]
+            } else {
+                look.radii(rect.height())
+            };
+            let sides = look.sides().filter(|_| !focused || !input);
             let border = if focused && input {
                 Some(Border {
                     width: crate::vars::px("focus-ring-width").max(1.0),
                     color: rgba(crate::text_primary()),
                 })
-            } else if look.stroke > 0.0 {
+            } else if look.stroke > 0.0 && sides.is_none() {
                 Some(Border {
                     width: look.stroke,
                     color: rgba(look.border),
@@ -1282,13 +1327,16 @@ impl MountedSkin {
             let fill = if search && style.fill == Color32::TRANSPARENT {
                 Fill::Solid(rgba(crate::geometry::metrics::ink(crate::theme::style::tone::faint())))
             } else if let Some(gradient) = look.gradient {
-                Fill::linear(
-                    &gradient.stops[..gradient.len]
-                        .iter()
-                        .map(|(at, color)| (*at, rgba(*color)))
-                        .collect::<Vec<_>>(),
-                    gradient.angle,
-                )
+                let stops: Vec<_> = gradient.stops[..gradient.len]
+                    .iter()
+                    .map(|(at, color)| (*at, rgba(*color)))
+                    .collect();
+                match gradient.sweep {
+                    None => Fill::linear(&stops, gradient.angle),
+                    Some(Round::Ellipse) => Fill::swept(&stops, Sweep::Ellipse),
+                    Some(Round::Circle) => Fill::swept(&stops, Sweep::Circle),
+                    Some(Round::Conic) => Fill::swept(&stops, Sweep::Conic(gradient.angle)),
+                }
             } else {
                 Fill::Solid(rgba(look.fill))
             };
@@ -1297,6 +1345,7 @@ impl MountedSkin {
                 && border.is_none()
                 && look.backdrop <= 0.0
                 && !contains(node)
+                && look.fit.is_none()
                 && art.0.is_some()
                 && assets.texture_opaque(art.1.as_deref());
             let screen = Vec2::new(viewport.width + viewport.side_inset, viewport.height);
@@ -1317,7 +1366,7 @@ impl MountedSkin {
                     0,
                     Primitive::Quad {
                         rect: scene_rect(rect),
-                        radii: [radius; 4],
+                        radii,
                         fill,
                         border: under,
                         picture,
@@ -1370,7 +1419,11 @@ impl MountedSkin {
                 brush.fade = 1.0;
             } else if let (Some(texture), source, target) = &art {
                 brush.fade = arrived;
-                subject.image(&mut brush, assets, 3, *texture, source.as_deref(), *target);
+                if node.kind != "image" && look.picture.is_some() {
+                    subject.tiled(&mut brush, assets, radii, *texture, source.as_deref());
+                } else {
+                    subject.image(&mut brush, assets, 3, *texture, source.as_deref(), *target);
+                }
                 brush.fade = 1.0;
             } else if let Some(url) = plane {
                 subject.plane(&mut brush, url);
@@ -1383,13 +1436,16 @@ impl MountedSkin {
                     9,
                     Primitive::Quad {
                         rect: scene_rect(rect),
-                        radii: [radius; 4],
+                        radii,
                         fill: Fill::NONE,
                         border,
                         picture: None,
                         backdrop: 0.0,
                     },
                 );
+            }
+            if let Some(sides) = sides {
+                brush.edges(rect, radii, sides, look.dash);
             }
             if node.kind == "qr" {
                 brush.qr(node, rect);
@@ -1406,6 +1462,29 @@ impl MountedSkin {
                 subject.dressing(&mut brush, assets, card.as_deref(), *rank);
             }
             brush.shadow(rect, radius, &look);
+            brush.inset_shadow(rect, radii, &look);
+            if let Some(tone) = look.letter.tone.filter(|tone| *tone != Tone::IDENTITY) {
+                for (_, node) in &mut brush.parts {
+                    if !matches!(node.primitive, Primitive::Hole { .. }) {
+                        let inner = Box::new(node.primitive.clone());
+                        node.primitive = Primitive::Toned { tone, inner };
+                    }
+                }
+            }
+            if let Some(effects) = &effects {
+                for (_, node) in &mut brush.parts {
+                    if !matches!(node.primitive, Primitive::Hole { .. }) {
+                        let inner = Box::new(node.primitive.clone());
+                        node.primitive = Primitive::Layered {
+                            effects: effects.to_vec().into(),
+                            inner,
+                        };
+                    }
+                }
+            }
+            if look.letter.invisible == Some(true) {
+                brush.parts.clear();
+            }
             let painted = Painted {
                 key: paint_key,
                 style: resolved,
@@ -1507,4 +1586,24 @@ impl MountedSkin {
         }
         frame
     }
+}
+
+fn effect_key(effects: Option<&[Effect]>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let Some(effects) = effects else {
+        return 0;
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for effect in effects {
+        effect.key.hash(&mut hasher);
+        match effect.filter {
+            Filter::Blur(blur) => blur.to_bits().hash(&mut hasher),
+            Filter::Shadow {
+                offset,
+                blur,
+                color,
+            } => (offset.map(f32::to_bits), blur.to_bits(), color.0).hash(&mut hasher),
+        }
+    }
+    hasher.finish()
 }

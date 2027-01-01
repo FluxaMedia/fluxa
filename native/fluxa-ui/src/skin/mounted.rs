@@ -184,6 +184,7 @@ pub struct MountedSkin {
     scale: f32,
     wordmark_aspect: f32,
     placed: Placed,
+    queried: Vec<(usize, Vec2)>,
     solver: SolverSlot,
     catalog: Catalog,
     ids: HashMap<String, usize, crate::util::fast::Build>,

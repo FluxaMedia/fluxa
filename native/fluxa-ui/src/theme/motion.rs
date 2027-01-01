@@ -4,7 +4,9 @@ use crate::gfx::Id;
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_reduce_motion(reduced: bool) {
-    REDUCED.store(reduced, std::sync::atomic::Ordering::Relaxed);
+    if REDUCED.swap(reduced, std::sync::atomic::Ordering::Relaxed) != reduced {
+        crate::theme::stylesheet::invalidate();
+    }
 }
 
 pub fn reduce_motion() -> bool {

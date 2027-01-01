@@ -172,6 +172,7 @@ pub(super) fn apply_theme(active: Option<&Skin>) {
             }),
     );
     let custom = CUSTOM_CSS.lock().map(|css| css.clone()).unwrap_or_default();
+    crate::render::gpu::skin_fonts(active.map(Skin::fonts).unwrap_or_default());
     let theme = active.and_then(Skin::theme).unwrap_or_default();
     let own = if super::safe::paused() {
         String::new()

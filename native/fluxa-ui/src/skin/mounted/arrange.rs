@@ -49,7 +49,7 @@ impl Drop for SolverSlot {
 }
 
 fn in_paint_order<'a>(widgets: &'a [Widget], into: &mut Vec<&'a Widget>, fixed: &mut Vec<&'a Widget>, floats: &mut Vec<&'a Widget>) {
-    for widget in widgets {
+    for widget in stacked(widgets) {
         if widget.role & FIXED != 0 {
             fixed.push(widget);
         } else if widget.role & FLOATS != 0 {
@@ -63,9 +63,17 @@ fn in_paint_order<'a>(widgets: &'a [Widget], into: &mut Vec<&'a Widget>, fixed: 
 
 fn subtree<'a>(widget: &'a Widget, into: &mut Vec<&'a Widget>) {
     into.push(widget);
-    for child in &widget.children {
+    for child in stacked(&widget.children) {
         subtree(child, into);
     }
+}
+
+fn stacked(widgets: &[Widget]) -> Vec<&Widget> {
+    let mut sorted: Vec<&Widget> = widgets.iter().collect();
+    if sorted.iter().any(|widget| widget.style.z.is_some()) {
+        sorted.sort_by_key(|widget| widget.style.z.unwrap_or(0));
+    }
+    sorted
 }
 
 fn misfit_grids(widgets: &[Widget], placed: &Placed, into: &mut Vec<usize>) {
@@ -162,6 +170,12 @@ impl MountedSkin {
         }
     }
 
+    fn requeried(&self) -> bool {
+        self.queried.iter().any(|(id, size)| {
+            self.placed.get(id).map_or(Vec2::ZERO, |rect| rect.size()) != *size
+        })
+    }
+
     pub(super) fn settled(&self, viewport: Viewport) -> bool {
         self.every_track(viewport, |view, track, pins| view.covers(track, pins))
     }
@@ -234,6 +248,7 @@ impl MountedSkin {
             && !source_changed
             && self.viewport == Some(viewport);
         let mut rebuild = prepare
+            || self.requeried()
             || source_changed
             || restyle
             || !invalid.is_empty()
@@ -259,6 +274,8 @@ impl MountedSkin {
         let mut cards = CARDS_PER_FRAME;
         let mut short = false;
         for _ in 0..SETTLE_PASSES {
+            let requery = self.requeried();
+            rebuild |= requery;
             let seen = if rebuild {
                 rebuilt = true;
                 let pins = self.pins.borrow().clone();
@@ -281,7 +298,9 @@ impl MountedSkin {
                     row_offsets: &self.row_offsets,
                     float: self.float.get(),
                     stale: &invalid,
-                    restyle,
+                    restyle: restyle || requery,
+                    containers: Vec::new(),
+                    queried: Vec::new(),
                     ordinal: 0,
                     scroller: (Scroller::Screen, None),
                     item: None,
@@ -310,6 +329,15 @@ impl MountedSkin {
                 cards = pass.cards;
                 short = pass.short;
                 let seen = std::mem::take(&mut pass.seen);
+                let queried = std::mem::take(&mut pass.queried);
+                if pass.restyle {
+                    self.queried = queried;
+                } else {
+                    for (id, width) in queried {
+                        self.queried.retain(|(known, _)| *known != id);
+                        self.queried.push((id, width));
+                    }
+                }
                 self.animating |= pass.tweening;
                 crumble::settle(&self.roots, doomed, self.ghosts.get_mut());
                 restyle = false;
@@ -334,12 +362,12 @@ impl MountedSkin {
                 invalidate(&self.roots, id);
             }
             unsolved = !invalid.is_empty();
-            if !unsolved && self.filled(viewport) {
+            if !unsolved && self.filled(viewport) && !self.requeried() {
                 break;
             }
             rebuild = prepare || source_changed || unsolved || !self.settled(viewport);
         }
-        self.behind = short || rebuilt && !prepare;
+        self.behind = short || rebuilt && !prepare || self.requeried();
         self.source = Some(source.clone());
         self.viewport = Some(viewport);
         self.style_generation = style_generation;

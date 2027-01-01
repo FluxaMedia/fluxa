@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::stylesheet::Fit;
 
 const DRESSING_SLOT: u32 = 1 << 16;
 const SHADOW_SLOT: u32 = 63;
@@ -69,21 +70,44 @@ impl Brush {
     }
 
     pub(super) fn shadow(&mut self, rect: Rect, radius: f32, look: &Style) {
-        let Some(glow) = look.shadow.filter(|glow| glow.color.a() > 0) else {
-            return;
-        };
-        let cast = rect.translate(Vec2::new(glow.x, glow.y)).expand(glow.spread);
-        self.push(
-            SHADOW_SLOT,
-            Primitive::Shadow {
-                rect: scene_rect(cast),
-                radius: radius + glow.spread,
-                blur: glow.blur,
-                color: rgba(glow.color),
-            },
-        );
-        if let Some((_, node)) = self.parts.last_mut() {
-            node.layer -= 1;
+        let [second, third] = look.more_shadows;
+        let glows = [look.shadow, second, third];
+        for (slot, glow) in (0..).zip(glows) {
+            let Some(glow) = glow.filter(|glow| !glow.inset && glow.color.a() > 0) else {
+                continue;
+            };
+            let cast = rect.translate(Vec2::new(glow.x, glow.y)).expand(glow.spread);
+            self.push(
+                SHADOW_SLOT - slot,
+                Primitive::Shadow {
+                    rect: scene_rect(cast),
+                    radius: radius + glow.spread,
+                    blur: glow.blur,
+                    color: rgba(glow.color),
+                },
+            );
+            if let Some((_, node)) = self.parts.last_mut() {
+                node.layer -= 1;
+            }
+        }
+    }
+
+    pub(super) fn inset_shadow(&mut self, rect: Rect, radii: [f32; 4], look: &Style) {
+        let [second, third] = look.more_shadows;
+        for glow in [third, second, look.shadow].into_iter().flatten() {
+            if glow.inset && glow.color.a() > 0 {
+                self.push(
+                    1,
+                    Primitive::Inset {
+                        rect: scene_rect(rect),
+                        radii,
+                        offset: [glow.x, glow.y],
+                        spread: glow.spread,
+                        blur: glow.blur,
+                        color: rgba(glow.color),
+                    },
+                );
+            }
         }
     }
 
@@ -165,6 +189,42 @@ pub(super) fn contains(node: &Resolved) -> bool {
     matches!(prop(node, "fit").as_ref(), "contain" | "intrinsic")
 }
 
+impl Brush {
+    pub(super) fn edges(
+        &mut self,
+        rect: Rect,
+        radii: [f32; 4],
+        sides: [(f32, Color32); 4],
+        dash: Option<f32>,
+    ) {
+        let widths = sides.map(|(width, _)| width.max(0.0));
+        let dash = dash.unwrap_or(0.0) * widths.into_iter().fold(0.0, f32::max);
+        let mut colors: Vec<(Color32, u8)> = Vec::with_capacity(4);
+        for (side, (width, color)) in sides.into_iter().enumerate() {
+            if width <= 0.0 || color.a() == 0 {
+                continue;
+            }
+            match colors.iter_mut().find(|(known, _)| *known == color) {
+                Some((_, mask)) => *mask |= 1 << side,
+                None => colors.push((color, 1 << side)),
+            }
+        }
+        for (slot, (color, mask)) in (10..).zip(colors) {
+            self.push(
+                slot,
+                Primitive::Ring {
+                    rect: scene_rect(rect),
+                    radii,
+                    widths,
+                    sides: mask,
+                    dash,
+                    color: rgba(color),
+                },
+            );
+        }
+    }
+}
+
 pub(super) struct Subject<'a> {
     pub(super) node: &'a Resolved,
     pub(super) look: &'a Style,
@@ -191,7 +251,13 @@ impl Subject<'_> {
             Some(_) if empty => prop(node, "placeholder").into_owned(),
             Some(field) if field.secret => "•".repeat(value.chars().count()),
             Some(_) => value.to_string(),
-            None => node.text.clone().unwrap_or_default(),
+            None => {
+                let text = node.text.clone().unwrap_or_default();
+                match self.look.letter.casing {
+                    Some(casing) => casing.apply(text),
+                    None => text,
+                }
+            }
         };
         let area = match &field {
             Some(field) if field.search => {
@@ -211,12 +277,17 @@ impl Subject<'_> {
         if prop(node, "center") == "true" {
             text_style.align = Align::Center;
         }
+        let unwrapped = self.look.letter.nowrap == Some(true) && text_style.lines == 0;
         let shaped = self.shaper.lock().unwrap().shape(
             &content,
             text_style,
-            field.is_none().then(|| area.width().max(1.0)),
+            (field.is_none() && !unwrapped).then(|| area.width().max(1.0)),
         );
-        let origin = [area.left(), area.center().y - shaped.height * 0.5];
+        let left = match text_style.align {
+            Align::Center if unwrapped => area.center().x - shaped.width * 0.5,
+            _ => area.left(),
+        };
+        let origin = [left, area.center().y - shaped.height * 0.5];
         let ink = if field.is_some() && empty {
             crate::geometry::metrics::theme().text_muted
         } else if self.look.text_declared || field.is_some() {
@@ -234,6 +305,16 @@ impl Subject<'_> {
                 self.shaper.lock().unwrap().shape(&head, text_style, None).width
             };
             self.caret(brush, field.edit, chars, origin, shaped.height, measure);
+        }
+        let thick = (text_style.size / 14.0).max(self.scale.recip());
+        let letter = self.look.letter;
+        let marks = [(letter.underline, 0.12), (letter.strike, -0.3)];
+        for (slot, (_, drop)) in (3..).zip(marks.iter().filter(|(on, _)| *on == Some(true))) {
+            for [x, baseline, width] in &shaped.rules {
+                let y = origin[1] + baseline + text_style.size * drop;
+                let rule = fluxa_scene::Rect::new(origin[0] + x, y, *width, thick);
+                brush.quad(slot, rule, 0.0, rgba(ink));
+            }
         }
         brush.push(
             2,
@@ -332,8 +413,12 @@ impl Subject<'_> {
     ) {
         let (node, rect) = (self.node, self.rect);
         let size = assets.texture_size(source).unwrap_or(target);
-        let contain = contains(node);
-        let (dest, uv) = if contain {
+        let fit = self.look.fit;
+        let contain = fit.map_or_else(|| contains(node), |fit| fit == Fit::Contain);
+        let cover = fit.map_or_else(|| prop(node, "fit") == "cover", |fit| fit == Fit::Cover);
+        let (dest, uv) = if fit == Some(Fit::Fill) {
+            (rect, crate::render::paint::full_uv())
+        } else if contain {
             let mut fitted = crate::widgets::kit::fit_inside(rect, size);
             if prop(node, "position") == "start" {
                 fitted = fitted.translate(Vec2::new(
@@ -342,7 +427,7 @@ impl Subject<'_> {
                 ));
             }
             (fitted, crate::render::paint::full_uv())
-        } else if prop(node, "fit") == "cover" {
+        } else if cover {
             let profile = assets.artwork_focus(source);
             let mut focus = crate::render::paint::framed_focus(size, rect, profile.as_deref());
             if profile.is_none() {
@@ -358,6 +443,38 @@ impl Subject<'_> {
             capped(self.radius, dest)
         };
         brush.picture(slot, scene_rect(dest), radius, Rgba::WHITE, texture_key(texture), scene_rect(uv));
+    }
+
+    pub(super) fn tiled(
+        &self,
+        brush: &mut Brush,
+        assets: &impl HomeAssets,
+        radii: [f32; 4],
+        texture: TextureId,
+        source: Option<&str>,
+    ) {
+        let Some(natural) = assets.texture_size(source) else {
+            return;
+        };
+        let natural = Vec2::new(natural[0] as f32, natural[1] as f32);
+        let outer = brush.rounded.clone();
+        let mut shapes = outer.as_deref().map_or_else(Vec::new, <[_]>::to_vec);
+        shapes.push(Rounded {
+            rect: scene_rect(self.rect),
+            radii,
+        });
+        brush.rounded = Some(Shared::from(shapes));
+        let tiles = tiles::tiles(
+            self.rect,
+            natural,
+            self.look.picture_size,
+            self.look.picture_at,
+            self.look.picture_repeat,
+        );
+        for (slot, tile) in (DRESSING_SLOT / 2..).zip(tiles) {
+            brush.picture(slot, scene_rect(tile), 0.0, Rgba::WHITE, texture_key(texture), FULL_UV);
+        }
+        brush.rounded = outer;
     }
 
     pub(super) fn plane(&self, brush: &mut Brush, url: String) {
@@ -494,7 +611,10 @@ impl Subject<'_> {
             TextStyle {
                 size: crate::vars::px("control-text-sm"),
                 weight: 500.0,
-                line_height: 1.2,
+                line_height: None,
+                italic: false,
+                tracking: 0.0,
+                family: None,
                 align: Align::Start,
                 lines: 1,
             },

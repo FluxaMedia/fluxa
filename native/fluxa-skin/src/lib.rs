@@ -1,3 +1,4 @@
+mod assets;
 mod blocks;
 mod contract;
 mod expr;
@@ -7,6 +8,7 @@ mod markup;
 mod package;
 mod resolve;
 
+pub use assets::Font;
 pub use blocks::files_from_css;
 pub use contract::{Contract, contract};
 pub use expr::{Expr, Scope, Template, display, restamp, sign, truthy};

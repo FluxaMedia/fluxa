@@ -151,18 +151,38 @@ impl Widget {
             .iter()
             .filter(|child| shown.is_none_or(|page| std::ptr::eq(*child, page)))
             .filter_map(|child| child.layout(view, shaper, scale, wordmark_aspect, safe));
+        let templated = skin.kind == "grid"
+            && style.columns.is_none()
+            && style.column_width.is_none()
+            && (style.grid.columns.is_some() || style.grid.areas.is_some());
+        let boxed = style.grid.display == Some(true)
+            && matches!(skin.kind.as_str(), "row" | "column" | "page" | "stack");
         let mut layout = match skin.kind.as_str() {
+            _ if templated || boxed => {
+                let cells = self.children.iter().filter_map(|child| {
+                    let spec = child.layout(view, shaper, scale, wordmark_aspect, safe)?;
+                    let rules = child.style.grid;
+                    Some(spec.cell(
+                        crate::skin::grid::cell(&rules, style.grid.areas),
+                        rules.justify_self.and_then(crate::skin::grid::alignment),
+                    ))
+                });
+                Spec::grid(style.grid, cells)
+            }
             "pager" => Spec::column(children),
             "row" | "column" | "page" => {
                 let row = style.direction.map_or(skin.kind == "row", |direction| {
                     direction == crate::theme::stylesheet::Direction::Row
                 });
-                if row && prop(skin, "wrap") == "true" {
-                    Spec::row(children).wrap()
-                } else if row {
+                let line = if row {
                     Spec::row(children)
                 } else {
                     Spec::column(children)
+                };
+                if style.wrap.unwrap_or(row && prop(skin, "wrap") == "true") {
+                    line.wrap()
+                } else {
+                    line
                 }
             }
             "grid" => {
@@ -217,6 +237,10 @@ impl Widget {
             "text" => {
                 let shaper = shaper.clone();
                 let text = skin.text.clone().unwrap_or_default();
+                let text = match style.letter.casing {
+                    Some(casing) => casing.apply(text),
+                    None => text,
+                };
                 let text_style = self.text_style(&self.style);
                 let wordmark = wordmark_aspect;
                 let logo = prop(skin, "logo") == "wordmark";
@@ -226,19 +250,23 @@ impl Widget {
                     text.hash(&mut hasher);
                     text_style.size.to_bits().hash(&mut hasher);
                     text_style.weight.to_bits().hash(&mut hasher);
-                    text_style.line_height.to_bits().hash(&mut hasher);
+                    text_style.line_height.map(f32::to_bits).hash(&mut hasher);
+                    text_style.tracking.to_bits().hash(&mut hasher);
+                    text_style.family.hash(&mut hasher);
                     (text_style.align as u8).hash(&mut hasher);
                     text_style.lines.hash(&mut hasher);
+                    style.letter.nowrap.hash(&mut hasher);
                     logo.hash(&mut hasher);
                     wordmark.to_bits().hash(&mut hasher);
                     hasher.finish()
                 };
                 let clamped = text_style.lines > 0;
+                let unwrapped = style.letter.nowrap == Some(true) && !clamped;
                 let spec = Spec::measured(key, move |width| {
                     let (shaped_width, shaped_height) = shaper.lock().unwrap().measure(
                         &text,
                         text_style,
-                        width.filter(|w| w.is_finite()),
+                        width.filter(|w| w.is_finite() && !unwrapped),
                     );
                     let size = Vec2::new(shaped_width.ceil(), shaped_height);
                     if logo {
@@ -307,11 +335,26 @@ impl Widget {
         } else if let Some(share) = style.height_vh {
             layout = layout.height(share * view.y + rise);
         }
-        if let Some(width) = style.min_width {
+        let limits = [
+            style.min_width,
+            style.max_width,
+            style.min_height,
+            style.max_height,
+        ];
+        let [min_w, max_w, min_h, max_h] = std::array::from_fn(|i| {
+            limits[i].or_else(|| calc_size(style.bound_calc[i], view, None))
+        });
+        if let Some(width) = min_w {
             layout = layout.min_width(width);
         }
-        if let Some(width) = style.max_width {
+        if let Some(width) = max_w {
             layout = layout.max_width(width);
+        }
+        if let Some(height) = min_h {
+            layout = layout.min_height(height);
+        }
+        if let Some(height) = max_h {
+            layout = layout.max_height(height);
         }
         let padding = skin
             .padding
@@ -334,7 +377,8 @@ impl Widget {
                 grid_cells(skin, style, view, self.room).1
             } else {
                 skin.gap.unwrap_or(style.gap)
-            });
+            })
+            .gaps(style.row_gap, style.column_gap);
         if matches!(skin.kind.as_str(), "page" | "grid") && skin.width.or(style.width).is_none() {
             layout = layout.align_self(AlignSelf::STRETCH);
         }
@@ -348,12 +392,13 @@ impl Widget {
             layout = layout.placed(place.horizontal.map(map), place.vertical.map(map));
         }
         let overlap = style.overlap_vh.max(0.0) * view.y;
-        if overlap > 0.0 || bleed != Insets::default() {
+        let [top, right, bottom, left] = style.margin;
+        if overlap > 0.0 || bleed != Insets::default() || style.margin != [0.0; 4] {
             layout = layout.margin(Insets {
-                left: -bleed.left,
-                right: -bleed.right,
-                top: -bleed.top - overlap,
-                bottom: -bleed.bottom,
+                left: left - bleed.left,
+                right: right - bleed.right,
+                top: top - bleed.top - overlap,
+                bottom: bottom - bleed.bottom,
             });
         }
         if matches!(skin.kind.as_str(), "icon" | "qr") {
@@ -408,6 +453,23 @@ impl Widget {
                 StyleJustify::SpaceEvenly => JustifyContent::SPACE_EVENLY,
             });
         }
+        if let Some(align) = style.align_self {
+            layout = layout.align_self(match align {
+                Alignment::Start => AlignSelf::START,
+                Alignment::Center => AlignSelf::CENTER,
+                Alignment::End => AlignSelf::END,
+                Alignment::Stretch => AlignSelf::STRETCH,
+            });
+        }
+        if style.absolute.is_some() || style.offsets != [None; 4] {
+            layout = layout.positioned(style.absolute == Some(true), style.offsets);
+        }
+        if let Some(basis) = style.basis {
+            layout = layout.basis(basis);
+        }
+        if let Some(shrink) = style.shrink {
+            layout = layout.shrink(shrink);
+        }
         if prop(skin, "lift") == "true" {
             layout = Spec::column([layout]).padding(Insets {
                 left: 0.0,
@@ -426,14 +488,15 @@ impl Widget {
             .style
             .as_deref()
             .is_some_and(|style| style.split_whitespace().any(|word| word == "section"));
+        let size = style.font_size.unwrap_or_else(|| {
+            if section {
+                crate::vars::px("screen-section-title-size")
+            } else {
+                kind.size()
+            }
+        });
         TextStyle {
-            size: style.font_size.unwrap_or_else(|| {
-                if section {
-                    crate::vars::px("screen-section-title-size")
-                } else {
-                    kind.size()
-                }
-            }),
+            size,
             weight: style.weight.unwrap_or(
                 if section || matches!(kind, Type::Headline | Type::Title | Type::Label) {
                     700.0
@@ -441,9 +504,18 @@ impl Widget {
                     400.0
                 },
             ),
-            line_height: 1.2,
+            line_height: style.letter.line_height.map(|line| line.factor(size)),
+            italic: style.letter.italic == Some(true),
+            tracking: style.letter.tracking.unwrap_or(0.0),
+            family: style.letter.family,
             align: Align::Start,
-            lines: prop(&self.skin, "lines").parse().unwrap_or(0),
+            lines: match (style.letter.nowrap, style.ellipsis) {
+                (Some(true), Some(true)) => 1,
+                _ => style.lines.map_or_else(
+                    || prop(&self.skin, "lines").parse().unwrap_or(0),
+                    |lines| lines as _,
+                ),
+            },
         }
     }
 }

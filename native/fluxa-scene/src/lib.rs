@@ -85,6 +85,17 @@ pub enum Fill {
         stops: [(f32, Rgba); MAX_STOPS],
         dir: [f32; 2],
     },
+    Swept {
+        stops: [(f32, Rgba); MAX_STOPS],
+        sweep: Sweep,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sweep {
+    Ellipse,
+    Circle,
+    Conic(f32),
 }
 
 impl Fill {
@@ -95,12 +106,31 @@ impl Fill {
                 stops: stops.map(|(at, color)| (at, color.faded(opacity))),
                 dir,
             },
+            Self::Swept { stops, sweep } => Self::Swept {
+                stops: stops.map(|(at, color)| (at, color.faded(opacity))),
+                sweep,
+            },
         }
     }
 
     pub const NONE: Self = Self::Solid(Rgba::TRANSPARENT);
 
     pub fn linear(stops: &[(f32, Rgba)], angle_degrees: f32) -> Self {
+        let radians = angle_degrees.to_radians();
+        Self::Linear {
+            stops: Self::ramp_of(stops),
+            dir: [radians.sin(), -radians.cos()],
+        }
+    }
+
+    pub fn swept(stops: &[(f32, Rgba)], sweep: Sweep) -> Self {
+        Self::Swept {
+            stops: Self::ramp_of(stops),
+            sweep,
+        }
+    }
+
+    fn ramp_of(stops: &[(f32, Rgba)]) -> [(f32, Rgba); MAX_STOPS] {
         let count = stops.len().clamp(1, MAX_STOPS);
         let last = stops
             .get(count - 1)
@@ -111,17 +141,13 @@ impl Fill {
             floor = stop.0.clamp(floor, 1.0);
             *slot = (floor, stop.1);
         }
-        let radians = angle_degrees.to_radians();
-        Self::Linear {
-            stops: picked,
-            dir: [radians.sin(), -radians.cos()],
-        }
+        picked
     }
 
     pub fn sample(&self, t: f32) -> [f32; 4] {
         match *self {
             Self::Solid(color) => color.premultiplied(),
-            Self::Linear { stops, .. } => {
+            Self::Linear { stops, .. } | Self::Swept { stops, .. } => {
                 let mut segment = 0;
                 for k in 0..MAX_STOPS - 1 {
                     if t >= stops[k + 1].0 {
@@ -137,6 +163,125 @@ impl Fill {
                 std::array::from_fn(|i| from[i] + (to[i] - from[i]) * f)
             }
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tone {
+    pub matrix: [[f32; 4]; 3],
+    pub alpha: f32,
+}
+
+impl Tone {
+    pub const IDENTITY: Self = Self {
+        matrix: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ],
+        alpha: 1.0,
+    };
+
+    pub fn bits(self) -> ([[u32; 4]; 3], u32) {
+        (
+            self.matrix.map(|row| row.map(f32::to_bits)),
+            self.alpha.to_bits(),
+        )
+    }
+
+    pub fn then(self, next: Self) -> Self {
+        let matrix = std::array::from_fn(|row| {
+            std::array::from_fn(|column| {
+                let mixed: f32 = (0..3)
+                    .map(|k| next.matrix[row][k] * self.matrix[k][column])
+                    .sum();
+                if column == 3 {
+                    mixed + next.matrix[row][3]
+                } else {
+                    mixed
+                }
+            })
+        });
+        Self {
+            matrix,
+            alpha: self.alpha * next.alpha,
+        }
+    }
+
+    fn linear(rows: [[f32; 3]; 3], offset: f32) -> Self {
+        Self {
+            matrix: rows.map(|[r, g, b]| [r, g, b, offset]),
+            alpha: 1.0,
+        }
+    }
+
+    fn scaled(amount: f32, offset: f32) -> Self {
+        Self::linear(
+            [[amount, 0.0, 0.0], [0.0, amount, 0.0], [0.0, 0.0, amount]],
+            offset,
+        )
+    }
+
+    pub fn brightness(amount: f32) -> Self {
+        Self::scaled(amount, 0.0)
+    }
+
+    pub fn contrast(amount: f32) -> Self {
+        Self::scaled(amount, 0.5 - 0.5 * amount)
+    }
+
+    pub fn invert(amount: f32) -> Self {
+        let amount = amount.clamp(0.0, 1.0);
+        Self::scaled(1.0 - 2.0 * amount, amount)
+    }
+
+    pub fn opacity(amount: f32) -> Self {
+        Self {
+            alpha: amount.clamp(0.0, 1.0),
+            ..Self::IDENTITY
+        }
+    }
+
+    pub fn saturate(s: f32) -> Self {
+        Self::linear(
+            [
+                [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
+                [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],
+                [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s],
+            ],
+            0.0,
+        )
+    }
+
+    pub fn sepia(amount: f32) -> Self {
+        let keep = 1.0 - amount.clamp(0.0, 1.0);
+        let full = [
+            [0.393, 0.769, 0.189],
+            [0.349, 0.686, 0.168],
+            [0.272, 0.534, 0.131],
+        ];
+        Self::linear(
+            std::array::from_fn(|row| {
+                std::array::from_fn(|column| {
+                    let own = if row == column { 1.0 } else { 0.0 };
+                    full[row][column] + (own - full[row][column]) * keep
+                })
+            }),
+            0.0,
+        )
+    }
+
+    pub fn hue_rotate(degrees: f32) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let mix = |base: f32, by_cos: f32, by_sin: f32| base + by_cos * cos + by_sin * sin;
+        Self::linear(
+            [
+                [mix(0.213, 0.787, -0.213), mix(0.715, -0.715, -0.715), mix(0.072, -0.072, 0.928)],
+                [mix(0.213, -0.213, 0.143), mix(0.715, 0.285, 0.140), mix(0.072, -0.072, -0.283)],
+                [mix(0.213, -0.213, -0.787), mix(0.715, -0.715, 0.715), mix(0.072, 0.928, 0.072)],
+            ],
+            0.0,
+        )
     }
 }
 
@@ -168,11 +313,35 @@ pub enum Primitive {
         blur: f32,
         color: Rgba,
     },
+    Ring {
+        rect: Rect,
+        radii: [f32; 4],
+        widths: [f32; 4],
+        sides: u8,
+        dash: f32,
+        color: Rgba,
+    },
+    Inset {
+        rect: Rect,
+        radii: [f32; 4],
+        offset: [f32; 2],
+        spread: f32,
+        blur: f32,
+        color: Rgba,
+    },
     Text {
         origin: [f32; 2],
         shaped: Arc<Shaped>,
         color: Rgba,
         scale: f32,
+    },
+    Toned {
+        tone: Tone,
+        inner: Box<Primitive>,
+    },
+    Layered {
+        effects: Arc<[Effect]>,
+        inner: Box<Primitive>,
     },
     Turned {
         pivot: [f32; 2],
@@ -240,6 +409,36 @@ impl Primitive {
                 blur,
                 color: color.faded(opacity),
             },
+            Self::Ring {
+                rect,
+                radii,
+                widths,
+                sides,
+                dash,
+                color,
+            } => Self::Ring {
+                rect,
+                radii,
+                widths,
+                sides,
+                dash,
+                color: color.faded(opacity),
+            },
+            Self::Inset {
+                rect,
+                radii,
+                offset,
+                spread,
+                blur,
+                color,
+            } => Self::Inset {
+                rect,
+                radii,
+                offset,
+                spread,
+                blur,
+                color: color.faded(opacity),
+            },
             Self::Text {
                 origin,
                 shaped,
@@ -250,6 +449,14 @@ impl Primitive {
                 shaped,
                 color: color.faded(opacity),
                 scale,
+            },
+            Self::Toned { tone, inner } => Self::Toned {
+                tone,
+                inner: Box::new(inner.faded(opacity)),
+            },
+            Self::Layered { effects, inner } => Self::Layered {
+                effects,
+                inner: Box::new(inner.faded(opacity)),
             },
             Self::Turned {
                 pivot,
@@ -292,9 +499,42 @@ impl Primitive {
                 *radius *= by;
                 *blur *= by;
             }
+            Self::Ring {
+                rect,
+                radii,
+                widths,
+                dash,
+                ..
+            } => {
+                *rect = rect.moved(by, shift);
+                *radii = radii.map(|radius| radius * by);
+                *widths = widths.map(|width| width * by);
+                *dash *= by;
+            }
+            Self::Inset {
+                rect,
+                radii,
+                offset,
+                spread,
+                blur,
+                ..
+            } => {
+                *rect = rect.moved(by, shift);
+                *radii = radii.map(|radius| radius * by);
+                *offset = offset.map(|value| value * by);
+                *spread *= by;
+                *blur *= by;
+            }
             Self::Text { origin, scale, .. } => {
                 point(origin);
                 *scale *= by;
+            }
+            Self::Toned { inner, .. } => inner.shift(by, shift),
+            Self::Layered { effects, inner } => {
+                if by != 1.0 {
+                    *effects = effects.iter().map(|effect| effect.scaled(by)).collect();
+                }
+                inner.shift(by, shift);
             }
             Self::Turned { pivot, inner, .. } => {
                 point(pivot);
@@ -315,6 +555,21 @@ impl Primitive {
         }
     }
 
+    pub fn layers(&self) -> Option<&Arc<[Effect]>> {
+        match self {
+            Self::Layered { effects, .. } => Some(effects),
+            Self::Turned { inner, .. } | Self::Toned { inner, .. } => inner.layers(),
+            _ => None,
+        }
+    }
+
+    pub fn unlayered(&self) -> &Primitive {
+        match self {
+            Self::Layered { inner, .. } => inner.unlayered(),
+            other => other,
+        }
+    }
+
     fn texture(&self) -> TextureKey {
         match self {
             Self::Quad {
@@ -322,8 +577,14 @@ impl Primitive {
                 ..
             } => picture.texture,
             Self::Text { .. } => GLYPH_TEXTURE,
-            Self::Turned { inner, .. } => inner.texture(),
-            Self::Quad { .. } | Self::Shadow { .. } | Self::Hole { .. } => 0,
+            Self::Turned { inner, .. }
+            | Self::Toned { inner, .. }
+            | Self::Layered { inner, .. } => inner.texture(),
+            Self::Quad { .. }
+            | Self::Shadow { .. }
+            | Self::Ring { .. }
+            | Self::Inset { .. }
+            | Self::Hole { .. } => 0,
         }
     }
 }
@@ -363,9 +624,10 @@ pub struct Ramp {
     pub colors: [[f32; 4]; MAX_STOPS],
     pub stops: [[f32; 4]; 2],
     pub dir: [f32; 4],
+    pub tone: [[f32; 4]; 3],
 }
 
-pub const RAMP_TEXELS: u32 = 11;
+pub const RAMP_TEXELS: u32 = 14;
 
 const RUN_GAP: u32 = 4;
 const COVER_AREA: f32 = 160_000.0;
@@ -418,6 +680,8 @@ const MODE_GLYPH: f32 = 2.0;
 const MODE_BACKDROP: f32 = 3.0;
 const MODE_SHADOW: f32 = 4.0;
 const MODE_EMOJI: f32 = 5.0;
+const MODE_RING: f32 = 6.0;
+const MODE_INSET: f32 = 7.0;
 
 struct Entry {
     node: Node,
@@ -447,6 +711,40 @@ struct Built {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Filter {
+    Blur(f32),
+    Shadow {
+        offset: [f32; 2],
+        blur: f32,
+        color: Rgba,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    pub key: u64,
+    pub filter: Filter,
+}
+
+impl Effect {
+    pub fn scaled(self, by: f32) -> Self {
+        let filter = match self.filter {
+            Filter::Blur(blur) => Filter::Blur(blur * by),
+            Filter::Shadow {
+                offset,
+                blur,
+                color,
+            } => Filter::Shadow {
+                offset: offset.map(|side| side * by),
+                blur: blur * by,
+                color,
+            },
+        };
+        Self { filter, ..self }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Backdrop {
     pub region: [f32; 4],
     pub radius: f32,
@@ -466,6 +764,8 @@ pub struct Batch {
     pub range: Range<u32>,
     pub backdrop: Option<Backdrop>,
     pub erase: bool,
+    pub layers: Option<Arc<[Effect]>>,
+    pub bounds: [f32; 4],
 }
 
 #[derive(Default)]
@@ -616,7 +916,7 @@ impl Scene {
             .entries
             .iter()
             .filter(|(_, entry)| entry.visible)
-            .filter_map(|(id, entry)| match &entry.node.primitive {
+            .filter_map(|(id, entry)| match entry.node.primitive.unlayered() {
                 Primitive::Hole {
                     rect,
                     radius,
@@ -743,10 +1043,11 @@ impl Scene {
     }
 
     fn covering(&self) -> Vec<(Order, [f32; 4])> {
-        let frosted = self
-            .entries
-            .values()
-            .any(|entry| entry.visible && backdrop(&entry.node, self.glass, self.scale).is_some());
+        let frosted = self.entries.values().any(|entry| {
+            entry.visible
+                && (backdrop(&entry.node, self.glass, self.scale).is_some()
+                    || entry.node.primitive.layers().is_some())
+        });
         if frosted {
             return Vec::new();
         }
@@ -771,7 +1072,8 @@ impl Scene {
             || features_of(built) != slot.features
             || built.rounded != slot.rounded.map(|at| self.ramps[at as usize])
             || backdrop(&entry.node, self.glass, self.scale) != slot.backdrop
-            || matches!(entry.node.primitive, Primitive::Hole { .. }) != slot.erase
+            || matches!(entry.node.primitive.unlayered(), Primitive::Hole { .. }) != slot.erase
+            || entry.node.primitive.layers().is_some()
         {
             return false;
         }
@@ -879,7 +1181,16 @@ impl Scene {
             }
             let end = self.instances.len() as u32;
             let backdrop = backdrop(&entry.node, self.glass, self.scale);
-            let erase = matches!(entry.node.primitive, Primitive::Hole { .. });
+            let erase = matches!(entry.node.primitive.unlayered(), Primitive::Hole { .. });
+            let layers: Option<Arc<[Effect]>> = entry
+                .node
+                .primitive
+                .layers()
+                .map(|effects| effects.iter().map(|effect| effect.scaled(self.scale)).collect());
+            let bounds = match layers {
+                Some(_) => visible_extent(&self.instances[start as usize..]),
+                None => [0.0; 4],
+            };
             let features = features_of(built);
             entry.slot = Some(Slot {
                 features,
@@ -899,9 +1210,11 @@ impl Scene {
                         && last.backdrop.is_none()
                         && last.texture == entry.texture
                         && last.features == features
-                        && last.erase == erase =>
+                        && last.erase == erase
+                        && last.layers == layers =>
                 {
-                    last.range.end = end
+                    last.range.end = end;
+                    last.bounds = joined(last.bounds, bounds);
                 }
                 _ => self.batches.push(Batch {
                     features,
@@ -909,6 +1222,8 @@ impl Scene {
                     range: start..end,
                     backdrop,
                     erase,
+                    layers,
+                    bounds,
                 }),
             }
         }
@@ -922,7 +1237,7 @@ fn backdrop(node: &Node, glass: bool, scale: f32) -> Option<Backdrop> {
         picture: None,
         backdrop,
         ..
-    } = &node.primitive
+    } = node.primitive.unlayered()
     else {
         return None;
     };
@@ -936,6 +1251,27 @@ fn backdrop(node: &Node, glass: bool, scale: f32) -> Option<Backdrop> {
     (x1 > x0 && y1 > y0).then_some(Backdrop {
         region: [x0, y0, x1, y1],
         radius: backdrop * scale,
+    })
+}
+
+pub fn joined(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    if a[2] <= a[0] || a[3] <= a[1] {
+        return b;
+    }
+    if b[2] <= b[0] || b[3] <= b[1] {
+        return a;
+    }
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+fn visible_extent(instances: &[Instance]) -> [f32; 4] {
+    instances.iter().fold([0.0; 4], |bounds, instance| {
+        let [x0, y0, x1, y1] = instance.extent();
+        let [left, top, right, bottom] = instance.clip;
+        joined(
+            bounds,
+            [x0.max(left), y0.max(top), x1.min(right), y1.min(bottom)],
+        )
     })
 }
 
@@ -955,6 +1291,10 @@ fn features_of(built: &Built) -> u32 {
             features |= IMAGES;
         } else if mode == MODE_SHADOW {
             features |= SHADOWS;
+        } else if mode == MODE_INSET {
+            features |= SHADOWS | SOFT_EDGES;
+        } else if mode == MODE_RING {
+            features |= SOFT_EDGES;
         }
         if instance.angle != 0.0 {
             features |= TURNED_QUADS | SOFT_EDGES;
@@ -1079,7 +1419,10 @@ fn painted(ramp: &Ramp, [x, y, w, h]: [f32; 4], clip: [f32; 4]) -> [f32; 4] {
     let trailing = (0..MAX_STOPS).rev().take_while(clear).count();
     let from = if leading > 0 { at(leading - 1) } else { 0.0 };
     let to = if trailing > 0 { at(MAX_STOPS - trailing) } else { 1.0 };
-    let [dx, dy, ..] = ramp.dir;
+    let [dx, dy, kind, _] = ramp.dir;
+    if kind != 0.0 {
+        return clip;
+    }
     let (axis, start, length) = if dx.abs() < 1e-4 {
         (dy, y, h)
     } else if dy.abs() < 1e-4 {
@@ -1106,7 +1449,7 @@ fn build(node: &Node, scale: f32, glass: bool, atlas: &mut GlyphAtlas) -> Built 
     ];
     let rounded = node.rounded.as_deref().map(|shapes| rounded_row(shapes, scale));
     let mut built = build_primitive(&node.primitive, clip, rounded, scale, glass, atlas);
-    if let Primitive::Quad { border: None, radii: [0.0, 0.0, 0.0, 0.0], .. } = node.primitive {
+    if let Primitive::Quad { border: None, radii: [0.0, 0.0, 0.0, 0.0], .. } = node.primitive.unlayered() {
         for quad in &mut built.instances {
             quad.rect = whole_pixels(quad.rect);
         }
@@ -1134,6 +1477,17 @@ fn build_primitive(
     atlas: &mut GlyphAtlas,
 ) -> Built {
     match primitive {
+        Primitive::Layered { inner, .. } => {
+            build_primitive(inner, clip, rounded, scale, glass, atlas)
+        }
+        Primitive::Toned { tone, inner } => {
+            let mut built = build_primitive(inner, clip, rounded, scale, glass, atlas);
+            let row = built.rounded.get_or_insert_with(Ramp::zeroed);
+            row.stops[0][1] = 1.0;
+            row.stops[0][2] = tone.alpha;
+            row.tone = tone.matrix;
+            built
+        }
         Primitive::Turned {
             pivot,
             angle,
@@ -1166,6 +1520,24 @@ fn build_primitive(
                         colors: stops.map(|(_, color)| color.premultiplied()),
                         stops: [[1.0; 4]; 2],
                         dir: [dir[0], dir[1], 0.0, 0.0],
+                        tone: [[0.0; 4]; 3],
+                    };
+                    for (slot, (at, _)) in stops.iter().enumerate() {
+                        ramp.stops[slot / 4][slot % 4] = *at;
+                    }
+                    ([0.0; 4], Some(ramp))
+                }
+                Fill::Swept { stops, sweep } => {
+                    let (kind, from) = match sweep {
+                        Sweep::Ellipse => (1.0, 0.0),
+                        Sweep::Circle => (2.0, 0.0),
+                        Sweep::Conic(from) => (3.0, from.to_radians()),
+                    };
+                    let mut ramp = Ramp {
+                        colors: stops.map(|(_, color)| color.premultiplied()),
+                        stops: [[1.0; 4]; 2],
+                        dir: [0.0, 0.0, kind, from],
+                        tone: [[0.0; 4]; 3],
                     };
                     for (slot, (at, _)) in stops.iter().enumerate() {
                         ramp.stops[slot / 4][slot % 4] = *at;
@@ -1240,6 +1612,50 @@ fn build_primitive(
                 border: [0.0; 4],
                 params: [blur * scale, MODE_SHADOW, 0.0, 0.0],
                 uv: [0.0; 4],
+                angle: 0.0,
+            }],
+            ramp: None,
+            rounded,
+            pages: 0,
+        },
+        Primitive::Ring {
+            rect,
+            radii,
+            widths,
+            sides,
+            dash,
+            color,
+        } => Built {
+            instances: vec![Instance {
+                rect: physical(*rect, scale),
+                clip,
+                radii: radii.map(|r| r * scale),
+                color: color.premultiplied(),
+                border: [dash * scale, 0.0, 0.0, 0.0],
+                params: [f32::from(*sides), MODE_RING, 0.0, 0.0],
+                uv: widths.map(|width| width * scale),
+                angle: 0.0,
+            }],
+            ramp: None,
+            rounded,
+            pages: 0,
+        },
+        Primitive::Inset {
+            rect,
+            radii,
+            offset,
+            spread,
+            blur,
+            color,
+        } => Built {
+            instances: vec![Instance {
+                rect: physical(*rect, scale),
+                clip,
+                radii: radii.map(|r| r * scale),
+                color: color.premultiplied(),
+                border: [0.0; 4],
+                params: [0.0, MODE_INSET, 0.0, 0.0],
+                uv: [offset[0], offset[1], *spread, *blur].map(|value| value * scale),
                 angle: 0.0,
             }],
             ramp: None,

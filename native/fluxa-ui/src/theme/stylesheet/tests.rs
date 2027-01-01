@@ -155,9 +155,9 @@ fn a_mistake_costs_only_its_own_declaration() {
     for (line, bad) in [
         "@import 'other.css';",
         ".y { gap: var(--nope); }",
-        ".y::before { gap: 1px; }",
+        ".y::marker { gap: 1px; }",
         ".y:focus-within { gap: 1px; }",
-        "@media (orientation: portrait) { .y { gap: 1px; } }",
+        "@media (resolution: 2dppx) { .y { gap: 1px; } }",
         ".y { gap }",
         ".y { transform: skew(1deg); }",
         ".y { background: url('a;b}'); }",
@@ -795,7 +795,7 @@ fn gradient_shadow_and_calc_parse() {
     let glow = style.shadow.expect("shadow");
     assert_eq!((glow.y, glow.blur), (8.0, 24.0));
     assert_eq!(style.padding, 16.0);
-    assert_eq!(style.margin, 4.0);
+    assert_eq!(style.margin, [4.0; 4]);
     assert_eq!(rule.transition.as_deref(), Some("200ms"));
     assert_eq!(rule.easing, Some(crate::theme::motion::Ease::Out));
 }
@@ -815,7 +815,7 @@ fn static_math_functions_fold_in_any_length() {
     apply(&mut style, &plain(&sheet, "a").base);
     assert_eq!(style.padding, 5.0);
     assert_eq!(style.gap, 7.0);
-    assert_eq!(style.margin, 2.0);
+    assert_eq!(style.margin, [2.0; 4]);
 }
 
 #[test]
@@ -886,7 +886,7 @@ fn rem_follows_the_root_size_and_em_the_inherited_one() {
     let mut b = Style::blank();
     within(&[parent], || apply(&mut b, &plain(&sheet, "b").base));
     assert_eq!(b.padding_box, Some([0.5 * root, 20.0, 0.5 * root, 20.0]));
-    assert_eq!(b.margin, 2.0 * root);
+    assert_eq!(b.margin, [2.0 * root; 4]);
     assert_eq!(b.min_width, Some(40.0));
     assert_eq!(b.max_width, Some(20.5));
 }
@@ -1196,4 +1196,130 @@ fn outline_none_applies_on_the_first_frame_of_a_focus_fade() {
     };
     assert!(!look(false).ringless);
     assert!(look(true).ringless);
+}
+
+#[test]
+fn css_the_engine_cannot_draw_is_reported() {
+    for css in [
+        ".a + .b + .c { gap: 1px; }",
+        ".a { padding: 5%; }",
+        ".a { margin: 0 auto; }",
+        ".a { opacity: 50%; }",
+    ] {
+        assert!(Sheet::parse(css).is_err(), "{css}");
+    }
+}
+
+#[test]
+fn margin_sides_cascade_separately() {
+    let sheet = Sheet::parse(".a { margin: 1px 2px; } .a { margin-left: 9px; }").unwrap();
+    assert_eq!(base_in(&sheet, "a", &[]).margin, [1.0, 2.0, 1.0, 9.0]);
+}
+
+#[test]
+fn color_functions_agree_with_hex() {
+    for (css, hex) in [
+        ("hsl(0, 100%, 50%)", "#ff0000"),
+        ("hwb(120 0% 0%)", "#00ff00"),
+        ("oklch(100% 0 0)", "#ffffff"),
+        ("rebeccapurple", "#663399"),
+    ] {
+        assert_eq!(parse_paint(css), parse_paint(hex), "{css}");
+    }
+}
+
+#[test]
+fn a_later_gap_replaces_the_row_and_column_gaps() {
+    let sheet = Sheet::parse(".a { row-gap: 3px; } .a { gap: 5px; column-gap: 7px; }").unwrap();
+    let style = base_in(&sheet, "a", &[]);
+    assert_eq!((style.row_gap, style.column_gap, style.gap), (None, Some(7.0), 5.0));
+}
+
+#[test]
+fn a_radius_shorthand_rounds_each_corner_and_one_value_resets_them() {
+    let sheet = Sheet::parse(".a { border-radius: 1px 2px; } .b { border-radius: 1px 2px; } .b { border-radius: 5px; }").unwrap();
+    assert_eq!(base_in(&sheet, "a", &[]).radii(100.0), [1.0, 2.0, 1.0, 2.0]);
+    assert_eq!(base_in(&sheet, "b", &[]).radii(100.0), [5.0; 4]);
+}
+
+#[test]
+fn one_side_of_a_border_can_differ() {
+    let sheet = Sheet::parse(".a { border: 1px solid #000000; border-bottom: 3px solid #ff0000; }").unwrap();
+    let sides = base_in(&sheet, "a", &[]).sides().unwrap();
+    assert_eq!(sides.map(|side| side.0), [1.0, 1.0, 3.0, 1.0]);
+}
+
+#[test]
+fn shadow_lists_and_positioning_are_read() {
+    let sheet = Sheet::parse(
+        ".a { box-shadow: 0 1px 2px #000000, 0 4px 8px rgba(0, 0, 0, 0.5); position: absolute; top: 4px; z-index: 2; }",
+    )
+    .unwrap();
+    let style = base_in(&sheet, "a", &[]);
+    assert_eq!(style.more_shadows[0].map(|glow| glow.blur), Some(8.0));
+    assert_eq!((style.absolute, style.offsets[0], style.z), (Some(true), Some(4.0), Some(2)));
+}
+
+#[test]
+fn supports_keeps_rules_only_for_css_the_engine_can_read() {
+    let sheet = Sheet::parse(
+        "@supports (line-height: 2) and (not (float: left)) { .a { gap: 3px; } } @supports (float: left) { .a { gap: 9px; } }",
+    )
+    .unwrap();
+    assert_eq!(base_in(&sheet, "a", &[]).gap, 3.0);
+}
+
+#[test]
+fn sibling_and_attribute_selectors_need_their_match() {
+    let sheet = Sheet::parse(".a + .b { gap: 1px; } .b[kind=search] { padding: 2px; }").unwrap();
+    assert_eq!(base_in(&sheet, "b", &[]).gap, 0.0);
+    assert_eq!(base_in(&sheet, "b", &["+a"]).gap, 1.0);
+    assert_eq!(base_in(&sheet, "b", &["[kind=search]"]).padding, 2.0);
+}
+
+#[test]
+fn flex_and_grid_shorthands_expand() {
+    let sheet = Sheet::parse(
+        ".a { flex: 2 0 40px; } .g { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); } .h { grid-template-columns: 1fr 1fr 1fr; }",
+    )
+    .unwrap();
+    let a = base_in(&sheet, "a", &[]);
+    assert_eq!((a.grow, a.shrink, a.basis), (Some(2.0), Some(0.0), Some(40.0)));
+    assert_eq!(base_in(&sheet, "g", &[]).column_width, Some(160.0));
+    assert_eq!(base_in(&sheet, "h", &[]).columns, Some(3));
+}
+
+#[test]
+fn dashed_borders_inset_shadows_and_round_gradients_are_read() {
+    let sheet = Sheet::parse(
+        ".a { border: 2px dashed #ff0000; box-shadow: inset 0 0 8px #000000; } .b { background: conic-gradient(from 90deg, #000000, #ffffff); } .c { background: radial-gradient(circle, #000000, #ffffff); }",
+    )
+    .unwrap();
+    let a = base_in(&sheet, "a", &[]);
+    assert_eq!((a.dash, a.stroke), (Some(3.0), 2.0));
+    assert_eq!(a.shadow.map(|glow| glow.inset), Some(true));
+    let sweep = |name| base_in(&sheet, name, &[]).gradient.and_then(|gradient| gradient.sweep);
+    assert_eq!(sweep("b"), Some(crate::theme::stylesheet::Round::Conic));
+    assert_eq!(sweep("c"), Some(crate::theme::stylesheet::Round::Circle));
+}
+
+#[test]
+fn filter_functions_compose_and_italic_is_inherited() {
+    let sheet = Sheet::parse(".a { filter: brightness(0.5) opacity(50%); font-style: italic; }").unwrap();
+    let a = base_in(&sheet, "a", &[]);
+    let tone = a.letter.tone.unwrap();
+    assert_eq!((tone.matrix[0][0], tone.alpha, a.letter.italic), (0.5, 0.5, Some(true)));
+    assert!(Sheet::parse(".a { filter: blur(wide); }").is_err());
+}
+
+#[test]
+fn pseudo_elements_and_container_queries_become_rules() {
+    let sheet = Sheet::parse(
+        ".card:hover::before { content: 'New'; gap: 3px; } .panel { container-type: inline-size; } @container (min-width: 400px) { .a { gap: 5px; } }",
+    )
+    .unwrap();
+    assert!(sheet.rules.contains_key("card__before"));
+    assert_eq!(base_in(&sheet, "panel", &[]).container, Some(true));
+    assert_eq!(base_in(&sheet, "a", &[]).gap, 0.0);
+    assert_eq!(base_in(&sheet, "a", &["@min-width:400"]).gap, 5.0);
 }

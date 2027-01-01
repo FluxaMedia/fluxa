@@ -1,5 +1,4 @@
 use bytemuck::{Pod, Zeroable};
-use fluxa_scene::Batch;
 
 const STRIDE: u64 = 256;
 const MAX_LEVELS: usize = 3;
@@ -10,6 +9,23 @@ struct Params {
     texel: [f32; 2],
     offset: f32,
     pad: f32,
+    shift: [f32; 2],
+    unused: [f32; 2],
+    color: [f32; 4],
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Blur {
+    pub region: [f32; 4],
+    pub radius: f32,
+    pub shift: [f32; 2],
+    pub color: [f32; 4],
+}
+
+pub(super) fn shape(radius: f32) -> (usize, f32, f32) {
+    let levels = (((radius / 1.5).max(1.0).log2().ceil()) as usize).clamp(1, MAX_LEVELS);
+    let offset = (radius / (0.9 * (1 << levels) as f32)).clamp(0.6, 3.0);
+    (levels, offset, (offset * (2 << levels) as f32).ceil() + 2.0)
 }
 
 pub(super) struct Level {
@@ -42,6 +58,9 @@ pub(super) struct Backdrop {
     down: wgpu::RenderPipeline,
     up: wgpu::RenderPipeline,
     blit: wgpu::RenderPipeline,
+    over: wgpu::RenderPipeline,
+    tint: wgpu::RenderPipeline,
+    layers: Vec<Level>,
     size: [u32; 2],
     pub screen: Option<Level>,
     levels: Vec<Level>,
@@ -101,7 +120,7 @@ impl Backdrop {
             bind_group_layouts: &[Some(&params_layout), Some(texture_layout)],
             immediate_size: 0,
         });
-        let pipeline = |entry: &str| {
+        let pipeline = |entry: &str, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fluxa-backdrop"),
                 layout: Some(&layout),
@@ -117,7 +136,7 @@ impl Backdrop {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: None,
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -138,9 +157,12 @@ impl Backdrop {
             params_layout,
             params,
             capacity,
-            down: pipeline("down"),
-            up: pipeline("up"),
-            blit: pipeline("blit"),
+            down: pipeline("down", None),
+            up: pipeline("up", None),
+            blit: pipeline("blit", None),
+            over: pipeline("blit", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            tint: pipeline("tint", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            layers: Vec::new(),
             size: [0; 2],
             screen: None,
             levels: Vec::new(),
@@ -185,7 +207,8 @@ impl Backdrop {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         size: [u32; 2],
-        batches: &[Batch],
+        blurs: &[Blur],
+        depth: usize,
     ) -> Vec<Chain> {
         let size = size.map(|side| side.max(1));
         if self.size != size {
@@ -194,15 +217,18 @@ impl Backdrop {
             self.levels = (1..=MAX_LEVELS as u32)
                 .map(|shift| self.level(device, size.map(|side| side.div_ceil(1 << shift).max(1))))
                 .collect();
+            self.layers.clear();
+        }
+        while self.layers.len() < depth {
+            let layer = self.level(device, size);
+            self.layers.push(layer);
         }
         let mut chains = Vec::new();
         let mut slots = 0;
-        for backdrop in batches.iter().filter_map(|batch| batch.backdrop) {
-            let levels =
-                (((backdrop.radius / 1.5).max(1.0).log2().ceil()) as usize).clamp(1, MAX_LEVELS);
-            let offset = (backdrop.radius / (0.9 * (1 << levels) as f32)).clamp(0.6, 3.0);
-            let reach = (offset * (2 << levels) as f32).ceil() + 2.0;
-            let [x0, y0, x1, y1] = backdrop.region;
+        for blur in blurs {
+            let (levels, offset, reach) = shape(blur.radius);
+            let levels = if blur.radius > 0.0 { levels } else { 0 };
+            let [x0, y0, x1, y1] = blur.region;
             let x0 = (x0 - reach).max(0.0) as u32;
             let y0 = (y0 - reach).max(0.0) as u32;
             let x1 = ((x1 + reach).ceil() as u32).min(size[0]);
@@ -211,14 +237,14 @@ impl Backdrop {
                 levels,
                 offset,
                 region: [
-                    x0,
-                    y0,
+                    x0.min(size[0] - 1),
+                    y0.min(size[1] - 1),
                     x1.saturating_sub(x0).max(1),
                     y1.saturating_sub(y0).max(1),
                 ],
                 first: slots,
             });
-            slots += 2 * levels - 1;
+            slots += Self::slots(levels) + 1;
         }
         let needed = slots as u64 * STRIDE;
         if needed > self.capacity {
@@ -227,22 +253,75 @@ impl Backdrop {
             self.params_bind = params_bind(device, &self.params_layout, &self.params);
         }
         let mut bytes = vec![0u8; needed as usize];
-        for chain in &chains {
-            for pass in 0..2 * chain.levels - 1 {
-                let source = self.source_size(chain, pass);
-                let params = Params {
-                    texel: [1.0 / source[0] as f32, 1.0 / source[1] as f32],
-                    offset: chain.offset,
-                    pad: 0.0,
-                };
-                let at = (chain.first + pass) * STRIDE as usize;
+        for (chain, blur) in chains.iter().zip(blurs) {
+            let mut write = |slot: usize, params: Params| {
+                let at = slot * STRIDE as usize;
                 bytes[at..at + size_of::<Params>()].copy_from_slice(bytemuck::bytes_of(&params));
+            };
+            let mut params = Params::zeroed();
+            params.offset = chain.offset;
+            for pass in 0..Self::slots(chain.levels) {
+                let source = self.source_size(chain, pass);
+                params.texel = [1.0 / source[0] as f32, 1.0 / source[1] as f32];
+                write(chain.first + pass, params);
             }
+            params.shift = [blur.shift[0] / size[0] as f32, blur.shift[1] / size[1] as f32];
+            params.color = blur.color;
+            write(chain.first + Self::slots(chain.levels), params);
         }
         if !bytes.is_empty() {
             queue.write_buffer(&self.params, 0, &bytes);
         }
         chains
+    }
+
+    fn slots(levels: usize) -> usize {
+        (2 * levels).saturating_sub(1)
+    }
+
+    pub fn layer(&self, depth: usize) -> Option<&wgpu::TextureView> {
+        self.layers.get(depth).map(|layer| &layer.view)
+    }
+
+    pub fn composite(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        chain: &Chain,
+        depth: usize,
+        shadow: bool,
+        scissors: &[[u32; 4]],
+    ) {
+        let Some(layer) = self.layers.get(depth) else {
+            return;
+        };
+        let soft = if chain.levels == 0 {
+            &layer.bind
+        } else {
+            &self.levels[0].bind
+        };
+        let slot = chain.first + Self::slots(chain.levels);
+        let [x, y, width, height] = chain.region;
+        for &[sx, sy, sw, sh] in scissors {
+            let (left, top) = (sx.max(x), sy.max(y));
+            let (right, bottom) = ((sx + sw).min(x + width), (sy + sh).min(y + height));
+            if right <= left || bottom <= top {
+                continue;
+            }
+            pass.set_scissor_rect(left, top, right - left, bottom - top);
+            pass.set_bind_group(0, &self.params_bind, &[(slot as u64 * STRIDE) as u32]);
+            if shadow {
+                pass.set_pipeline(&self.tint);
+                pass.set_bind_group(1, soft, &[]);
+                pass.draw(0..3, 0..1);
+                pass.set_pipeline(&self.over);
+                pass.set_bind_group(1, &layer.bind, &[]);
+                pass.draw(0..3, 0..1);
+            } else {
+                pass.set_pipeline(&self.over);
+                pass.set_bind_group(1, soft, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
     }
 
     fn source_size(&self, chain: &Chain, pass: usize) -> [u32; 2] {
@@ -299,13 +378,18 @@ impl Backdrop {
         pass.draw(0..3, 0..1);
     }
 
-    pub fn blur(&self, encoder: &mut wgpu::CommandEncoder, chain: &Chain) {
-        let Some(screen) = &self.screen else {
+    pub fn blur(&self, encoder: &mut wgpu::CommandEncoder, chain: &Chain, layer: Option<usize>) {
+        let source = match layer {
+            Some(depth) => self.layers.get(depth),
+            None => self.screen.as_ref(),
+        };
+        let Some(first) = source else {
             return;
         };
+        let clear = layer.map(|_| wgpu::Color::TRANSPARENT);
         for shift in 1..=chain.levels {
             let source = match shift {
-                1 => &screen.bind,
+                1 => &first.bind,
                 n => &self.levels[n - 2].bind,
             };
             let target = &self.levels[shift - 1];
@@ -317,7 +401,7 @@ impl Backdrop {
                 source,
                 &target.view,
                 Some(scissor),
-                None,
+                clear,
             );
         }
         for (step, shift) in (1..chain.levels).rev().enumerate() {
@@ -331,7 +415,7 @@ impl Backdrop {
                 &source.bind,
                 &target.view,
                 Some(scissor),
-                None,
+                clear,
             );
         }
     }

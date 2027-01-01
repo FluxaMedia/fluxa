@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 const FILE_LIMIT: u64 = 1024 * 1024;
+const ASSET_LIMIT: u64 = 8 * 1024 * 1024;
 const SKIN_LIMIT: usize = 32;
 const ORIGINAL: &str = "original";
 const GRAFT_LIMIT: usize = 4096;
@@ -111,6 +112,7 @@ pub struct Skin {
     pub dir: PathBuf,
     theme_css: Option<String>,
     theme_starts: Vec<usize>,
+    fonts: Vec<crate::assets::Font>,
     screens: BTreeMap<String, Node>,
     includes: BTreeMap<String, Node>,
     constants: BTreeMap<String, f32>,
@@ -124,6 +126,10 @@ pub struct Skin {
 type ReadRoots = Arc<Mutex<BTreeMap<String, BTreeMap<String, bool>>>>;
 
 impl Skin {
+    pub fn fonts(&self) -> &[crate::assets::Font] {
+        &self.fonts
+    }
+
     pub fn scripts(&self) -> &[Script] {
         &self.scripts
     }
@@ -359,8 +365,16 @@ fn safe_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(root.join(path))
 }
 
-trait Files {
+pub(crate) trait Files {
     fn read(&self, relative: &str) -> Result<String, String>;
+
+    fn bytes(&self, relative: &str) -> Result<Vec<u8>, String> {
+        self.read(relative).map(String::into_bytes)
+    }
+
+    fn locate(&self, relative: &str) -> Result<String, String> {
+        Err(format!("{relative}: this kind of skin cannot hold images"))
+    }
 }
 
 struct Folder<'a>(&'a Path);
@@ -375,6 +389,26 @@ impl Files for Folder<'_> {
             return Err(format!("{relative}: larger than {FILE_LIMIT} bytes"));
         }
         std::fs::read_to_string(&path).map_err(|error| format!("{relative}: {error}"))
+    }
+
+    fn bytes(&self, relative: &str) -> Result<Vec<u8>, String> {
+        let path = safe_path(self.0, relative)?;
+        let size = std::fs::metadata(&path)
+            .map_err(|error| format!("{relative}: {error}"))?
+            .len();
+        if size > ASSET_LIMIT {
+            return Err(format!("{relative}: larger than {ASSET_LIMIT} bytes"));
+        }
+        std::fs::read(&path).map_err(|error| format!("{relative}: {error}"))
+    }
+
+    fn locate(&self, relative: &str) -> Result<String, String> {
+        let path = safe_path(self.0, relative)?;
+        let path = std::path::absolute(&path).map_err(|error| format!("{relative}: {error}"))?;
+        if !path.is_file() {
+            return Err(format!("{relative}: missing"));
+        }
+        Ok(format!("file://{}", path.display()))
     }
 }
 
@@ -410,8 +444,8 @@ impl Zipped {
     }
 }
 
-impl Files for Zipped {
-    fn read(&self, relative: &str) -> Result<String, String> {
+impl Zipped {
+    fn entry(&self, relative: &str, limit: u64) -> Result<Vec<u8>, String> {
         use std::io::Read;
         safe_path(Path::new(""), relative)?;
         let file =
@@ -421,15 +455,38 @@ impl Files for Zipped {
         let entry = archive
             .by_name(&format!("{}{relative}", self.prefix))
             .map_err(|error| format!("{relative}: {error}"))?;
-        if entry.size() > FILE_LIMIT {
-            return Err(format!("{relative}: larger than {FILE_LIMIT} bytes"));
+        if entry.size() > limit {
+            return Err(format!("{relative}: larger than {limit} bytes"));
         }
-        let mut text = String::new();
+        let mut data = Vec::new();
         entry
-            .take(FILE_LIMIT)
-            .read_to_string(&mut text)
+            .take(limit)
+            .read_to_end(&mut data)
             .map_err(|error| format!("{relative}: {error}"))?;
-        Ok(text)
+        Ok(data)
+    }
+}
+
+impl Files for Zipped {
+    fn read(&self, relative: &str) -> Result<String, String> {
+        String::from_utf8(self.entry(relative, FILE_LIMIT)?)
+            .map_err(|error| format!("{relative}: {error}"))
+    }
+
+    fn bytes(&self, relative: &str) -> Result<Vec<u8>, String> {
+        self.entry(relative, ASSET_LIMIT)
+    }
+
+    fn locate(&self, relative: &str) -> Result<String, String> {
+        let data = self.bytes(relative)?;
+        let name = self.path.file_stem().unwrap_or_default();
+        let cache = self.path.with_file_name(".assets").join(name);
+        let path = cache.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap_or(&cache))
+            .and_then(|()| std::fs::write(&path, data))
+            .and_then(|()| std::path::absolute(&path))
+            .map(|path| format!("file://{}", path.display()))
+            .map_err(|error| format!("{relative}: {error}"))
     }
 }
 
@@ -515,6 +572,9 @@ pub fn install(source: &Path, skins: &Path, base: Option<&Skin>) -> Result<Strin
 pub fn uninstall(skins: &Path, id: &str) -> std::io::Result<()> {
     for path in packages(skins) {
         if installed_id(&path).as_deref() == Some(id) {
+            if let Some(name) = path.file_stem() {
+                clear(&path.with_file_name(".assets").join(name))?;
+            }
             clear(&path)?;
         }
     }
@@ -717,17 +777,16 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
     }
     let mut theme_css = None;
     let mut theme_starts = Vec::new();
-    for file in &manifest.theme {
-        match files.read(file) {
-            Ok(css) => {
-                let whole = theme_css.get_or_insert_with(String::new);
-                theme_starts.push(whole.matches('\n').count());
-                whole.push_str(&css);
-                if !css.ends_with('\n') {
-                    whole.push('\n');
-                }
-            }
-            Err(_) => problems.push(format!("theme {file:?} is missing")),
+    let mut fonts = Vec::new();
+    let sheets = crate::assets::theme_files(files, &manifest.theme, &mut problems);
+    manifest.theme = sheets.iter().map(|(file, _)| file.clone()).collect();
+    for (file, css) in &sheets {
+        let css = crate::assets::link(files, file, css, &mut fonts, &mut problems);
+        let whole = theme_css.get_or_insert_with(String::new);
+        theme_starts.push(whole.matches('\n').count());
+        whole.push_str(&css);
+        if !css.ends_with('\n') {
+            whole.push('\n');
         }
     }
 
@@ -801,6 +860,7 @@ fn load(files: &dyn Files, dir: &Path, base: Option<&Skin>) -> Result<Skin, Vec<
             dir: dir.to_owned(),
             theme_css,
             theme_starts,
+            fonts,
             screens,
             includes,
             constants,
@@ -1099,5 +1159,29 @@ mod tests {
         assert!(error[0].contains("not a screen or a piece"), "{error:?}");
         let error = skin(".a { gap: 1px; }\n@layout card {\n<row>\n}").unwrap_err();
         assert_eq!(error, ["@layout card, line 3: <row> is never closed"]);
+    }
+
+    #[test]
+    fn imports_fonts_and_pictures_come_from_the_skin_folder() {
+        let dir = std::env::temp_dir().join(format!("fluxa-skin-assets-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("css")).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        write(
+            "manifest.json",
+            r#"{"schemaVersion":1,"id":"art","name":"A","version":"1.0.0","theme":"css/main.css"}"#,
+        );
+        write(
+            "css/main.css",
+            "@import \"more.css\";\n@font-face { font-family: 'Own'; src: url(../own.ttf); font-weight: bold; }\n.card { background-image: url(../back.png); }\n",
+        );
+        write("css/more.css", ".chip { gap: 4px; }\n");
+        write("own.ttf", "font");
+        write("back.png", "image");
+        let skin = load_skin(&dir, None).unwrap();
+        let theme = skin.theme().unwrap();
+        assert!(theme.contains(".chip") && theme.contains("url(\"file://") && !theme.contains("@font-face"));
+        assert_eq!((skin.fonts()[0].family.as_str(), skin.fonts()[0].weight), ("Own", Some(700.0)));
+        assert_eq!(skin.theme_place(2), Some(("css/main.css", 1)));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -16,7 +16,10 @@ mod tests {
     const STYLE: Style = Style {
         size: 16.0,
         weight: 400.0,
-        line_height: 1.2,
+        line_height: None,
+        italic: false,
+        tracking: 0.0,
+        family: None,
         align: Align::Start,
         lines: 0,
     };

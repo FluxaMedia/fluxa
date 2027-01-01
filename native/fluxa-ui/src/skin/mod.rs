@@ -15,7 +15,9 @@ mod reveal;
 mod layout;
 mod lazy;
 mod media;
+pub(crate) mod grid;
 mod mounted;
+pub(crate) mod tiles;
 pub use mounted::{crumble, 
     EditView, MountedSkin, PaintInput, SharedShaper, backdrop_size, episode_still_size, prime,
     set_edit_view,
