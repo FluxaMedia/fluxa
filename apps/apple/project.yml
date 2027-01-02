@@ -33,7 +33,6 @@ targetTemplates:
       - path: Assets.xcassets
     resources:
       - path: ../../shared/skins/default/languages
-      - path: ../../shared/brand/audio/raw/launch.m4a
     dependencies:
       - framework: Vendor/Libmpv.xcframework
         embed: false

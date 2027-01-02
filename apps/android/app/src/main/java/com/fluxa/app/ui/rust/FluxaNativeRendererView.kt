@@ -3,7 +3,6 @@ package com.fluxa.app.ui.rust
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
-import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -157,7 +156,6 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         }
         val haptic = NativeRenderer.takeHapticNative()
         if (haptic != 0) post { performHaptic(haptic) }
-        if (NativeRenderer.takeLaunchSoundNative()) post { playLaunchSound() }
     }
 
     init {
@@ -264,13 +262,6 @@ class FluxaNativeRendererView(context: Context) : SurfaceView(context), SurfaceH
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         NativeRenderer.setSafeBottomInsetNative(handle, safeBottomInsetPx / density)
         NativeRenderer.setSafeTopInsetNative(handle, safeTopInsetPx / density)
-    }
-
-    private fun playLaunchSound() {
-        MediaPlayer.create(context, R.raw.launch)?.apply {
-            setOnCompletionListener { it.release() }
-            start()
-        }
     }
 
     private fun performHaptic(kind: Int) {
@@ -901,7 +892,6 @@ internal object NativeRenderer {
     @JvmStatic external fun setSafeBottomInsetNative(handle: Long, insetDp: Float)
 
     @JvmStatic external fun takeHapticNative(): Int
-    @JvmStatic external fun takeLaunchSoundNative(): Boolean
     @JvmStatic external fun setReduceMotionNative(reduced: Boolean)
     @JvmStatic external fun setNetworkMeteredNative(metered: Boolean)
     @JvmStatic external fun setFontScaleNative(handle: Long, scale: Float)

@@ -191,7 +191,6 @@ impl Gpu {
         specs: Vec<layers::Spec>,
         player: Option<&PlayerModel>,
         ambient: Option<&fluxa_ui::AmbientView>,
-        picking: bool,
         pre_present: Option<&PrePresent>,
         timer: &mut FrameTimer,
     ) -> Result<FrameOutput, String> {
@@ -303,7 +302,6 @@ impl Gpu {
                     )),
                 ));
             }
-            crate::system::launch_sound::follow(picking);
             let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> =
                 specs.iter().map(layers::Spec::shown).collect();
             let covering = resolved

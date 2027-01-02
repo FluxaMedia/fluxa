@@ -99,11 +99,6 @@ fn stage() -> &'static NativeStage {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fluxa_renderer_take_launch_sound() -> bool {
-    fluxa_host::take_launch_sound()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn fluxa_renderer_set_network_metered(metered: bool) {
     fluxa_host::set_network_metered(metered);
 }
