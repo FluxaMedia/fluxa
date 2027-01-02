@@ -10,6 +10,7 @@ default = ["desktop-demo"]
 desktop-demo = ["dep:pollster", "dep:winit"]
 
 [dependencies]
+half = "2"
 ahash = { version = "0.8", default-features = false }
 bytemuck = { version = "1.25", features = ["derive"] }
 fluxa-geom = { path = "../fluxa-geom" }

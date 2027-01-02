@@ -2400,6 +2400,7 @@ dependencies = [
  "fluxa-scene",
  "fluxa-text",
  "fluxa-theme",
+ "half",
  "image",
  "pollster",
  "resvg",
