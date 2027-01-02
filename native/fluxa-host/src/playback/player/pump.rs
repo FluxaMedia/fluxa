@@ -12,22 +12,13 @@ pub(super) fn fall_back_to_sources(state: &mut RendererState) {
 }
 
 pub(super) fn pick_another_source(state: &mut RendererState) {
-    let Some(mut item) = state.player.as_ref().map(|player| player.meta.clone()) else {
+    let Some(item) = state
+        .player
+        .as_ref()
+        .map(|player| picker::source_item(&player.meta))
+    else {
         return;
     };
-    if let Some(fields) = item.as_object_mut() {
-        for key in [
-            "lastStream",
-            "lastStreamUrl",
-            "lastStreamTitle",
-            "lastStreamIndex",
-            "startPaused",
-            "startMinimized",
-        ] {
-            fields.remove(key);
-        }
-        fields.insert("pickSource".to_owned(), true.into());
-    }
     close(state);
     state
         .pending_native_actions
@@ -43,6 +34,8 @@ fn screen_height(size: [u32; 2]) -> u32 {
 }
 
 pub(crate) fn pump(state: &mut RendererState) {
+    let snapshot = state.session.as_ref().map(SessionHandle::snapshot);
+    picker::switch(state, snapshot.as_ref());
     fall_back_to_sources(state);
     input::keep_seek_focus(state);
     handoff::tick(state);
@@ -382,6 +375,7 @@ pub(super) fn refresh_display(
             content_warning_url(&player.meta, snapshot).map(|url| session.fetch_json(url));
     }
     player.poll_streams(session);
+    picker::poll(player, session);
 }
 
 pub(super) fn publish_media(player: &mut PlayerSession, video: &mut Option<Box<dyn VideoBackend>>) {

@@ -33,6 +33,7 @@ impl Gpu {
         welcome: Option<&mut fluxa_ui::WelcomeModel>,
         custom_background: Option<&str>,
         player: Option<&PlayerModel>,
+        sources: Option<&PlayerModel>,
         focused: Option<u64>,
         safe_bottom: f32,
         safe_top: f32,
@@ -137,7 +138,9 @@ impl Gpu {
             (Some(model), _, _) => crate::skins::Extra::Welcome(model),
             (None, Some(model), _) => crate::skins::Extra::Profiles(model),
             (None, None, Some(model)) => {
-                if fluxa_ui::has_recommendations_view(model) {
+                if let Some(sources) = sources {
+                    crate::skins::Extra::Sources(sources)
+                } else if fluxa_ui::has_recommendations_view(model) {
                     crate::skins::Extra::Recommendations(model)
                 } else if fluxa_ui::has_sources_view(model) {
                     crate::skins::Extra::Sources(model)

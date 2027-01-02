@@ -104,7 +104,7 @@ pub(crate) fn run(state: &mut RendererState, stream: &Value, index: usize, entry
         }
         Entry::External => {
             if let Some(player) = state.player.as_mut() {
-                player.open_outside(index);
+                player.source_list_mut().open_outside(index);
             }
         }
     }

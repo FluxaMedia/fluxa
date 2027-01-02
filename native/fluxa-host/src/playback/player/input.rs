@@ -3,6 +3,8 @@ use crate::ScrollKey;
 
 pub(crate) fn activate(state: &mut RendererState, node: u64) {
     match node {
+        fluxa_ui::NODE_PLAYER_CLOSE if picking(state) => dismiss_panel(state),
+        fluxa_ui::NODE_PLAYER_SOURCES_RETRY if picking(state) => picker::open(state),
         fluxa_ui::NODE_PLAYER_CLOSE => {
             close(state);
         }
@@ -76,7 +78,7 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
             }
         }
         fluxa_ui::NODE_PLAYER_INFO => toggle_stats(state),
-        fluxa_ui::NODE_PLAYER_CHANGE_SOURCE => pump::pick_another_source(state),
+        fluxa_ui::NODE_PLAYER_CHANGE_SOURCE => picker::open(state),
         fluxa_ui::NODE_PLAYER_EXTERNAL => handoff::start(state),
         fluxa_ui::NODE_PLAYER_TRACKS => open_menu(state, menu::Menu::Tracks),
         fluxa_ui::NODE_PLAYER_SPEED => open_menu(state, menu::Menu::Speed),
@@ -131,17 +133,19 @@ pub(crate) fn activate(state: &mut RendererState, node: u64) {
         }
         fluxa_ui::NODE_PLAYER_SOURCES_HIDDEN => {
             if let Some(player) = state.player.as_mut() {
-                player.toggle_hidden();
+                player.source_list_mut().toggle_hidden();
             }
         }
         node if node >= fluxa_ui::NODE_PLAYER_SOURCE_BASE => {
             if let Some(player) = state.player.as_mut() {
+                let player = player.source_list_mut();
                 player.chosen = Some((node - fluxa_ui::NODE_PLAYER_SOURCE_BASE) as usize);
                 player.sources = None;
             }
         }
         node if node >= fluxa_ui::NODE_PLAYER_SOURCE_FILTER_BASE => {
             if let Some(player) = state.player.as_mut() {
+                let player = player.source_list_mut();
                 let index = (node - fluxa_ui::NODE_PLAYER_SOURCE_FILTER_BASE) as usize;
                 let filter = index.checked_sub(1).and_then(|index| {
                     player
@@ -572,7 +576,7 @@ pub(crate) fn toggle_stats(state: &mut RendererState) {
 }
 
 pub(super) fn download_source(state: &mut RendererState, index: usize) {
-    let Some(player) = state.player.as_ref() else {
+    let Some(player) = state.player.as_ref().map(PlayerSession::source_list) else {
         return;
     };
     let Some(stream) = player.listed_streams().get(index).cloned() else {
@@ -606,6 +610,13 @@ fn handed_off(state: &RendererState) -> bool {
             .as_ref()
             .is_some_and(handoff::Handoff::takes_over)
     })
+}
+
+fn picking(state: &RendererState) -> bool {
+    state
+        .player
+        .as_ref()
+        .is_some_and(|player| player.picking().is_some())
 }
 
 fn dismiss_panel(state: &mut RendererState) {

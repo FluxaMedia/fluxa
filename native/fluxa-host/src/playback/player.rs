@@ -45,6 +45,7 @@ mod submit;
 mod subtitle_sync;
 #[cfg(not(target_arch = "wasm32"))]
 mod thumbnail_cache;
+mod picker;
 pub(crate) mod themes;
 mod trailer;
 mod trickplay;
