@@ -1,6 +1,4 @@
 mod assets;
-#[cfg_attr(target_arch = "wasm32", path = "gpu/launch_web.rs")]
-mod launch;
 mod layers;
 use crate::skins::Screens;
 use assets::*;
@@ -36,7 +34,6 @@ pub(crate) struct Gpu {
     shaper: fluxa_ui::SharedShaper,
     modifiers: fluxa_input::Modifiers,
     icons: SvgIconRegistry,
-    launch_clip: launch::LaunchClip,
     theme_background: Option<(fluxa_ui::gfx::TextureHandle, [u32; 2])>,
     theme_epoch: u64,
     theme_assets_key: u64,

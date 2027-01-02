@@ -28,7 +28,6 @@ npm ci --prefix native/fluxa-web --ignore-scripts --no-audit --no-fund
 rm -rf "$out"
 mkdir -p "$out"
 cp -r "$www"/. "$out"/
-cp native/fluxa-host/assets/launch.webp "$out"/
 rm -f "$out/pkg/.gitignore" "$out/pkg/betterass.stamp"
 mkdir -p "$out/vendor/licenses"
 for package in native/fluxa-web/node_modules/{mediabunny,@mediabunny/*}; do

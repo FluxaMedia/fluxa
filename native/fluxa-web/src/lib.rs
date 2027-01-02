@@ -206,7 +206,6 @@ impl FluxaWeb {
     pub fn studio(canvas_id: &str, form_factor: &str, webgpu: bool) -> Result<FluxaWeb, JsValue> {
         let host = browser_host(form_factor, "web");
         skins::studio::wear(&BTreeMap::new());
-        host.skip_launch();
         Self::attach(host, canvas_id, webgpu)
     }
 

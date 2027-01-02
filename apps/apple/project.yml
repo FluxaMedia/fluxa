@@ -19,7 +19,8 @@ targetTemplates:
     info:
       path: Generated/${target_name}-Info.plist
       properties:
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIBackgroundModes:
           - audio
         CFBundleURLTypes:

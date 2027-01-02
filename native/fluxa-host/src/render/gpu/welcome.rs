@@ -30,7 +30,6 @@ pub(super) struct MountedWelcome {
 }
 
 const PLAYER_BASE: u64 = 1;
-const LAUNCH: u64 = 2;
 const PLAYER_CUE: u64 = 3;
 const AMBIENT: u64 = 4;
 
@@ -213,7 +212,6 @@ impl Gpu {
         timer.mark("tree");
         let artwork_ready =
             !self.artwork.fetcher.has_foreground_pending() && !self.artwork.converting();
-        let mut launching = false;
         let mounted = self.mounted_welcome.get_or_insert_with(|| {
             let backend = self.textures.lock();
             MountedWelcome::new(
@@ -279,7 +277,6 @@ impl Gpu {
                 custom_background,
                 playback_unavailable: home.playback_unavailable.as_deref(),
                 mirror: self.mirror,
-                launch: &mut self.launch_clip,
                 context: self.ui.clone(),
             };
             if let Some(player) = player {
@@ -306,33 +303,7 @@ impl Gpu {
                     )),
                 ));
             }
-            let launch = fluxa_ui::launch_state(
-                context.input(|input| input.time()) as f32,
-                picking,
-                artwork_ready && home.arrived,
-            );
             crate::system::launch_sound::follow(picking);
-            launching = launch.is_some_and(fluxa_ui::Launch::holds);
-            if let Some(launch) = launch {
-                let frame = fluxa_ui::HomeAssets::launch_frame(&mut assets, launch.age);
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let clip = fluxa_ui::launch_clip_rect(viewport);
-                    crate::images::dom_images::show_launch(Some((
-                        [clip.min.x, clip.min.y, clip.width(), clip.height()],
-                        launch.veil,
-                    )));
-                }
-                updates.push((
-                    LAUNCH,
-                    Some(fluxa_ui::launch_nodes(viewport, frame, launch.veil)),
-                ));
-                context.request_repaint();
-            } else {
-                fluxa_ui::HomeAssets::release_launch(&mut assets);
-                #[cfg(target_arch = "wasm32")]
-                crate::images::dom_images::show_launch(None);
-            }
             let resolved: Vec<Option<(std::sync::Arc<Vec<fluxa_skin::Resolved>>, f32)>> =
                 specs.iter().map(layers::Spec::shown).collect();
             let covering = resolved
@@ -491,7 +462,7 @@ impl Gpu {
         }
         let content = mounted.skin.content_height();
         let mut layout = crate::skins::remember(frame);
-        if launching || ambient.is_some() {
+        if ambient.is_some() {
             layout.focusable.clear();
         }
         for (blocks, frame) in stacked {

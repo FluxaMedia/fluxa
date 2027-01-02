@@ -840,9 +840,6 @@ impl FluxaHost {
         });
     }
 
-    pub fn skip_launch(&self) {
-        self.with_state(|_| fluxa_ui::skip_launch());
-    }
 
     pub fn restyled(&self) {
         self.with_state(reset_ui);
