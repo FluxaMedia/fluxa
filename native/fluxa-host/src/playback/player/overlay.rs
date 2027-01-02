@@ -16,6 +16,7 @@ use crate::{SessionHandle, core_value, host_log, profile_language};
 const MAX_LISTEN_BYTES: f64 = 500_000_000.0;
 const NEARBY_WAIT: Duration = Duration::from_secs(60);
 const PLAN_INTERVAL: Duration = Duration::from_millis(250);
+const ANSWER_TIME: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(super) struct Overlay {
@@ -221,8 +222,21 @@ impl Overlay {
         self.plan = json!({"next": {"stillWatching": still_watching}});
     }
 
+    #[cfg(test)]
+    pub(super) fn age_next(&mut self, by: Duration) {
+        self.next_shown_at = Instant::now().checked_sub(by);
+    }
+
     pub(super) fn asks_still_watching(&self) -> bool {
         self.plan.pointer("/next/stillWatching") == Some(&Value::Bool(true))
+    }
+
+    /// The credits can be shorter than it takes to reach for the remote.
+    pub(super) fn awaits_answer(&self) -> bool {
+        self.asks_still_watching()
+            && self
+                .next_shown_at
+                .is_some_and(|at| at.elapsed() < ANSWER_TIME)
     }
 
     fn countdown_done(&self) -> bool {
