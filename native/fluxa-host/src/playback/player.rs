@@ -22,7 +22,7 @@ mod lifecycle;
 mod logos;
 mod menu;
 pub(crate) use menu::{
-    hold_for_picker, resume_after_picker, set_subtitle_font, show_font_problem,
+    cycle_tracks, hold_for_picker, resume_after_picker, set_subtitle_font, show_font_problem,
     use_new_subtitle_font,
 };
 mod mini;

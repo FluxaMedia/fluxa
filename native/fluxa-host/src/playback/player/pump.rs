@@ -212,10 +212,6 @@ pub(crate) fn pump(state: &mut RendererState) {
                 player.tracks = video.tracks();
             }
         }
-        if !player.tracks_restored && player.loaded_url.is_some() && video.track_count() > 0 {
-            player.tracks_restored = true;
-            menu::restore_tracks(player, video.as_mut(), settings);
-        }
         if player.status.has_frame && player.loaded_url.is_some() && !player.shown_applied {
             player.shown_applied = true;
             if player.speed != 1.0 {
@@ -243,6 +239,15 @@ pub(crate) fn pump(state: &mut RendererState) {
         }
         seek_previews::follow_server(player, video.as_mut());
         advance = overlay::tick(player, session, video.as_mut(), &snapshot);
+        // After the tick, whose automatic choice would otherwise replace this one.
+        if !player.tracks_restored
+            && player.loaded_url.is_some()
+            && player.overlay.tracks_applied()
+            && video.track_count() > 0
+        {
+            player.tracks_restored = true;
+            menu::restore_tracks(player, video.as_mut(), settings);
+        }
         mentions::tick(
             player,
             session,

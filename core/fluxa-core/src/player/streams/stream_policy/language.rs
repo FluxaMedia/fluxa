@@ -198,14 +198,16 @@ pub(crate) fn subtitle_kind(track: &SubtitleSelectionTrack) -> SubtitleKind {
             .language
             .as_deref()
             .is_some_and(|code| code.to_lowercase().contains("forced"));
-    if track.forced {
+    let full = any(&["full", "dialog", "complet"]);
+    // Some releases set the forced flag on every track, the name is more reliable.
+    if track.forced && !full && !impaired {
         return if signs {
             SubtitleKind::Signs
         } else {
             SubtitleKind::Forced
         };
     }
-    match (any(&["full", "dialog", "complet"]), signs, forced, impaired) {
+    match (full, signs, forced, impaired) {
         (true, _, _, false) => SubtitleKind::Full,
         (false, true, _, _) => SubtitleKind::Signs,
         (false, false, true, _) => SubtitleKind::Forced,

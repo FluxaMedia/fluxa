@@ -239,6 +239,7 @@ pub(super) fn load_resolved(
                     video.start_at(at);
                 }
                 player.overlay.chosen_audio = menu::remembered_audio(&player.meta, settings);
+                player.overlay.chosen_subtitle = menu::remembered_subtitle(&player.meta, settings);
                 let mut languages: Vec<String> =
                     player.overlay.chosen_audio.clone().into_iter().collect();
                 languages.extend(super::overlay::wanted_audio_languages(
