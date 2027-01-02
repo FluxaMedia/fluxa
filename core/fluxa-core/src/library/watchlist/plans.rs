@@ -77,6 +77,20 @@ pub(crate) fn playback_progress_merge_plan_json(request_json: &str) -> Option<St
             .unwrap_or(Value::Null)
     };
 
+    // The whole source is played before the link, so one of another episode or link must go.
+    let url_changed = incoming
+        .get("lastStreamUrl")
+        .filter(|url| !url.is_null())
+        .is_some_and(|url| existing.get("lastStreamUrl") != Some(url));
+    let last_stream = incoming
+        .get("lastStream")
+        .filter(|stream| !stream.is_null())
+        .or_else(|| {
+            existing
+                .get("lastStream")
+                .filter(|_| !video_changed && !url_changed)
+        });
+
     serde_json::to_string(&json!({
         "lastVideoId": resolve_field("lastVideoId"),
         "timeOffset": incoming.get("timeOffset").cloned().unwrap_or(Value::Null),
@@ -88,6 +102,7 @@ pub(crate) fn playback_progress_merge_plan_json(request_json: &str) -> Option<St
         "lastEpisodeThumbnail": resolve_field("lastEpisodeThumbnail"),
         "lastStreamUrl": resolve_field("lastStreamUrl"),
         "lastStreamTitle": resolve_field("lastStreamTitle"),
+        "lastStream": last_stream,
         "lastBingeGroup": resolve_field("lastBingeGroup"),
         "continueWatchingPoster": resolve_field("continueWatchingPoster"),
         "continueWatchingBackground": resolve_field("continueWatchingBackground"),
