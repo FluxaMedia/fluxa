@@ -52,6 +52,20 @@ pub(crate) fn system_package() -> Option<&'static str> {
     None
 }
 
+pub fn managed_by_repository() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let entry = match system_package() {
+            Some("deb") => "/etc/apt/sources.list.d/fluxa.sources",
+            Some("rpm") => "/etc/yum.repos.d/fluxa.repo",
+            _ => return false,
+        };
+        Path::new(entry).is_file()
+    }
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 #[cfg(target_os = "android")]
 pub(crate) fn check_writable() -> Result<(), String> {
     Ok(())

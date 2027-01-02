@@ -19,6 +19,8 @@ contents:
     dst: /usr/share/applications/fluxa.desktop
   - src: packaging/icons/fluxa.png
     dst: /usr/share/icons/hicolor/512x512/apps/fluxa.png
+  - src: ${FLUXA_METAINFO}
+    dst: /usr/share/metainfo/com.fluxa.desktop.metainfo.xml
 overrides:
   deb:
     depends:

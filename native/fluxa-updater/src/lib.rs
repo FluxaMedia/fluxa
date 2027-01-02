@@ -3,7 +3,7 @@ mod rollback;
 mod swap;
 mod whats_new;
 
-pub use install::{Applied, SYSTEM_WIDE_INSTALL};
+pub use install::{Applied, SYSTEM_WIDE_INSTALL, managed_by_repository};
 pub use whats_new::{WhatsNew, dismiss_whats_new, summarize, whats_new};
 
 use fluxa_core::update;

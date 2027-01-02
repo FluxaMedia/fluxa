@@ -1,0 +1,4 @@
+Types: deb
+URIs: ${FLUXA_PACKAGE_URL}/apt
+Suites: ./
+Signed-By: /usr/share/keyrings/fluxa.asc

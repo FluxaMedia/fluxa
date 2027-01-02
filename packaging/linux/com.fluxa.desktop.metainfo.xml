@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.fluxa.desktop</id>
+  <name>Fluxa</name>
+  <summary>Organize and play your media library</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="com.fluxa">
+    <name>Fluxa</name>
+  </developer>
+  <description>
+    <p>Fluxa is a media center that organizes your library and plays it. It ships without content or sources: you connect your own.</p>
+  </description>
+  <icon type="stock">fluxa</icon>
+  <launchable type="desktop-id">fluxa.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Player</category>
+  </categories>
+  <url type="homepage">https://github.com/FluxaMedia/fluxa</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="${FLUXA_VERSION}" date="${FLUXA_DATE}"/>
+  </releases>
+</component>
