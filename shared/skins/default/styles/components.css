@@ -132,9 +132,6 @@ dialog[wider] { max-width: 35rem; }
 .continue-scrim { background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.75) 100%); }
 
 .scrim-bottom { background: var(--fade-page); }
-.scrim-top {
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--background) 85%, transparent) 0%, color-mix(in srgb, var(--background) 45%, transparent) 14%, color-mix(in srgb, var(--background) 0%, transparent) 30%);
-}
 
 .continue-scrim { border-radius: var(--card-radius); }
 .expanded-scrim { border-radius: var(--radius-md); }

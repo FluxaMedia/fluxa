@@ -257,7 +257,7 @@
     },
     {
       "type": "column",
-      "class": "overlay-fade scrim-top fullscreen fill-space no-tv",
+      "class": "overlay-fade player-shade-top no-tv",
       "when": "player.mounted",
       "props": {
         "selected": "{player.visible}"
@@ -265,7 +265,7 @@
     },
     {
       "type": "column",
-      "class": "overlay-fade scrim-bottom fullscreen fill-space",
+      "class": "overlay-fade player-shade-bottom",
       "when": "player.mounted",
       "props": {
         "selected": "{player.barVisible}"
@@ -1738,11 +1738,11 @@
       "children": [
         {
           "type": "column",
-          "class": "scrim-side fill-space"
+          "class": "pause-shade-side fill-space"
         },
         {
           "type": "column",
-          "class": "scrim-bottom fill-space"
+          "class": "pause-shade-bottom fill-space"
         },
         {
           "type": "column",
