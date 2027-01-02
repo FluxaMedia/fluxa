@@ -15,7 +15,7 @@
           "text": "{guide.title}"
         },
         {
-          "include": "skeleton_shelf",
+          "include": "skeleton_guide",
           "when": "guide.loading"
         },
         {

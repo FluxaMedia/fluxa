@@ -56,7 +56,9 @@ fn rows_land_in_plan_order_whatever_order_feeds_answer() {
 
     let row = |id: &str| json!({"row": {"id": id, "type": "movie", "items": [{"id": format!("{id}1"), "type": "movie"}]}});
     answer(&mut engine, feeds[1], row("b"));
-    assert_eq!(engine.state.home.categories.len(), 1);
+    assert_eq!(engine.state.home.categories[0]["id"], "a");
+    assert_eq!(engine.state.home.categories[0]["pending"], true);
+    assert_eq!(engine.state.home.categories[1]["id"], "b");
     assert_eq!(engine.state.home.pending_feeds, 1);
 
     answer(&mut engine, feeds[0], row("a"));

@@ -473,6 +473,7 @@ pub struct HomeRow {
     pub type_label: Option<String>,
     pub cards: std::sync::Arc<[HomeCard]>,
     pub kind: HomeRowKind,
+    pub pending: bool,
     #[serde(rename = "canLoadMore")]
     pub can_load_more: bool,
     /// Source catalog metadata needed to request the next page without

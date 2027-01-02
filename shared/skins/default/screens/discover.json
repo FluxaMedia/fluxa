@@ -98,7 +98,7 @@
               ]
             },
             {
-              "include": "skeleton_shelf",
+              "include": "skeleton_grid",
               "when": "len(discover.results) == 0 && discover.loading"
             },
             {
@@ -244,7 +244,7 @@
                   "class": "discover-results-inner",
                   "children": [
                     {
-                      "include": "skeleton_shelf",
+                      "include": "skeleton_grid",
                       "when": "len(discover.results) == 0 && discover.loading"
                     },
                     {

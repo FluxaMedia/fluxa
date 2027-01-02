@@ -55,6 +55,7 @@ hero-synopsis-size { font-size: var(--text-md); }
   height: poster-height;
   animation: pulse 1.2s infinite alternate ease-in-out;
 }
+.skeleton-fill { animation: pulse 1.2s infinite alternate ease-in-out; }
 .skeleton-bar { height: var(--step-24); animation: pulse 1.2s infinite alternate ease-in-out; }
 
 .shelf-skeleton .skeleton-bar { background: var(--ink-raised); }
@@ -155,7 +156,7 @@ hero-synopsis-size { font-size: var(--text-md); }
 
 .episode-grid { column-width: 19.5rem; gap: var(--gap-loose); }
 
-.page, .skeleton, .detail, .pick { gap: var(--gap-loose); }
+.page, .detail, .pick { gap: var(--gap-loose); }
 
 .episode-grid, .compact-only, .mobile-only, .tv-only, .menu-only, .nav-dock { display: none; }
 
@@ -286,8 +287,6 @@ button:active,
 
 .hero-clear { height: 33vh; }
 
-.skeleton h1 { width: 17.5rem; }
-.skeleton p { width: 27.5rem; }
 
 .guide { padding: 0 0 0 gutter-start; }
 .guide-label, .guide-channel { width: 8.75rem; }
@@ -326,7 +325,7 @@ button:active,
 
 .info li { gap: var(--gap-loose); padding: var(--space-2) 0; }
 
-.cast, .mini-poster, .skeleton h2, .info small, .shelf-skeleton .skeleton-bar { width: 10rem; }
+.cast, .mini-poster, .info small, .shelf-skeleton .skeleton-bar { width: 10rem; }
 
 .menu-focus { height: 100%; align-items: center; justify-content: center; gap: var(--gap-loose); }
 .menu-focus { exit: pop-out normal; }

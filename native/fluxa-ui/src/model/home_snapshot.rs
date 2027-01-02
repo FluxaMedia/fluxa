@@ -323,7 +323,8 @@ pub fn home_model_with_rows(
                 let cards = category
                     .get("items")
                     .and_then(serde_json::Value::as_array)?;
-                if cards.is_empty() {
+                let pending = category.get("pending").and_then(serde_json::Value::as_bool) == Some(true);
+                if cards.is_empty() && !pending {
                     return None;
                 }
                 let kind = match (
@@ -358,6 +359,7 @@ pub fn home_model_with_rows(
                     type_label,
                     cards: row_cards(category, cards, kind),
                     kind,
+                    pending,
                     can_load_more: category
                         .get("canLoadMore")
                         .and_then(serde_json::Value::as_bool)
@@ -396,7 +398,7 @@ pub fn home_model_with_rows(
         .and_then(serde_json::Value::as_u64)
         .is_some_and(|generation| generation > 0)
         && !model.continue_pending
-        && (!model.rows.is_empty() || !model.is_loading);
+        && (model.rows.iter().any(|row| !row.pending) || !model.is_loading);
     model
 }
 
@@ -526,6 +528,7 @@ fn finish_continue_cards(model: &mut HomeModel, snapshot: &impl crate::Root) {
                 type_label: None,
                 cards: cards.into(),
                 kind: HomeRowKind::Continue,
+                pending: false,
                 can_load_more: false,
             },
         );
