@@ -262,3 +262,21 @@ mod source_setting {
         assert!(effects.is_empty());
     }
 }
+
+#[test]
+fn a_saved_position_is_known_before_the_library_is_read_again() {
+    use super::super::*;
+    let mut engine = HeadlessEngine::default();
+    for (video, offset) in [("tt1:1:2", 412), ("tt1:1:3", 64)] {
+        let action: AppAction = serde_json::from_value(serde_json::json!({
+            "type": "savePlaybackProgressRequested",
+            "meta": {"id": "tt1", "type": "series"},
+            "timeOffset": offset, "duration": 700, "lastVideoId": video,
+        }))
+        .unwrap();
+        engine.dispatch(action);
+    }
+    let state = serde_json::to_value(&engine.state).unwrap();
+    assert_eq!(state["library"]["progress"]["tt1:1:2"]["timeOffset"], 412);
+    assert_eq!(state["library"]["progress"]["tt1:1:3"]["timeOffset"], 64);
+}

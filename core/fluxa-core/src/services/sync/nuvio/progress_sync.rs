@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 const RESOLVED_HIGH_RATIO: f64 = 0.995;
 const RESOLVED_MAX_POSITION_MS: f64 = 1000.0;
+const FINISHED_RATIO: f64 = 0.95;
 
 pub(crate) fn library_to_watchlist_json(args_json: &str) -> Option<String> {
     let args = parse(args_json)?;
@@ -192,6 +193,7 @@ pub(crate) fn resolve_continue_watching_json(args_json: &str) -> Option<String> 
         .map_or(&[][..], Vec::as_slice);
     let resolved = resolve_continue_watching(
         progress,
+        progress,
         args.get("addonMetas").and_then(Value::as_object),
         history,
     );
@@ -200,6 +202,7 @@ pub(crate) fn resolve_continue_watching_json(args_json: &str) -> Option<String> 
 
 pub(super) fn resolve_continue_watching(
     progress: &[Value],
+    rows: &[Value],
     addon_metas: Option<&Map<String, Value>>,
     history: &[Value],
 ) -> Vec<Value> {
@@ -226,7 +229,7 @@ pub(super) fn resolve_continue_watching(
                 .and_then(|m| m.get("videos"))
                 .and_then(Value::as_array)?;
             let next = find_next_episode(anchor.0, anchor.1, videos)?;
-            Some(up_next_entry(entry, content_id, next, anchor))
+            Some(up_next_entry(entry, rows, content_id, next, anchor))
         })
         .collect()
 }
@@ -255,7 +258,27 @@ fn watched_since(
         .max()
 }
 
-fn up_next_entry(entry: &Value, content_id: &str, next: &Value, anchor: (i64, i64)) -> Value {
+/// Position and length of an episode that was started but not finished.
+fn unfinished(rows: &[Value], content_id: &str, season: i64, episode: i64) -> Option<(i64, i64)> {
+    let row = rows.iter().find(|row| {
+        str_field(row, "content_id") == Some(content_id)
+            && row.get("season").and_then(Value::as_i64) == Some(season)
+            && row.get("episode").and_then(Value::as_i64) == Some(episode)
+    })?;
+    let position = row.get("position").and_then(Value::as_i64)?;
+    let duration = row.get("duration").and_then(Value::as_i64)?;
+    (position as f64 >= RESOLVED_MAX_POSITION_MS
+        && (position as f64) < duration as f64 * FINISHED_RATIO)
+        .then_some((position, duration))
+}
+
+fn up_next_entry(
+    entry: &Value,
+    rows: &[Value],
+    content_id: &str,
+    next: &Value,
+    anchor: (i64, i64),
+) -> Value {
     let next_season = next
         .get("season")
         .and_then(Value::as_i64)
@@ -264,13 +287,15 @@ fn up_next_entry(entry: &Value, content_id: &str, next: &Value, anchor: (i64, i6
     let next_video_id = str_field(next, "id")
         .map(str::to_string)
         .unwrap_or_else(|| format!("{content_id}:{next_season}:{next_episode}"));
+    let (position, duration) =
+        unfinished(rows, content_id, next_season, next_episode).unwrap_or((0, 0));
     let mut out = entry.clone();
     if let Value::Object(map) = &mut out {
         map.insert("video_id".into(), Value::String(next_video_id));
         map.insert("season".into(), json!(next_season));
         map.insert("episode".into(), json!(next_episode));
-        map.insert("position".into(), json!(0));
-        map.insert("duration".into(), json!(0));
+        map.insert("position".into(), json!(position));
+        map.insert("duration".into(), json!(duration));
         map.insert(
             "progress_key".into(),
             Value::String(format!("{content_id}_s{next_season}e{next_episode}")),

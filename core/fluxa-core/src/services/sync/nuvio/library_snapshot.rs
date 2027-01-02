@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 pub(crate) fn provider_library_snapshot_json(args_json: &str) -> Option<String> {
     let args = parse(args_json)?;
     let library = args.get("library")?.as_array()?.clone();
-    let progress = super::delta_state::projection(args.get("progress")?.as_array()?);
+    let rows = args.get("progress")?.as_array()?;
+    let progress = super::delta_state::projection(rows);
     let metas = args.get("metas").and_then(Value::as_object);
     let mut watchlist: Value = serde_json::from_str(&library_to_watchlist_json(
         &json!({"library": library.clone()}).to_string(),
@@ -34,7 +35,7 @@ pub(crate) fn provider_library_snapshot_json(args_json: &str) -> Option<String> 
         .get("watched")
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
-    let watching = Value::Array(resolve_continue_watching(&progress, metas, history));
+    let watching = Value::Array(resolve_continue_watching(&progress, rows, metas, history));
     let library_by_id: std::collections::HashMap<&str, &Value> = library
         .iter()
         .filter_map(|item| Some((item.get("content_id")?.as_str()?, item)))
