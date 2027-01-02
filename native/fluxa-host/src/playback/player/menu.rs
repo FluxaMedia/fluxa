@@ -117,6 +117,10 @@ pub(super) fn back(player: &mut PlayerSession) -> bool {
 }
 
 fn episodes(player: &PlayerSession) -> &[Value] {
+    // A resumed card learns its episodes a moment later, so an empty list is not kept.
+    if !super::logos::lists_episodes(&player.meta) {
+        return &[];
+    }
     player.episodes.get_or_init(|| {
         let videos = player.meta.get("videos").cloned().unwrap_or(Value::Null);
         match core_value("playerEpisodes", json!({"videos": videos})) {
@@ -126,8 +130,19 @@ fn episodes(player: &PlayerSession) -> &[Value] {
     })
 }
 
-pub(super) fn has_episodes(player: &PlayerSession) -> bool {
-    !episodes(player).is_empty()
+pub(super) fn offers_episodes(player: &PlayerSession) -> bool {
+    !episodes(player).is_empty() || super::logos::expects_episodes(player)
+}
+
+fn episodes_message(player: &PlayerSession) -> Option<String> {
+    episodes(player).is_empty().then(|| {
+        let key = if player.episodes_failed {
+            "player.episodes_failed"
+        } else {
+            "player.episodes_loading"
+        };
+        localized(key, &player.language)
+    })
 }
 
 fn adjacent(player: &PlayerSession, offset: isize) -> Option<String> {
@@ -164,9 +179,11 @@ pub(super) fn model(player: &PlayerSession, menu: Menu) -> PlayerPanel {
     let (title, rows) = items(player, menu);
     PlayerPanel {
         title,
-        message: (menu == Menu::Style)
-            .then(|| style_message(player))
-            .flatten(),
+        message: match menu {
+            Menu::Style => style_message(player),
+            Menu::Episodes => episodes_message(player),
+            _ => None,
+        },
         rows: rows.into_iter().map(|(row, _)| row).collect(),
         list: true,
         tuning: menu == Menu::Style,
@@ -203,6 +220,12 @@ pub(super) fn open(state: &mut RendererState, menu: Menu) {
         player.track_lang = None;
         let toggled = matches!(player.panel, Some(Panel::Menu(open)) if open == menu);
         player.panel = (!toggled).then_some(Panel::Menu(menu));
+        if menu == Menu::Episodes
+            && !toggled
+            && let Some(session) = state.session.as_ref()
+        {
+            super::logos::retry_episodes(player, session, &session.snapshot());
+        }
         player.touch();
     }
 }

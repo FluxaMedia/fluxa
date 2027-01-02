@@ -1034,6 +1034,8 @@
   "player.audio_and_subtitles": "Ses & Altyazı",
   "player.speed": "Hız",
   "player.episodes": "Bölümler",
+  "player.episodes_loading": "Bölümler yükleniyor…",
+  "player.episodes_failed": "Bölümler yüklenemedi. Yeniden denemek için listeyi tekrar açın.",
   "player.expand": "Oynatıcıyı büyüt",
   "player.turkish": "Türkçe",
   "player.trying_source": "KAYNAK",
