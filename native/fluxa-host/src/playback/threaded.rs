@@ -42,6 +42,7 @@ enum Request {
     Thumbnails(ThumbnailPlan),
     RequestThumbnail(f64),
     ReleaseStart,
+    AudioLanguages(Vec<String>),
     Analyze {
         url: String,
         start: f64,
@@ -68,6 +69,7 @@ struct Snapshot {
     generation: u64,
     status: Option<VideoStatus>,
     tracks: Vec<VideoTrack>,
+    tracks_version: u64,
     subtitle: Option<String>,
     line: Option<String>,
     dialogue: VecDeque<String>,
@@ -279,6 +281,19 @@ impl VideoBackend for ThreadedVideo {
         self.current()
             .map(|snapshot| snapshot.tracks.clone())
             .unwrap_or_default()
+    }
+
+    fn tracks_version(&self) -> u64 {
+        self.current()
+            .map_or(0, |snapshot| snapshot.tracks_version)
+    }
+
+    fn track_count(&mut self) -> usize {
+        self.current().map_or(0, |snapshot| snapshot.tracks.len())
+    }
+
+    fn audio_languages(&mut self, languages: Vec<String>) {
+        self.send(Request::AudioLanguages(languages));
     }
 
     fn analyze_audio(
@@ -504,6 +519,7 @@ impl Worker {
             }
             Request::RequestThumbnail(time) => self.backend.request_thumbnail(time),
             Request::ReleaseStart => self.backend.release_start(),
+            Request::AudioLanguages(languages) => self.backend.audio_languages(languages),
             Request::Analyze {
                 url,
                 start,
@@ -601,6 +617,7 @@ impl Worker {
         let mut snapshot = self.shared.snapshot();
         if let Some(tracks) = tracks {
             snapshot.tracks = tracks;
+            snapshot.tracks_version += 1;
         }
         if let Some(progress) = progress {
             snapshot.progress = progress;
