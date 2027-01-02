@@ -19,7 +19,8 @@ targetTemplates:
     info:
       path: Generated/${target_name}-Info.plist
       properties:
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIBackgroundModes:
           - audio
         CFBundleURLTypes:
@@ -32,7 +33,6 @@ targetTemplates:
       - path: Assets.xcassets
     resources:
       - path: ../../shared/skins/default/languages
-      - path: ../../shared/brand/audio/raw/launch.m4a
     dependencies:
       - framework: Vendor/Libmpv.xcframework
         embed: false

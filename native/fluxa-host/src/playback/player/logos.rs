@@ -215,6 +215,19 @@ mod tests {
     }
 
     #[test]
+    fn a_restored_episode_does_not_pause_the_next_one() {
+        let mut player = PlayerSession::new(json!({
+            "id": "tt1", "type": "series", "lastVideoId": "tt1:3:7",
+            "startPaused": true, "startMinimized": true,
+        }));
+        player.pick_manually(None);
+        assert!(player.start_paused && player.minimized);
+        let mut next = PlayerSession::new(player.meta.clone());
+        next.pick_manually(None);
+        assert!(!next.start_paused && !next.minimized);
+    }
+
+    #[test]
     fn episodes_of_another_show_are_ignored() {
         let mut player = resumed();
         assert!(!adopt_episodes(&mut player, &snapshot("tt2")));

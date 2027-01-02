@@ -90,6 +90,11 @@ pub(crate) fn start(state: &mut RendererState, data_dir: &std::path::Path) {
                 .collect::<Vec<_>>(),
         });
     }
+    if fluxa_updater::managed_by_repository() {
+        state.settings.update.managed = true;
+        state.settings.update.current = fluxa_updater::CURRENT_VERSION.to_owned();
+        return;
+    }
     state.updates.updater = Some(match state.updates.swap {
         Some(platform) => fluxa_updater::Updater::library_swap(data_dir, platform),
         None => fluxa_updater::Updater::new(data_dir),

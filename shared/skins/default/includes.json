@@ -961,7 +961,95 @@
             }
           }
         ],
-        "class": "shelf-row"
+        "class": "shelf-row",
+        "when": "!row.pending"
+      },
+      {
+        "type": "scroll",
+        "class": "shelf-row",
+        "when": "row.pending",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
+          }
+        ]
       }
     ]
   },
@@ -987,7 +1075,65 @@
             }
           }
         ],
-        "class": "shelf-row"
+        "class": "shelf-row",
+        "when": "len(home.cards) > 0"
+      },
+      {
+        "type": "scroll",
+        "class": "shelf-row",
+        "when": "len(home.cards) == 0",
+        "children": [
+          {
+            "type": "column",
+            "class": "continue",
+            "children": [
+              {
+                "type": "column",
+                "class": "continue-art tile-faint skeleton-fill surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "continue",
+            "children": [
+              {
+                "type": "column",
+                "class": "continue-art tile-faint skeleton-fill surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "continue",
+            "children": [
+              {
+                "type": "column",
+                "class": "continue-art tile-faint skeleton-fill surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "continue",
+            "children": [
+              {
+                "type": "column",
+                "class": "continue-art tile-faint skeleton-fill surface"
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "class": "continue",
+            "children": [
+              {
+                "type": "column",
+                "class": "continue-art tile-faint skeleton-fill surface"
+              }
+            ]
+          }
+        ]
       }
     ]
   },
@@ -1002,41 +1148,386 @@
       },
       {
         "type": "scroll",
+        "class": "shelf-row",
         "children": [
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           },
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           },
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           },
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           },
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           },
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           },
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           },
           {
             "type": "column",
-            "class": "tile-faint skeleton-card surface"
+            "class": "poster",
+            "children": [
+              {
+                "type": "column",
+                "class": "poster-art tile-faint skeleton-card surface"
+              }
+            ]
           }
-        ],
-        "class": "shelf-row"
+        ]
+      }
+    ]
+  },
+  "skeleton_grid": {
+    "type": "column",
+    "class": "poster-grid",
+    "children": [
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "class": "poster",
+        "children": [
+          {
+            "type": "column",
+            "class": "poster-art tile-faint skeleton-card surface"
+          }
+        ]
+      }
+    ]
+  },
+  "skeleton_guide": {
+    "type": "column",
+    "tag": "section",
+    "class": "channels shelf-skeleton",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "column",
+            "class": "skeleton-bar guide-label"
+          },
+          {
+            "type": "column",
+            "class": "skeleton-bar grow"
+          }
+        ]
       }
     ]
   },

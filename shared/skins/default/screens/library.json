@@ -188,7 +188,7 @@
           "when": "!library.downloadsOpen"
         },
         {
-          "include": "skeleton_shelf",
+          "include": "skeleton_grid",
           "when": "library.loading && library.count == 0 && !library.downloadsOpen"
         },
         {

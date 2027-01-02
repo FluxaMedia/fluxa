@@ -103,11 +103,6 @@ const main = async () => {
     }
     const external = app.take_external_play();
     if (external) openExternal(JSON.parse(external));
-    const sound = app.take_launch_sound();
-    if (sound) {
-      const url = URL.createObjectURL(new Blob([sound], { type: "audio/mp4" }));
-      new Audio(url).play().catch(() => {});
-    }
     const iconSvg = app.take_app_icon_svg();
     if (iconSvg) {
       setFavicon(iconSvg);

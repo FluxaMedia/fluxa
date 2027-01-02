@@ -15,7 +15,28 @@ curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${nfpm_version
 curl -fsSL -o "$tools/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/${appimagetool_version}/appimagetool-x86_64.AppImage"
 chmod +x "$tools/appimagetool"
 
-sed -e "s|\${FLUXA_VERSION}|$version|g" -e "s|\${FLUXA_APP_DIR}|$app|g" "$root/packaging/linux/nfpm.yaml" > "$tools/nfpm.yaml"
+key="$root/packaging/linux/repo/fluxa.asc"
+url="${FLUXA_PACKAGE_URL:-https://fluxa-packages.pages.dev}"
+fill() {
+    sed -e "s|\${FLUXA_VERSION}|$version|g" -e "s|\${FLUXA_APP_DIR}|$app|g" -e "s|\${FLUXA_PACKAGE_URL}|$url|g" -e "s|\${FLUXA_DATE}|$(date -u +%F)|g" "$1"
+}
+fill "$root/packaging/linux/com.fluxa.desktop.metainfo.xml" > "$tools/metainfo.xml"
+: > "$tools/repo-contents.yaml"
+if [[ -f "$key" ]]; then
+    fill "$root/packaging/linux/repo/fluxa.sources" > "$tools/fluxa.sources"
+    fill "$root/packaging/linux/repo/fluxa.repo" > "$tools/fluxa.repo"
+    cat > "$tools/repo-contents.yaml" <<YAML
+  - {src: $tools/fluxa.sources, dst: /etc/apt/sources.list.d/fluxa.sources, type: "config|noreplace", packager: deb}
+  - {src: $key, dst: /usr/share/keyrings/fluxa.asc, packager: deb}
+  - {src: $tools/fluxa.repo, dst: /etc/yum.repos.d/fluxa.repo, type: "config|noreplace", packager: rpm}
+  - {src: $key, dst: /etc/pki/rpm-gpg/RPM-GPG-KEY-fluxa, packager: rpm}
+YAML
+fi
+fill "$root/packaging/linux/nfpm.yaml" | sed -e "/^overrides:/e cat $tools/repo-contents.yaml" > "$tools/nfpm.yaml"
+sed -i "s|\${FLUXA_METAINFO}|$tools/metainfo.xml|" "$tools/nfpm.yaml"
+if [[ -n "${FLUXA_PACKAGE_SIGNING_KEY_FILE:-}" ]]; then
+    printf 'rpm:\n  signature:\n    key_file: %s\n' "$FLUXA_PACKAGE_SIGNING_KEY_FILE" >> "$tools/nfpm.yaml"
+fi
 (cd "$root" && "$tools/nfpm" package --config "$tools/nfpm.yaml" --packager deb --target "$dist/fluxa-$version-linux-amd64.deb")
 (cd "$root" && "$tools/nfpm" package --config "$tools/nfpm.yaml" --packager rpm --target "$dist/fluxa-$version-linux-x86_64.rpm")
 

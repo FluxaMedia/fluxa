@@ -481,13 +481,13 @@ impl SceneRenderer {
                     depth_or_array_layers: 1,
                 },
             );
-            let texels: Vec<[u8; 4]> = ramps.iter().flat_map(gradient_row).collect();
+            let texels: Vec<[u8; 8]> = ramps.iter().flat_map(gradient_row).collect();
             queue.write_texture(
                 self.gradient_texture.as_image_copy(),
                 bytemuck::cast_slice(&texels),
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(GRADIENT_TEXELS * 4),
+                    bytes_per_row: Some(GRADIENT_TEXELS * 8),
                     rows_per_image: Some(ramps.len() as u32),
                 },
                 wgpu::Extent3d {
@@ -839,7 +839,7 @@ fn ramp_resources(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
@@ -886,7 +886,9 @@ fn ramp_resources(
 
 const GRADIENT_TEXELS: u32 = 256;
 
-fn gradient_row(ramp: &Ramp) -> impl Iterator<Item = [u8; 4]> + '_ {
+// Half floats: in 8 bits a dark gray times its opacity rounds to a few levels that
+// jump back and forth against the fade, which shows as lines.
+fn gradient_row(ramp: &Ramp) -> impl Iterator<Item = [u8; 8]> + '_ {
     (0..GRADIENT_TEXELS).map(|texel| {
         let t = texel as f32 / (GRADIENT_TEXELS - 1) as f32;
         let at = |stop: usize| ramp.stops[stop / 4][stop % 4];
@@ -895,10 +897,12 @@ fn gradient_row(ramp: &Ramp) -> impl Iterator<Item = [u8; 4]> + '_ {
         let span = (at(segment + 1) - at(segment)).max(0.00001);
         let mix = ((t - at(segment)) / span).clamp(0.0, 1.0);
         let (low, high) = (ramp.colors[segment], ramp.colors[segment + 1]);
-        std::array::from_fn(|channel| {
+        let mut texel = [0; 8];
+        for (channel, bytes) in texel.chunks_exact_mut(2).enumerate() {
             let value = low[channel] + (high[channel] - low[channel]) * mix;
-            (value.clamp(0.0, 1.0) * 255.0).round() as u8
-        })
+            bytes.copy_from_slice(&half::f16::from_f32(value.clamp(0.0, 1.0)).to_le_bytes());
+        }
+        texel
     })
 }
 
@@ -1417,6 +1421,25 @@ mod tests {
         fresh.scene.set_visible(13, false);
         fresh.scene.remove(31);
         assert_same(&mut incremental, &mut fresh);
+    }
+
+    #[test]
+    fn dark_gray_fade_never_steps_back() {
+        let gray = [0.047, 0.047, 0.047, 1.0];
+        let mut ramp = Ramp {
+            colors: [gray; fluxa_scene::MAX_STOPS],
+            stops: [[1.0; 4]; 2],
+            dir: [0.0; 4],
+            tone: [[0.0; 4]; 3],
+        };
+        ramp.colors[0] = [0.0; 4];
+        ramp.stops[0][0] = 0.0;
+        let value = |texel: [u8; 8], at| half::f16::from_le_bytes([texel[at], texel[at + 1]]);
+        let rows: Vec<_> = gradient_row(&ramp).collect();
+        for pair in rows.windows(2) {
+            assert!(value(pair[1], 0) > value(pair[0], 0));
+            assert!(value(pair[1], 6) > value(pair[0], 6));
+        }
     }
 
     #[test]

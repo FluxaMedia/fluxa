@@ -7,7 +7,7 @@ priority: optional
 maintainer: Fluxa <noreply@fluxa.invalid>
 description: Fluxa media center
 homepage: https://github.com/FluxaMedia/fluxa
-license: MIT
+license: GPL-3.0-only
 contents:
   - src: ${FLUXA_APP_DIR}/
     dst: /opt/fluxa
@@ -19,6 +19,8 @@ contents:
     dst: /usr/share/applications/fluxa.desktop
   - src: packaging/icons/fluxa.png
     dst: /usr/share/icons/hicolor/512x512/apps/fluxa.png
+  - src: ${FLUXA_METAINFO}
+    dst: /usr/share/metainfo/com.fluxa.desktop.metainfo.xml
 overrides:
   deb:
     depends:

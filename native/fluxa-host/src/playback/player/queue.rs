@@ -302,4 +302,18 @@ mod tests {
         assert_eq!(count_after_touch(2), Some(0));
         assert_eq!(count_after_touch(3), Some(3));
     }
+
+    #[test]
+    fn the_question_stays_up_for_a_minute() {
+        let awaits = |autoplayed, seconds| {
+            near_the_end(autoplayed).with_state(|state| {
+                let overlay = &mut state.player.as_mut().unwrap().overlay;
+                overlay.age_next(std::time::Duration::from_secs(seconds));
+                overlay.awaits_answer()
+            })
+        };
+        assert_eq!(awaits(3, 59), Some(true));
+        assert_eq!(awaits(3, 61), Some(false));
+        assert_eq!(awaits(2, 0), Some(false));
+    }
 }

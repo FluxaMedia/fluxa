@@ -107,6 +107,10 @@ pub(super) const ABOUT_LINKS: [AboutLink; 3] = [
 
 pub(super) fn about_update(update: &UpdateView, language: &str) -> (String, Option<&'static str>) {
     match &update.state {
+        _ if update.managed => (
+            localized("settings.updates_managed_by_package_manager", language),
+            None,
+        ),
         _ if !update.supported => (localized("settings.updates.unsupported", language), None),
         UpdateState::Idle => (
             localized("settings.updates.idle", language),

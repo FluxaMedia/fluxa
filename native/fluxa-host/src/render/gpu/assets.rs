@@ -13,7 +13,6 @@ pub(crate) struct HostAssets<'a> {
     pub(super) custom_background: Option<&'a str>,
     pub(super) playback_unavailable: Option<&'a str>,
     pub(super) mirror: bool,
-    pub(super) launch: &'a mut super::launch::LaunchClip,
     pub(super) context: fluxa_ui::gfx::Context,
 }
 
@@ -26,13 +25,6 @@ impl HomeAssets for HostAssets<'_> {
     }
     fn playback_unavailable(&self) -> Option<&str> {
         self.playback_unavailable
-    }
-    fn launch_frame(&mut self, elapsed: f32) -> Option<fluxa_ui::gfx::TextureId> {
-        fluxa_ui::capture::mark_dirty();
-        self.launch.frame(&self.context, elapsed)
-    }
-    fn release_launch(&mut self) {
-        self.launch.release();
     }
     fn brand_mark(&self) -> Option<fluxa_ui::gfx::TextureId> {
         self.brand_mark

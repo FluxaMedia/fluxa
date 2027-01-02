@@ -27,7 +27,6 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
     #endif
     private var accessSignature = ""
     private var accessTicks = 0
-    private var launchSound: AVAudioPlayer?
     private let network = NWPathMonitor()
 
     override init(frame: CGRect) {
@@ -135,9 +134,6 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         video.tick()
         video.pip.update(state: fluxa_renderer_pip_state(renderer))
         fluxa_renderer_render(renderer)
-        if fluxa_renderer_take_launch_sound() {
-            playLaunchSound()
-        }
         accessTicks += 1
         if accessTicks % 15 == 0, UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning {
             refreshAccessibility()
@@ -209,12 +205,6 @@ final class FluxaNativeRendererView: UIView, UIKeyInput {
         UIApplication.shared.open(link, options: [:]) { [weak self] opened in
             if !opened { self?.open(Array(links.dropFirst())) }
         }
-    }
-
-    private func playLaunchSound() {
-        guard let url = Bundle.main.url(forResource: "launch", withExtension: "m4a") else { return }
-        launchSound = try? AVAudioPlayer(contentsOf: url)
-        launchSound?.play()
     }
 
     private func applyAppIcon(_ id: String) {

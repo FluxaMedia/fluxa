@@ -691,8 +691,15 @@ impl PlayerSession {
             .get("timeOffset")
             .and_then(Value::as_f64)
             .filter(|offset| *offset > 5.0);
-        self.start_paused = self.meta.get("startPaused").and_then(Value::as_bool) == Some(true);
-        if self.meta.get("startMinimized").and_then(Value::as_bool) == Some(true) {
+        // Both belong to this start alone; the next episode is built from the same meta.
+        let mut once = |key: &str| {
+            self.meta
+                .as_object_mut()
+                .and_then(|fields| fields.remove(key))
+                == Some(Value::Bool(true))
+        };
+        self.start_paused = once("startPaused");
+        if once("startMinimized") {
             self.minimized = true;
             self.hide();
         }
@@ -942,6 +949,7 @@ impl PlayerSession {
             overlay_mounted: false,
             loading_mounted: false,
             show_pause_info: self.status.paused
+                && !self.status.ended
                 && self.status.has_frame
                 && !self.controls_visible(),
             logo: ["logo", "logoUrl", "clearLogo", "titleLogo", "titleLogoUrl"]

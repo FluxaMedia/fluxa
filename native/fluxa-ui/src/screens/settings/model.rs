@@ -174,6 +174,7 @@ pub struct SpeedView {
 #[derive(Clone, Debug, Default)]
 pub struct UpdateView {
     pub supported: bool,
+    pub managed: bool,
     pub current: String,
     pub state: UpdateState,
     pub popup: bool,

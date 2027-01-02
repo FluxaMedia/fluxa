@@ -21,6 +21,8 @@ use winit::{
 };
 #[cfg(target_os = "macos")]
 use winit::platform::macos::WindowAttributesExtMacOS;
+#[cfg(target_os = "linux")]
+use winit::platform::wayland::WindowAttributesExtWayland;
 
 mod access;
 #[cfg(target_os = "macos")]
@@ -664,6 +666,10 @@ impl ApplicationHandler<LoopEvent> for App {
             .with_titlebar_transparent(true)
             .with_title_hidden(true)
             .with_fullsize_content_view(true);
+        // KDE looks up the window icon by app id, so it has to match the name of
+        // the installed fluxa.desktop. X11 gets it as the window class.
+        #[cfg(target_os = "linux")]
+        let attributes = attributes.with_name("fluxa", "fluxa");
         let window = Arc::new(
             event_loop
                 .create_window(attributes)

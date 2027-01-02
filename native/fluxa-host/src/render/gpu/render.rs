@@ -187,7 +187,6 @@ impl Gpu {
             specs,
             player,
             ambient,
-            welcome.is_some() || profiles.is_some(),
             pre_present,
             timer,
         )

@@ -17,38 +17,8 @@ export const place = (img, item) => {
   style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${item.radius}px)`;
 };
 
-const launchClip = fetch("./launch.webp")
-  .then((response) => (response.ok ? response.blob() : null))
-  .catch(() => null);
-
 export function mountArtwork(app, below, above, trailer) {
   const pools = { below: [], above: [] };
-  let launch = null;
-
-  const syncLaunch = (item) => {
-    if (!item) {
-      if (launch) {
-        URL.revokeObjectURL(launch.src);
-        launch.remove();
-        launch = null;
-      }
-      return;
-    }
-    if (!launch) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.style.zIndex = "1";
-      above.append(img);
-      launch = img;
-      launchClip.then((blob) => {
-        if (blob && launch === img) img.src = URL.createObjectURL(blob);
-      });
-    }
-    place(launch, item);
-    launch.style.display = "block";
-    launch.style.opacity = item.launch;
-  };
-
   const sync = (pool, layer, items) => {
     while (pool.length < items.length) {
       const img = document.createElement("img");
@@ -84,7 +54,6 @@ export function mountArtwork(app, below, above, trailer) {
     const items = JSON.parse(json);
     trailer.place(items.find((item) => item.video));
     sync(pools.below, below, items.filter((item) => !item.contain && !item.video));
-    sync(pools.above, above, items.filter((item) => item.contain && item.launch === undefined));
-    syncLaunch(items.find((item) => item.launch !== undefined));
+    sync(pools.above, above, items.filter((item) => item.contain));
   };
 }

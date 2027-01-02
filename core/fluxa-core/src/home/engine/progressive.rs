@@ -191,6 +191,16 @@ pub(super) fn ratings_done(
     vec![]
 }
 
+fn pending_row(key: &str, feed: &Value) -> Arc<Value> {
+    Arc::new(json!({
+        "id": key,
+        "homeTitle": feed.get("homeTitle"),
+        "type": feed.get("type"),
+        "items": [],
+        "pending": true,
+    }))
+}
+
 fn assemble(engine: &mut HeadlessEngine) {
     let home = &mut engine.state.home;
     let Some(plan) = home.plan.as_ref() else {
@@ -201,11 +211,12 @@ fn assemble(engine: &mut HeadlessEngine) {
         match &plan.fresh[index] {
             Some(Some(row)) => categories.push(Arc::clone(row)),
             Some(None) => {}
-            None => categories.extend(
+            None => categories.push(
                 plan.previous
                     .iter()
                     .find(|row| row.get("id").and_then(Value::as_str) == Some(key.as_str()))
-                    .cloned(),
+                    .cloned()
+                    .unwrap_or_else(|| pending_row(key, &plan.feeds[index])),
             ),
         }
     }

@@ -87,6 +87,7 @@ impl FolderModel {
                     type_label: tab.type_label.clone(),
                     cards: tab.cards.as_slice().into(),
                     kind: HomeRowKind::Poster,
+                    pending: false,
                     can_load_more: tab.next_page.is_some(),
                     catalog_page: page.map(std::sync::Arc::new),
                 }

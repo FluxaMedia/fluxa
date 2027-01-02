@@ -206,7 +206,6 @@ impl FluxaWeb {
     pub fn studio(canvas_id: &str, form_factor: &str, webgpu: bool) -> Result<FluxaWeb, JsValue> {
         let host = browser_host(form_factor, "web");
         skins::studio::wear(&BTreeMap::new());
-        host.skip_launch();
         Self::attach(host, canvas_id, webgpu)
     }
 
@@ -293,10 +292,6 @@ impl FluxaWeb {
             _ => "default",
         }
         .to_owned()
-    }
-
-    pub fn take_launch_sound(&self) -> Option<Vec<u8>> {
-        fluxa_host::take_launch_sound().then(|| fluxa_host::LAUNCH_SOUND.to_vec())
     }
 
     pub fn take_dom_images(&self) -> Option<String> {

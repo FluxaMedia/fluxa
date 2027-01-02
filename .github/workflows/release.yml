@@ -266,7 +266,16 @@ jobs:
 
       - name: Package
         shell: bash
-        run: scripts/package-desktop.sh "$RELEASE_TAG"
+        env:
+          SIGNING_KEY: ${{ secrets.FLUXA_PACKAGE_SIGNING_KEY }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux && -f packaging/linux/repo/fluxa.asc ]]; then
+            [[ -n "$SIGNING_KEY" ]] || { echo "FLUXA_PACKAGE_SIGNING_KEY is not set" >&2; exit 1; }
+            export FLUXA_PACKAGE_SIGNING_KEY_FILE="$RUNNER_TEMP/package-signing.asc"
+            (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$FLUXA_PACKAGE_SIGNING_KEY_FILE")
+            trap 'rm -f "$FLUXA_PACKAGE_SIGNING_KEY_FILE"' EXIT
+          fi
+          scripts/package-desktop.sh "$RELEASE_TAG"
 
       - name: Upload debug symbols to Sentry
         if: env.SENTRY_AUTH_TOKEN != ''
@@ -688,6 +697,36 @@ jobs:
           git commit -m "chore(release): update the store source for $RELEASE_TAG"
           git pull --rebase
           git push
+
+  packages:
+    needs: publish
+    if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build and deploy the apt and dnf repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.FLUXA_PACKAGE_SIGNING_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [[ -f packaging/linux/repo/fluxa.asc ]] || exit 0
+          sudo apt-get update
+          sudo apt-get install -y apt-utils createrepo-c
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          version="${RELEASE_TAG#v}"
+          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir assets \
+            --pattern "fluxa-$version-linux-amd64.deb" --pattern "fluxa-$version-linux-x86_64.rpm"
+          scripts/build-package-repo.sh "$version" assets site
+          npx --yes wrangler@4.177.0 pages deploy site --project-name fluxa-packages --branch main
 
   aur:
     needs: publish

@@ -217,6 +217,22 @@ fn toned(color: vec4<f32>, row: i32) -> vec4<f32> {
     return to_linear(vec4<f32>(mapped * alpha, alpha));
 }
 
+fn noise(pixel: vec2<f32>) -> f32 {
+    return (fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+}
+
+// A long fade has fewer 8-bit steps than pixels and shows as bands. Half a step of
+// fixed noise hides them. The opacity alone does nothing over a dark picture, so the
+// color gets its own noise. Colors are premultiplied and stay below the opacity.
+fn dithered(color: vec4<f32>, pixel: vec2<f32>) -> vec4<f32> {
+    if (color.a < 0.002) {
+        return color;
+    }
+    let alpha = select(clamp(color.a + noise(pixel), 0.0, 1.0), color.a, color.a > 0.998);
+    let rgb = color.rgb * (alpha / color.a) + noise(pixel.yx + vec2<f32>(47.0, 17.0));
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(alpha)), alpha);
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4<f32> {
     let color = paint(in);
@@ -297,7 +313,7 @@ fn paint(in: Varying) -> vec4<f32> {
         if (in.sweep.x > 0.5) {
             at_ramp = swept(in.ramp_at, in.rect, in.sweep);
         }
-        color = textureSampleLevel(gradients, samp, at_ramp, 0.0);
+        color = dithered(textureSampleLevel(gradients, samp, at_ramp, 0.0), in.position.xy);
     }
     if (IMAGE && mode > 0.5 && mode < 1.5) {
         color = vec4<f32>(sampled.rgb * color.rgb, sampled.a * color.a);

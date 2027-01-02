@@ -85,51 +85,18 @@
       "type": "column",
       "tag": "section",
       "class": "feed home-feed {home.heroClass}",
-      "when": "len(home.rows) == 0",
-      "children": [
-        {
-          "type": "column",
-          "tag": "section",
-          "class": "skeleton",
-          "when": "home.isLoading",
-          "children": [
-            {
-              "type": "column",
-              "tag": "h1",
-              "class": "skeleton-bar"
-            },
-            {
-              "type": "column",
-              "tag": "p",
-              "class": "skeleton-bar"
-            },
-            {
-              "type": "column",
-              "tag": "h2",
-              "class": "skeleton-bar cta"
-            },
-            {
-              "include": "skeleton_shelf"
-            },
-            {
-              "include": "skeleton_shelf"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "type": "column",
-      "tag": "section",
-      "class": "feed home-feed {home.heroClass}",
       "children": [
         {
           "include": "skeleton_shelf",
-          "when": "len(home.cards) == 0 && home.isLoading"
+          "when": "len(home.rows) == 0 && len(home.cards) == 0 && home.isLoading"
+        },
+        {
+          "include": "skeleton_shelf",
+          "when": "len(home.rows) == 0 && len(home.cards) == 0 && home.isLoading"
         },
         {
           "include": "continue_shelf",
-          "when": "len(home.cards) > 0"
+          "when": "len(home.cards) > 0 || home.continuePending"
         },
         {
           "each": "home.rows",
